@@ -24,19 +24,20 @@ export const askParameters = Type.Object({
 	),
 }, { additionalProperties: false });
 
-export type Question = Static<typeof askParameters>["questions"][number];
+export type Question = Static<typeof askParameters>["questions"][number] & { closed?: boolean };
 export type Answer = { answer: string; typed: boolean };
 /** One entry per question, in order: null when the developer skipped it. */
 export type Answers = (Answer | null)[];
 
 /** Ask each question in turn, stopping at the first one the developer dismisses: for frontends without tabs. */
-export async function askEach(ui: Pick<ExtensionUIContext, "select" | "input">, questions: Question[], signal?: AbortSignal): Promise<Answers> {
+export async function askEach(ui: Pick<ExtensionUIContext, "select" | "input">, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
 	const answers: Answers = questions.map(() => null);
-	for (const [i, { question, options }] of questions.entries()) {
-		// A question written without options is simply typed into.
-		const choice = options.length ? await ui.select(question, [...labelled(options), OTHER], { signal }) : OTHER;
-		const typed = choice === OTHER;
-		const answer = typed ? (await ui.input(question, "Your answer", { signal }))?.trim() : choice && chosen(choice);
+	for (const [i, { question, options, closed }] of questions.entries()) {
+		if (closed && !options.length) continue;
+		const heading = title ? `${title}\n${question}` : question;
+		const choice = options.length ? await ui.select(heading, [...labelled(options), ...(closed ? [] : [OTHER])], { signal }) : OTHER;
+		const typed = !closed && choice === OTHER;
+		const answer = typed ? (await ui.input(heading, "Your answer", { signal }))?.trim() : choice && chosen(choice);
 		if (!answer) break;
 		answers[i] = { answer, typed };
 	}
@@ -46,7 +47,7 @@ export async function askEach(ui: Pick<ExtensionUIContext, "select" | "input">, 
 const SUBMIT = ["Submit answers", "Cancel"];
 
 /** Ask in Pi's terminal UI: a tab per question, then a Submit tab; Esc or SIGNAL skips them all. */
-export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Question[], signal?: AbortSignal): Promise<Answers> {
+export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
 	return ui.custom<Answers>((tui, theme, _keybindings, done) => {
 		const answers: Answers = questions.map(() => null);
 		const tabbed = questions.length > 1;
@@ -55,7 +56,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 		const finish = (result: Answers) => { signal?.removeEventListener("abort", cancel); done(result); };
 		const cancel = () => finish(questions.map(() => null));
 		signal?.addEventListener("abort", cancel, { once: true });
-		const rows = () => tab < questions.length ? [...labelled(questions[tab].options), OTHER] : SUBMIT;
+		const rows = () => tab < questions.length ? [...labelled(questions[tab].options), ...(questions[tab].closed ? [] : [OTHER])] : SUBMIT;
 		const go = (next: number) => {
 			tab = (next + questions.length + 1) % (questions.length + 1);
 			const answer = answers[tab];
@@ -73,12 +74,12 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 				else if (matchesKey(data, Key.escape)) return cancel();
 				else if (tabbed && (matchesKey(data, Key.tab) || matchesKey(data, Key.right))) go(tab + 1);
 				else if (tabbed && (matchesKey(data, Key.shift("tab")) || matchesKey(data, Key.left))) go(tab - 1);
-				else if (matchesKey(data, Key.up)) row = (row + rows().length - 1) % rows().length;
-				else if (matchesKey(data, Key.down)) row = (row + 1) % rows().length;
+				else if (matchesKey(data, Key.up)) row = (row + Math.max(1, rows().length) - 1) % Math.max(1, rows().length);
+				else if (matchesKey(data, Key.down)) row = (row + 1) % Math.max(1, rows().length);
 				else if (matchesKey(data, Key.enter)) {
 					if (tab === questions.length) return row === 0 ? finish(answers) : cancel();
 					if (row < questions[tab].options.length) answer(questions[tab].options[row], false);
-					else {
+					else if (!questions[tab].closed) {
 						typing = new Input({ prompt: "Your answer: " });
 						typing.focused = true;
 						const previous = answers[tab];
@@ -103,7 +104,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					return i === row ? theme.fg("accent", `❯ ${i + 1}. ${text}${typed}`) : `  ${i + 1}. ${text}${typed}`;
 				});
 				const hint = typing ? "Enter to answer · Esc to go back" : `Enter to select · ${tabbed ? "Tab/←→ to navigate · " : ""}Esc to cancel`;
-				const lines = [...(tabbed ? [`← ${tabs.join(" ")} →`, ""] : []),
+				const lines = [...(title ? [theme.bold(title), ""] : []), ...(tabbed ? [`← ${tabs.join(" ")} →`, ""] : []),
 					theme.bold(question?.question ?? "Review your answers"), "", ...review, ...options, ""];
 				return [...lines.flatMap((line) => wrapTextWithAnsi(line, width)), ...(typing?.render(width) ?? []),
 					...wrapTextWithAnsi(theme.fg("dim", hint), width)];

@@ -15,7 +15,7 @@ test("writes validate structure, preserve other tasks and never agree what they 
 	const file = join(dir, "s.md");
 	writeFileSync(file, TEXT);
 	const initial = loadSpec(file);
-	writeState(stateFile(file), { tasks: Object.fromEntries(initial.parsed.tasks.map((task) => [task.id, { agreedHash: task.hash, completedHash: null }])), specAgreed: true });
+	writeState(stateFile(file), { ...emptyState(), tasks: Object.fromEntries(initial.parsed.tasks.map((task) => [task.id, { agreedHash: task.hash, completedHash: null }])), specAgreed: true });
 	const before = loadSpec(file);
 	assert.equal(before.view.ready, true);
 	const payload = { kind: "task", id: "1", baseHash: before.parsed.tasks[0].hash, sections: { Task: "Changed." } };

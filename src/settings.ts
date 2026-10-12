@@ -1,5 +1,5 @@
 /** The Pair profile: who drives, how much assistance, and when to check in. Saved with the spec, or kept in memory without one.
- * A profile is never edit authority: the model changes only files the developer confirmed. */
+ * The model-driving profile enables edit/write for active requests, subject to the permission policy. */
 import { Type } from "typebox";
 import type { Answers, Question } from "./ask.ts";
 import { profileSchema, type Profile } from "./state.ts";
@@ -7,18 +7,18 @@ export type { Profile };
 
 export const DRIVERS: Record<Profile["driver"], string> = { human: "You", model: "The model" };
 export const HELP: Record<Profile["assistance"], string> = { hints: "Hints", examples: "Examples", solution: "Solution" };
-export const CHECKPOINTS: Record<Profile["checkpoint"], string> = { each_step: "Each step", after_slice: "After a slice" };
+export const CHECKPOINTS: Record<Profile["checkpoint"], string> = { each_step: "One step at a time", after_slice: "Everything I asked for" };
 /** Used until the developer chooses, and never saved. */
 export const STARTING: Profile = { driver: "human", assistance: "hints", checkpoint: "each_step" };
 
 export const describe = (profile: Profile) =>
-	`${profile.driver === "human" ? "you drive" : "model drives"} · ${profile.assistance} · ${CHECKPOINTS[profile.checkpoint].toLowerCase()}`;
+	`${profile.driver === "human" ? "you drive" : "model drives"} · ${profile.assistance} · ${CHECKPOINTS[profile.checkpoint]}`;
 
 // Q1: assistance shapes help only while the developer drives, and the dialog says so.
 const TABS: { key: keyof Profile; label: string; question: string; values: Record<string, string> }[] = [
 	{ key: "driver", label: "Who's driving", question: "Who writes the code?", values: DRIVERS },
 	{ key: "assistance", label: "Assistance", question: "How much help while you drive?", values: HELP },
-	{ key: "checkpoint", label: "Checkpoint", question: "When does Pair stop for you?", values: CHECKPOINTS },
+	{ key: "checkpoint", label: "Checkpoint", question: "When does Pair stop for you?\nStop after one step or after everything in your request. A request is one message: Implement task asks for the whole task; a typed message may ask for less. Without a spec there are no tasks.", values: CHECKPOINTS },
 ];
 const MARK = / \((current|proposed)\)$/;
 
@@ -27,7 +27,7 @@ export const profileQuestions = (current: Profile, proposed: Partial<Profile> = 
 	TABS.map(({ key, label, question, values }, i) => {
 		const first = proposed[key] ?? current[key];
 		const order = [first, ...Object.keys(values).filter((value) => value !== first)];
-		return { label, question: i === 0 && reason ? `The model proposes a change: ${reason}\n\n${question}` : question, options: order.map((value) =>
+		return { label, closed: true, question: i === 0 && reason ? `The model proposes a change: ${reason}\n\n${question}` : question, options: order.map((value) =>
 			values[value] + (value === current[key] ? " (current)" : value === proposed[key] ? " (proposed)" : "")) };
 	});
 

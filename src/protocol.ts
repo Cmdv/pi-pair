@@ -28,7 +28,7 @@ export const annotationSchema = Type.Unsafe<Annotation>(wire.$defs.annotateReque
 export const presentSchema = Type.Object({ annotations: Type.Array(annotationSchema, { minItems: 1 }) }, { additionalProperties: false });
 export const clearSchema = Type.Unsafe<Clear>(wire.$defs.clearRequest);
 export const replySchema = Type.Unsafe<{ ok: true } | { ok: false; error: string }>(wire.$defs.reply);
-export const askRequestSchema = Type.Unsafe<{ questions: Question[] }>(wire.$defs.askRequest);
+export const askRequestSchema = Type.Unsafe<{ questions: Question[]; title?: string }>(wire.$defs.askRequest);
 export const askReplySchema = Type.Unsafe<{ ok: true; answers: Answers }>(wire.$defs.askReply);
 
 const fields = wire.$defs.annotateRequest.properties;
@@ -43,7 +43,7 @@ export const showSchema = Type.Object({
 
 export const openSchema = Type.Object({ path: Type.Unsafe<string>(fields.path) }, { additionalProperties: false });
 // buffer_state only reports open/modified, so a path is project-relative (inside the project) or absolute
-// (a developer-approved external target, which has no project-relative form). A relative escape is still refused.
+// (a target outside the project, which has no project-relative form). A relative escape is still refused.
 export const bufferStateSchema = Type.Object({
 	paths: Type.Array(Type.Union([Type.Unsafe<string>(fields.path), Type.String({ pattern: "^/" })]),
 		{ minItems: 1, uniqueItems: true }),

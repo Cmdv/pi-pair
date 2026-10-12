@@ -1,5 +1,5 @@
-/** What a model slice may actually change: the confirmed files, as they really resolve on disk, and only while nobody else
- * has changed them since the slice began. Pure checks; the caller decides when to run them. */
+/** Track a model slice's files by real path, and protect them from overwriting changes
+ * made since the model first touched them. Pure checks; the caller decides when to run them. */
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -8,22 +8,25 @@ const HOME = join(".pi", "pi-pair");
 export const within = (root: string, path: string) => path === root || path.startsWith(root + sep);
 const real = (path: string) => { try { return realpathSync.native(path); } catch { return path; } };
 
-/** Where a write to PATH really lands: symlinks in the file and every existing parent resolved against the real project root.
- * Undefined when that is outside every approved root, a root itself, a dangling link, or among Pair's own files, in any project.
- * EXTRAROOTS are the external project roots the developer approved for this spec; a target may resolve under any of them. */
-export function landing(root: string, path: string, extraRoots: string[] = []): string | undefined {
-	const project = realpathSync.native(root);
+/** Where a write to PATH really lands, resolving symlinks in the file and every existing parent.
+ * Refuse the project root, unresolvable links, Pair's own files, and paths typed inside that resolve outside the project. */
+export function landing(root: string, path: string): string | undefined {
+	let project: string;
+	try { project = realpathSync.native(root); } catch { return undefined; }
 	const home = real(join(project, HOME));
-	const roots = [project, ...extraRoots.map(real)];
+	const typed = resolve(root, path);
+	const inside = within(resolve(root), typed);
 	const rest: string[] = [];
-	for (let at = resolve(root, path); ;) {
+	for (let at = typed; ;) {
 		try {
 			const found = join(realpathSync.native(at), ...rest);
-			return !roots.includes(found) && roots.some((r) => within(r, found)) && !within(home, found) && !pairFiles(found) ? found : undefined;
+			return found !== project && (!inside || within(project, found)) && !within(home, found) && !pairFiles(found) ? found : undefined;
 		} catch (error) {
 			if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
 			// Present but unresolvable is a dangling link: writing through it could land anywhere.
-			try { lstatSync(at); return undefined; } catch { /* Not there yet: resolve its parent. */ }
+			try { lstatSync(at); return undefined; } catch (error) {
+				if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
+			}
 			const parent = dirname(at);
 			if (parent === at) return undefined;
 			rest.unshift(basename(at));
@@ -49,21 +52,20 @@ function snapshot(file: string): { text: string | null; version: string | null }
 
 export type Slice = {
 	root: string;
-	extraRoots: string[]; // External project roots approved for this spec; targets may resolve under them.
-	targets: Map<string, string>; // Real path → the name the developer confirmed.
+	targets: Map<string, string>; // Real path → the tool's target name.
 	versions: Map<string, string | null>; // What each target must still be for a write to go ahead.
 	before: Map<string, string | null>; // The baseline, kept as evidence for review.
 	after: Map<string, string>; // The model's own last version of each file it wrote: what review attributes to it.
 };
 
-/** The baseline, taken when files are confirmed and before the model's first change to them; more files join SLICE.
+/** Capture baselines before the model's first change to each file; more files join SLICE.
  * Throws if a target does not resolve or is not a file. */
-export function openSlice(root: string, files: string[], extraRoots: string[] = [],
-	slice: Slice = { root, extraRoots, targets: new Map(), versions: new Map(), before: new Map(), after: new Map() }): Slice {
+export function openSlice(root: string, files: string[],
+	slice: Slice = { root, targets: new Map(), versions: new Map(), before: new Map(), after: new Map() }): Slice {
 	for (const file of files) {
-		const target = landing(root, file, extraRoots);
-		if (!target) throw new Error(`${file} is outside the project or among Pair's own files.`);
-		if (slice.targets.has(target)) continue; // Already confirmed: its baseline stays.
+		const target = landing(root, file);
+		if (!target) throw new Error(`${file} cannot be written by Pair: it is among Pair's own files, a root, an unresolvable link, or a link that leaves the project.`);
+		if (slice.targets.has(target)) continue; // Already tracked: its baseline stays.
 		if (statSync(target, { throwIfNoEntry: false })?.isFile() === false) throw new Error(`${file} is not a file.`);
 		const { text, version } = snapshot(target);
 		slice.targets.set(target, file);
@@ -75,11 +77,10 @@ export function openSlice(root: string, files: string[], extraRoots: string[] = 
 
 /** The final check for one write, run with nothing awaited between it and the write. Returns the real path to write. */
 export function checkWrite(slice: Slice, path: string, tool: "edit" | "write"): string {
-	const target = landing(slice.root, path, slice.extraRoots);
+	const target = landing(slice.root, path);
 	const name = target && slice.targets.get(target);
 	if (!target || !name) {
-		throw new Error(`${relative(slice.root, resolve(slice.root, path))} is not a file confirmed for this slice (${[...slice.targets.values()].join(", ")}). `
-			+ "Nothing was written; propose it with pair_files first.");
+		throw new Error(`${relative(slice.root, resolve(slice.root, path))} is not a tracked target in this slice. Nothing was written.`);
 	}
 	const now = snapshot(target).version;
 	if (now !== slice.versions.get(target)) {
@@ -98,9 +99,9 @@ export function recordWrite(slice: Slice, target: string, content: string) {
 	slice.after.set(target, content);
 }
 
-/** May the write tool create DIR for a new file? Only as the parent of a confirmed target. */
-export const confirmedParent = (slice: Slice, dir: string) => {
-	const target = landing(slice.root, join(dir, "x"), slice.extraRoots);
+/** May the write tool create DIR for a new file? Only as the parent of a tracked target. */
+export const targetParent = (slice: Slice, dir: string) => {
+	const target = landing(slice.root, join(dir, "x"));
 	return !!target && [...slice.targets.keys()].some((file) => dirname(file) === dirname(target));
 };
 

@@ -25,12 +25,13 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 
 	let idle = true;
 	let savedPair = false;
+	let pairingMenus = 0;
 	const ctx = {
 		cwd: "/no-project", hasUI: true,
 		isIdle: () => idle, hasPendingMessages: () => false, abort: () => { idle = true; }, waitForIdle: async () => {},
 		sessionManager: { getSessionId: () => "test", getBranch: () => [{ type: "custom", customType: "pi-pair", data: { pair: savedPair } }] },
-		// The spec picker, answered with Pair no spec.
-		ui: { setStatus() {}, notify() {}, select: async () => "Pair no spec" },
+		ui: { setStatus() {}, notify() {}, select: async (title: string, options: string[]) => title === "Pair" ? "Pairing"
+			: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec" : options[0] },
 	} as unknown as ExtensionCommandContext;
 	const prompt = async () => (await handlers.get("before_agent_start")!({ systemPrompt: "base" }, ctx))?.systemPrompt;
 	const edit = () => handlers.get("tool_call")!({ toolName: "edit", input: { edits: [] } }, ctx);
@@ -42,13 +43,13 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 	assert.match(await prompt(), /^base\n\nPair is on without a spec/);
 	assert.match(edit().reason, /^The developer drives: suggest the change for them to make/);
 	assert.ok(activeTools.includes("pair_ask"));
-	assert.equal(messages.length, 0);
+	assert.equal(messages.length, 1); // The chosen profile is announced, without a model turn.
 
 	idle = false;
 	await exit.handler("", ctx);
 	assert.equal(await prompt(), undefined);
-	assert.match(String(messages[0].content), /Exited Pair/);
-	assert.deepEqual(messages[0].options, { triggerTurn: false });
+	assert.match(String(messages.at(-1)!.content), /Exited Pair/);
+	assert.deepEqual(messages.at(-1)!.options, { triggerTurn: false });
 	assert.ok(!activeTools.includes("pair_ask"));
 	assert.equal(edit(), undefined); // Stopped: ordinary Pi again.
 	idle = true;
@@ -75,10 +76,12 @@ test("Pair adds Pi's discovery tools to the default loadout and keeps bash avail
 		sendMessage() {},
 	};
 	pair(api as ExtensionAPI);
+	let pairingMenus = 0;
 	const ctx = {
 		cwd: "/no-project", hasUI: true, isIdle: () => true, hasPendingMessages: () => false, abort() {}, waitForIdle: async () => {},
 		sessionManager: { getSessionId: () => "test", getBranch: () => [] },
-		ui: { setStatus() {}, notify() {}, select: async () => "Pair no spec" },
+		ui: { setStatus() {}, notify() {}, select: async (title: string, options: string[]) => title === "Pair" ? "Pairing"
+			: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec" : options[0] },
 	} as unknown as ExtensionCommandContext;
 	await handlers.get("session_start")!({}, ctx);
 	await command.handler("", ctx);

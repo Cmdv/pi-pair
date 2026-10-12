@@ -39,6 +39,8 @@ test("ask waits for the developer and validates one answer or null per question"
 	assert.deepEqual(await ask(send, questions), [{ answer: "Yes", typed: false }, null]);
 	const shown = questions.map((question) => ({ ...question, options: ["Yes (recommended)", "No"] }));
 	assert.deepEqual(calls, [["ask", { questions: shown }, undefined, 0]]);
+	await ask(send, questions.map((q) => ({ ...q, closed: true })), undefined, "Pair › Pairing › Profile");
+	assert.deepEqual(calls.at(-1), ["ask", { title: "Pair › Pairing › Profile", questions: shown.map((q) => ({ ...q, closed: true })) }, undefined, 0]);
 	for (reply of [{ ok: true }, { ok: true, answers: [null, { answer: "", typed: false }] }, { ok: true, answers: [null, "No"] }]) {
 		await assert.rejects(ask(send, questions), /Invalid adapter ask reply/);
 	}
@@ -107,7 +109,7 @@ test("annotation and clear payloads and replies are validated before recording s
 	for (const ranges of [[], [{ ...range, path: "../x" }], [{ ...range, end_line: 1 }], [{ ...range, note: "no" }], [{ path: "a", start_line: 1 }]]) {
 		await assert.rejects(show(send, ranges as never));
 	}
-	// buffer_state now also carries an absolute path for an approved external target; a relative escape is still rejected.
+	// buffer_state carries an absolute path for a target outside the project; a relative escape is still rejected.
 	// (An absolute path passing the schema is exercised end-to-end against the real editor in emacs.test.ts.)
 	for (const paths of [[], ["a.md", "a.md"], ["../a.md"]]) {
 		await assert.rejects(bufferState(send, paths), /Invalid buffer_state paths/);

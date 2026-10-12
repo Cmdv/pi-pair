@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Value } from "typebox/value";
-import { OTHER, answerText, askEach, askParameters, askTabs } from "../src/ask.ts";
+import { OTHER, answerText, askEach, askParameters, askTabs, type Question } from "../src/ask.ts";
 
 /** A UI that answers selects and inputs from REPLIES in order, recording what it was offered. */
 function ui(...replies: (string | undefined)[]) {
@@ -54,7 +54,7 @@ test("dismissing a question, or an empty Other, stops asking", async () => {
 const [RIGHT, LEFT, DOWN, ENTER, BACKTAB, ESC] = ["\x1b[C", "\x1b[D", "\x1b[B", "\r", "\x1b[Z", "\x1b"];
 
 /** Run askTabs on QUESTIONS, pressing KEYS in order; returns the answers and the screen before each key. */
-async function tabs(qs: typeof questions, keys: string[], signal?: AbortSignal) {
+async function tabs(qs: Question[], keys: string[], signal?: AbortSignal, title?: string) {
 	const screens: string[] = [];
 	const theme = { fg: (_: string, text: string) => text, bg: (_: string, text: string) => `[${text}]`, bold: (text: string) => text };
 	const custom = (factory: any) => new Promise((done, fail) => {
@@ -66,7 +66,7 @@ async function tabs(qs: typeof questions, keys: string[], signal?: AbortSignal) 
 		// Fail rather than hang; with a SIGNAL the test finishes the dialog by aborting.
 		if (!signal) fail(new Error("The keys ran out before the dialog finished"));
 	});
-	return { answers: await askTabs({ custom } as any, qs, signal), screens };
+	return { answers: await askTabs({ custom } as any, qs, signal, title), screens };
 }
 
 test("tabs move back and forth, keep answers, and submit with skipped questions", async () => {
@@ -85,6 +85,24 @@ test("tabs move back and forth, keep answers, and submit with skipped questions"
 	assert.match(screens[15], /\[ ☒ Visibility \][\s\S]*❯ 1\. Public/);
 	assert.match(screens.at(-1)!, /\[ ✔ Submit \][\s\S]*Review your answers\n\nVisibility: Private\nLicence: AGPL!\nnpm: skipped\n\n❯ 1\. Submit answers/);
 	assert.deepEqual(answers, [{ answer: "Private", typed: false }, { answer: "AGPL!", typed: true }, null]);
+});
+
+test("closed questions show their title and never offer typed answers in either UI", async () => {
+	const closed = questions.map((q) => ({ ...q, closed: true }));
+	const title = "Pair › Pairing › Profile";
+	const fake = ui("Public", "MIT", "Yes");
+	await askEach(fake, closed, undefined, title);
+	assert.deepEqual(fake.offered[0].slice(0, 2), [`${title}\nPublic or private?`, ["Public (recommended)", "Private"]]);
+	assert.equal(fake.offered.length, 3);
+	const { answers, screens } = await tabs(closed, [DOWN, DOWN, ENTER, ENTER, ENTER, ENTER], undefined, title);
+	assert.match(screens[0], /^Pair › Pairing › Profile\n\n←/);
+	assert.doesNotMatch(screens.join("\n"), /Other…|Your answer:/);
+	assert.deepEqual(answers, closed.map((q) => ({ answer: q.options[0], typed: false })));
+	assert.deepEqual((await tabs(closed, [ESC])).answers, [null, null, null]);
+	const empty = [{ ...closed[0], options: [] }];
+	assert.deepEqual(await askEach(ui(), empty), [null]);
+	assert.deepEqual((await tabs(empty, [DOWN, ENTER, ESC])).answers, [null]);
+	assert.ok(!Value.Check(askParameters, { questions: closed })); // pair_ask has not gained this flag.
 });
 
 test("Esc, Cancel and an abort skip every question; one question needs no Submit", async () => {

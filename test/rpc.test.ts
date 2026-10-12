@@ -43,6 +43,7 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			let modeDone = false;
 			let clearDone = response !== "valid";
 			let warned = false;
+			let pairingMenus = 0;
 			let buffer = "";
 
 			const finished = new Promise<void>((resolve, reject) => {
@@ -75,10 +76,15 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 								});
 							}
 							if (event.type === "extension_ui_request" && event.method === "select" && event.title === "Pair") {
-								send({ type: "extension_ui_response", id: event.id, value: "Pair no spec" });
+								assert.ok(events.some((event) => event.statusKey === "pair" && event.statusText === "🧑‍🤝‍🧑 Pair"));
+								send({ type: "extension_ui_response", id: event.id, value: "Pairing" });
 							}
-							// Entering Pair asks for the profile, in code, a tab at a time; the current values come first.
-							if (event.type === "extension_ui_request" && event.method === "select" && PROFILE.includes(event.title)) {
+							if (event.type === "extension_ui_request" && event.method === "select" && event.title === "Pair › Pairing") {
+								send({ type: "extension_ui_response", id: event.id,
+									...(pairingMenus++ ? { cancelled: true } : { value: "Without a spec" }) });
+							}
+							// Starting without a spec asks for the profile; afterwards its parent menu returns.
+							if (event.type === "extension_ui_request" && event.method === "select" && PROFILE.some((question) => event.title.includes(question))) {
 								send({ type: "extension_ui_response", id: event.id, value: event.options[0] });
 							}
 							if (event.type === "extension_ui_request" && event.title === "pi-pair:v1:clear") {
@@ -118,9 +124,9 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			assert.equal(warnings.length, expectsWarning ? 1 : 0);
 			if (expectsWarning) assert.match(warnings[0].message, /Pairing adapter unavailable/);
 			if (response === "wrong-id") assert.match(warnings[0].message, /cancelled or timed out/);
-			assert.ok(events.some((event) => event.statusKey === "pair" && event.statusText === "🧑‍🤝‍🧑 Pair · you drive · hints"));
-			assert.deepEqual(events.filter((event) => event.method === "select" && PROFILE.includes(event.title)).map((event) => event.options[0]),
-				["You (current)", "Hints (current)", "Each step (current)"]);
+			assert.ok(events.some((event) => event.statusKey === "pair" && event.statusText === "🧑‍🤝‍🧑 Pairing · you drive · hints"));
+			assert.deepEqual(events.filter((event) => event.method === "select" && PROFILE.some((question) => event.title.includes(question))).map((event) => event.options[0]),
+				["You (current)", "Hints (current)", "One step at a time (current)"]);
 			assert.equal(events.some((event) => event.type === "agent_start" || event.type === "extension_error"), false);
 		});
 	}

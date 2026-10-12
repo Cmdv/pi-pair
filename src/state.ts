@@ -19,18 +19,15 @@ export const stateSchema = Type.Object({
 	tasks: Type.Record(Type.String(), Type.Object({ agreedHash: hash, completedHash: hash }, { additionalProperties: false })),
 	/** The developer approved the spec as a whole; it holds while at least one task is agreed. */
 	specAgreed: Type.Boolean(),
-	/** Project roots outside this project the developer approved for this spec: Pair may edit files under them.
-	 * Optional for older state and test fixtures; absent means none, so the gate stays closed by default. */
-	externalRoots: Type.Optional(Type.Array(Type.String())),
-	/** Kept so older state files load; nothing reads it now. */
-	externalMuted: Type.Optional(Type.Boolean()),
-	/** Kept so older state files load; never a grant, and nothing reads it now. */
-	targets: Type.Optional(Type.Array(Type.String())),
 	profile: Type.Optional(profileSchema),
+	/** When the spec was created (ISO time); it orders the /pair lists. */
+	created: Type.String(),
+	/** The developer is finished with the spec: /pair lists it under Completed specs instead. Nothing else reads it. */
+	done: Type.Optional(Type.Boolean()),
 }, { additionalProperties: false });
 export type State = Static<typeof stateSchema>;
 
-export const emptyState = (): State => ({ tasks: {}, specAgreed: false });
+export const emptyState = (created = new Date().toISOString()): State => ({ tasks: {}, specAgreed: false, created });
 /** The state file beside a spec: my-spec.md has my-spec.state.json. */
 export const stateFile = (specFile: string) => `${specFile.replace(/\.md$/, "")}.state.json`;
 
@@ -41,8 +38,6 @@ export function parseState(json: string): State {
 	} catch (error) {
 		throw new Error(`State is not valid JSON: ${(error as Error).message}`);
 	}
-	// Fields this version no longer keeps, such as the retired execution order, are dropped rather than rejected.
-	if (value && typeof value === "object") value = Value.Clean(stateSchema, { specAgreed: false, ...value });
 	if (!Value.Check(stateSchema, value)) {
 		const [first] = Value.Errors(stateSchema, value);
 		throw new Error(`State ${first?.instancePath || "/"} ${first?.message ?? "is invalid"}.`);

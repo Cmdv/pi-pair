@@ -28,6 +28,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 			const seen: any[][] = [];
 			let script: any[][] = [];
 			let driver = mode === "model" ? "The model" : "You";
+			let pairingMenus = 0;
 			const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 			const agentDir = join(cwd, "agent");
 			const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noExtensions: true, noSkills: true,
@@ -66,9 +67,10 @@ for (const mode of ["human", "model", "spec"] as const) {
 			await session.setModel(session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
 			await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
 				setStatus() {}, notify() {}, input: async () => undefined,
-				select: async (title: string, options: string[]) => title === "Pair" ? "Pair no spec"
-					: title === "Who writes the code?" ? options.find((option) => option.startsWith(driver))
-					: title === "How much help while you drive?" || title === "When does Pair stop for you?" ? options[0] : undefined,
+				select: async (title: string, options: string[]) => title === "Pair" ? "Pairing"
+					: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec"
+					: title.includes("Who writes the code?") ? options.find((option) => option.startsWith(driver))
+					: title.includes("How much help while you drive?") || title.includes("When does Pair stop for you?") ? options[0] : undefined,
 			} as unknown as ExtensionUIContext });
 			await session.prompt(mode === "spec" ? "/pair research" : "/pair");
 			for (const name of enabled) assert.equal(session.getActiveToolNames().includes(name), activation === "eager", name);
@@ -91,8 +93,10 @@ for (const mode of ["human", "model", "spec"] as const) {
 			assert.deepEqual(executed.sort(), [...enabled].sort());
 			assert.equal(result("denied")?.isError, true);
 			assert.match(text(result("denied")), /Denied by web policy/);
-			for (const id of ["unrelated", "unconfirmed"]) assert.equal(result(id)?.isError, true, id);
-			assert.equal(existsSync(join(cwd, "unconfirmed.txt")), false);
+			assert.equal(result("unrelated")?.isError, true);
+			const canWrite = mode !== "spec" && driver === "The model";
+			assert.equal(result("unconfirmed")?.isError, !canWrite);
+			assert.equal(existsSync(join(cwd, "unconfirmed.txt")), canWrite);
 			if (mode === "spec") {
 				const contract = seen.at(-1)!.map(text).find((content) => content.startsWith("Pair Spec turn contract"))!;
 				for (const name of enabled) assert.ok(contract.includes(`"${name}"`), name);

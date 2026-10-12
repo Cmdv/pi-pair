@@ -5,8 +5,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // Resolve the SDK's own installed Pi AI, whether npm nested or hoisted it.
 const aiPackage = findPackageJSON("@earendil-works/pi-ai", import.meta.resolve("@earendil-works/pi-coding-agent"))!;
-const { createAssistantMessageEventStream } = await import(new URL("./dist/index.js", pathToFileURL(aiPackage)).href);
-export function contractModel(pi: ExtensionAPI, respond: (messages: any[], signal?: AbortSignal) => any[] | Promise<any[]>) {
+const { createAssistantMessageEventStream, getCurrentTools } = await import(new URL("./dist/index.js", pathToFileURL(aiPackage)).href);
+export function contractModel(pi: ExtensionAPI, respond: (messages: any[], signal: AbortSignal | undefined, tools: string[]) => any[] | Promise<any[]>) {
 	pi.registerProvider("pair-fixture", {
 		baseUrl: "http://fixture.invalid", apiKey: "fixture-not-a-secret", api: "pair-fixture",
 		models: [{ id: "fixture", name: "Pair contract fixture", reasoning: false, input: ["text"],
@@ -20,7 +20,8 @@ export function contractModel(pi: ExtensionAPI, respond: (messages: any[], signa
 				try {
 					const payload = await options?.onPayload?.({ messages: context.messages }, model) as { messages: any[] } | undefined;
 					await options?.onResponse?.({ status: 200, headers: {} }, model);
-					const content = await respond(payload?.messages ?? context.messages, options?.signal);
+					const content = await respond(payload?.messages ?? context.messages, options?.signal,
+						getCurrentTools(context.messages).map((tool: { name: string }) => tool.name));
 					options?.signal?.throwIfAborted();
 					stream.push({ type: "start", partial: message });
 					for (const block of content) {

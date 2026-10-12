@@ -84,9 +84,8 @@ whenever it shows the task list or opens a task, so the spec stays in view.
 ## Buffer state
 
 `buffer_state` accepts `{"paths":["docs/plan.md"]}`: unique paths, each
-project-relative under the same rules, or absolute for a confirmed file outside
-the project under a root the developer approved for the spec. Reply with one
-entry per path, in request order:
+project-relative under the same rules, or absolute for a target outside the
+project. Reply with one entry per path, in request order:
 `{"ok":true,"buffers":[{"path":"docs/plan.md","open":true,"modified":true}]}`.
 `open` means the editor has a buffer for the file; `modified` means that
 buffer has unsaved changes. Never open, save or change a buffer to answer.
@@ -95,11 +94,11 @@ unmodified. Reject the whole request if any path is invalid, or if a
 project-relative path resolves outside the project.
 
 The core checks the active spec and companion state before every write and
-before approval, and each confirmed file just before a model `edit` or `write`
+before approval, and each target file just before a model `edit` or `write`
 lands. Modified buffers, unavailable capability on a connected editor, failed
 requests or malformed replies block the write. The model cannot edit the spec
 or its state directly. While pairing, the core also asks after the model reads
-a project file: if its buffer is modified, or the editor cannot say, the model
+a file: if its buffer is modified, or the editor cannot say, the model
 is told it read the saved file. That never blocks the read.
 
 ## Pair controls and presentation
@@ -113,13 +112,13 @@ active. Frontends may bind keys to these commands, preserving an existing
 composer draft. The backend remains authoritative.
 
 While pairing, the `pair` status ends with who drives and what applies to them
-(`you drive · hints`, `model driving · after a slice`), then `N files
+(`you drive · hints`, `model driving · Everything I asked for`), then `N files
 confirmed`, `confirm files` or `review` while they apply. Show it as text:
 colour alone must not say who has control, and at narrow widths keep this part
 and shorten the spec and task part first.
 
-The profile dialog is an ordinary `ask` with three questions whose options are
-marked `(current)` or `(proposed)`. The model's proposed files, and a Spec write
+The profile dialog is an `ask` with a breadcrumb `title` and three `closed`
+questions whose options are marked `(current)` or `(proposed)`. The model's proposed files, and a Spec write
 outside the task under review, are ordinary `select` dialogs whose title lists
 what would change. None of these answers grants anything the core has not
 validated, and a cancelled or late answer grants nothing.
@@ -131,8 +130,13 @@ contracts. Control actions are not inferred from conversational replies.
 
 `ask` accepts `{"questions":[{"label":"Scope","question":"Which files?","options":["src","all"]}]}`:
 one to five questions, each with a short tab label and zero to five options.
-With no options the developer types an answer; `pair_ask` still requires two
-or more options for model-generated questions.
+An optional nonempty `title` appears above the tabs. Each question may set
+`closed: true` to omit `Other…` and allow only its options (it can still be
+skipped); absent or false keeps typed answers. With no options an open question
+is typed into; a closed question can only be skipped. `pair_ask` still requires
+two or more options and does not expose either new field to the model.
+These fields are additive: older editors that ignore them still work; profile
+parsing ignores any typed answer they return.
 The first option is the model's recommendation and arrives labelled
 `(recommended)`, unless it is already marked `(current)` or `(proposed)`, as in
 the core's profile dialog; show the options in the order given.  Show a tab per question and a final

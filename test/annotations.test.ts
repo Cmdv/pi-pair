@@ -32,6 +32,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	let response: () => Promise<string | undefined> = async () => '{"ok":true}';
 	const calls: { method: string; args: any }[] = [];
 	const notices: unknown[][] = [];
+	let pairingMenus = 0;
 	const ctx = {
 		cwd: "/no-project",
 		mode: "rpc", hasUI: true,
@@ -40,7 +41,8 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 		ui: {
 			setStatus() {},
 			notify(...args: unknown[]) { notices.push(args); },
-			select: async () => "Pair no spec", // The spec picker.
+			select: async (title: string, options: string[]) => title === "Pair" ? "Pairing"
+				: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec" : options[0],
 			async input(title: string, body: string) {
 				const method = title.split(":").at(-1)!;
 				calls.push({ method, args: JSON.parse(body) });

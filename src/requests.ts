@@ -8,8 +8,7 @@ export type Request = {
 	generation: number; // Pair's revision when this arrived; a later Stop, task or session change makes it stale.
 	text: string; // The developer's own words, matched to the message Pi delivers.
 	task?: string;
-	files?: string[]; // Files the developer confirmed through pair_files for this request, and only this one.
-	slice?: Slice; // Their baseline, taken when they were confirmed.
+	slice?: Slice; // File baselines captured before the request's first write to each target.
 	paused?: string;
 };
 
@@ -28,19 +27,18 @@ const ASSISTANCE = {
 };
 const CHECKPOINT = {
 	human: {
-		each_step: "Each step: help with one step, then wait.",
-		after_slice: "After a slice: lay out the whole approach within the assistance level, then wait, and review when they say they are done.",
+		each_step: "One step at a time: help with one step of this request, then wait.",
+		after_slice: "Everything I asked for: cover the whole request within the assistance level, then wait, and review when they say they are done.",
 	},
 	model: {
-		each_step: "Each step: make one change the developer can review at a glance (a function, a test or a fix), then stop for review.",
-		after_slice: "After a slice: carry on until what they asked for is done, then stop for review.",
+		each_step: "One step at a time: make one change for this request the developer can review at a glance (a function, a test or a fix), then stop for review.",
+		after_slice: "Everything I asked for: carry on until everything in this request is done, then stop for review.",
 	},
 };
 
-/** The one contract for a model call. Stale or paused requests read only; files the developer confirmed are the only way to edit. */
+/** The one contract for a model call. Stale, paused and human-driven requests cannot edit. */
 export function pairContract(request: Request, profile: Profile, stale: boolean, show: boolean): string {
 	const point = show ? "pair_show_code, or as path:line" : "path:line";
-	const files = request.files?.length ? request.files : undefined;
 	const body = stale
 		? "This request was made before Pair changed (stopped, task or session). Nothing it implied is granted. Do not edit files or run "
 			+ "commands or use web tools; say so, and ask the developer to send it again."
@@ -50,8 +48,8 @@ export function pairContract(request: Request, profile: Profile, stale: boolean,
 				+ `debugging. ${ASSISTANCE[profile.assistance]} Then stop and let them try. Read their saved changes before commenting; if `
 				+ `they may have unsaved changes, ask them to save or share the part that matters. Never escalate on your own. `
 				+ `${CHECKPOINT.human[profile.checkpoint]} ${ALWAYS}`
-		: "The model drives: before your first edit, propose the files with pair_files, a line on each, and change only the files the "
-			+ "developer confirms; if a write is refused, stop and say why rather than work around it. When you stop, "
+		: "The model drives: use edit/write for the requested changes; file approvals belong to the permission policy. "
+			+ "If a write is refused, stop and say why rather than work around it. When you stop, "
 			+ (show ? "annotate each consequential change with pair_show_code in annotate mode, only on lines you changed: "
 				: "cite each consequential change as path:line: ")
 			+ "what changed, why, and how it connects. Report what you checked and what is unverified, then stop. "
@@ -59,7 +57,6 @@ export function pairContract(request: Request, profile: Profile, stale: boolean,
 			+ `${CHECKPOINT.model[profile.checkpoint]} ${ALWAYS}`;
 	return [`Request ${request.id}; this contract is for this request only.`, `Profile: ${describe(profile)}.`,
 		...(request.task ? [`Task: ${request.task}.`] : []),
-		...(files ? [`Confirmed files: ${files.join(", ")}.`] : profile.driver === "model" && !stale ? ["No files confirmed yet."] : []),
 		body].join("\n");
 }
 

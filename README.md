@@ -1,9 +1,7 @@
 # pi-pair
 
 Pair with Pi without losing touch with your code: agree a spec, choose who
-drives, and confirm the model's file edits.
-
-The workflow below describes the checkout redesign, not the older v0.1.0 release.
+drives, and review the model's changes.
 
 ## Install
 
@@ -36,15 +34,14 @@ permission policy still apply.
 Restart Pi after installing; `pi list` shows what is installed.  To skip the
 permission prompts in front of pi-pair's own tools, add these to `permission`
 in `~/.pi/agent/extensions/pi-permission-system/config.json`.  `pair_ask`,
-`pair_profile` and `pair_files` each open their own dialog, so a permission
+and `pair_profile` each open their own dialog, so a permission
 prompt in front of them only asks you twice:
 
 ```json
 "pair_ask": "allow",
 "pair_write": "allow",
 "pair_show_code": "allow",
-"pair_profile": "allow",
-"pair_files": "allow"
+"pair_profile": "allow"
 ```
 
 From a checkout, use `pi install ./pi-pair` or, for one session,
@@ -52,25 +49,57 @@ From a checkout, use `pi install ./pi-pair` or, for one session,
 
 ## Pair
 
-- `/pair` asks what to pair on: **Pair with spec** lists the approved specs,
-  **Pair no spec** pairs without one, **New spec** asks for a name in a
-  **Pair · New spec** prompt, with the save location and an example (cancelling
-  creates nothing), and **Edit spec** lists every spec, approved or not. In pi.el
-  the naming instructions open a tinted panel below the prompt, with
-  submit/cancel controls on the border between the two.
-  Only specs with a `.state.json` companion are listed; old-format Markdown
-  stays hidden until converted.
-- `/pair <name>` opens or creates that spec directly.
+- `/pair` turns Pair on immediately and opens its menu. Before you choose any
+  work, its home status is **Pair**, with `/pair Menu · /pair:exit Exit Pair`.
+  Home needs no profile and leaves ordinary Pi's tools, prompts and writes
+  unchanged. Esc leaves you at home; opening and dismissing the menu while
+  already working keeps that activity.
+- The home menu has **Pairing** and **Spec**. Pairing offers **With a spec**
+  (approved, open specs only) and **Without a spec** (choose a profile first;
+  cancelling keeps the previous activity). Spec offers **New spec**, **Edit
+  spec** and **Completed specs**. Browsing changes neither approval nor the
+  active spec; actions that start work select the activity.
+- Every menu has a breadcrumb such as `Pair › Spec › flow`. `← Back` goes up
+  one level; Esc or `q` closes the whole stack. Actions return to their menu,
+  including Show spec file and cancelled text inputs. Model requests leave
+  for the prompt and return to their originating menu when the turn settles.
+  A `─`-only row separates tasks from actions; choosing it in a plain terminal
+  select does nothing.
+- Spec lists are newest first by full creation time, then name, with a
+  `dd/mm/yy` prefix. **Edit spec** marks each row **approved** or **draft**;
+  unreadable specs remain listed as drafts for repair or deletion. Only
+  Markdown with a `.state.json` companion is listed.
+- **Mark spec as done** is in each populated spec's menu. It moves that spec to
+  **Completed specs**, preserving its agreement, task completion and profile.
+  If tasks are still open, it shows their count and asks whether to mark the
+  spec done anyway. Confirming is allowed; those tasks stay unfinished.
+  Back or cancellation changes nothing. A completed spec offers **Restore**, **Delete spec** and **Show spec file**.
+  **Delete spec** is available on every spec, including empty and broken ones;
+  it asks for confirmation, checks both editor buffers, then removes the
+  Markdown and companion state. Deletion is not recoverable through Pair.
+  Completing or deleting the active spec leaves Pair at home. Both actions
+  return to the originating list, which no longer shows that spec. If the list
+  is empty, it returns to the parent menu instead of showing only Back.
+- `/pair <name>` opens or creates that spec directly. `/pair:tasks` opens the
+  current spec's menu, with Back leading to its spec list.
 - `/pair:profile` changes who drives, how much assistance and when Pair checks
   in; see [Pairing](#pairing).
 - `/pair:exit` leaves Pair and returns to ordinary Pi.
 
-The badge identifies the spec, the open task and how many tasks are agreed, and
-while pairing says who drives. Pair and the selected spec are saved with the
-session; the profile is saved with the spec. **Pair with spec** and **Pair no
-spec** both pair under the same rules: either driver can inspect, search and
-run non-destructive checks; the model's `edit`/`write` calls require files you
-confirm. Shell approvals follow your permission policy.
+**Pair** is the mode and its home; **Pairing** is working through tasks, with or
+without a spec; **Spec** is writing the plan. The status reads `Pair` at home,
+`Spec: <name>` while writing, and `Pairing: <spec> · n/total · <who drives…>`
+(or `Pairing · <who drives…>` without a spec) while working. A finished plan
+shows `done` in place of `n/total`.
+
+The activity, selected spec and task are saved with the session; the profile
+is saved with the spec. Resuming home opens no menu and grants nothing. Older
+session entries retain their meaning: no spec means Pairing without one;
+an unapproved spec means Spec; an approved spec means Pairing.
+
+**With a spec** and **Without a spec** both pair under the same rules: either driver can inspect, search and
+run non-destructive checks. When the model drives, `edit`/`write` are available
+without a separate file proposal. File and shell approvals follow your permission policy.
 
 Works in Pi's terminal UI and RPC frontends. Editor plugins add highlights
 and notes; see [Editors](#editors).
@@ -78,8 +107,13 @@ and notes; see [Editors](#editors).
 ## Specs
 
 A new spec starts as `.pi/pi-pair/specs/<name>.md` with a title and empty Goal,
-plus `<name>.state.json`. A connected editor opens the new spec once, when it is
-created. Code asks **What are you trying to solve?** without calling a model.
+plus `<name>.state.json`. **New spec** asks for its name under
+`Pair › Spec › New spec`, followed by `Saved as .pi/pi-pair/specs/<name>.md`;
+there is no example or default name. Blank or cancelled input creates nothing.
+A connected editor opens the new file once, then its empty-spec menu appears.
+Choose **Set the goal…** to answer **What are you trying to solve?**; your text
+is sent to the model to record the goal and propose tasks. **New task** asks
+for the goal first if it is missing, then for the task name.
 
 From there the spec is written as you talk:
 
@@ -88,25 +122,26 @@ From there the spec is written as you talk:
    reading the code once rather than once per task. The chat shows progress
    as it goes: **Found 3 tasks. Filling them in…**, then **Finished 1: …**
    for each.
-2. The saved Markdown contains the plan. It is not automatically reopened after
-   model turns or task navigation. **Show spec file**, the last item in both
-   task lists, opens it without taking chat focus or discarding unsaved changes;
-   without a connected editor it shows the file's path.
-3. The task list opens: each task starts with its number from the spec (also in
-   **Pair tasks**), not a row index. Pick a task, add one, **Describe changes…**
-   across several tasks, or approve the spec. A change request returns to the list
-   when the model finishes.
-4. A task opens on its **Summary**, with **Answer open questions** first when
-   needed, then **Agree**, **Describe changes…**, and **Back to the list**.
-   In pi.el, `TAB` or clicking **[more]** expands the full task.
+2. **Show spec file**, immediately before Back, opens the saved Markdown and
+   leaves the same menu open, without discarding editor changes. Without an
+   editor it shows the path. Model turns and task navigation never reopen the
+   file automatically.
+3. Task rows use the spec's task numbers, not row positions. Below the gap are
+   **New task**, **Make changes…**, **Approve spec** when eligible, **Mark spec
+   as done**, **Delete spec**, and **Show spec file**. A list-level change is
+   whole-spec scope; a task-summary change is scoped to that task.
+4. A written task opens on its **Summary** without starting work or withdrawing
+   approval. It offers **Answer open questions** when needed, **Agree** when
+   not yet agreed, **Make changes…**, and **← Back**. In pi.el, `TAB` or clicking
+   **[more]** expands the full task. An empty task instead starts a request to
+   fill it in, then returns to its summary.
 5. Questions and their options come from the spec, not another model turn.
-   Code asks and records your answers; answering them all agrees the task and
-   returns to the list. You can also agree directly with questions still open.
-6. Agreeing a task returns to the list, where **Approve spec** appears. Once
-   every task is agreed the list opens on that choice. Approving the spec puts
-   you into pairing mode with it, and the message gives the order the model
-   advises, from the spec's Order section (see below). A task added later is
-   empty, and the model fills that one in on its own.
+   Code records the answers; answering them all agrees the task. Answering and
+   Agree stay at that task's menu. You can agree with questions still open.
+6. After one task is agreed, the Spec menu offers **Approve spec**. It does not
+   interrupt navigation with a separate approval picker. Approval starts
+   Pairing and gives the suggested order from the spec's Order section. The
+   originating Spec menu returns, without an Approve spec row.
 
 Messages from the core are badged **Spec** while a spec is being written, and
 **Pair** otherwise.
@@ -131,7 +166,7 @@ A spec is `# Title`, `## Goal`, `## Order` and the tasks. Task headings are
 `## 1: Name`, numbered in the order to do them; `## Order` is the model's note
 on why that sequence, written with the task list. Each task has `### Summary`,
 `### Task`, `### Research`, `### Proposed solution`, `### Questions`,
-`### Edge cases`, and `### Done when`. Summary is optional for existing specs;
+`### Edge cases`, and `### Done when`. Summary is optional;
 without it, the dialog uses the first paragraph of Task.
 Question/edge markers are `- [ ] Q1:` and `- [ ] E1:` in their respective
 sections; whatever shape the model writes the Questions section in, it is saved
@@ -146,13 +181,13 @@ itself is agreed. Names and task content stay in Markdown. Manual task edits
 reopen that task's agreement; editing the Goal reopens the spec's; editing the
 Order reopens nothing, as it is advice rather than content. Invalid
 Markdown or state blocks advancement. Missing state means nothing has been
-agreed. Old-format specs must be converted manually.
+agreed.
 
-**Talk naturally; there are no intent menus.** Once the breakdown exists, a
-turn may write the task you are reviewing; from the task list, any part of the
-spec. While you review one task, writing anything else—another task, the goal,
-the order, a new task—has to be asked for: Pair shows **Allow this write** or
-**Cancel**, naming what it would change, one write at a time.
+**Talk naturally; there are no intent menus.** A change request from a task
+summary is task-scoped; from the Spec list it is whole-spec scoped. Browsing
+another menu does not change an active request's scope. Writing outside that
+scope has to be asked for: Pair shows **Allow this write** or **← Back**, naming
+what it would change, one write at a time.
 Cancelled, or answered after you stopped Pair, nothing is written. The model
 resolves "task 2" or "the retry one" from the contract; `/pair:tasks` goes back
 to the list.
@@ -163,7 +198,7 @@ implementation and direct file edits are blocked, and so is reading anything
 under `.pi/pi-pair`: the contract carries the spec's content, and the files
 there are yours. The contract never outlives its request. Once the spec is
 approved, [Pairing](#pairing)'s rules apply instead: shell inspection is available,
-and `edit`/`write` are limited to files you confirm.
+and model-driven `edit`/`write` approvals follow your permission policy.
 
 In pi.el the composer has a distinct Pair tint, persistent spec/task label and
 one line of shortcuts. Keys leave any chat draft untouched:
@@ -198,23 +233,29 @@ blocked and stopped, alongside Pi's normal transcript. Inspect the JSONL path
 with `/session`; records may contain private text/code.
 
 Pairing works with or without a spec, and approving a spec attaches it, as does
-**Pair with spec**. The Spec machinery stands down: its contract and
+**Pairing › With a spec**. The Spec machinery stands down: its contract and
 `pair_write` go, and [Pairing](#pairing)'s rules apply instead. Approving the
 spec agrees the plan; it is not permission to edit your source. The system
 prompt carries the plan: the spec's path, goal, order and numbered tasks, with
-the next one marked. The status line reads `Pair: <spec> · 2/3 · you drive · hints`. The
-task list is now **Pair tasks**, the plan as progress, apart from the **Spec
-tasks** list used while writing. Picking a task offers **Implement task**, which
+the next one marked. The status line reads `Pairing: <spec> · 2/3 · you drive · hints`. The
+task list is now `Pair › Pairing › <name> tasks`, the plan as progress,
+apart from `Pair › Spec › <name>` used while writing. Picking a task offers **Implement task**, which
 starts work on it in this session, **Implement task + prompt**, which first
 asks for a note to send with it, and **Mark task as done**, which records it
 against the version you see and also agrees it. Starting a task chooses the
 work, not the driver: the profile decides who writes the code. Done tasks show in green, and
 picking one offers **Reset task** for a mistaken mark. Marking and resetting
-return to the list. `/pair:next` carries the spec and its next unfinished task
-into a fresh session without starting a model turn. **Edit spec** on an approved
-spec withdraws the approval and reopens it in Spec mode; editing an agreed task
-by hand reopens that task's agreement, and once no task is left agreed the spec
-is back in Spec mode too.
+stay at the task menu; Back returns to the list. `/pair:next` carries the spec
+and its next unfinished task into a fresh session without starting a model
+turn. Below the gap, **Make changes…** is offered here too, even when every
+task is done: it asks what should change in the plan and reopens the same spec
+in this session, whole-spec scope, Spec tools and no implementation grants, with
+no exit, restart or Edit spec detour. Opening **Edit spec** preserves approval.
+A submitted **New task** or **Make changes…** request, or opening an empty task
+for the model to fill in, withdraws approval and starts Spec activity. Blank,
+cancelled or stale inputs change nothing. Only you agree changed tasks and
+approve the spec again. Hand edits still invalidate changed task agreements; once no
+task is left agreed, Pairing falls back to Spec.
 
 With a connected editor, writing requires its `buffer_state` capability. Unsaved
 spec/state buffers or a failed check block the write. Without an editor, the
@@ -227,7 +268,8 @@ and you decide who writes it.
 
 ### The profile
 
-One dialog, a tab for each choice:
+One choice-only dialog, headed `Pair › Pairing › Profile` (or
+`Pair › Pairing › <spec> › Profile`), with a tab for each choice:
 
 - **Who's driving**: you, or the model.
 - **Assistance**, while you drive. It covers investigating and debugging as well
@@ -236,26 +278,36 @@ One dialog, a tab for each choice:
   find the problem; it asks before showing an example that would be the whole
   solution. **Solution**: the code for you to type, or the diagnosis, explained.
   When the model drives, assistance has no effect.
-- **Checkpoint**: **Each step** or **After a slice**. While you drive: help with
-  one step, then wait; or the whole approach at your assistance level, then a
-  review when you say you are done. While the model drives: one change you can
-  review at a glance (a function, a test or a fix); or until what you asked for
-  is done. Either way it then stops for review.
+- **Checkpoint**: **One step at a time** or **Everything I asked for**. This
+  controls where the model stops within your request, not how much of the spec
+  it implements. A request is one message: **Implement task** asks for the whole
+  task; a typed message may ask for less. Without a spec there are no tasks.
+  While you drive: help with one step, or cover the whole request within your
+  assistance level, then wait. While the model drives: one reviewable change,
+  or everything in this request, then stop for review. The saved keys remain
+  `each_step` and `after_slice`; existing profiles need no migration.
 
 With a spec, the profile is saved in `<spec>.state.json` and the latest choice
 wins; `/pair` asks only when the spec has none, so a task picked up later, or
-with `/pair:next` in a fresh session, needs no choosing. Without a spec, `/pair`
-asks and the answer lasts for the session. Cancelling that first dialog uses
-*you drive · hints · each step* and saves nothing. The dialog opens on the
-current values, marked `(current)`; a typed `Other…` answer is ignored.
+with `/pair:next` in a fresh session, needs no choosing. **Without a spec**
+always opens the profile dialog; its last choice is kept for the session.
+Cancelling saves nothing and returns to `Pair › Pairing` without starting or
+changing an activity. The dialog opens on the current values, marked
+`(current)`, with no `Other…` row. Older editors that ignore the closed-question
+flag may still offer typing; those answers are ignored.
 
-`/pair:profile` (`C-c C-s` in pi.el) changes it. The model can only propose a
+`/pair:profile` (`C-c C-s` in pi.el) or **Profile** in the Pairing tasks menu
+changes it; cancelling or submitting there returns to that menu. The model can only propose a
 change, with `pair_profile` and a one-line reason: the same dialog opens on its
 proposal, marked `(proposed)`, with the reason above the first tab. Only Submit
 changes anything, and the change applies at once, within the same turn, to the
 model's tools and its next call. Cancel keeps the profile, and the model carries
-on within it. Choosing to drive yourself while the model has files closes them
+on within it. Choosing to drive yourself pauses the active model-driven request
 at once.
+
+Follow-up: a learning assistance level still needs a design, then an enum value
+in `profileSchema`, a matching `ASSISTANCE` contract and a label. It is not
+available yet.
 
 ### What the model can do
 
@@ -275,30 +327,31 @@ Pair controls tool availability and guards `edit`/`write` at the write itself:
   changes with `pair_profile`. Delegation, replacements for Pi's built-in tools
   and unrelated extension tools are refused.
 - While you drive, `edit` and `write` are unavailable.
-- While the model drives, it proposes files with `pair_files` before its first
-  edit, each with a line on why. Pair checks them as it checks a write, then
-  lists them and asks **Confirm** or **Cancel**. Only confirmed files can be
-  changed through Pi's own `edit`, and `write` for files that did not exist
-  yet. Proposing more files asks again, for the new ones only. A wrong list is
-  cancelled and corrected in chat.
-- Every `edit`/`write` is checked again just before it lands. The real path, symlinks
-  resolved, must be a confirmed file inside the project, or under a root already
-  approved for the spec, and never under `.pi/pi-pair` in any project. The file
-  must not have changed since it was confirmed or last written by the model, so
-  your saved edits win. With a connected editor it must have no unsaved changes;
+- While the model drives, its guarded `edit` and `write` tools are declared
+  before the first model call, including after hand-back or resume. Visibility
+  is not permission: execution still requires a live, unpaused request.
+  There is no file list to confirm and no `pair_files` tool. Configure
+  `pi-permission-system` to allow, ask about or deny those calls.
+  Pair does not grant permissions on that extension's behalf.
+- File approvals, inside or outside the project, follow your permission policy.
+  Pair still protects `.pi/pi-pair` files in every project and refuses a path
+  typed inside the project that resolves outside it through a symlink.
+- Every `edit`/`write` is checked again just before it lands. The file
+  must not have changed since the model's first edit/write call to it in this
+  request or its last write, so subsequent saved edits win. With a connected editor it must have no unsaved changes;
   a check that fails or cannot be made blocks the write. `write` never replaces
   an existing file. Your ordinary permission prompts and other extensions'
   refusals still apply.
 - Notes on the model's changes go only on lines it changed.
-- Confirmed files close when the turn ends, when you send another message, when
+- Edit access ends when the turn ends, when you send another message, when
   you choose to drive and on `/pair:exit`. A message queued before `/pair:exit`
   reaches the model stale and cannot edit; a new one afterwards is ordinary Pi.
 
 **Shell safety belongs to your permission policy.** Configure
 `pi-permission-system` to allow inspection and ask or deny destructive commands.
-Pair does not classify shell commands or enforce a read-only shell. Its file
-confirmations and unsaved-buffer checks guard `edit`/`write`, not shell effects;
-without a restrictive permission policy, bash can change unconfirmed files.
+Pair does not classify shell commands or enforce a read-only shell. Its stale-file
+and unsaved-buffer checks guard `edit`/`write`, not shell effects;
+without a restrictive permission policy, bash can bypass those checks.
 Stale or paused Pair requests cannot run shell commands or web tools.
 
 Reads and searches can name any path the Pi process can read, outside the
@@ -322,7 +375,7 @@ well a model follows them is checked in live conversations, not by the tests.
 
 ### Hand-back and checks
 
-When a turn with confirmed files ends, Pair says what changed: each file with
+When a turn that attempted writes ends, Pair says what changed: each file with
 the lines that enclose its changes, new and emptied files, anything that changed
 after the model's last write (not attributed to it), and whether the turn was cut
 short. The status shows `review`. The model annotates what it changed (what,
@@ -336,8 +389,7 @@ Pair does not measure what you learn; passing tests and accepted changes are not
 treated as understanding.
 
 The status says who drives and what applies to them, `you drive · hints` or
-`model driving · after a slice`, then `2 files confirmed`, `confirm files` or
-`review` while they apply.
+`model driving · Everything I asked for`, followed by `review` when applicable.
 
 ## Editors
 
@@ -371,20 +423,17 @@ replays the editor protocol through the sibling pi.el checkout (or
 `PI_PAIR_EMACS_DIR`) when Emacs is installed, and skips otherwise. pi.el's own
 suite is described in its `AGENT.md`.
 
-### Changes from earlier checkouts
-
-- The presets (Guide me, Build together, Drive and review) and per-session
-  settings are now one profile, saved with the spec. `/pair:settings` is now
-  `/pair:profile`.
-- The handoff dialog before each model slice, with its file browser and typed
-  paths, is gone: the model proposes its files with `pair_files`. Files a spec's
-  state remembers from it (`targets`) are ignored and never a grant.
-- The local classifier is gone, with its scripts and dependencies. Pair no
-  longer tries to read your intent from a message: the model reads it under the
-  contract, and code enforces the tools and files. If you downloaded the
-  classifier's model, delete it by hand: about 1.75 GB under
-  `~/.pi/agent/pair/models/gliner2.5-decide/` (or under
-  `$PI_CODING_AGENT_DIR/pair/models/`).
+`src/menu.ts` defines the shared menu conventions: breadcrumb titles joined by
+` › `, a last-row `← Back` below the root, and `─`-only separator rows.
+Undefined selection (Esc or q) closes the stack; Back goes up one level.
+Menus with no selectable rows return to their parent (or close at the root).
+Actions re-show their menu, including cancelled text inputs. Only a model
+request returns `done`; that action records its originating menu for the
+settled-turn return. Each caller supplies a revision guard and checks it again
+after its own awaits. `parent` is reserved for an action that removed the
+current menu's subject (Delete, Mark spec as done, Restore). The core's home,
+section, spec-list, spec and task menus all use this helper; no old picker flow
+runs alongside it. Tests cover the toy tree and the real menu paths.
 
 ## Licence
 

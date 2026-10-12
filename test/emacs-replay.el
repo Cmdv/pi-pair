@@ -1,19 +1,21 @@
 ;;; emacs-replay.el --- Offline adapter envelope replay -*- lexical-binding: t; -*-
 ;; Invoked by emacs.test.ts in a disposable project, without user init files.
+(setq load-prefer-newer t)
 (require 'pi)
 
 (let* ((requests-file (pop command-line-args-left))
        (replies-file (pop command-line-args-left))
        (cli (pop command-line-args-left))
        (core (pop command-line-args-left))
-       ;; A chat input on screen, as in a real session: code opens beside it, and focus stays there.
-       (input (switch-to-buffer (get-buffer-create "*pi input: replay*")))
-       (session (pi-session--make :directory default-directory :input input))
+       (session (pi-session--make :directory default-directory :name "replay"))
+       (pi-dialog-grace-period 0)
        (source (find-file-noselect (expand-file-name "code.txt")))
        (requests (with-temp-buffer
                    (insert-file-contents requests-file)
                    (json-parse-buffer :object-type 'alist :array-type 'list)))
        replies events)
+  (pi--make-buffers session)
+  (switch-to-buffer (pi-session-transcript session))
   (with-current-buffer source
     (goto-char (point-max))
     (insert "unsaved\n"))
@@ -22,7 +24,16 @@
                (push `((id . ,id) (value . ,(alist-get 'value fields))
                        (count . ,(hash-table-count (pi-session-annotations session))))
                      replies))))
-    (dolist (request requests) (pi--ui-request session request)))
+    (dolist (request requests)
+      (pi--ui-request session request)
+      (when-let ((dialog (car (pi-dialog-buffers session))))
+        (with-current-buffer dialog
+          (unless (string-search "Pair › Pairing › Profile\n\n←" (buffer-string))
+            (error "Ask title missing above tabs"))
+          (let ((closed (nth 3 (car pi-dialog--questions))))
+            (unless (eq (not (member "Other…" pi-dialog--options)) closed)
+              (error "Ask closed flag was ignored")))
+          (dotimes (_ 4) (pi-dialog-confirm))))))
   ;; Now exercise the real core's handshake and local clear command, no model.
   (let* ((pi-rpc-program cli)
          (process-environment (cons "PI_PAIR_EDITOR=emacs" process-environment))
@@ -42,10 +53,10 @@
           (pi--annotate session '((id . "real-clear") (path . "code.txt")
                                  (start_line . 3) (end_line . 3)
                                  (note . "Clear this through real RPC") (kind . "note")))
-          ;; /pair asks for a spec; answer No spec.
+          ;; Open Pair home, then dismiss it without starting an activity.
           (cl-letf (((symbol-function 'pi--open-dialog)
                      (lambda (_session _request &rest args)
-                       (funcall (plist-get args :callback) "No spec"))))
+                       (funcall (plist-get args :callback) nil))))
             (dolist (command '("/pair" "/pair:clear all"))
               (let ((response (pi-rpc-request-sync
                                process "prompt" `((message . ,command)) 15)))

@@ -83,9 +83,9 @@ export async function bufferState(send: Send, paths: string[], signal?: AbortSig
 }
 
 /** Ask QUESTIONS in the editor's tabbed dialog, waiting for the developer's answers. */
-export async function ask(send: Send, questions: Question[], signal?: AbortSignal): Promise<Answers> {
+export async function ask(send: Send, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
 	const shown = questions.map((question) => ({ ...question, options: labelled(question.options) }));
-	const { answers } = checked(askReplySchema, await call(send, "ask", { questions: shown }, signal, 0), "Invalid adapter ask reply.");
+	const { answers } = checked(askReplySchema, await call(send, "ask", { questions: shown, ...(title ? { title } : {}) }, signal, 0), "Invalid adapter ask reply.");
 	if (answers.length !== questions.length) throw new Error("Adapter ask reply does not match the questions.");
 	return answers.map((answer) => answer && { ...answer, answer: chosen(answer.answer) });
 }

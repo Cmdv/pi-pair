@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Value } from "typebox/value";
 import {
-	annotationSchema, askRequestSchema, bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
+	annotationSchema, askReplySchema, askRequestSchema, bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
 	presentSchema, replySchema, showSchema,
 } from "../src/protocol.ts";
 
@@ -46,11 +46,16 @@ test("Emacs schema conformance and real core RPC handshake/clear, without a mode
 	for (const paths of [[], ["code.txt", "code.txt"], ["../x"]]) {
 		cases.push({ method: "buffer_state", args: { paths }, valid: false, count: 3 });
 	}
-	// An absolute path is an approved external target: accepted, and its open/modified state reported, never visited.
+	// An absolute path is a target outside the project: accepted, and its open/modified state reported, never visited.
 	cases.push({ method: "buffer_state", args: { paths: [join(cwd, "code.txt")] }, valid: true, count: 3,
 		buffers: [{ path: join(cwd, "code.txt"), open: true, modified: true }] });
-	// A valid ask waits for the developer, so only rejections replay here.
+	// The replay submits the first option through the real dialog for valid asks.
 	const question = { label: "Scope", question: "Which files?", options: ["src", "all"] };
+	for (const closed of [true, false]) cases.push({ method: "ask", args: {
+		title: "Pair › Pairing › Profile", questions: [{ ...question, closed }, question, question],
+	}, valid: true, count: 3 });
+	for (const title of ["", null, 1]) cases.push({ method: "ask", args: { title, questions: [question] }, valid: false, count: 3 });
+	for (const closed of [null, 1, "true"]) cases.push({ method: "ask", args: { questions: [{ ...question, closed }] }, valid: false, count: 3 });
 	for (const questions of [[], Array(6).fill(question), [{ ...question, label: "A label far too long" }], [{ ...question, options: Array(6).fill("src") }], [{ ...question, extra: true }]]) {
 		cases.push({ method: "ask", args: { questions }, valid: false, count: 3 });
 	}
@@ -85,6 +90,9 @@ test("Emacs schema conformance and real core RPC handshake/clear, without a mode
 		else if (cases[i].buffers) {
 			assert.ok(Value.Check(bufferStateReplySchema, value), `case ${i}: ${reply.value}`);
 			assert.deepEqual(value.buffers, cases[i].buffers);
+		} else if (cases[i].method === "ask" && cases[i].valid) {
+			assert.ok(Value.Check(askReplySchema, value));
+			assert.deepEqual(value.answers, Array(3).fill({ answer: "src", typed: false }));
 		} else {
 			assert.ok(Value.Check(replySchema, value));
 			assert.equal(value.ok, cases[i].valid, `case ${i}: ${reply.value}`);
