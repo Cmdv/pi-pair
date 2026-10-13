@@ -1,0 +1,212 @@
+# Pair for Emacs
+
+An optional add-on to [pi.el](https://github.com/Cmdv/pi.el), not another chat
+frontend. It uses the same session, single merged chat buffer and RPC process.
+Native Pi, including its optional Doom layer, does not require this package.
+
+## Three installations
+
+1. **Native Emacs frontend:** Pi **0.2.0+**, with Emacs **29.1+**. Version 0.1.0's
+   bundled adapter is not compatible with this extracted package.
+2. **This Emacs add-on:** `pi-pair.el` and `pi-pair-show.el` from this directory.
+   Its package metadata declares the frontend dependency; direct loading also
+   rejects an older frontend. Both files must be available together.
+3. **External Pi backend:** install this repository as a Pi package, separately:
+
+   ```sh
+   pi install /absolute/path/to/pi-pair
+   ```
+
+   Alternatively load its `src/index.ts` through Pi's `--extension` option.
+   Do not install and explicitly load the same backend twice. Backend setup and
+   permission-policy configuration are in the [root README](../../README.md).
+
+Pi/npm installation may distribute these Lisp files, but it does **not** add
+them to Emacs's `load-path`, enable editor integration, or install the frontend.
+Use a revision of each checkout containing the versions above; installing an
+older release tag does not provide this interface.
+
+### Plain Emacs first
+
+With both checkouts (or equivalent installed Lisp directories) available:
+
+```elisp
+(add-to-list 'load-path "/absolute/path/to/pi.el")
+(add-to-list 'load-path "/absolute/path/to/pi-pair/editors/emacs")
+(require 'pi)
+(global-set-key (kbd "C-c c") pi-command-map)
+(require 'pi-pair)
+(pi-pair-setup)                 ; before M-x pi
+```
+
+No Doom, Evil, Company or test directory is needed. The paths are explicit
+installation choices; runtime libraries do not search sibling/npm locations.
+Then `M-x pi` launches an opted-in child. `C-c C-p` opens Pair's backend menu
+when `/pair` is available, including before Pair activity starts.
+
+Requiring the add-on alone does not opt in. `pi-pair-setup` is idempotent and
+enables existing and future chats without launching or restarting any child.
+For just one chat, use `M-x pi-pair-mode` in that chat instead of global setup.
+An already-running child needs a **deliberate** `/reload` or native restart to
+negotiate; merely enabling the mode does not renegotiate. Configure
+`pi-show-code-when-off` before launch when you want code display outside Pair.
+
+### Optional Doom
+
+In `packages.el`:
+
+```elisp
+(package! pi :recipe (:host github :repo "Cmdv/pi.el"))
+(package! pi-pair :recipe (:host github :repo "Cmdv/pi-pair"
+                          :files ("editors/emacs/*.el")))
+```
+
+In `config.el`, after updating packages with `doom sync` and restarting Emacs:
+
+```elisp
+(require 'pi)
+(pi-doom-setup)
+(require 'pi-pair)
+(pi-pair-setup)
+;; Optional source/project command prefix; the native Pi menu stays native.
+(map! :leader :prefix ("π P" . "Pair")
+      :desc "Menu" "p" #'pi-pair-menu
+      :desc "Notes" "l" #'pi-note-list
+      :desc "Clear highlights" "h" #'pi-clear-highlight)
+```
+
+The setup functions may run in either order. Pair's chat-local keys need no
+Doom bindings. Native Doom classification/workspace membership and view-aware
+Backspace remain independent. The optional Escape contribution clears only
+highlights for the current chat/source; otherwise Doom's normal Escape runs.
+
+## Safety and upgrades
+
+- **No configured editor:** backend Pair cannot see unsaved Emacs text. It
+  still checks saved files; ordinary Pi remains usable.
+- **Advertised editor:** failed/unavailable/malformed/cancelled safety checks
+  block guarded backend writes. Never fabricate an unmodified-buffer reply.
+- **Editor mode, backend availability and Pair activity are separate.** With
+  the add-on but no backend, ordinary chat works and Pair controls report that
+  `/pair` is unavailable. Pair home says `Pair` and grants no task/edit access.
+- `/pair:exit` ends backend Pair activity, not the editor connection. It leaves
+  persistent notes and `showWhenOff` support intact. Disabling integration is
+  refused while its advertised process is live; stop that process first.
+- Save/copy unsent drafts and close chats with the old frontend before updating
+  Lisp. Update/rebuild the complete native package and this add-on, then restart
+  Emacs. No live session-record migration, hot unload or automatic restart is
+  provided. `/reload` reloads the external Pi process, not Emacs Lisp.
+- Remove obsolete bundled `pi-pair.el`, `pi-show.el` and their `.elc` copies from
+  the **old package installation**, after checking its path. Rebuild stale
+  native bytecode too. Do not delete arbitrary files or rely on load-path order
+  to choose between duplicate adapters. Verify `(symbol-file 'pi)` resolves to
+  the new frontend, and `(symbol-file 'pi-pair-setup)` / `(symbol-file 'pi--annotate)`
+  resolve to this add-on's installation. Resuming restores saved conversation,
+  not unsent drafts.
+
+## Controls and presentation
+
+| Key | Backend command |
+| --- | --- |
+| `C-c C-p` | `/pair` — menu, even before activity when available |
+| `C-c C-a` | `/pair:approve` — only the offered task/spec approval |
+| `C-c C-l` | `/pair:tasks` in the prompt; native redraw in the transcript |
+| `C-c C-s` | `/pair:profile` — driver, assistance, checkpoint |
+| `C-c C-x` | `/pair:exit` — exit safely without consuming the draft |
+
+`pi-pair-command-map` is also available for an optional user-chosen prefix.
+Controls preserve draft/cursor/selection/history; the backend validates their
+availability. Ordinary chat does not approve a task or spec. Approval agrees a
+plan, not permission to edit source. Model-driven `edit`/`write` follow the
+current permission policy and request/profile checks; there is no separate
+file-proposal workflow or confirmed-file counter.
+
+Home, **Spec** (writing a plan), and **Pairing** (working with/without a spec)
+are distinct backend states. New specs open once on creation; **Show spec file**
+is the explicit later action. Task navigation and model turns do not reopen
+the file automatically. Modified visiting buffers are never reverted.
+
+The current Emacs layout keeps a muted `[Pair]` context row **below the bottom
+rule**, without tinting the prompt. This preserves the developer-selected
+layout. The status/header retains activity, queues and other extension badges;
+Pair shortcuts appear as Emacs keys in the footer, including `C-c C-p Menu`.
+Menus and protected input questions occupy the native pinned composer; their
+hints sit above the rule. The Back row is hidden but its `← back` hint/action
+remains available while searching. Closing a menu or deleting the final draft
+character preserves border/hint visibility and the draft's selection.
+
+Visible Pair custom messages retain their complete bodies and Spec/Pair badges;
+hidden contracts never render. Typed and shortcut `/pair:exit` both clear queues
+first, retaining cancelled text in the transcript. Failed queue clearing never
+sends exit. Backend status removal releases that owner's pending controls and
+restores its draft; it does not clear persistent annotations.
+
+## Code, notes and replies
+
+`pair_show_code` in `show` mode highlights ranges and opens the first without
+taking focus. The chat must be visible. The next show replaces that owner's
+highlights; `M-x pi-clear-highlight` or idle chat Escape clears them.
+`pi-code-highlight` controls the soft background. Paths/ranges, local readable
+files and resolved project/symlink boundaries are validated before display.
+Showing code neither saves nor synchronizes unsaved buffers.
+
+`annotate` mode uses `present`: it installs notes, opens a locations pane below
+the source and selects its first location. Pause over a note outside Evil
+insert/replace state to show its text. Optional `posframe` uses a child frame
+when the full note fits; otherwise a source-local overlay box or the echo area
+is used. Source syntax colours and contents are preserved. A note may remain
+visible while focus moves elsewhere; leaving its range or hiding its source
+closes the display. `pi-note-highlight` and `pi-note-popup` control its faces.
+
+In a source note: `r` opens a reply composer, `d` dismisses the note, `l` opens
+locations, and `C-g` toggles the note closed/open. While closed, only `C-g`
+remains intercepted. Insert/replace state restores ordinary source keys.
+In locations: `n`/`p` selects, `RET` visits, `r` replies, `d` dismisses and `q`
+closes. `M-x pi-note-list` reopens the current owner's list.
+
+Replies use native source-context composition. `C-c C-c` sends and `C-c C-k`
+cancels. Live markers recapture the note's current, possibly unsaved range at
+send time; a closed source refuses sending and a failed send retains text.
+Ordinary `pi-add-context` instead snapshots a selected region on opening, or
+attaches only a file reference with no selection; it works without Pair.
+
+`/pair:clear all` or `/pair:clear <id>` clears only that connection's notes,
+not plain show highlights or another owner's overlays. Transcript reset clears
+transient highlights; backend Pair exit preserves notes; process/session teardown
+cleans only its owner's notes, popups, source hooks and live reply markers.
+
+## Development checks
+
+Runtime code requires neither tests nor fixed checkout paths. To run add-on ERT,
+supply the frontend and its **test fixtures** explicitly for tests only:
+
+```sh
+emacs -Q --batch --eval '(setq load-suffixes (list ".el"))' \
+  -L "$FRONTEND" -L "$FRONTEND/test" -L editors/emacs -L editors/emacs/test \
+  -l pi-pair-test -l pi-show-test -l pi-pair-ui-test -l pi-pair-integration-test \
+  -l pi-pair-package-test \
+  -f ert-run-tests-batch-and-exit
+npm test
+npm run check
+```
+
+The offline replay honors `PI_PAIR_EMACS_DIR` (native frontend) and `EMACS`;
+it resolves this repository's adapter separately, asserts actual library
+origins and exercises native-only, installed/inactive, enabled/no-backend and
+enabled/backend combinations. Missing optional Emacs/frontend environments
+skip honestly; missing packaged adapter files fail. Graphical/full-Doom checks
+must be reported separately from batch skips. See the native `AGENT.md` for
+recorded extraction checks and remaining manual acceptance.
+
+## Verification status
+
+The extracted source and isolated compiled suites, four-state offline replay,
+TypeScript check and package-content check passed. Graphical plain/optional
+Emacs checks passed, but release acceptance is **not complete**: configured
+Doom exposed immediate composer-height and note-reply relative-path failures,
+and its workspace-selector check skipped. The backend-wide test run also has
+menu/spec failures and a timeout outside this packaging change. Exact results
+and remaining manual/live-model checks are recorded in the frontend's
+[AGENT.md](https://github.com/Cmdv/pi.el/blob/main/AGENT.md#task-3-packaging-and-verification--incomplete).
+
+License: GPL-3.0-or-later; see [LICENSE](../../LICENSE).

@@ -765,7 +765,8 @@ test("Without a spec asks for a profile before activation; cancelling stays in P
 	assert.equal(h.gate("write"), undefined); // Still home: ordinary Pi, not an unchosen Pairing activity.
 	await pairNoSpec(h, driving);
 	assert.match(h.statuses.at(-1)!, / Pairing · model driving · Everything I asked for$/);
-	assert.equal(h.messages.at(-1).message.content, "Pair profile: model drives · solution · Everything I asked for. Edit/write approvals follow your permission policy.");
+	assert.equal(h.messages.at(-2).message.content, "Pair profile: model drives · solution · Everything I asked for. Edit/write approvals follow your permission policy.");
+	assert.equal(h.messages.at(-1).message.content, "What would you like to pair on?");
 	const again = h.route("Pairing", "Without a spec");
 	await h.command("pair");
 	assert.equal(again[2][0], "Pair › Pairing › Profile\nWho writes the code?");
@@ -938,11 +939,13 @@ test("pair_report hands a slice back: code returns to the task for review, and o
 
 	// A blocked report returns the same way, but offers Implement + prompt first.
 	offered.length = 0;
+	await h.turn("Continue task 1.");
 	await said(report({ task: "1", status: "blocked", summary: "The client API is missing." }));
 	await h.settle();
 	assert.deepEqual(offered.at(-1), ["Pair › Pairing › flow › Task 1\nBackoff", ["Implement task + prompt", "Implement task", "Mark task as done", BACK]]);
 
 	// A report for a task that is already done is refused, and leaves the completion as the developer set it.
+	await h.turn("Check task 1.");
 	writeState(stateFile(h.file), { ...h.spec().state, tasks: { ...h.spec().state.tasks, "1": { agreedHash: h.hash("1"), completedHash: h.hash("1") } } });
 	await assert.rejects(report({ task: "1", status: "implemented", summary: "done" }), /Task 1 is already done/);
 
@@ -950,6 +953,59 @@ test("pair_report hands a slice back: code returns to the task for review, and o
 	writeState(stateFile(h.file), { ...h.spec().state, tasks: { ...h.spec().state.tasks, "1": { agreedHash: h.hash("1"), completedHash: null } }, specAgreed: false });
 	await h.emit("before_agent_start", { systemPrompt: "base" });
 	await assert.rejects(report({ task: "1", status: "implemented", summary: "done" }), /no task to report on here/);
+});
+
+test("pair_report follows typed requests without a menu-selected task", async (t) => {
+	for (const status of ["implemented", "blocked"]) {
+		const h = harness(t);
+		await h.init(true);
+		approveAll(h);
+		await pairWithSpec(h, driving);
+		assert.equal(h.entries.findLast((entry) => entry.customType === "pi-pair").data.selection, undefined);
+		await h.turn("Do the work and let me know when you stop.");
+		assert.match(pairContracts(h)[0], /^Task: 1: Backoff\.$/m);
+		assert.match(pairContracts(h)[0], /call pair_report/);
+		const before = h.spec().state;
+		assert.equal(h.gate("write", { path: "retry.ts" }), undefined);
+		await h.tools.get("write").execute("write", { path: "retry.ts", content: "// checked\n" }, undefined, undefined, h.ctx);
+		const report = (task = "1") => h.tools.get("pair_report").execute("report", { task, status, summary: "Checked the slice." }, undefined, undefined, h.ctx);
+		await assert.rejects(report("2"), /implementing task 1, not 2/);
+		assert.match(await said(report()), /Stop here/);
+		const offered: [string, string[]][] = [];
+		h.ui.select = async (title, options) => { offered.push([title, options]); return undefined; };
+		await h.settle();
+		assert.match(h.messages.at(-2).message.content, /slice of task 1: Backoff is finished/);
+		assert.equal(h.messages.at(-1).message.content, `The model reports task 1: Backoff ${status}: Checked the slice.`);
+		assert.equal(offered.at(-1)?.[0], "Pair › Pairing › flow › Task 1\nBackoff");
+		assert.equal(offered.at(-1)?.[1][0], status === "blocked" ? "Implement task + prompt" : "Mark task as done");
+		assert.deepEqual(h.spec().state, before); // Reporting never approves or completes a task.
+		await assert.rejects(report(), /no task to report/);
+	}
+});
+
+test("pair_report cannot report or return to a superseded request", async (t) => {
+	for (const change of ["pause", "deliver", "task"]) {
+		const h = harness(t);
+		await h.init(true);
+		approveAll(h);
+		await pairWithSpec(h, driving);
+		await h.turn("Work on the first task.");
+		const report = () => h.tools.get("pair_report").execute("report", { task: "1", status: "blocked", summary: "Stopped." }, undefined, undefined, h.ctx);
+		await report();
+		if (change === "task") {
+			h.route("2. Report");
+			await h.command("pair:tasks");
+		} else {
+			await h.emit("input", { text: "Wait, inspect first.", source: "rpc" });
+			await assert.rejects(report(), /no longer active/);
+			if (change === "deliver") h.deliver(user("Wait, inspect first."));
+		}
+		if (change === "task") await assert.rejects(report(), /no longer active/);
+		const offered = h.route();
+		await h.settle();
+		assert.deepEqual(offered, []);
+		assert.equal(h.messages.some(({ message }) => message.content.startsWith("The model reports task")), false);
+	}
 });
 
 const user = (text: string) => ({ role: "user", content: [{ type: "text", text }], timestamp: 0 });

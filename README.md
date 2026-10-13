@@ -200,11 +200,13 @@ there are yours. The contract never outlives its request. Once the spec is
 approved, [Pairing](#pairing)'s rules apply instead: shell inspection is available,
 and model-driven `edit`/`write` approvals follow your permission policy.
 
-In pi.el the composer has a distinct Pair tint, persistent spec/task label and
-one line of shortcuts. Keys leave any chat draft untouched:
+With the optional [Emacs add-on](editors/emacs/README.md), pi.el keeps an
+untinted prompt, coloured Pair border, muted context below the bottom rule and
+one footer line of shortcuts. Keys leave any chat draft untouched:
 
 | Command | Emacs key | Meaning |
 |---|---|---|
+| `/pair` | `C-c C-p` | Open the menu before or during Pair activity when the backend is available |
 | `/pair:approve` | `C-c C-a` | Agree the task being reviewed, or the spec from the task list |
 | `/pair:tasks` | `C-c C-l` | Open the task list from anywhere |
 | `/pair:profile` | `C-c C-s` | Change the profile: who drives, assistance, checkpoint (while pairing, not in Spec) |
@@ -213,7 +215,7 @@ one line of shortcuts. Keys leave any chat draft untouched:
 Approve is offered only when something can be approved: a written task, or the
 spec once at least one task is agreed. Ordinary RET stays chat, and a
 conversational "yes" never approves. Stopping preserves the spec and the
-discussion. pi.el clears queued steering/follow-up messages first and retains
+discussion. The Emacs add-on clears queued steering/follow-up messages first and retains
 cancelled text without changing the draft.
 
 Spec's written questions use the same dialogs directly from code, without a
@@ -224,7 +226,7 @@ each with a few likely answers, the model's recommendation marked
 has a tab, then a Submit tab: ←/→ or Tab move between them, so you can go
 back and change an answer, and submit with some skipped. Skipping or cancelling
 approves nothing. The tabs need Pi's terminal UI or an editor with the `ask`
-capability (pi.el has it); other frontends ask one question at a time. Allow it
+capability (the Emacs add-on supplies it); other frontends ask one question at a time. Allow it
 in pi-permission-system (`"pair_ask": "allow"`), or each set of questions is
 preceded by a permission prompt.
 
@@ -257,9 +259,11 @@ cancelled or stale inputs change nothing. Only you agree changed tasks and
 approve the spec again. Hand edits still invalidate changed task agreements; once no
 task is left agreed, Pairing falls back to Spec.
 
-With a connected editor, writing requires its `buffer_state` capability. Unsaved
-spec/state buffers or a failed check block the write. Without an editor, the
-saved files are still rechecked immediately before writing.
+With a configured editor, writing requires a working connection and its
+`buffer_state` capability. Unsaved spec/state buffers, failed negotiation and
+failed/malformed/cancelled checks block guarded writes. Without an editor,
+there is no view of unsaved Emacs text; saved files are still rechecked before
+writing. Do not confuse absence with a failed advertised editor.
 
 ## Pairing
 
@@ -405,9 +409,16 @@ pairing.  Each editor has a setting to keep that with pairing off; in Emacs,
 
 | Editor  | Status                                                                                       |
 |---------|----------------------------------------------------------------------------------------------|
-| Emacs   | Works today through [pi.el](https://github.com/Cmdv/pi.el); moving to `editors/emacs/` |
+| Emacs   | Optional [Emacs add-on](editors/emacs/README.md), requiring standalone [pi.el](https://github.com/Cmdv/pi.el) 0.2.0+ |
 | VS Code | Planned: [`editors/vscode/`](editors/vscode/README.md)                                       |
 | Zed     | Planned: [`editors/zed/`](editors/zed/README.md)                                             |
+
+The Emacs frontend, Emacs add-on and Pi backend are three separate
+installations. Installing this Pi/npm package ships `editors/emacs/`, but does
+not configure Emacs's load-path or enable the add-on. Its documented plain
+Emacs and Doom setup explicitly opts in before launching a child. Existing
+children require a deliberate restart; Pair exit is not editor disconnection.
+See [safe upgrades and editor safety](editors/emacs/README.md#safety-and-upgrades).
 
 ## Develop
 
@@ -419,9 +430,13 @@ npm run check   # tsc
 
 `npm test` needs no model, network or editor: a deterministic local fixture
 provider exercises actual Pi delivery and gates. `test/emacs.test.ts` also
-replays the editor protocol through the sibling pi.el checkout (or
-`PI_PAIR_EMACS_DIR`) when Emacs is installed, and skips otherwise. pi.el's own
-suite is described in its `AGENT.md`.
+replays the editor protocol with this repository's Emacs add-on and a native
+pi.el checkout (`PI_PAIR_EMACS_DIR`, default `../pi.el`). `EMACS` overrides the
+executable. It checks actual source origins and the four installation states,
+then a real offline handshake/clear without a model. Missing Emacs/frontend
+may skip; missing packaged add-on files fail. Native ERT is described in pi.el's
+`AGENT.md`; [add-on ERT instructions](editors/emacs/README.md#development-checks)
+load their owner-local fixtures explicitly.
 
 `src/menu.ts` defines the shared menu conventions: breadcrumb titles joined by
 ` › `, a last-row `← Back` below the root, and `─`-only separator rows.

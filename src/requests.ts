@@ -8,6 +8,7 @@ export type Request = {
 	generation: number; // Pair's revision when this arrived; a later Stop, task or session change makes it stale.
 	text: string; // The developer's own words, matched to the message Pi delivers.
 	task?: string;
+	taskId?: string; // Captured with the label, so reports never depend on a later menu selection.
 	slice?: Slice; // File baselines captured before the request's first write to each target.
 	paused?: string;
 };

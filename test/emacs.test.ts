@@ -15,8 +15,12 @@ import {
 const isFrontend = (dir: string) => existsSync(join(dir, "pi.el")) && existsSync(join(dir, "pi-rpc.el"));
 const frontend = resolve(process.env.PI_PAIR_EMACS_DIR ?? "../pi.el");
 const emacs = process.env.EMACS ?? "emacs";
+const addon = fileURLToPath(new URL("../editors/emacs/", import.meta.url));
 
-test("Emacs schema conformance and real core RPC handshake/clear, without a model", (t) => {
+test("Emacs installation matrix, schema conformance and real core RPC, without a model", (t) => {
+	for (const library of ["pi-pair.el", "pi-pair-show.el"]) {
+		assert.ok(existsSync(join(addon, library)), `missing packaged add-on: ${library}`);
+	}
 	if (!isFrontend(frontend) || spawnSync(emacs, ["--version"]).error) {
 		t.skip("requires Emacs and the sibling frontend (or PI_PAIR_EMACS_DIR)");
 		return;
@@ -72,15 +76,37 @@ test("Emacs schema conformance and real core RPC handshake/clear, without a mode
 	});
 	writeFileSync(join(cwd, "code.txt"), "one\ntwo\n");
 	writeFileSync(join(cwd, "requests.json"), JSON.stringify(requests));
-	const run = spawnSync(emacs, ["-Q", "--batch", "-L", frontend, "-l",
-		fileURLToPath(new URL("./emacs-replay.el", import.meta.url)), "requests.json", "replies.json",
-		fileURLToPath(new URL("cli.js", import.meta.resolve("@earendil-works/pi-coding-agent"))),
-		fileURLToPath(new URL("./fixtures/offline-extension.ts", import.meta.url))], {
-		cwd, encoding: "utf8", timeout: 20000,
-		env: { PATH: process.env.PATH, HOME: cwd, PI_CODING_AGENT_DIR: join(cwd, "agent"), PI_TELEMETRY: "0" },
-	});
-	assert.equal(run.status, 0, `${run.error ?? ""}\n${run.stderr}`);
-	const result = JSON.parse(readFileSync(join(cwd, "replies.json"), "utf8"));
+	const replay = (installation: string) => {
+		const output = `replies-${installation}.json`;
+		const run = spawnSync(emacs, ["-Q", "--batch", "-L", frontend,
+			...(installation === "native" ? [] : ["-L", addon]), "-l",
+			fileURLToPath(new URL("./emacs-replay.el", import.meta.url)), "requests.json", output,
+			fileURLToPath(new URL("cli.js", import.meta.resolve("@earendil-works/pi-coding-agent"))),
+			fileURLToPath(new URL("./fixtures/offline-extension.ts", import.meta.url)),
+			frontend, addon, installation], {
+			cwd, encoding: "utf8", timeout: 30000,
+			env: { PATH: process.env.PATH, HOME: cwd, PI_CODING_AGENT_DIR: join(cwd, "agent"), PI_TELEMETRY: "0" },
+		});
+		assert.equal(run.status, 0, `${installation}: ${run.error ?? ""}\n${run.stderr}`);
+		const result = JSON.parse(readFileSync(join(cwd, output), "utf8"));
+		assert.equal(result.addonLoaded, installation !== "native");
+		assert.equal(result.advertised, installation === "enabled" || installation === "backend");
+		assert.equal(result.pairCommand, installation === "backend");
+		assert.equal(result.origins["pi.el"], join(frontend, "pi.el"));
+		if (installation !== "native") {
+			assert.equal(result.origins["pi-pair.el"], join(addon, "pi-pair.el"));
+			assert.equal(result.origins["pi-pair-show.el"], join(addon, "pi-pair-show.el"));
+		}
+		assert.equal(result.modified, true);
+		assert.equal(result.text, "one\ntwo\nunsaved\n");
+		return result;
+	};
+	for (const installation of ["native", "inactive", "enabled"]) {
+		const result = replay(installation);
+		assert.equal(result.events.some((event: any) => event.title?.startsWith("pi-pair:v1:")), false);
+		assert.equal(result.events.some((event: any) => event.type === "agent_start" || event.type === "extension_error"), false);
+	}
+	const result = replay("backend");
 	assert.equal(result.replies.length, requests.length);
 	for (const [i, reply] of result.replies.entries()) {
 		assert.equal(reply.id, requests[i].id);

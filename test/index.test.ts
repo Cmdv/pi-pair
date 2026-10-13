@@ -43,7 +43,11 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 	assert.match(await prompt(), /^base\n\nPair is on without a spec/);
 	assert.match(edit().reason, /^The developer drives: suggest the change for them to make/);
 	assert.ok(activeTools.includes("pair_ask"));
-	assert.equal(messages.length, 1); // The chosen profile is announced, without a model turn.
+	assert.equal(pairingMenus, 1); // Successful setup must not reopen the chooser.
+	assert.equal(messages.length, 2);
+	assert.match(String(messages[0].content), /^Pair profile:/);
+	assert.equal(messages[1].content, "What would you like to pair on?");
+	assert.deepEqual(messages.map(({ options }) => options), [{ triggerTurn: false }, { triggerTurn: false }]);
 
 	idle = false;
 	await exit.handler("", ctx);

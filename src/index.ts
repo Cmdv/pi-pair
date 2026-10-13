@@ -56,7 +56,7 @@ type Destination = { area: "pairing" | "spec" | "completed"; name?: string; task
 /** One menu invocation; only its own successful actions advance this revision. */
 type Navigation = { revision: number };
 /** The model's hand-back: it reports a slice implemented or blocked, and code returns to the task. It never completes the task. */
-type Report = { task: string; status: "implemented" | "blocked"; summary: string };
+type Report = { request: Request; task: string; status: "implemented" | "blocked"; summary: string };
 
 /** A spec on disk, as /pair lists it. */
 type Listed = { name: string; created: number; done: boolean };
@@ -411,14 +411,19 @@ export default function (pi: ExtensionAPI) {
 		executionMode: "sequential",
 		async execute(_id, params, _signal, _update, ctx) {
 			if (!pairing() || !spec) throw new Error("There is no task to report on here.");
-			if (!selection) throw new Error("No task is being implemented, so there is nothing to report; ask the developer which task.");
-			if (params.task !== selection) throw new Error(`This session is implementing task ${selection}, not ${params.task}.`);
-			const current = loadSpec(ctx.cwd).view.tasks.find((item) => item.id === selection);
-			if (!current) throw new Error(`The spec has no task ${selection}.`);
-			if (current.completed) throw new Error(`Task ${selection} is already done; nothing to report.`);
-			report = { task: selection, status: params.status, summary: params.summary };
+			const request = serving;
+			if (!request?.taskId) throw new Error("This request has no task to report on.");
+			if (stale(request) || request.paused) throw new Error("This request is no longer active; do not report it.");
+			const task = request.taskId;
+			if (params.task !== task) throw new Error(`This request is implementing task ${task}, not ${params.task}.`);
+			const { view } = loadSpec(ctx.cwd);
+			if (!view.ready) throw new Error("The spec is no longer approved; nothing to report.");
+			const current = view.tasks.find((item) => item.id === task);
+			if (!current) throw new Error(`The spec has no task ${task}.`);
+			if (current.completed) throw new Error(`Task ${task} is already done; nothing to report.`);
+			report = { request, task, status: params.status, summary: params.summary };
 			next = "progress";
-			trace(ctx, "reported", { task: selection, status: params.status, summary: params.summary });
+			trace(ctx, "reported", { request: request.id, task, status: params.status, summary: params.summary });
 			return said(params.status === "implemented"
 				? "Noted. Stop here: don't keep editing. The developer reviews the slice and marks the task done."
 				: "Noted as blocked. Stop here and hand back to the developer.");
@@ -547,7 +552,11 @@ export default function (pi: ExtensionAPI) {
 		}
 		return navigate(ctx, nav, ["Pair", area === "pairing" ? "Pairing" : "Spec"], () => area === "pairing" ? [
 			{ label: "With a spec", action: () => specList(ctx, nav, "pairing") },
-			{ label: "Without a spec", action: async () => { await startPairing(ctx, nav); } },
+			{ label: "Without a spec", action: async (): Promise<MenuAction> => {
+				if (!await startPairing(ctx, nav)) return;
+				announce("What would you like to pair on?");
+				return "closed";
+			} },
 		] : [
 			{ label: NEW_SPEC, action: () => newSpec(ctx, nav) },
 			{ label: EDIT_SPEC, action: () => specList(ctx, nav, "spec") },
@@ -827,12 +836,13 @@ export default function (pi: ExtensionAPI) {
 
 	/** A request as it arrives: the developer's words and the task in hand, stamped with the revision so a later Stop, task or
 	 * session change leaves it stale. The current profile determines whether it may edit. */
-	const newRequest = (text: string, task?: string): Request => ({ id: ++requests, generation: revision, text, task });
+	const newRequest = (text: string, task?: { id: string; name: string }): Request =>
+		({ id: ++requests, generation: revision, text, taskId: task?.id, task: task && `${task.id}: ${task.name}` });
 
-	/** The approved spec's task being worked on, as compact context; none without an approved spec. */
+	/** The approved spec's task being worked on; none without an approved spec. */
 	function taskInHand(ctx: ExtensionContext) {
 		if (!pairing() || !spec || !ready) return undefined;
-		try { const task = nextTask(loadSpec(ctx.cwd).view); return task && `${task.id}: ${task.name}`; } catch { return undefined; }
+		try { return nextTask(loadSpec(ctx.cwd).view); } catch { return undefined; }
 	}
 
 	/** The task handed over, here or in a fresh session. Who changes the code is the request's contract, not this line. */
@@ -843,7 +853,7 @@ export default function (pi: ExtensionAPI) {
 		selection = task.id;
 		revision++; // A new task start: whatever arrived before it is stale.
 		pi.appendEntry(ENTRY, snapshot());
-		const request = newRequest(`${implementation(task)}${extra ? `\n\n${extra}` : ""}`, `${task.id}: ${task.name}`);
+		const request = newRequest(`${implementation(task)}${extra ? `\n\n${extra}` : ""}`, task);
 		trace(ctx, "implementing", { task: task.id, request: request.id, ...(extra ? { prompt: extra } : {}) });
 		pending.push(request);
 		show(ctx);
@@ -1197,11 +1207,11 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("agent_settled", async (_event, ctx) => {
 		// The review boundary: the request ends, and the developer reviews its changes, even if interrupted.
-		const ended = serving?.slice ? serving : undefined;
+		const ended = serving;
 		serving = undefined;
 		syncTools();
-		if (ended) {
-			const files = changes(ended.slice!);
+		if (ended?.slice) {
+			const files = changes(ended.slice);
 			const partial = !!ended.paused || stale(ended);
 			trace(ctx, "handed_back", { request: ended.id, task: ended.task, changed: files.map((file) => file.path), partial });
 			if (pairing()) {
@@ -1223,9 +1233,9 @@ export default function (pi: ExtensionAPI) {
 		const reported = report;
 		next = undefined;
 		report = undefined;
-		// The model reported a slice: with an approved spec still live and that task still selected, return to it for review.
+		// Only the request that reported may open its task for review, even without a menu selection.
 		if (todo === "progress") {
-			if (!pairing() || !spec || !reported || selection !== reported.task) return;
+			if (!pairing() || !spec || !reported || !ended || reported.request !== ended || stale(ended) || ended.paused) return;
 			trace(ctx, "settled", { todo });
 			try { await returnToTask(ctx, reported); }
 			catch (error) { ctx.ui.notify((error as Error).message, "error"); }

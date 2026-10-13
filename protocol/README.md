@@ -78,8 +78,9 @@ The core's `pair_show_code` tool needs `show` for its `show` mode and
 resolved-project-boundary rules. Open the actual file at line 1 without taking
 chat keyboard focus. Refresh a visiting buffer only if it has no unsaved changes;
 never revert a modified buffer. No highlighting or scratch representation is
-required. Acknowledge only after opening. The core uses this capability
-whenever it shows the task list or opens a task, so the spec stays in view.
+required. Acknowledge only after opening. The core requests this on initial
+spec creation or the explicit **Show spec file** action. Task/list navigation
+and model turns do not automatically reopen the spec.
 
 ## Buffer state
 
@@ -95,8 +96,10 @@ project-relative path resolves outside the project.
 
 The core checks the active spec and companion state before every write and
 before approval, and each target file just before a model `edit` or `write`
-lands. Modified buffers, unavailable capability on a connected editor, failed
-requests or malformed replies block the write. The model cannot edit the spec
+lands. Modified buffers, an expected but unavailable editor connection,
+unavailable capability, failed/cancelled requests or malformed replies block
+the write. With no configured editor, there is no view of unsaved editor text;
+that is distinct from a failed advertised editor. The model cannot edit the spec
 or its state directly. While pairing, the core also asks after the model reads
 a file: if its buffer is modified, or the editor cannot say, the model
 is told it read the saved file. That never blocks the read.
@@ -104,24 +107,29 @@ is told it read the saved file. That never blocks the read.
 ## Pair controls and presentation
 
 No new wire envelope is needed for controls. Core status key `pair` identifies
-active Pair/Spec and the selected task; removing it restores ordinary Pi styling.
-Widget `pi-pair` lists contextual slash commands on one line. `/pair:approve`
+home (`Pair`), Spec or Pairing and the selected task when applicable; it is not
+an edit grant. Removing it restores ordinary Pi styling without disconnecting
+the editor or clearing persistent annotations. Widget `pi-pair` lists contextual
+slash commands on one line. Home offers `/pair Menu` and `/pair:exit Exit Pair`
+without requiring a profile. `/pair:approve`
 appears only when there is something to approve, `/pair:tasks` when tasks exist,
 `/pair:profile` while pairing (not in Spec), and `/pair:exit` while Pair is
 active. Frontends may bind keys to these commands, preserving an existing
 composer draft. The backend remains authoritative.
 
 While pairing, the `pair` status ends with who drives and what applies to them
-(`you drive · hints`, `model driving · Everything I asked for`), then `N files
-confirmed`, `confirm files` or `review` while they apply. Show it as text:
+(`you drive · hints`, `model driving · Everything I asked for`), then `review`
+when applicable. Show it as text:
 colour alone must not say who has control, and at narrow widths keep this part
 and shorten the spec and task part first.
 
 The profile dialog is an `ask` with a breadcrumb `title` and three `closed`
-questions whose options are marked `(current)` or `(proposed)`. The model's proposed files, and a Spec write
-outside the task under review, are ordinary `select` dialogs whose title lists
-what would change. None of these answers grants anything the core has not
-validated, and a cancelled or late answer grants nothing.
+questions whose options are marked `(current)` or `(proposed)`. A Spec write
+outside the task under review uses an ordinary `select` naming what would
+change. Model-driven source `edit`/`write` calls follow the permission policy
+and current request/profile checks; there is no separate file-proposal dialog.
+No frontend answer grants anything the core has not validated, and a cancelled
+or late answer grants nothing.
 Visible `customType: "pi-pair"` messages carry full prompt/save/handoff text;
 render them prominently and persistently, tinted apart from the developer's own. Never display `display: false`
 contracts. Control actions are not inferred from conversational replies.
