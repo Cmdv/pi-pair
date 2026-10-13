@@ -36,6 +36,7 @@ function harness(t: { after: (fn: () => void) => void }, editor?: (method: strin
 	const statuses: (string | undefined)[] = [];
 	const sessions: any[] = [];
 	const asked: string[] = [];
+	const editorTexts: string[] = [];
 	let active = ["read", "bash", "write", "edit", "external"];
 	const foreign = new Set<string>(); // Tool names another extension has taken over.
 	let answer: (question: string) => string | undefined = () => undefined;
@@ -60,6 +61,7 @@ function harness(t: { after: (fn: () => void) => void }, editor?: (method: strin
 		},
 	} as unknown as ExtensionAPI);
 	const ui = {
+		setEditorText: (text: string) => editorTexts.push(text),
 		setStatus: (_key: string, text?: string) => statuses.push(text),
 		setWidget: (_key: string, lines?: string[]) => widgets.push(lines),
 		notify: (text: string) => notices.push(text),
@@ -106,7 +108,7 @@ function harness(t: { after: (fn: () => void) => void }, editor?: (method: strin
 		};
 		return seen;
 	};
-	return { cwd, file, ctx, ui, entries, messages, userMessages, notices, statuses, widgets, sessions, tools, history, asked, foreign, active: () => active,
+	return { cwd, file, ctx, ui, entries, messages, userMessages, notices, statuses, widgets, sessions, tools, history, asked, editorTexts, foreign, active: () => active,
 		emit, deliver, turn, write, gate, context, command, choose, pick, route,
 		hash: (id = "1") => loadSpec(file).parsed.tasks.find((task) => task.id === id)!.hash,
 		spec: () => loadSpec(file), answers: (fn: typeof answer) => { answer = fn; },
@@ -225,7 +227,7 @@ test("a spec opens automatically only on creation, then opens from Show spec fil
 	h.ui.select = async (_title, options) => { offered = options; return undefined; };
 	await h.settle();
 	assert.equal(calls.filter((name) => name === "open").length, 1);
-	assert.deepEqual(offered, ["1. Backoff · written · 1 open", "2. Report · written · 1 open", GAP, ...SPEC_ROWS]);
+	assert.deepEqual(offered, ["1. Backoff · written · 1 open edge case", "2. Report · written · 1 open edge case", GAP, ...SPEC_ROWS]);
 	assert.equal(h.widgets.at(-1)?.length, 1); // One line of shortcuts, never two.
 	assert.deepEqual(h.widgets.at(-1), ["/pair:tasks Tasks · /pair:exit Exit Pair"]);
 	await h.command("pair:tasks");
@@ -268,14 +270,14 @@ test("a filled task opens on its summary and choices, not automatic questions or
 	let menu: [string, string[]] | undefined;
 	h.ui.select = async (title, options) => { menu = [title, options]; return "obsolete choice"; };
 	await h.settle(); // Unknown choices must dismiss rather than loop into an empty question list.
-	assert.deepEqual(menu, ["Pair › Spec › flow › Task 1\nBackoff · written · 3 open\n\nRetry with a growing delay.",
+	assert.deepEqual(menu, ["Pair › Spec › flow › Task 1\nBackoff · written · 2 open questions · 1 open edge case\n\nRetry with a growing delay.",
 		["Answer 2 open questions", "Agree", "Make changes…", BACK]]);
 	assert.deepEqual(h.asked, []);
 	assert.equal(h.messages.length, count);
 	assert.equal(h.spec().view.agreed, 0);
 });
 
-test("code records written questions' answers; all answered agrees, partial answers return to the task", async (t) => {
+test("all answers agree the task and return to the list; partial answers stay at the task", async (t) => {
 	for (const partial of [false, true]) {
 		const questions: any[] = [];
 		const h = harness(t, (method, args) => {
@@ -309,9 +311,42 @@ test("code records written questions' answers; all answered agrees, partial answ
 		} else {
 			assert.equal(h.spec().state.tasks["1"].agreedHash, h.hash("1"));
 			assert.match(h.messages.at(-1).message.content, /^Task 1: Backoff approved\.$/);
-			assert.deepEqual(menu![1], ["Make changes…", BACK]); // Agree stays at the task, now agreed.
+			assert.equal(menu![0], SPEC_MENU);
+			assert.equal(menu![1][0], "1. Backoff · agreed");
+			assert.ok(menu![1].includes("Approve spec"));
 		}
 	}
+});
+
+test("answer submission errors remain visible above the folded task and a retry can save", async (t) => {
+	let modified = false;
+	const h = harness(t, (method, args) => {
+		if (method === "handshake") return { version: 1, editor: "test", capabilities: ["buffer_state", "ask"] };
+		if (method === "ask") return { ok: true, answers: args.questions.map(() => ({ answer: "Yes", typed: false })) };
+		return { ok: true, buffers: args.paths.map((path: string) => ({ path, open: true, modified })) };
+	});
+	await h.start(); await h.init(true);
+	writeFileSync(h.file, SPEC.replace("### Task\nRetry.", "### Task\nRetry.\n### Questions\n- [ ] Q1: Retry?\n- [ ] Q2: Cap the wait?"));
+	const before = h.spec().text;
+	modified = true;
+	const failed = h.route("1. Backoff · written · 2 open questions", "Answer 2 open questions");
+	await h.command("pair:tasks");
+	assert.equal(h.spec().text, before);
+	assert.equal(h.spec().view.agreed, 0);
+	const title = failed.at(-1)![0];
+	assert.match(title.split("\n---\n")[0], /unsaved changes in the editor\. Save them first; nothing was written/);
+	assert.equal(failed.at(-1)![1][0], "Answer 2 open questions");
+	assert.ok(h.entries.some((entry) => entry.data?.event === "menu_error" && /unsaved changes/.test(entry.data.error)));
+	assert.ok(h.entries.some((entry) => entry.data?.event === "answers_received" && entry.data.answers.Q1 === "Yes"));
+
+	modified = false;
+	const retried = h.route("1. Backoff · written · 2 open questions", "Answer 2 open questions");
+	await h.command("pair:tasks");
+	assert.equal(h.spec().view.agreed, 1);
+	assert.deepEqual(h.spec().parsed.tasks[0].questions.map((q) => [q.checked, q.fields.Answer]), [[true, "Yes"], [true, "Yes"]]);
+	assert.doesNotMatch(retried.at(-1)![0], /unsaved changes/);
+	assert.equal(retried.at(-1)![0], SPEC_MENU);
+	assert.equal(retried.at(-1)![1][0], "1. Backoff · agreed");
 });
 
 test("typed changes are user messages, scoped by where they were typed, and return to the task or list after the turn", async (t) => {
@@ -354,7 +389,7 @@ test("tasks without a Summary use the first Task paragraph; RPC titles also carr
 	}
 });
 
-test("Agree stays at the task; Approve spec is offered only for an approvable draft and stays at its menu", async (t) => {
+test("Agree stays at the task; cancelling the profile after Approve spec returns to its menu", async (t) => {
 	const h = harness(t);
 	await h.init(true);
 	const agreed = h.route("1. Backoff · written", "Agree", BACK);
@@ -372,9 +407,14 @@ test("Agree stays at the task; Approve spec is offered only for an approvable dr
 	assert.deepEqual([h.spec().state.specAgreed, h.spec().view.ready], [true, true]);
 	assert.equal(approved.at(-1)![0], SPEC_MENU);
 	assert.ok(!approved.at(-1)![1].includes("Approve spec"));
-	assert.equal(h.statuses.at(-1), "🧑‍🤝‍🧑 Pairing: flow · 1/2 · you drive · hints");
-	assert.deepEqual(h.widgets.at(-1), ["/pair:tasks Tasks · /pair:profile Profile · /pair:exit Exit Pair"]);
-	assert.match(h.messages.at(-1).message.content, /This is the order I advise we do it in:\n1. Backoff\n2. Report/);
+	assert.ok(approved.at(-1)![1].includes("Unapprove spec"));
+	assert.ok(!approved.at(-1)![1].includes("Pair now"));
+	assert.deepEqual(approved.map(([title]) => title), [SPEC_MENU, "Pair › Pairing › flow › Profile\nWho writes the code?", SPEC_MENU]);
+	assert.equal(h.statuses.at(-1), "🧑‍🤝‍🧑 Spec: flow");
+	assert.deepEqual(h.widgets.at(-1), ["/pair:tasks Tasks · /pair:exit Exit Pair"]);
+	assert.match(h.messages.at(-1).message.content, /Suggested order:\n1. Backoff\n2. Report/);
+	assert.equal(h.spec().state.profile, undefined);
+	assert.equal(h.messages.some(({ options }) => options?.triggerTurn), false);
 	assert.ok(!approved.some(([title]) => title === "Every task is agreed"));
 
 	const empty = harness(t);
@@ -535,13 +575,13 @@ test("an approved spec puts Pair to work: the plan in the prompt, ordinary tools
 	await h.init(true);
 	writeFileSync(h.file, SPEC.replace("Stay up.\n", "Stay up.\n\n## Order\n1 before 2: the report needs the retry in place.\n"));
 	await h.command("pair:approve"); // Task 1.
-	h.pick("Approve spec");
+	h.ui.select = async (title, options) => title === SPEC_MENU ? "Approve spec" : guided(title, options);
 	await h.command("pair:tasks");
 	assert.equal(h.spec().view.ready, true);
-	// Step 19: the message gives the order from the spec, and is the last thing Spec says.
-	assert.equal(h.messages.at(-1).message.content, "I've now put us into pairing mode with spec flow. This is the order I advise we do it in:\n"
-		+ "1 before 2: the report needs the retry in place.\nMark each done from /pair:tasks as it lands; /pair:next starts the next one in a fresh session.");
-	assert.equal(h.messages.at(-1).message.details.badge, "Spec");
+	const approval = h.messages.find(({ message }) => message.content.startsWith("Spec flow approved."))!;
+	assert.equal(approval.message.content, "Spec flow approved. Suggested order:\n1 before 2: the report needs the retry in place.");
+	assert.equal(approval.message.details.badge, "Spec");
+	assert.equal(h.messages.at(-1).options.triggerTurn, true);
 	assert.equal(h.statuses.at(-1), "🧑‍🤝‍🧑 Pairing: flow · 1/2 · you drive · hints");
 	assert.deepEqual(h.widgets.at(-1), ["/pair:tasks Tasks · /pair:profile Profile · /pair:exit Exit Pair"]);
 	// Pair with a spec attached: no turn contract, nothing blocked, and the plan in the system prompt.
@@ -614,6 +654,129 @@ const profileOf = (...values: string[]) => (title: string, options: string[]) =>
 };
 const guided = profileOf("You", "Hints", "One step at a time");
 const driving = profileOf("The model", "Solution", "Everything I asked for");
+
+test("Approve spec always asks for a profile, starts the first unfinished task and closes every menu", async (t) => {
+	for (const entry of ["menu", "command"]) for (const driver of ["human", "model"] as const) {
+		const h = harness(t);
+		await h.init(true);
+		approveAll(h);
+		const state = h.spec().state;
+		state.specAgreed = false;
+		state.tasks["1"].completedHash = h.hash("1");
+		state.profile = { driver: "human", assistance: "hints", checkpoint: "each_step" };
+		writeState(stateFile(h.file), state);
+		await h.command("pair", "flow"); // Clear the writing-task selection for /pair:approve.
+		const seen = h.route(...(entry === "menu" ? ["Spec", "Edit spec", `${FLOW} · draft`, "Approve spec"] : []));
+		const select = h.ui.select;
+		const profiles: string[] = [];
+		h.ui.select = async (title, options) => {
+			if (title.includes(" › Profile\n")) {
+				profiles.push(title);
+				assert.equal(h.messages.some(({ options }) => options?.triggerTurn), false);
+				return (driver === "model" ? driving : guided)(title, options);
+			}
+			return select(title, options);
+		};
+		await h.command(entry === "menu" ? "pair" : "pair:approve");
+		assert.equal(seen.length, entry === "menu" ? 4 : 0); // No task picker after Submit.
+		assert.equal(profiles.length, 3);
+		assert.equal(h.spec().state.profile?.driver, driver);
+		assert.deepEqual(h.editorTexts, [""]);
+		const start = h.messages.at(-1);
+		assert.equal(start.options.triggerTurn, true);
+		assert.match(start.message.content, /^Pair on task 2: Report from .*flow.md/);
+		assert.equal(start.message.details.badge, "Pair");
+		assert.match(h.context().at(-1).content, /Task: 2: Report/);
+		assert.equal(h.active().includes("edit"), driver === "model");
+		const returned = h.route();
+		await h.settle();
+		assert.match(returned[0][0], /^Pair › Pairing › flow › Task 2/);
+	}
+});
+
+test("Unapprove spec preserves tasks and profile, revokes Pairing and restores Approve spec", async (t) => {
+	const h = harness(t);
+	await h.init(true);
+	approveAll(h);
+	await pairWithSpec(h, driving);
+	const before = h.spec();
+	const seen = h.route("Spec", "Edit spec", `${FLOW} · approved`, "Unapprove spec");
+	await h.command("pair");
+	assert.deepEqual(h.spec().state, { ...before.state, specAgreed: false });
+	assert.equal(h.spec().text, before.text);
+	assert.equal(h.statuses.at(-1), "🧑‍🤝‍🧑 Spec: flow");
+	assert.ok(seen.at(-1)![1].includes("Approve spec"));
+	assert.ok(!seen.at(-1)![1].includes("Unapprove spec"));
+	assert.ok(!seen.at(-1)![1].includes("Pair now"));
+	assert.equal(h.gate("edit").block, true);
+	assert.equal(h.messages.some(({ options }) => options?.triggerTurn), false);
+});
+
+test("Approval's profile cancellation or a late reply never starts work", async (t) => {
+	for (const late of [false, true]) {
+		const h = harness(t);
+		await h.init(true);
+		approveAll(h);
+		const before = h.spec().state;
+		writeState(stateFile(h.file), { ...before, specAgreed: false });
+		const seen = h.route("Approve spec");
+		const select = h.ui.select;
+		h.ui.select = async (title, options) => {
+			if (!title.includes(" › Profile\n")) return select(title, options);
+			if (!late) return undefined;
+			if (title.includes(TABS[2])) await h.command("pair:exit");
+			return driving(title, options);
+		};
+		await h.command("pair:tasks");
+		assert.deepEqual(h.spec().state, before);
+		assert.equal(h.messages.some(({ options }) => options?.triggerTurn), false);
+		assert.deepEqual(h.editorTexts, []);
+		assert.equal(seen.length, late ? 1 : 2);
+		assert.equal(h.statuses.at(-1), late ? undefined : "🧑‍🤝‍🧑 Spec: flow");
+	}
+});
+
+test("Approval uses the editor's profile Submit and refuses a revoked spec or unsaved state", async (t) => {
+	for (const outcome of ["submit", "revoke", "unsaved"] as const) {
+		let asked = false;
+		const h = harness(t, (method, args) => {
+			if (method === "handshake") return { version: 1, editor: "test", capabilities: ["ask", "buffer_state"] };
+			if (method === "buffer_state") return { ok: true, buffers: args.paths.map((path: string) => ({ path, open: true, modified: asked && outcome === "unsaved" })) };
+			if (method === "ask") {
+				asked = true;
+				assert.equal(args.title, "Pair › Pairing › flow › Profile");
+				if (outcome === "revoke") writeState(stateFile(h.file), { ...h.spec().state, specAgreed: false });
+				return { ok: true, answers: args.questions.map((q: any) => ({ answer: q.options[0], typed: false })) };
+			}
+		});
+		await h.start();
+		await h.init(true);
+		approveAll(h);
+		writeState(stateFile(h.file), { ...h.spec().state, specAgreed: false });
+		const seen = h.route("Approve spec");
+		await h.command("pair:tasks");
+		assert.equal(h.messages.some(({ options }) => options?.triggerTurn), outcome === "submit");
+		assert.deepEqual(h.editorTexts, outcome === "submit" ? [""] : []);
+		assert.equal(seen.length, outcome === "submit" ? 1 : 2);
+		if (outcome !== "submit") assert.match(h.notices.at(-1)!, /approve the spec|unsaved changes/i);
+	}
+});
+
+test("approving a spec with every task done offers Unapprove spec without starting work", async (t) => {
+	const h = harness(t);
+	await h.init(true);
+	approveAll(h);
+	const state = h.spec().state;
+	for (const task of Object.values(state.tasks)) task.completedHash = task.agreedHash;
+	state.specAgreed = false;
+	writeState(stateFile(h.file), state);
+	const seen = h.route("Approve spec");
+	await h.command("pair:tasks");
+	assert.deepEqual(seen.map(([title]) => title), [SPEC_MENU, SPEC_MENU]);
+	assert.ok(seen[1][1].includes("Unapprove spec"));
+	assert.ok(!seen[1][1].includes("Pair now"));
+	assert.equal(h.messages.some(({ options }) => options?.triggerTurn), false);
+});
 
 test("Pairing lists only approved specs; browsing Edit spec or a summary never withdraws approval", async (t) => {
 	const h = harness(t);
@@ -1636,7 +1799,7 @@ test("an unreadable approved plan revokes Pairing and fails closed", async (t) =
 });
 
 test("approval, changes, Mark done and Delete cannot act after a late saved-buffer reply", async (t) => {
-	for (const action of ["approve", "reopen", "done", "delete"]) {
+	for (const action of ["approve", "unapprove", "reopen", "done", "delete"]) {
 		let block: (() => Promise<void>) | undefined;
 		const h = harness(t, async (method, args) => {
 			if (method === "handshake") return { version: 1, editor: "test", capabilities: ["buffer_state"] };
@@ -1655,7 +1818,7 @@ test("approval, changes, Mark done and Delete cannot act after a late saved-buff
 		block = () => new Promise((resolve) => { release = resolve; entered(); });
 		h.answers(() => "Revise the goal.");
 		h.route(...(action === "approve" ? [] : ["Spec", "Edit spec", `${FLOW} · approved`,
-			...(action === "reopen" ? ["Make changes…"] : action === "done" ? ["Mark spec as done"] : ["Delete spec", "Delete spec"])]));
+			...(action === "unapprove" ? ["Unapprove spec"] : action === "reopen" ? ["Make changes…"] : action === "done" ? ["Mark spec as done"] : ["Delete spec", "Delete spec"])]));
 		const acting = h.command(action === "approve" ? "pair:approve" : "pair");
 		await waiting;
 		await h.command("pair:exit");

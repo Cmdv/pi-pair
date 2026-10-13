@@ -25,7 +25,7 @@ export async function menu(ctx: Pick<ExtensionContext, "ui">, crumbs: string[], 
 		const result = await row.action?.();
 		if (!live()) return "closed";
 		if (result === "closed" || result === "done") return result;
-		if (result === "parent") return "back"; // The action removed this menu's subject (Delete, Mark spec as done, Restore).
+		if (result === "parent") return "back"; // The action finished here; return to the containing list.
 		// A child came back, or an action finished (including a cancelled input): show this menu again.
 	}
 	return "closed";

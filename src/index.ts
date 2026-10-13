@@ -33,6 +33,7 @@ const COMPLETED_SPECS = "Completed specs";
 const NEW_TASK = "New task";
 const MAKE_CHANGES = "Make changes…";
 const APPROVE_SPEC = "Approve spec";
+const UNAPPROVE_SPEC = "Unapprove spec";
 const SEPARATOR = "────────";
 const AGREE = "Agree";
 const IMPLEMENT = "Implement task";
@@ -500,7 +501,9 @@ export default function (pi: ExtensionAPI) {
 		findTask(loadSpec(ctx.cwd, name).parsed, id)?.questions.filter((item) => !item.checked) ?? [];
 
 	/** A task's standing, as the list and its own dialog both put it. */
-	const label = (task: TaskStatus) => `${task.agreed ? "agreed" : task.populated ? "written" : "empty"}${task.open ? ` · ${task.open} open` : ""}`;
+	const label = (task: TaskStatus) => `${task.agreed ? "agreed" : task.populated ? "written" : "empty"}`
+		+ (task.openQuestions ? ` · ${task.openQuestions} open question${task.openQuestions === 1 ? "" : "s"}` : "")
+		+ (task.openEdges ? ` · ${task.openEdges} open edge case${task.openEdges === 1 ? "" : "s"}` : "");
 
 	/** Questions go to the editor's tabbed dialog when it has one, else Pi's own tabs, else one dialog at a time. */
 	async function askDeveloper(ctx: ExtensionContext, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
@@ -515,10 +518,17 @@ export default function (pi: ExtensionAPI) {
 
 	/** Errors stay at the action's menu; cancellation and stale replies close the whole invocation. */
 	function navigate(ctx: ExtensionContext, nav: Navigation, crumbs: string[], rows: () => MenuRow[], detail?: () => string) {
+		let problem = "";
 		return menu(ctx, crumbs, () => rows().map((row) => ({ ...row, action: async () => {
+			problem = "";
 			try { return await row.action?.(); }
-			catch (error) { if (liveMenu(nav)) ctx.ui.notify((error as Error).message, "error"); }
-		} })), () => liveMenu(nav), detail);
+			catch (error) {
+				if (!liveMenu(nav)) return;
+				problem = `Could not complete ${row.label}: ${(error as Error).message}`;
+				trace(ctx, "menu_error", { menu: crumbs, action: row.label, error: (error as Error).message });
+				ctx.ui.notify(problem, "error");
+			}
+		} })), () => liveMenu(nav), () => [problem, detail?.()].filter(Boolean).join("\n\n"));
 	}
 
 	function activate(ctx: ExtensionContext, nav: Navigation, mode: Activity, name?: string, task?: string) {
@@ -624,7 +634,11 @@ export default function (pi: ExtensionAPI) {
 				rows.push({ label: NEW_TASK, action: () => newTask(ctx, nav, name) });
 				if (view.total) {
 					rows.push({ label: MAKE_CHANGES, action: () => makeChanges(ctx, nav, name) });
-					if (view.approvable && !view.ready) rows.push({ label: APPROVE_SPEC, action: () => approve(ctx, nav, name) });
+					if (view.ready) {
+						rows.push({ label: UNAPPROVE_SPEC, action: async () => {
+							if (await beforeChange(ctx, nav, name)) announce(`Spec ${name} is no longer approved.`);
+						} });
+					} else if (view.approvable) rows.push({ label: APPROVE_SPEC, action: () => approve(ctx, nav, name) });
 					rows.push({ label: MARK_SPEC_DONE, action: () => finishSpec(ctx, nav, name) });
 				} else rows.push({ label: SEPARATOR });
 			}
@@ -654,7 +668,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	/** Written questions are answered by code; viewing their summary never activates a spec. */
-	async function answerTask(ctx: ExtensionContext, nav: Navigation, name: string, id: string): Promise<void> {
+	async function answerTask(ctx: ExtensionContext, nav: Navigation, name: string, id: string): Promise<MenuAction> {
 		const original = findTask(loadSpec(ctx.cwd, name).parsed, id)!;
 		const open = original.questions.filter((item) => !item.checked).slice(0, 5);
 		trace(ctx, "asking", { name, task: id, questions: open.map((item) => item.id) });
@@ -662,6 +676,7 @@ export default function (pi: ExtensionAPI) {
 		if (!liveMenu(nav)) return;
 		const given: Record<string, string> = {};
 		open.forEach((item, i) => { const answer = answers[i]; if (answer) given[item.id] = answer.answer; });
+		trace(ctx, "answers_received", { name, task: id, answers: given });
 		if (!Object.keys(given).length) return;
 		const file = specFile(ctx.cwd, name)!;
 		let agreed = false;
@@ -684,6 +699,7 @@ export default function (pi: ExtensionAPI) {
 		trace(ctx, "answered", { name, task: id, answers: given, agreed });
 		announce(agreed ? `Task ${id}: ${original.name} approved.` : `Answers recorded for task ${id}; ${openQuestions(ctx, name, id).length} still open.`);
 		refreshMenu(ctx, nav);
+		if (agreed) return "parent";
 	}
 
 	/** A change to the plan from the Spec menu, one task's summary or the Pairing tasks menu. From a list the request is whole-spec,
@@ -903,7 +919,7 @@ export default function (pi: ExtensionAPI) {
 		refreshMenu(ctx, nav);
 	}
 
-	/** Only a submitted change withdraws approval; browsing never comes through here. */
+	/** Explicit unapproval or a submitted change withdraws approval; browsing never comes through here. */
 	async function reopenSpec(ctx: ExtensionContext, nav: Navigation, name: string, change?: SpecWrite) {
 		const file = specFile(ctx.cwd, name)!;
 		let ids: string[] = [];
@@ -941,7 +957,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	/** Agreement changes metadata, not the writing scope of a merely browsed task. */
-	async function approve(ctx: ExtensionContext, nav: Navigation, name: string, id?: string): Promise<void> {
+	async function approve(ctx: ExtensionContext, nav: Navigation, name: string, id?: string): Promise<MenuAction> {
 		const file = specFile(ctx.cwd, name)!;
 		let message = "";
 		await withFileMutationQueue(file, async () => {
@@ -959,17 +975,24 @@ export default function (pi: ExtensionAPI) {
 				if (!snapshot.view.approvable) throw new Error("Approve a task before approving the spec.");
 				state.specAgreed = true;
 				const order = snapshot.parsed.order || snapshot.parsed.tasks.map((task) => `${task.id}. ${task.name}`).join("\n");
-				message = `I've now put us into pairing mode with spec ${name}. This is the order I advise we do it in:\n${order}\n`
-					+ "Mark each done from /pair:tasks as it lands; /pair:next starts the next one in a fresh session.";
+				message = `Spec ${name} approved. Suggested order:\n${order}`;
 			}
 			writeState(stateFile(file), state);
 		});
 		if (!liveMenu(nav)) return;
 		trace(ctx, "approved", { name, task: id });
 		announce(message);
-		if (id) { refreshMenu(ctx, nav); return; }
-		activate(ctx, nav, "pairing", name);
-		if (!profile) await chooseProfile(ctx);
+		refreshMenu(ctx, nav);
+		if (id || loadSpec(ctx.cwd, name).view.tasks.every((task) => task.completed)) return;
+		if (!await chooseProfile(ctx, {}, { name }) || !liveMenu(nav)) return;
+		const task = loadSpec(ctx.cwd, name).view.tasks.find((item) => !item.completed);
+		if (!task) throw new Error("Every task in the spec is done.");
+		if (!await startPairing(ctx, nav, name)) return;
+		ctx.ui.setEditorText("");
+		implement(ctx, task, "");
+		nav.revision = revision;
+		next = { area: "pairing", name, task: task.id };
+		return "done";
 	}
 
 	pi.registerCommand("pair:approve", {
@@ -982,8 +1005,8 @@ export default function (pi: ExtensionAPI) {
 				if (!liveMenu(nav)) return;
 				if (!name) throw new Error("Pick a spec with /pair first.");
 				if (ready) throw new Error("The spec is already approved.");
-				await approve(ctx, nav, name, id);
-				if (liveMenu(nav)) await homeMenu(ctx, nav, { area: "spec", name, task: id });
+				const result = await approve(ctx, nav, name, id);
+				if (result !== "done" && liveMenu(nav)) await homeMenu(ctx, nav, { area: "spec", name, task: id });
 			} catch (error) { trace(ctx, "approval_blocked", { error: (error as Error).message }); ctx.ui.notify((error as Error).message, "error"); }
 		},
 	});

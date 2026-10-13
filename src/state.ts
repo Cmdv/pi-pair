@@ -54,8 +54,9 @@ export type TaskStatus = {
 	stale: boolean;
 	/** Agreed, and completion was recorded for this same version. */
 	completed: boolean;
-	/** Unresolved questions and edge cases. */
-	open: number;
+	/** Unresolved questions and edge cases, counted separately. */
+	openQuestions: number;
+	openEdges: number;
 	/** Required sections still empty. */
 	missing: Section[];
 	/** Every required section has content: the task is worth reviewing rather than filling. */
@@ -90,7 +91,8 @@ export function status(spec: Spec, state: State): Status {
 			agreed,
 			stale: !agreed && recorded?.agreedHash != null,
 			completed: agreed && recorded?.completedHash === task.hash,
-			open: [...task.questions, ...task.edges].filter((item) => !item.checked).length,
+			openQuestions: task.questions.filter((item) => !item.checked).length,
+			openEdges: task.edges.filter((item) => !item.checked).length,
 			missing,
 			populated: missing.length === 0,
 		};

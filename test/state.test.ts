@@ -33,8 +33,8 @@ test("derives agreement, completion and approval from content and state", () => 
 	assert.deepEqual(spec.problems, []);
 	const [t1, t2] = spec.tasks;
 	const fresh = status(spec, emptyState());
-	assert.deepEqual(fresh.tasks.map(({ id, name, agreed, stale, completed, open, missing, populated }) => [id, name, agreed, stale, completed, open, missing, populated]),
-		[["1", "One", false, false, false, 0, [], true], ["2", "Two", false, false, false, 1, [], true]]);
+	assert.deepEqual(fresh.tasks.map(({ id, name, agreed, stale, completed, openQuestions, openEdges, missing, populated }) => [id, name, agreed, stale, completed, openQuestions, openEdges, missing, populated]),
+		[["1", "One", false, false, false, 0, 0, [], true], ["2", "Two", false, false, false, 0, 1, [], true]]);
 	assert.deepEqual([fresh.total, fresh.agreed, fresh.completed, fresh.approvable, fresh.ready, fresh.problems], [2, 0, 0, false, false, []]);
 
 	// One agreed task is enough to approve the spec; approving it is a separate, explicit act.
@@ -55,7 +55,7 @@ test("derives agreement, completion and approval from content and state", () => 
 	const resolved = parseSpec(SPEC.replace("- [ ] E1: Open edge", "- [x] E1: Open edge\n  - Expected: Fine.\n  - Check: Try it."));
 	assert.deepEqual(resolved.problems, []);
 	const reopened = status(resolved, state);
-	assert.deepEqual([reopened.tasks[1].agreed, reopened.tasks[1].stale, reopened.tasks[1].open, reopened.agreed, reopened.ready], [false, true, 0, 1, true]);
+	assert.deepEqual([reopened.tasks[1].agreed, reopened.tasks[1].stale, reopened.tasks[1].openEdges, reopened.agreed, reopened.ready], [false, true, 0, 1, true]);
 	// Approval of the spec survives one task going stale, but not every task going stale.
 	const allStale = status(resolved, { ...emptyState(), tasks: { 1: { agreedHash: "old", completedHash: null }, 2: { agreedHash: "old", completedHash: null } }, specAgreed: true });
 	assert.deepEqual([allStale.agreed, allStale.approvable, allStale.ready], [0, false, false]);

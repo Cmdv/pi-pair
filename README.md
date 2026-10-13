@@ -136,12 +136,20 @@ From there the spec is written as you talk:
    **[more]** expands the full task. An empty task instead starts a request to
    fill it in, then returns to its summary.
 5. Questions and their options come from the spec, not another model turn.
-   Code records the answers; answering them all agrees the task. Answering and
-   Agree stay at that task's menu. You can agree with questions still open.
-6. After one task is agreed, the Spec menu offers **Approve spec**. It does not
-   interrupt navigation with a separate approval picker. Approval starts
-   Pairing and gives the suggested order from the spec's Order section. The
-   originating Spec menu returns, without an Approve spec row.
+   Code records the answers; answering them all agrees the task and returns to
+   the task list. Partial answers and the **Agree** action stay at the task's
+   menu. You can agree with questions still open.
+   Task headers count open questions and edge cases separately. If saving fails,
+   the error stays visible above the task summary; save any unsaved editor changes
+   before retrying. Received answers and menu errors are recorded in `.pi/pi-pair/trace.log`.
+6. After one task is agreed, the Spec menu offers **Approve spec**. Approval
+   opens the profile picker, prefilled with any saved profile. Submitting starts
+   the first unfinished task and closes the menus to an empty chat prompt.
+   Cancelling starts nothing and returns to the Spec menu; the spec stays approved.
+   **Unapprove spec** replaces **Approve spec** and returns to planning without
+   losing task agreements, completion or the saved profile. You can unapprove and
+   approve again to restart this flow. If every task is done, approval stays at
+   the menu without asking for a profile or starting work.
 
 Messages from the core are badged **Spec** while a spec is being written, and
 **Pair** otherwise.
@@ -234,10 +242,12 @@ Pair session entries record what was written, answered, approved, selected,
 blocked and stopped, alongside Pi's normal transcript. Inspect the JSONL path
 with `/session`; records may contain private text/code.
 
-Pairing works with or without a spec, and approving a spec attaches it, as does
-**Pairing › With a spec**. The Spec machinery stands down: its contract and
-`pair_write` go, and [Pairing](#pairing)'s rules apply instead. Approving the
-spec agrees the plan; it is not permission to edit your source. The system
+Pairing works with or without a spec. **Approve spec** asks for a profile and
+starts work when you submit it; **Pairing › With a spec** opens its task list
+instead. In Pairing, the Spec machinery stands down: its contract and
+`pair_write` go, and [Pairing](#pairing)'s rules apply instead. Approval agrees
+the plan; the submitted profile determines who writes the code, and source
+edits still follow your permission policy. The system
 prompt carries the plan: the spec's path, goal, order and numbered tasks, with
 the next one marked. The status line reads `Pairing: <spec> · 2/3 · you drive · hints`. The
 task list is now `Pair › Pairing › <name> tasks`, the plan as progress,
@@ -293,8 +303,9 @@ One choice-only dialog, headed `Pair › Pairing › Profile` (or
 
 With a spec, the profile is saved in `<spec>.state.json` and the latest choice
 wins; `/pair` asks only when the spec has none, so a task picked up later, or
-with `/pair:next` in a fresh session, needs no choosing. **Without a spec**
-always opens the profile dialog; its last choice is kept for the session.
+with `/pair:next` in a fresh session, needs no choosing. **Approve spec** always
+opens the dialog before starting unfinished work. **Without a spec** also always opens
+the profile dialog; its last choice is kept for the session.
 Cancelling saves nothing and returns to `Pair › Pairing` without starting or
 changing an activity. The dialog opens on the current values, marked
 `(current)`, with no `Other…` row. Older editors that ignore the closed-question

@@ -54,7 +54,7 @@
         (should (memq 'pi-pair-agreed (ensure-list (get-text-property (1- (point)) 'face))))
         (search-forward "Report")
         (should-not (memq 'pi-pair-agreed (ensure-list (get-text-property (1- (point)) 'face))))
-        (should (equal (get-text-property (1- (point)) 'wrap-prefix) "  "))
+        (should (equal (get-text-property (1- (point)) 'wrap-prefix) "     "))
         (search-forward "Cleanup")
         (should (memq 'pi-pair-agreed (ensure-list (get-text-property (1- (point)) 'face))))
         (let ((last-command-event ?1)) (pi-dialog-choose) (pi-dialog-choose))))
