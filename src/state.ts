@@ -13,6 +13,8 @@ export const profileSchema = Type.Object({
 	driver: Type.Union([Type.Literal("human"), Type.Literal("model")]),
 	assistance: Type.Union([Type.Literal("hints"), Type.Literal("examples"), Type.Literal("solution")]),
 	checkpoint: Type.Union([Type.Literal("each_step"), Type.Literal("after_slice")]),
+	/** Learning support, chosen apart from assistance; absent in older profiles means off, and it is never a grant. */
+	learning: Type.Optional(Type.Union([Type.Literal("off"), Type.Literal("on")])),
 }, { additionalProperties: false });
 export type Profile = Static<typeof profileSchema>;
 export const stateSchema = Type.Object({

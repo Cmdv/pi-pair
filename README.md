@@ -217,7 +217,8 @@ one footer line of shortcuts. Keys leave any chat draft untouched:
 | `/pair` | `C-c C-p` | Open the menu before or during Pair activity when the backend is available |
 | `/pair:approve` | `C-c C-a` | Agree the task being reviewed, or the spec from the task list |
 | `/pair:tasks` | `C-c C-l` | Open the task list from anywhere |
-| `/pair:profile` | `C-c C-s` | Change the profile: who drives, assistance, checkpoint (while pairing, not in Spec) |
+| `/pair:profile` | `C-c C-s` | Change the profile: who drives, assistance, checkpoint, learning (while pairing, not in Spec) |
+| `/pair:respond` | 		| Reopen the pending response chooser (user-driving with Learning on) |
 | `/pair:exit` | `C-c C-x` | Exit Pair: abort its active work and restore ordinary Pi |
 
 Approve is offered only when something can be approved: a written task, or the
@@ -225,6 +226,16 @@ spec once at least one task is agreed. Ordinary RET stays chat, and a
 conversational "yes" never approves. Stopping preserves the spec and the
 discussion. The Emacs add-on clears queued steering/follow-up messages first and retains
 cancelled text without changing the draft.
+
+**Tasks and Profile are available during work.** Opening, browsing or cancelling
+starts no model call and does not change the active task or grant. Explicit work
+or task/plan mutations wait in one visible pending-action slot until the run
+settles; a second action is refused rather than replacing the first. The captured
+spec, task, profile, request and session are rechecked before dispatch. Changing
+that context or sending a newer request cancels the pending action. Exit Pair
+cancels it immediately and aborts active work; it is never queued behind it.
+In Emacs, busy Pair pickers use an owned split inside the chat column so existing
+permission/questions and the draft remain intact. Terminal controls use overlays.
 
 Spec's written questions use the same dialogs directly from code, without a
 `pair_ask` tool call or a permission prompt. While pairing, Pi asks its own
@@ -300,6 +311,15 @@ One choice-only dialog, headed `Pair › Pairing › Profile` (or
   assistance level, then wait. While the model drives: one reviewable change,
   or everything in this request, then stop for review. The saved keys remain
   `each_step` and `after_slice`; existing profiles need no migration.
+- **Learning**: **Off** or **On**, chosen apart from the three choices above —
+  it is not a fourth assistance level. On asks the model to explain the concept
+  the next step needs, tied to a concrete `path:line` or observed behaviour, and
+  to leave the reasoning and code to you; it spans both your guidance and the
+  model's hand-back, and it never changes the checkpoint or expands the request.
+  Learning does **not** quiz you: knowledge questions stay opt-in (see
+  [Response choices](#response-choices)). Off keeps the plain flow unchanged.
+  An older profile with no learning field loads as Off, with no file rewrite and
+  no change to driver, assistance, checkpoint or task agreement.
 
 With a spec, the profile is saved in `<spec>.state.json` and the latest choice
 wins; `/pair` asks only when the spec has none, so a task picked up later, or
@@ -315,14 +335,54 @@ flag may still offer typing; those answers are ignored.
 changes it; cancelling or submitting there returns to that menu. The model can only propose a
 change, with `pair_profile` and a one-line reason: the same dialog opens on its
 proposal, marked `(proposed)`, with the reason above the first tab. Only Submit
-changes anything, and the change applies at once, within the same turn, to the
-model's tools and its next call. Cancel keeps the profile, and the model carries
-on within it. Choosing to drive yourself pauses the active model-driven request
-at once.
+changes anything. The submitted profile is saved for the **next request**, not
+the next tool continuation or model call. Each request retains its captured
+settings. Taking over as driver revokes active/pending edit access immediately;
+switching back never revives that request. An increase requires a fresh explicit
+work request. Cancel and failed saves change nothing. Saved/pending timing is
+stated when submitting, and ordinary tool approvals remain unchanged.
 
-Follow-up: a learning assistance level still needs a design, then an enum value
-in `profileSchema`, a matching `ASSISTANCE` contract and a label. It is not
-available yet.
+### Response choices
+
+When **you drive with Learning on**, code automatically opens the same four-choice
+dialog after each guidance or review response settles. The model is **idle** while
+you edit; no model tool or reminder is needed to bring the chooser back.
+
+- **I’ve made the edit** — inspect the relevant saved changes. If correct, give
+  the next bounded guidance step within this task/request. If incorrect, explain
+  the finding within your assistance level and stay on the step, never auto-fix.
+- **Explain that differently** — re-explain the latest guidance, annotation or
+  finding using its code, without disclosing more of the solution.
+- **Give me a hint** — a smaller actionable hint for the current issue, no edit.
+- **I have a specific request** — open a **blank** input, leaving your composer
+  draft alone. Only submitting nonblank text starts a request, under existing
+  profile and permission checks.
+
+The first three actions are guidance-only under either driver: `edit`, `write`,
+spec writes and implementation reports cannot advance them. After each response,
+the same chooser returns. None of the choices approves/completes a task or starts
+another one. If no step remains, the model says so; completion is still yours.
+Saved-edit review compares code read/presented in the guidance with its saved
+version. Unsaved, unchanged, missing or uncheckable context asks for a save or
+shared context rather than claiming success or moving on.
+
+Esc/cancel, cancelled or blank specific input, and stale replies make no model
+call. **/pair:respond** (also in the widget/tasks menu while pending) reopens the
+same cancelled chooser; it cannot invent a new step. Task, session, profile or
+activity changes and newer requests invalidate old choices. An already open
+Tasks/Profile control keeps priority at settlement. Without interactive UI,
+Pair stays idle and explains that limitation.
+
+Learning is instructional guidance, not an enforceable guarantee about every
+sentence: the `edit`/`write` gates above are enforced, while the model's prose
+and its restraint from quizzing are instruction-following, and shell effects
+stay governed by your permission policy. Optional answers are ordinary
+transcript content; Pair keeps no learner score, ability label or private
+knowledge record. No measured learning improvement is claimed.
+
+The chooser uses ordinary `select`/`input` dialogs, not a quiz tool or response-style
+classifier. Terminal/RPC regressions cover idle settlement and scripted review
+loops; a live Emacs edit → review → next-step check remains explicit acceptance.
 
 ### What the model can do
 
@@ -384,9 +444,32 @@ you asked, with no other changes or actions however helpful; mention anything
 else worth doing in one line and ask; your words for this turn win over the
 profile, so "don't edit yet" means no edit; assistance and checkpoints as above;
 use shell only for non-destructive inspection and checks, never to edit files
-or bypass a refusal; report actual checks and what remains unverified, without
-claiming success without evidence. These are instructions, not gates. How
-well a model follows them is checked in live conversations, not by the tests.
+or bypass a refusal. For changes or correctness claims, report actual checks
+and material verification gaps, never implying that unrun checks passed. Ordinary
+explanations should omit routine “No files edited or checks run” footers.
+These are instructions, not gates. How well a model follows them is checked
+in live conversations, not by the tests.
+
+While you drive, a request to create or edit a file should get an explicit
+“I can’t edit files in user-driving mode,” followed by guidance within your
+assistance level—not a silent hand-off or an unsolicited driver change.
+Code-adjacent guidance should use one `pair_show_code` **annotate** call with
+all relevant ranges and their complete explanations, within the assistance
+limits. Chat adds only context not already in the notes. **Show** remains for
+deliberately note-free pointing, never a highlight-first prelude to an explanation.
+Without `present` support, or if presentation fails, give the explanation with
+`path:line` in text instead; do not claim the notes appeared.
+
+Pair neither requires nor detects Ponytail or other response-style skills.
+If another prompt requires a footer on every reply, this optional instruction
+is recommended in your own guidance or as a customization of that prompt:
+
+> For ordinary explanations, omit routine no-edits/no-checks footers. For changes
+> or correctness claims, report actual checks and material verification gaps or
+> risks. Never imply that unrun checks passed.
+
+This is a prompt-level preference, not a guaranteed override of other instructions;
+higher-priority requirements still apply. Pair does not modify installed skills.
 
 ### Hand-back and checks
 
@@ -394,8 +477,8 @@ When a turn that attempted writes ends, Pair says what changed: each file with
 the lines that enclose its changes, new and emptied files, anything that changed
 after the model's last write (not attributed to it), and whether the turn was cut
 short. The status shows `review`. The model annotates what it changed (what,
-why, how it connects) when your editor can show code, and cites `path:line`
-otherwise. The model can run non-destructive checks through bash, subject to
+why, how it connects) when your editor supports annotated presentation, and
+cites `path:line` with the explanation otherwise. The model can run non-destructive checks through bash, subject to
 your permission policy, and should report their output and anything it could
 not verify. Pair does not automatically run or certify checks. Only you mark
 a task done.

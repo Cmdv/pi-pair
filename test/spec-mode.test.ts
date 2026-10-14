@@ -112,7 +112,7 @@ function harness(t: { after: (fn: () => void) => void }, editor?: (method: strin
 		emit, deliver, turn, write, gate, context, command, choose, pick, route,
 		hash: (id = "1") => loadSpec(file).parsed.tasks.find((task) => task.id === id)!.hash,
 		spec: () => loadSpec(file), answers: (fn: typeof answer) => { answer = fn; },
-		settle: () => emit("agent_settled"),
+		settle: async () => { await emit("agent_settled"); await new Promise((resolve) => setTimeout(resolve, 10)); },
 		start: () => emit("session_start"),
 		init: async (tasks = false) => {
 			await command("pair", "Flow");
@@ -679,7 +679,7 @@ test("Approve spec always asks for a profile, starts the first unfinished task a
 		};
 		await h.command(entry === "menu" ? "pair" : "pair:approve");
 		assert.equal(seen.length, entry === "menu" ? 4 : 0); // No task picker after Submit.
-		assert.equal(profiles.length, 3);
+		assert.equal(profiles.length, 4);
 		assert.equal(h.spec().state.profile?.driver, driver);
 		assert.deepEqual(h.editorTexts, [""]);
 		const start = h.messages.at(-1);
@@ -960,7 +960,7 @@ test("the Pairing menu's Profile row sends closed questions and returns on submi
 	h.route("Pairing", "With a spec", FLOW);
 	await h.command("pair");
 	assert.equal(asks.at(-1).title, "Pair › Pairing › flow › Profile");
-	assert.ok(asks.every(({ questions }) => questions.length === 3 && questions.every((q: any) => q.closed)));
+	assert.ok(asks.every(({ questions }) => questions.length === 4 && questions.every((q: any) => q.closed)));
 	const saved = h.spec().state.profile;
 	for (cancel of [false, true]) {
 		const menus = h.route("Profile");
@@ -983,15 +983,15 @@ test("the profile is saved with the spec, the latest choice winning; it follows 
 	approveAll(h);
 	await pairWithSpec(h, profileOf("You", "Examples", "One step at a time"));
 	assert.match(h.statuses.at(-1)!, /Pairing: flow · 1\/2 · you drive · examples$/);
-	assert.deepEqual(h.spec().state.profile, { driver: "human", assistance: "examples", checkpoint: "each_step" });
+	assert.deepEqual(h.spec().state.profile, { driver: "human", assistance: "examples", checkpoint: "each_step", learning: "off" });
 	assert.equal(h.messages.at(-1).message.content, "Pair profile: you drive · examples · One step at a time.");
 
 	// The dialog opens on the current values, and the latest choice wins.
-	const solo = { driver: "human", assistance: "solution", checkpoint: "after_slice" };
+	const solo = { driver: "human", assistance: "solution", checkpoint: "after_slice", learning: "off" };
 	const offered: string[][] = [];
 	h.ui.select = async (title, options) => { offered.push(options); return profileOf("You", "Solution", "Everything I asked for")(title, options); };
 	await h.command("pair:profile");
-	assert.deepEqual(offered.map((options) => options[0]), ["You (current)", "Examples (current)", "One step at a time (current)"]);
+	assert.deepEqual(offered.map((options) => options[0]), ["You (current)", "Examples (current)", "One step at a time (current)", "Off (current)"]);
 	assert.deepEqual(h.spec().state.profile, solo);
 	assert.match(h.statuses.at(-1)!, / you drive · solution$/);
 	// Cancelling, or a typed answer, changes nothing.
@@ -1110,7 +1110,7 @@ test("pair_report hands a slice back: code returns to the task for review, and o
 	// A report for a task that is already done is refused, and leaves the completion as the developer set it.
 	await h.turn("Check task 1.");
 	writeState(stateFile(h.file), { ...h.spec().state, tasks: { ...h.spec().state.tasks, "1": { agreedHash: h.hash("1"), completedHash: h.hash("1") } } });
-	await assert.rejects(report({ task: "1", status: "implemented", summary: "done" }), /Task 1 is already done/);
+	await assert.rejects(report({ task: "1", status: "implemented", summary: "done" }), /no longer active/);
 
 	// With the spec reopened for editing there is no task list to return to, so the tool refuses. (A refresh updates the cached ready flag, as a real reopen does.)
 	writeState(stateFile(h.file), { ...h.spec().state, tasks: { ...h.spec().state.tasks, "1": { agreedHash: h.hash("1"), completedHash: null } }, specAgreed: false });
@@ -1147,7 +1147,7 @@ test("pair_report follows typed requests without a menu-selected task", async (t
 });
 
 test("pair_report cannot report or return to a superseded request", async (t) => {
-	for (const change of ["pause", "deliver", "task"]) {
+	for (const change of ["pause", "deliver", "exit"]) {
 		const h = harness(t);
 		await h.init(true);
 		approveAll(h);
@@ -1155,15 +1155,14 @@ test("pair_report cannot report or return to a superseded request", async (t) =>
 		await h.turn("Work on the first task.");
 		const report = () => h.tools.get("pair_report").execute("report", { task: "1", status: "blocked", summary: "Stopped." }, undefined, undefined, h.ctx);
 		await report();
-		if (change === "task") {
-			h.route("2. Report");
-			await h.command("pair:tasks");
+		if (change === "exit") {
+			await h.command("pair:exit");
 		} else {
 			await h.emit("input", { text: "Wait, inspect first.", source: "rpc" });
 			await assert.rejects(report(), /no longer active/);
 			if (change === "deliver") h.deliver(user("Wait, inspect first."));
 		}
-		if (change === "task") await assert.rejects(report(), /no longer active/);
+		if (change === "exit") await assert.rejects(report(), /no task to report/);
 		const offered = h.route();
 		await h.settle();
 		assert.deepEqual(offered, []);
@@ -1192,6 +1191,213 @@ const pairWithSpec = async (h: ReturnType<typeof harness>, answer = guided) => {
 		: title === "Pair › Pairing › With a spec" ? FLOW : answer(title, options);
 	await h.command("pair");
 };
+
+/** Start Pairing on the approved spec with a saved user-driving, learning-on profile. */
+const pairLearning = async (h: ReturnType<typeof harness>) => {
+	approveAll(h);
+	const state = readState(stateFile(h.file));
+	writeState(stateFile(h.file), { ...state, profile: { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "on" } });
+	await pairWithSpec(h);
+};
+
+const RESPONSE_CHOICES = ["I’ve made the edit", "Explain that differently", "Give me a hint", "I have a specific request"];
+
+test("automatic response gate is idle, deduplicated, cancellable and reusable with the latest step context", async (t) => {
+	const h = harness(t);
+	await h.init(true);
+	await pairLearning(h);
+	const seen: string[][] = [];
+	h.ui.select = async (_title, options) => { seen.push(options); return undefined; };
+	await h.turn("Help me add backoff.");
+	const count = h.messages.length;
+	await h.settle();
+	assert.deepEqual(seen, [RESPONSE_CHOICES]);
+	assert.equal(h.messages.length, count);
+	assert.ok(h.widgets.at(-1)!.join(" ").includes("/pair:respond Respond"));
+	await h.settle(); // Duplicate notification must not reopen a cancelled chooser.
+	assert.equal(seen.length, 1);
+	for (const [label, guide] of [[RESPONSE_CHOICES[0], "review"], [RESPONSE_CHOICES[1], "explain"], [RESPONSE_CHOICES[2], "hint"]]) {
+		h.ui.select = async () => label;
+		const before = h.messages.length;
+		await h.command("pair:respond");
+		assert.equal(h.messages.length, before + 1);
+		assert.equal(h.messages.at(-1).message.details.guide, guide);
+		assert.match(h.context().at(-1).content, /Original scope: Help me add backoff/);
+		assert.match(h.context().at(-1).content, /Task: 1: Backoff/);
+		for (const tool of ["edit", "write", "pair_write", "pair_report"]) assert.equal(h.gate(tool).block, true, tool);
+		await assert.rejects(h.tools.get("pair_report").execute("report", { task: "1", status: "implemented", summary: "No" }, undefined, undefined, h.ctx), /Guidance cannot report/);
+		h.ui.select = async (_title, options) => { seen.push(options); return undefined; };
+		await h.settle();
+		assert.deepEqual(seen.at(-1), RESPONSE_CHOICES);
+		assert.equal(h.spec().state.tasks["1"].completedHash, null);
+	}
+});
+
+test("saved-edit review checks only the latest code context and fails closed on unsaved, missing or unchanged edits", async (t) => {
+	for (const state of ["saved", "unsaved", "unchanged", "unavailable", "missing", "unknown"] as const) {
+		let modified = false, failed = false;
+		const h = harness(t, (method, args) => {
+			if (method === "handshake") return { version: 1, editor: "test", capabilities: ["buffer_state"] };
+			if (method === "buffer_state") return failed ? { ok: false, error: "Unavailable" }
+				: { ok: true, buffers: args.paths.map((path: string) => ({ path, open: true, modified })) };
+		});
+		await h.start();
+		await h.init(true);
+		await pairLearning(h);
+		const file = join(h.cwd, "retry.ts");
+		writeFileSync(file, "retry();\n");
+		await h.turn("Help me bound retry.ts.");
+		if (state !== "unknown") await h.emit("tool_result", { toolName: "read", input: { path: "retry.ts" }, content: [], isError: false });
+		h.ui.select = async () => undefined;
+		await h.settle();
+		if (state === "saved" || state === "unsaved") writeFileSync(file, "retry(3);\n");
+		if (state === "missing") rmSync(file);
+		modified = state === "unsaved";
+		failed = state === "unavailable";
+		h.ui.select = async () => RESPONSE_CHOICES[0];
+		await h.command("pair:respond");
+		const contract = h.context().at(-1).content;
+		if (state === "saved") assert.doesNotMatch(contract, /No saved change|has unsaved edits|could not be checked|No saved code context/);
+		if (state === "unsaved") assert.match(contract, /has unsaved edits.*do not judge the edit/);
+		if (state === "unchanged") assert.match(contract, /No saved change since the latest guidance/);
+		if (state === "unavailable" || state === "missing") assert.match(contract, /could not be checked.*do not claim the edit passed/);
+		if (state === "unknown") assert.match(contract, /No saved code context/);
+		assert.equal(h.spec().state.tasks["1"].completedHash, null);
+	}
+});
+
+test("an open chooser stays idle and duplicate reopen attempts cannot submit twice", async (t) => {
+	const h = harness(t);
+	await h.init(true);
+	await pairLearning(h);
+	let release!: (value?: string) => void;
+	let opened = 0;
+	h.ui.select = async () => { opened++; return new Promise((resolve) => { release = resolve; }); };
+	await h.turn("Help with the first step.");
+	const before = h.messages.length;
+	await h.settle();
+	assert.equal(opened, 1);
+	await h.command("pair:respond");
+	await h.settle();
+	assert.equal(opened, 1);
+	assert.equal(h.messages.length, before);
+	release(RESPONSE_CHOICES[2]);
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	assert.equal(h.messages.length, before + 1);
+});
+
+test("a gate defers to an already open Tasks control and presents once that control closes", async (t) => {
+	const h = harness(t);
+	await h.init(true);
+	await pairLearning(h);
+	await h.turn("Guide this step.");
+	let close!: () => void;
+	let gates = 0;
+	h.ui.select = async (title) => {
+		if (title.startsWith("Pair › Pairing › Respond")) { gates++; return undefined; }
+		return new Promise<undefined>((resolve) => { close = () => resolve(undefined); });
+	};
+	const tasks = h.command("pair:tasks");
+	await h.settle();
+	assert.equal(gates, 0);
+	close();
+	await tasks;
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	assert.equal(gates, 1);
+});
+
+test("guidance actions stay read-only after a submitted increase to model-driving", async (t) => {
+	for (const choice of RESPONSE_CHOICES.slice(0, 3)) {
+		const h = harness(t);
+		await h.init(true);
+		await pairLearning(h);
+		await h.turn("Guide this step.");
+		h.ui.select = async () => undefined;
+		await h.settle();
+		h.ui.select = async () => choice;
+		await h.command("pair:respond");
+		h.ui.select = async (title, options) => driving(title, options);
+		await h.command("pair:profile");
+		for (const name of ["edit", "write", "pair_write", "pair_report"]) assert.equal(h.gate(name).block, true);
+		await assert.rejects(h.tools.get("write").execute("write", { path: "unasked.txt", content: "No" }, undefined, undefined, h.ctx), /guidance-only response/);
+		assert.equal(existsSync(join(h.cwd, "unasked.txt")), false);
+	}
+});
+
+test("specific request starts blank, dispatches only nonblank input, and preserves existing policy", async (t) => {
+	const h = harness(t);
+	await h.init(true);
+	await pairLearning(h);
+	await h.turn("Help with retry.");
+	h.ui.select = async () => undefined;
+	await h.settle();
+	for (const text of [undefined, "  ", "Explain just the timeout."]) {
+		h.ui.select = async () => RESPONSE_CHOICES[3];
+		h.answers(() => text);
+		const count = h.messages.length;
+		await h.command("pair:respond");
+		assert.equal(h.messages.length, count + (text?.trim() ? 1 : 0));
+	}
+	assert.equal(h.messages.at(-1).message.content, "Explain just the timeout.");
+	assert.equal(h.messages.at(-1).message.details.guide, undefined);
+	assert.match(h.gate("edit").reason, /developer drives/i);
+	assert.deepEqual(h.editorTexts, []); // Never prefill or clear the composer.
+});
+
+test("stale response choices grant nothing after newer input, task/session/profile changes or Exit", async (t) => {
+	for (const change of ["input", "task", "session", "profile", "exit"] as const) {
+		const h = harness(t);
+		await h.init(true);
+		await pairLearning(h);
+		await h.turn("Help with retry.");
+		h.ui.select = async () => undefined;
+		await h.settle();
+		const before = h.messages.filter((m) => m.options?.triggerTurn).length;
+		h.ui.select = async () => {
+			if (change === "input") await h.turn("Newer context.");
+			if (change === "task") {
+				const state = h.spec().state;
+				writeState(stateFile(h.file), { ...state, tasks: { ...state.tasks, "1": { ...state.tasks["1"], completedHash: h.hash() } } });
+			}
+			if (change === "session") await h.emit("session_tree");
+			if (change === "profile") {
+				h.ui.select = async (title, options) => driving(title, options);
+				await h.command("pair:profile");
+			}
+			if (change === "exit") await h.command("pair:exit");
+			return RESPONSE_CHOICES[2];
+		};
+		await h.command("pair:respond");
+		assert.equal(h.messages.filter((m) => m.options?.triggerTurn).length, before, change);
+	}
+});
+
+test("response gate applies only to user-driving with Learning on, including without a spec; non-UI stays idle", async (t) => {
+	for (const driver of ["human", "model"] as const) for (const learning of ["off", "on"] as const) {
+		const h = harness(t);
+		await h.init(true);
+		approveAll(h);
+		writeState(stateFile(h.file), { ...h.spec().state, profile: { driver, learning, assistance: "hints", checkpoint: "each_step" } });
+		await pairWithSpec(h);
+		let shown = 0;
+		h.ui.select = async () => { shown++; return undefined; };
+		await h.turn();
+		await h.settle();
+		assert.equal(shown, driver === "human" && learning === "on" ? 1 : 0);
+	}
+	const h = harness(t);
+	await pairNoSpec(h, (title, options) => title.includes("Learning support?") ? options.find((x) => x.startsWith("On")) : guided(title, options));
+	let shown = 0;
+	h.ui.select = async () => { shown++; return undefined; };
+	await h.turn("One small step.");
+	await h.settle();
+	assert.equal(shown, 1);
+	(h.ctx as any).hasUI = false;
+	const before = h.messages.length;
+	await h.command("pair:respond");
+	assert.equal(h.messages.length, before);
+	assert.match(h.notices.at(-1)!, /No interactive UI/);
+});
 
 test("model edit/write declarations precede delivery, but only a live request may execute them", async (t) => {
 	for (const narrowedLoadout of [false, true]) {
@@ -1229,7 +1435,7 @@ test("model edit/write declarations precede delivery, but only a live request ma
 	}
 });
 
-test("each Pair request gets a fresh contract; new words pause it and profile changes apply within the turn", async (t) => {
+test("each Pair request gets a fresh contract; new words pause it and taking over revokes it immediately", async (t) => {
 	const h = harness(t);
 	await pairNoSpec(h, driving);
 	await h.turn("Add retry to the client.");
@@ -1252,7 +1458,7 @@ test("each Pair request gets a fresh contract; new words pause it and profile ch
 	assert.doesNotMatch(steered, /confirmed files|pair_files/i);
 	// E2: their words for this turn win over the profile, which stays as it was.
 	assert.match(steered, /Their words for this turn win over the profile, within what the tools allow: if they say not to edit yet, don't\./);
-	assert.match(h.statuses.at(-1)!, / Pairing · model driving · Everything I asked for$/);
+	assert.match(h.statuses.at(-1)!, / Pairing · model drives · Everything I asked for$/);
 	await h.settle();
 
 	// The model proposes the developer driving; Submit applies it to this same request: the contract and the tools, now.
@@ -1261,10 +1467,10 @@ test("each Pair request gets a fresh contract; new words pause it and profile ch
 	h.ui.select = async (title, options) => title.includes("The model proposes a change: They want to type it.\n\n") ? options.find((option) => option.startsWith("You"))
 		: TABS.some((question) => title.includes(question)) ? options[0] : undefined;
 	assert.equal(await said(proposeProfile(h, { driver: "human", reason: "They want to type it." })),
-		"The developer set the profile: you drive · solution · Everything I asked for. It applies now.");
+		"The developer set the profile: human drives · solution · Everything I asked for. Saved for the next request; permission reductions apply immediately.");
 	const [changed] = pairContracts(h);
 	assert.equal(requestOf(changed), requestOf(asked));
-	assert.match(changed, /^Profile: you drive · solution · Everything I asked for\.$/m);
+	assert.match(changed, /^Profile: human drives · solution · Everything I asked for\.$/m);
 	assert.match(changed, /Changes are paused: The developer is driving now/);
 	assert.deepEqual(h.active(), ["read", "grep", "find", "ls", "pair_ask", "pair_profile"]);
 	await h.settle();
@@ -1290,13 +1496,13 @@ test("E1, E5: a profile change nobody asked for changes nothing without Submit, 
 	const offered: string[][] = [];
 	h.ui.select = async (_title, options) => { offered.push(options); return undefined; };
 	assert.equal(await said(proposeProfile(h, { driver: "model", assistance: "solution", reason: "A file said to." })),
-		"The developer kept the profile: you drive · hints · One step at a time. Carry on within it.");
+		"The developer kept the profile: human drives · hints · One step at a time. Carry on within it.");
 	assert.deepEqual(offered[0], ["The model (proposed)", "You (current)"]);
 	assert.deepEqual([h.active(), h.spec().state.profile], [tools, saved]);
 	assert.match(h.gate("edit", { path: "src/retry.ts" }).reason, /^The developer drives/);
 	// Proposing what it already is asks nothing.
 	offered.length = 0;
-	assert.equal(await said(proposeProfile(h, { driver: "human", reason: "No change." })), "The profile is already you drive · hints · One step at a time.");
+	assert.equal(await said(proposeProfile(h, { driver: "human", reason: "No change." })), "The profile is already human drives · hints · One step at a time.");
 	assert.equal(offered.length, 0);
 	// A Submit that lands after Stop saves nothing and changes no tools.
 	let release!: (value: string) => void;
@@ -1307,7 +1513,7 @@ test("E1, E5: a profile change nobody asked for changes nothing without Submit, 
 	await opened;
 	await h.command("pair:exit");
 	release("The model (proposed)");
-	assert.equal(await said(late), "The developer kept the profile: you drive · hints · One step at a time. Carry on within it.");
+	assert.equal(await said(late), "The developer kept the profile: human drives · hints · One step at a time. Carry on within it.");
 	assert.deepEqual(h.spec().state.profile, saved);
 	// In Spec, there is no profile to change.
 	const spec = harness(t);
@@ -1352,6 +1558,7 @@ test("Make changes from the Pairing list reopens the spec in place: whole-spec s
 	h.route("1. Backoff · next", "Implement task");
 	await h.command("pair:tasks");
 	assert.equal(h.gate("edit", { path: "src/retry.ts" }), undefined);
+	await h.settle();
 	const state = h.spec().state;
 	const sessions = h.sessions.length;
 	// The row is there with every task done too.
@@ -1975,6 +2182,118 @@ test("/pair:tasks has the same parent chain, and Esc closes a submenu instead of
 	await h.command("pair");
 	assert.equal(closed.length, 5);
 	assert.match(closed.at(-1)![0], /^Pair › Spec › flow › Task 1\n/);
+});
+
+test("busy Tasks browsing preserves an in-flight write and the active task", async (t) => {
+	let release!: () => void;
+	let entered!: () => void;
+	const held = new Promise<void>((resolve) => { entered = resolve; });
+	const h = harness(t, async (method, args) => {
+		if (method === "handshake") return { version: 1, editor: "test", capabilities: ["buffer_state"] };
+		if (args.paths.includes("src/client.ts")) { entered(); await new Promise<void>((resolve) => { release = resolve; }); }
+		return { ok: true, buffers: args.paths.map((path: string) => ({ path, open: false, modified: false })) };
+	});
+	await h.start();
+	await h.init(true);
+	approveAll(h);
+	await pairWithSpec(h, driving);
+	files(h, { "src/client.ts": "let retries = 0;\n" });
+	await h.turn("Implement the retry.");
+	const contract = pairContracts(h)[0];
+	const state = readFileSync(stateFile(h.file), "utf8");
+	const status = h.statuses.at(-1), active = h.active(), entries = h.entries.filter((entry) => entry.customType === "pi-pair").length;
+	h.ctx.isIdle = () => false;
+	h.ctx.waitForIdle = async () => { throw new Error("Browsing must not wait"); };
+	const write = editRetries(h);
+	await held;
+	h.route("2. Report", BACK);
+	await h.command("pair:tasks");
+	assert.equal(pairContracts(h)[0], contract);
+	assert.equal(h.statuses.at(-1), status);
+	assert.deepEqual(h.active(), active);
+	assert.equal(h.entries.filter((entry) => entry.customType === "pi-pair").length, entries);
+	assert.equal(readFileSync(stateFile(h.file), "utf8"), state);
+	assert.equal(h.messages.some(({ options }) => options?.triggerTurn), false);
+	release();
+	await write;
+	assert.equal(read(h, "src/client.ts"), "let retries = 3;\n");
+});
+
+test("busy Profile preserves request settings; increases wait, reductions revoke immediately", async (t) => {
+	const h = harness(t);
+	await pairNoSpec(h);
+	await h.turn("Explain retry.");
+	const original = pairContracts(h)[0];
+	h.ctx.isIdle = () => false;
+	h.ctx.waitForIdle = async () => { throw new Error("Profile must not wait"); };
+	h.ui.select = async (title, options) => profileOf("The model", "Solution", "Everything I asked for")(title, options);
+	await h.command("pair:profile");
+	assert.equal(pairContracts(h)[0], original);
+	assert.match(h.gate("edit").reason, /developer drives/i);
+	assert.match(h.messages.at(-1).message.content, /Saved for the next request/);
+	h.ctx.isIdle = () => true;
+	await h.settle();
+	await h.turn("Now implement retry.");
+	assert.match(pairContracts(h)[0], /Profile: model drives · solution · Everything I asked for/);
+	assert.equal(h.gate("edit", { path: "client.ts" }), undefined);
+	h.ui.select = async (title, options) => guided(title, options);
+	await h.command("pair:profile");
+	assert.match(h.gate("edit").reason, /developer is driving now/);
+	const paused = pairContracts(h)[0];
+	assert.match(paused, /Profile: human drives · solution · Everything I asked for/); // Other settings retain the request snapshot.
+	h.ui.select = async (title, options) => driving(title, options);
+	await h.command("pair:profile");
+	assert.match(h.gate("edit").reason, /developer is driving now/); // Switching back does not revive it.
+});
+
+test("busy explicit task actions queue once, revalidate, and dispatch only after settlement", async (t) => {
+	for (const invalidate of ["none", "plan", "session", "profile", "request", "exit"]) {
+		const h = harness(t);
+		await h.init(true);
+		approveAll(h);
+		await pairWithSpec(h, driving);
+		await h.turn("Work on task one.");
+		h.ctx.isIdle = () => false;
+		h.route("2. Report", "Implement task");
+		await h.command("pair:tasks");
+		assert.equal(h.messages.some(({ options }) => options?.triggerTurn), false);
+		assert.match(pairContracts(h)[0], /Task: 1: Backoff/);
+		assert.match(h.notices.at(-1)!, /Queued Implement flow task 2/);
+		h.route("2. Report", "Implement task");
+		await h.command("pair:tasks");
+		assert.ok(h.notices.some((text) => /already queued/.test(text)));
+		if (invalidate === "plan") writeFileSync(h.file, readFileSync(h.file, "utf8").replace("Report.", "Changed report."));
+		if (invalidate === "session") await h.emit("session_tree");
+		if (invalidate === "profile") {
+			h.ui.select = async (title, options) => guided(title, options);
+			await h.command("pair:profile");
+		}
+		if (invalidate === "request") await h.emit("input", { text: "New request.", source: "rpc" });
+		if (invalidate === "exit") {
+			h.ctx.abort = () => { h.ctx.isIdle = () => true; };
+			await h.command("pair:exit");
+		}
+		h.ctx.isIdle = () => true;
+		h.ui.select = async () => undefined;
+		await h.settle();
+		const started = h.messages.filter(({ options }) => options?.triggerTurn);
+		assert.equal(started.length, invalidate === "none" ? 1 : 0, invalidate);
+		if (invalidate === "none") assert.match(pairContracts(h)[0], /Task: 2: Report/);
+		else assert.ok(h.notices.some((text) => /Cancelled queued/.test(text)), invalidate);
+		assert.equal(h.spec().state.tasks["2"].completedHash, null);
+	}
+});
+
+test("a saved plan edit invalidates active grants without redirecting them into Spec writes", async (t) => {
+	const h = harness(t);
+	await h.init(true);
+	approveAll(h);
+	await pairWithSpec(h, driving);
+	await h.turn("Implement task one.");
+	writeFileSync(h.file, readFileSync(h.file, "utf8").replace("Report.", "Changed report."));
+	for (const name of ["edit", "write", "bash", "pair_write"]) assert.match(h.gate(name).reason, /before Pair changed/);
+	assert.match(pairContracts(h)[0], /Task: 1: Backoff/);
+	assert.match(pairContracts(h)[0], /before Pair changed/);
 });
 
 test("without a UI /pair keeps its notice and leaves Pair off", async (t) => {

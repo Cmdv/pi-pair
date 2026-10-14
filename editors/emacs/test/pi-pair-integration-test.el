@@ -94,7 +94,7 @@
           (should-not (alist-get 'streamingBehavior (cdar sent)))
           (setf (pi-session-busy session) t)
           (pi-pair-menu)
-          (should (equal (alist-get 'streamingBehavior (cdar sent)) "steer"))
+          (should-not (assq 'streamingBehavior (cdar sent)))
           (pi-test--feed session
                          '((type . "extension_ui_request") (method . "setStatus")
                            (statusKey . "pair") (statusText . "Pair"))

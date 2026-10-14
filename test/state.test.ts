@@ -28,6 +28,16 @@ test("parses and validates state, rejecting unknown and missing required fields"
 	assert.equal(stateFile("/p/.pi/pi-pair/specs/my-spec.md"), "/p/.pi/pi-pair/specs/my-spec.state.json");
 });
 
+test("profiles validate with or without the learning field; an older profile loads unchanged (learning absent means off)", () => {
+	const base = emptyState("2026-03-20T12:00:00.000Z");
+	// E1: a profile saved before learning existed still validates and is not rewritten.
+	const legacy: State = { ...base, profile: { driver: "model", assistance: "examples", checkpoint: "after_slice" } };
+	assert.deepEqual(parseState(JSON.stringify(legacy)), legacy);
+	// The new optional field validates to off or on and nothing else.
+	assert.deepEqual(parseState(JSON.stringify({ ...base, profile: { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "on" } })).profile?.learning, "on");
+	assert.throws(() => parseState(JSON.stringify({ ...base, profile: { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "maybe" } })), /learning/);
+});
+
 test("derives agreement, completion and approval from content and state", () => {
 	const spec = parseSpec(SPEC);
 	assert.deepEqual(spec.problems, []);

@@ -58,6 +58,14 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	const run = (signal?: AbortSignal) => call({ mode: "annotate", ranges: [{ path: "src/one.ts", start_line: 4, note: "A useful note" }] }, signal);
 	const clear = (args: string) => commands.get("pair:clear")!.handler(args, ctx);
 	const annotations = () => entries.filter((entry) => entry.type === "pi-pair-annotation");
+	const guidance = async () => {
+		const text = "Explain this code without editing.";
+		handlers.get("input")!({ text, source: "interactive" }, ctx);
+		handlers.get("message_start")!({ message: { role: "user", content: text } }, ctx);
+		const content = handlers.get("context")!({ messages: [] }, ctx).messages.at(-1).content;
+		await handlers.get("agent_settled")!({}, ctx);
+		return content;
+	};
 
 	await start();
 	assert.deepEqual(activeTools, ["read", "pair_show_code"]); // Pair on: other extensions' tools are hidden.
@@ -72,6 +80,20 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	assert.equal(note.kind, "note");
 	assert.deepEqual(calls.at(-1), { method: "present", args: { annotations: notes } });
 	assert.deepEqual(annotations(), [{ type: "pi-pair-annotation", data: note }]);
+	assert.match(await guidance(), /use one pair_show_code call in annotate mode/);
+
+	// A guidance presentation carries all ranges and their complete notes in one request.
+	const beforeBatch = calls.length;
+	const beforeNotes = annotations().length;
+	response = async () => { assert.equal(annotations().length, beforeNotes); return '{"ok":true}'; };
+	const batch = await call({ mode: "annotate", ranges: [
+		{ path: "src/one.ts", start_line: 4, note: "Inspect this condition." },
+		{ path: "src/two.ts", start_line: 7, end_line: 8, note: "This caller supplies the value." },
+	] });
+	const batchNotes = (batch.details as { annotations: Annotation[] }).annotations;
+	assert.deepEqual(calls.slice(beforeBatch), [{ method: "present", args: { annotations: batchNotes } }]);
+	assert.deepEqual(annotations().slice(beforeNotes).map(({ data }) => data), batchNotes);
+	response = async () => '{"ok":true}';
 
 	// Each mode needs its own capability; show is never recorded; mixed calls fail before sending.
 	const shown = { mode: "show", ranges: [{ path: "src/two.ts", start_line: 7 }] };
@@ -80,6 +102,10 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	await assert.rejects(call({ mode: "annotate", ranges: [{ path: "a.ts", start_line: 1 }] }), /annotate needs a note/);
 	await assert.rejects(call({ mode: "annotate", ranges: [{ path: "a.ts", start_line: 1, note: " " }] }), /annotate needs a note/);
 	await assert.rejects(call({ mode: "show", ranges: [{ path: "a.ts", start_line: 1, note: "x" }] }), /show takes no notes/);
+	const good = { path: "a.ts", start_line: 1, note: "Keep this explanation with its range." };
+	for (const bad of [{ ...good, note: " " }, { ...good, path: "../outside.ts" }, { ...good, start_line: 2, end_line: 1 }]) {
+		await assert.rejects(call({ mode: "annotate", ranges: [good, bad] }));
+	}
 	assert.equal(calls.length, beforeInvalid);
 	capabilities = ["show"];
 	await start();
@@ -89,6 +115,9 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	assert.deepEqual(calls.at(-1), { method: "show", args: { ranges: [{ path: "src/two.ts", start_line: 7, end_line: 7 }] } });
 	assert.equal(entries.length, before);
 	await assert.rejects(run(), /does not support present/);
+	const fallback = await guidance();
+	assert.match(fallback, /Annotated presentation is unavailable: explain the relevant code with path:line in text/);
+	assert.doesNotMatch(fallback, /use one pair_show_code/);
 	capabilities = ["present", "annotate", "clear"];
 	await start();
 

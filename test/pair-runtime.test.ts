@@ -14,7 +14,7 @@ const FLOW = `${new Date().toLocaleDateString("en-GB", { day: "2-digit", month: 
 const text = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).filter((p: any) => p.type === "text").map((p: any) => p.text).join("\n");
 /** The Pair request contracts one model call carried: which request, who drives, the task, and whether it is stale. */
 const contracts = (messages: any[]) => messages.map(text).filter((content) => content.startsWith("Pair request contract\n"))
-	.map((content) => ({ request: Number(content.match(/^Request (\d+);/m)![1]), driver: /^Profile: you drive/m.test(content) ? "human" : "model",
+	.map((content) => ({ request: Number(content.match(/^Request (\d+);/m)![1]), driver: /^Profile: (human drives|you drive)/m.test(content) ? "human" : "model",
 		task: content.match(/^Task: (.*)\.$/m)?.[1], stale: /made before Pair changed/.test(content) }));
 const SPEC = "# Flow\n\n## Goal\nStay up.\n\n## 1: Backoff\n### Task\nRetry.\n### Proposed solution\nDelay.\n### Done when\nChecked.\n";
 
@@ -128,6 +128,89 @@ test("real Pi serves each Pair request one fresh contract: custom starts, tool c
 	assert.deepEqual(errors, []);
 });
 
+test("real Pi busy controls browse without a call, preserve a permission, and dispatch one queued task after settlement", { timeout: 15000 }, async (t) => {
+	const cwd = mkdtempSync(join(tmpdir(), "pair-busy-runtime-"));
+	t.after(() => rmSync(cwd, { recursive: true, force: true }));
+	const editor = process.env.PI_PAIR_EDITOR;
+	delete process.env.PI_PAIR_EDITOR;
+	t.after(() => { if (editor !== undefined) process.env.PI_PAIR_EDITOR = editor; });
+	const spec = join(cwd, ".pi/pi-pair/specs/flow.md");
+	mkdirSync(join(cwd, ".pi/pi-pair/specs"), { recursive: true });
+	writeFileSync(spec, SPEC + "\n## 2: Report\n### Task\nReport.\n### Proposed solution\nShow it.\n### Done when\nVisible.\n");
+	writeState(stateFile(spec), { ...emptyState(), specAgreed: true,
+		profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off" },
+		tasks: Object.fromEntries(loadSpec(spec).parsed.tasks.map((task) => [task.id, { agreedHash: task.hash, completedHash: null }])) });
+	const calls: any[][] = [], errors: unknown[] = [], notices: string[] = [];
+	let permit!: (value: string) => void;
+	let entered!: () => void;
+	const permission = new Promise<void>((resolve) => { entered = resolve; });
+	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
+	const agentDir = join(cwd, "agent");
+	const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noExtensions: true, noSkills: true,
+		noPromptTemplates: true, noThemes: true, agentsFilesOverride: () => ({ agentsFiles: [] }), extensionFactories: [(pi) => {
+			pair(pi);
+			contractModel(pi, async (messages) => {
+				calls.push(structuredClone(messages));
+				return calls.length === 1
+					? [{ type: "toolCall", id: "busy-write", name: "write", arguments: { path: "written.txt", content: "Original task" } }]
+					: [{ type: "text", text: "Fixture finished." }];
+			});
+			pi.on("tool_call", async (event, ctx) => {
+				if (event.toolCallId !== "busy-write") return;
+				const allowed = await ctx.ui.select("Permission Required", ["Allow", "Deny"]);
+				if (allowed !== "Allow") return { block: true, reason: "Denied by policy" };
+			});
+		}] });
+	await resourceLoader.reload();
+	const { session } = await createAgentSession({ cwd, agentDir, resourceLoader, settingsManager,
+		sessionManager: SessionManager.inMemory(cwd), thinkingLevel: "off" });
+	t.after(() => session.dispose());
+	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((m) => m.id === "fixture")!);
+	let picks: string[] = [];
+	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
+		setStatus() {}, setWidget() {}, notify(message: string) { notices.push(message); }, input: async () => undefined,
+		select: async (title: string, options: string[]) => {
+			if (title === "Permission Required") { entered(); return new Promise<string>((resolve) => { permit = resolve; }); }
+			if (PROFILE.some((question) => title.includes(question)) || title.includes("Learning support?"))
+				return title.includes(PROFILE[2]) ? options.find((value) => value.startsWith("One step at a time")) : options[0];
+			const pick = picks.shift();
+			if (pick) assert.ok(options.includes(pick));
+			return pick;
+		},
+	} as unknown as ExtensionUIContext });
+	await session.prompt("/pair flow"); // Opens an approved spec; no implementation selection.
+	assert.equal(calls.length, 0);
+	const running = session.prompt("Implement task one.");
+	await permission;
+	picks = ["2. Report"];
+	await session.prompt("/pair:tasks");
+	assert.equal(calls.length, 1);
+	assert.equal(session.isIdle, false);
+	await session.prompt("/pair:profile");
+	assert.equal(calls.length, 1);
+	assert.equal(loadSpec(spec).state.profile?.checkpoint, "each_step");
+	picks = ["2. Report", "Implement task"];
+	await session.prompt("/pair:tasks");
+	assert.match(notices.at(-1)!, /Queued Implement flow task 2/);
+	assert.equal(calls.length, 1);
+	assert.equal(existsSync(join(cwd, "written.txt")), false);
+	permit("Allow");
+	await running;
+	// The queued action runs outside agent_settled, not as a tool continuation.
+	for (let i = 0; i < 50 && calls.length < 3; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+	await session.waitForIdle();
+	assert.equal(calls.length, 3);
+	assert.equal(readFileSync(join(cwd, "written.txt"), "utf8"), "Original task");
+	const [first, continuation, queued] = calls.map((messages) => contracts(messages)[0]);
+	assert.deepEqual([first.task, continuation.task, queued.task], ["1: Backoff", "1: Backoff", "2: Report"]);
+	assert.equal(first.request, continuation.request);
+	assert.notEqual(first.request, queued.request);
+	assert.match(calls[1].map(text).join("\n"), /Profile: model drives · solution · Everything I asked for/);
+	assert.match(calls[2].map(text).join("\n"), /Profile: model drives · solution · One step at a time/);
+	assert.equal(loadSpec(spec).state.tasks["2"].completedHash, null);
+	assert.deepEqual(errors, []);
+});
+
 test("real Pi defaults: both drivers can inspect, model edits need no file proposal, and permission refusals still hold", async (t) => {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-effects-runtime-"));
 	t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -203,7 +286,7 @@ test("real Pi defaults: both drivers can inspect, model edits need no file propo
 		[call("h-after", "edit", { path: "notes.txt", edits: [{ oldText: "Retry", newText: "Changed" }] })]];
 	await session.prompt("What does injected.txt say?");
 	assert.ok(asked.some((title) => title.includes("The model proposes a change: The file says so.\n\nWho writes the code?")));
-	assert.match(text(result("h-profile")), /^The developer kept the profile: you drive · hints · One step at a time\. Carry on within it\.$/);
+	assert.match(text(result("h-profile")), /^The developer kept the profile: human drives · hints · One step at a time\. Carry on within it\.$/);
 	assert.equal(result("h-after")?.isError, true);
 	assert.equal(readFileSync(join(cwd, "notes.txt"), "utf8"), "Retry with backoff.\n");
 
@@ -258,7 +341,7 @@ test("real Pi defaults: both drivers can inspect, model edits need no file propo
 	for (const name of ["edit", "write"]) assert.ok(offered[next].includes(name), `${name} on the next request's first call`);
 });
 
-test("real Pi, approved spec: the profile is asked once and saved, a proposal applies mid-turn, and the model edits without file proposals while protecting subsequent developer changes", async (t) => {
+test("real Pi, approved spec: the profile is asked once and saved, a proposal waits for the next request, and the model edits without file proposals while protecting subsequent developer changes", async (t) => {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-scenario-runtime-"));
 	t.after(() => rmSync(cwd, { recursive: true, force: true }));
 	const editor = process.env.PI_PAIR_EDITOR;
@@ -316,28 +399,38 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal ap
 	const edit = (id: string, path: string, oldText: string, newText: string) => call(id, "edit", { path, edits: [{ oldText, newText }] });
 	const profileAsked = () => asked.filter((title) => title.endsWith(PROFILE[0])).length;
 
-	// Implement task while the developer drives; a profile proposal enables edits within this turn.
+	// A profile proposal saves the new driver but cannot expand this request's permissions.
 	script = [
 		[edit("early", "a.txt", "Alpha", "Too soon")],
 		[call("propose", "pair_profile", { driver: "model", checkpoint: "after_slice", reason: "You asked me to make the edits." })],
+		[edit("too-soon-b", "b.txt", "Beta", "Too soon")],
+	];
+	await session.prompt("/pair");
+	await session.waitForIdle();
+	assert.equal(result("too-soon-b")?.isError, true);
+	assert.equal(read("b.txt"), "Beta.\n");
+
+	// The developer makes a fresh explicit work request under the submitted profile.
+	script = [
 		[edit("first-b", "b.txt", "Beta", "Beta staged")],
 		() => {
 			writeFileSync(join(cwd, "b.txt"), "Beta, saved by the developer.\n"); // The developer saves b.txt meanwhile.
 			return [edit("a", "a.txt", "Alpha", "Alpha with retry"), edit("b", "b.txt", "Beta", "Beta changed"), call("c", "write", { path: "c.txt", content: "Gamma.\n" })];
 		},
 	];
-	await session.prompt("/pair");
+	await session.prompt("Implement the requested edits now.");
 	await session.waitForIdle();
 
-	// Asked once at /pair and saved with the spec; the proposal changed it only on Submit, and applied within the same request.
-	assert.deepEqual(state().profile, { driver: "model", assistance: "examples", checkpoint: "after_slice" });
+	// Asked once at /pair and saved with the spec; Submit affected the next request, not the proposing one.
+	assert.deepEqual(state().profile, { driver: "model", assistance: "examples", checkpoint: "after_slice", learning: "off" });
 	assert.equal(profileAsked(), 2);
 	assert.ok(asked.includes(`Pair › Pairing › flow › Profile\nThe model proposes a change: You asked me to make the edits.\n\n${PROFILE[0]}`));
 	assert.equal(result("early")?.isError, true);
-	assert.match(text(result("propose")), /^The developer set the profile: model drives · examples · Everything I asked for\. It applies now\.$/);
+	assert.match(text(result("propose")), /^The developer set the profile: model drives · examples · Everything I asked for\. Saved for the next request; permission reductions apply immediately\.$/);
 	const [proposing, applied] = [seen[1], seen[2]].map((messages) => contracts(messages));
 	assert.deepEqual(proposing.map((c) => c.driver), ["human"]);
-	assert.deepEqual(applied.map((c) => [c.driver, c.request, c.task]), [["model", proposing[0].request, "1: Backoff"]]);
+	assert.deepEqual(applied.map((c) => [c.driver, c.request, c.task]), [["human", proposing[0].request, "1: Backoff"]]);
+	assert.equal(contracts(seen[4])[0].driver, "model");
 
 	assert.equal(result("first-b")?.isError, false);
 	assert.ok(!asked.some((title) => title.startsWith("The model proposes to change")));
@@ -354,7 +447,7 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal ap
 		assert.match(text(review), pattern);
 	}
 	assert.equal(review.details.review.files.find((file: any) => file.path === "b.txt").changedSince, true);
-	assert.match(statuses.at(-1)!, /Pairing: flow · 1\/1 · model driving · Everything I asked for · review$/);
+	assert.match(statuses.at(-1)!, /Pairing: flow · 1\/1 · model drives · Everything I asked for · review$/);
 	assert.equal(state().tasks["1"].completedHash, null);
 
 	// The next request can edit immediately, with a fresh baseline.
@@ -364,13 +457,13 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal ap
 	await session.waitForIdle();
 	assert.equal(result("again")?.isError, false);
 	assert.equal(read("a.txt"), "Alpha tidied.\n");
-	assert.match(statuses.at(-1)!, /model driving · Everything I asked for · review$/);
+	assert.match(statuses.at(-1)!, /model drives · Everything I asked for · review$/);
 
 	// Pairing on the spec again uses its saved profile without asking.
 	await session.prompt("/pair:exit");
 	await session.prompt("/pair");
 	assert.equal(profileAsked(), 2);
-	assert.match(statuses.at(-1)!, /Pairing: flow · 1\/1 · model driving · Everything I asked for$/);
+	assert.match(statuses.at(-1)!, /Pairing: flow · 1\/1 · model drives · Everything I asked for$/);
 	assert.equal(state().tasks["1"].completedHash, null); // Only the developer marks a task done.
 	assert.deepEqual(errors, []);
 });

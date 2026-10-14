@@ -110,7 +110,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					...wrapTextWithAnsi(theme.fg("dim", hint), width)];
 			},
 		};
-	});
+	}, { overlay: true });
 }
 
 /** What Pi reads back: each answer under its question, then the questions the developer skipped. */

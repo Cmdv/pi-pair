@@ -113,9 +113,21 @@ the editor or clearing persistent annotations. Widget `pi-pair` lists contextual
 slash commands on one line. Home offers `/pair Menu` and `/pair:exit Exit Pair`
 without requiring a profile. `/pair:approve`
 appears only when there is something to approve, `/pair:tasks` when tasks exist,
-`/pair:profile` while pairing (not in Spec), and `/pair:exit` while Pair is
-active. Frontends may bind keys to these commands, preserving an existing
-composer draft. The backend remains authoritative.
+`/pair:profile` while pairing (not in Spec), `/pair:respond` while a user-driving,
+**Learning**-on response chooser is pending, and `/pair:exit` while Pair is active. Frontends
+may bind keys to these commands, preserving an existing composer draft. The
+backend remains authoritative. Registered extension commands execute immediately:
+send Tasks/Profile as `prompt` commands without `streamingBehavior: "steer"`.
+Browsing never starts work or changes the active target. Explicit work/mutation
+actions use one backend pending slot and dispatch only after settlement and
+captured-context validation. Status key `pair-pending` shows the queued action;
+stale/duplicate actions are visibly cancelled/refused. Exit cancels rather than
+queueing and keeps its existing abort/clear-queue behaviour.
+
+Concurrent Pair controls must not cancel or answer model-owned permission or
+question requests. The Emacs add-on uses separate, session-owned pickers inside
+the chat column during activity; input controls use a blank local typed row,
+not the chat answer or draft. Closing them leaves the original request intact.
 
 While pairing, the `pair` status ends with who drives and what applies to them
 (`you drive · hints`, `model driving · Everything I asked for`), then `review`
@@ -123,13 +135,41 @@ when applicable. Show it as text:
 colour alone must not say who has control, and at narrow widths keep this part
 and shorten the spec and task part first.
 
-The profile dialog is an `ask` with a breadcrumb `title` and three `closed`
-questions whose options are marked `(current)` or `(proposed)`. A Spec write
-outside the task under review uses an ordinary `select` naming what would
-change. Model-driven source `edit`/`write` calls follow the permission policy
-and current request/profile checks; there is no separate file-proposal dialog.
-No frontend answer grants anything the core has not validated, and a cancelled
-or late answer grants nothing.
+The profile dialog is an `ask` with a breadcrumb `title` and four `closed`
+questions
+covering who drives, assistance, checkpoint and the independent **Learning**
+preference, whose options are marked `(current)` or `(proposed)`. The learning
+question is additive: an older profile that omits it defaults to off, and a
+framework that still sends three answers keeps learning unchanged.
+
+For user-driving with **Learning on**, core schedules one ordinary `select` after
+an eligible guidance/review request settles, outside the notification lifecycle.
+Pi remains idle while it is open. Title starts `Pair › Pairing › Respond`; options
+are exactly **I’ve made the edit**, **Explain that differently**, **Give me a hint**,
+and **I have a specific request**. The first three dispatch one guidance-only
+request; the fourth opens `input` titled `Pair › Pairing › Respond › Specific request`
+with no prefill. Selection alone, cancel and blank input make no model call.
+Emacs keeps these controls separate even while idle so the composer/source remain
+editable. Neither dialog consumes an existing draft or model-owned answer.
+
+The same chooser returns after success, error, explanation, hint or a final-step
+response, never approving/completing or advancing to another task. Review uses
+saved code seen in the latest guidance; missing, unchanged, unsaved or uncheckable
+context must not be treated as a successful edit. `/pair:respond` only reopens this
+pending chooser after cancellation. Replies are checked against the captured
+request, task/spec version, profile and session; duplicate settlements cannot
+open a second gate. New requests or changed scope invalidate stale replies.
+Without UI, core warns and stays idle. No new wire envelope or model `pair_ask`
+call is involved, and no choice is persisted as a profile setting.
+
+A Spec write outside the task under review also uses an ordinary `select` naming
+what would change. Model-driven source `edit`/`write` calls follow the permission
+policy and current request/profile checks; there is no separate file-proposal
+dialog, and a guidance-only response cannot `edit`/`write` under either driver.
+Profile Submit saves settings for the next request; permission reductions revoke
+immediately. Permission increases and other settings cannot change a running
+request's captured contract. No frontend answer grants anything the core has not
+validated, and a cancelled, stale or failed save grants nothing.
 Visible `customType: "pi-pair"` messages carry full prompt/save/handoff text;
 render them prominently and persistently, tinted apart from the developer's own. Never display `display: false`
 contracts. Control actions are not inferred from conversational replies.

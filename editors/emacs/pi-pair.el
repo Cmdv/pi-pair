@@ -23,6 +23,8 @@
 (require 'pi)
 (unless (and (boundp 'pi-version) (not (version< pi-version "0.2.0")))
   (error "pi-pair requires pi 0.2.0 or newer; update the frontend and restart Emacs"))
+(unless (fboundp 'pi--separate-dialog-window)
+  (error "pi-pair busy controls require updated native Pi; update the frontend and restart Emacs"))
 (require 'pi-pair-show)
 
 ;; ── Options ─────────────────────────────────────────────────────────────
@@ -157,7 +159,7 @@ The result is a vector in request order.  Never visit a file."
            (funcall reply '((ok . t))))
           ("ask"
            (let ((questions (pi--ask-questions args)))
-             (pi--open-dialog
+             (pi-pair--open-control
               session request
               :questions questions
               :title (alist-get 'title args)
@@ -243,9 +245,8 @@ The core remains authoritative; widget availability is only a local guard."
                 (seq-some (lambda (line) (string-search command line))
                           (alist-get "pi-pair" (pi-session-widgets session) nil nil #'equal)))
       (user-error "Pair control is not currently available"))
-    (pi--request session "prompt"
-                 `((message . ,command)
-                   ,@(when (pi-session-busy session) '((streamingBehavior . "steer")))))))
+    ;; Registered extension commands execute immediately; unknown controls must not become steering input.
+    (pi--request session "prompt" `((message . ,command)))))
 
 (defun pi-pair-menu ()
   "Open Pair's menu, as typing /pair does, without consuming the chat draft."
@@ -255,9 +256,7 @@ The core remains authoritative; widget availability is only a local guard."
       (user-error "Enable pi-pair-mode in this chat first"))
     (unless (pi--pi-command-p session "pair")
       (user-error "This Pi backend does not offer /pair"))
-    (pi--request session "prompt"
-                 `((message . "/pair")
-                   ,@(when (pi-session-busy session) '((streamingBehavior . "steer")))))))
+    (pi--request session "prompt" '((message . "/pair")))))
 
 (defun pi-pair-approve ()
   "Approve the core's exact pending Pair proposal, keeping the chat draft."
@@ -349,13 +348,49 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
                 :label (alist-get 'badge (alist-get 'details message)))
     t))
 
+(defun pi-pair--control-title-p (title)
+  "Return non-nil for a code-owned Pair control TITLE."
+  (and (stringp title) (or (equal title "Pair") (string-prefix-p "Pair › " title))))
+
+(defun pi-pair--separate-control-p (session title)
+  "Keep controls independent during activity, and response gates while editing."
+  (and (pi-pair--control-title-p title)
+       (or (string-prefix-p "Pair › Pairing › Respond" title)
+           (pi-session-busy session) (pi-session-answer session) (pi-dialog-buffers session))))
+
+(defun pi-pair--open-control (session request &rest arguments)
+  "Open Pair controls without answering SESSION's pending questions or permissions."
+  (let* ((separate (pi-pair--separate-control-p session (plist-get arguments :title)))
+         (buffer (apply #'pi--open-dialog session request :separate separate arguments)))
+    (when separate
+      (with-current-buffer buffer (pi-pair-control-mode 1)))
+    buffer))
+
 (defun pi-pair--ui-request (session request)
-  "Claim SESSION's v1 REQUEST, including malformed owned payloads."
-  (let ((title (alist-get 'title request)))
-    (when (and (equal (alist-get 'method request) "input")
-               (stringp title) (string-prefix-p "pi-pair:v1:" title))
+  "Claim SESSION's v1 REQUEST and isolate busy Pair menus from model-owned UI."
+  (let ((title (alist-get 'title request))
+        (method (alist-get 'method request))
+        (id (alist-get 'id request)))
+    (cond
+     ((and (equal method "input") (stringp title) (string-prefix-p "pi-pair:v1:" title))
       (pi--adapter-request session request)
-      t)))
+      t)
+     ((and (pi-pair--separate-control-p session title) (member method '("select" "input")))
+      (let ((buffer
+             (if (equal method "select")
+                 (pi-pair--open-control
+                  session request :title title
+                  :options (pi--pair-labels (alist-get 'options request)) :values (alist-get 'options request)
+                  :callback (lambda (choice)
+                              (pi--respond session id (if choice `((value . ,choice)) '((cancelled . t))))))
+               (pi-pair--open-control
+                session request :title title
+                :questions (list (list "Input" (or (alist-get 'placeholder request) "Your request") nil))
+                :callback (lambda (answers)
+                            (pi--respond session id (if answers `((value . ,(caar answers))) '((cancelled . t)))))))))
+        (when (equal method "input")
+          (with-current-buffer buffer (pi-dialog--start-typing ""))))
+      t))))
 
 (defun pi-pair--presentation (session part &optional value)
   "Contribute SESSION's Pair presentation PART, optionally using VALUE."
@@ -443,7 +478,9 @@ SEND continues once; FAIL retains the draft and blocks exit."
 (defun pi-chat-list ()
   "Open Pair tasks in the prompt, or reload from the transcript."
   (interactive)
-  (if (pi--in-prompt-p) (pi-pair-tasks) (pi-reload)))
+  (if (or (pi--in-prompt-p) (pi-dialog-at-point-p) (derived-mode-p 'pi-dialog-mode))
+      (pi-pair-tasks)
+    (pi-reload)))
 
 (defvar-keymap pi-pair-mode-map
   :doc "Pair controls for an opted-in chat."
@@ -452,6 +489,10 @@ SEND continues once; FAIL retains the draft and blocks exit."
   "C-c C-l" #'pi-chat-list
   "C-c C-s" #'pi-pair-profile
   "C-c C-x" #'pi-pair-exit)
+
+(define-minor-mode pi-pair-control-mode
+  "Keep Pair shortcuts available in this session's separate control picker."
+  :lighter nil :keymap pi-pair-mode-map)
 
 (defvar-keymap pi-pair-command-map
   :doc "Optional Pair commands, suitable for a plain Emacs or Doom prefix."

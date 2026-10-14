@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { menu, type MenuResult, type MenuRow } from "../src/menu.ts";
+import { controlContext, menu, type MenuResult, type MenuRow } from "../src/menu.ts";
 
 function tree(picks: (string | undefined)[]) {
 	const seen: { title: string; rows: string[] }[] = [];
@@ -25,6 +25,21 @@ function tree(picks: (string | undefined)[]) {
 	const home = () => menu(ctx, ["Pair"], () => [{ label: "Branch", action: branch }], live);
 	return { ctx, seen, live, home, leaf, actions: () => actions, invalidate: () => { revision++; }, settle: () => next?.() };
 }
+
+test("busy terminal controls use overlays instead of replacing model-owned selectors", async () => {
+	const overlays: unknown[] = [];
+	const ctx = { mode: "tui", isIdle: () => false, ui: {
+		select: async () => assert.fail("The model-owned selector must stay intact"),
+		input: async () => assert.fail("The model-owned input must stay intact"),
+		custom: async (_factory: unknown, options: unknown) => { overlays.push(options); return undefined; },
+	} } as unknown as ExtensionContext;
+	const controls = controlContext(ctx);
+	await controls.ui.select("Tasks", ["One", "Two"]);
+	await controls.ui.input("Extra request");
+	assert.deepEqual(overlays, [{ overlay: true }, { overlay: true }]);
+	ctx.isIdle = () => true;
+	assert.equal(controlContext(ctx), ctx);
+});
 
 test("breadcrumbs and Back follow a toy tree one level at a time; root has no Back", async () => {
 	const h = tree(["Branch", "Leaf", "← Back", "← Back", undefined]);

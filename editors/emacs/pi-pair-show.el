@@ -45,10 +45,25 @@
 ;; ── Showing code ────────────────────────────────────────────────────────
 
 (defvar-local pi--pair-annotations nil
-  "This opted-in chat's annotation table.")
+  "This chat's notes, including detached overlays with saved file locations.")
 
 (defvar-local pi--pair-highlights nil
   "This opted-in chat's transient highlight overlays.")
+
+(defvar-local pi--pair-preview nil
+  "This chat's owned source preview window and its origin.")
+
+(defvar-local pi--pair-preview-buffers nil
+  "File buffers opened only for this chat's annotations.")
+
+(defvar-local pi--preview-owner nil
+  "Chat owning this disposable file buffer, or nil once kept.")
+
+(defvar-local pi--preview-name nil
+  "Ordinary buffer name to restore when this preview is kept.")
+
+(cl-defstruct (pi--note-preview (:constructor pi--make-note-preview))
+  window origin point start shown)
 
 (defun pi-pair-annotations (session)
   "Return SESSION's annotation table, owned by its Pair integration."
@@ -96,9 +111,10 @@ Return non-nil only when a live highlight was cleared."
           (pi-clear-highlight session)
           (setq cleared t))))))
 
-(defun pi--code-location (session path start end)
+(defun pi--code-location (session path start end &optional preview)
   "Return (BUFFER BEGIN END) for PATH and inclusive lines START to END.
-Resolve containment for SESSION before opening; preserve unsaved buffer text."
+Resolve containment before opening; preserve unsaved text.  PREVIEW makes a
+newly visited file disposable until the developer keeps or edits it."
   (let ((directory (pi-session-directory session)))
     (let ((file (expand-file-name path directory)))
       (when (or (file-remote-p directory) (file-remote-p file))
@@ -113,9 +129,13 @@ Resolve containment for SESSION before opening; preserve unsaved buffer text."
         (user-error "File is too large to open automatically: %s" path))
       (let* ((enable-local-variables :safe)
              (enable-local-eval nil)
-             (buffer (or (find-buffer-visiting file) (find-file-noselect file t)))
+             (existing (find-buffer-visiting file))
+             (buffer (or existing (find-file-noselect file t)))
              begin finish)
         (with-current-buffer buffer
+          (cond ((and preview (not existing)) (pi--preview-track session))
+                ((and pi--preview-owner (or (not preview) (not (eq session pi--preview-owner))))
+                 (pi--preview-keep)))
           (when (buffer-narrowed-p) (user-error "Widen the source buffer before showing code"))
           (save-excursion
             (goto-char (point-min))
@@ -129,15 +149,23 @@ Resolve containment for SESSION before opening; preserve unsaved buffer text."
             (setq finish (point))))
         (list buffer begin finish)))))
 
-(defun pi--open-code (session buffer position)
-  "Show BUFFER at POSITION beside SESSION's chat, keeping keyboard focus."
+(defun pi--open-code (session buffer position &optional preview)
+  "Show BUFFER at POSITION beside SESSION's chat, keeping keyboard focus.
+PREVIEW remembers only the source window it borrows."
   (let ((chat (get-buffer-window (pi-session-transcript session) t)))
     (unless chat (user-error "Show this session's pi window first"))
     ;; Select only temporarily, so another frame/session cannot redirect us.
     (with-selected-window chat
-      (let ((window (pi-review--main-window)))
-        (set-window-buffer window buffer)
-        (set-window-point window position)
+      (let* ((existing (window-list))
+             (owned (and preview (pi--in-transcript session pi--pair-preview)))
+             (window (if (and owned (window-live-p (pi--note-preview-window owned))
+                              (eq (window-parameter (pi--note-preview-window owned) 'pi-note-preview) owned))
+                         (pi--note-preview-window owned)
+                       (pi-review--main-window))))
+        (if preview
+            (pi--preview-show session buffer position window (not (memq window existing)))
+          (set-window-buffer window buffer)
+          (set-window-point window position))
         (with-selected-window window (recenter 2))))))
 
 (defun pi--safe-relative-path-p (path)
@@ -152,6 +180,158 @@ Resolve containment for SESSION before opening; preserve unsaved buffer text."
 ;; ── Annotation notes ────────────────────────────────────────────────────
 
 (defvar-local pi--notes nil "Annotation overlays in this buffer.")
+
+(defun pi--note-save-location (note)
+  "Save NOTE's current lines and row text independently of its source buffer."
+  (when-let ((buffer (overlay-buffer note)))
+    (with-current-buffer buffer
+      (save-restriction
+        (widen)
+        (save-excursion
+          (goto-char (overlay-start note))
+          (let ((location (overlay-get note 'pi-location)))
+            (setf (alist-get 'start_line location) (line-number-at-pos)
+                  (alist-get 'end_line location)
+                  (line-number-at-pos (max (overlay-start note) (1- (overlay-end note))))))
+          (overlay-put note 'pi-code
+                       (string-trim (buffer-substring-no-properties
+                                     (line-beginning-position) (line-end-position)))))))))
+
+(defun pi--note-attach (note location)
+  "Attach saved NOTE to validated LOCATION, restoring source-local controls."
+  (pcase-let ((`(,buffer ,begin ,finish) location))
+    (move-overlay note begin finish buffer)
+    (with-current-buffer buffer
+      (cl-pushnew note pi--notes)
+      (add-hook 'post-command-hook #'pi--note-schedule nil t)
+      (add-hook 'after-change-functions #'pi--note-changed nil t)
+      (add-hook 'kill-buffer-hook #'pi--notes-cleanup nil t)
+      (add-hook 'change-major-mode-hook #'pi--notes-cleanup nil t)
+      (add-hook 'evil-insert-state-entry-hook #'pi--note-hide nil t)
+      (add-hook 'evil-replace-state-entry-hook #'pi--note-hide nil t)
+      (add-hook 'evil-normal-state-entry-hook #'pi--note-schedule nil t)
+      (pi--note-schedule))
+    (pi--note-save-location note)))
+
+(defun pi--note-open (note)
+  "Reopen NOTE's file and attach its saved notes without opening other files."
+  (unless (overlay-buffer note)
+    (let* ((session (overlay-get note 'pi-session))
+           (path (alist-get 'path (overlay-get note 'pi-location)))
+           (notes (seq-filter
+                   (lambda (entry)
+                     (and (not (overlay-buffer entry))
+                          (equal path (alist-get 'path (overlay-get entry 'pi-location)))))
+                   (hash-table-values (pi-pair-annotations session)))))
+      (condition-case err
+          (let ((locations (mapcar (lambda (entry)
+                                     (pi--annotation-location session (overlay-get entry 'pi-location)))
+                                   notes)))
+            (cl-mapc #'pi--note-attach notes locations))
+        (error (pi--preview-prune session) (signal (car err) (cdr err))))))
+  note)
+
+(defun pi--preview-track (session)
+  "Keep this newly visited buffer private until SESSION releases or keeps it."
+  (let ((buffer (current-buffer)))
+    (setq pi--preview-owner session pi--preview-name (buffer-name))
+    (rename-buffer (format " *pi preview: %s*" pi--preview-name) t)
+    (add-hook 'after-change-functions #'pi--preview-keep nil t)
+    (add-hook 'window-buffer-change-functions #'pi--preview-adopt nil t)
+    ;; Forget ownership before annotation cleanup can try to release this buffer.
+    (add-hook 'kill-buffer-hook #'pi--preview-keep -90 t)
+    (add-hook 'change-major-mode-hook #'pi--preview-keep -90 t)
+    (pi--in-transcript session (push buffer pi--pair-preview-buffers))))
+
+(defun pi--preview-keep (&rest _)
+  "Promote this file preview to an ordinary buffer, including on its first edit."
+  (when pi--preview-owner
+    (let ((owner pi--preview-owner) (name pi--preview-name) (buffer (current-buffer)))
+      (setq pi--preview-owner nil pi--preview-name nil)
+      (remove-hook 'after-change-functions #'pi--preview-keep t)
+      (remove-hook 'window-buffer-change-functions #'pi--preview-adopt t)
+      (remove-hook 'kill-buffer-hook #'pi--preview-keep t)
+      (remove-hook 'change-major-mode-hook #'pi--preview-keep t)
+      (pi--in-transcript owner
+        (setq pi--pair-preview-buffers (delq buffer pi--pair-preview-buffers)))
+      (rename-buffer name t))))
+
+(defun pi--preview-adopt (window)
+  "Keep a preview displayed in WINDOW outside its owner's preview view."
+  (when pi--preview-owner
+    (let ((preview (pi--in-transcript pi--preview-owner pi--pair-preview)))
+      (unless (and preview (eq window (pi--note-preview-window preview))
+                   (eq (window-parameter window 'pi-note-preview) preview))
+        (pi--preview-keep)))))
+
+(defun pi--preview-remember (preview)
+  "Remember PREVIEW's current source as the view to keep on close."
+  (dolist (marker (list (pi--note-preview-point preview) (pi--note-preview-start preview)))
+    (when (markerp marker) (set-marker marker nil)))
+  (let ((window (pi--note-preview-window preview)))
+    (with-current-buffer (window-buffer window)
+      (setf (pi--note-preview-origin preview) (current-buffer)
+            (pi--note-preview-point preview) (copy-marker (window-point window))
+            (pi--note-preview-start preview) (copy-marker (window-start window))))))
+
+(defun pi--preview-release (session)
+  "Restore only SESSION's still-owned source view, never a whole layout."
+  (when-let ((preview (pi--in-transcript session
+                       (prog1 pi--pair-preview (setq pi--pair-preview nil)))))
+    (let ((window (pi--note-preview-window preview))
+          (origin (pi--note-preview-origin preview)))
+      (when (and (window-live-p window) (eq (window-parameter window 'pi-note-preview) preview))
+        (set-window-parameter window 'pi-note-preview nil)
+        (when (eq (window-buffer window) (pi--note-preview-shown preview))
+          (cond ((buffer-live-p origin)
+                 (set-window-buffer window origin)
+                 (set-window-point window (pi--note-preview-point preview))
+                 (set-window-start window (pi--note-preview-start preview) t))
+                ((eq (window-deletable-p window) t) (delete-window window))
+                (t (set-window-buffer window (get-buffer-create "*scratch*"))))))
+      (dolist (marker (list (pi--note-preview-point preview) (pi--note-preview-start preview)))
+        (when (markerp marker) (set-marker marker nil))))))
+
+(defun pi--preview-prune (session)
+  "Close unselected previews for SESSION, retaining their note locations."
+  (dolist (buffer (pi--in-transcript session (copy-sequence pi--pair-preview-buffers)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (when (eq pi--preview-owner session)
+          (let ((windows (get-buffer-window-list buffer nil t))
+                (preview (pi--in-transcript session pi--pair-preview)))
+            (cond
+             ((or (buffer-modified-p) (get-buffer-process buffer)
+                  (seq-some (lambda (note) (not (eq session (overlay-get note 'pi-session)))) pi--notes)
+                  (seq-some (lambda (window)
+                              (not (and preview (eq window (pi--note-preview-window preview))
+                                        (eq (window-parameter window 'pi-note-preview) preview)))) windows))
+              (pi--preview-keep))
+             ((null windows)
+              (dolist (note (copy-sequence pi--notes)) (pi--note-delete note t))
+              (pi--preview-keep)
+              (kill-buffer buffer)))))))))
+
+(defun pi--preview-show (session buffer position window &optional created)
+  "Preview BUFFER at POSITION in WINDOW for SESSION, without recording history.
+CREATED means this source window was split solely for the preview."
+  (let ((preview (pi--in-transcript session pi--pair-preview)))
+    (unless (and preview (eq window (pi--note-preview-window preview))
+                 (eq (window-parameter window 'pi-note-preview) preview)
+                 (eq (window-buffer window) (pi--note-preview-shown preview)))
+      (pi--preview-release session)
+      (setq preview (pi--make-note-preview :window window))
+      (unless created (pi--preview-remember preview))
+      (pi--in-transcript session (setq pi--pair-preview preview)))
+    (setf (pi--note-preview-shown preview) buffer)
+    (set-window-parameter window 'pi-note-preview preview)
+    (unless (eq (window-buffer window) buffer)
+      (let ((previous (window-prev-buffers window)) (next (window-next-buffers window)))
+        (set-window-buffer window buffer)
+        (set-window-prev-buffers window previous)
+        (set-window-next-buffers window next)))
+    (set-window-point window position)
+    (pi--preview-prune session)))
 
 (defvar pi--note-active nil "Annotation owning the current note controls.")
 
@@ -187,7 +367,7 @@ Resolve containment for SESSION before opening; preserve unsaved buffer text."
   (cond
    ((derived-mode-p 'pi-locations-mode)
     (let ((note (get-text-property (point) 'pi-location)))
-      (and (overlayp note) (overlay-buffer note) note)))
+      (and (overlayp note) note)))
    ((and (eq (current-buffer) pi--note-popup)
          (overlayp pi--note-active) (window-live-p pi--note-window)
          (eq (window-buffer pi--note-window) (overlay-buffer pi--note-active)))
@@ -515,11 +695,15 @@ echo area is the last resort when the code is not visible."
           (setq pi--note-timer timer pi--note-pending overlay pi--note-window window)
           (pi--note-watch))))))
 
-(defun pi--note-delete (overlay)
-  "Remove OVERLAY and its display state, leaving other connections untouched."
+(defun pi--note-delete (overlay &optional retain)
+  "Remove OVERLAY's display, leaving other connections untouched.
+RETAIN keeps its saved location for reopening or replacement, without closing
+the list.  Otherwise dismiss the note entirely."
+  (when retain (pi--note-save-location overlay))
   (when (memq overlay (list pi--note-active pi--note-pending)) (pi--note-hide))
-  (remhash (overlay-get overlay 'pi-id)
-           (pi-pair-annotations (overlay-get overlay 'pi-session)))
+  (unless retain
+    (remhash (overlay-get overlay 'pi-id)
+             (pi-pair-annotations (overlay-get overlay 'pi-session))))
   (when-let ((buffer (overlay-buffer overlay)))
     (with-current-buffer buffer
       (setq pi--notes (delq overlay pi--notes))
@@ -533,7 +717,7 @@ echo area is the last resort when the code is not visible."
         (remove-hook 'evil-replace-state-entry-hook #'pi--note-hide t)
         (remove-hook 'evil-normal-state-entry-hook #'pi--note-schedule t))
       (pi--note-schedule)))
-  (pi--locations-refresh (overlay-get overlay 'pi-session)))
+  (unless retain (pi--locations-refresh (overlay-get overlay 'pi-session))))
 
 (defun pi--notes-cleanup ()
   "Discard this buffer's display state before killing it or changing modes."
@@ -559,21 +743,25 @@ echo area is the last resort when the code is not visible."
       (pi--note-bind-keys overlay pi-note-closed-map))))
 
 (defun pi--notes-sorted (session)
-  "Return SESSION's live annotation overlays in file/line order."
-  (sort (seq-filter #'overlay-buffer (hash-table-values (pi-pair-annotations session)))
-        (lambda (a b)
-          (let ((fa (buffer-file-name (overlay-buffer a)))
-                (fb (buffer-file-name (overlay-buffer b))))
-            (if (equal fa fb)
-                (if (= (overlay-start a) (overlay-start b))
-                    (< (overlay-end a) (overlay-end b))
-                  (< (overlay-start a) (overlay-start b)))
-              (string< fa fb))))))
+  "Return SESSION's notes in file/line order, including closed preview files."
+  (let ((notes (hash-table-values (pi-pair-annotations session))))
+    (mapc #'pi--note-save-location notes)
+    (sort notes
+          (lambda (a b)
+            (let* ((a (overlay-get a 'pi-location)) (b (overlay-get b 'pi-location))
+                   (fa (alist-get 'path a)) (fb (alist-get 'path b)))
+              (if (equal fa fb)
+                  (if (= (alist-get 'start_line a) (alist-get 'start_line b))
+                      (< (alist-get 'end_line a) (alist-get 'end_line b))
+                    (< (alist-get 'start_line a) (alist-get 'start_line b)))
+                (string< fa fb)))))))
 
 (defun pi--note-visit (note)
   "Show NOTE's buffer in the selected window, point at its start, then its note."
   (pi--note-hide)
-  (switch-to-buffer (overlay-buffer note))
+  (pi--note-open note)
+  (pi--preview-show (overlay-get note 'pi-session) (overlay-buffer note) (overlay-start note) (selected-window))
+  (set-buffer (overlay-buffer note))
   (widen)
   (goto-char (overlay-start note))
   ;; Let the old transient map finish before installing the next one;
@@ -600,7 +788,7 @@ The core's history is kept."
 
 ;; ── Locations pane ───────────────────────────────────────
 
-(defconst pi--locations-controls "n/p move · RET go · r reply · d dismiss · q close")
+(defconst pi--locations-controls "n/p preview · RET keep/open · r reply · d dismiss · q clear/close")
 
 (defvar-keymap pi-locations-mode-map
   :doc "Keys for the annotation locations pane."
@@ -614,7 +802,8 @@ The core's history is kept."
   "<up>" #'pi-locations-previous
   "RET" #'pi-locations-visit
   "r" #'pi-locations-reply
-  "d" #'pi-locations-dismiss)
+  "d" #'pi-locations-dismiss
+  "q" #'pi-locations-quit)
 
 (define-derived-mode pi-locations-mode special-mode "Pi locations"
   "Pi's annotations grouped by file; the window above follows the selection.
@@ -631,7 +820,7 @@ The core's history is kept."
   (display-line-numbers-mode -1)
   ;; Our own selection overlay: themes and Solaire remap `hl-line', so that
   ;; face cannot reliably show the code-highlight blue here.
-  (add-hook 'post-command-hook #'pi--locations-mark nil t)
+  (add-hook 'post-command-hook #'pi--locations-follow nil t)
   (add-hook 'window-size-change-functions #'pi--fit-context nil t))
 
 (defvar-local pi--locations-selection nil
@@ -646,6 +835,14 @@ The core's history is kept."
                 (min (point-max) (1+ (line-end-position)))
                 (current-buffer)))
 
+(defun pi--locations-follow ()
+  "Preview a newly selected row, including ordinary cursor and mouse movement."
+  (pi--locations-mark)
+  (when-let ((note (pi--note-current)))
+    (unless (eq note pi--note-active)
+      (condition-case err (pi--locations-sync)
+        (error (message "Cannot preview note: %s" (error-message-string err)))))))
+
 (with-eval-after-load 'evil
   (when (fboundp 'evil-set-initial-state)
     (evil-set-initial-state 'pi-locations-mode 'emacs)))
@@ -658,33 +855,23 @@ The core's history is kept."
             (buffer-list)))
 
 (defun pi--locations-row (note)
-  "Return NOTE's pane row: its line range and the first line of its code."
-  (with-current-buffer (overlay-buffer note)
-    (save-excursion
-      (goto-char (overlay-start note))
-      (let ((start (line-number-at-pos))
-            (end (line-number-at-pos (max (overlay-start note) (1- (overlay-end note)))))
-            (code (string-trim (buffer-substring-no-properties
-                                (line-beginning-position) (line-end-position)))))
-        (concat "  "
-                (propertize (if (> end start) (format "%d–%d" start end)
-                              (number-to-string start))
-                            'face 'pi-hint)
-                "  " code "\n")))))
+  "Return NOTE's saved range and code row without opening its file."
+  (let* ((location (overlay-get note 'pi-location))
+         (start (alist-get 'start_line location)) (end (alist-get 'end_line location)))
+    (concat "  "
+            (propertize (if (> end start) (format "%d–%d" start end)
+                          (number-to-string start)) 'face 'pi-hint)
+            "  " (overlay-get note 'pi-code) "\n")))
 
 (defun pi--locations-render (session)
   "Fill the current pane buffer with SESSION's annotations grouped by file."
   (let ((inhibit-read-only t)
-        (directory (file-truename (pi-session-directory session)))
         (notes (pi--notes-sorted session))
         (files 0)
         file)
     (erase-buffer)
     (dolist (note notes)
-      (let* ((buffer (overlay-buffer note))
-             (name (if (buffer-file-name buffer)
-                       (file-relative-name (file-truename (buffer-file-name buffer)) directory)
-                     (buffer-name buffer))))
+      (let ((name (alist-get 'path (overlay-get note 'pi-location))))
         (unless (equal name file)
           (setq file name files (1+ files))
           (insert (propertize name 'face 'pi-tool-title) "\n"))
@@ -728,19 +915,23 @@ NOTE, when given, starts selected.  The pane never takes focus itself."
        (signal (car err) (cdr err))))))
 
 (defun pi--locations-refresh (session)
-  "Redraw SESSION's locations pane; close it once no annotations remain."
-  (when-let ((buffer (pi--locations-buffer session)))
+  "Redraw SESSION's locations, releasing its previews once no notes remain."
+  (let ((buffer (pi--locations-buffer session)))
     (if (null (pi--notes-sorted session))
         (progn
-          (when-let ((window (get-buffer-window buffer)))
-            (when (window-parent window) (delete-window window)))
-          (kill-buffer buffer))
-      (with-current-buffer buffer
-        (let ((line (line-number-at-pos)))
-          (pi--locations-render session)
-          (forward-line (1- line))
-          (pi--locations-select (or (get-text-property (point) 'pi-location)
-                                    (save-excursion (pi--locations-step -1 t)))))))))
+          (when buffer
+            (dolist (window (get-buffer-window-list buffer nil t))
+              (when (window-parent window) (delete-window window)))
+            (kill-buffer buffer))
+          (pi--preview-release session)
+          (pi--preview-prune session))
+      (when buffer
+        (with-current-buffer buffer
+          (let ((line (line-number-at-pos)))
+            (pi--locations-render session)
+            (forward-line (1- line))
+            (pi--locations-select (or (get-text-property (point) 'pi-location)
+                                      (save-excursion (pi--locations-step -1 t))))))))))
 
 (defun pi--locations-step (step &optional quiet)
   "Move to the adjacent location row; show it above unless QUIET.
@@ -764,11 +955,9 @@ Return the row's annotation, or nil at the list's edge."
   "Show the selected location in the window above, with its note."
   (when-let ((note (pi--note-current))
              (window (window-in-direction 'above)))
+    (pi--note-open note)
     (let ((position (overlay-start note)))
-      ;; Re-setting the same buffer would reset the window start and jump.
-      (unless (eq (window-buffer window) (overlay-buffer note))
-        (set-window-buffer window (overlay-buffer note)))
-      (set-window-point window position)
+      (pi--preview-show (overlay-get note 'pi-session) (overlay-buffer note) position window)
       ;; Scroll only when the location is outside the window, so hops
       ;; between highlights already on screen keep the code still.
       (unless (pos-visible-in-window-p position window)
@@ -788,12 +977,22 @@ Return the row's annotation, or nil at the list's edge."
   (pi--locations-step -1))
 
 (defun pi-locations-visit ()
-  "Go to the selected location in the window above."
+  "Keep the selected file open and go to it in the source window."
   (interactive)
-  (let ((note (or (pi--note-current) (user-error "No location here"))))
+  (let* ((note (or (pi--note-current) (user-error "No location here")))
+         (session (overlay-get note 'pi-session)))
     (pi--locations-sync)
-    (when-let ((window (get-buffer-window (overlay-buffer note))))
-      (select-window window))))
+    (when-let ((preview (pi--in-transcript session pi--pair-preview)))
+      (with-current-buffer (overlay-buffer note) (pi--preview-keep))
+      (pi--preview-remember preview)
+      (select-window (pi--note-preview-window preview)))))
+
+(defun pi-locations-quit ()
+  "Dismiss this session's notes and highlights everywhere, then close previews."
+  (interactive)
+  (let ((session (pi--current-session)))
+    (pi-clear-highlight session)
+    (pi--clear-annotations session '((all . t)))))
 
 (defun pi-locations-reply ()
   "Open a reply composer for the selected annotation."
@@ -823,7 +1022,8 @@ Moving the selection shows each location, and its note, in the window above."
     (unless (pi--notes-sorted session)
       (user-error "No annotations in this connection"))
     (pi--note-hide)
-    (select-window (pi--locations-open session current))))
+    (select-window (pi--locations-open session current))
+    (pi--locations-sync)))
 
 (defun pi-note-reply ()
   "Open a composer for this note and its moving range; do not send anything."
@@ -870,8 +1070,9 @@ Moving the selection shows each location, and its note, in the window above."
       (unless buffer
         (mapc (lambda (marker) (set-marker marker nil)) (cdr note))))))
 
-(defun pi--range-location (session args)
-  "Validate ARGS' path and lines for SESSION; return (BUFFER BEGIN END)."
+(defun pi--range-location (session args &optional preview)
+  "Validate ARGS for SESSION; return (BUFFER BEGIN END).
+PREVIEW keeps newly opened annotation buffers disposable."
   (let ((path (alist-get 'path args))
         (start (alist-get 'start_line args))
         (end (alist-get 'end_line args)))
@@ -884,10 +1085,10 @@ Moving the selection shows each location, and its note, in the window above."
     ;; Prefix the directory so a literal ~ path is not expanded.
     (pi--code-location session
                             (concat (file-name-as-directory (pi-session-directory session)) path)
-                            (truncate start) (truncate end))))
+                            (truncate start) (truncate end) preview)))
 
-(defun pi--annotate (session args)
-  "Display an adapter annotation ARGS for SESSION."
+(defun pi--annotation-location (session args)
+  "Validate annotation ARGS for SESSION; return (BUFFER BEGIN END)."
   (let* ((id (alist-get 'id args))
          (note (alist-get 'note args))
          (kind (alist-get 'kind args)))
@@ -898,9 +1099,15 @@ Moving the selection shows each location, and its note, in the window above."
                  (string-match-p "[^ \t\r\n\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]" note))
       (user-error "Annotation note is required"))
     (unless (equal kind "note") (user-error "Unsupported annotation kind"))
-    (pcase-let ((`(,buffer ,begin ,finish) (pi--range-location session args)))
+    (pi--range-location session args t)))
+
+(defun pi--annotate (session args &optional location)
+  "Display annotation ARGS for SESSION, optionally at prevalidated LOCATION."
+  (let ((id (alist-get 'id args))
+        (note (alist-get 'note args)))
+    (pcase-let ((`(,buffer ,begin ,finish) (or location (pi--annotation-location session args))))
       (when-let ((old (gethash id (pi-pair-annotations session))))
-        (pi--note-delete old))
+        (pi--note-delete old t))
       (let ((overlay (make-overlay begin finish buffer nil t)))
         (overlay-put overlay 'face 'pi-note-highlight)
         (overlay-put overlay 'priority 90)
@@ -908,17 +1115,9 @@ Moving the selection shows each location, and its note, in the window above."
         (overlay-put overlay 'help-echo note)
         (overlay-put overlay 'pi-session session)
         (overlay-put overlay 'pi-id id)
+        (overlay-put overlay 'pi-location (copy-tree args))
         (puthash id overlay (pi-pair-annotations session))
-        (with-current-buffer buffer
-          (push overlay pi--notes)
-          (add-hook 'post-command-hook #'pi--note-schedule nil t)
-          (add-hook 'after-change-functions #'pi--note-changed nil t)
-          (add-hook 'kill-buffer-hook #'pi--notes-cleanup nil t)
-          (add-hook 'change-major-mode-hook #'pi--notes-cleanup nil t)
-          (add-hook 'evil-insert-state-entry-hook #'pi--note-hide nil t)
-          (add-hook 'evil-replace-state-entry-hook #'pi--note-hide nil t)
-          (add-hook 'evil-normal-state-entry-hook #'pi--note-schedule nil t)
-          (pi--note-schedule))
+        (pi--note-attach overlay (list buffer begin finish))
         (pi--locations-refresh session)))))
 
 (defun pi--present (session args)
@@ -929,22 +1128,28 @@ note shows at once and n/p walks the rest; any input draft is kept."
   (let ((annotations (alist-get 'annotations args)))
     (unless (and (vectorp annotations) (> (length annotations) 0))
       (user-error "present requires a nonempty annotations array"))
-    (pi--note-hide)
-    (seq-doseq (annotation annotations)
-      (pi--annotate session annotation))
-    (let ((overlay (gethash (alist-get 'id (aref annotations 0)) (pi-pair-annotations session))))
-      (pi--open-code session (overlay-buffer overlay) (overlay-start overlay))
-      ;; Best effort: the pane cannot open when the code window is too small.
-      (let ((pane (condition-case nil
-                      (when-let ((window (get-buffer-window (overlay-buffer overlay) t)))
-                        (with-selected-window window
-                          (pi--locations-open session overlay)))
-                    (error nil))))
-        (when (window-live-p pane)
-          (select-window pane)
-          (pi--locations-sync)))
-      (message "Pi left %d note%s; n/p moves, RET opens the code"
-               (length annotations) (if (= (length annotations) 1) "" "s")))))
+    ;; Validate the entire batch before replacing any existing notes.
+    (let ((locations (condition-case err
+                         (seq-map (lambda (annotation) (pi--annotation-location session annotation)) annotations)
+                       (error (pi--preview-prune session) (signal (car err) (cdr err)))))
+          ;; Window/layout helpers can redisplay; reveal the code only with its note ready.
+          (inhibit-redisplay t))
+      (pi--note-hide)
+      (seq-mapn (lambda (annotation location) (pi--annotate session annotation location)) annotations locations)
+      (let ((overlay (gethash (alist-get 'id (aref annotations 0)) (pi-pair-annotations session))))
+        (pi--open-code session (overlay-buffer overlay) (overlay-start overlay) t)
+        ;; Best effort: the pane cannot open when the code window is too small.
+        (let ((pane (condition-case nil
+                        (when-let ((window (get-buffer-window (overlay-buffer overlay) t)))
+                          (with-selected-window window
+                            (pi--locations-open session overlay)))
+                      (error nil))))
+          (message "Pi left %d note%s; n/p moves, RET opens the code"
+                   (length annotations) (if (= (length annotations) 1) "" "s"))
+          (if (window-live-p pane)
+              (progn (select-window pane) (pi--locations-sync))
+            ;; Even without a pane/popup, the explanation must be visible (echo fallback).
+            (pi--note-show overlay t)))))))
 
 (defun pi--show (session args)
   "Highlight ARGS' ranges for SESSION until Escape or the next show.
@@ -985,7 +1190,8 @@ highlights in place."
         (user-error "Clear ids must be nonempty and unique"))
       (seq-doseq (id ids)
         (when-let ((overlay (gethash id table)))
-          (pi--note-delete overlay))))))
+          (pi--note-delete overlay))))
+    (pi--locations-refresh session)))
 
 (provide 'pi-pair-show)
 ;;; pi-pair-show.el ends here

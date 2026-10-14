@@ -1,9 +1,31 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { ExtensionInputComponent, ExtensionSelectorComponent, type ExtensionContext, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 
 export type MenuResult = "back" | "closed" | "done";
 export type MenuAction = MenuResult | "stay" | "parent" | void;
 export type MenuRow = { label: string; action?: () => MenuAction | Promise<MenuAction> };
 const BACK = "← Back";
+
+/** Busy command dialogs use Pi's own components as overlays, leaving tool-owned selectors underneath intact. */
+export function controlContext(ctx: ExtensionContext): ExtensionContext {
+	if (ctx.mode !== "tui" || ctx.isIdle() || typeof ctx.ui.custom !== "function") return ctx;
+	const select: ExtensionUIContext["select"] = (title, options, opts) => ctx.ui.custom((tui, _theme, _keys, done) => {
+		const finish = (value?: string) => { opts?.signal?.removeEventListener("abort", cancel); component.dispose(); done(value); };
+		const cancel = () => finish();
+		const component = new ExtensionSelectorComponent(title, options, finish, cancel, { tui, timeout: opts?.timeout });
+		opts?.signal?.addEventListener("abort", cancel, { once: true });
+		if (opts?.signal?.aborted) queueMicrotask(cancel);
+		return component;
+	}, { overlay: true });
+	const input: ExtensionUIContext["input"] = (title, placeholder, opts) => ctx.ui.custom((tui, _theme, _keys, done) => {
+		const finish = (value?: string) => { opts?.signal?.removeEventListener("abort", cancel); component.dispose(); done(value); };
+		const cancel = () => finish();
+		const component = new ExtensionInputComponent(title, placeholder, finish, cancel, { tui, timeout: opts?.timeout });
+		opts?.signal?.addEventListener("abort", cancel, { once: true });
+		if (opts?.signal?.aborted) queueMicrotask(cancel);
+		return component;
+	}, { overlay: true });
+	return { ...ctx, ui: { ...ctx.ui, select, input } };
+}
 
 /** Menus nest on the call stack: Back resumes the parent, cancellation closes every caller.
  * Rows are rebuilt after actions. Only a model request returns done; its action records the return menu in next.

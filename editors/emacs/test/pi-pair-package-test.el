@@ -22,6 +22,11 @@
     (let ((error (should-error (load (symbol-file 'pi-pair-mode) nil t))))
       (should (string-match-p "requires pi 0.2.0" (error-message-string error))))))
 
+(ert-deftest pi-pair-direct-load-requires-native-busy-control-support ()
+  (cl-letf (((symbol-function 'pi--separate-dialog-window) nil))
+    (let ((error (should-error (load (symbol-file 'pi-pair-mode) nil t))))
+      (should (string-match-p "busy controls require updated native Pi" (error-message-string error))))))
+
 (ert-deftest pi-pair-plain-and-doom-setup-recipes-are-idempotent ()
   (dolist (pair-first '(nil t))
     (let ((pi-chat-created-hook nil)

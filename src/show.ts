@@ -20,8 +20,9 @@ export function registerShow(pi: ExtensionAPI, allowed: (ctx: ExtensionContext) 
 		label: "Show code",
 		description: "Open and highlight code ranges in the developer's editor; never edits files.  " +
 			"mode \"show\" just points at code: no notes, and the highlights clear on Escape or the next show.  " +
-			"mode \"annotate\" attaches a note to every range; notes stay until the developer dismisses them.  " +
-			"Opens the first range.  If unavailable, cite path:line in text instead.",
+			"For code guidance, use one \"annotate\" call with the ranges and their complete notes together, never show then annotate.  " +
+			"Notes stay until the developer dismisses them. Opens the first range. If presentation is unavailable or fails, " +
+			"give the explanation with path:line in text instead; don't claim notes appeared.",
 		parameters: showCodeParameters,
 		executionMode: "sequential",
 		async execute(_id, params, signal, _update, ctx): Promise<{ content: { type: "text"; text: string }[]; details: { ranges?: Range[]; annotations?: Annotation[] } }> {
