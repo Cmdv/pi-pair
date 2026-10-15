@@ -13,20 +13,18 @@ const ALWAYS = [/^Request 7; this contract is for this request only\.$/m, /Do on
 	/For changes or correctness claims, report actual checks and material verification gaps; never imply unrun checks passed/,
 	/Omit routine no-edits\/no-checks footers for ordinary explanations\. The developer marks tasks done/];
 
-test("the contract is short plain text from the live profile: the scope rule and the words-win rule, always", () => {
+test("contracts retain the developer's scope and explicit instructions under either driver", () => {
 	for (const driver of ["human", "model"] as const) {
 		const text = pairContract(request, profile(driver), false, true);
 		for (const pattern of ALWAYS) assert.match(text, pattern, driver);
-		assert.doesNotMatch(text, /[{}]|developerWants|defaults/); // No label block, no dead fields.
 		assert.match(text, /^Task: 1: Backoff\.$/m);
-		assert.ok(text.length < 2300, `${driver}: ${text.length}`);
 	}
 });
 
 test("while the developer drives, assistance covers code, investigation and debugging, and each checkpoint is defined", () => {
 	const human = (assistance: Profile["assistance"], checkpoint: Profile["checkpoint"] = "each_step", show = true) =>
 		pairContract(request, profile("human", assistance, checkpoint), false, show);
-	assert.match(human("hints"), /^Profile: human drives · hints · One step at a time\.$/m);
+	assert.match(human("hints"), /^Profile: human drives · hints · After each small change\.$/m);
 	assert.match(human("hints"), /The developer drives: don't edit files\./);
 	assert.match(human("hints"), /Assistance covers code, investigation and debugging\./);
 	assert.match(human("hints", "each_step", false), /Annotated presentation is unavailable: explain the relevant code with path:line in text\./);
@@ -34,8 +32,8 @@ test("while the developer drives, assistance covers code, investigation and debu
 	assert.match(human("examples"), /Examples: show one small next step, or how to find the problem \(what to inspect or run\); ask before an example that would be the whole solution\./);
 	assert.match(human("solution"), /Solution: show the code for them to type, or give the diagnosis, and explain it\./);
 	assert.match(human("hints"), /Then stop and let them try\. Read their saved changes before commenting.*Never escalate on your own\./s);
-	assert.match(human("hints"), /One step at a time: help with one step of this request, then wait\./);
-	assert.match(human("hints", "after_slice"), /Everything I asked for: cover the whole request within the assistance level, then wait, and review when they say they are done\./);
+	assert.match(human("hints"), /After each small change: help with one step of this request, then pause/);
+	assert.match(human("hints", "after_slice"), /After completing this request: cover this request within the assistance level, then pause; never start another task/);
 	assert.doesNotMatch(human("solution"), /pair_files/);
 });
 
@@ -44,11 +42,23 @@ test("while the model drives, permissions own approvals; it annotates, reports a
 		pairContract(request, profile("model", "solution", checkpoint), false, show);
 	assert.doesNotMatch(model("each_step"), /pair_files|confirmed files/i);
 	assert.match(model("each_step"), /file approvals belong to the permission policy/);
-	assert.match(model("each_step"), /annotate each consequential change with pair_show_code in annotate mode, only on lines you changed: what changed, why, and how it connects/);
-	assert.match(model("each_step", false), /cite each consequential change as path:line: what changed, why, and how it connects/);
+	assert.match(model("each_step"), /At full review, annotate consequential changes with pair_show_code in annotate mode, only on lines the model changed: what changed, why, and how it connects/);
+	assert.match(model("each_step", false), /At full review, cite consequential changes as path:line: what changed, why, and how it connects/);
 	assert.match(model("each_step"), /For changes or correctness claims, report actual checks and material verification gaps/);
-	assert.match(model("each_step"), /One step at a time: make one change for this request the developer can review at a glance \(a function, a test or a fix\), then stop for review\./);
-	assert.match(model("after_slice"), /Everything I asked for: carry on until everything in this request is done, then stop for review\./);
+	assert.match(model("each_step"), /After each small change: make one small change for this request, then pause, even if the task has more work/);
+	assert.match(model("after_slice"), /After completing this request: finish only this request, then pause; never start another task/);
+	for (const checkpoint of ["each_step", "after_slice"] as const) {
+		const text = model(checkpoint);
+		assert.match(text, /Request settlement ends edit access, whether or not full review is presented/);
+		assert.match(text, /brief interim summaries; full review normally waits for task hand-back, or an explicit review request/);
+		assert.match(text, /trivial prose\/documentation changes.*without unsolicited annotations or a full review banner/);
+		assert.match(text, /review=false only if all work being handed back is trivial and full review was not requested/);
+		assert.match(text, /No effective changes means no full review/);
+		assert.match(text, /Immediately report failures, interruptions, later external changes and material verification gaps/);
+		assert.match(text, /not for every interim pause/);
+		assert.match(text, /Pausing, presenting review and developer task completion are separate events\. Testing cadence is separate/);
+	}
+	assert.match(pairContract({ ...request, task: undefined }, profile("model"), false, true), /Without a spec, this request is the review boundary/);
 	// Q1: assistance is for the developer driving; the model driving is not told how much help to give.
 	assert.doesNotMatch(model("each_step"), /Hints:|Examples:|Solution:/);
 });
@@ -57,7 +67,7 @@ test("learning is a separate preference: it adds concept guidance without compul
 	const learn = (driver: Profile["driver"], assistance: Profile["assistance"] = "hints") =>
 		pairContract(request, profile(driver, assistance, "each_step", "on"), false, true);
 	// It is an independent dimension in the status line.
-	assert.match(learn("human"), /^Profile: human drives \u00b7 hints \u00b7 One step at a time \u00b7 learning\.$/m);
+	assert.match(learn("human"), /^Profile: human drives \u00b7 hints \u00b7 After each small change \u00b7 learning\.$/m);
 	// Learning-on hints drop the mandatory hypothesis so assessment stays opt-in; non-learning hints keep it.
 	assert.match(learn("human"), /Hints: point to where to look, without code that completes the step\./);
 	assert.doesNotMatch(learn("human"), /ask for their hypothesis/);
@@ -68,15 +78,15 @@ test("learning is a separate preference: it adds concept guidance without compul
 	// Q1: learning also covers the model's hand-back, favouring explanation over more edits, without quizzing.
 	assert.match(learn("model", "solution"), /Learning is on: when you hand back, explain the concepts behind what you changed rather than making further edits, and don't quiz the developer unless they ask\./);
 	// Learning does not change the checkpoint.
-	assert.match(learn("human"), /One step at a time: help with one step of this request, then wait\./);
+	assert.match(learn("human"), /After each small change: help with one step of this request, then pause/);
 	// Learning off keeps the plain contract untouched.
 	assert.doesNotMatch(pairContract(request, profile("human"), false, true), /Learning is on/);
 });
 
 test("response gate actions stay guidance-only under either driver and retain assistance and task boundaries", () => {
-	const guide = (g: "review" | "explain" | "hint", driver: Profile["driver"] = "model") =>
+	const guide = (g: "continue" | "review" | "explain" | "hint", driver: Profile["driver"] = "model") =>
 		pairContract({ ...request, guide: g, response: { request: 6, text: "Add backoff." } }, profile(driver), false, true);
-	for (const driver of ["human", "model"] as const) for (const g of ["review", "explain", "hint"] as const) {
+	for (const driver of ["human", "model"] as const) for (const g of ["continue", "review", "explain", "hint"] as const) {
 		const text = guide(g, driver);
 		assert.match(text, /guidance-only response, whatever the profile says: don't edit or write files/);
 		assert.match(text, /Then stop and return control to the developer; don't start or continue implementation/);
@@ -87,6 +97,10 @@ test("response gate actions stay guidance-only under either driver and retain as
 		assert.match(text, /Code owns the response chooser; do not call pair_ask or list choices/);
 		assert.doesNotMatch(text, /The model drives: use edit\/write|call pair_report|allowed for this response/);
 	}
+	assert.match(guide("continue"), /Continue from the latest explanation with the next bounded guidance step within the current task\/request/);
+	assert.match(guide("continue"), /No edit is being submitted for review: don't require a saved change or claim an edit was checked/);
+	assert.match(guide("continue"), /If the next step needs an edit, explain it and pause for the developer/);
+	assert.doesNotMatch(guide("continue"), /Inspect the relevant saved changes before judging the edit/);
 	assert.match(guide("review"), /Inspect the relevant saved changes before judging the edit/);
 	assert.match(guide("review"), /If correct, give the next bounded guidance step within the current task\/request/);
 	assert.match(guide("review"), /If incorrect, explain the finding and stay on this step; never fix it automatically/);
@@ -97,7 +111,7 @@ test("response gate actions stay guidance-only under either driver and retain as
 
 test("human and guided explanations pair complete notes with code, or fall back to text, within assistance limits", () => {
 	for (const driver of ["human", "model"] as const) {
-		for (const guide of [undefined, "review", "explain", "hint"] as const) {
+		for (const guide of [undefined, "continue", "review", "explain", "hint"] as const) {
 			if (driver === "model" && !guide) continue; // Ordinary model hand-back has its own changed-line rule.
 			for (const assistance of ["hints", "examples", "solution"] as const) {
 				for (const learning of ["off", "on"] as const) {

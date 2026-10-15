@@ -12,9 +12,9 @@ import { allowsWrite, CONTRACT, contractFor, guidance, READ_TOOLS, WEB_TOOLS, WR
 import { ask as askEditor, bufferState, handshake, open as openEditor, rpcTransport } from "./adapter.ts";
 import { NEEDS, SHOW_CODE, registerShow, type Connected } from "./show.ts";
 import { answerText, askEach, askParameters, askTabs, type Answers, type Question } from "./ask.ts";
-import { CHECKPOINTS, describe, learns, profileFrom, profileParameters, profileQuestions, STARTING, type Profile } from "./settings.ts";
+import { describe, learns, profileFrom, profileParameters, profileQuestions, STARTING, type Profile } from "./settings.ts";
 import { pairContract, pairGuidance, type Guide, type Request } from "./requests.ts";
-import { changedSpans, changes, checkWrite, targetParent, landing, openSlice, recordWrite, within } from "./effects.ts";
+import { changes, reviewChanges, type ReviewSlice, checkWrite, targetParent, landing, openSlice, recordWrite, within } from "./effects.ts";
 import { controlContext, menu, type MenuAction, type MenuResult, type MenuRow } from "./menu.ts";
 import pkg from "../package.json" with { type: "json" };
 
@@ -24,7 +24,7 @@ const PROFILE = "pair_profile";
 const REPORT = "pair_report";
 const HOME = join(".pi", "pi-pair");
 const SPECS = join(HOME, "specs");
-const TRACE = join(HOME, "trace.log"); // Readable alongside the specs: what code decided, and what it refused.
+const LOGS = join(HOME, "logs"); // One readable trace per Pi session, alongside the specs.
 const NEW_SPEC = "New spec";
 const EDIT_SPEC = "Edit spec";
 const MARK_SPEC_DONE = "Mark spec as done";
@@ -44,6 +44,7 @@ const BACK = "← Back";
 const SHOW_SPEC = "Show spec file";
 const ALLOW_WRITE = "Allow this write";
 const RESPONSES: { label: string; guide?: Guide }[] = [
+	{ label: "Continue", guide: "continue" },
 	{ label: "I’ve made the edit", guide: "review" },
 	{ label: "Explain that differently", guide: "explain" },
 	{ label: "Give me a hint", guide: "hint" },
@@ -63,8 +64,8 @@ const strings = (value: unknown): string[] =>
 type Destination = { area: "pairing" | "spec" | "completed"; name?: string; task?: string; order?: string[] };
 /** One menu invocation; only its own successful actions advance this revision. */
 type Navigation = { revision: number; request?: number };
-/** The model's hand-back: it reports a slice implemented or blocked, and code returns to the task. It never completes the task. */
-type Report = { request: Request; task: string; status: "implemented" | "blocked"; summary: string };
+/** Task/request hand-back controls review presentation, never developer-owned completion. */
+type Report = { request: Request; task?: string; status: "implemented" | "blocked"; summary: string; review: boolean };
 
 /** A spec on disk, as /pair lists it. */
 type Listed = { name: string; created: number; done: boolean };
@@ -109,9 +110,9 @@ export default function (pi: ExtensionAPI) {
 	let queued: { revision: number; request: number; session: string; name?: string; version?: string;
 		label: string; run: () => Promise<MenuAction> } | undefined;
 	let requests = 0;
-	let waiting: "review" | undefined; // Shown in the status, nothing more.
+	let waiting: "review" | undefined; // A full presentation, not request completion or task approval.
+	let deferred: { scope: string; task: string; slices: ReviewSlice[] } | undefined; // Session/task-owned evidence, never a write grant.
 	let response: ResponseGate | undefined; // Idle, session-owned hand-back; cancel leaves it available to reopen.
-	let traced: string | undefined; // The session the trace log is on, so separate runs read apart.
 	let adapter: Promise<Connected | undefined> = Promise.resolve(undefined);
 	let adapterAbort: AbortController | undefined;
 	let capabilities = new Set<string>();
@@ -136,12 +137,18 @@ export default function (pi: ExtensionAPI) {
 	// The profile lives with the spec, not the session, so a task picked up in a new session needs no choosing again.
 	const snapshot = () => ({ pair: pair(), activity, spec, selection });
 	const savedProfile = (ctx: ExtensionContext) => { try { return spec ? loadSpec(ctx.cwd).state.profile : undefined; } catch { return undefined; } };
-	/** Who drives, the profile that applies to them, and whether Pair waits for review.
-	 * Q1: assistance is what the developer gets while they drive, so the model driving shows its checkpoint instead. */
+	const reviewScope = (request: Request) => request.plan && request.taskId
+		? JSON.stringify([request.plan.file, request.plan.text, request.taskId]) : undefined;
+	const evidence = (request: Request): ReviewSlice[] => [
+		...(deferred && deferred.scope === reviewScope(request) ? deferred.slices : []),
+		...(request.slice ? [{ request: request.id, slice: request.slice, partial: !!request.paused || stale(request) }] : []),
+	];
+
+	/** Saved profile settings, not a work/completion count or a grant for the active request. */
 	const arrangement = () => {
 		const { driver, assistance, checkpoint } = preferred();
-		return [...(driver === "human" ? ["user drives", assistance] : ["model drives", CHECKPOINTS[checkpoint]]),
-			...(waiting === "review" ? ["review"] : [])].join(" · ");
+		return [`Driver: ${driver === "human" ? "you" : "model"}`, `Pause: ${checkpoint === "each_step" ? "after each small change" : "after this request"}`,
+			...(driver === "human" ? [`Assistance: ${assistance}`] : []), `Learning: ${learns(preferred()) ? "on" : "off"}`].join(" · ");
 	};
 	// An editor that reports showWhenOff keeps showing code after Pair stops.
 	const showing = () => workingMode() || whenOff;
@@ -159,11 +166,11 @@ export default function (pi: ExtensionAPI) {
 		pi.appendEntry("pi-pair-trace", entry);
 		// A line per step, so a flow that went wrong can be read back without the session file.
 		try {
-			mkdirSync(join(ctx.cwd, HOME), { recursive: true });
-			const { event: _event, session: _session, ...rest } = entry;
-			const header = session === traced ? "" : `\n── session ${session} ──\n`;
-			traced = session;
-			appendFileSync(join(ctx.cwd, TRACE), `${header}${new Date().toISOString()} ${event.padEnd(14)} ${JSON.stringify(rest)}\n`);
+			mkdirSync(join(ctx.cwd, LOGS), { recursive: true });
+			const { event: _event, ...rest } = entry;
+			const record = { ...rest, transcript: ctx.sessionManager.getSessionFile() ?? null };
+			appendFileSync(join(ctx.cwd, LOGS, `${encodeURIComponent(session)}.log`),
+				`${new Date().toISOString()} ${event.padEnd(14)} ${JSON.stringify(record)}\n`, { mode: 0o600 });
 		} catch { /* Tracing never blocks the workflow. */ }
 	}
 	function loadSpec(cwd: string, name = spec) {
@@ -189,16 +196,18 @@ export default function (pi: ExtensionAPI) {
 				approve = ready ? undefined : task ? task.populated && !task.agreed ? "/pair:approve Approve task" : undefined
 					: view.approvable ? "/pair:approve Approve spec" : undefined;
 				// Where the developer is, and nothing else: the task under review, or the next one to do.
-				const current = nextTask(view)?.id;
-				where = pairing() ? `Pairing: ${spec} · ${current ? `${current}/${view.total}` : "done"}` : `Spec: ${spec}`;
+				const current = nextTask(view);
+				const progress = current ? `Task: ${current.id} (${view.tasks.indexOf(current) + 1} of ${view.total})`
+					: view.total ? "Tasks: all marked done" : "Tasks: none";
+				where = pairing() ? `Pairing: ${spec} · ${progress}` : `Spec: ${spec}`;
 			} catch {
 				if (pairing()) return setPair("spec", spec, ctx, selection); // An unreadable plan must fail closed, as before.
 				where += " · needs attention";
 			}
 		}
 		// Ordinary Pair says who drives and how much help; Spec only plans.
-		if (pairing()) where += ` · ${arrangement()}`;
-		ctx.ui.setStatus("pair", pair() ? `🧑‍🤝‍🧑 ${where}` : undefined);
+		if (pairing()) where += `${waiting === "review" ? " · Changes awaiting review" : ""} · ${arrangement()}`;
+		ctx.ui.setStatus("pair", pair() ? where : undefined);
 		// One line, and only the shortcuts that apply here.
 		ctx.ui.setWidget?.("pi-pair", pair()
 			? [[...(activity === "home" ? ["/pair Menu"] : []), ...(approve ? [approve] : []), ...(tasks ? ["/pair:tasks Tasks"] : []), ...(pairing() ? ["/pair:profile Profile"] : []), ...(response && responseEligible() ? ["/pair:respond Respond"] : []), "/pair:exit Exit Pair"].join(" · ")]
@@ -207,6 +216,7 @@ export default function (pi: ExtensionAPI) {
 
 	function setPair(mode: Activity | undefined, name: string | undefined, ctx: ExtensionContext, task?: string) {
 		cancelQueued(ctx, "Pair changed");
+		if (mode !== activity || name !== spec) deferred = undefined;
 		revision++;
 		selection = task;
 		intent = undefined;
@@ -228,7 +238,7 @@ export default function (pi: ExtensionAPI) {
 	/** Both drivers can inspect with Pi's read tools, bash and the named web tools; approvals belong to the permission policy.
 	 * Pair guards edit/write itself, and stale or paused requests cannot run commands or web tools. */
 	const permitted = (name: string) => name === ASK || name === PROFILE
-		|| (name === REPORT && pairing() && !!spec && !serving?.guide)
+		|| (name === REPORT && pairing() && !serving?.guide)
 		|| (READ_TOOLS.includes(name) && origin(name)?.source === "builtin")
 		|| ((WEB_TOOLS.includes(name) || (name === "bash" && origin(name)?.source === "builtin"))
 			&& (!serving || (!stale(serving) && !serving.paused)))
@@ -250,8 +260,8 @@ export default function (pi: ExtensionAPI) {
 		if (showable()) tools.push(SHOW_CODE);
 		if (workingMode()) tools.push(ASK);
 		if (pairing()) tools.push(PROFILE);
-		// With an approved spec, either driver can hand a slice back so the task list returns; it never completes the task.
-		if (pairing() && spec) tools.push(REPORT);
+		// Hand-back controls presentation; it never completes a task or extends a request's grant.
+		if (pairing()) tools.push(REPORT);
 		if (specMode()) tools.push(WRITE);
 		pi.setActiveTools(tools);
 	}
@@ -319,7 +329,7 @@ export default function (pi: ExtensionAPI) {
 	pi.registerMessageRenderer(ENTRY, (message, _options, theme) => {
 		const box = new Box(1, 1, (text) => theme.bg("customMessageBg", text));
 		const badge = (message as { details?: { badge?: string } }).details?.badge ?? "Pair";
-		box.addChild(new Text(theme.fg("accent", `\x1b[7m 🧑‍🤝‍🧑 ${badge} \x1b[27m`), 0, 0));
+		box.addChild(new Text(theme.fg("accent", `\x1b[7m ${badge} \x1b[27m`), 0, 0));
 		box.addChild(new Spacer(1));
 		box.addChild(new Text(theme.fg("customMessageText", messageText(message)), 0, 0));
 		return box;
@@ -406,7 +416,7 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: PROFILE,
 		label: "Propose profile",
-		description: "Propose a change to the developer's Pair profile (who drives, assistance, checkpoint), with one line on why. "
+		description: "Propose a change to the developer's Pair profile (who drives, assistance, checkpoint, learning), with one line on why. "
 			+ "Only Submit changes the profile. Permission reductions apply immediately; other settings apply to the next request.",
 		parameters: profileParameters,
 		executionMode: "sequential",
@@ -426,33 +436,36 @@ export default function (pi: ExtensionAPI) {
 
 	pi.registerTool({
 		name: REPORT,
-		label: "Report slice",
-		description: "Say the current task's slice is implemented and checked, or that you are blocked, with a short summary. "
-			+ "Code brings the developer back to the task so they can review it; it never marks the task done. Call it once, then stop.",
+		label: "Hand back work",
+		description: "Hand the current task back as implemented and checked, or blocked; not every interim pause. Without a spec, report the current request. "
+			+ "Pausing, full review and developer task completion are separate. Call once, then stop; this never marks a task done.",
 		parameters: Type.Object({
-			task: Type.String({ minLength: 1, description: "The id of the task you are implementing." }),
-			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented when the slice is done and checked; blocked when you cannot finish it." }),
-			summary: Type.String({ minLength: 1, maxLength: 1000, description: "A short note on what changed and how you checked it, or what blocked you." }),
+			task: Type.Optional(Type.String({ minLength: 1, description: "The current task id; omit only when pairing without a spec." })),
+			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented when the requested work is implemented and checked; blocked when you cannot finish it." }),
+			summary: Type.String({ minLength: 1, maxLength: 1000, description: "A short note on changes, actual checks and material verification gaps, or what blocked you." }),
+			review: Type.Optional(Type.Boolean({ description: "False only when all work being handed back is trivial prose/documentation and full review was not requested; default true for consequential task hand-back. Presentation only, never permission or testing cadence." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(_id, params, _signal, _update, ctx) {
-			if (!pairing() || !spec) throw new Error("There is no task to report on here.");
+			if (!pairing()) throw new Error("There is no task to report on here.");
 			const request = serving;
 			if (request?.guide) throw new Error("Guidance cannot report implementation or change task completion.");
-			if (!request?.taskId) throw new Error("This request has no task to report on.");
-			if (stale(request) || request.paused) throw new Error("This request is no longer active; do not report it.");
+			if (!request || stale(request) || request.paused) throw new Error("This request is no longer active; do not report it.");
 			const task = request.taskId;
-			if (params.task !== task) throw new Error(`This request is implementing task ${task}, not ${params.task}.`);
-			const { view } = loadSpec(ctx.cwd);
-			if (!view.ready) throw new Error("The spec is no longer approved; nothing to report.");
-			const current = view.tasks.find((item) => item.id === task);
-			if (!current) throw new Error(`The spec has no task ${task}.`);
-			if (current.completed) throw new Error(`Task ${task} is already done; nothing to report.`);
-			report = { request, task, status: params.status, summary: params.summary };
-			next = "progress";
+			if (params.task !== task) throw new Error(`This request is implementing ${task ? `task ${task}` : "no task"}, not ${params.task}.`);
+			if (spec) {
+				if (!task) throw new Error("This request has no task to report on.");
+				const { view } = loadSpec(ctx.cwd);
+				if (!view.ready) throw new Error("The spec is no longer approved; nothing to report.");
+				const current = view.tasks.find((item) => item.id === task);
+				if (!current) throw new Error(`The spec has no task ${task}.`);
+				if (current.completed) throw new Error(`Task ${task} is already done; nothing to report.`);
+			}
+			report = { request, task, status: params.status, summary: params.summary, review: params.review ?? true };
+			if (task) next = "progress";
 			trace(ctx, "reported", { request: request.id, task, status: params.status, summary: params.summary });
 			return said(params.status === "implemented"
-				? "Noted. Stop here: don't keep editing. The developer reviews the slice and marks the task done."
+				? "Noted. Stop here: request edit access ends at settlement. Review presentation never marks a task done."
 				: "Noted as blocked. Stop here and hand back to the developer.");
 		},
 	});
@@ -833,29 +846,31 @@ export default function (pi: ExtensionAPI) {
 	 * was there. A submitted permission reduction revokes immediately; other settings apply to the next request. */
 	async function chooseProfile(ctx: ExtensionContext,
 		proposal: { proposed?: Partial<Profile>; reason?: string; signal?: AbortSignal } = {}, target?: { name?: string }) {
-		const before = revision;
+		if (!ctx.hasUI) throw new Error("No dialogs available; the profile was not changed.");
+		const before = revision, session = ctx.sessionManager.getSessionId();
 		const name = target ? target.name : spec;
 		const current = target ? (name ? loadSpec(ctx.cwd, name).state.profile : loose) ?? STARTING : preferred();
+		const file = name ? specFile(ctx.cwd, name) : undefined;
+		const live = () => revision === before && ctx.sessionManager.getSessionId() === session && !proposal.signal?.aborted;
+		const unchanged = (latest?: Profile) => {
+			if (!live()) throw new Error("Pair changed; the profile was not applied.");
+			if (JSON.stringify(latest ?? STARTING) !== JSON.stringify(current)) throw new Error("The profile changed while the dialog was open; reopen it before submitting.");
+		};
 		let chosen: Profile | undefined;
 		menus++;
 		try {
 			chosen = profileFrom(current, await askDeveloper(ctx, profileQuestions(current, proposal.proposed, proposal.reason), proposal.signal,
 				`Pair › Pairing › ${name ? `${name} › ` : ""}Profile`));
+			if (!chosen || !live()) return undefined;
+			if (file) await withFileMutationQueue(file, async () => {
+				await requireSaved(ctx, [stateFile(specPath(name))], "The spec's state");
+				const state = loadFile(file).state;
+				unchanged(state.profile);
+				writeState(stateFile(file), { ...state, profile: chosen });
+			});
+			else { unchanged(loose); loose = chosen; }
 		} finally { menus--; offerResponse(ctx); }
-		if (!chosen || revision !== before) return undefined;
-		const file = name ? specFile(ctx.cwd, name) : undefined;
-		if (file) await withFileMutationQueue(file, async () => {
-			await requireSaved(ctx, [stateFile(specPath(name))], "The spec's state");
-			if (revision !== before) return;
-			const state = loadFile(file).state;
-			if (JSON.stringify(state.profile ?? STARTING) !== JSON.stringify(current)) throw new Error("The profile changed while the dialog was open; reopen it before submitting.");
-			writeState(stateFile(file), { ...state, profile: chosen });
-		});
-		if (revision !== before) return undefined;
-		if (!file) {
-			if (JSON.stringify(loose ?? STARTING) !== JSON.stringify(current)) throw new Error("The profile changed while the dialog was open; reopen it before submitting.");
-			loose = chosen;
-		}
+		if (!chosen || !live()) return undefined;
 		if (!target) {
 			clearResponse();
 			profile = chosen;
@@ -874,7 +889,8 @@ export default function (pi: ExtensionAPI) {
 		return chosen;
 	}
 
-	const profileTiming = () => serving ? "Saved for the next request; permission reductions apply immediately." : "It applies to the next request.";
+	const profileTiming = () => "Saved for your next message or task request."
+		+ (serving ? " The current request keeps its settings, except that switching to You stops model edits immediately." : "");
 
 	async function startPairing(ctx: ExtensionContext, nav: Navigation, name?: string): Promise<boolean> {
 		if (name && !approved(ctx, name)) throw new Error("Approve the spec before starting Pairing.");
@@ -1006,13 +1022,13 @@ export default function (pi: ExtensionAPI) {
 		if (!gate || gate.open || !liveResponse(ctx, gate) || serving || !ctx.isIdle()) return false;
 		gate.automatic = false;
 		if (!ctx.hasUI) {
-			ctx.ui.notify("Pair is waiting for your response. No interactive UI is available; send a request with saved code context to continue.", "warning");
+			ctx.ui.notify("Pair is waiting for your response. No interactive UI is available; send a message to continue.", "warning");
 			return false;
 		}
 		gate.open = true;
 		const title = "Pair › Pairing › Respond";
 		try {
-			const choice = await ctx.ui.select(`${title}\n${gate.request.task ?? "Current request"}: respond to the latest guidance or finding. The model is idle while you edit.`,
+			const choice = await ctx.ui.select(`${title}\n${gate.request.task ?? "Current request"}: respond to the latest guidance or finding. The model is idle until you respond.`,
 				RESPONSES.map((item) => item.label), { signal: gate.controller.signal });
 			if (!liveResponse(ctx, gate) || choice === undefined) return false;
 			const picked = RESPONSES.find((item) => item.label === choice);
@@ -1062,6 +1078,7 @@ export default function (pi: ExtensionAPI) {
 			writeState(stateFile(file), state);
 		});
 		if (!liveMenu(nav)) return;
+		if (spec === name && deferred?.task === id) deferred = undefined;
 		if (spec === name && selection === id) { selection = undefined; pi.appendEntry(ENTRY, snapshot()); }
 		trace(ctx, "done", { name, task: id });
 		announce(message);
@@ -1130,7 +1147,7 @@ export default function (pi: ExtensionAPI) {
 	/** Agreement changes metadata, not the writing scope of a merely browsed task. */
 	async function approve(ctx: ExtensionContext, nav: Navigation, name: string, id?: string): Promise<MenuAction> {
 		const file = specFile(ctx.cwd, name)!;
-		let message = "";
+		let message = "", destination: MenuAction = undefined;
 		await withFileMutationQueue(file, async () => {
 			await requireSaved(ctx, specPaths(name));
 			if (!liveMenu(nav)) return;
@@ -1141,6 +1158,7 @@ export default function (pi: ExtensionAPI) {
 				if (!task || !snapshot.view.tasks.find((item) => item.id === id)?.populated) throw new Error(`Task ${id} has nothing written to approve yet.`);
 				state.tasks[id] = { agreedHash: task.hash, completedHash: state.tasks[id]?.completedHash ?? null };
 				message = `Task ${id}: ${task.name} approved.`;
+				if (task.questions.every((item) => item.checked)) destination = "parent";
 			} else {
 				if (snapshot.view.ready) throw new Error("The spec is already approved.");
 				if (!snapshot.view.approvable) throw new Error("Approve a task before approving the spec.");
@@ -1154,7 +1172,8 @@ export default function (pi: ExtensionAPI) {
 		trace(ctx, "approved", { name, task: id });
 		announce(message);
 		refreshMenu(ctx, nav);
-		if (id || loadSpec(ctx.cwd, name).view.tasks.every((task) => task.completed)) return;
+		if (id) return destination;
+		if (loadSpec(ctx.cwd, name).view.tasks.every((task) => task.completed)) return;
 		if (!await chooseProfile(ctx, {}, { name }) || !liveMenu(nav)) return;
 		const task = loadSpec(ctx.cwd, name).view.tasks.find((item) => !item.completed);
 		if (!task) throw new Error("Every task in the spec is done.");
@@ -1177,7 +1196,7 @@ export default function (pi: ExtensionAPI) {
 				if (!name) throw new Error("Pick a spec with /pair first.");
 				if (ready) throw new Error("The spec is already approved.");
 				const result = await approve(ctx, nav, name, id);
-				if (result !== "done" && liveMenu(nav)) await homeMenu(ctx, nav, { area: "spec", name, task: id });
+				if (result !== "done" && liveMenu(nav)) await homeMenu(ctx, nav, { area: "spec", name, task: result === "parent" ? undefined : id });
 			} catch (error) { trace(ctx, "approval_blocked", { error: (error as Error).message }); ctx.ui.notify((error as Error).message, "error"); }
 		},
 	});
@@ -1363,6 +1382,7 @@ export default function (pi: ExtensionAPI) {
 		requested = undefined;
 		intent = undefined;
 		waiting = undefined;
+		deferred = undefined;
 		clearResponse();
 		// Only the active branch counts, and a slice's grant never outlives its turn; the spec holds the profile.
 		const entry = ctx.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === ENTRY) as
@@ -1410,35 +1430,49 @@ export default function (pi: ExtensionAPI) {
 		});
 	});
 	// The loadout is forgotten last, so the next session starts from its own tools, not this one's narrowed set.
-	pi.on("session_shutdown", (_event, ctx) => { cancelQueued(ctx, "session closed"); clearResponse(); revision++; pending = []; serving = undefined; resetAdapter(); loadout = undefined; });
+	pi.on("session_shutdown", (_event, ctx) => { cancelQueued(ctx, "session closed"); clearResponse(); deferred = undefined; revision++; pending = []; serving = undefined; resetAdapter(); loadout = undefined; });
 	pi.on("session_tree", (_event, ctx) => restore(ctx));
 
 	pi.on("agent_settled", (_event, ctx) => {
-		// The review boundary: the request ends, and the developer reviews its changes, even if interrupted.
+		// Request grants always expire here, independently of presentation or task approval.
 		const ended = serving;
 		serving = undefined;
 		syncTools();
-		if (ended?.slice) {
-			const files = changes(ended.slice);
-			const partial = !!ended.paused || stale(ended);
-			trace(ctx, "handed_back", { request: ended.id, task: ended.task, changed: files.map((file) => file.path), partial });
-			if (pairing()) {
-				waiting = "review";
-				// Where, as text, so review never depends on the editor: path and lines in the model's version of each file.
-				const where = files.map((file) => file.after === "" ? `${file.path} (emptied)`
-					: `${file.path} ${file.before === null ? "(new) " : ""}lines ${file.span!.start_line}-${file.span!.end_line}`);
-				const since = files.filter((file) => file.changedSince).map((file) => file.path);
-				say(`The model's slice${ended.task ? ` of task ${ended.task}` : ""} is finished. `
-					+ (files.length ? `Changed: ${where.join(", ")}; each span encloses every change in its file and may include unchanged lines.` : "No files changed.")
-					+ (since.length ? ` ${since.join(", ")} changed again after the model's last write; that later change is not the model's.` : "")
-					+ (partial ? " The slice was interrupted, so its changes may be partial." : "")
-					+ " Review the changes and any check results above.",
-					false, { review: { request: ended.id, task: ended.task ?? null, partial, files } });
+		const todo = next;
+		const reported = report;
+		if (ended) {
+			const current = ended.slice ? changes(ended.slice) : [];
+			const slices = evidence(ended);
+			const files = reviewChanges(slices).map(({ target, ...file }) => file);
+			const handedBack = reported?.request === ended;
+			const full = files.length > 0 && !ended.guide && (ended.review || (handedBack ? reported.review : !ended.taskId));
+			const partial = !!ended.paused || stale(ended) || slices.some((item) => item.partial) || (handedBack && reported.status === "blocked");
+			const scope = reviewScope(ended);
+			if (scope && !stale(ended)) deferred = { scope, task: ended.taskId!, slices };
+			if (pairing() && (ended.slice || full || ended.failed)) {
+				const since = current.filter((file) => file.changedSince).map((file) => file.path);
+				const warning = (partial ? " Work includes an interrupted or blocked request; some changes may be partial." : "")
+					+ (ended.failed ? " A tool failed; see the failure/check results above." : "")
+					+ (since.length ? ` ${since.join(", ")} changed again after the model's last write; that later change is not the model's.` : "");
+				if (full) {
+					waiting = "review";
+					const where = files.map((file) => `${file.path} [requests ${file.requests.join(", ")}] `
+						+ (file.after === "" ? "(emptied)" : `${file.before === null ? "(new) " : ""}lines ${file.span!.start_line}-${file.span!.end_line}`));
+					const later = files.filter((file) => file.changedSince).map((file) => file.path);
+					say(`Full review${ended.task ? ` of task ${ended.task}` : ` of request ${ended.id}`}. Changed: ${where.join(", ")}. `
+						+ "Spans describe each recorded model version and may include unchanged lines. "
+						+ (later.length ? `${[...new Set(later)].join(", ")} changed after a recorded model version; later external changes are not attributed to it. ` : "")
+						+ "Review the changes and actual check results above; task completion remains yours." + warning,
+						false, { review: { request: ended.id, task: ended.task ?? null, partial, files } });
+				} else {
+					say(`Request ${ended.id} ended. ` + (current.length ? `Changed: ${current.map((file) => file.path).join(", ")}. ` : "No effective file changes. ")
+						+ (scope && !handedBack && files.length ? "Full review deferred to task hand-back." : "") + warning,
+						false, { summary: { request: ended.id, task: ended.task ?? null, partial, files: current } });
+				}
+				trace(ctx, "handed_back", { request: ended.id, task: ended.task, changed: current.map((file) => file.path), partial, full: !!full });
 				show(ctx);
 			}
 		}
-		const todo = next;
-		const reported = report;
 		next = undefined;
 		report = undefined;
 		// Settlement is notification-only. The chooser opens later, leaving Pi idle until an explicit response.
@@ -1514,6 +1548,7 @@ export default function (pi: ExtensionAPI) {
 			if (specMode()) { serving = undefined; syncTools(); return; }
 		}
 		serving = delivered ?? unresolved(ctx, text);
+		if (deferred && deferred.scope !== reviewScope(serving)) deferred = undefined;
 		show(ctx);
 		syncTools();
 	});
@@ -1523,11 +1558,13 @@ export default function (pi: ExtensionAPI) {
 
 	/** read sees the saved file. In Pair, the model is told when the editor holds unsaved changes to it, or cannot say. */
 	pi.on("tool_result", async (event, ctx) => {
+		const request = serving;
+		if (pairing() && request && event.isError && [...SOURCE_TOOLS, "bash"].includes(event.toolName)) request.failed = true;
 		if (event.isError || !pairing()) return;
+		if (request && effective().driver === "model" && !request.guide && event.toolName === SHOW_CODE && event.input.mode === "annotate") request.review = true;
 		// Keep only code actually read or presented in this response; never scan unrelated workspace files.
 		const paths = event.toolName === "read" ? [String(event.input.path ?? "")]
 			: event.toolName === SHOW_CODE ? ((event.input.ranges ?? []) as { path: string }[]).map((range) => range.path) : [];
-		const request = serving;
 		if (request?.profile?.driver === "human" && learns(request.profile)) for (const path of new Set(paths)) {
 			try {
 				const text = await readFile(resolve(ctx.cwd, path), "utf8");
@@ -1550,11 +1587,12 @@ export default function (pi: ExtensionAPI) {
 			return { block: true, reason: refusal(event.toolName, serving) };
 		if (event.toolName === SHOW_CODE) {
 			if (!showable()) return { block: true, reason: "Showing code in the editor is unavailable; cite path:line in text instead." };
-			// A slice's notes describe its own work: they go only on lines it actually changed, from its baseline to the model's version.
-			const slice = specMode() ? undefined : serving?.slice;
+			// Deferred task evidence permits notes on earlier owned changes, but never on a replaced model version.
 			const input = event.input as { mode?: string; ranges?: { path?: string; start_line?: number; end_line?: number }[] };
-			if (!slice || input.mode !== "annotate") return;
-			const spans = changedSpans(slice);
+			const slices = !specMode() && serving && !serving.guide && effective().driver === "model" ? evidence(serving) : [];
+			if (!slices.length || input.mode !== "annotate") return;
+			const spans = new Map(reviewChanges(slices).flatMap((file) => file.span && !file.changedSince
+				? [[file.target, { path: file.path, ...file.span }] as const] : []));
 			const outside = (input.ranges ?? []).find(({ path = "", start_line = 0, end_line = start_line }) => {
 				const span = spans.get(landing(ctx.cwd, path) ?? "");
 				return !span || start_line < span.start_line || end_line > span.end_line;
@@ -1626,7 +1664,7 @@ export default function (pi: ExtensionAPI) {
 		return `Pair is on with the approved spec ${specPath()}; it is the plan, so read a task there before working on it.\n`
 			+ `Goal: ${parsed.goal}\n${parsed.order ? `Order: ${parsed.order}\n` : ""}Tasks:\n`
 			+ view.tasks.map((task) => `${task.id}: ${task.name}${task.completed ? " · done" : task.id === current?.id ? " · next" : ""}`).join("\n")
-			+ "\nWhen the current task or agreed slice is implemented and checked, call pair_report; never claim a task is done, as the developer marks it done.";
+			+ "\nPause at the current request's checkpoint, with a brief interim summary. Call pair_report at task hand-back (implemented and checked, or blocked), not every pause. Never start another task or mark it done. Full review normally waits for task hand-back; testing cadence is separate.";
 	}
 
 	pi.on("context", (event, ctx) => {

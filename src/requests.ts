@@ -3,8 +3,8 @@
 import type { Slice } from "./effects.ts";
 import { describe, learns, type Profile } from "./settings.ts";
 
-/** The response gate's first three actions are guidance-only under either driver. */
-export type Guide = "review" | "explain" | "hint";
+/** Predefined response actions are guidance-only under either driver. */
+export type Guide = "continue" | "review" | "explain" | "hint";
 
 export type Request = {
 	id: number;
@@ -17,6 +17,8 @@ export type Request = {
 	slice?: Slice; // File baselines captured before the request's first write to each target.
 	paused?: string;
 	guide?: Guide;
+	review?: boolean; // Transient presentation intent, not a pause, testing or permission setting.
+	failed?: boolean;
 	response?: { request: number; text: string; review?: string }; // Latest step and original request, never another task.
 	saved?: Map<string, string>; // Saved code seen in this guidance step; review compares against it.
 };
@@ -45,16 +47,19 @@ const LEARN_MODEL = "Learning is on: when you hand back, explain the concepts be
 	+ "and don't quiz the developer unless they ask. ";
 const CHECKPOINT = {
 	human: {
-		each_step: "One step at a time: help with one step of this request, then wait.",
-		after_slice: "Everything I asked for: cover the whole request within the assistance level, then wait, and review when they say they are done.",
+		each_step: "After each small change: help with one step of this request, then pause.",
+		after_slice: "After completing this request: cover this request within the assistance level, then pause; never start another task.",
 	},
 	model: {
-		each_step: "One step at a time: make one change for this request the developer can review at a glance (a function, a test or a fix), then stop for review.",
-		after_slice: "Everything I asked for: carry on until everything in this request is done, then stop for review.",
+		each_step: "After each small change: make one small change for this request, then pause, even if the task has more work.",
+		after_slice: "After completing this request: finish only this request, then pause; never start another task.",
 	},
 };
 
 const guided = (guide: Guide) => ({
+	continue: "Continue from the latest explanation with the next bounded guidance step within the current task/request. "
+		+ "No edit is being submitted for review: don't require a saved change or claim an edit was checked. "
+		+ "If the next step needs an edit, explain it and pause for the developer.",
 	review: "Inspect the relevant saved changes before judging the edit. If correct, give the next bounded guidance step within the "
 		+ "current task/request. If incorrect, explain the finding and stay on this step; never fix it automatically. If edits are "
 		+ "unsaved, unchanged or cannot be checked, ask for a save or shared context, do not claim success and stay on this step.",
@@ -88,12 +93,17 @@ export function pairContract(request: Request, profile: Profile, stale: boolean,
 				+ `they may have unsaved changes, ask them to save or share the part that matters. Never escalate on your own. `
 				+ `${CHECKPOINT.human[profile.checkpoint]} ${ALWAYS}`
 		: "The model drives: use edit/write for the requested changes; file approvals belong to the permission policy. "
-			+ "If a write is refused, stop and say why rather than work around it. When you stop, "
-			+ (present ? "annotate each consequential change with pair_show_code in annotate mode, only on lines you changed: "
-				: "cite each consequential change as path:line: ")
-			+ "what changed, why, and how it connects. Then stop. "
+			+ "If a write is refused, stop and say why rather than work around it. Request settlement ends edit access, whether or not full review is presented. "
+			+ "Use brief interim summaries; full review normally waits for task hand-back, or an explicit review request. "
+			+ "For trivial prose/documentation changes, give a concise summary without unsolicited annotations or a full review banner; "
+			+ "report review=false only if all work being handed back is trivial and full review was not requested. No effective changes means no full review. "
+			+ (present ? "At full review, annotate consequential changes with pair_show_code in annotate mode, only on lines the model changed: "
+				: "At full review, cite consequential changes as path:line: ")
+			+ "what changed, why, and how it connects. Immediately report failures, interruptions, later external changes and material verification gaps even when review is deferred. "
 			+ (learns(profile) ? LEARN_MODEL : "")
-			+ (request.task ? "Once the task's slice is implemented and checked, call pair_report (status implemented) so the developer can review it, or status blocked if you cannot finish; never claim the task is done. " : "")
+			+ (request.task ? "Call pair_report when handing the task back as implemented and checked, or blocked; not for every interim pause. "
+				: "Without a spec, this request is the review boundary; pair_report can report it without a task id. ")
+			+ "Pausing, presenting review and developer task completion are separate events. Testing cadence is separate from all three. "
 			+ `${CHECKPOINT.model[profile.checkpoint]} ${ALWAYS}`;
 	return [`Request ${request.id}; this contract is for this request only.`, `Profile: ${describe(profile)}.`,
 		...(request.task ? [`Task: ${request.task}.`] : []),

@@ -96,14 +96,14 @@ test("an action's awaited input and a settled return do nothing after the revisi
 	assert.equal(request.seen.length, 3);
 });
 
-test("an action can retire its menu while a child Back only returns to its caller", async () => {
-	const picks = ["Spec", "Delete", undefined];
-	const titles: string[] = [];
-	const ctx = { ui: { select: async (title: string) => { titles.push(title); return picks.shift(); } } } as unknown as Pick<ExtensionContext, "ui">;
+test("an action can retire an empty menu without running again", async () => {
+	const picks = ["Spec", "Delete"];
+	const ctx = { ui: { select: async () => picks.shift() } } as unknown as Pick<ExtensionContext, "ui">;
 	let removed = false;
 	const child = () => menu(ctx, ["Pair", "Spec"], () => [{ label: "Delete", action: () => { removed = true; return "parent"; } }], () => true);
 	assert.equal(await menu(ctx, ["Pair"], () => removed ? [] : [{ label: "Spec", action: child }], () => true), "closed");
-	assert.deepEqual(titles, ["Pair", "Pair › Spec", "Pair"]);
+	assert.equal(removed, true);
+	assert.deepEqual(picks, []);
 });
 
 test("task details refresh after actions without changing the breadcrumb", async () => {

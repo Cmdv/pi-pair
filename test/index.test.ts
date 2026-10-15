@@ -63,36 +63,6 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 	assert.equal(edit().block, true);
 });
 
-test("Pair adds Pi's discovery tools to the default loadout and keeps bash available", async () => {
-	const handlers = new Map<string, (...args: any[]) => any>();
-	let command!: Parameters<ExtensionAPI["registerCommand"]>[1];
-	let activeTools = ["read", "bash", "edit", "write"];
-	const builtin = ["read", "ls", "find", "grep", "bash", "edit", "write"].map((name) => ({ name, sourceInfo: { source: "builtin", path: `<builtin:${name}>` } }));
-	const api: Partial<ExtensionAPI> = {
-		on(name, handler) { handlers.set(name, handler); return () => {}; },
-		registerCommand(name, options) { if (name === "pair") command = options; },
-		registerTool() {},
-		registerMessageRenderer() {},
-		getActiveTools: () => activeTools,
-		setActiveTools(tools) { activeTools = tools; },
-		getAllTools: () => builtin as any,
-		appendEntry() {},
-		sendMessage() {},
-	};
-	pair(api as ExtensionAPI);
-	let pairingMenus = 0;
-	const ctx = {
-		cwd: "/no-project", hasUI: true, isIdle: () => true, hasPendingMessages: () => false, abort() {}, waitForIdle: async () => {},
-		sessionManager: { getSessionId: () => "test", getBranch: () => [] },
-		ui: { setStatus() {}, notify() {}, select: async (title: string, options: string[]) => title === "Pair" ? "Pairing"
-			: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec" : options[0] },
-	} as unknown as ExtensionCommandContext;
-	await handlers.get("session_start")!({}, ctx);
-	await command.handler("", ctx);
-	for (const name of ["read", "ls", "find", "grep", "bash"]) assert.ok(activeTools.includes(name), name);
-	for (const name of ["edit", "write"]) assert.ok(!activeTools.includes(name), name);
-});
-
 test("adapter startup is opt-in, non-blocking, capability-driven and safe to reset", async (t) => {
 	const handlers = new Map<string, (...args: any[]) => any>();
 	/** PI_PAIR_EDITOR, which an RPC frontend sets to ask for the handshake. */
@@ -144,7 +114,7 @@ test("adapter startup is opt-in, non-blocking, capability-driven and safe to res
 	}
 	assert.equal(calls.length, 0);
 	assert.equal(warnings.length, 0);
-	assert.deepEqual(activeTools, ["read"]); // Pair is on: other extensions' tools are hidden.
+	assert.deepEqual(activeTools, ["read", "pair_report"]); // Pair is on: other extensions' tools are hidden.
 	assert.equal(asking, true); // Needs no adapter.
 
 	ctx.mode = "rpc";
@@ -159,13 +129,13 @@ test("adapter startup is opt-in, non-blocking, capability-driven and safe to res
 	reply(JSON.stringify(valid));
 	assert.doesNotMatch(await prompt(), /cite path:line/);
 	assert.equal(warnings.length, 0);
-	assert.deepEqual(activeTools, ["read", "pair_show_code"]);
+	assert.deepEqual(activeTools, ["read", "pair_show_code", "pair_report"]);
 
 	input = async () => JSON.stringify({ ...valid, capabilities: ["clear"] });
 	start();
 	assert.match(await prompt(), /cite path:line/);
 	assert.equal(warnings.length, 0); // A valid adapter without annotations is not an error.
-	assert.deepEqual(activeTools, ["read"]);
+	assert.deepEqual(activeTools, ["read", "pair_report"]);
 
 	for (const response of [undefined, "not JSON", JSON.stringify({ ...valid, version: 2 })]) {
 		input = async () => response;

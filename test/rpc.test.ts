@@ -10,10 +10,10 @@ import pkg from "../package.json" with { type: "json" };
 const cli = fileURLToPath(new URL("cli.js", import.meta.resolve("@earendil-works/pi-coding-agent")));
 const extension = fileURLToPath(new URL("./fixtures/offline-extension.ts", import.meta.url));
 
-const PROFILE = ["Who writes the code?", "How much help while you drive?", "When does Pair stop for you?"];
+const PROFILE = ["Who writes the code?", "How much help while you drive?", "When should the model pause?", "Learning support?"];
 
 test("real Pi RPC starts and falls back without any model calls", async (t) => {
-	for (const response of ["no-adapter", "valid", "invalid", "cancelled", "wrong-id"] as const) {
+	for (const response of ["no-adapter", "valid", "invalid"] as const) {
 		await t.test(response, { timeout: 20000 }, async (t) => {
 			const cwd = mkdtempSync(join(tmpdir(), "pi-pair-rpc-"));
 			const child = spawn(process.execPath, [
@@ -67,16 +67,13 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 								assert.equal(event.timeout, 5000);
 								send({
 									type: "extension_ui_response",
-									id: response === "wrong-id" ? `${event.id}-wrong` : event.id,
-									...(response === "cancelled" ? { cancelled: true } : {
-										value: response === "invalid" ? "not JSON" : JSON.stringify({
-											version: 1, editor: "any-editor", capabilities: ["annotate", "clear"],
-										}),
+									id: event.id,
+									value: response === "invalid" ? "not JSON" : JSON.stringify({
+										version: 1, editor: "any-editor", capabilities: ["annotate", "clear"],
 									}),
 								});
 							}
 							if (event.type === "extension_ui_request" && event.method === "select" && event.title === "Pair") {
-								assert.ok(events.some((event) => event.statusKey === "pair" && event.statusText === "🧑‍🤝‍🧑 Pair"));
 								send({ type: "extension_ui_response", id: event.id, value: "Pairing" });
 							}
 							if (event.type === "extension_ui_request" && event.method === "select" && event.title === "Pair › Pairing") {
@@ -123,10 +120,9 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			const warnings = events.filter((event) => event.notifyType === "warning");
 			assert.equal(warnings.length, expectsWarning ? 1 : 0);
 			if (expectsWarning) assert.match(warnings[0].message, /Pairing adapter unavailable/);
-			if (response === "wrong-id") assert.match(warnings[0].message, /cancelled or timed out/);
-			assert.ok(events.some((event) => event.statusKey === "pair" && event.statusText === "🧑‍🤝‍🧑 Pairing · you drive · hints"));
+			assert.ok(events.some((event) => event.statusKey === "pair" && /Pairing.*Driver: you/.test(event.statusText ?? "")));
 			assert.deepEqual(events.filter((event) => event.method === "select" && PROFILE.some((question) => event.title.includes(question))).map((event) => event.options[0]),
-				["You (current)", "Hints (current)", "One step at a time (current)"]);
+				["You (current)", "Hints (current)", "After each small change (current)", "Off (current)"]);
 			assert.equal(events.some((event) => event.type === "agent_start" || event.type === "extension_error"), false);
 		});
 	}

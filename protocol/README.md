@@ -129,11 +129,22 @@ question requests. The Emacs add-on uses separate, session-owned pickers inside
 the chat column during activity; input controls use a blank local typed row,
 not the chat answer or draft. Closing them leaves the original request intact.
 
-While pairing, the `pair` status ends with who drives and what applies to them
-(`you drive · hints`, `model driving · Everything I asked for`), then `review`
-when applicable. Show it as text:
-colour alone must not say who has control, and at narrow widths keep this part
-and shorten the spec and task part first.
+While pairing, status text separates work and saved profile settings, for example:
+`Pairing: flow · Task: 11 (2 of 4) · Changes awaiting review · Driver: model · Pause: after this request · Learning: off`.
+The task ID and ordinal position are not a completed count. **Tasks: all marked done**
+means all tasks were marked complete, not that the spec was closed or changes
+reviewed. No-spec Pairing omits task progress; home and Spec omit profile settings.
+**Changes awaiting review** follows an actual full review presentation, not every
+ended request, and clears on the next request without changing completion.
+**Assistance** appears only for the developer-driving profile. Settings remain
+subject to next-request timing; status text is never a grant.
+
+The Emacs add-on uses the existing status/widget hooks: separate muted **Pair**,
+**Profile** and **Controls** rows below the bottom rule, with metrics left in the
+native footer. Controls wrap as whole actions; unknown slash commands retain their
+literal spelling. Narrow layouts prioritize driver and pending review (compactly
+**Review pending**) over long names/secondary settings; full text stays in help.
+Group labels may disappear at narrow widths. No new wire envelope is introduced.
 
 The profile dialog is an `ask` with a breadcrumb `title` and four `closed`
 questions
@@ -145,14 +156,16 @@ framework that still sends three answers keeps learning unchanged.
 For user-driving with **Learning on**, core schedules one ordinary `select` after
 an eligible guidance/review request settles, outside the notification lifecycle.
 Pi remains idle while it is open. Title starts `Pair › Pairing › Respond`; options
-are exactly **I’ve made the edit**, **Explain that differently**, **Give me a hint**,
-and **I have a specific request**. The first three dispatch one guidance-only
-request; the fourth opens `input` titled `Pair › Pairing › Respond › Specific request`
+are exactly **Continue**, **I’ve made the edit**, **Explain that differently**,
+**Give me a hint**, and **I have a specific request**. Continue gives the next bounded
+guidance step after an explanation, without requiring or claiming a reviewed edit.
+The first four dispatch one guidance-only request; the fifth opens `input` titled
+`Pair › Pairing › Respond › Specific request`
 with no prefill. Selection alone, cancel and blank input make no model call.
 Emacs keeps these controls separate even while idle so the composer/source remain
 editable. Neither dialog consumes an existing draft or model-owned answer.
 
-The same chooser returns after success, error, explanation, hint or a final-step
+The same chooser returns after continuation, success, error, explanation, hint or a final-step
 response, never approving/completing or advancing to another task. Review uses
 saved code seen in the latest guidance; missing, unchanged, unsaved or uncheckable
 context must not be treated as a successful edit. `/pair:respond` only reopens this
@@ -166,8 +179,27 @@ A Spec write outside the task under review also uses an ordinary `select` naming
 what would change. Model-driven source `edit`/`write` calls follow the permission
 policy and current request/profile checks; there is no separate file-proposal
 dialog, and a guidance-only response cannot `edit`/`write` under either driver.
-Profile Submit saves settings for the next request; permission reductions revoke
-immediately. Permission increases and other settings cannot change a running
+The checkpoint question is **When should the model pause?**, offering **After each
+small change** (`each_step`) and **After completing this request** (`after_slice`).
+The persisted keys/meaning do not change. Neither permits another task. Request
+settlement always expires edit access. Brief interim summaries normally defer
+full model-change review to task hand-back; explicit review may occur earlier.
+No spec means the current request is the review boundary.
+
+`pair_report` accepts optional `review: false` for a trivial brief hand-back
+(default true at consequential hand-back), independently of pause/testing settings.
+Its task id is required for captured spec tasks, omitted without a spec. Reports
+never mark tasks done. No effective changes produce no full review. A visible
+Pair message's `details.review.files` includes contributing `requests` IDs;
+`details.summary` is the brief current-request alternative. Session-local evidence
+never extends grants or attributes intervening developer edits to the model.
+Only matching current model versions can receive review annotations. Task/spec
+scope changes, completion and session restoration reset accumulated evidence.
+Failed tools, interruptions and later external changes remain immediately visible.
+
+Profile choices stay unsaved until Submit; `(current)` marks the saved value,
+not a queued switch. Submit saves settings for the next message or task request;
+switching to You revokes model editing immediately. Permission increases and other settings cannot change a running
 request's captured contract. No frontend answer grants anything the core has not
 validated, and a cancelled, stale or failed save grants nothing.
 Visible `customType: "pi-pair"` messages carry full prompt/save/handoff text;

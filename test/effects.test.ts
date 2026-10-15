@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { changedSpan, changedSpans, changes, checkWrite, targetParent, landing, openSlice, recordWrite } from "../src/effects.ts";
+import { changedSpan, changedSpans, changes, reviewChanges, checkWrite, targetParent, landing, openSlice, recordWrite } from "../src/effects.ts";
 
 function project(t: { after: (fn: () => void) => void }) {
 	const root = mkdtempSync(join(tmpdir(), "pair-effects-"));
@@ -101,6 +101,38 @@ test("paths typed outside the project resolve, but Pair files and links leaving 
 	writeFileSync(join(outside, "lib/mod.ts"), "export const changed = 1;\n");
 	openSlice(root, [join(outside, "lib/mod.ts"), join(outside, "lib/more.ts")], slice);
 	assert.deepEqual([...slice.before.values()], ["export {};\n", null]);
+});
+
+test("task review merges only contiguous model versions, preserving intervening developer edits and request ownership", (t) => {
+	const { root, real } = project(t);
+	const path = join(real, "src/client.ts");
+	const write = (text: string, request: number, name = "src/client.ts") => {
+		const slice = openSlice(root, [name]);
+		writeFileSync(path, text);
+		recordWrite(slice, path, text);
+		return { request, slice };
+	};
+	const first = write("let retries = 1;\n", 1);
+	symlinkSync(path, join(root, "src/client-alias.ts"));
+	const second = write("let retries = 2;\n", 2, "src/client-alias.ts");
+	let files = reviewChanges([first, second]);
+	assert.equal(files.length, 1);
+	assert.deepEqual(files[0].requests, [1, 2]);
+	assert.equal(files[0].before, "let retries = 0;\n");
+	assert.equal(files[0].after, "let retries = 2;\n");
+	assert.equal(files[0].changedSince, false);
+	writeFileSync(path, "let retries = 3; // developer\n");
+	const third = write("let retries = 4; // developer\n", 3);
+	files = reviewChanges([first, second, third]);
+	assert.equal(files.length, 2);
+	assert.deepEqual(files.map((file) => [file.before, file.after, file.requests, file.changedSince]), [
+		["let retries = 0;\n", "let retries = 2;\n", [1, 2], true],
+		["let retries = 3; // developer\n", "let retries = 4; // developer\n", [3], false],
+	]);
+	// Reverting contiguous model changes leaves no effective review; aliases retain the same real target.
+	const revert = write("let retries = 3; // developer\n", 4);
+	assert.deepEqual(reviewChanges([third, revert]), []);
+	assert.equal(third.slice.before.get(path), "let retries = 3; // developer\n");
 });
 
 test("a changed span encloses every changed line of the model's version, and is honest about removals and emptied files", () => {

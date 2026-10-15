@@ -70,7 +70,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 				select: async (title: string, options: string[]) => title === "Pair" ? "Pairing"
 					: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec"
 					: title.includes("Who writes the code?") ? options.find((option) => option.startsWith(driver))
-					: title.includes("How much help while you drive?") || title.includes("When does Pair stop for you?") ? options[0] : undefined,
+					: title.includes("How much help while you drive?") || title.includes("When should the model pause?") ? options[0] : undefined,
 			} as unknown as ExtensionUIContext });
 			await session.prompt(mode === "spec" ? "/pair research" : "/pair");
 			for (const name of enabled) assert.equal(session.getActiveToolNames().includes(name), activation === "eager", name);

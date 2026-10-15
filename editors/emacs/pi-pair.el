@@ -201,7 +201,7 @@ The result is a vector in request order.  Never visit a file."
 Breadcrumbs stay in the controls, not in the status strip.
 This is presentation only; controls still require the core's active status."
   (if-let ((status (pi--pair-active-p session)))
-      (string-trim (string-remove-prefix "🧑‍🤝‍🧑" (pi-render-strip-ansi status)))
+      (string-trim (pi-render-strip-ansi status))
     (let* ((buffer (pi-session-transcript session))
            (title (or (plist-get (pi-session-answer session) :title)
                       (when (buffer-live-p buffer)
@@ -215,24 +215,61 @@ This is presentation only; controls still require the core's active status."
         heading))))
 
 (defun pi--pair-fit (heading width)
-  "Fit Pair HEADING into WIDTH, keeping who drives and any waiting state.
-The spec and task part before the driver is shortened first."
-  (let ((driver (string-match " · \\(you drive\\|model driving\\)" heading)))
-    (if (or (<= (string-width heading) width) (not driver))
-        (truncate-string-to-width heading width nil nil "…")
-      (let ((place (substring heading 0 driver))
-            (arrangement (substring heading (+ driver 3))))
-        (if (>= (+ (string-width arrangement) 4) width)
-            (truncate-string-to-width arrangement width nil nil "…")
-          (concat (truncate-string-to-width
-                   place (- width (string-width arrangement) 3) nil nil "…")
-                  " · " arrangement))))))
+  "Fit Pair HEADING into WIDTH, shortening names before driver/waiting state."
+  (if (<= (string-width heading) width) heading
+    (let* ((parts (split-string heading " · " t))
+           (critical (seq-filter (lambda (part)
+                                   (string-match-p "\\`\\(Driver:\\|Changes awaiting review\\|Tasks?:\\)" part))
+                                 parts))
+           (rest (seq-remove (lambda (part) (member part critical)) parts)))
+      (when (member "Changes awaiting review" critical)
+        (setq critical (cons "Changes awaiting review"
+                             (remove "Changes awaiting review" critical))))
+      (let* ((first (if (and (equal (car critical) "Changes awaiting review") (< width 23))
+                        "Review pending" (car critical)))
+             (tail (string-join (append (cdr critical) rest) " · "))
+             (room (and first (- width (string-width first) 3))))
+        (if (and first (<= (string-width first) width))
+            (concat first (when (and (not (string-empty-p tail)) (>= room 2))
+                            (concat " · " (truncate-string-to-width tail room nil nil "…"))))
+          (truncate-string-to-width (or first heading) width nil nil "…"))))))
+
+(defun pi--pair-panel-row (label text width)
+  "Fit one labelled context TEXT row to WIDTH, keeping full text as help."
+  (let* ((prefix (if (>= width 40) (format " [%s]  " label) " "))
+         (line (if (equal label text) (format " [%s]" label)
+                 (concat prefix (pi--pair-fit text (max 0 (- width (string-width prefix))))))))
+    (propertize (truncate-string-to-width line width nil nil "…")
+                'face 'pi-footer-dim 'help-echo text)))
+
+(defun pi--pair-control-rows (session width)
+  "Return SESSION's controls in their own rows of at most WIDTH columns.
+Keep each key chord together; shorten its label only if one action cannot fit."
+  (when-let ((lines (and (pi--pair-active-p session)
+                        (alist-get "pi-pair" (pi-session-widgets session) nil nil #'equal))))
+    (let* ((full (mapconcat (lambda (line) (pi--pair-shortcut-label (pi-render-strip-ansi line))) lines " · "))
+           (prefix (if (>= width 40) " [Controls]  " " "))
+           (indent (make-string (string-width prefix) ?\s))
+           (row prefix)
+           rows)
+      (dolist (action (split-string full " · " t))
+        (setq action (if (<= width (string-width prefix)) ""
+                       (truncate-string-to-width action (- width (string-width prefix)) nil nil "…")))
+        (if (equal row prefix) (setq row (concat row action))
+          (if (<= (+ (string-width row) 3 (string-width action)) width)
+              (setq row (concat row " · " action))
+            (push row rows)
+            (setq prefix indent row (concat indent action)))))
+      (string-join (mapcar (lambda (line) (propertize line 'face 'pi-footer-dim 'help-echo full))
+                           (nreverse (cons row rows))) "\n"))))
 
 (defun pi--pair-shortcut-label (line)
   "Show the core's contextual shortcut LINE as Emacs bindings.
 The core's literals stay in the widget itself, where controls check them."
   (dolist (shortcut pi--pair-shortcuts line)
-    (setq line (string-replace (car shortcut) (cdr shortcut) line))))
+    (setq line (replace-regexp-in-string
+                (concat (regexp-quote (car shortcut)) "\\([[:space:]]\\|\\'\\)")
+                (concat (cdr shortcut) "\\1") line t))))
 
 (defun pi--pair-control (command)
   "Send Pair COMMAND without consuming the chat draft.
@@ -399,16 +436,14 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
     ('panel
      (when-let ((heading (pi--pair-heading session)))
        (let* ((width (max 1 value))
-              (line (concat " [Pair]"
-                            (when (and (pi--pair-active-p session) (not (equal heading "Pair")))
-                              (concat "  " (pi--pair-fit heading (max 1 (- width 9))))))))
-         (propertize (truncate-string-to-width line width nil nil "…")
-                     'face 'pi-footer-dim 'help-echo heading))))
-    ('footer
-     (when (pi--pair-active-p session)
-       (when-let ((lines (alist-get "pi-pair" (pi-session-widgets session) nil nil #'equal)))
-         (mapconcat (lambda (line) (pi--pair-shortcut-label (pi-render-strip-ansi line)))
-                    lines " · "))))
+              (split (string-match " · Driver: " heading))
+              (work (if (not (pi--pair-active-p session)) "Pair"
+                      (if split (substring heading 0 split) heading)))
+              (profile (and split (substring heading (+ split 3)))))
+         (string-join
+          (delq nil (list (pi--pair-panel-row "Pair" work width)
+                          (when profile (pi--pair-panel-row "Profile" profile width))
+                          (pi--pair-control-rows session width))) "\n"))))
     ('hide-widget (equal value "pi-pair"))
     ('hide-status (equal value "pair"))
     ('working (when (pi--pair-active-p session) " Pairing…"))

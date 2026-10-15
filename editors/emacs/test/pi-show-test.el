@@ -891,21 +891,6 @@
             (should-not (pi--note-frame "too long" 1 6))
             (should-not (buffer-live-p shown))))))))
 
-(ert-deftest pi-note-faces-preserve-syntax-and-use-theme-tints ()
-  (should (eq (face-attribute 'pi-note-highlight :inherit) 'pi-code-highlight))
-  (should (eq (face-attribute 'pi-note-highlight :foreground) 'unspecified))
-  (should (equal (face-attribute 'pi-note-popup :inherit) '(pi-tool-pending default))))
-
-(ert-deftest pi-code-highlight-is-a-soft-background-only ()
-  (cl-letf (((symbol-function 'face-background)
-             (lambda (face &rest _) (if (eq face 'highlight) "tint" "base")))
-            ((symbol-function 'pi-review--rgb)
-             (lambda (colour) (if (equal colour "tint") '(0.0 0.0 1.0) '(0.0 0.0 0.0)))))
-    (pi-render-refresh-tints))
-  (should (equal (face-attribute 'pi-code-highlight :background) "#00003f"))
-  (should (eq (face-attribute 'pi-code-highlight :foreground) 'unspecified))
-  (should (eq (face-attribute 'pi-code-highlight :inherit) 'unspecified)))
-
 (defun pi-test--show (session &rest ranges)
   "Send an adapter show request for RANGES, each (PATH START END)."
   (pi-test--adapter

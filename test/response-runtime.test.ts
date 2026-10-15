@@ -9,12 +9,12 @@ import { loadSpec } from "../src/proposals.ts";
 import { emptyState, stateFile, writeState } from "../src/state.ts";
 import { contractModel } from "./fixtures/contract-model.ts";
 
-const CHOICES = ["I’ve made the edit", "Explain that differently", "Give me a hint", "I have a specific request"];
+const CHOICES = ["Continue", "I’ve made the edit", "Explain that differently", "Give me a hint", "I have a specific request"];
 const text = (message: any) => typeof message.content === "string" ? message.content
 	: (message.content ?? []).filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n");
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-test("real Pi response gate leaves settlement idle and loops after saved-edit success, error, explanation, hint and final step", { timeout: 15000 }, async (t) => {
+test("real Pi response gate leaves settlement idle and loops after explanation-only continuation, saved-edit success, error, explanation, hint and final step", { timeout: 15000 }, async (t) => {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-response-runtime-"));
 	t.after(() => rmSync(cwd, { recursive: true, force: true }));
 	const editor = process.env.PI_PAIR_EDITOR;
@@ -88,11 +88,12 @@ test("real Pi response gate leaves settlement idle and loops after saved-edit su
 	assert.equal(calls.length, initial);
 
 	for (const [i, label, saved, feedback] of [
-		[2, CHOICES[0], "bounded\n", "Correct; next bounded step in task one."],
-		[3, CHOICES[0], "incorrect\n", "The bound is wrong; stay on this step."],
-		[4, CHOICES[1], "incorrect\n", "The latest finding, explained differently."],
-		[5, CHOICES[2], "incorrect\n", "A smaller hint for that finding."],
-		[6, CHOICES[0], "final\n", "No further step in this task. You decide completion."],
+		[2, CHOICES[0], "unbounded\n", "Next explanation-only step; no edit needed."],
+		[3, CHOICES[1], "bounded\n", "Correct; next bounded step in task one."],
+		[4, CHOICES[1], "incorrect\n", "The bound is wrong; stay on this step."],
+		[5, CHOICES[2], "incorrect\n", "The latest finding, explained differently."],
+		[6, CHOICES[3], "incorrect\n", "A smaller hint for that finding."],
+		[7, CHOICES[1], "final\n", "No further step in this task. You decide completion."],
 	] as const) {
 		writeFileSync(source, saved);
 		result = feedback;
@@ -106,16 +107,20 @@ test("real Pi response gate leaves settlement idle and loops after saved-edit su
 		assert.match(contract, /Task: 1: Backoff/);
 		assert.match(contract, /Original scope: Guide me through task one/);
 		assert.doesNotMatch(contract, /Task: 2:/);
+		if (label === "Continue") {
+			assert.match(contract, /Continue from the latest explanation/);
+			assert.doesNotMatch(contract, /No saved change|No saved code context|could not be checked/);
+		}
 		assert.equal(readFileSync(stateFile(spec), "utf8"), state, "approval and completion are developer-owned");
 	}
 	const denied = session.messages.filter((message: any) => message.role === "toolResult" && /^(write|pair_report|pair_write)-/.test(message.toolCallId)) as any[];
-	assert.equal(denied.length, 15);
+	assert.equal(denied.length, 18);
 	assert.ok(denied.every((message) => message.isError));
 	const before = calls.length;
 	choose!(); // Esc: no request, /pair:respond can reopen the same pending gate.
 	await tick();
 	const reopen = session.prompt("/pair:respond");
-	await waitForGate(7);
+	await waitForGate(8);
 	assert.equal(calls.length, before);
 	choose!();
 	await reopen;

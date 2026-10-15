@@ -68,7 +68,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	};
 
 	await start();
-	assert.deepEqual(activeTools, ["read", "pair_show_code"]); // Pair on: other extensions' tools are hidden.
+	assert.deepEqual(activeTools, ["read", "pair_show_code", "pair_report"]); // Pair on: other extensions' tools are hidden.
 	assert.equal(asking, true);
 	assert.equal(handlers.get("tool_call")!({ toolName: "pair_show_code", input: {} }, ctx), undefined);
 	const result = await run();
@@ -109,7 +109,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	assert.equal(calls.length, beforeInvalid);
 	capabilities = ["show"];
 	await start();
-	assert.deepEqual(activeTools, ["read", "pair_show_code"]);
+	assert.deepEqual(activeTools, ["read", "pair_show_code", "pair_report"]);
 	const before = entries.length;
 	assert.deepEqual((await call(shown)).details, { ranges: [{ path: "src/two.ts", start_line: 7, end_line: 7 }] });
 	assert.deepEqual(calls.at(-1), { method: "show", args: { ranges: [{ path: "src/two.ts", start_line: 7, end_line: 7 }] } });
@@ -163,15 +163,15 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	response = async () => '{"ok":true}';
 	capabilities = ["annotate"];
 	await start();
-	assert.deepEqual(activeTools, ["read"]);
+	assert.deepEqual(activeTools, ["read", "pair_report"]);
 	await assert.rejects(run(), /does not support present/);
 	const beforeMissingClear = calls.length;
 	await clear("all");
 	assert.equal(calls.length, beforeMissingClear);
 	assert.match(String(notices.at(-1)![0]), /does not support clear/);
-	capabilities = ["clear"]; 
+	capabilities = ["clear"];
 	await start();
-	assert.deepEqual(activeTools, ["read"]);
+	assert.deepEqual(activeTools, ["read", "pair_report"]);
 	await assert.rejects(run(), /does not support present/);
 
 	capabilities = ["present", "clear"];
@@ -187,6 +187,6 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	acknowledge('{"ok":true}');
 	await assert.rejects(pending, /abort/i);
 	assert.equal(annotations().length, beforeLateReply);
-	assert.deepEqual(activeTools, ["read"]);
+	assert.deepEqual(activeTools, ["read", "pair_report"]);
 	delete process.env.PI_PAIR_EDITOR;
 });

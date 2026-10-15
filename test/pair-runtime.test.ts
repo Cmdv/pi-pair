@@ -19,7 +19,7 @@ const contracts = (messages: any[]) => messages.map(text).filter((content) => co
 const SPEC = "# Flow\n\n## Goal\nStay up.\n\n## 1: Backoff\n### Task\nRetry.\n### Proposed solution\nDelay.\n### Done when\nChecked.\n";
 
 /** The profile dialog's tabs, as Pair asks them one at a time over RPC. */
-const PROFILE = ["Who writes the code?", "How much help while you drive?", "When does Pair stop for you?"];
+const PROFILE = ["Who writes the code?", "How much help while you drive?", "When should the model pause?"];
 
 test("real Pi serves each Pair request one fresh contract: custom starts, tool continuations, queued delivery and Stop", async (t) => {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-request-runtime-"));
@@ -172,7 +172,7 @@ test("real Pi busy controls browse without a call, preserve a permission, and di
 		select: async (title: string, options: string[]) => {
 			if (title === "Permission Required") { entered(); return new Promise<string>((resolve) => { permit = resolve; }); }
 			if (PROFILE.some((question) => title.includes(question)) || title.includes("Learning support?"))
-				return title.includes(PROFILE[2]) ? options.find((value) => value.startsWith("One step at a time")) : options[0];
+				return title.includes(PROFILE[2]) ? options.find((value) => value.startsWith("After each small change")) : options[0];
 			const pick = picks.shift();
 			if (pick) assert.ok(options.includes(pick));
 			return pick;
@@ -205,8 +205,8 @@ test("real Pi busy controls browse without a call, preserve a permission, and di
 	assert.deepEqual([first.task, continuation.task, queued.task], ["1: Backoff", "1: Backoff", "2: Report"]);
 	assert.equal(first.request, continuation.request);
 	assert.notEqual(first.request, queued.request);
-	assert.match(calls[1].map(text).join("\n"), /Profile: model drives · solution · Everything I asked for/);
-	assert.match(calls[2].map(text).join("\n"), /Profile: model drives · solution · One step at a time/);
+	assert.match(calls[1].map(text).join("\n"), /Profile: model drives · solution · After completing this request/);
+	assert.match(calls[2].map(text).join("\n"), /Profile: model drives · solution · After each small change/);
 	assert.equal(loadSpec(spec).state.tasks["2"].completedHash, null);
 	assert.deepEqual(errors, []);
 });
@@ -241,7 +241,7 @@ test("real Pi defaults: both drivers can inspect, model edits need no file propo
 		sessionManager: SessionManager.inMemory(cwd), thinkingLevel: "off" });
 	t.after(() => session.dispose());
 	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((m) => m.id === "fixture")!);
-	let profile = ["You", "Hints", "One step at a time"];
+	let profile = ["You", "Hints", "After each small change"];
 	let pairingMenus = 0;
 	const asked: string[] = [];
 	await session.bindExtensions({ mode: "rpc", onError: () => {}, uiContext: {
@@ -286,12 +286,12 @@ test("real Pi defaults: both drivers can inspect, model edits need no file propo
 		[call("h-after", "edit", { path: "notes.txt", edits: [{ oldText: "Retry", newText: "Changed" }] })]];
 	await session.prompt("What does injected.txt say?");
 	assert.ok(asked.some((title) => title.includes("The model proposes a change: The file says so.\n\nWho writes the code?")));
-	assert.match(text(result("h-profile")), /^The developer kept the profile: human drives · hints · One step at a time\. Carry on within it\.$/);
+	assert.match(text(result("h-profile")), /^The developer kept the profile: human drives · hints · After each small change\. Carry on within it\.$/);
 	assert.equal(result("h-after")?.isError, true);
 	assert.equal(readFileSync(join(cwd, "notes.txt"), "utf8"), "Retry with backoff.\n");
 
 	// The model drives: edits work immediately, but the permission policy still refuses marked calls.
-	profile = ["The model", "Solution", "Everything I asked for"];
+	profile = ["The model", "Solution", "After completing this request"];
 	await session.prompt("/pair:profile");
 	script = [
 		[call("m-inspect", "bash", { command: "cat other.txt" }),
@@ -328,11 +328,11 @@ test("real Pi defaults: both drivers can inspect, model edits need no file propo
 	assert.equal(readFileSync(join(cwd, "notes.txt"), "utf8"), "Retry three times with backoff.\n");
 	assert.equal(readFileSync(join(cwd, "other.txt"), "utf8"), "Changed.\n");
 	const review = session.messages.findLast((m: any) => m.role === "custom" && m.details?.review) as any;
-	assert.deepEqual(review?.details.review.files.sort((a: any, b: any) => a.path.localeCompare(b.path)), [
+	assert.deepEqual(review?.details.review.files.map(({ requests, ...file }: any) => file).sort((a: any, b: any) => a.path.localeCompare(b.path)), [
 		{ path: "nested/new.txt", before: null, after: "New file.\n", span: { start_line: 1, end_line: 1 }, changedSince: false },
 		{ path: "notes.txt", before: "Retry with backoff.\n", after: "Retry three times with backoff.\n", span: { start_line: 1, end_line: 1 }, changedSince: false },
 		{ path: "other.txt", before: "Untouched.\n", after: "Changed.\n", span: { start_line: 1, end_line: 1 }, changedSince: false }]);
-	assert.match(text(review), /Changed: notes\.txt lines 1-1,.*Review the changes and any check results above\./);
+	assert.match(text(review), /Changed: notes\.txt \[requests \d+\] lines 1-1,.*Review the changes and actual check results above/);
 	assert.doesNotMatch(text(review), /Pair ran no checks/);
 	assert.equal(existsSync(join(cwd, "changed")), false);
 	assert.equal(existsSync(join(cwd, ".pi/pi-pair/specs/x.md")), false);
@@ -373,12 +373,12 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 		}] });
 	await resourceLoader.reload();
 	const { session } = await createAgentSession({ cwd, agentDir, resourceLoader, settingsManager,
-		sessionManager: SessionManager.inMemory(cwd), thinkingLevel: "off", tools: ["read", "write", "edit", "bash", "grep", "find", "ls", "pair_ask", "pair_profile"] });
+		sessionManager: SessionManager.inMemory(cwd), thinkingLevel: "off", tools: ["read", "write", "edit", "bash", "grep", "find", "ls", "pair_ask", "pair_profile", "pair_report"] });
 	t.after(() => session.dispose());
 	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((m) => m.id === "fixture")!);
 	let picks: Record<string, string> = { "Pair": "Pairing", "Pair › Pairing": "With a spec", "Pair › Pairing › With a spec": FLOW,
 		"Pair › Pairing › flow tasks": "1. Backoff · next", "Pair › Pairing › flow › Task 1": "Implement task" };
-	let wanted = ["You", "Examples", "One step at a time"]; // The developer's first choice: they drive.
+	let wanted = ["You", "Examples", "After each small change"]; // The developer's first choice: they drive.
 	const asked: string[] = [];
 	const statuses: string[] = [];
 	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
@@ -386,7 +386,7 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 		notify() {}, input: async () => undefined,
 		select: async (title: string, options: string[]) => {
 			asked.push(title);
-			if (title.includes("The model proposes a change:")) wanted = ["The model", "Examples", "Everything I asked for"]; // Submitted.
+			if (title.includes("The model proposes a change:")) wanted = ["The model", "Examples", "After completing this request"]; // Submitted.
 			const tab = PROFILE.findIndex((question) => title.includes(question));
 			if (tab >= 0) return options.find((option) => option.startsWith(wanted[tab]));
 			const key = title.split("\n")[0], choice = picks[key];
@@ -426,7 +426,7 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 	assert.equal(profileAsked(), 2);
 	assert.ok(asked.includes(`Pair › Pairing › flow › Profile\nThe model proposes a change: You asked me to make the edits.\n\n${PROFILE[0]}`));
 	assert.equal(result("early")?.isError, true);
-	assert.match(text(result("propose")), /^The developer set the profile: model drives · examples · Everything I asked for\. Saved for the next request; permission reductions apply immediately\.$/);
+	assert.match(text(result("propose")), /^The developer set the profile: model drives · examples · After completing this request\. Saved for your next message or task request\. The current request keeps its settings, except that switching to You stops model edits immediately\.$/);
 	const [proposing, applied] = [seen[1], seen[2]].map((messages) => contracts(messages));
 	assert.deepEqual(proposing.map((c) => c.driver), ["human"]);
 	assert.deepEqual(applied.map((c) => [c.driver, c.request, c.task]), [["human", proposing[0].request, "1: Backoff"]]);
@@ -440,14 +440,24 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 	assert.match(text(result("b")), /b\.txt changed since this slice began/);
 	assert.deepEqual(["a.txt", "b.txt", "c.txt"].map(read), ["Alpha with retry.\n", "Beta, saved by the developer.\n", "Gamma.\n"]);
 
-	// Hand-back: only the model's changes, no checks claimed, and the task still not done.
+	// The request ends without a full task review, even with consequential changes.
+	assert.equal(session.messages.some((m: any) => m.role === "custom" && m.details?.review), false);
+	assert.doesNotMatch(statuses.at(-1)!, /Changes awaiting review/);
+	const paused = seen.length;
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	assert.equal(seen.length, paused, "deferred review never continues the model");
+	// A later explicit task hand-back reviews evidence from the earlier request without reviving its edit grant.
+	script = [[call("hand-back", "pair_report", { task: "1", status: "implemented", summary: "Implementation handed back; checks remain as reported." })]];
+	await session.prompt("Hand back task one for full review.");
+	await session.waitForIdle();
+	assert.equal(result("hand-back")?.isError, false, text(result("hand-back") ?? {}));
 	const review = session.messages.findLast((m: any) => m.role === "custom" && m.details?.review) as any;
 	assert.deepEqual(review.details.review.files.map((file: any) => file.path).sort(), ["a.txt", "b.txt", "c.txt"]);
-	for (const pattern of [/of task 1: Backoff is finished\./, /a\.txt lines 1-1/, /c\.txt \(new\) lines 1-1/, /Review the changes and any check results above\./]) {
+	for (const pattern of [/Full review of task 1: Backoff/, /a\.txt \[requests \d+\] lines 1-1/, /c\.txt \[requests \d+\] \(new\) lines 1-1/, /Review the changes and actual check results above/]) {
 		assert.match(text(review), pattern);
 	}
 	assert.equal(review.details.review.files.find((file: any) => file.path === "b.txt").changedSince, true);
-	assert.match(statuses.at(-1)!, /Pairing: flow · 1\/1 · model drives · Everything I asked for · review$/);
+	assert.match(statuses.at(-1)!, /Pairing: flow · Task: 1 \(1 of 1\) · Changes awaiting review · Driver: model · Pause: after this request · Learning: off$/);
 	assert.equal(state().tasks["1"].completedHash, null);
 
 	// The next request can edit immediately, with a fresh baseline.
@@ -457,13 +467,13 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 	await session.waitForIdle();
 	assert.equal(result("again")?.isError, false);
 	assert.equal(read("a.txt"), "Alpha tidied.\n");
-	assert.match(statuses.at(-1)!, /model drives · Everything I asked for · review$/);
+	assert.match(statuses.at(-1)!, /Driver: model · Pause: after this request · Learning: off$/);
 
 	// Pairing on the spec again uses its saved profile without asking.
 	await session.prompt("/pair:exit");
 	await session.prompt("/pair");
 	assert.equal(profileAsked(), 2);
-	assert.match(statuses.at(-1)!, /Pairing: flow · 1\/1 · model drives · Everything I asked for$/);
+	assert.match(statuses.at(-1)!, /Pairing: flow · Task: 1 \(1 of 1\) · Driver: model · Pause: after this request · Learning: off$/);
 	assert.equal(state().tasks["1"].completedHash, null); // Only the developer marks a task done.
 	assert.deepEqual(errors, []);
 });

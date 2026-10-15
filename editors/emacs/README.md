@@ -121,14 +121,16 @@ chooser stays in a separate session-owned chat-column window even when idle.
 The source and existing composer draft remain editable; closing controls restores
 only their owned UI.
 
-Its four choices are **I’ve made the edit**, **Explain that differently**,
-**Give me a hint**, and **I have a specific request**. The first reviews saved
-changes, then gives the next bounded step if correct or stays on the finding if
+Its five choices are **Continue**, **I’ve made the edit**, **Explain that differently**,
+**Give me a hint**, and **I have a specific request**. Continue advances an
+explanation-only step within the current task/request, without requiring or claiming
+a reviewed edit. I’ve made the edit reviews saved changes, then gives the next
+bounded step if correct or stays on the finding if
 not, never auto-fixing. Unsaved/unchanged/uncheckable context needs a save or shared
 context, not a success claim. Explanation and hint remain within assistance limits.
-The first three are guidance-only under either driver. Specific request opens a
+The first four are guidance-only under either driver. Specific request opens a
 blank local typed row, never the composer draft; only nonblank Submit makes a
-model request under normal permissions. Each response returns to the same four
+model request under normal permissions. Each response returns to the same five
 choices, including errors and the final step. No choice approves, completes or
 starts another task.
 
@@ -146,11 +148,25 @@ Closing the picker restores only its owned window. A hidden chat is not reopened
 by incoming controls. Existing chat drafts and partially typed model answers are
 not consumed by a separate input control.
 
+Profile uses the normal tabbed chooser: **Who's driving**, **Assistance**,
+**Checkpoint**, **Learning**, then **Submit**. `(current)` marks the saved value.
+New selections stay unsaved until Submit; Cancel keeps the saved profile.
+
+The checkpoint question **When should the model pause?** offers **After each small
+change** and **After completing this request**; old saved keys keep their meaning.
+A pause ends this request's edit access, not task approval, testing or full review.
+Full model-change review normally waits for task hand-back, with brief interim
+summaries. Trivial wording/docs hand-backs stay brief unless full review is asked
+for, and no effective changes produce no full review UI. Failures, interruptions
+and external edits remain visible. Without a spec, review uses the current request.
+An explicit review still works; the Learning chooser above remains independent.
+These are backend lifecycle decisions, not a new Emacs review or settings protocol.
+
 Explicit work or plan/task mutations wait in one visible backend pending slot.
 A second submission is refused; a changed task/spec/profile/session or newer
-request cancels stale work. Settings are saved for the next request (not the next
-model call); taking over revokes edit access immediately, and switching back
-requires a fresh work request. Exit clears pending work and aborts now, never
+request cancels stale work. Saved settings apply to your next message or task
+request, not another model call within work already underway. Switching to **You**
+stops model edits immediately; switching back requires a fresh work request. Exit clears pending work and aborts now, never
 waits in that slot. Live busy-session/manual acceptance remains a separate check
 from ERT or simulated backend replay.
 
@@ -164,10 +180,29 @@ are distinct backend states. New specs open once on creation; **Show spec file**
 is the explicit later action. Task navigation and model turns do not reopen
 the file automatically. Modified visiting buffers are never reverted.
 
-The current Emacs layout keeps a muted `[Pair]` context row **below the bottom
-rule**, without tinting the prompt. This preserves the developer-selected
-layout. The status/header retains activity, queues and other extension badges;
-Pair shortcuts appear as Emacs keys in the footer, including `C-c C-p Menu`.
+The Emacs layout keeps separate muted `[Pair]`, `[Profile]` and `[Controls]`
+rows **below the input and completion results, directly above Pi's metrics
+footer**, without tinting the prompt. Work context says,
+for example, **Task: 11 (2 of 4)**: task ID 11, second position in the plan, not
+two completed tasks. **Tasks: all marked done** says nothing about spec closure
+or review. **Changes awaiting review** names an actual full review presentation;
+a new request clears that display state, not task completion. Home and Spec show
+only applicable context and controls, not a Pairing profile.
+
+The profile row labels **Driver**, **Pause**, **Assistance** (only while you
+drive) and **Learning**. These are saved settings; next-request timing and
+immediate permission reductions still apply. Controls use Emacs keys, including
+`C-c C-p Menu`, or retain a slash command when no binding exists. They wrap into
+separate rows instead of running into the native metrics footer. At narrow
+widths, group labels give way to driver, pending review (**Review pending** when
+compact), task context and controls before long names/secondary settings. Full
+text remains available through help text; extremely narrow rows still truncate.
+The native composer counts every context/control row, including with an empty
+draft. Update the sibling frontend too for multirow sizing and placement below
+completion popups; the layout fix lives in native `pi-status.el` and `pi.el`.
+The status/header retains activity, queues and other extension badges, and
+other extensions' footer contributions are unchanged. This preserves the
+developer-selected layout.
 Menus and protected input questions occupy the native pinned composer; their
 hints sit above the rule. The Back row is hidden but its `← back` hint/action
 remains available while searching. Closing a menu or deleting the final draft
@@ -328,5 +363,48 @@ and `/tmp/pi-learning-5-backend.log`. No live-model UI check is included.
 chooser open while editing, save, choose **I’ve made the edit**, inspect the
 finding/next annotated step and repeat. Verify focus, source layout, composer and
 completion remain usable. Scripted/batch checks do not establish this live loop.
+
+### Checkpoints and review (learning-bugs-1 task 7)
+
+Checks on 2026-10-14: TypeScript and whitespace checks, 54 focused backend/runtime/
+replay checks and three focused add-on ERT checks passed. These cover request
+write-expiry despite deferred review, multi-request task hand-back, trivial and
+no-op changes, explicit review, failures, attribution, scope/session reset and the
+unchanged Learning gate. Profile replay uses the renamed pause choices without
+changing saved checkpoint keys. The broader spec-suite attempt timed out after
+35 seconds and is not a pass; its log is `/tmp/pi-learning-7-spec.log`.
+
+**Live acceptance still required:** make a trivial documentation edit and verify
+its brief hand-back opens no unsolicited annotations/full review UI. Then ask
+for full review explicitly. Batch/replay passes do not establish live model
+restraint. Task 6's saved testing cadence fields remain absent from this checkout;
+this task does not add them or equate testing with pausing/review.
+
+### Progress, profile, controls and metrics (learning-bugs-1 task 9)
+
+Checks on 2026-10-14, source-loaded Emacs 29.4:
+
+- Six focused backend status/lifecycle checks passed, including nonsequential
+  task IDs, task position versus completion, pending review alongside all tasks
+  marked complete, separate spec closure, home/Spec/no-spec modes and write expiry.
+- Native ERT: 141 passed, 16 optional/display skips, no failures.
+- Full add-on ERT: 72 passed, 4 skips, 1 previously recorded failure in the
+  new-spec test's undefined `pi--question-placeholder` reference. New layout
+  regressions cover narrow Unicode rows, whole control chords, separate metrics,
+  streaming drafts/selections/history, menus and preserved source-window edges.
+- Source-only TypeScript checking, warnings-as-errors compilation of the four
+  changed Lisp libraries and both repositories' whitespace checks passed.
+  Initial source-check/compilation runner invocations failed during setup and
+  were rerun correctly; they are not counted as successful checks.
+- Full `npm run check` still fails on task 8's removed `profileFrom` and
+  `profileQuestions` imports in `test/profile.test.ts`, matching the pre-task-9
+  baseline. Full backend/profile/RPC migration is not claimed or repaired here.
+
+Logs: `/tmp/pi-pair-task9-{native,addon}.log`. **Live plain and configured Emacs
+acceptance remains required:** resize with long names and actual streaming,
+check driver/review visibility and separation of Pair keys from metrics, then
+open/close menus with an empty draft and an active selection. Batch checks do
+not establish graphical, Doom or live-model acceptance. Existing chats were not
+reloaded or restarted.
 
 License: GPL-3.0-or-later; see [LICENSE](../../LICENSE).

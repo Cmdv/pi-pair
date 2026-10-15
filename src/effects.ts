@@ -129,6 +129,27 @@ export const changes = (slice: Slice) => [...slice.after].map(([target, after]) 
 	return { path: slice.targets.get(target)!, before, after, span: changedSpan(before, after) ?? null, changedSince: snapshot(target).text !== after };
 }).filter((file) => file.before !== file.after);
 
+/** Review evidence keeps request ownership. Only contiguous model versions merge; a developer's intervening edit is never
+ * folded into the model's diff. These records are evidence, never write grants. */
+export type ReviewSlice = { request: number; slice: Slice; partial?: boolean };
+export function reviewChanges(slices: ReviewSlice[]) {
+	const files: (ReturnType<typeof changes>[number] & { target: string; requests: number[] })[] = [];
+	const latest = new Map<string, typeof files[number]>();
+	for (const { request, slice } of slices) for (const [target, after] of slice.after) {
+		const before = slice.before.get(target) ?? null;
+		const previous = latest.get(target);
+		const file = previous && previous.after === before ? previous
+			: { target, path: slice.targets.get(target)!, before, after, span: null, changedSince: false, requests: [] };
+		if (file !== previous) files.push(file);
+		file.after = after;
+		file.requests.push(request);
+		file.span = changedSpan(file.before, after) ?? null;
+		latest.set(target, file);
+	}
+	for (const file of files) file.changedSince = snapshot(file.target).text !== file.after;
+	return files.filter((file) => file.before !== file.after);
+}
+
 /** Where notes on this slice's work may go: the changed span of each file the model changed, by real path. */
 export const changedSpans = (slice: Slice) => new Map([...slice.after].flatMap(([target, after]) => {
 	const span = changedSpan(slice.before.get(target) ?? null, after);

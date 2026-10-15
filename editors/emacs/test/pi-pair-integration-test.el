@@ -100,7 +100,8 @@
                            (statusKey . "pair") (statusText . "Pair"))
                          '((type . "extension_ui_request") (method . "setWidget")
                            (widgetKey . "pi-pair") (widgetLines "/pair Menu · /pair:exit Exit Pair")))
-          (should (equal (pi--footer-keys session) "C-c C-p Menu · C-c C-x Exit Pair"))
+          (should-not (pi--footer-keys session))
+          (should (string-search "C-c C-p Menu · C-c C-x Exit Pair" (pi--prompt-panel session 100)))
           (should-error (pi-pair-approve) :type 'user-error)
           (should (equal (pi--input-text session) "unfinished draft"))
           (should (= (- (point) pi--prompt-start) 3))
@@ -191,15 +192,5 @@
             (should (overlay-buffer b))
             (should (= 1 (hash-table-count (pi-pair-annotations other)))))
         (pi--kill-session other)))))
-
-(ert-deftest pi-pair-company-selection-follows-adapter-border ()
-  (skip-unless (require 'company nil t))
-  (pi-pair-test--with-session
-    (with-current-buffer (pi-session-transcript session)
-      (company-mode 1)
-      (puthash "pair" "Pair" (pi-session-statuses session))
-      (pi--update-status session)
-      (should (memq 'pi-pair-border
-                    (flatten-tree (assq 'company-tooltip-selection face-remapping-alist)))))))
 
 ;;; pi-pair-integration-test.el ends here
