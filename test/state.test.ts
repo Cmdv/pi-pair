@@ -28,14 +28,21 @@ test("parses and validates state, rejecting unknown and missing required fields"
 	assert.equal(stateFile("/p/.pi/pi-pair/specs/my-spec.md"), "/p/.pi/pi-pair/specs/my-spec.state.json");
 });
 
-test("profiles validate with or without the learning field; an older profile loads unchanged (learning absent means off)", () => {
+test("a profile must carry a valid testing method; learning stays optional", () => {
 	const base = emptyState("2026-03-20T12:00:00.000Z");
-	// E1: a profile saved before learning existed still validates and is not rewritten.
-	const legacy: State = { ...base, profile: { driver: "model", assistance: "examples", checkpoint: "after_slice" } };
-	assert.deepEqual(parseState(JSON.stringify(legacy)), legacy);
-	// The new optional field validates to off or on and nothing else.
-	assert.deepEqual(parseState(JSON.stringify({ ...base, profile: { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "on" } })).profile?.learning, "on");
-	assert.throws(() => parseState(JSON.stringify({ ...base, profile: { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "maybe" } })), /learning/);
+	const profile = { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "on", testing: "test_first" } as const;
+	const parsed = (value: object) => parseState(JSON.stringify({ ...base, profile: value }));
+	assert.deepEqual(parsed(profile), { ...base, profile });
+	for (const testing of ["on_request", "run_existing", "alongside", "test_first"]) assert.equal(parsed({ ...profile, testing }).profile?.testing, testing);
+	// E1: nothing falls back to a default.
+	const { testing: _missing, ...without } = profile;
+	assert.throws(() => parsed(without), /testing/);
+	// E2: an unknown method is rejected by name.
+	assert.throws(() => parsed({ ...profile, testing: "always" }), /testing/);
+	// Learning is still optional and still checked.
+	const { learning: _off, ...plain } = profile;
+	assert.equal(parsed(plain).profile?.learning, undefined);
+	assert.throws(() => parsed({ ...profile, learning: "maybe" }), /learning/);
 });
 
 test("derives agreement, completion and approval from content and state", () => {

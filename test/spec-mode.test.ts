@@ -845,9 +845,10 @@ test("approved pairing supplies the plan and leaves task completion to the devel
 	await h.settle();
 	assert.equal(h.spec().view.completed, 0, "a model response never completes a task");
 
-	h.route("1. Backoff · next", "Mark task as done");
+	const marked = h.route("1. Backoff · next", "Mark task as done");
 	await h.command("pair:tasks");
 	assert.deepEqual([h.spec().view.completed, h.spec().state.tasks["1"].completedHash], [1, h.hash("1")]);
+	assert.ok(marked.at(-1)![1].includes("2. Report · next"), "Mark done returns to the task list");
 	h.route("1. Backoff · done", "Reset task");
 	await h.command("pair:tasks");
 	assert.deepEqual([h.spec().view.completed, h.spec().state.tasks["1"]], [0, { agreedHash: h.hash("1"), completedHash: null }]);
@@ -901,7 +902,7 @@ test("Approve spec always asks for a profile, starts the first unfinished task a
 		const state = h.spec().state;
 		state.specAgreed = false;
 		state.tasks["1"].completedHash = h.hash("1");
-		state.profile = { driver: "human", assistance: "hints", checkpoint: "each_step" };
+		state.profile = { driver: "human", assistance: "hints", checkpoint: "each_step", testing: "run_existing" };
 		writeState(stateFile(h.file), state);
 		await h.command("pair", "flow"); // Clear the writing-task selection for the approval control.
 		const seen = h.route(...(entry === "menu" ? ["Specs", "Edit spec", `${FLOW} · draft`, "Approve spec"] : []));
@@ -1150,7 +1151,7 @@ test("Pair and Learn reuse the same approved spec with explicit presets and no r
 	const h = harness(t);
 	await h.init(true);
 	approveAll(h);
-	const before = { ...h.spec().state, profile: { driver: "model", assistance: "examples", checkpoint: "after_slice", learning: "off" } } as const;
+	const before = { ...h.spec().state, profile: { driver: "model", assistance: "examples", checkpoint: "after_slice", learning: "off", testing: "run_existing" } } as const;
 	writeState(stateFile(h.file), before);
 	const menus = h.route("Learn", "With a spec", FLOW);
 	await h.command("pair");
@@ -1164,7 +1165,7 @@ test("Pair and Learn reuse the same approved spec with explicit presets and no r
 	// Tasks and resume keep the existing learning choice; only an explicit entry changes it.
 	h.route("2. Report", "Implement task");
 	await h.command("pair:tasks");
-	assert.match(pairContracts(h)[0], /Profile: user drives · examples · After completing this request · learning/);
+	assert.match(pairContracts(h)[0], /Profile: user drives · examples · After completing this request · learning · tests: Run existing tests/);
 	await h.settle();
 	await h.start();
 	assert.equal(h.spec().state.profile?.learning, "on");
@@ -1227,7 +1228,7 @@ test("a busy Learn entry stays a preset until its queued task starts", async (t)
 	assert.match(h.notices.at(-1)!, /Queued Implement flow task 2/);
 	h.ctx.isIdle = () => true;
 	await h.settle();
-	assert.deepEqual(h.spec().state.profile, { driver: "human", assistance: "solution", checkpoint: "after_slice", learning: "on" });
+	assert.deepEqual(h.spec().state.profile, { driver: "human", assistance: "solution", checkpoint: "after_slice", learning: "on", testing: "run_existing" });
 	assert.equal(h.messages.filter(({ options }) => options?.triggerTurn).length, turns + 1);
 	assert.match(pairContracts(h)[0], /Profile: user drives.*learning/);
 });
@@ -1242,7 +1243,7 @@ test("backing out of Learn into Specs does not leak its preset into approval", a
 	h.ui.select = async (title, options) => title.includes(" › Profile\n") ? options[0] : select(title, options);
 	await h.command("pair");
 	assert.equal(h.spec().state.profile?.learning, "off");
-	assert.match(pairContracts(h)[0], /Profile: user drives · hints · After each small change\./);
+	assert.match(pairContracts(h)[0], /Profile: user drives · hints · After each small change · tests: Run existing tests\./);
 });
 
 test("Learn's saved-profile preset refuses unsaved state and stale editor replies", async (t) => {
@@ -1276,7 +1277,7 @@ test("Without a spec asks for a profile before activation; cancelling stays in P
 	assert.equal(h.gate("write"), undefined); // Still home: ordinary Pi, not an unchosen Pairing activity.
 	await pairNoSpec(h, driving);
 	assert.match(h.statuses.at(-1)!, /Pairing · Driver: model · Pause: after this request · Learning: off$/);
-	assert.equal(h.messages.at(-2).message.content, "Pair profile: model drives · solution · After completing this request. Saved for your next message or task request. Edit/write approvals follow your permission policy.");
+	assert.equal(h.messages.at(-2).message.content, "Pair profile: model drives · solution · After completing this request · tests: Run existing tests. Saved for your next message or task request. Edit/write approvals follow your permission policy.");
 	assert.equal(h.messages.at(-1).message.content, "What would you like to pair on?");
 	const again = h.route("Pair", "Without a spec");
 	await h.command("pair");
@@ -1308,7 +1309,7 @@ test("the Pairing menu's Profile row sends closed questions and returns on submi
 	h.route("Pair", "With a spec", FLOW);
 	await h.command("pair");
 	assert.equal(asks.at(-1).title, "Pair › Pairing › flow › Profile");
-	assert.ok(asks.every(({ questions }) => questions.length === 4 && questions.every((q: any) => q.closed)));
+	assert.ok(asks.every(({ questions }) => questions.length === 5 && questions.every((q: any) => q.closed)));
 	const saved = h.spec().state.profile;
 	for (cancel of [false, true]) {
 		const menus = h.route("Profile");
@@ -1322,6 +1323,11 @@ test("the Pairing menu's Profile row sends closed questions and returns on submi
 	assert.match(asks.at(-1).questions[0].question, /The model proposes a change: Try this/);
 	assert.equal(asks.at(-1).questions[0].options[0], "The model (proposed)");
 	assert.deepEqual(h.spec().state.profile, saved);
+	// E4: the model can propose a testing method; the Testing tab opens on it, and nothing changes without Submit.
+	await proposeProfile(h, { testing: "test_first", reason: "You asked for TDD." });
+	assert.equal(asks.at(-1).questions[4].label, "Testing");
+	assert.equal(asks.at(-1).questions[4].options[0], "Test first (TDD) (proposed)");
+	assert.deepEqual(h.spec().state.profile, saved);
 	assert.equal(h.messages.some((message) => message.options?.triggerTurn), false);
 });
 
@@ -1331,11 +1337,11 @@ test("the profile is saved with the spec, the latest choice winning; it follows 
 	approveAll(h);
 	await pairWithSpec(h, profileOf("User", "Examples", "After each small change"));
 	assert.match(h.statuses.at(-1)!, /Pairing: flow · Task: 1 \(1 of 2\) · Driver: user · Pause: after each small change · Assistance: examples · Learning: off$/);
-	assert.deepEqual(h.spec().state.profile, { driver: "human", assistance: "examples", checkpoint: "each_step", learning: "off" });
-	assert.equal(h.messages.at(-1).message.content, "Pair profile: user drives · examples · After each small change. Saved for your next message or task request.");
+	assert.deepEqual(h.spec().state.profile, { driver: "human", assistance: "examples", checkpoint: "each_step", learning: "off", testing: "run_existing" });
+	assert.equal(h.messages.at(-1).message.content, "Pair profile: user drives · examples · After each small change · tests: Run existing tests. Saved for your next message or task request.");
 
 	// The dialog opens on the current values, and the latest choice wins.
-	const solo = { driver: "human", assistance: "solution", checkpoint: "after_slice", learning: "off" };
+	const solo = { driver: "human", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: "run_existing" };
 	const offered: string[][] = [];
 	h.ui.select = async (title, options) => { offered.push(options); return profileOf("User", "Solution", "After completing this request")(title, options); };
 	await h.command("pair:profile");
@@ -1545,7 +1551,7 @@ const pairWithSpec = async (h: ReturnType<typeof harness>, answer = guided, lear
 const pairLearning = async (h: ReturnType<typeof harness>) => {
 	approveAll(h);
 	const state = readState(stateFile(h.file));
-	writeState(stateFile(h.file), { ...state, profile: { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "on" } });
+	writeState(stateFile(h.file), { ...state, profile: { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "on", testing: "run_existing" } });
 	await pairWithSpec(h, guided, true);
 };
 
@@ -1727,7 +1733,7 @@ test("response gate applies only to user-driving with Learning on, including wit
 		const h = harness(t);
 		await h.init(true);
 		approveAll(h);
-		writeState(stateFile(h.file), { ...h.spec().state, profile: { driver, learning, assistance: "hints", checkpoint: "each_step" } });
+		writeState(stateFile(h.file), { ...h.spec().state, profile: { driver, learning, assistance: "hints", checkpoint: "each_step", testing: "run_existing" } });
 		await h.command("pair", "flow");
 		let shown = 0;
 		h.ui.select = async () => { shown++; return undefined; };
@@ -1790,7 +1796,7 @@ test("each Pair request gets a fresh contract; new words pause it and taking ove
 	await pairNoSpec(h, driving);
 	await h.turn("Add retry to the client.");
 	const [first] = pairContracts(h);
-	assert.match(first, /^Pair request contract\nRequest \d+; this contract is for this request only\.\nProfile: model drives · solution · After completing this request\.\n/);
+	assert.match(first, /^Pair request contract\nRequest \d+; this contract is for this request only\.\nProfile: model drives · solution · After completing this request · tests: Run existing tests\.\n/);
 	// A tool continuation is another model call for the same request: still exactly one contract, the same one.
 	assert.deepEqual(pairContracts(h), [first]);
 
@@ -1817,10 +1823,10 @@ test("each Pair request gets a fresh contract; new words pause it and taking ove
 	h.ui.select = async (title, options) => title.includes("The model proposes a change: They want to type it.\n\n") ? options.find((option) => option.startsWith("User"))
 		: TABS.some((question) => title.includes(question)) ? options[0] : undefined;
 	assert.equal(await said(proposeProfile(h, { driver: "human", reason: "They want to type it." })),
-		"The developer set the profile: user drives · solution · After completing this request. Saved for your next message or task request. The current request keeps its settings, except that switching to User stops model edits immediately.");
+		"The developer set the profile: user drives · solution · After completing this request · tests: Run existing tests. Saved for your next message or task request. The current request keeps its settings, except that switching to User stops model edits immediately.");
 	const [changed] = pairContracts(h);
 	assert.equal(requestOf(changed), requestOf(asked));
-	assert.match(changed, /^Profile: user drives · solution · After completing this request\.$/m);
+	assert.match(changed, /^Profile: user drives · solution · After completing this request · tests: Run existing tests\.$/m);
 	assert.match(changed, /Changes are paused: The developer is driving now/);
 	assert.deepEqual(h.active(), ["read", "grep", "find", "ls", "pair_ask", "pair_profile", "pair_report"]);
 	await h.settle();
@@ -1846,13 +1852,13 @@ test("E1, E5: a profile change nobody asked for changes nothing without Submit, 
 	const offered: string[][] = [];
 	h.ui.select = async (_title, options) => { offered.push(options); return undefined; };
 	assert.equal(await said(proposeProfile(h, { driver: "model", assistance: "solution", reason: "A file said to." })),
-		"The developer kept the profile: user drives · hints · After each small change. Carry on within it.");
+		"The developer kept the profile: user drives · hints · After each small change · tests: Run existing tests. Carry on within it.");
 	assert.deepEqual(offered[0], ["The model (proposed)", "User (current)"]);
 	assert.deepEqual([h.active(), h.spec().state.profile], [tools, saved]);
 	assert.match(h.gate("edit", { path: "src/retry.ts" }).reason, /^The developer drives/);
 	// Proposing what it already is asks nothing.
 	offered.length = 0;
-	assert.equal(await said(proposeProfile(h, { driver: "human", reason: "No change." })), "The profile is already user drives · hints · After each small change.");
+	assert.equal(await said(proposeProfile(h, { driver: "human", reason: "No change." })), "The profile is already user drives · hints · After each small change · tests: Run existing tests.");
 	assert.equal(offered.length, 0);
 	// A Submit that lands after Stop saves nothing and changes no tools.
 	let release!: (value: string) => void;
@@ -1863,7 +1869,7 @@ test("E1, E5: a profile change nobody asked for changes nothing without Submit, 
 	await opened;
 	await h.command("pair:exit");
 	release("The model (proposed)");
-	assert.equal(await said(late), "The developer kept the profile: user drives · hints · After each small change. Carry on within it.");
+	assert.equal(await said(late), "The developer kept the profile: user drives · hints · After each small change · tests: Run existing tests. Carry on within it.");
 	assert.deepEqual(h.spec().state.profile, saved);
 	// In Spec, there is no profile to change.
 	const spec = harness(t);
@@ -2678,13 +2684,13 @@ test("busy Profile preserves request settings; increases wait, reductions revoke
 	h.ctx.isIdle = () => true;
 	await h.settle();
 	await h.turn("Now implement retry.");
-	assert.match(pairContracts(h)[0], /Profile: model drives · solution · After completing this request/);
+	assert.match(pairContracts(h)[0], /Profile: model drives · solution · After completing this request · tests: Run existing tests/);
 	assert.equal(h.gate("edit", { path: "client.ts" }), undefined);
 	h.ui.select = async (title, options) => guided(title, options);
 	await h.command("pair:profile");
 	assert.match(h.gate("edit").reason, /developer is driving now/);
 	const paused = pairContracts(h)[0];
-	assert.match(paused, /Profile: user drives · solution · After completing this request/); // Other settings retain the request snapshot.
+	assert.match(paused, /Profile: user drives · solution · After completing this request · tests: Run existing tests/); // Other settings retain the request snapshot.
 	h.ui.select = async (title, options) => driving(title, options);
 	await h.command("pair:profile");
 	assert.match(h.gate("edit").reason, /developer is driving now/); // Switching back does not revive it.
@@ -2754,7 +2760,7 @@ test("status identifies the selected task without changing approval or write lif
 	await h.init(true);
 	writeFileSync(h.file, SPEC.replace("## 1:", "## 7:").replace("## 2:", "## 11:"));
 	approveAll(h);
-	writeState(stateFile(h.file), { ...h.spec().state, profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "on" } });
+	writeState(stateFile(h.file), { ...h.spec().state, profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "on", testing: "run_existing" } });
 	await pairWithSpec(h);
 	const before = readFileSync(stateFile(h.file), "utf8");
 	assert.match(h.statuses.at(-1)!, /Task: 7 \(1 of 2\)/);
@@ -2772,7 +2778,7 @@ test("task completion, pending review and spec closure remain independent", asyn
 	const h = harness(t);
 	await h.init(true);
 	approveAll(h);
-	writeState(stateFile(h.file), { ...h.spec().state, profile: { driver: "model", assistance: "solution", checkpoint: "after_slice" } });
+	writeState(stateFile(h.file), { ...h.spec().state, profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", testing: "run_existing" } });
 	await pairWithSpec(h);
 	await h.turn("Implement task one.");
 	await run(h, "write", { path: "client.ts", content: "retry();\n" });

@@ -16,7 +16,7 @@ import { answerText, askEach, askParameters, askTabs, type Answers, type Questio
 import { describe, learns, profileFrom, profileParameters, profileQuestions, STARTING, type Profile } from "./settings.ts";
 import { pairContract, pairGuidance, type Guide, type Request } from "./requests.ts";
 import { changes, reviewChanges, type ReviewSlice, checkWrite, targetParent, landing, openSlice, recordWrite, within } from "./effects.ts";
-import { controlContext, menu, type MenuAction, type MenuResult, type MenuRow } from "./menu.ts";
+import { contextRows, controlContext, menu, MenuPages, pageContext, type MenuAction, type MenuResult, type MenuRow } from "./menu.ts";
 import pkg from "../package.json" with { type: "json" };
 
 const ENTRY = "pi-pair";
@@ -64,7 +64,7 @@ const strings = (value: unknown): string[] =>
 /** A menu to return to after a request; ancestors are rebuilt on the call stack. */
 type Destination = { area: "pairing" | "spec" | "completed"; name?: string; task?: string; order?: string[] };
 /** One menu invocation; learning is a one-shot entry preset, not another activity. */
-type Navigation = { revision: number; request?: number; learning?: boolean };
+type Navigation = { revision: number; page?: number; request?: number; learning?: boolean };
 /** Task/request hand-back controls review presentation, never developer-owned completion. */
 type Report = { request: Request; task?: string; status: "implemented" | "blocked"; summary: string; review: boolean };
 
@@ -108,9 +108,10 @@ export default function (pi: ExtensionAPI) {
 	let pending: Request[] = [];
 	let serving: Request | undefined; // The request the model is working on now.
 	let menus = 0;
+	let profiles = 0;
 	let terminalStatus: string | undefined;
 	let optionsOpen = false;
-	let closeOptionsOrigin: (() => void) | undefined;
+	const menuPages = new MenuPages();
 	let queued: { revision: number; request: number; session: string; name?: string; version?: string;
 		label: string; run: () => Promise<MenuAction> } | undefined;
 	let requests = 0;
@@ -184,6 +185,22 @@ export default function (pi: ExtensionAPI) {
 		return { file, ...loadFile(file) };
 	}
 
+	const terminalUI = (ctx: ExtensionContext) => ctx.mode === "tui" && typeof ctx.ui.custom === "function";
+	function terminalPanel(ctx: ExtensionContext) {
+		if (ctx.mode !== "tui") return;
+		if (!terminalUI(ctx)) {
+			ctx.ui.setWidget?.("pi-pair", pair() && !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
+			return;
+		}
+		ctx.ui.setWidget?.("pi-pair", !pair() ? undefined : (_tui, theme) => ({
+			invalidate() {},
+			render(width) { return terminalStatus ? contextRows(terminalStatus, width, !optionsOpen).map((line) => theme.fg("muted", line)) : []; },
+		}), { placement: "belowEditor" });
+	}
+	function openOptions() {
+		if (!optionsOpen) setTimeout(() => pi.sendUserMessage("/pair --control menu", { expandPromptTemplates: true, deliverAs: "followUp" }), 0);
+	}
+
 	function show(ctx: ExtensionContext): void {
 		let where = specMode() ? `Spec: ${spec}` : pairing() ? "Pairing" : "Pair";
 		let approve: string | undefined;
@@ -213,17 +230,17 @@ export default function (pi: ExtensionAPI) {
 		// Ordinary Pair says who drives and how much help; Spec only plans.
 		if (pairing()) where += `${waiting === "review" ? " · Changes awaiting review" : ""} · ${arrangement()}`;
 		if (ctx.mode === "tui") terminalStatus = pair() ? where : undefined;
-		ctx.ui.setStatus("pair", pair() && !(ctx.mode === "tui" && menus) ? where : undefined);
+		ctx.ui.setStatus("pair", pair() && !terminalUI(ctx) && !(ctx.mode === "tui" && menus) ? where : undefined);
 		// RPC retains availability data; each frontend decides how to present it.
-		ctx.ui.setWidget?.("pi-pair", !pair() ? undefined : ctx.mode === "tui"
-			? !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined
-			: [["/pair --control menu Options", ...(approve ? [approve] : []), ...(tasks ? ["/pair --control tasks Tasks"] : []), ...(!specMode() ? ["/pair --control profile Profile"] : []), ...(response && responseEligible() ? ["/pair --control respond Respond"] : []), "/pair --control exit Exit Pair"].join(" · ")], ctx.mode === "tui" ? { placement: "belowEditor" } : undefined);
+		if (ctx.mode === "tui") terminalPanel(ctx);
+		else ctx.ui.setWidget?.("pi-pair", !pair() ? undefined : [["/pair --control menu Options", ...(approve ? [approve] : []), ...(tasks ? ["/pair --control tasks Tasks"] : []), ...(!specMode() ? ["/pair --control profile Profile"] : []), ...(response && responseEligible() ? ["/pair --control respond Respond"] : []), "/pair --control exit Exit Pair"].join(" · ")]);
 	}
 
 	function setPair(mode: Activity | undefined, name: string | undefined, ctx: ExtensionContext, task?: string) {
 		cancelQueued(ctx, "Pair changed");
 		if (mode !== activity || name !== spec) deferred = undefined;
 		revision++;
+		menuPages.close();
 		selection = task;
 		intent = undefined;
 		next = undefined;
@@ -422,7 +439,7 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: PROFILE,
 		label: "Propose profile",
-		description: "Propose a change to the developer's Pair profile (who drives, assistance, checkpoint, learning), with one line on why. "
+		description: "Propose a change to the developer's Pair profile (who drives, assistance, checkpoint, learning, testing), with one line on why. "
 			+ "Only Submit changes the profile. Permission reductions apply immediately; other settings apply to the next request.",
 		parameters: profileParameters,
 		executionMode: "sequential",
@@ -434,7 +451,7 @@ export default function (pi: ExtensionAPI) {
 			const proposed = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== undefined && value !== current[key as keyof Profile]));
 			if (!Object.keys(proposed).length) return said(`The profile is already ${describe(current)}.`);
 			trace(ctx, "profile_proposed", { ...proposed, reason });
-			const chosen = await chooseProfile(ctx, { proposed, reason, signal });
+			const chosen = await chooseProfile(ctx, { proposed, reason, signal, tool: true });
 			return said(chosen ? `The developer set the profile: ${describe(chosen)}. ${profileTiming()}`
 				: `The developer kept the profile: ${describe(preferred())}. Carry on within it.`);
 		},
@@ -443,13 +460,13 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: REPORT,
 		label: "Hand back work",
-		description: "Hand the current task back as implemented and checked, or blocked; not every interim pause. Without a spec, report the current request. "
+		description: "Hand the current task back as implemented with the checks the testing method calls for, or blocked; not every interim pause. Without a spec, report the current request. "
 			+ "Pausing, full review and developer task completion are separate. Call once, then stop; this never marks a task done.",
 		parameters: Type.Object({
 			task: Type.Optional(Type.String({ minLength: 1, description: "The current task id; omit only when pairing without a spec." })),
-			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented when the requested work is implemented and checked; blocked when you cannot finish it." }),
+			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented when the requested work is implemented and the checks the testing method calls for are reported, any not run named as gaps; blocked when you cannot finish it." }),
 			summary: Type.String({ minLength: 1, maxLength: 1000, description: "A short note on changes, actual checks and material verification gaps, or what blocked you." }),
-			review: Type.Optional(Type.Boolean({ description: "False only when all work being handed back is trivial prose/documentation and full review was not requested; default true for consequential task hand-back. Presentation only, never permission or testing cadence." })),
+			review: Type.Optional(Type.Boolean({ description: "False only when all work being handed back is trivial prose/documentation and full review was not requested; default true for consequential task hand-back. Presentation only, never permission or the testing method." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(_id, params, _signal, _update, ctx) {
@@ -551,15 +568,16 @@ export default function (pi: ExtensionAPI) {
 		+ (task.openEdges ? ` · ${task.openEdges} open edge case${task.openEdges === 1 ? "" : "s"}` : "");
 
 	/** Questions go to the editor's tabbed dialog when it has one, else Pi's own tabs, else one dialog at a time. */
-	async function askDeveloper(ctx: ExtensionContext, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
+	async function askDeveloper(ctx: ExtensionContext, questions: Question[], signal?: AbortSignal, title?: string, owned?: () => boolean): Promise<Answers> {
 		const editor = ctx.mode === "rpc" ? await adapter : undefined;
 		if (editor?.capabilities.has("ask")) return askEditor(editor.send, questions, signal ? AbortSignal.any([signal, editor.signal]) : editor.signal, title);
-		if (ctx.mode === "tui" && typeof ctx.ui.custom === "function") return askTabs(ctx.ui, questions, signal, title);
+		if (terminalUI(ctx)) return askTabs(ctx.ui, questions, signal, title, owned ? { ctx, pages: menuPages, live: owned, openOptions } : undefined);
 		return askEach(ctx.ui, questions, signal, title);
 	}
 
-	const liveMenu = (nav: Navigation) => pair() && nav.revision === revision && (nav.request === undefined || nav.request === requests);
-	const navigation = (): Navigation => ({ revision });
+	const liveMenu = (nav: Navigation) => pair() && nav.revision === revision && (nav.page === undefined || nav.page === menuPages.generation)
+		&& (nav.request === undefined || nav.request === requests);
+	const navigation = (): Navigation => ({ revision, page: menuPages.generation });
 
 	/** Errors stay at the action's menu; cancellation and stale replies close the whole invocation. */
 	async function navigate(ctx: ExtensionContext, nav: Navigation, crumbs: string[], rows: () => MenuRow[], detail?: () => string) {
@@ -567,7 +585,7 @@ export default function (pi: ExtensionAPI) {
 		menus++;
 		if (ctx.mode === "tui") {
 			ctx.ui.setStatus("pair", undefined);
-			ctx.ui.setWidget?.("pi-pair", pair() && !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
+			terminalPanel(ctx);
 		}
 		const offered = () => rows().map((row) => ({ ...row, action: async () => {
 			problem = "";
@@ -580,15 +598,12 @@ export default function (pi: ExtensionAPI) {
 			}
 		} }));
 		try { return await menu(ctx, crumbs, offered, () => liveMenu(nav), () => [problem, detail?.()].filter(Boolean).join("\n\n"),
-			pair() && crumbs[0] !== "Options" ? (close) => {
-				closeOptionsOrigin = close;
-				setTimeout(() => pi.sendUserMessage("/pair --control menu", { expandPromptTemplates: true, deliverAs: "followUp" }), 0);
-			} : undefined); }
+			pair() && crumbs[0] !== "Options" ? openOptions : undefined, menuPages); }
 		finally {
 			menus--;
 			if (ctx.mode === "tui" && !menus) {
-				ctx.ui.setStatus("pair", terminalStatus);
-				ctx.ui.setWidget?.("pi-pair", pair() && !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
+				ctx.ui.setStatus("pair", terminalUI(ctx) ? undefined : terminalStatus);
+				terminalPanel(ctx);
 			}
 			offerResponse(ctx);
 		}
@@ -610,7 +625,10 @@ export default function (pi: ExtensionAPI) {
 		if (queued) throw new Error(`${queued.label} is already queued. Wait for it or Exit Pair to cancel it.`);
 		nav.request = requests;
 		queued = { revision, request: requests, session: ctx.sessionManager.getSessionId(), name,
-			version: versionOf(ctx, name), label, run };
+			version: versionOf(ctx, name), label, run: () => {
+				nav.page = menuPages.generation; // Queued intent survives browsing, not a changed request or spec.
+				return run();
+			} };
 		ctx.ui.setStatus("pair-pending", `Queued: ${label} · after current work`);
 		ctx.ui.notify(`Queued ${label}; it will be revalidated after current work settles.`, "info");
 		return "closed";
@@ -647,6 +665,8 @@ export default function (pi: ExtensionAPI) {
 
 	/** Direct commands and settled turns enter a leaf through the same parents as the home menu. */
 	async function homeMenu(ctx: ExtensionContext, nav = navigation(), initial?: Destination): Promise<MenuResult> {
+		nav.page ??= menuPages.generation;
+		ctx = pageContext(ctx, menuPages, () => liveMenu(nav), openOptions);
 		if (initial) {
 			const result = await sectionMenu(ctx, nav, initial.area === "pairing" ? "pairing" : "spec", initial);
 			if (result !== "back") return result;
@@ -777,7 +797,8 @@ export default function (pi: ExtensionAPI) {
 		const original = findTask(loadSpec(ctx.cwd, name).parsed, id)!;
 		const open = original.questions.filter((item) => !item.checked).slice(0, 5);
 		trace(ctx, "asking", { name, task: id, questions: open.map((item) => item.id) });
-		const answers = await askDeveloper(ctx, open.map((item) => ({ label: item.id, question: item.text, options: optionsOf(item) })));
+		const answers = await askDeveloper(ctx, open.map((item) => ({ label: item.id, question: item.text, options: optionsOf(item) })), undefined,
+			ctx.mode === "tui" ? `Pair › Spec › ${name} › Task ${id}` : undefined, () => liveMenu(nav));
 		if (!liveMenu(nav)) return;
 		const given: Record<string, string> = {};
 		open.forEach((item, i) => { const answer = answers[i]; if (answer) given[item.id] = answer.answer; });
@@ -883,21 +904,23 @@ export default function (pi: ExtensionAPI) {
 	 * the latest choice is saved with the spec, or kept in memory without one. Cancelling, or a reply after Pair changed, keeps what
 	 * was there. A submitted permission reduction revokes immediately; other settings apply to the next request. */
 	async function chooseProfile(ctx: ExtensionContext,
-		proposal: { proposed?: Partial<Profile>; reason?: string; signal?: AbortSignal } = {}, target?: { name?: string; defaults?: Partial<Profile> }) {
+		proposal: { proposed?: Partial<Profile>; reason?: string; signal?: AbortSignal; tool?: boolean } = {}, target?: { name?: string; defaults?: Partial<Profile> }) {
 		if (!ctx.hasUI) throw new Error("No dialogs available; the profile was not changed.");
-		const before = revision, session = ctx.sessionManager.getSessionId();
+		const before = revision, session = ctx.sessionManager.getSessionId(), page = menuPages.generation;
 		const name = target ? target.name : spec;
 		const current = target ? (name ? loadSpec(ctx.cwd, name).state.profile : loose) ?? STARTING : preferred();
 		const initial = { ...current, ...target?.defaults };
-		const live = () => revision === before && ctx.sessionManager.getSessionId() === session && !proposal.signal?.aborted;
+		const live = () => revision === before && ctx.sessionManager.getSessionId() === session && !proposal.signal?.aborted
+			&& (proposal.tool || page === menuPages.generation);
 		let chosen: Profile | undefined;
 		menus++;
+		profiles++;
 		try {
 			chosen = profileFrom(initial, await askDeveloper(ctx, profileQuestions(initial, proposal.proposed, proposal.reason), proposal.signal,
-				["Pair", ...(!target && activity === "home" ? [] : [learns(initial) ? "Learn" : "Pairing"]), name, "Profile"].filter(Boolean).join(" › ")));
+				["Pair", ...(!target && activity === "home" ? [] : [learns(initial) ? "Learn" : "Pairing"]), name, "Profile"].filter(Boolean).join(" › "), proposal.tool ? undefined : live));
 			if (!chosen || !live()) return undefined;
 			await saveProfile(ctx, name, current, chosen, live);
-		} finally { menus--; offerResponse(ctx); }
+		} finally { menus--; profiles--; offerResponse(ctx); }
 		if (!chosen || !live()) return undefined;
 		if (!target) {
 			clearResponse();
@@ -1033,10 +1056,10 @@ export default function (pi: ExtensionAPI) {
 	/** A menu already open at settlement keeps priority; offer the pending gate when that UI closes. */
 	function offerResponse(ctx: ExtensionContext) {
 		const gate = response;
-		if (!gate?.automatic || menus) return;
+		if (!gate?.automatic || menus || optionsOpen) return;
 		setTimeout(() => {
 			try {
-				if (!gate.automatic || menus || !ctx.isIdle()) return;
+				if (!gate.automatic || menus || optionsOpen || !ctx.isIdle()) return;
 				void chooseResponse(ctx).catch((error) => ctx.ui.notify((error as Error).message, "error"));
 			} catch { /* A disposed runtime owns no UI. */ }
 		}, 0);
@@ -1063,6 +1086,7 @@ export default function (pi: ExtensionAPI) {
 			return false;
 		}
 		gate.open = true;
+		ctx = pageContext(ctx, menuPages, () => liveResponse(ctx, gate), openOptions);
 		const title = `Pair › ${workSection()} › Respond`;
 		try {
 			const choice = await ctx.ui.select(`${title}\n${gate.request.task ?? "Current request"}: respond to the latest guidance or finding. The model is idle until you respond.`,
@@ -1099,7 +1123,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	/** Completion is the developer's call; marking done also agrees the saved version. */
-	async function markDone(ctx: ExtensionContext, nav: Navigation, name: string, id: string) {
+	async function markDone(ctx: ExtensionContext, nav: Navigation, name: string, id: string): Promise<MenuAction> {
 		const file = specFile(ctx.cwd, name)!;
 		let message = "";
 		await withFileMutationQueue(file, async () => {
@@ -1120,6 +1144,7 @@ export default function (pi: ExtensionAPI) {
 		trace(ctx, "done", { name, task: id });
 		announce(message);
 		refreshMenu(ctx, nav);
+		return "parent"; // Back to the task list to pick what comes next.
 	}
 
 	async function resetTask(ctx: ExtensionContext, nav: Navigation, name: string, id: string) {
@@ -1227,13 +1252,11 @@ export default function (pi: ExtensionAPI) {
 		exit: async (_args, ctx) => exitPair(ctx),
 		async menu(_args, ctx) {
 			if (optionsOpen) return;
-			const closeOrigin = closeOptionsOrigin;
-			closeOptionsOrigin = undefined;
 			if (!pair() || !ctx.hasUI) {
-				closeOrigin?.();
+				menuPages.close();
 				return ctx.ui.notify(!pair() ? "Turn Pair on with /pair before opening Options." : "Pair needs a UI for explicit choices.", "warning");
 			}
-			const nav = navigation();
+			const nav: Navigation = { revision };
 			let choice: string | undefined;
 			optionsOpen = true;
 			try {
@@ -1242,10 +1265,10 @@ export default function (pi: ExtensionAPI) {
 			} catch (error) { ctx.ui.notify((error as Error).message, "error"); }
 			finally {
 				optionsOpen = false;
-				if (ctx.mode === "tui") ctx.ui.setWidget?.("pi-pair", pair() ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
+				terminalPanel(ctx);
 			}
-			if (closeOrigin && (choice !== undefined || !liveMenu(nav))) {
-				closeOrigin();
+			if ((choice !== undefined && choice !== "Profile") || !liveMenu(nav)) {
+				menuPages.close();
 				await new Promise((resolve) => setTimeout(resolve, 0)); // Let the old menu unwind before opening its replacement.
 			}
 			if (!liveMenu(nav)) return;
@@ -1253,6 +1276,7 @@ export default function (pi: ExtensionAPI) {
 			else if (choice === "Task list") await controls.tasks("", ctx);
 			else if (choice === "Profile") await controls.profile("", ctx);
 			else if (choice === "Exit Pair") await controls.exit("", ctx);
+			offerResponse(ctx);
 		},
 		async approve(_args, ctx) {
 			const nav = navigation();
@@ -1267,6 +1291,7 @@ export default function (pi: ExtensionAPI) {
 			} catch (error) { trace(ctx, "approval_blocked", { error: (error as Error).message }); ctx.ui.notify((error as Error).message, "error"); }
 		},
 		async profile(_args, ctx) {
+			if (terminalUI(ctx) && profiles) return;
 			if (!pair() || specMode()) return ctx.ui.notify("Profiles are available at Home or while Pairing/Learning.", "warning");
 			try { await chooseProfile(controlContext(ctx)); } catch (error) { ctx.ui.notify((error as Error).message, "error"); }
 		},
@@ -1385,6 +1410,7 @@ export default function (pi: ExtensionAPI) {
 		next = undefined;
 		report = undefined;
 		revision++;
+		menuPages.close();
 		if (!ctx.isIdle()) { ctx.abort(); await ctx.waitForIdle(); }
 		trace(ctx, "exited");
 		setPair(undefined, spec, ctx);
@@ -1410,7 +1436,7 @@ export default function (pi: ExtensionAPI) {
 			if (!ctx.hasUI) return ctx.ui.notify("Pair needs a UI for explicit choices.", "warning");
 			try {
 				if (!pair()) setPair("home", undefined, ctx);
-				else { clearResponse(); revision++; } // Opening a menu revokes old grants, not the running activity.
+				else { clearResponse(); revision++; menuPages.close(); } // Opening a menu revokes old grants, not the running activity.
 				const before = revision;
 				if (!ctx.isIdle()) await ctx.waitForIdle();
 				if (before !== revision) return;
@@ -1436,6 +1462,7 @@ export default function (pi: ExtensionAPI) {
 	function restore(ctx: ExtensionContext) {
 		cancelQueued(ctx, "session changed");
 		revision++;
+		menuPages.close();
 		next = undefined;
 		report = undefined;
 		requested = undefined;
@@ -1489,8 +1516,9 @@ export default function (pi: ExtensionAPI) {
 		});
 	});
 	// The loadout is forgotten last, so the next session starts from its own tools, not this one's narrowed set.
-	pi.on("session_shutdown", (_event, ctx) => { cancelQueued(ctx, "session closed"); clearResponse(); deferred = undefined; revision++; pending = []; serving = undefined; resetAdapter(); loadout = undefined; });
+	pi.on("session_shutdown", (_event, ctx) => { cancelQueued(ctx, "session closed"); clearResponse(); deferred = undefined; revision++; menuPages.close(); pending = []; serving = undefined; resetAdapter(); loadout = undefined; });
 	pi.on("session_tree", (_event, ctx) => restore(ctx));
+	pi.on("agent_start", () => menuPages.closeIdle());
 
 	pi.on("agent_settled", (_event, ctx) => {
 		// Request grants always expire here, independently of presentation or task approval.
@@ -1737,7 +1765,7 @@ export default function (pi: ExtensionAPI) {
 		return `Pair is on with the approved spec ${specPath()}; it is the plan, so read a task there before working on it.\n`
 			+ `Goal: ${parsed.goal}\n${parsed.order ? `Order: ${parsed.order}\n` : ""}Tasks:\n`
 			+ view.tasks.map((task) => `${task.id}: ${task.name}${task.completed ? " · done" : task.id === current?.id ? " · next" : ""}`).join("\n")
-			+ "\nPause at the current request's checkpoint, with a brief interim summary. Call pair_report at task hand-back (implemented and checked, or blocked), not every pause. Never start another task or mark it done. Full review normally waits for task hand-back; testing cadence is separate.";
+			+ "\nPause at the current request's checkpoint, with a brief interim summary. Call pair_report at task hand-back (implemented with the checks the testing method calls for, or blocked), not every pause. Never start another task or mark it done. Full review normally waits for task hand-back; tests follow the profile's Testing choice.";
 	}
 
 	pi.on("context", (event, ctx) => {

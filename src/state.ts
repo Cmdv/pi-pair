@@ -15,6 +15,8 @@ export const profileSchema = Type.Object({
 	checkpoint: Type.Union([Type.Literal("each_step"), Type.Literal("after_slice")]),
 	/** Learning support, chosen apart from assistance; absent in older profiles means off, and it is never a grant. */
 	learning: Type.Optional(Type.Union([Type.Literal("off"), Type.Literal("on")])),
+	/** When the model creates and runs tests. Required: nothing has shipped, so there is no older profile to load. */
+	testing: Type.Union([Type.Literal("on_request"), Type.Literal("run_existing"), Type.Literal("alongside"), Type.Literal("test_first")]),
 }, { additionalProperties: false });
 export type Profile = Static<typeof profileSchema>;
 export const stateSchema = Type.Object({

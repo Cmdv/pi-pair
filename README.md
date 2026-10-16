@@ -194,6 +194,18 @@ A task that already has content can only be rewritten with the `baseHash` the
 turn contract lists for it, so a stale rewrite cannot silently drop your edits.
 Filling in an empty task needs no hash: there is no earlier version to lose.
 
+**Testing is a profile choice, not a spec field.** A task has no testing section and
+the profile never enters an agreement, so changing the method leaves agreed tasks
+agreed and the next request uses the new one. The spec says what to verify: the
+model is told to write **Done when** and each edge case's **Check** as observable
+outcomes, naming the command that checks them where useful, and never to order a
+test to be written. A Check may name a command to run or a test to add. Under
+**Test first (TDD)** the model takes the first failing test from **Done when** and
+the Checks, and asks you when they do not say what to assert. Under **Only when I
+ask** or **Run existing tests**, an agreed task that needs a new test is a conflict:
+the model says so in one line and waits for your answer rather than writing the
+test or skipping it silently.
+
 Pair decisions are appended to `.pi/pi-pair/logs/<session-id>.log`, one line
 each: which task was selected, what was written, what was refused and why, and
 what code did when a turn settled. `/session` shows the current session ID and
@@ -258,7 +270,7 @@ Keys leave any chat draft untouched:
 | Options | `C-c C-o` | While Pair is on, choose Home, Task list (with a selected spec), Profile (outside Spec) or Exit Pair |
 | Approve | `C-c C-a` | Agree the task being reviewed, or the spec from the task list |
 | Tasks | `C-c C-l` | Open the task list from anywhere |
-| Profile | `C-c C-s` | Change who drives, assistance, checkpoint and learning (at Home or while pairing, not in Spec) |
+| Profile | `C-c C-s` | Change who drives, assistance, checkpoint, learning and testing (at Home or while pairing, not in Spec) |
 | Respond | Widget/tasks menu | Reopen the pending response chooser (user-driving with Learning on) |
 | Exit Pair | `C-c C-x` | Abort active Pair work and restore ordinary Pi |
 
@@ -277,10 +289,17 @@ that context or sending a newer request cancels the pending action. Exit Pair
 cancels it immediately and aborts active work; it is never queued behind it.
 In Emacs, busy Pair pickers use an owned split inside the chat column so existing
 permission/questions and the draft remain intact. Whenever Pair is on,
-**Ctrl+Alt+P** in the terminal opens a separate Options chooser: Home, Task list
-(when a spec is selected), Profile (outside Spec) and Exit Pair. Normal task menus do not gain
-extra navigation rows. **←** goes back; **Esc** dismisses Options back to the
-menu or draft underneath. Busy terminal controls use overlays. `/pair` opens Home; `/pair --control menu` opens Options.
+**Ctrl+Alt+P** in the terminal opens Options: Home, Task list (when a spec is
+selected), Profile (outside Spec) and Exit Pair. Idle menus, Profile, spec
+questions and Pair inputs share the same framed bottom composer. Options
+replaces its current page; Esc restores the selection, answers and unfinished
+input. Profile returns to its originating menu on Submit or Cancel; choosing
+Home or Task list abandons the old page. Normal task menus gain no extra rows.
+**←** goes back. Busy controls remain independent overlays; model-owned questions
+and write consent keep their own UI. The compact Pair context/Options strip sits
+below the composer, wrapping to at most two rows above unchanged native metrics.
+Inside Options it keeps context without repeating the Options hint. `/pair`
+opens Home; `/pair --control menu` opens Options.
 
 Spec's written questions use the same dialogs directly from code, without a
 `pair_ask` tool call or a permission prompt. While pairing, Pi asks its own
@@ -356,8 +375,9 @@ learning is on, with a tab for each choice:
   task** asks for that task; a typed message may ask for less. Neither choice
   starts another task. While you drive, this bounds guidance; while the model
   drives, it bounds implementation. Each request still ends its edit access.
-  Pausing is not a full review, task completion or a testing schedule. The saved
-  keys remain `each_step` and `after_slice`, with unchanged meaning and no migration.
+  Pausing is not a full review or task completion. When tests are created and
+  run is the Testing choice below; Checkpoint only decides how often the model
+  stops, so together they set how often tests run.
 - **Learning**: **Off** or **On**, chosen apart from the three choices above —
   it is not a fourth assistance level. On asks the model to explain the concept
   the next step needs, tied to a concrete `path:line` or observed behaviour, and
@@ -365,8 +385,23 @@ learning is on, with a tab for each choice:
   model's hand-back, and it never changes the checkpoint or expands the request.
   Learning does **not** quiz you: knowledge questions stay opt-in (see
   [Response choices](#response-choices)). Off keeps the plain flow unchanged.
-  An older profile with no learning field loads as Off, with no file rewrite and
-  no change to driver, assistance, checkpoint or task agreement.
+  A profile with no learning field loads as Off.
+- **Testing — How should the model handle tests?**: when tests are created and
+  when they are run. The last tab, and required: a saved profile without it is
+  rejected. It starts on **Run existing tests**.
+  - **Only when I ask**: creates and runs tests only when your message asks; the
+    hand-back says what was not run.
+  - **Run existing tests**: runs the project's own tests that cover a change, and
+    adds none.
+  - **Add tests with changes**: adds or updates tests for the behaviour it
+    changes, and runs them.
+  - **Test first (TDD)**: a failing test, a run that shows it fails, the smallest
+    change that passes, then a run that shows it passes.
+
+  How often the tests run comes from this choice together with Checkpoint:
+  after each small change the model stops after every change, after completing
+  this request it stops once. The contract tells the model what each method
+  means; it is wording the model follows, not something code enforces.
 
 With a spec, the profile is saved in `<spec>.state.json` and the latest choice
 wins. Explicit Pair/Learn entry updates its learning preference (Learn also
@@ -533,13 +568,12 @@ Four independent events matter:
   tackles before pausing. Settlement always expires edit access, even when full
   review is deferred. Nothing automatically continues the model or starts another task.
 - **Present full review:** normally at **task hand-back**, with brief interim
-  summaries. `pair_report` hands the task back as implemented/checked or blocked;
+  summaries. `pair_report` hands the task back as implemented, with the checks the testing method calls for, or blocked;
   it is not needed at every interim pause. An explicit full-review request can
   present earlier. Without a spec, the current request is the review boundary.
-- **Testing:** writing/running tests follows developer instructions and normal
-  permissions, not the review banner. Pair does not automatically run or certify
-  checks; saved cadence controls from task 6 are not implemented in this checkout.
-  Runtime file/editor safety validation still runs independently.
+- **Testing:** writing/running tests follows the profile's Testing choice, your
+  instructions and normal permissions, not the review banner. Pair does not
+  certify checks. Runtime file/editor safety validation still runs independently.
 - **Complete task:** only the developer marks it done; pausing, reporting and
   showing review never do that.
 

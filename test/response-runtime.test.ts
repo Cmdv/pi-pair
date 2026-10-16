@@ -25,7 +25,7 @@ test("real Pi response gate leaves settlement idle and loops after explanation-o
 	writeFileSync(spec, "# Flow\n\n## Goal\nBound retries.\n\n" + ["Backoff", "Report"].map((name, i) =>
 		`## ${i + 1}: ${name}\n### Task\nHelp with ${name}.\n### Proposed solution\nOne bounded step.\n### Done when\nChecked.\n`).join("\n"));
 	writeState(stateFile(spec), { ...emptyState(), specAgreed: true,
-		profile: { driver: "human", assistance: "hints", checkpoint: "after_slice", learning: "on" },
+		profile: { driver: "human", assistance: "hints", checkpoint: "after_slice", learning: "on", testing: "run_existing" },
 		tasks: Object.fromEntries(loadSpec(spec).parsed.tasks.map((task) => [task.id, { agreedHash: task.hash, completedHash: null }])) });
 	const state = readFileSync(stateFile(spec), "utf8");
 	const source = join(cwd, "retry.txt");

@@ -175,12 +175,11 @@ The raw RPC widget remains availability data for direct-control guards. Narrow
 layouts prioritize driver and **Review pending** over long names/secondary
 settings; full text stays in help. No new wire envelope is introduced.
 
-The profile dialog is an `ask` with a breadcrumb `title` and four `closed`
-questions
-covering who drives, assistance, checkpoint and the independent **Learning**
-preference, whose options are marked `(current)` or `(proposed)`. The learning
-question is additive: an older profile that omits it defaults to off, and a
-framework that still sends three answers keeps learning unchanged.
+The profile dialog is an `ask` with a breadcrumb `title` and five `closed`
+questions covering who drives, assistance, checkpoint, the independent
+**Learning** preference and, last, **Testing**, whose options are marked
+`(current)` or `(proposed)`. Five is the most one `ask` allows, so the dialog
+has no room for another tab.
 
 For user-driving with **Learning on**, core schedules one ordinary `select` after
 an eligible guidance/review request settles, outside the notification lifecycle.

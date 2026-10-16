@@ -56,6 +56,38 @@ const CHECKPOINT = {
 	},
 };
 
+// The Testing choice: when tests are created and run. How often follows from Checkpoint, since tests run once at each pause.
+const TESTING = {
+	human: {
+		on_request: "Testing, only when I ask: don't suggest, write or run tests unless this message asks for them. ",
+		run_existing: "Testing, run existing tests: once at each pause you may run the project's own tests that cover the developer's saved edit and report "
+			+ "the result; suggest no new tests unless asked. ",
+		alongside: "Testing, add tests with changes: for each change say which test would cover it and where it goes, within the assistance level, "
+			+ "and you may run the existing tests that cover the developer's saved edit once at each pause; never write the test file yourself. ",
+		test_first: "Testing, test first: guide a failing test before the change, saying what it should assert and where it goes within the assistance "
+			+ "level; wait for the developer to write and run it, or to ask you to run it, and say a red run is expected; then guide the smallest "
+			+ "change that passes. Never write the test file yourself. If Done when and the Checks don't say what the test should assert, ask rather than invent it. ",
+	},
+	model: {
+		on_request: "Testing, only when I ask: write and run no tests unless this message asks for them; say in your hand-back what was not run. ",
+		run_existing: "Testing, run existing tests: run the project's own tests that cover your change once at each pause, not after every edit; "
+			+ "add, edit or delete no tests unless this message asks. ",
+		alongside: "Testing, add tests with changes: add or update tests for the behaviour you change in this request, nothing broader, and run them "
+			+ "with the existing tests that cover the change once at each pause. ",
+		test_first: "Testing, test first: before changing code write one failing test for the next behaviour, run it, confirm it fails for the right "
+			+ "reason and say the red run is expected; then make the smallest change that passes and run again; refactor only if asked. Under After "
+			+ "each small change, pause after the failing test and again after the change. If Done when and the Checks don't say what the test should "
+			+ "assert, ask rather than invent it. ",
+	},
+};
+const RUN_TESTS = "When you run tests, use the project's own documented command (package scripts, Makefile, README), only what covers the change; never "
+	+ "install a test framework or invent a command, and if there is none say so and report it as a verification gap. Don't propose a "
+	+ "testing change with pair_profile to justify writing tests. ";
+
+// These methods create no tests on their own, so an agreed Done when or Check that needs a new one is a conflict to raise, not settle.
+const NEEDS_TEST = "If an agreed Done when or Check needs a new test, say so in one line and wait for the developer's answer in chat; don't write it "
+	+ "and don't skip it silently. A Check that only names a command to run needs no new test. ";
+
 const guided = (guide: Guide) => ({
 	continue: "Continue from the latest explanation with the next bounded guidance step within the current task/request. "
 		+ "No edit is being submitted for review: don't require a saved change or claim an edit was checked. "
@@ -78,18 +110,21 @@ export function pairContract(request: Request, profile: Profile, stale: boolean,
 		? 'If asked to create or edit a file, say "I can’t edit files in user-driving mode," then offer guidance within the assistance level; never change driver yourself. '
 		: "";
 	const assist = profile.assistance === "hints" && learns(profile) ? ASSISTANCE.hintsLearning : ASSISTANCE[profile.assistance];
+	// Guidance-only responses never edit, so they follow the user-driving wording whatever the profile says. Stale and paused requests run nothing.
+	const testing = (request.guide || profile.driver === "human" ? TESTING.human : TESTING.model)[profile.testing] + RUN_TESTS
+		+ (profile.testing === "on_request" || profile.testing === "run_existing" ? NEEDS_TEST : "");
 	const body = stale
 		? "This request was made before Pair changed (stopped, task or session). Nothing it implied is granted. Do not edit files or run "
 			+ "commands or use web tools; say so, and ask the developer to send it again."
 		: request.paused ? `Changes are paused: ${request.paused} Do not edit files or run commands or use web tools; answer from reading, or ask the developer what they want. ${ALWAYS}`
 		: request.guide
 			? `This is a guidance-only response, whatever the profile says: don't edit or write files. ${restriction}${point} `
-				+ `${guided(request.guide)} ${assist} ${request.response?.review ?? ""} ${learns(profile) ? LEARN_HUMAN : ""}Then stop and return control to the developer; `
+				+ `${guided(request.guide)} ${assist} ${request.response?.review ?? ""} ${testing}${learns(profile) ? LEARN_HUMAN : ""}Then stop and return control to the developer; `
 				+ `don't start or continue implementation. ${ALWAYS}`
 		: profile.driver === "human"
 			? `The developer drives: don't edit files. ${restriction}${point} Assistance covers code, investigation and `
 				+ `debugging. ${assist} `
-				+ `${learns(profile) ? LEARN_HUMAN : ""}Then stop and let them try. Read their saved changes before commenting; if `
+				+ `${testing}${learns(profile) ? LEARN_HUMAN : ""}Then stop and let them try. Read their saved changes before commenting; if `
 				+ `they may have unsaved changes, ask them to save or share the part that matters. Never escalate on your own. `
 				+ `${CHECKPOINT.human[profile.checkpoint]} ${ALWAYS}`
 		: "The model drives: use edit/write for the requested changes; file approvals belong to the permission policy. "
@@ -101,9 +136,9 @@ export function pairContract(request: Request, profile: Profile, stale: boolean,
 				: "At full review, cite consequential changes as path:line: ")
 			+ "what changed, why, and how it connects. Immediately report failures, interruptions, later external changes and material verification gaps even when review is deferred. "
 			+ (learns(profile) ? LEARN_MODEL : "")
-			+ (request.task ? "Call pair_report when handing the task back as implemented and checked, or blocked; not for every interim pause. "
+			+ (request.task ? "Call pair_report when handing the task back as implemented with the checks the testing method calls for, or blocked; not for every interim pause. "
 				: "Without a spec, this request is the review boundary; pair_report can report it without a task id. ")
-			+ "Pausing, presenting review and developer task completion are separate events. Testing cadence is separate from all three. "
+			+ "Pausing, presenting review and developer task completion are separate events. " + testing
 			+ `${CHECKPOINT.model[profile.checkpoint]} ${ALWAYS}`;
 	return [`Request ${request.id}; this contract is for this request only.`, `Profile: ${describe(profile)}.`,
 		...(request.task ? [`Task: ${request.task}.`] : []),

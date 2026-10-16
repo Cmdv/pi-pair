@@ -125,7 +125,7 @@ and add-on together; old widget literals do not authorize new shortcut actions.
 | `C-c C-o` | Options (`/pair --control menu`) whenever Pair is on; otherwise native transcript focus |
 | `C-c C-a` | Approve — only the offered task/spec approval |
 | `C-c C-l` | Tasks in the prompt/Pair controls; native redraw in the transcript |
-| `C-c C-s` | Profile — driver, assistance, checkpoint, learning |
+| `C-c C-s` | Profile — driver, assistance, checkpoint, learning, testing |
 | `C-c C-x` | Exit Pair safely without consuming the draft |
 
 With **user-driving and Learning on**, core automatically opens a response chooser
@@ -162,7 +162,7 @@ by incoming controls. Existing chat drafts and partially typed model answers are
 not consumed by a separate input control.
 
 Profile uses the normal tabbed chooser: **Who's driving**, **Assistance**,
-**Checkpoint**, **Learning**, then **Submit**. `(current)` marks the saved value.
+**Checkpoint**, **Learning**, **Testing**, then **Submit**. `(current)` marks the saved value.
 New selections stay unsaved until Submit; Cancel keeps the saved profile.
 
 The checkpoint question **When should the model pause?** offers **After each small
@@ -415,8 +415,7 @@ changing saved checkpoint keys. The broader spec-suite attempt timed out after
 **Live acceptance still required:** make a trivial documentation edit and verify
 its brief hand-back opens no unsolicited annotations/full review UI. Then ask
 for full review explicitly. Batch/replay passes do not establish live model
-restraint. Task 6's saved testing cadence fields remain absent from this checkout;
-this task does not add them or equate testing with pausing/review.
+restraint. The profile's Testing choice is separate from pausing and review.
 
 ### Progress, profile, controls and metrics (learning-bugs-1 task 9)
 

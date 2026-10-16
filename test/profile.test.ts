@@ -4,17 +4,17 @@ import { describe, learns, profileFrom, profileQuestions, STARTING } from "../sr
 import { labelled } from "../src/ask.ts";
 
 test("profile dialog: current first; typed and skipped tabs keep it; nothing picked is a cancel", () => {
-	assert.deepEqual(profileQuestions(STARTING).map((q) => q.options[0]), ["User (current)", "Hints (current)", "After each small change (current)", "Off (current)"]);
+	assert.deepEqual(profileQuestions(STARTING).map((q) => q.options[0]), ["User (current)", "Hints (current)", "After each small change (current)", "Off (current)", "Run existing tests (current)"]);
 	assert.deepEqual(profileQuestions(STARTING, { driver: "model" })[0].options, ["The model (proposed)", "User (current)"]);
 	assert.deepEqual(labelled(profileQuestions(STARTING)[0].options), ["User (current)", "The model"]);
-	assert.deepEqual(profileQuestions(STARTING).map((q) => q.label), ["Who's driving", "Assistance", "Checkpoint", "Learning"]);
+	assert.deepEqual(profileQuestions(STARTING).map((q) => q.label), ["Who's driving", "Assistance", "Checkpoint", "Learning", "Testing"]);
 	assert.ok(profileQuestions(STARTING).every((question) => question.closed));
 	assert.doesNotMatch(JSON.stringify(profileQuestions(STARTING)), /pending|; current:/);
 	const question = profileQuestions(STARTING)[2].question;
 	assert.match(question, /^When should the model pause\?/);
 	assert.match(question, /A request is one message.*Neither starts another task/);
 	assert.match(question, /Pausing ends request edit access, not task approval/);
-	assert.match(question, /Full review normally waits for task hand-back.*Testing cadence is separate/);
+	assert.match(question, /Full review normally waits for task hand-back.*When tests run is the Testing choice/);
 	assert.match(question, /saved only when you Submit.*next message or task request/);
 	assert.match(question, /Switching to User stops model edits immediately/);
 	assert.deepEqual(profileFrom(STARTING, [null, null, { answer: "After completing this request", typed: false }, null]),
@@ -39,12 +39,35 @@ test("learning is a separate, off-by-default tab chosen apart from the other thr
 	assert.deepEqual(profileFrom(current, [{ answer: "The model", typed: false }, null, null]), { ...current, driver: "model" });
 	assert.equal(current.learning, "on", "dialog choices never mutate the saved profile");
 	assert.equal(learns(current), true);
-	// describe only shows learning when on, so legacy status strings are unchanged.
-	assert.equal(describe(STARTING), "user drives \u00b7 hints \u00b7 After each small change");
-	assert.equal(describe({ ...STARTING, learning: "on" }), "user drives \u00b7 hints \u00b7 After each small change \u00b7 learning");
-	// An older profile without the field behaves as off.
-	const legacy = { driver: "human", assistance: "hints", checkpoint: "each_step" } as const;
-	assert.deepEqual(profileQuestions(legacy)[3].options, ["Off (current)", "On"]);
-	assert.equal(learns(legacy), false);
-	assert.equal(describe({ driver: "human", assistance: "hints", checkpoint: "each_step" }), "user drives \u00b7 hints \u00b7 After each small change");
+	// describe shows learning only when on; the testing method is always named.
+	assert.equal(describe(STARTING), "user drives \u00b7 hints \u00b7 After each small change \u00b7 tests: Run existing tests");
+	assert.equal(describe({ ...STARTING, learning: "on" }), "user drives \u00b7 hints \u00b7 After each small change \u00b7 learning \u00b7 tests: Run existing tests");
+	// Learning is the one optional field: a profile without it behaves as off.
+	const { learning: _unset, ...plain } = STARTING;
+	assert.deepEqual(profileQuestions(plain)[3].options, ["Off (current)", "On"]);
+	assert.equal(learns(plain), false);
+	assert.equal(describe(plain), "user drives \u00b7 hints \u00b7 After each small change \u00b7 tests: Run existing tests");
+});
+
+test("testing is the fifth and last tab: the saved method first, a skipped or typed tab keeps it, and it never touches the others", () => {
+	const tab = profileQuestions(STARTING)[4];
+	assert.equal(tab.label, "Testing");
+	assert.match(tab.question, /^How should the model handle tests\?/);
+	assert.ok(tab.closed);
+	assert.equal(STARTING.testing, "run_existing");
+	assert.deepEqual(tab.options, ["Run existing tests (current)", "Only when I ask", "Add tests with changes", "Test first (TDD)"]);
+	assert.deepEqual(profileQuestions({ ...STARTING, testing: "test_first" })[4].options,
+		["Test first (TDD) (current)", "Only when I ask", "Run existing tests", "Add tests with changes"]);
+	// A proposal opens the tab on the proposed value, with the saved one still offered.
+	assert.deepEqual(profileQuestions(STARTING, { testing: "test_first" })[4].options,
+		["Test first (TDD) (proposed)", "Only when I ask", "Run existing tests (current)", "Add tests with changes"]);
+	for (const [label, value] of [["Only when I ask", "on_request"], ["Run existing tests", "run_existing"], ["Add tests with changes", "alongside"], ["Test first (TDD)", "test_first"]] as const) {
+		assert.deepEqual(profileFrom(STARTING, [null, null, null, null, { answer: label, typed: false }]), { ...STARTING, testing: value }, label);
+	}
+	const saved = { ...STARTING, testing: "test_first" as const };
+	// E3: submitting without touching Testing, or typing something else into it, keeps the saved method.
+	assert.deepEqual(profileFrom(saved, [{ answer: "The model", typed: false }, null, null, null, null]), { ...saved, driver: "model" });
+	assert.deepEqual(profileFrom(saved, [{ answer: "The model", typed: false }, null, null, null, { answer: "Only when I ask", typed: true }]), { ...saved, driver: "model" });
+	assert.deepEqual(profileFrom(saved, [null, null, null, null, { answer: "Test first (TDD) (current)", typed: false }]), saved);
+	assert.equal(describe({ ...STARTING, testing: "on_request" }), "user drives \u00b7 hints \u00b7 After each small change \u00b7 tests: Only when I ask");
 });

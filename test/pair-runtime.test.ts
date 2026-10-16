@@ -138,7 +138,7 @@ test("real Pi busy controls browse without a call, preserve a permission, and di
 	mkdirSync(join(cwd, ".pi/pi-pair/specs"), { recursive: true });
 	writeFileSync(spec, SPEC + "\n## 2: Report\n### Task\nReport.\n### Proposed solution\nShow it.\n### Done when\nVisible.\n");
 	writeState(stateFile(spec), { ...emptyState(), specAgreed: true,
-		profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off" },
+		profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: "run_existing" },
 		tasks: Object.fromEntries(loadSpec(spec).parsed.tasks.map((task) => [task.id, { agreedHash: task.hash, completedHash: null }])) });
 	const calls: any[][] = [], errors: unknown[] = [], notices: string[] = [];
 	let permit!: (value: string) => void;
@@ -205,8 +205,8 @@ test("real Pi busy controls browse without a call, preserve a permission, and di
 	assert.deepEqual([first.task, continuation.task, queued.task], ["1: Backoff", "1: Backoff", "2: Report"]);
 	assert.equal(first.request, continuation.request);
 	assert.notEqual(first.request, queued.request);
-	assert.match(calls[1].map(text).join("\n"), /Profile: model drives · solution · After completing this request/);
-	assert.match(calls[2].map(text).join("\n"), /Profile: model drives · solution · After each small change/);
+	assert.match(calls[1].map(text).join("\n"), /Profile: model drives · solution · After completing this request · tests: Run existing tests/);
+	assert.match(calls[2].map(text).join("\n"), /Profile: model drives · solution · After each small change · tests: Run existing tests/);
 	assert.equal(loadSpec(spec).state.tasks["2"].completedHash, null);
 	assert.deepEqual(errors, []);
 });
@@ -286,7 +286,7 @@ test("real Pi defaults: both drivers can inspect, model edits need no file propo
 		[call("h-after", "edit", { path: "notes.txt", edits: [{ oldText: "Retry", newText: "Changed" }] })]];
 	await session.prompt("What does injected.txt say?");
 	assert.ok(asked.some((title) => title.includes("The model proposes a change: The file says so.\n\nWho writes the code?")));
-	assert.match(text(result("h-profile")), /^The developer kept the profile: user drives · hints · After each small change\. Carry on within it\.$/);
+	assert.match(text(result("h-profile")), /^The developer kept the profile: user drives · hints · After each small change · tests: Run existing tests\. Carry on within it\.$/);
 	assert.equal(result("h-after")?.isError, true);
 	assert.equal(readFileSync(join(cwd, "notes.txt"), "utf8"), "Retry with backoff.\n");
 
@@ -422,11 +422,11 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 	await session.waitForIdle();
 
 	// Asked once at /pair and saved with the spec; Submit affected the next request, not the proposing one.
-	assert.deepEqual(state().profile, { driver: "model", assistance: "examples", checkpoint: "after_slice", learning: "off" });
+	assert.deepEqual(state().profile, { driver: "model", assistance: "examples", checkpoint: "after_slice", learning: "off", testing: "run_existing" });
 	assert.equal(profileAsked(), 2);
 	assert.ok(asked.includes(`Pair › Pairing › flow › Profile\nThe model proposes a change: You asked me to make the edits.\n\n${PROFILE[0]}`));
 	assert.equal(result("early")?.isError, true);
-	assert.match(text(result("propose")), /^The developer set the profile: model drives · examples · After completing this request\. Saved for your next message or task request\. The current request keeps its settings, except that switching to User stops model edits immediately\.$/);
+	assert.match(text(result("propose")), /^The developer set the profile: model drives · examples · After completing this request · tests: Run existing tests\. Saved for your next message or task request\. The current request keeps its settings, except that switching to User stops model edits immediately\.$/);
 	const [proposing, applied] = [seen[1], seen[2]].map((messages) => contracts(messages));
 	assert.deepEqual(proposing.map((c) => c.driver), ["human"]);
 	assert.deepEqual(applied.map((c) => [c.driver, c.request, c.task]), [["human", proposing[0].request, "1: Backoff"]]);

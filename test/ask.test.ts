@@ -98,6 +98,10 @@ test("closed questions show their title and never offer typed answers in either 
 	assert.match(screens[0], /^Pair › Pairing › Profile\n\n←/);
 	assert.doesNotMatch(screens.join("\n"), /Other…|Your answer:/);
 	assert.deepEqual(answers, closed.map((q) => ({ answer: q.options[0], typed: false })));
+	// Tabbing straight to Submit keeps the options each tab opened on.
+	const passed = await tabs(closed, [RIGHT, RIGHT, RIGHT, ENTER]);
+	assert.deepEqual(passed.answers, closed.map((q) => ({ answer: q.options[0], typed: false })));
+	assert.doesNotMatch(passed.screens.at(-1)!, /skipped/);
 	assert.deepEqual((await tabs(closed, [ESC])).answers, [null, null, null]);
 	const empty = [{ ...closed[0], options: [] }];
 	assert.deepEqual(await askEach(ui(), empty), [null]);

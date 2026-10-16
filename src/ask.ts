@@ -1,7 +1,8 @@
 /** pair_ask: Pi asks the developer a few questions, each with likely answers and a typed Other. */
 import { Type, type Static } from "typebox";
-import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { Input, Key, matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { ExtensionUIContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
+import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type TUI } from "@earendil-works/pi-tui";
+import { pageFrame, type PagePresentation } from "./menu.ts";
 
 export const OTHER = "Other…";
 const RECOMMENDED = " (recommended)";
@@ -47,15 +48,18 @@ export async function askEach(ui: Pick<ExtensionUIContext, "select" | "input">, 
 const SUBMIT = ["Submit answers", "Cancel"];
 
 /** Ask in Pi's terminal UI: a tab per question, then a Submit tab; Esc or SIGNAL skips them all. */
-export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
-	return ui.custom<Answers>((tui, theme, _keybindings, done) => {
-		const answers: Answers = questions.map(() => null);
+export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Question[], signal?: AbortSignal, title?: string, page?: PagePresentation): Promise<Answers> {
+	const build = (tui: TUI, theme: Theme, _keybindings: KeybindingsManager, done: (answers: Answers) => void) => {
+		// A choice-only tab opens on its first option, so Submit keeps what is shown rather than skipping it.
+		const answers: Answers = questions.map(({ closed, options }) => closed && options.length ? { answer: options[0], typed: false } : null);
 		const tabbed = questions.length > 1;
 		let tab = 0, row = 0;
 		let typing: Input | undefined;
-		const finish = (result: Answers) => { signal?.removeEventListener("abort", cancel); done(result); };
+		let focused = false, finished = false;
+		const finish = (result: Answers) => { if (finished) return; finished = true; signal?.removeEventListener("abort", cancel); done(result); };
 		const cancel = () => finish(questions.map(() => null));
 		signal?.addEventListener("abort", cancel, { once: true });
+		if (signal?.aborted) queueMicrotask(cancel);
 		const rows = () => tab < questions.length ? [...labelled(questions[tab].options), ...(questions[tab].closed ? [] : [OTHER])] : SUBMIT;
 		const go = (next: number) => {
 			tab = (next + questions.length + 1) % (questions.length + 1);
@@ -68,7 +72,10 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 			else finish(answers);
 		};
 		return {
-			invalidate() {},
+			get focused() { return focused; },
+			set focused(value: boolean) { focused = value; if (typing) typing.focused = value; },
+			invalidate() { typing?.invalidate(); },
+			dispose() { finished = true; signal?.removeEventListener("abort", cancel); if (typing) typing.focused = false; },
 			handleInput(data: string) {
 				if (typing) typing.handleInput(data);
 				else if (matchesKey(data, Key.escape)) return cancel();
@@ -81,7 +88,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					if (row < questions[tab].options.length) answer(questions[tab].options[row], false);
 					else if (!questions[tab].closed) {
 						typing = new Input({ prompt: "Your answer: " });
-						typing.focused = true;
+						typing.focused = focused;
 						const previous = answers[tab];
 						// Typed in, not setValue, so the cursor ends up after it.
 						if (previous?.typed) typing.handleInput(previous.answer);
@@ -104,13 +111,24 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					return i === row ? theme.fg("accent", `❯ ${i + 1}. ${text}${typed}`) : `  ${i + 1}. ${text}${typed}`;
 				});
 				const hint = typing ? "Enter to answer · Esc to go back" : `Enter to select · ${tabbed ? "Tab/←→ to navigate · " : ""}Esc to cancel`;
+				if (page) {
+					const tabLine = `← ${tabs.join(" ")} →`;
+					const heading = [...(title ? [theme.bold(truncateToWidth(title.replace(/^Pair(?= ›|$)/, "Home"), width))] : []),
+						...(tabbed ? [visibleWidth(tabLine) <= width ? tabLine : `← ${tabs[tab]} →`] : []),
+						theme.bold(question?.question ?? "Review your answers"), ""].flatMap((line) => wrapTextWithAnsi(line, width));
+					const body = [...review, ...options, "", ...(typing?.render(width) ?? [])].flatMap((line) => wrapTextWithAnsi(line, width));
+					const selected = typing ? body.length - 1 : [...review, ...options.slice(0, row)].flatMap((line) => wrapTextWithAnsi(line, width)).length;
+					return pageFrame(width, tui.terminal.rows, theme, heading, body, selected, theme.fg("dim", hint));
+				}
 				const lines = [...(title ? [theme.bold(title), ""] : []), ...(tabbed ? [`← ${tabs.join(" ")} →`, ""] : []),
 					theme.bold(question?.question ?? "Review your answers"), "", ...review, ...options, ""];
 				return [...lines.flatMap((line) => wrapTextWithAnsi(line, width)), ...(typing?.render(width) ?? []),
 					...wrapTextWithAnsi(theme.fg("dim", hint), width)];
 			},
 		};
-	}, { overlay: true });
+	};
+	return page ? page.pages.custom(page.ctx, build, page.live, questions.map(() => null), signal, page.openOptions)
+		: ui.custom<Answers>(build, { overlay: true });
 }
 
 /** What Pi reads back: each answer under its question, then the questions the developer skipped. */

@@ -9,20 +9,24 @@ export const DRIVERS: Record<Profile["driver"], string> = { human: "User", model
 export const HELP: Record<Profile["assistance"], string> = { hints: "Hints", examples: "Examples", solution: "Solution" };
 export const CHECKPOINTS: Record<Profile["checkpoint"], string> = { each_step: "After each small change", after_slice: "After completing this request" };
 export const LEARNING: Record<NonNullable<Profile["learning"]>, string> = { off: "Off", on: "On" };
+export const TESTING: Record<Profile["testing"], string> = {
+	on_request: "Only when I ask", run_existing: "Run existing tests", alongside: "Add tests with changes", test_first: "Test first (TDD)",
+};
 /** Learning is chosen apart from assistance; absent (older profiles) means off, never opting a developer in. */
 export const learns = (profile: Profile) => profile.learning === "on";
 /** Used until the developer chooses, and never saved. */
-export const STARTING: Profile = { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "off" };
+export const STARTING: Profile = { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "off", testing: "run_existing" };
 
 export const describe = (profile: Profile) =>
 	`${profile.driver === "human" ? "user drives" : "model drives"} · ${profile.assistance} · ${CHECKPOINTS[profile.checkpoint]}`
-	+ (learns(profile) ? " · learning" : "");
+	+ (learns(profile) ? " · learning" : "") + ` · tests: ${TESTING[profile.testing]}`;
 
 const TABS: { key: keyof Profile; label: string; question: string; values: Record<string, string> }[] = [
 	{ key: "driver", label: "Who's driving", question: "Who writes the code?", values: DRIVERS },
 	{ key: "assistance", label: "Assistance", question: "How much help while you drive?", values: HELP },
-	{ key: "checkpoint", label: "Checkpoint", question: "When should the model pause?\nA request is one message: Implement task asks for that task; a typed message may ask for less. Neither starts another task. Pausing ends request edit access, not task approval. Full review normally waits for task hand-back; interim summaries stay brief. Testing cadence is separate.\nYour choices are saved only when you Submit. Your next message or task request will use them. Switching to User stops model edits immediately.", values: CHECKPOINTS },
+	{ key: "checkpoint", label: "Checkpoint", question: "When should the model pause?\nA request is one message: Implement task asks for that task; a typed message may ask for less. Neither starts another task. Pausing ends request edit access, not task approval. Full review normally waits for task hand-back; interim summaries stay brief. When tests run is the Testing choice.\nYour choices are saved only when you Submit. Your next message or task request will use them. Switching to User stops model edits immediately.", values: CHECKPOINTS },
 	{ key: "learning", label: "Learning", question: "Learning support?\nOn explains the concept behind the next step and leaves reasoning and code to you; it does not quiz you. Off keeps the plain flow. Independent of assistance.", values: LEARNING },
+	{ key: "testing", label: "Testing", question: "How should the model handle tests?\nIt decides when tests are created and run; Checkpoint decides how often the model stops. Only when I ask: none written or run unless you ask. Run existing tests: runs the project's tests, adds none. Add tests with changes: adds and runs tests for what changes. Test first: a failing test, then the change.", values: TESTING },
 ];
 const MARK = / \((current|proposed)\)$/;
 
