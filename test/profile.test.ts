@@ -4,9 +4,9 @@ import { describe, learns, profileFrom, profileQuestions, STARTING } from "../sr
 import { labelled } from "../src/ask.ts";
 
 test("profile dialog: current first; typed and skipped tabs keep it; nothing picked is a cancel", () => {
-	assert.deepEqual(profileQuestions(STARTING).map((q) => q.options[0]), ["You (current)", "Hints (current)", "After each small change (current)", "Off (current)"]);
-	assert.deepEqual(profileQuestions(STARTING, { driver: "model" })[0].options, ["The model (proposed)", "You (current)"]);
-	assert.deepEqual(labelled(profileQuestions(STARTING)[0].options), ["You (current)", "The model"]);
+	assert.deepEqual(profileQuestions(STARTING).map((q) => q.options[0]), ["User (current)", "Hints (current)", "After each small change (current)", "Off (current)"]);
+	assert.deepEqual(profileQuestions(STARTING, { driver: "model" })[0].options, ["The model (proposed)", "User (current)"]);
+	assert.deepEqual(labelled(profileQuestions(STARTING)[0].options), ["User (current)", "The model"]);
 	assert.deepEqual(profileQuestions(STARTING).map((q) => q.label), ["Who's driving", "Assistance", "Checkpoint", "Learning"]);
 	assert.ok(profileQuestions(STARTING).every((question) => question.closed));
 	assert.doesNotMatch(JSON.stringify(profileQuestions(STARTING)), /pending|; current:/);
@@ -16,7 +16,7 @@ test("profile dialog: current first; typed and skipped tabs keep it; nothing pic
 	assert.match(question, /Pausing ends request edit access, not task approval/);
 	assert.match(question, /Full review normally waits for task hand-back.*Testing cadence is separate/);
 	assert.match(question, /saved only when you Submit.*next message or task request/);
-	assert.match(question, /Switching to You stops model edits immediately/);
+	assert.match(question, /Switching to User stops model edits immediately/);
 	assert.deepEqual(profileFrom(STARTING, [null, null, { answer: "After completing this request", typed: false }, null]),
 		{ ...STARTING, checkpoint: "after_slice" });
 	assert.equal(profileFrom(STARTING, [null, null, null, null]), undefined);
@@ -40,11 +40,11 @@ test("learning is a separate, off-by-default tab chosen apart from the other thr
 	assert.equal(current.learning, "on", "dialog choices never mutate the saved profile");
 	assert.equal(learns(current), true);
 	// describe only shows learning when on, so legacy status strings are unchanged.
-	assert.equal(describe(STARTING), "human drives \u00b7 hints \u00b7 After each small change");
-	assert.equal(describe({ ...STARTING, learning: "on" }), "human drives \u00b7 hints \u00b7 After each small change \u00b7 learning");
+	assert.equal(describe(STARTING), "user drives \u00b7 hints \u00b7 After each small change");
+	assert.equal(describe({ ...STARTING, learning: "on" }), "user drives \u00b7 hints \u00b7 After each small change \u00b7 learning");
 	// An older profile without the field behaves as off.
 	const legacy = { driver: "human", assistance: "hints", checkpoint: "each_step" } as const;
 	assert.deepEqual(profileQuestions(legacy)[3].options, ["Off (current)", "On"]);
 	assert.equal(learns(legacy), false);
-	assert.equal(describe({ driver: "human", assistance: "hints", checkpoint: "each_step" }), "human drives \u00b7 hints \u00b7 After each small change");
+	assert.equal(describe({ driver: "human", assistance: "hints", checkpoint: "each_step" }), "user drives \u00b7 hints \u00b7 After each small change");
 });

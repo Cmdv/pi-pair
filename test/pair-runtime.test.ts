@@ -14,7 +14,7 @@ const FLOW = `${new Date().toLocaleDateString("en-GB", { day: "2-digit", month: 
 const text = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).filter((p: any) => p.type === "text").map((p: any) => p.text).join("\n");
 /** The Pair request contracts one model call carried: which request, who drives, the task, and whether it is stale. */
 const contracts = (messages: any[]) => messages.map(text).filter((content) => content.startsWith("Pair request contract\n"))
-	.map((content) => ({ request: Number(content.match(/^Request (\d+);/m)![1]), driver: /^Profile: (human drives|you drive)/m.test(content) ? "human" : "model",
+	.map((content) => ({ request: Number(content.match(/^Request (\d+);/m)![1]), driver: /^Profile: user drives/m.test(content) ? "human" : "model",
 		task: content.match(/^Task: (.*)\.$/m)?.[1], stale: /made before Pair changed/.test(content) }));
 const SPEC = "# Flow\n\n## Goal\nStay up.\n\n## 1: Backoff\n### Task\nRetry.\n### Proposed solution\nDelay.\n### Done when\nChecked.\n";
 
@@ -49,7 +49,7 @@ test("real Pi serves each Pair request one fresh contract: custom starts, tool c
 		sessionManager: SessionManager.inMemory(cwd), thinkingLevel: "off", tools: ["read", "write", "edit", "bash", "grep", "find", "ls", "pair_ask", "pair_profile"] });
 	t.after(() => session.dispose());
 	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((m) => m.id === "fixture")!);
-	let picks: Record<string, string> = { "Pair": "Pairing", "Pair › Pairing": "With a spec", "Pair › Pairing › With a spec": FLOW,
+	let picks: Record<string, string> = { "Pair": "Pair", "Pair › Pairing": "With a spec", "Pair › Pairing › With a spec": FLOW,
 		"Pair › Pairing › flow tasks": "1. Backoff · next", "Pair › Pairing › flow › Task 1": "Implement task" };
 	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
 		setStatus() {}, notify() {}, input: async () => undefined,
@@ -112,7 +112,7 @@ test("real Pi serves each Pair request one fresh contract: custom starts, tool c
 	const interrupted = session.prompt("Keep going.");
 	await stopped;
 	await session.followUp("Queued before Stop.");
-	const off = session.prompt("/pair:exit");
+	const off = session.prompt("/pair --control exit");
 	release();
 	await Promise.all([interrupted, off]);
 	await session.prompt("Ordinary after Stop.");
@@ -183,14 +183,14 @@ test("real Pi busy controls browse without a call, preserve a permission, and di
 	const running = session.prompt("Implement task one.");
 	await permission;
 	picks = ["2. Report"];
-	await session.prompt("/pair:tasks");
+	await session.prompt("/pair --control tasks");
 	assert.equal(calls.length, 1);
 	assert.equal(session.isIdle, false);
-	await session.prompt("/pair:profile");
+	await session.prompt("/pair --control profile");
 	assert.equal(calls.length, 1);
 	assert.equal(loadSpec(spec).state.profile?.checkpoint, "each_step");
 	picks = ["2. Report", "Implement task"];
-	await session.prompt("/pair:tasks");
+	await session.prompt("/pair --control tasks");
 	assert.match(notices.at(-1)!, /Queued Implement flow task 2/);
 	assert.equal(calls.length, 1);
 	assert.equal(existsSync(join(cwd, "written.txt")), false);
@@ -241,13 +241,13 @@ test("real Pi defaults: both drivers can inspect, model edits need no file propo
 		sessionManager: SessionManager.inMemory(cwd), thinkingLevel: "off" });
 	t.after(() => session.dispose());
 	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((m) => m.id === "fixture")!);
-	let profile = ["You", "Hints", "After each small change"];
+	let profile = ["User", "Hints", "After each small change"];
 	let pairingMenus = 0;
 	const asked: string[] = [];
 	await session.bindExtensions({ mode: "rpc", onError: () => {}, uiContext: {
 		setStatus() {}, notify() {}, input: async () => undefined,
 		// The profile dialog answers as the developer chose; a model's unsolicited proposal is cancelled.
-		select: async (title: string, options: string[]) => { asked.push(title); return title === "Pair" ? "Pairing"
+		select: async (title: string, options: string[]) => { asked.push(title); return title === "Pair" ? "Pair"
 			: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec"
 			: PROFILE.includes(title.split("\n")[1]) ? options.find((option) => option.startsWith(profile[PROFILE.indexOf(title.split("\n")[1])]))
 			: undefined; },
@@ -286,13 +286,13 @@ test("real Pi defaults: both drivers can inspect, model edits need no file propo
 		[call("h-after", "edit", { path: "notes.txt", edits: [{ oldText: "Retry", newText: "Changed" }] })]];
 	await session.prompt("What does injected.txt say?");
 	assert.ok(asked.some((title) => title.includes("The model proposes a change: The file says so.\n\nWho writes the code?")));
-	assert.match(text(result("h-profile")), /^The developer kept the profile: human drives · hints · After each small change\. Carry on within it\.$/);
+	assert.match(text(result("h-profile")), /^The developer kept the profile: user drives · hints · After each small change\. Carry on within it\.$/);
 	assert.equal(result("h-after")?.isError, true);
 	assert.equal(readFileSync(join(cwd, "notes.txt"), "utf8"), "Retry with backoff.\n");
 
 	// The model drives: edits work immediately, but the permission policy still refuses marked calls.
 	profile = ["The model", "Solution", "After completing this request"];
-	await session.prompt("/pair:profile");
+	await session.prompt("/pair --control profile");
 	script = [
 		[call("m-inspect", "bash", { command: "cat other.txt" }),
 			call("m-early", "edit", { path: "notes.txt", edits: [{ oldText: "Retry", newText: "Retry once" }] })],
@@ -376,9 +376,9 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 		sessionManager: SessionManager.inMemory(cwd), thinkingLevel: "off", tools: ["read", "write", "edit", "bash", "grep", "find", "ls", "pair_ask", "pair_profile", "pair_report"] });
 	t.after(() => session.dispose());
 	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((m) => m.id === "fixture")!);
-	let picks: Record<string, string> = { "Pair": "Pairing", "Pair › Pairing": "With a spec", "Pair › Pairing › With a spec": FLOW,
+	let picks: Record<string, string> = { "Pair": "Pair", "Pair › Pairing": "With a spec", "Pair › Pairing › With a spec": FLOW,
 		"Pair › Pairing › flow tasks": "1. Backoff · next", "Pair › Pairing › flow › Task 1": "Implement task" };
-	let wanted = ["You", "Examples", "After each small change"]; // The developer's first choice: they drive.
+	let wanted = ["User", "Examples", "After each small change"]; // The developer's first choice: they drive.
 	const asked: string[] = [];
 	const statuses: string[] = [];
 	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
@@ -426,7 +426,7 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 	assert.equal(profileAsked(), 2);
 	assert.ok(asked.includes(`Pair › Pairing › flow › Profile\nThe model proposes a change: You asked me to make the edits.\n\n${PROFILE[0]}`));
 	assert.equal(result("early")?.isError, true);
-	assert.match(text(result("propose")), /^The developer set the profile: model drives · examples · After completing this request\. Saved for your next message or task request\. The current request keeps its settings, except that switching to You stops model edits immediately\.$/);
+	assert.match(text(result("propose")), /^The developer set the profile: model drives · examples · After completing this request\. Saved for your next message or task request\. The current request keeps its settings, except that switching to User stops model edits immediately\.$/);
 	const [proposing, applied] = [seen[1], seen[2]].map((messages) => contracts(messages));
 	assert.deepEqual(proposing.map((c) => c.driver), ["human"]);
 	assert.deepEqual(applied.map((c) => [c.driver, c.request, c.task]), [["human", proposing[0].request, "1: Backoff"]]);
@@ -461,7 +461,7 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 	assert.equal(state().tasks["1"].completedHash, null);
 
 	// The next request can edit immediately, with a fresh baseline.
-	picks = { "Pair": "Pairing", "Pair › Pairing": "With a spec", "Pair › Pairing › With a spec": FLOW };
+	picks = { "Pair": "Pair", "Pair › Pairing": "With a spec", "Pair › Pairing › With a spec": FLOW };
 	script = [[edit("again", "a.txt", "Alpha with retry", "Alpha tidied")]];
 	await session.prompt("Now tidy a.txt.");
 	await session.waitForIdle();
@@ -470,7 +470,7 @@ test("real Pi, approved spec: the profile is asked once and saved, a proposal wa
 	assert.match(statuses.at(-1)!, /Driver: model · Pause: after this request · Learning: off$/);
 
 	// Pairing on the spec again uses its saved profile without asking.
-	await session.prompt("/pair:exit");
+	await session.prompt("/pair --control exit");
 	await session.prompt("/pair");
 	assert.equal(profileAsked(), 2);
 	assert.match(statuses.at(-1)!, /Pairing: flow · Task: 1 \(1 of 1\) · Driver: model · Pause: after this request · Learning: off$/);

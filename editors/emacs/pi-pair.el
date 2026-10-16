@@ -176,24 +176,28 @@ The result is a vector in request order.  Never visit a file."
 
 ;; ── Pair and Spec controls ──────────────────────────────────────────────
 
-(defconst pi--pair-shortcuts
-  '(("/pair:approve" . "C-c C-a") ("/pair:tasks" . "C-c C-l")
-    ("/pair:profile" . "C-c C-s") ("/pair:exit" . "C-c C-x")
-    ;; Bare /pair is last so the longer /pair:\u2026 literals translate first.
-    ("/pair" . "C-c C-p"))
-  "Core shortcut literals and their composer bindings.")
-
 (defun pi--pair-active-p (session)
   "Return non-nil when SESSION has the core's active Pair status."
   (gethash "pair" (pi-session-statuses session)))
 
+(defun pi-pair--pairing-p (session)
+  "Return non-nil while SESSION is pairing or learning, not writing a spec."
+  (string-prefix-p "Pairing:" (or (pi--pair-active-p session) "")))
+
 (defun pi--pair-labels (options)
-  "Return OPTIONS with the tasks Pair reports as agreed or done shown in green."
+  "Decorate OPTIONS with task status and discoverable control shortcuts."
   (mapcar (lambda (option)
-            (if (and (stringp option)
-                     (or (string-search " · agreed" option) (string-search " · done" option)))
-                (propertize option 'face 'pi-pair-agreed)
-              option))
+            (let* ((label (if (and (stringp option)
+                                   (or (string-search " · agreed" option) (string-search " · done" option)))
+                              (propertize option 'face 'pi-pair-agreed)
+                            option))
+                   (command (pcase option
+                              ("Home" #'pi-pair-menu)
+                              ((or "Tasks" "Task list") #'pi-chat-list)
+                              ("Profile" #'pi-pair-profile)
+                              ("Exit Pair" #'pi-pair-exit)))
+                   (key (and command (where-is-internal command nil t))))
+              (if key (concat label (propertize (concat "  " (key-description key)) 'face 'pi-footer-dim)) label)))
           options))
 
 (defun pi--pair-heading (session)
@@ -214,62 +218,58 @@ This is presentation only; controls still require the core's active status."
                              (string-prefix-p "Pair · " heading)))
         heading))))
 
+(defun pi--pair-context (heading)
+  "Compact backend HEADING, leaving secondary profile settings in help text."
+  (let* ((parts (split-string heading " · " t))
+         (learning (member "Learning: on" parts))
+         (first (car parts))
+         (activity (cond ((string-prefix-p "Pairing" first) (if learning "Learn" "Pair"))
+                         ((string-prefix-p "Spec:" first) "Specs"))))
+    (when activity
+      (setq parts (cons activity
+                        (cons (string-trim (replace-regexp-in-string "\\`[^:]+:?" "" first))
+                              (cdr parts)))))
+    (string-join
+     (delq nil
+           (mapcar (lambda (part)
+                     (cond ((string-empty-p part) nil)
+                           ((string-match-p "\\`\\(Pause:\\|Assistance:\\|Learning:\\)" part) nil)
+                           ((string-prefix-p "Driver: " part)
+                            (concat (if (member part '("Driver: you" "Driver: human" "Driver: user"))
+                                        "user" "model") " drives"))
+                           ((equal part "Changes awaiting review") "Review pending")
+                           ((string-prefix-p "Task: " part) (concat "Task " (substring part 6)))
+                           (t part))) parts)) " · ")))
+
 (defun pi--pair-fit (heading width)
-  "Fit Pair HEADING into WIDTH, shortening names before driver/waiting state."
+  "Fit compact HEADING into WIDTH, prioritizing review, driver and task."
   (if (<= (string-width heading) width) heading
     (let* ((parts (split-string heading " · " t))
-           (critical (seq-filter (lambda (part)
-                                   (string-match-p "\\`\\(Driver:\\|Changes awaiting review\\|Tasks?:\\)" part))
-                                 parts))
+           (critical (append (when (member "Review pending" parts) (list "Review pending"))
+                             (seq-filter (lambda (part) (member part '("user drives" "model drives"))) parts)
+                             (seq-filter (lambda (part) (string-match-p "\\`Tasks?[: ]" part)) parts)))
            (rest (seq-remove (lambda (part) (member part critical)) parts)))
-      (when (member "Changes awaiting review" critical)
-        (setq critical (cons "Changes awaiting review"
-                             (remove "Changes awaiting review" critical))))
-      (let* ((first (if (and (equal (car critical) "Changes awaiting review") (< width 23))
-                        "Review pending" (car critical)))
-             (tail (string-join (append (cdr critical) rest) " · "))
-             (room (and first (- width (string-width first) 3))))
-        (if (and first (<= (string-width first) width))
-            (concat first (when (and (not (string-empty-p tail)) (>= room 2))
-                            (concat " · " (truncate-string-to-width tail room nil nil "…"))))
-          (truncate-string-to-width (or first heading) width nil nil "…"))))))
+      (truncate-string-to-width (string-join (append critical rest) " · ") width nil nil "…"))))
 
-(defun pi--pair-panel-row (label text width)
-  "Fit one labelled context TEXT row to WIDTH, keeping full text as help."
-  (let* ((prefix (if (>= width 40) (format " [%s]  " label) " "))
-         (line (if (equal label text) (format " [%s]" label)
-                 (concat prefix (pi--pair-fit text (max 0 (- width (string-width prefix))))))))
-    (propertize (truncate-string-to-width line width nil nil "…")
-                'face 'pi-footer-dim 'help-echo text)))
+(defun pi-pair--options-buffer (session)
+  "Return SESSION's active Options dialog, inline or separate."
+  (seq-find (lambda (buffer) (with-current-buffer buffer (equal pi-dialog--title "Options")))
+            (pi-dialog-buffers session)))
 
-(defun pi--pair-control-rows (session width)
-  "Return SESSION's controls in their own rows of at most WIDTH columns.
-Keep each key chord together; shorten its label only if one action cannot fit."
-  (when-let ((lines (and (pi--pair-active-p session)
-                        (alist-get "pi-pair" (pi-session-widgets session) nil nil #'equal))))
-    (let* ((full (mapconcat (lambda (line) (pi--pair-shortcut-label (pi-render-strip-ansi line))) lines " · "))
-           (prefix (if (>= width 40) " [Controls]  " " "))
-           (indent (make-string (string-width prefix) ?\s))
-           (row prefix)
-           rows)
-      (dolist (action (split-string full " · " t))
-        (setq action (if (<= width (string-width prefix)) ""
-                       (truncate-string-to-width action (- width (string-width prefix)) nil nil "…")))
-        (if (equal row prefix) (setq row (concat row action))
-          (if (<= (+ (string-width row) 3 (string-width action)) width)
-              (setq row (concat row " · " action))
-            (push row rows)
-            (setq prefix indent row (concat indent action)))))
-      (string-join (mapcar (lambda (line) (propertize line 'face 'pi-footer-dim 'help-echo full))
-                           (nreverse (cons row rows))) "\n"))))
-
-(defun pi--pair-shortcut-label (line)
-  "Show the core's contextual shortcut LINE as Emacs bindings.
-The core's literals stay in the widget itself, where controls check them."
-  (dolist (shortcut pi--pair-shortcuts line)
-    (setq line (replace-regexp-in-string
-                (concat (regexp-quote (car shortcut)) "\\([[:space:]]\\|\\'\\)")
-                (concat (cdr shortcut) "\\1") line t))))
+(defun pi--pair-panel (session heading width)
+  "Render SESSION's HEADING with only the menu entry shortcut at WIDTH."
+  (let* ((context (if (pi--pair-active-p session) (pi--pair-context heading) "Pair"))
+         (controls (and (pi-pair--pairing-p session)
+                        (not (pi-pair--options-buffer session))
+                        "C-c C-o Options"))
+         (full (concat " " context (when controls (concat " | " controls))))
+         (rows (if (<= (string-width full) width) (list full)
+                 (cons (concat " " (pi--pair-fit context (max 0 (1- width))))
+                       (when controls (list (concat " " controls))))))
+         (help (concat heading (when controls (concat "\n" controls)))))
+    (mapconcat (lambda (row)
+                 (propertize (truncate-string-to-width row width nil nil "…")
+                             'face 'pi-footer-dim 'help-echo help)) rows "\n")))
 
 (defun pi--pair-control (command)
   "Send Pair COMMAND without consuming the chat draft.
@@ -278,15 +278,14 @@ The core remains authoritative; widget availability is only a local guard."
     (unless (buffer-local-value 'pi-pair-mode (pi-session-transcript session))
       (user-error "Enable pi-pair-mode in this chat first"))
     (unless (pi--pair-active-p session) (user-error "Pair is inactive"))
-    (unless (or (equal command "/pair:exit")
-                (seq-some (lambda (line) (string-search command line))
-                          (alist-get "pi-pair" (pi-session-widgets session) nil nil #'equal)))
+    (unless (seq-some (lambda (line) (string-search command line))
+                      (alist-get "pi-pair" (pi-session-widgets session) nil nil #'equal))
       (user-error "Pair control is not currently available"))
     ;; Registered extension commands execute immediately; unknown controls must not become steering input.
     (pi--request session "prompt" `((message . ,command)))))
 
 (defun pi-pair-menu ()
-  "Open Pair's menu, as typing /pair does, without consuming the chat draft."
+  "Open Pair's Home menu without consuming the chat draft."
   (interactive)
   (let ((session (pi--current-session)))
     (unless (buffer-local-value 'pi-pair-mode (pi-session-transcript session))
@@ -295,25 +294,35 @@ The core remains authoritative; widget availability is only a local guard."
       (user-error "This Pi backend does not offer /pair"))
     (pi--request session "prompt" '((message . "/pair")))))
 
+(defun pi-pair-options ()
+  "Open Pair/Learn options; otherwise keep native transcript focus."
+  (interactive)
+  (let ((session (pi--current-session)))
+    (if (not (pi-pair--pairing-p session))
+        (pi-focus-transcript)
+      (if-let ((buffer (pi-pair--options-buffer session)))
+          (when-let ((window (get-buffer-window buffer))) (select-window window))
+        (pi--request session "prompt" '((message . "/pair --control menu")))))))
+
 (defun pi-pair-approve ()
   "Approve the core's exact pending Pair proposal, keeping the chat draft."
   (interactive)
-  (pi--pair-control "/pair:approve"))
+  (pi--pair-control "/pair --control approve"))
 
 (defun pi-pair-tasks ()
   "Open the core's Pair task list from anywhere in the session."
   (interactive)
-  (pi--pair-control "/pair:tasks"))
+  (pi--pair-control "/pair --control tasks"))
 
 (defun pi-pair-profile ()
   "Open the core's Pair profile, keeping the chat draft."
   (interactive)
-  (pi--pair-control "/pair:profile"))
+  (pi--pair-control "/pair --control profile"))
 
 (defun pi-pair-exit ()
   "Exit Pair and cancel its outstanding work, keeping the chat draft."
   (interactive)
-  (pi--pair-control "/pair:exit"))
+  (pi--pair-control "/pair --control exit"))
 
 (defconst pi--spec-directory ".pi/pi-pair/specs/"
   "Where pi keeps specs, relative to the project.")
@@ -387,20 +396,92 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
 
 (defun pi-pair--control-title-p (title)
   "Return non-nil for a code-owned Pair control TITLE."
-  (and (stringp title) (or (equal title "Pair") (string-prefix-p "Pair › " title))))
+  (and (stringp title) (or (member title '("Pair" "Home" "Options"))
+                           (string-prefix-p "Pair › " title) (string-prefix-p "Home › " title))))
 
 (defun pi-pair--separate-control-p (session title)
   "Keep controls independent during activity, and response gates while editing."
   (and (pi-pair--control-title-p title)
        (or (string-prefix-p "Pair › Pairing › Respond" title)
+           (string-prefix-p "Pair › Learn › Respond" title)
            (pi-session-busy session) (pi-session-answer session) (pi-dialog-buffers session))))
+
+(defun pi-pair--suspend-menu (session)
+  "Suspend SESSION's idle inline controls; return a once-only restore/discard function."
+  (let ((chat (pi-session-transcript session)))
+    (when (and (buffer-live-p chat) (not (pi-session-busy session))
+               (not (pi-session-answer session)) (= (length (pi-dialog-buffers session)) 1))
+      (with-current-buffer chat
+        (when (and pi-dialog--start (eq pi-dialog--owner session)
+                   (or (not pi-dialog--questions)
+                       (and (string-suffix-p " › Profile" (or pi-dialog--heading ""))
+                            (seq-every-p (lambda (question) (nth 3 question)) pi-dialog--questions)))
+                   (not pi-dialog--permission) (not pi-dialog--timer) (not pi-dialog--review)
+                   (pi-pair--control-title-p (or pi-dialog--heading pi-dialog--title))
+                   (not (string-suffix-p " › Allow write" pi-dialog--title)))
+          (let* ((request `((id . ,(car pi-dialog--request))))
+                 (process (pi-session-process session))
+                 (callback pi-dialog--callback)
+                 (expanded pi-dialog--expanded)
+                 (answers pi-dialog--answers) (tab pi-dialog--tab) (index pi-dialog--index)
+                 (arguments (list :title (or pi-dialog--heading pi-dialog--title)
+                                  :questions pi-dialog--questions :options pi-dialog--options :values pi-dialog--values
+                                  :detail pi-dialog--detail :callback callback :menu pi-dialog--menu
+                                  :current pi-dialog--current :selected pi-dialog--index
+                                  :search pi-dialog--search :counter pi-dialog--counter))
+                 used)
+            (setq pi-dialog--callback nil)
+            (pi-dialog-cancel)
+            (lambda (restore)
+              (unless used
+                (setq used t)
+                (when (and (buffer-live-p chat) (not (pi-session-quitting session))
+                           (eq process (pi-session-process session))
+                           (or (null process) (process-live-p process)))
+                  (with-current-buffer chat
+                    (if (and restore (pi--pair-active-p session) (not pi-dialog--request))
+                        (progn
+                          (apply #'pi--open-dialog session request arguments)
+                          (when answers
+                            (setq pi-dialog--answers answers)
+                            (pi-dialog--set-tab tab))
+                          (setq pi-dialog--expanded expanded pi-dialog--index index)
+                          (pi-dialog--render))
+                      (when callback
+                        (let ((pi-dialog--opening t)) (funcall callback nil))))))))))))))
 
 (defun pi-pair--open-control (session request &rest arguments)
   "Open Pair controls without answering SESSION's pending questions or permissions."
-  (let* ((separate (pi-pair--separate-control-p session (plist-get arguments :title)))
-         (buffer (apply #'pi--open-dialog session request :separate separate arguments)))
+  (let* ((title (plist-get arguments :title))
+         (resume (when (or (equal title "Options") (and title (string-suffix-p " › Profile" title)))
+                   (pi-pair--suspend-menu session)))
+         (callback (plist-get arguments :callback))
+         (arguments (if resume
+                        (plist-put arguments :callback
+                                   (lambda (choice)
+                                     (let ((back (and (not (bound-and-true-p pi-dialog--opening))
+                                                      (or (not (equal title "Options")) (null choice)
+                                                          (equal choice "Profile")))))
+                                       (unless back (funcall resume nil))
+                                       (unwind-protect (when callback (funcall callback choice))
+                                         (when back (funcall resume t))))))
+                      arguments))
+         (separate (pi-pair--separate-control-p session title))
+         (arguments (if (and title (string-match-p "\\`Pair\\(?: ›\\|\\'\\)" title))
+                        (plist-put arguments :title (concat "Home" (substring title 4)))
+                      arguments))
+         (buffer (condition-case error
+                     (apply #'pi--open-dialog session request :separate separate arguments)
+                   (error (when resume (funcall resume t)) (signal (car error) (cdr error))))))
     (when separate
-      (with-current-buffer buffer (pi-pair-control-mode 1)))
+      (with-current-buffer buffer
+        (pi-pair-control-mode 1)
+        (when (equal title "Options")
+          ;; Mode lines cannot wrap the navigation and Exit hints.
+          (setq pi-dialog--footer nil)
+          (setq-local mode-line-format '(:eval (pi--footer)))
+          (pi-dialog--render)
+          (pi-dialog--fit))))
     buffer))
 
 (defun pi-pair--ui-request (session request)
@@ -412,14 +493,28 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
      ((and (equal method "input") (stringp title) (string-prefix-p "pi-pair:v1:" title))
       (pi--adapter-request session request)
       t)
-     ((and (pi-pair--separate-control-p session title) (member method '("select" "input")))
+     ((and (pi-pair--control-title-p title)
+           (or (equal method "select")
+               (and (equal method "input") (pi-pair--separate-control-p session title))))
       (let ((buffer
              (if (equal method "select")
                  (pi-pair--open-control
                   session request :title title
                   :options (pi--pair-labels (alist-get 'options request)) :values (alist-get 'options request)
                   :callback (lambda (choice)
-                              (pi--respond session id (if choice `((value . ,choice)) '((cancelled . t))))))
+                              (when (equal title "Options")
+                                (when choice
+                                  ;; A destination replaces old menus; Esc leaves them untouched.
+                                  (dolist (other (pi-dialog-buffers session))
+                                    (with-current-buffer other
+                                      (when (and (not pi-dialog--questions) (not pi-dialog--permission)
+                                                 (pi-pair--control-title-p pi-dialog--title)
+                                                 (not (string-suffix-p " › Allow write" pi-dialog--title)))
+                                        (pi-dialog-cancel)))))
+                                (pi--draw-widgets session))
+                              (pi--respond session id (if (and choice (not (equal choice "Exit Pair")))
+                                                         `((value . ,choice)) '((cancelled . t))))
+                              (when (equal choice "Exit Pair") (pi-pair-exit))))
                (pi-pair--open-control
                 session request :title title
                 :questions (list (list "Input" (or (alist-get 'placeholder request) "Your request") nil))
@@ -435,15 +530,10 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
     ('border (when (pi--pair-heading session) 'pi-pair-border))
     ('panel
      (when-let ((heading (pi--pair-heading session)))
-       (let* ((width (max 1 value))
-              (split (string-match " · Driver: " heading))
-              (work (if (not (pi--pair-active-p session)) "Pair"
-                      (if split (substring heading 0 split) heading)))
-              (profile (and split (substring heading (+ split 3)))))
-         (string-join
-          (delq nil (list (pi--pair-panel-row "Pair" work width)
-                          (when profile (pi--pair-panel-row "Profile" profile width))
-                          (pi--pair-control-rows session width))) "\n"))))
+       (pi--pair-panel session heading (max 1 value))))
+    ('dialog-hint (when (and (pi-pair--pairing-p session) (buffer-live-p value)
+                            (with-current-buffer value (equal pi-dialog--title "Options")))
+                    "C-c C-x exit"))
     ('hide-widget (equal value "pi-pair"))
     ('hide-status (equal value "pair"))
     ('working (when (pi--pair-active-p session) " Pairing…"))
@@ -462,14 +552,15 @@ OLD is the previous status.  Backend Pair exit does not clear annotations."
       (pi--cancel-answer session))))
 
 (defun pi--pair-exit-command-p (text)
-  "Return non-nil if TEXT is the /pair:exit command."
+  "Return non-nil if TEXT invokes Pair's exit control."
   (let ((case-fold-search nil))
-    (and (stringp text) (string-match-p "\\`/pair:exit[ \t\n]*\\'" text))))
+    (and (stringp text)
+         (string-match-p "\\`/pair[ \t\n]+--control[ \t\n]+exit[ \t\n]*\\'" text))))
 
 (defun pi-pair--validate-prompt (session text)
   "Check SESSION's unsaved specs before ordinary TEXT, not backend controls."
-  (unless (member (string-trim text)
-                  '("/pair" "/pair:exit" "/pair:approve" "/pair:tasks" "/pair:profile"))
+  (unless (or (equal (string-trim text) "/pair")
+              (string-match-p "\\`/pair[ \t\n]+--control\\(?:[ \t\n]\\|\\'\\)" (string-trim text)))
     (pi--check-unsaved-specs session)))
 
 (defun pi-pair--request (session type fields send fail)
@@ -521,6 +612,7 @@ SEND continues once; FAIL retains the draft and blocks exit."
   :doc "Pair controls for an opted-in chat."
   "C-c C-a" #'pi-pair-approve
   "C-c C-p" #'pi-pair-menu
+  "C-c C-o" #'pi-pair-options
   "C-c C-l" #'pi-chat-list
   "C-c C-s" #'pi-pair-profile
   "C-c C-x" #'pi-pair-exit)

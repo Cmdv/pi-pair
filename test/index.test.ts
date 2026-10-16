@@ -6,12 +6,12 @@ import pair from "../src/index.ts";
 test("Pair restores on/off; while it is on, the model may not edit, and after Stop it is ordinary Pi", async () => {
 	const handlers = new Map<string, (...args: any[]) => any>();
 	let command!: Parameters<ExtensionAPI["registerCommand"]>[1];
-	let exit!: Parameters<ExtensionAPI["registerCommand"]>[1];
+	const registered: string[] = [];
 	const messages: { content: unknown; options: unknown }[] = [];
 	let activeTools = ["read", "pair_show_code"];
 	const api: Partial<ExtensionAPI> = {
 		on(name, handler) { handlers.set(name, handler); return () => {}; },
-		registerCommand(name, options) { if (name === "pair") command = options; if (name === "pair:exit") exit = options; },
+		registerCommand(name, options) { registered.push(name); if (name === "pair") command = options; },
 		registerTool() {},
 		registerMessageRenderer() {},
 		getActiveTools: () => activeTools,
@@ -22,6 +22,7 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 		sendMessage(message, options) { messages.push({ content: message.content, options }); },
 	};
 	pair(api as ExtensionAPI);
+	assert.deepEqual(registered, ["pair"]);
 
 	let idle = true;
 	let savedPair = false;
@@ -30,7 +31,7 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 		cwd: "/no-project", hasUI: true,
 		isIdle: () => idle, hasPendingMessages: () => false, abort: () => { idle = true; }, waitForIdle: async () => {},
 		sessionManager: { getSessionId: () => "test", getBranch: () => [{ type: "custom", customType: "pi-pair", data: { pair: savedPair } }] },
-		ui: { setStatus() {}, notify() {}, select: async (title: string, options: string[]) => title === "Pair" ? "Pairing"
+		ui: { setStatus() {}, notify() {}, select: async (title: string, options: string[]) => title === "Pair" ? "Pair"
 			: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec" : options[0] },
 	} as unknown as ExtensionCommandContext;
 	const prompt = async () => (await handlers.get("before_agent_start")!({ systemPrompt: "base" }, ctx))?.systemPrompt;
@@ -50,7 +51,7 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 	assert.deepEqual(messages.map(({ options }) => options), [{ triggerTurn: false }, { triggerTurn: false }]);
 
 	idle = false;
-	await exit.handler("", ctx);
+	await command.handler("--control exit", ctx);
 	assert.equal(await prompt(), undefined);
 	assert.match(String(messages.at(-1)!.content), /Exited Pair/);
 	assert.deepEqual(messages.at(-1)!.options, { triggerTurn: false });

@@ -192,7 +192,7 @@
   ;; RPC filters preserve current-buffer; keyboard commands use the selected view.
   (set-buffer (window-buffer (selected-window))))
 
-(ert-deftest pi-preview-cycles-files-keeps-enter-and-clears-on-q ()
+(ert-deftest pi-preview-cycles-files-keeps-enter-and-clears-on-escape ()
   (pi-test--with-notes
     (pi--set-input session "unfinished draft")
     (pi-test--present-files session "a.txt" "b.txt" "code.txt")
@@ -229,8 +229,9 @@
         (pi-locations-previous)
         (let ((highlights (list (make-overlay 1 2 source) (make-overlay 1 2 kept))))
           (setf (pi-pair-highlights session) highlights)
-          (should (eq (key-binding "q") #'pi-locations-quit))
-          (call-interactively (key-binding "q"))
+          (should-not (eq (key-binding (kbd "q")) #'pi-locations-quit))
+          (should (eq (key-binding (kbd "<escape>")) #'pi-locations-quit))
+          (call-interactively (key-binding (kbd "<escape>")))
           (should-not (seq-some #'overlay-buffer highlights)))
         (should (buffer-live-p kept))
         (should (buffer-live-p source))
@@ -268,7 +269,7 @@
             (should (buffer-modified-p))
             (should (string-suffix-p "unsaved" (buffer-string)))))))))
 
-(ert-deftest pi-preview-q-preserves-replacement-windows-and-other-sessions ()
+(ert-deftest pi-preview-escape-preserves-replacement-windows-and-other-sessions ()
   (pi-test--with-notes
     (let ((other (pi-session--make :directory directory :name "peer")))
       (pi--make-buffers other)
@@ -697,6 +698,15 @@
     (should-not pi--note-timer)
     (should (zerop (hash-table-count (pi-pair-annotations session))))))
 
+(ert-deftest pi-note-pane-escape-closes-without-overriding-normal-q ()
+  (with-temp-buffer
+    (pi-note-view-mode)
+    (when (require 'evil nil t) (evil-local-mode 1))
+    (should (eq (key-binding (kbd "<escape>")) #'pi-note-close))
+    (should-not (eq (key-binding (kbd "q")) #'pi-note-close))
+    (should (eq (lookup-key pi-note-view-mode-map (kbd "q")) (lookup-key special-mode-map (kbd "q"))))
+    (should (string-search "Esc close" pi--context-controls))))
+
 (ert-deftest pi-note-close-open-toggles-and-restores-keys-on-leaving ()
   (pi-test--with-notes
     (let ((note (pi-test--note session "note" 1 2))
@@ -774,8 +784,9 @@
         (should (string-match-p "^code\\.txt$" (buffer-string)))
         (should (string-match-p "  1  one" (buffer-string)))
         (should (string-match-p "  3–4  three" (buffer-string)))
-        ;; q dismisses notes but leaves pre-existing source buffers open.
-        (call-interactively (key-binding "q"))
+        ;; Escape dismisses notes but leaves pre-existing source buffers open.
+        (should (string-search "Esc clear/close" pi--context-controls))
+        (call-interactively (key-binding (kbd "<escape>")))
         (should-not (window-live-p pane))
         (should-not (buffer-live-p buffer))
         (should (eq origin (selected-window)))))))

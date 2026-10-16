@@ -48,7 +48,7 @@ test("breadcrumbs and Back follow a toy tree one level at a time; root has no Ba
 	for (const { title, rows } of h.seen) assert.equal(rows.at(-1) === "← Back", title !== "Pair");
 });
 
-test("undefined select (Esc or q) closes the entire tree, not just its leaf", async () => {
+test("undefined select (Esc) closes the entire tree, not just its leaf", async () => {
 	const h = tree(["Branch", "Leaf", undefined]);
 	assert.equal(await h.home(), "closed");
 	assert.equal(h.seen.length, 3);

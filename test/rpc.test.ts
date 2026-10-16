@@ -74,7 +74,7 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 								});
 							}
 							if (event.type === "extension_ui_request" && event.method === "select" && event.title === "Pair") {
-								send({ type: "extension_ui_response", id: event.id, value: "Pairing" });
+								send({ type: "extension_ui_response", id: event.id, value: "Pair" });
 							}
 							if (event.type === "extension_ui_request" && event.method === "select" && event.title === "Pair › Pairing") {
 								send({ type: "extension_ui_response", id: event.id,
@@ -92,12 +92,12 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 							if (event.type === "response") {
 								assert.equal(event.success, true, event.error);
 								if (event.id === "commands") {
-									assert.ok(event.data.commands.some((command: any) => command.name === "pair"));
+									assert.deepEqual(event.data.commands.filter((command: any) => command.name.startsWith("pair")).map((command: any) => command.name), ["pair"]);
 									send({ id: "mode", type: "prompt", message: "/pair" });
 								}
 								if (event.id === "mode") {
 									modeDone = true;
-									if (response === "valid") send({ id: "clear", type: "prompt", message: "/pair:clear all" });
+									if (response === "valid") send({ id: "clear", type: "prompt", message: "/pair --control clear all" });
 								}
 								if (event.id === "clear") clearDone = true;
 							}
@@ -120,9 +120,9 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			const warnings = events.filter((event) => event.notifyType === "warning");
 			assert.equal(warnings.length, expectsWarning ? 1 : 0);
 			if (expectsWarning) assert.match(warnings[0].message, /Pairing adapter unavailable/);
-			assert.ok(events.some((event) => event.statusKey === "pair" && /Pairing.*Driver: you/.test(event.statusText ?? "")));
+			assert.ok(events.some((event) => event.statusKey === "pair" && /Pairing.*Driver: user/.test(event.statusText ?? "")));
 			assert.deepEqual(events.filter((event) => event.method === "select" && PROFILE.some((question) => event.title.includes(question))).map((event) => event.options[0]),
-				["You (current)", "Hints (current)", "After each small change (current)", "Off (current)"]);
+				["User (current)", "Hints (current)", "After each small change (current)", "Off (current)"]);
 			assert.equal(events.some((event) => event.type === "agent_start" || event.type === "extension_error"), false);
 		});
 	}

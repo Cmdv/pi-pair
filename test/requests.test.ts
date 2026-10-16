@@ -24,7 +24,7 @@ test("contracts retain the developer's scope and explicit instructions under eit
 test("while the developer drives, assistance covers code, investigation and debugging, and each checkpoint is defined", () => {
 	const human = (assistance: Profile["assistance"], checkpoint: Profile["checkpoint"] = "each_step", show = true) =>
 		pairContract(request, profile("human", assistance, checkpoint), false, show);
-	assert.match(human("hints"), /^Profile: human drives · hints · After each small change\.$/m);
+	assert.match(human("hints"), /^Profile: user drives · hints · After each small change\.$/m);
 	assert.match(human("hints"), /The developer drives: don't edit files\./);
 	assert.match(human("hints"), /Assistance covers code, investigation and debugging\./);
 	assert.match(human("hints", "each_step", false), /Annotated presentation is unavailable: explain the relevant code with path:line in text\./);
@@ -67,7 +67,7 @@ test("learning is a separate preference: it adds concept guidance without compul
 	const learn = (driver: Profile["driver"], assistance: Profile["assistance"] = "hints") =>
 		pairContract(request, profile(driver, assistance, "each_step", "on"), false, true);
 	// It is an independent dimension in the status line.
-	assert.match(learn("human"), /^Profile: human drives \u00b7 hints \u00b7 After each small change \u00b7 learning\.$/m);
+	assert.match(learn("human"), /^Profile: user drives \u00b7 hints \u00b7 After each small change \u00b7 learning\.$/m);
 	// Learning-on hints drop the mandatory hypothesis so assessment stays opt-in; non-learning hints keep it.
 	assert.match(learn("human"), /Hints: point to where to look, without code that completes the step\./);
 	assert.doesNotMatch(learn("human"), /ask for their hypothesis/);

@@ -454,10 +454,10 @@ floating frame is gone."
 (define-derived-mode pi-note-view-mode special-mode "Pi note"
   "Read a note in a source-local pane, with the usual note controls."
   (setq pi--context-title "Pi note · "
-        pi--context-controls pi--note-controls)
+        pi--context-controls (concat pi--note-controls " · Esc close"))
   (add-hook 'window-size-change-functions #'pi--fit-context nil t))
 
-(define-key pi-note-view-mode-map (kbd "q") #'pi-note-close)
+(define-key pi-note-view-mode-map (kbd "<escape>") #'pi-note-close)
 
 (add-hook 'pi-note-view-mode-hook #'pi--context-mode-setup 90)
 
@@ -788,7 +788,7 @@ The core's history is kept."
 
 ;; ── Locations pane ───────────────────────────────────────
 
-(defconst pi--locations-controls "n/p preview · RET keep/open · r reply · d dismiss · q clear/close")
+(defconst pi--locations-controls "n/p preview · RET keep/open · r reply · d dismiss · Esc clear/close")
 
 (defvar-keymap pi-locations-mode-map
   :doc "Keys for the annotation locations pane."
@@ -803,7 +803,7 @@ The core's history is kept."
   "RET" #'pi-locations-visit
   "r" #'pi-locations-reply
   "d" #'pi-locations-dismiss
-  "q" #'pi-locations-quit)
+  "<escape>" #'pi-locations-quit)
 
 (define-derived-mode pi-locations-mode special-mode "Pi locations"
   "Pi's annotations grouped by file; the window above follows the selection.
@@ -845,6 +845,7 @@ The core's history is kept."
 
 (with-eval-after-load 'evil
   (when (fboundp 'evil-set-initial-state)
+    (evil-set-initial-state 'pi-note-view-mode 'emacs)
     (evil-set-initial-state 'pi-locations-mode 'emacs)))
 
 (defun pi--locations-buffer (session)

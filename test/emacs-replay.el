@@ -58,7 +58,7 @@
               (pi--ui-request session request)
               (when-let ((dialog (car (pi-dialog-buffers session))))
                 (with-current-buffer dialog
-                  (unless (string-search "Pair › Pairing › Profile\n\n←" (buffer-string))
+                  (unless (string-search "Home › Pairing › Profile\n\n←" (buffer-string))
                     (error "Ask title missing above tabs"))
                   (let ((closed (nth 3 (car pi-dialog--questions))))
                     (unless (eq (not (member "Other…" pi-dialog--options)) closed)
@@ -103,7 +103,7 @@
             (cl-letf (((symbol-function 'pi--open-dialog)
                        (lambda (_session _request &rest args)
                          (funcall (plist-get args :callback) nil))))
-              (dolist (command '("/pair" "/pair:clear all"))
+              (dolist (command '("/pair" "/pair --control clear all"))
                 (pi--request-sync session "prompt" `((message . ,command)))))
             (unless (and (zerop (hash-table-count (pi-pair-annotations session)))
                          (= 1 (hash-table-count (pi-pair-annotations peer))))

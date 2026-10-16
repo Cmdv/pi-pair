@@ -5,7 +5,7 @@ import type { Answers, Question } from "./ask.ts";
 import { profileSchema, type Profile } from "./state.ts";
 export type { Profile };
 
-export const DRIVERS: Record<Profile["driver"], string> = { human: "You", model: "The model" };
+export const DRIVERS: Record<Profile["driver"], string> = { human: "User", model: "The model" };
 export const HELP: Record<Profile["assistance"], string> = { hints: "Hints", examples: "Examples", solution: "Solution" };
 export const CHECKPOINTS: Record<Profile["checkpoint"], string> = { each_step: "After each small change", after_slice: "After completing this request" };
 export const LEARNING: Record<NonNullable<Profile["learning"]>, string> = { off: "Off", on: "On" };
@@ -15,13 +15,13 @@ export const learns = (profile: Profile) => profile.learning === "on";
 export const STARTING: Profile = { driver: "human", assistance: "hints", checkpoint: "each_step", learning: "off" };
 
 export const describe = (profile: Profile) =>
-	`${profile.driver === "human" ? "human drives" : "model drives"} · ${profile.assistance} · ${CHECKPOINTS[profile.checkpoint]}`
+	`${profile.driver === "human" ? "user drives" : "model drives"} · ${profile.assistance} · ${CHECKPOINTS[profile.checkpoint]}`
 	+ (learns(profile) ? " · learning" : "");
 
 const TABS: { key: keyof Profile; label: string; question: string; values: Record<string, string> }[] = [
 	{ key: "driver", label: "Who's driving", question: "Who writes the code?", values: DRIVERS },
 	{ key: "assistance", label: "Assistance", question: "How much help while you drive?", values: HELP },
-	{ key: "checkpoint", label: "Checkpoint", question: "When should the model pause?\nA request is one message: Implement task asks for that task; a typed message may ask for less. Neither starts another task. Pausing ends request edit access, not task approval. Full review normally waits for task hand-back; interim summaries stay brief. Testing cadence is separate.\nYour choices are saved only when you Submit. Your next message or task request will use them. Switching to You stops model edits immediately.", values: CHECKPOINTS },
+	{ key: "checkpoint", label: "Checkpoint", question: "When should the model pause?\nA request is one message: Implement task asks for that task; a typed message may ask for less. Neither starts another task. Pausing ends request edit access, not task approval. Full review normally waits for task hand-back; interim summaries stay brief. Testing cadence is separate.\nYour choices are saved only when you Submit. Your next message or task request will use them. Switching to User stops model edits immediately.", values: CHECKPOINTS },
 	{ key: "learning", label: "Learning", question: "Learning support?\nOn explains the concept behind the next step and leaves reasoning and code to you; it does not quiz you. Off keeps the plain flow. Independent of assistance.", values: LEARNING },
 ];
 const MARK = / \((current|proposed)\)$/;

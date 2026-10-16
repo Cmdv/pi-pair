@@ -27,7 +27,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 			const offered: string[][] = [];
 			const seen: any[][] = [];
 			let script: any[][] = [];
-			let driver = mode === "model" ? "The model" : "You";
+			let driver = mode === "model" ? "The model" : "User";
 			let pairingMenus = 0;
 			const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 			const agentDir = join(cwd, "agent");
@@ -67,7 +67,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 			await session.setModel(session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
 			await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
 				setStatus() {}, notify() {}, input: async () => undefined,
-				select: async (title: string, options: string[]) => title === "Pair" ? "Pairing"
+				select: async (title: string, options: string[]) => title === "Pair" ? "Pair"
 					: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec"
 					: title.includes("Who writes the code?") ? options.find((option) => option.startsWith(driver))
 					: title.includes("How much help while you drive?") || title.includes("When should the model pause?") ? options[0] : undefined,
@@ -103,14 +103,14 @@ for (const mode of ["human", "model", "spec"] as const) {
 				if (activation === "dynamic without fetching") assert.ok(!contract.includes('"fetch_content"'));
 				assert.ok(!session.getActiveToolNames().includes("bash"));
 			} else {
-				driver = driver === "You" ? "The model" : "You";
-				await session.prompt("/pair:profile");
+				driver = driver === "User" ? "The model" : "User";
+				await session.prompt("/pair --control profile");
 			}
 			// Settling, switching profiles and a new request must not discard tools the loader enabled.
 			script = [[call("again", "web_search", { value: "Public API examples" })]];
 			await session.prompt("Find an example too.");
 			assert.equal(result("again")?.isError, false);
-			await session.prompt("/pair:exit");
+			await session.prompt("/pair --control exit");
 			for (const name of enabled) assert.ok(session.getActiveToolNames().includes(name), name);
 			if (activation === "dynamic without fetching") {
 				assert.ok(session.getAllTools().every((tool) => tool.name !== "fetch_content"));

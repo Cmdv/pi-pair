@@ -16,6 +16,8 @@ pi-pair without a plugin: everything works, and locations come as
   - `buffer_state`: unsaved changes (`TextDocument.isDirty`).
   - The edit preview on permission prompts (`vscode.diff`).
 - Name and version in the handshake come from `vscode.version`.
+- Shortcuts use the shared `/pair --control <action>` route; no additional Pi
+  commands are registered for this editor.
 
 ## To check
 

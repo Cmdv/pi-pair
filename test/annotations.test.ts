@@ -24,6 +24,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 		getAllTools: () => [{ name: "read", sourceInfo: { source: "builtin", path: "<builtin:read>" } }] as any,
 	};
 	pair(api as ExtensionAPI);
+	assert.deepEqual([...commands.keys()], ["pair"]);
 
 	let capabilities = ["present", "annotate", "clear"]; 
 	let showWhenOff: boolean | undefined;
@@ -41,7 +42,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 		ui: {
 			setStatus() {},
 			notify(...args: unknown[]) { notices.push(args); },
-			select: async (title: string, options: string[]) => title === "Pair" ? "Pairing"
+			select: async (title: string, options: string[]) => title === "Pair" ? "Pair"
 				: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec" : options[0],
 			async input(title: string, body: string) {
 				const method = title.split(":").at(-1)!;
@@ -56,7 +57,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	};
 	const call = (params: unknown, signal?: AbortSignal) => tools.get("pair_show_code")!.execute("call-1", params as never, signal, undefined, ctx);
 	const run = (signal?: AbortSignal) => call({ mode: "annotate", ranges: [{ path: "src/one.ts", start_line: 4, note: "A useful note" }] }, signal);
-	const clear = (args: string) => commands.get("pair:clear")!.handler(args, ctx);
+	const clear = (args: string) => commands.get("pair")!.handler(`--control clear ${args}`, ctx);
 	const annotations = () => entries.filter((entry) => entry.type === "pi-pair-annotation");
 	const guidance = async () => {
 		const text = "Explain this code without editing.";
@@ -125,7 +126,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	assert.deepEqual(calls.at(-1), { method: "clear", args: { ids: [note.id] } });
 	assert.deepEqual(entries.at(-1), { type: "pi-pair-clear", data: { ids: [note.id] } });
 	const count = calls.length;
-	await commands.get("pair:exit")!.handler("", ctx);
+	await commands.get("pair")!.handler("--control exit", ctx);
 	assert.equal(asking, false);
 	assert.equal(calls.length, count); // Off hides the tool, but does not clear existing notes.
 	assert.deepEqual(activeTools, ["read", "another_tool"]);

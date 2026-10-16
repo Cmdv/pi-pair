@@ -110,14 +110,37 @@ No new wire envelope is needed for controls. Core status key `pair` identifies
 home (`Pair`), Spec or Pairing and the selected task when applicable; it is not
 an edit grant. Removing it restores ordinary Pi styling without disconnecting
 the editor or clearing persistent annotations. Widget `pi-pair` lists contextual
-slash commands on one line. Home offers `/pair Menu` and `/pair:exit Exit Pair`
-without requiring a profile. `/pair:approve`
-appears only when there is something to approve, `/pair:tasks` when tasks exist,
-`/pair:profile` while pairing (not in Spec), `/pair:respond` while a user-driving,
-**Learning**-on response chooser is pending, and `/pair:exit` while Pair is active. Frontends
-may bind keys to these commands, preserving an existing composer draft. The
-backend remains authoritative. Registered extension commands execute immediately:
-send Tasks/Profile as `prompt` commands without `streamingBehavior: "steer"`.
+control invocations on one line. Home offers `/pair Menu` and
+`/pair --control exit Exit Pair` without requiring a profile. An
+`/pair --control approve` action appears only when there is something to approve,
+`tasks` when tasks exist, `profile` while pairing (not in Spec), `respond` while a
+user-driving, **Learning**-on response chooser is pending, and `exit` while Pair
+is active. Frontends may bind keys to these invocations, preserving an existing
+composer draft. Match the complete control prefix before its display label;
+never rewrite an unbound `/pair --control …` action as the bare Menu shortcut.
+
+**Only `pair` is registered as a Pi command.** Every editor uses the same route:
+
+```json
+{"type":"prompt","message":"/pair --control tasks"}
+```
+
+Actions are `menu`, `approve`, `tasks`, `profile`, `respond`, `exit`, `next` and `clear`.
+All take no further arguments except `clear`, which requires `all` or annotation
+IDs. During Pairing/Learning, `menu` opens a separate Options chooser containing
+Home, Task list (with a spec), Profile and Exit Pair. It does not append these
+actions to normal task menus. `/pair` opens Home and `/pair <name>` opens a spec. `--control` is
+reserved at the start of the arguments; unknown/malformed controls are refused
+without starting an activity or a model turn. Retired `/pair:*` input is also
+refused without reaching the model. No aliases or completion filters are used.
+Update the backend and adapters together; the control widget literals changed,
+but the v1 JSON adapter envelopes and schemas did not.
+
+The backend remains authoritative. `/pair` executes immediately even during
+streaming: dispatch control arguments before the normal menu's wait-for-idle
+path, and send Tasks/Profile without `streamingBehavior: "steer"`. Exit must
+retain abort/queue-clearing semantics rather than waiting behind busy work.
+Controls are routing, not permission grants; existing backend validations apply.
 Browsing never starts work or changes the active target. Explicit work/mutation
 actions use one backend pending slot and dispatch only after settlement and
 captured-context validation. Status key `pair-pending` shows the queued action;
@@ -139,12 +162,15 @@ ended request, and clears on the next request without changing completion.
 **Assistance** appears only for the developer-driving profile. Settings remain
 subject to next-request timing; status text is never a grant.
 
-The Emacs add-on uses the existing status/widget hooks: separate muted **Pair**,
-**Profile** and **Controls** rows below the bottom rule, with metrics left in the
-native footer. Controls wrap as whole actions; unknown slash commands retain their
-literal spelling. Narrow layouts prioritize driver and pending review (compactly
-**Review pending**) over long names/secondary settings; full text stays in help.
-Group labels may disappear at narrow widths. No new wire envelope is introduced.
+The Emacs add-on uses the existing status/widget hooks: one compact context/control
+row below the bottom rule, or at most two at narrow widths, with metrics left in
+the native footer. Only the active Pair/Specs/Learn activity appears. The `|`
+divider is used only for the one-row layout. The `C-c C-o Options` entry appears
+only during Pairing/Learning and is hidden inside the Options chooser. That
+chooser's hint includes `C-c C-x exit`; Home is separately bound to `C-c C-p`.
+The raw RPC widget remains availability data for direct-control guards. Narrow
+layouts prioritize driver and **Review pending** over long names/secondary
+settings; full text stays in help. No new wire envelope is introduced.
 
 The profile dialog is an `ask` with a breadcrumb `title` and four `closed`
 questions
@@ -155,12 +181,12 @@ framework that still sends three answers keeps learning unchanged.
 
 For user-driving with **Learning on**, core schedules one ordinary `select` after
 an eligible guidance/review request settles, outside the notification lifecycle.
-Pi remains idle while it is open. Title starts `Pair › Pairing › Respond`; options
+Pi remains idle while it is open. Title starts `Pair › Learn › Respond`; options
 are exactly **Continue**, **I’ve made the edit**, **Explain that differently**,
 **Give me a hint**, and **I have a specific request**. Continue gives the next bounded
 guidance step after an explanation, without requiring or claiming a reviewed edit.
 The first four dispatch one guidance-only request; the fifth opens `input` titled
-`Pair › Pairing › Respond › Specific request`
+`Pair › Learn › Respond › Specific request`
 with no prefill. Selection alone, cancel and blank input make no model call.
 Emacs keeps these controls separate even while idle so the composer/source remain
 editable. Neither dialog consumes an existing draft or model-owned answer.
@@ -168,7 +194,7 @@ editable. Neither dialog consumes an existing draft or model-owned answer.
 The same chooser returns after continuation, success, error, explanation, hint or a final-step
 response, never approving/completing or advancing to another task. Review uses
 saved code seen in the latest guidance; missing, unchanged, unsaved or uncheckable
-context must not be treated as a successful edit. `/pair:respond` only reopens this
+context must not be treated as a successful edit. The `respond` control only reopens this
 pending chooser after cancellation. Replies are checked against the captured
 request, task/spec version, profile and session; duplicate settlements cannot
 open a second gate. New requests or changed scope invalidate stale replies.
@@ -199,7 +225,7 @@ Failed tools, interruptions and later external changes remain immediately visibl
 
 Profile choices stay unsaved until Submit; `(current)` marks the saved value,
 not a queued switch. Submit saves settings for the next message or task request;
-switching to You revokes model editing immediately. Permission increases and other settings cannot change a running
+switching to User revokes model editing immediately. Permission increases and other settings cannot change a running
 request's captured contract. No frontend answer grants anything the core has not
 validated, and a cancelled, stale or failed save grants nothing.
 Visible `customType: "pi-pair"` messages carry full prompt/save/handoff text;
@@ -235,7 +261,8 @@ The ID list must be non-empty and unique. Unknown IDs and an already-empty
 set are successful no-ops. Clear only this Pi connection's annotations, not
 other clients' overlays or the developer's unrelated editor state.
 
-The core exposes `/pair:clear all` and `/pair:clear <id> [id ...]`, including
+The shared route accepts `/pair --control clear all` and
+`/pair --control clear <id> [id ...]`, including
 while pairing is off. Switching off alone never clears annotations. Confirmed
 annotate/clear actions are recorded in the core session; display replay is
 not automatic. The editor holds display state, not the authoritative history.

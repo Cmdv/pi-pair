@@ -12,7 +12,7 @@ export type Connected = { send: Send; capabilities: Set<string>; signal: AbortSi
 const range = ({ path, start_line, end_line }: RangeInput): Range => ({ path, start_line, end_line: end_line ?? start_line });
 const plural = (count: number) => `${count} range${count === 1 ? "" : "s"}`;
 
-/** pair_show_code and /pair:clear.  ALLOWED says whether showing code is on now; CONNECT
+/** Register pair_show_code and return the annotation-clear control. ALLOWED says whether showing code is on now; CONNECT
  * resolves the adapter or throws; CURRENT identifies it, so a stale failure stays quiet. */
 export function registerShow(pi: ExtensionAPI, allowed: (ctx: ExtensionContext) => boolean | AbortSignal, connect: (capability: "show" | "present" | "clear") => Promise<Connected>, current: () => unknown) {
 	pi.registerTool({
@@ -47,25 +47,22 @@ export function registerShow(pi: ExtensionAPI, allowed: (ctx: ExtensionContext) 
 		},
 	});
 
-	pi.registerCommand("pair:clear", {
-		description: "Clear editor annotations: all or a list of annotation IDs (also works while pairing is off)",
-		handler: async (args, ctx) => {
-			const ids = args.trim().split(/\s+/);
-			if (!args.trim() || (ids.includes("all") && ids.length !== 1)) {
-				ctx.ui.notify("Usage: /pair:clear all | <id> [id ...]", "warning");
-				return;
-			}
-			const selection: Clear = ids[0] === "all" ? { all: true } : { ids };
-			const pending = current();
-			try {
-				const connected = await connect("clear");
-				await clear(connected.send, selection, connected.signal);
-				connected.signal.throwIfAborted();
-				pi.appendEntry("pi-pair-clear", selection);
-				ctx.ui.notify("Cleared editor annotations.", "info");
-			} catch (error) {
-				if (pending === current()) ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
-			}
-		},
-	});
+	return async (args: string, ctx: ExtensionContext): Promise<void> => {
+		const ids = args.trim().split(/\s+/);
+		if (!args.trim() || (ids.includes("all") && ids.length !== 1)) {
+			ctx.ui.notify("Usage: /pair --control clear all | <id> [id ...]", "warning");
+			return;
+		}
+		const selection: Clear = ids[0] === "all" ? { all: true } : { ids };
+		const pending = current();
+		try {
+			const connected = await connect("clear");
+			await clear(connected.send, selection, connected.signal);
+			connected.signal.throwIfAborted();
+			pi.appendEntry("pi-pair-clear", selection);
+			ctx.ui.notify("Cleared editor annotations.", "info");
+		} catch (error) {
+			if (pending === current()) ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+		}
+	};
 }

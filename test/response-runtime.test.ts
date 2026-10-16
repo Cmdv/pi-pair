@@ -62,7 +62,7 @@ test("real Pi response gate leaves settlement idle and loops after explanation-o
 		setStatus() {}, setWidget() {}, notify() {}, setEditorText(value: string) { drafts.push(value); },
 		input: async () => undefined,
 		select: async (title: string, options: string[], opts?: { signal?: AbortSignal }) => {
-			if (!title.startsWith("Pair › Pairing › Respond")) return undefined;
+			if (!title.startsWith("Pair › Learn › Respond")) return undefined;
 			assert.deepEqual(options, CHOICES);
 			assert.equal(session.isIdle, true, "a chooser must not hold settlement busy");
 			shown++;
@@ -80,6 +80,8 @@ test("real Pi response gate leaves settlement idle and loops after explanation-o
 		await session.waitForIdle();
 	};
 	await session.prompt("/pair flow");
+	assert.equal(calls.length, 0);
+	await session.prompt("/pair:exit"); // Retired syntax is refused, never sent to the model or treated as Exit.
 	assert.equal(calls.length, 0);
 	await session.prompt("Guide me through task one.");
 	await waitForGate(1);
@@ -117,9 +119,9 @@ test("real Pi response gate leaves settlement idle and loops after explanation-o
 	assert.equal(denied.length, 18);
 	assert.ok(denied.every((message) => message.isError));
 	const before = calls.length;
-	choose!(); // Esc: no request, /pair:respond can reopen the same pending gate.
+	choose!(); // Esc: no request; the Respond control can reopen the same pending gate.
 	await tick();
-	const reopen = session.prompt("/pair:respond");
+	const reopen = session.prompt("/pair --control respond");
 	await waitForGate(8);
 	assert.equal(calls.length, before);
 	choose!();

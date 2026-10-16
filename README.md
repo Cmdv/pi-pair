@@ -50,17 +50,20 @@ From a checkout, use `pi install ./pi-pair` or, for one session,
 ## Pair
 
 - `/pair` turns Pair on immediately and opens its menu. Before you choose any
-  work, its home status is **Pair**, with `/pair Menu · /pair:exit Exit Pair`.
+  work, its home status is **Pair**, with Menu and Exit Pair controls.
   Home needs no profile and leaves ordinary Pi's tools, prompts and writes
   unchanged. Esc leaves you at home; opening and dismissing the menu while
   already working keeps that activity.
-- The home menu has **Pairing** and **Spec**. Pairing offers **With a spec**
-  (approved, open specs only) and **Without a spec** (choose a profile first;
-  cancelling keeps the previous activity). Spec offers **New spec**, **Edit
-  spec** and **Completed specs**. Browsing changes neither approval nor the
-  active spec; actions that start work select the activity.
+- The home menu has **Pair**, **Specs** and **Learn**. Pair and Learn share
+  **With a spec** (approved, open specs only) and **Without a spec** (choose a
+  profile first; cancelling keeps the previous activity). Entering Pair sets
+  learning Off; Learn sets it On and starts user-driving. Existing specs keep
+  their assistance/checkpoint settings; a first profile dialog starts with
+  these entry defaults and lets you change them. Specs offers **New spec**,
+  **Edit spec** and **Completed specs**. Browsing alone changes neither the
+  profile, approval nor active spec; work-entry actions apply the preset.
 - Every menu has a breadcrumb such as `Pair › Spec › flow`. `← Back` goes up
-  one level; Esc or `q` closes the whole stack. Actions return to their menu,
+  one level; Esc closes the whole stack. Actions return to their menu,
   including Show spec file and cancelled text inputs. Model requests leave
   for the prompt and return to their originating menu when the turn settles.
   A `─`-only row separates tasks from actions; choosing it in a plain terminal
@@ -80,11 +83,12 @@ From a checkout, use `pi install ./pi-pair` or, for one session,
   Completing or deleting the active spec leaves Pair at home. Both actions
   return to the originating list, which no longer shows that spec. If the list
   is empty, it returns to the parent menu instead of showing only Back.
-- `/pair <name>` opens or creates that spec directly. `/pair:tasks` opens the
-  current spec's menu, with Back leading to its spec list.
-- `/pair:profile` changes who drives, how much assistance and when Pair checks
+- `/pair <name>` opens or creates that spec directly, keeping its saved profile.
+  Tasks opens the current spec's menu, with Back leading to its spec list.
+  Task navigation, resume and next-session handoff keep the saved learning choice.
+- Profile changes who drives, how much assistance and when Pair checks
   in; see [Pairing](#pairing).
-- `/pair:exit` leaves Pair and returns to ordinary Pi.
+- Exit Pair leaves Pair and returns to ordinary Pi.
 
 **Pair** is the mode and its home; **Pairing** is working through tasks, with or
 without a spec; **Spec** is writing the plan. The status reads `Pair` at home,
@@ -94,6 +98,23 @@ while working. `11` is the task ID; `2 of 4` is its position in the plan, not a
 completed-task count. Without a spec, task progress is omitted. When every task
 is marked complete, **Tasks: all marked done** replaces the current task; this
 neither closes the spec nor says its changes were reviewed.
+
+Emacs compacts this into one row, with only the active activity and the menu entry:
+
+```text
+Learn · shimmer · Task 1 (1 of 6) · user drives | C-c C-o Options
+```
+
+The activity reads **Pair**, **Specs** or **Learn**; Learn is the same pairing
+flow with learning enabled, not a separate session or spec copy. Profile details
+stay in Profile and hover help. Narrow windows use at most two rows above the
+unchanged metrics footer. Keys still use the full `C-c C-…` sequence.
+
+Only `/pair` is registered in Pi, across all editors and the terminal. Shortcuts
+use the shared [control route](protocol/README.md#pair-controls-and-presentation),
+not additional slash commands or completion filters. The old `/pair:*` syntax is
+retired and refused without making a model call. Update the backend and editor
+add-on together.
 
 The activity, selected spec and task are saved with the session; the profile
 is saved with the spec. Resuming home opens no menu and grants nothing. Older
@@ -140,7 +161,7 @@ From there the spec is written as you talk:
    fill it in, then returns to its summary.
 5. Questions and their options come from the spec, not another model turn.
    Code records the answers; answering them all agrees the task and returns to
-   the task list. **Agree** (including `/pair:approve`) also returns to that
+   the task list. **Agree** (including the approval shortcut) also returns to that
    spec's refreshed task list when no questions remain open; open edge cases
    do not prevent the return. Partial answers and **Agree** with unresolved
    questions stay at the task's menu. You can agree with questions still open.
@@ -157,8 +178,8 @@ From there the spec is written as you talk:
    approve again to restart this flow. If every task is done, approval stays at
    the menu without asking for a profile or starting work.
 
-Messages from the core are badged **Spec** while a spec is being written, and
-**Pair** otherwise.
+Messages from the core are badged **Spec** while a spec is being written,
+**Learn** while pairing with learning enabled, and **Pair** otherwise.
 
 Pair writes through its own `pair_write` tool: code validates the content and
 saves it immediately, so the open file *is* the preview—there is no pending
@@ -212,7 +233,7 @@ another menu does not change an active request's scope. Writing outside that
 scope has to be asked for: Pair shows **Allow this write** or **← Back**, naming
 what it would change, one write at a time.
 Cancelled, or answered after you stopped Pair, nothing is written. The model
-resolves "task 2" or "the retry one" from the contract; `/pair:tasks` goes back
+resolves "task 2" or "the retry one" from the contract; the Tasks control goes back
 to the list.
 
 Code binds a hidden contract to each request, leaving your chat text unchanged.
@@ -224,19 +245,20 @@ approved, [Pairing](#pairing)'s rules apply instead: shell inspection is availab
 and model-driven `edit`/`write` approvals follow your permission policy.
 
 With the optional [Emacs add-on](editors/emacs/README.md), pi.el keeps an
-untinted prompt, coloured Pair border and muted **Pair**, **Profile** and
-**Controls** rows below the input and completion results, directly above Pi's
-metrics footer. Pair shortcuts wrap in their own group; the native footer keeps
-session metrics. Keys leave any chat draft untouched:
+untinted prompt, coloured Pair border and a compact context/control strip below
+the input and completion results, directly above Pi's metrics footer. The strip
+uses one row when it fits, otherwise two; the native footer keeps session metrics.
+Keys leave any chat draft untouched:
 
-| Command | Emacs key | Meaning |
+| Action | Emacs key | Meaning |
 |---|---|---|
-| `/pair` | `C-c C-p` | Open the menu before or during Pair activity when the backend is available |
-| `/pair:approve` | `C-c C-a` | Agree the task being reviewed, or the spec from the task list |
-| `/pair:tasks` | `C-c C-l` | Open the task list from anywhere |
-| `/pair:profile` | `C-c C-s` | Change the profile: who drives, assistance, checkpoint, learning (while pairing, not in Spec) |
-| `/pair:respond` | 		| Reopen the pending response chooser (user-driving with Learning on) |
-| `/pair:exit` | `C-c C-x` | Exit Pair: abort its active work and restore ordinary Pi |
+| Home | `C-c C-p` | Open the Home menu |
+| Options | `C-c C-o` | While Pairing/Learning, choose Home, Task list, Profile or Exit Pair |
+| Approve | `C-c C-a` | Agree the task being reviewed, or the spec from the task list |
+| Tasks | `C-c C-l` | Open the task list from anywhere |
+| Profile | `C-c C-s` | Change who drives, assistance, checkpoint and learning (while pairing, not in Spec) |
+| Respond | Widget/tasks menu | Reopen the pending response chooser (user-driving with Learning on) |
+| Exit Pair | `C-c C-x` | Abort active Pair work and restore ordinary Pi |
 
 Approve is offered only when something can be approved: a written task, or the
 spec once at least one task is agreed. Ordinary RET stays chat, and a
@@ -252,7 +274,11 @@ spec, task, profile, request and session are rechecked before dispatch. Changing
 that context or sending a newer request cancels the pending action. Exit Pair
 cancels it immediately and aborts active work; it is never queued behind it.
 In Emacs, busy Pair pickers use an owned split inside the chat column so existing
-permission/questions and the draft remain intact. Terminal controls use overlays.
+permission/questions and the draft remain intact. During Pairing/Learning,
+**Ctrl+Alt+P** in the terminal opens a separate Options chooser: Home, Task list
+(when a spec is active), Profile and Exit Pair. Normal task menus do not gain
+extra navigation rows. **←** goes back; **Esc** dismisses Options back to the
+menu or draft underneath. Busy terminal controls use overlays. `/pair` opens Home; `/pair --control menu` opens Options.
 
 Spec's written questions use the same dialogs directly from code, without a
 `pair_ask` tool call or a permission prompt. While pairing, Pi asks its own
@@ -277,7 +303,8 @@ instead. In Pairing, the Spec machinery stands down: its contract and
 the plan; the submitted profile determines who writes the code, and source
 edits still follow your permission policy. The system
 prompt carries the plan: the spec's path, goal, order and numbered tasks, with
-the next one marked. The status line reads `Pairing: <spec> · 2/3 · you drive · hints`. The
+the next one marked. The Emacs strip reads
+`Pair · <spec> · Task 1 (2 of 3) · user drives`. The
 task list is now `Pair › Pairing › <name> tasks`, the plan as progress,
 apart from `Pair › Spec › <name>` used while writing. Picking a task offers **Implement task**, which
 starts work on it in this session, **Implement task + prompt**, which first
@@ -285,7 +312,8 @@ asks for a note to send with it, and **Mark task as done**, which records it
 against the version you see and also agrees it. Starting a task chooses the
 work, not the driver: the profile decides who writes the code. Done tasks show in green, and
 picking one offers **Reset task** for a mistaken mark. Marking and resetting
-stay at the task menu; Back returns to the list. `/pair:next` carries the spec
+stay at the task menu; Back returns to the list. The next-session control
+(`/pair --control next`) carries the spec
 and its next unfinished task into a fresh session without starting a model
 turn. Below the gap, **Make changes…** is offered here too, even when every
 task is done: it asks what should change in the plan and reopens the same spec
@@ -311,7 +339,8 @@ and you decide who writes it.
 ### The profile
 
 One choice-only dialog, headed `Pair › Pairing › Profile` (or
-`Pair › Pairing › <spec> › Profile`), with a tab for each choice:
+`Pair › Pairing › <spec> › Profile`), using `Learn` instead of `Pairing` when
+learning is on, with a tab for each choice:
 
 - **Who's driving**: you, or the model.
 - **Assistance**, while you drive. It covers investigating and debugging as well
@@ -338,18 +367,20 @@ One choice-only dialog, headed `Pair › Pairing › Profile` (or
   no change to driver, assistance, checkpoint or task agreement.
 
 With a spec, the profile is saved in `<spec>.state.json` and the latest choice
-wins; `/pair` asks only when the spec has none, so a task picked up later, or
-with `/pair:next` in a fresh session, needs no choosing. **Approve spec** always
+wins. Explicit Pair/Learn entry updates its learning preference (Learn also
+selects user-driving); `/pair <name>` keeps it. The profile dialog opens only
+when the spec has none, so a task picked up later, or with next-session handoff in a
+fresh session, needs no choosing. **Approve spec** always
 opens the dialog before starting unfinished work. **Without a spec** also always opens
 the profile dialog; its last choice is kept for the session.
-Cancelling saves nothing and returns to `Pair › Pairing` without starting or
-changing an activity. The dialog opens on the saved values, marked
+Cancelling saves nothing and returns to `Pair › Pairing` or `Pair › Learn`
+without starting or changing an activity. The dialog opens on the saved values, marked
 `(current)`, with no `Other…` row. New choices stay unsaved until **Submit**;
 there is no “pending” setting. Submitted choices apply to your next message or
-task request; switching to **You** stops model edits immediately. Older editors that ignore the closed-question
+task request; switching to **User** stops model edits immediately. Older editors that ignore the closed-question
 flag may still offer typing; those answers are ignored.
 
-`/pair:profile` (`C-c C-s` in pi.el) or **Profile** in the Pairing tasks menu
+The Profile shortcut (`C-c C-s` in pi.el) or **Profile** in the Pairing tasks menu
 changes it; cancelling or submitting there returns to that menu. The model can only propose a
 change, with `pair_profile` and a one-line reason: the same dialog opens on its
 proposal, marked `(proposed)`, with the reason above the first tab. Only Submit
@@ -388,7 +419,7 @@ version. Unsaved, unchanged, missing or uncheckable context asks for a save or
 shared context rather than claiming success or moving on.
 
 Esc/cancel, cancelled or blank specific input, and stale replies make no model
-call. **/pair:respond** (also in the widget/tasks menu while pending) reopens the
+call. **Respond** (in the widget/tasks menu while pending) reopens the
 same cancelled chooser; it cannot invent a new step. Task, session, profile or
 activity changes and newer requests invalidate old choices. An already open
 Tasks/Profile control keeps priority at settlement. Without interactive UI,
@@ -440,7 +471,7 @@ Pair controls tool availability and guards `edit`/`write` at the write itself:
   refusals still apply.
 - Notes on the model's changes go only on lines it changed.
 - Edit access ends when the turn ends, when you send another message, when
-  you choose to drive and on `/pair:exit`. A message queued before `/pair:exit`
+  you choose to drive and on Exit Pair. A message queued before Exit Pair
   reaches the model stale and cannot edit; a new one afterwards is ordinary Pi.
 
 **Shell safety belongs to your permission policy.** Configure
@@ -590,7 +621,7 @@ load their owner-local fixtures explicitly.
 
 `src/menu.ts` defines the shared menu conventions: breadcrumb titles joined by
 ` › `, a last-row `← Back` below the root, and `─`-only separator rows.
-Undefined selection (Esc or q) closes the stack; Back goes up one level.
+Undefined selection (Esc) closes the stack; Back goes up one level.
 Menus with no selectable rows return to their parent (or close at the root).
 Actions re-show their menu, including cancelled text inputs. Only a model
 request returns `done`; that action records its originating menu for the

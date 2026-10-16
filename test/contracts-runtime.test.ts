@@ -100,7 +100,7 @@ test("real Pi carries one live contract, blocks effects, writes only through pai
 	assert.ok(notices.some((notice) => /State is not valid JSON.*Nothing was sent to the model/s.test(notice)));
 	assert.equal(session.messages.some((m) => m.role === "user" && text(m) === "Invalid state must fail closed."), false);
 
-	await session.prompt("/pair:exit");
+	await session.prompt("/pair --control exit");
 	respond = async () => [{ type: "text", text: "Ordinary fixture response." }];
 	await session.prompt("Ordinary Pi after a clean stop.");
 	assert.equal(contracts(requests.at(-1)!).length, 0);

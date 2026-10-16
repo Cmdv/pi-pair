@@ -89,7 +89,7 @@ highlights for the current chat/source; otherwise Doom's normal Escape runs.
 - **Editor mode, backend availability and Pair activity are separate.** With
   the add-on but no backend, ordinary chat works and Pair controls report that
   `/pair` is unavailable. Pair home says `Pair` and grants no task/edit access.
-- `/pair:exit` ends backend Pair activity, not the editor connection. It leaves
+- Exit Pair ends backend Pair activity, not the editor connection. It leaves
   persistent notes and `showWhenOff` support intact. Disabling integration is
   refused while its advertised process is live; stop that process first.
 - Save/copy unsent drafts and close chats with the old frontend before updating
@@ -107,13 +107,26 @@ highlights for the current chat/source; otherwise Doom's normal Escape runs.
 
 ## Controls and presentation
 
-| Key | Backend command |
+The `/pair` menu offers **Pair**, **Specs** and **Learn**. Pair and Learn reuse
+one with/without-a-spec flow: Pair enters with learning Off; Learn enters with
+learning On and user-driving. Saved assistance/checkpoint choices are retained.
+A first profile dialog uses those entry defaults; cancelling it changes nothing.
+Specs manages plans. Direct `/pair <name>`, Tasks, resume and next-session handoff
+keep the saved profile rather than resetting learning.
+
+Only `/pair` is registered in Pi. Editor shortcuts send `/pair --control <action>`
+through that single entry point; no completion filtering or editor-specific Pi
+commands are needed. The old `/pair:*` commands are retired. Update the backend
+and add-on together; old widget literals do not authorize new shortcut actions.
+
+| Key | Action |
 | --- | --- |
-| `C-c C-p` | `/pair` — menu, even before activity when available |
-| `C-c C-a` | `/pair:approve` — only the offered task/spec approval |
-| `C-c C-l` | `/pair:tasks` in the prompt/Pair controls; native redraw in the transcript |
-| `C-c C-s` | `/pair:profile` — driver, assistance, checkpoint, learning |
-| `C-c C-x` | `/pair:exit` — exit safely without consuming the draft |
+| `C-c C-p` | Home (`/pair`) |
+| `C-c C-o` | Options (`/pair --control menu`) during Pairing/Learning; otherwise native transcript focus |
+| `C-c C-a` | Approve — only the offered task/spec approval |
+| `C-c C-l` | Tasks in the prompt/Pair controls; native redraw in the transcript |
+| `C-c C-s` | Profile — driver, assistance, checkpoint, learning |
+| `C-c C-x` | Exit Pair safely without consuming the draft |
 
 With **user-driving and Learning on**, core automatically opens a response chooser
 once each guidance/review response settles. Pi is idle while you edit, and the
@@ -134,8 +147,8 @@ model request under normal permissions. Each response returns to the same five
 choices, including errors and the final step. No choice approves, completes or
 starts another task.
 
-Esc/cancel and blank/cancelled specific input make no model call. `/pair:respond`
-(no default binding) reopens the same pending chooser after cancellation, not a
+Esc/cancel and blank/cancelled specific input make no model call. The Respond
+control (no default binding) reopens the same pending chooser after cancellation, not a
 new response flow. New requests and task/spec/profile/session changes invalidate
 stale choices. Existing Tasks/Profile dialogs keep priority at settlement.
 
@@ -180,36 +193,49 @@ are distinct backend states. New specs open once on creation; **Show spec file**
 is the explicit later action. Task navigation and model turns do not reopen
 the file automatically. Modified visiting buffers are never reverted.
 
-The Emacs layout keeps separate muted `[Pair]`, `[Profile]` and `[Controls]`
-rows **below the input and completion results, directly above Pi's metrics
-footer**, without tinting the prompt. Work context says,
-for example, **Task: 11 (2 of 4)**: task ID 11, second position in the plan, not
-two completed tasks. **Tasks: all marked done** says nothing about spec closure
-or review. **Changes awaiting review** names an actual full review presentation;
-a new request clears that display state, not task completion. Home and Spec show
-only applicable context and controls, not a Pairing profile.
+The Emacs layout uses a muted compact strip **below the input and completion
+results, directly above Pi's unchanged metrics footer**, without tinting the prompt:
 
-The profile row labels **Driver**, **Pause**, **Assistance** (only while you
-drive) and **Learning**. These are saved settings; next-request timing and
-immediate permission reductions still apply. Controls use Emacs keys, including
-`C-c C-p Menu`, or retain a slash command when no binding exists. They wrap into
-separate rows instead of running into the native metrics footer. At narrow
-widths, group labels give way to driver, pending review (**Review pending** when
-compact), task context and controls before long names/secondary settings. Full
-text remains available through help text; extremely narrow rows still truncate.
-The native composer counts every context/control row, including with an empty
-draft. Update the sibling frontend too for multirow sizing and placement below
-completion popups; the layout fix lives in native `pi-status.el` and `pi.el`.
-The status/header retains activity, queues and other extension badges, and
-other extensions' footer contributions are unchanged. This preserves the
-developer-selected layout.
+```text
+Pair · shimmer · Task 1 (1 of 6) · model drives | C-c C-o Options
+Learn · shimmer · Task 1 (1 of 6) · user drives | C-c C-o Options
+```
+
+Only the active activity appears: **Pair**, **Specs** or **Learn**, not three
+permanent tabs. **Task 11 (2 of 4)** means task ID 11, second position in the plan,
+not two completed tasks. **Tasks: all marked done** says nothing about spec
+closure or review. **Review pending** names an actual full review presentation;
+a new request clears that display state, not task completion.
+
+Driver wording is **user drives** / **model drives**. Assistance, pause and
+learning details remain in Profile and hover help; these are saved settings,
+not a grant for work already running. **C-c C-o Options** appears only during
+Pairing/Learning, not at Home or while writing a spec. It opens a separate list:
+**Home**, **Task list** (with a spec), **Profile**, **Exit Pair**. These are not
+extra rows in task menus. Inside Options, the footer retains context without
+repeating its entry hint, and the wrapping menu hint shows **C-c C-x exit**.
+Idle Options and Profile pages replace the current page in the same bottom
+composer, growing or shrinking to fit. **Esc** restores the previous page,
+selection and unfinished Profile answers, and refits its height. Choosing Home
+or Task list replaces the old menu. Busy/model-owned prompts stay independent.
+Breadcrumbs start with **Home**. Existing direct shortcuts remain available.
+
+The strip stays on one row when it fits, otherwise at most two. The `|` divider
+appears only in the single-row layout. Narrow windows
+prioritize review, driver and task over long names. Full context remains in hover help. The native
+composer counts both rows, including with an empty draft. The updated native
+frontend is still required for sizing and placement below completion popups.
+Outside menus the status/header retains activity, queues and other extension
+badges. While browsing menus its rule stays visible without the Ready/badge
+text; a disconnected Pi still shows its error. Metrics and other extensions'
+footer contributions are unchanged.
 Menus and protected input questions occupy the native pinned composer; their
 hints sit above the rule. The Back row is hidden but its `← back` hint/action
 remains available while searching. Closing a menu or deleting the final draft
 character preserves border/hint visibility and the draft's selection.
 
 Visible Pair custom messages retain their complete bodies and Spec/Pair badges;
-hidden contracts never render. Typed and shortcut `/pair:exit` both clear queues
+hidden contracts never render. Typed `/pair --control exit` and the Exit shortcut both clear queues
 first, retaining cancelled text in the transcript. Failed queue clearing never
 sends exit. Backend status removal releases that owner's pending controls and
 restores its draft; it does not clear persistent annotations.
@@ -257,14 +283,15 @@ those locations stale. Reopening rechecks the path and range and reports errors
 without discarding the list.
 
 In a source note: `r` opens a reply composer, `d` dismisses the note, `l` opens
-locations, and `C-g` toggles the note closed/open. While closed, only `C-g`
+locations, and `C-g` toggles the note closed/open. Escape also closes a note
+when focused in its read-only pane; `q` keeps its normal buffer/window binding. While closed, only `C-g`
 remains intercepted. Insert/replace state restores ordinary source keys.
 In locations: `n`/`p` or arrows preview, ordinary cursor/mouse selection follows
 the selected row, `RET` keeps/opens the file, `r` replies and `d` dismisses one
-note. **q clears/closes**: it dismisses all of this session’s local notes and
+note. **Esc clears/closes**: it dismisses all of this session’s local notes and
 plain highlights across files, and closes its remaining temporary preview.
 Kept/pre-existing/edited files and other sessions’ notes remain untouched.
-`M-x pi-note-list` opens the current owner’s remaining notes; after `q` there
+`M-x pi-note-list` opens the current owner’s remaining notes; after Escape there
 are none to reopen. The core’s annotation history is not deleted.
 
 Replies use native source-context composition. `C-c C-c` sends and `C-c C-k`
@@ -273,7 +300,7 @@ send time; a closed source refuses sending and a failed send retains text.
 Ordinary `pi-add-context` instead snapshots a selected region on opening, or
 attaches only a file reference with no selection; it works without Pair.
 
-`/pair:clear all` or `/pair:clear <id>` clears only that connection's notes,
+`/pair --control clear all` or `/pair --control clear <id>` clears only that connection's notes,
 not plain show highlights or another owner's overlays. Transcript reset clears
 transient highlights; backend Pair exit preserves notes; process/session teardown
 cleans only its owner's notes, popups, source hooks and live reply markers.
@@ -298,8 +325,9 @@ it resolves this repository's adapter separately, asserts actual library
 origins and exercises native-only, installed/inactive, enabled/no-backend and
 enabled/backend combinations. Missing optional Emacs/frontend environments
 skip honestly; missing packaged adapter files fail. Graphical/full-Doom checks
-must be reported separately from batch skips. See the native `AGENT.md` for
-recorded extraction checks and remaining manual acceptance.
+must be reported separately from batch skips. The native
+[codebase guide](https://github.com/Cmdv/pi.el/blob/main/AGENT.md#development-checks)
+describes the frontend's structure and development checks.
 
 ## Verification status
 
@@ -309,8 +337,8 @@ Emacs checks passed, but release acceptance is **not complete**: configured
 Doom exposed immediate composer-height and note-reply relative-path failures,
 and its workspace-selector check skipped. The backend-wide test run also has
 menu/spec failures and a timeout outside this packaging change. Exact results
-and remaining manual/live-model checks are recorded in the frontend's
-[AGENT.md](https://github.com/Cmdv/pi.el/blob/main/AGENT.md#task-3-packaging-and-verification--incomplete).
+are historical. Current frontend architecture and development commands are in
+its [codebase guide](https://github.com/Cmdv/pi.el/blob/main/AGENT.md).
 
 ### Busy controls (learning-bugs-1 task 4)
 
