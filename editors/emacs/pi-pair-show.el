@@ -587,7 +587,8 @@ screen lines just above the highlight, or just below the range when the top
 of the window or file leaves no room.  The covered lines are replaced by
 exactly as many rows, so the code never moves; only when neither side has
 room does the box insert itself above the anchor and push the code down.
-The box takes the session's border colour, as above and below the prompt."
+A solid triangle points from the box toward the highlight.  The box takes
+the session's border colour, as above and below the prompt."
   (let* ((session (and (overlayp pi--note-active)
                        (overlay-get pi--note-active 'pi-session)))
          (border (and session (face-foreground (pi--border-face session) nil t)))
@@ -610,11 +611,19 @@ The box takes the session's border colour, as above and below the prompt."
                                   (make-string
                                    (max 0 (- width 1 (string-width line))) ?\s))
                           'face face))
-                       lines)))
-    (if-let ((cover (pi--note-cover anchor (length rows))))
-        ;; One overlay per covered line, over the box's columns only, so the
-        ;; code to the right of the box stays visible.
-        (cl-mapcar (lambda (bol row) (pi--note-cover-row bol row width face))
+                       lines))
+         (cover (pi--note-cover anchor (1+ (length rows))))
+         (below (and cover (> (car cover) anchor)))
+         (pointer (propertize
+                   (if below " ◢◣" " ◥◤")
+                   'face (list :foreground (or border (face-background 'pi-note-popup nil t))
+                               :background (face-background 'default nil t))))
+         (rows (if below (cons pointer rows) (append rows (list pointer)))))
+    (if cover
+        ;; The pointer covers only its own columns, leaving the code beside it visible.
+        (cl-mapcar (lambda (bol row)
+                     (pi--note-cover-row bol row (string-width row)
+                                         (get-text-property 0 'face row)))
                    cover rows)
       ;; No screen room on either side: insert above, pushing the code down.
       (let ((overlay (make-overlay anchor anchor)))
@@ -908,6 +917,12 @@ NOTE, when given, starts selected.  The pane never takes focus itself."
             (pi--locations-render session)
             (pi--locations-select note))
           (let ((window (or (get-buffer-window buffer)
+                            ;; New notes must not reopen a list whose pane is showing a reply.
+                            (seq-find (lambda (window)
+                                        (let ((restore (window-parameter window 'quit-restore)))
+                                          (and (eq (nth 3 restore) (window-buffer window))
+                                               (eq (car-safe (cadr restore)) buffer))))
+                                      (window-list))
                             (pi--context-window buffer))))
             (pi--fit-context window)
             window))
@@ -1049,8 +1064,11 @@ Moving the selection shows each location, and its note, in the window above."
               (buffer-substring-no-properties start end)))))
 
 (defun pi--reply-to-note (annotation)
-  "Compose a reply to ANNOTATION, capturing its live source again at send."
+  "Compose a reply to ANNOTATION, reusing its visible locations pane.
+Recapture the live source at send."
   (let* ((session (overlay-get annotation 'pi-session))
+         (window (when-let ((locations (pi--locations-buffer session)))
+                   (get-buffer-window locations)))
          (begin (overlay-start annotation))
          (end (overlay-end annotation))
          (note (list (overlay-get annotation 'pi-note)
@@ -1063,7 +1081,7 @@ Moving the selection shows each location, and its note, in the window above."
     (unwind-protect
         (progn
           (setq buffer (pi--compose-context
-                        session label (lambda () (apply #'pi--note-context session note)) begin end))
+                        session label (lambda () (apply #'pi--note-context session note)) begin end window))
           (with-current-buffer buffer
             (setq pi--context-note note pi--context-title "Reply to note · ")
             (add-hook 'kill-buffer-hook

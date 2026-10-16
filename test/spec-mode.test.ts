@@ -46,7 +46,11 @@ function harness(t: { after: (fn: () => void) => void }, editor?: (method: strin
 	// Pi announces each delivered message, which is when Pair learns which request the model is serving.
 	const deliver = (message: any) => { history.push(message); handlers.get("message_start")?.({ message }, ctx); };
 	pair({
-		on: (name: string, handler: any) => handlers.set(name, handler),
+		// As in Pi, handlers of one event compose: each sees the content the one before it returned.
+		on: (name: string, handler: any) => { const first = handlers.get(name); handlers.set(name, !first ? handler : async (event: any, c: any) => {
+			const before = await first(event, c);
+			return (await handler(before?.content ? { ...event, content: before.content } : event, c)) ?? before;
+		}); },
 		registerCommand: (name: string, command: any) => commands.set(name, command),
 		registerTool: (tool: any) => tools.set(tool.name, tool), registerMessageRenderer() {},
 		getActiveTools: () => active, setActiveTools: (names: string[]) => { active = names; },
@@ -328,7 +332,7 @@ test("a spec opens automatically only on creation, then opens from Show spec fil
 	assert.equal(calls.filter((name) => name === "open").length, 1);
 	assert.deepEqual(offered, ["1. Backoff · written · 1 open edge case", "2. Report · written · 1 open edge case", GAP, ...SPEC_ROWS]);
 	assert.equal(h.widgets.at(-1)?.length, 1); // One line of shortcuts, never two.
-	assert.deepEqual(h.widgets.at(-1), ["/pair --control tasks Tasks · /pair --control exit Exit Pair"]);
+	assert.deepEqual(h.widgets.at(-1), ["/pair --control menu Options · /pair --control tasks Tasks · /pair --control exit Exit Pair"]);
 	await h.command("pair:tasks");
 	await h.choose("1");
 	assert.equal(calls.filter((name) => name === "open").length, 1);
@@ -2239,8 +2243,10 @@ test("outside reads and writes check absolute editor paths, and annotation guard
 	await h.start();
 	await slice(h);
 	for (const path of [target, relative(h.cwd, target)]) {
-		assert.equal(await h.emit("tool_result", { toolName: "read", input: { path },
-			content: [{ type: "text", text: readFileSync(target, "utf8") }], isError: false }), undefined);
+		const content = [{ type: "text", text: readFileSync(target, "utf8") }];
+		// The editor reports nothing unsaved, so the only addition is the line count.
+		assert.deepEqual(await h.emit("tool_result", { toolName: "read", input: { path }, content, isError: false }),
+			{ content: [...content, { type: "text", text: "[2 lines total]" }] });
 		assert.deepEqual(checked.at(-1), [real]);
 	}
 	assert.equal(h.gate("edit", { path: target }), undefined);
@@ -2302,7 +2308,7 @@ test("choosing to drive in the profile pauses a live slice at once", async (t) =
 	assert.equal(read(h, "src/client.ts"), "let retries = 0;\n");
 });
 
-test("/pair turns on at home before the first choice; home has ordinary Pi tools, prompts and writes", async (t) => {
+test("/pair turns on at home before the first choice; home adds presentation without changing ordinary Pi tools, prompts or writes", async (t) => {
 	for (const showWhenOff of [false, true]) {
 		const checked: string[] = [];
 		const h = harness(t, (method) => {
@@ -2313,10 +2319,11 @@ test("/pair turns on at home before the first choice; home has ordinary Pi tools
 		assert.equal(await h.turn("Before Pair."), undefined);
 		const ordinary = h.active();
 		const showing = h.gate("pair_show_code");
+		const home = [...new Set([...ordinary, "pair_show_code"])];
 		h.ui.select = async (title) => {
 			assert.equal(title, "Pair");
-			assert.deepEqual(h.widgets.at(-1), ["/pair Menu · /pair --control exit Exit Pair"]);
-			assert.deepEqual(h.active(), ordinary);
+			assert.deepEqual(h.widgets.at(-1), ["/pair --control menu Options · /pair --control profile Profile · /pair --control exit Exit Pair"]);
+			assert.deepEqual(h.active(), home);
 			return undefined;
 		};
 		await h.command("pair");
@@ -2324,23 +2331,31 @@ test("/pair turns on at home before the first choice; home has ordinary Pi tools
 			{ pair: true, activity: "home", spec: undefined, selection: undefined });
 		assert.equal(await h.turn("Still ordinary."), undefined);
 		assert.equal(pairContracts(h).length, 0);
-		assert.deepEqual(h.active(), ordinary);
-		assert.deepEqual(h.gate("pair_show_code"), showing);
+		assert.deepEqual(h.active(), home);
+		assert.equal(h.gate("pair_show_code"), undefined);
 		for (const tool of ["read", "edit", "write", "bash", "external", "subagent"]) assert.equal(h.gate(tool), undefined);
 		files(h, { "src/client.ts": "let retries = 0;\n" });
 		await editRetries(h);
 		await run(h, "write", { path: "src/client.ts", content: "Ordinary Pi can replace a file.\n" });
 		assert.equal(read(h, "src/client.ts"), "Ordinary Pi can replace a file.\n");
-		assert.equal(await h.emit("tool_result", { toolName: "read", input: { path: "src/client.ts" }, content: [], isError: false }), undefined);
+		// Home adds the line count that pair_show_code needs, but no unsaved-changes note.
+		assert.deepEqual(await h.emit("tool_result", { toolName: "read", input: { path: "src/client.ts" }, content: [], isError: false }),
+			{ content: [{ type: "text", text: "[1 line total]" }] });
 		assert.deepEqual(checked, ["handshake"]); // Home never adds buffer checks or other Pair gates.
+		const offered: [string, string[]][] = [];
+		h.ui.select = async (title, options) => { offered.push([title, options]); return undefined; };
+		await h.command("pair:menu");
+		assert.deepEqual(offered, [["Options", ["Home", "Profile", "Exit Pair"]]]);
 		await h.command("pair:profile");
-		assert.match(h.notices.at(-1)!, /Start Pairing/);
+		assert.match(offered.at(-1)![0], /^Pair › Profile\n/);
+		assert.equal(h.notices.length, 0);
 		assert.equal(h.messages.length, 0);
 		await assert.rejects(proposeProfile(h, { driver: "model", reason: "not started" }), /no Pair profile/);
 		await h.command("pair:exit");
 		assert.equal(h.statuses.at(-1), undefined);
 		assert.equal(h.widgets.at(-1), undefined);
 		assert.deepEqual(h.active(), ordinary);
+		assert.deepEqual(h.gate("pair_show_code"), showing);
 	}
 });
 

@@ -122,7 +122,7 @@ and add-on together; old widget literals do not authorize new shortcut actions.
 | Key | Action |
 | --- | --- |
 | `C-c C-p` | Home (`/pair`) |
-| `C-c C-o` | Options (`/pair --control menu`) during Pairing/Learning; otherwise native transcript focus |
+| `C-c C-o` | Options (`/pair --control menu`) whenever Pair is on; otherwise native transcript focus |
 | `C-c C-a` | Approve — only the offered task/spec approval |
 | `C-c C-l` | Tasks in the prompt/Pair controls; native redraw in the transcript |
 | `C-c C-s` | Profile — driver, assistance, checkpoint, learning |
@@ -130,9 +130,9 @@ and add-on together; old widget literals do not authorize new shortcut actions.
 
 With **user-driving and Learning on**, core automatically opens a response chooser
 once each guidance/review response settles. Pi is idle while you edit, and the
-chooser stays in a separate session-owned chat-column window even when idle.
-The source and existing composer draft remain editable; closing controls restores
-only their owned UI.
+chooser opens inline in the prompt lines like the Pair menu; the source stays
+editable. It moves to a separate window only if the session is busy or another
+dialog is already open.
 
 Its five choices are **Continue**, **I’ve made the edit**, **Explain that differently**,
 **Give me a hint**, and **I have a specific request**. Continue advances an
@@ -197,6 +197,7 @@ The Emacs layout uses a muted compact strip **below the input and completion
 results, directly above Pi's unchanged metrics footer**, without tinting the prompt:
 
 ```text
+Pair | C-c C-o Options
 Pair · shimmer · Task 1 (1 of 6) · model drives | C-c C-o Options
 Learn · shimmer · Task 1 (1 of 6) · user drives | C-c C-o Options
 ```
@@ -209,9 +210,10 @@ a new request clears that display state, not task completion.
 
 Driver wording is **user drives** / **model drives**. Assistance, pause and
 learning details remain in Profile and hover help; these are saved settings,
-not a grant for work already running. **C-c C-o Options** appears only during
-Pairing/Learning, not at Home or while writing a spec. It opens a separate list:
-**Home**, **Task list** (with a spec), **Profile**, **Exit Pair**. These are not
+not a grant for work already running. **C-c C-o Options** appears whenever Pair
+is on, including Home before starting any activity. Its chooser contains
+**Home**, **Task list** (only with a selected spec), **Profile** (outside Spec),
+**Exit Pair**. Before selecting a spec it offers Home, Profile and Exit Pair. These are not
 extra rows in task menus. Inside Options, the footer retains context without
 repeating its entry hint, and the wrapping menu hint shows **C-c C-x exit**.
 Idle Options and Profile pages replace the current page in the same bottom
@@ -242,6 +244,10 @@ restores its draft; it does not clear persistent annotations.
 
 ## Code, notes and replies
 
+Code presentation is available whenever Pair is on, including Home before
+choosing a profile, spec or task. It grants no edit access. To keep it available
+with Pair off, set `pi-show-code-when-off` before launching the Pi process.
+
 `pair_show_code` in `show` mode highlights ranges and opens the first without
 taking focus. The chat must be visible. The next show replaces that owner's
 highlights; `M-x pi-clear-highlight` or idle chat Escape clears them.
@@ -260,8 +266,9 @@ allowing redisplay. A bad later range leaves existing notes intact. The first
 location is selected and its note is shown immediately, including a fallback if
 the pane cannot open. Pause over other notes outside Evil insert/replace state
 to show their text. Optional `posframe` uses a child frame when the full note
-fits; otherwise a source-local overlay box or the echo area is used. Source
-syntax colours and contents are preserved. A note may remain visible while
+fits; otherwise a source-local overlay box or the echo area is used. Inline
+boxes have a two-character ◢◣/◥◤ pointer toward the highlight, tinted to match the box.
+Source syntax colours and contents are preserved. A note may remain visible while
 focus moves elsewhere; leaving its range or hiding its source closes the display.
 `pi-note-highlight` and `pi-note-popup` control its faces.
 
@@ -294,9 +301,12 @@ Kept/pre-existing/edited files and other sessions’ notes remain untouched.
 `M-x pi-note-list` opens the current owner’s remaining notes; after Escape there
 are none to reopen. The core’s annotation history is not deleted.
 
-Replies use native source-context composition. `C-c C-c` sends and `C-c C-k`
-cancels. Live markers recapture the note's current, possibly unsaved range at
-send time; a closed source refuses sending and a failed send retains text.
+Reply replaces the Pi notes list in the same pane; sending or cancelling returns
+to that list and selection. **Enter sends**, **Esc cancels**, and `C-j` inserts a
+newline. `C-c C-c` / `C-c C-k` remain send/cancel aliases. Replies use native
+source-context composition. Live markers recapture the note's current, possibly
+unsaved range at send time; a closed source refuses sending and a failed send
+retains text.
 Ordinary `pi-add-context` instead snapshots a selected region on opening, or
 attaches only a file reference with no selection; it works without Pair.
 

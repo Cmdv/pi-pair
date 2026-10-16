@@ -33,10 +33,12 @@ Request: `{"version":1,"coreVersion":"0.1.0"}` (the actual package version).
 Reply: `{"version":1,"editor":"example","capabilities":["annotate","clear"]}`.
 
 Only v1 is accepted. Capabilities are independent; unknown names are ignored.
-The editor label does not select behaviour.  The optional `"showWhenOff":true`
-is the developer's editor setting to keep `pair_show_code` while pairing is
-off; without it, showing code is for pairing only. The frontend already knows the
-Pi process's project directory and resolves message paths relative to it.
+The editor label does not select behaviour. With a `show` or `present`
+capability, `pair_show_code` is available whenever Pair is on, including Home
+without a profile, spec or task. The optional `"showWhenOff":true` also keeps
+it available with Pair off. Neither grants edit access. The frontend already
+knows the Pi process's project directory and resolves message paths relative
+to it.
 
 ## Annotations and presentation
 
@@ -110,10 +112,11 @@ No new wire envelope is needed for controls. Core status key `pair` identifies
 home (`Pair`), Spec or Pairing and the selected task when applicable; it is not
 an edit grant. Removing it restores ordinary Pi styling without disconnecting
 the editor or clearing persistent annotations. Widget `pi-pair` lists contextual
-control invocations on one line. Home offers `/pair Menu` and
-`/pair --control exit Exit Pair` without requiring a profile. An
+control invocations on one line. `/pair --control menu Options` is available
+whenever Pair is on, including Home before starting any activity. Home also
+offers `profile` and `exit` without requiring a chosen profile. An
 `/pair --control approve` action appears only when there is something to approve,
-`tasks` when tasks exist, `profile` while pairing (not in Spec), `respond` while a
+`tasks` when tasks exist, `profile` at Home or while pairing (not in Spec), `respond` while a
 user-driving, **Learning**-on response chooser is pending, and `exit` while Pair
 is active. Frontends may bind keys to these invocations, preserving an existing
 composer draft. Match the complete control prefix before its display label;
@@ -127,8 +130,8 @@ never rewrite an unbound `/pair --control …` action as the bare Menu shortcut.
 
 Actions are `menu`, `approve`, `tasks`, `profile`, `respond`, `exit`, `next` and `clear`.
 All take no further arguments except `clear`, which requires `all` or annotation
-IDs. During Pairing/Learning, `menu` opens a separate Options chooser containing
-Home, Task list (with a spec), Profile and Exit Pair. It does not append these
+IDs. Whenever Pair is on, `menu` opens an Options chooser containing
+Home, Task list (only with a selected spec), Profile (outside Spec) and Exit Pair. It does not append these
 actions to normal task menus. `/pair` opens Home and `/pair <name>` opens a spec. `--control` is
 reserved at the start of the arguments; unknown/malformed controls are refused
 without starting an activity or a model turn. Retired `/pair:*` input is also
@@ -166,7 +169,7 @@ The Emacs add-on uses the existing status/widget hooks: one compact context/cont
 row below the bottom rule, or at most two at narrow widths, with metrics left in
 the native footer. Only the active Pair/Specs/Learn activity appears. The `|`
 divider is used only for the one-row layout. The `C-c C-o Options` entry appears
-only during Pairing/Learning and is hidden inside the Options chooser. That
+whenever Pair is on, including Home, and is hidden inside the Options chooser. That
 chooser's hint includes `C-c C-x exit`; Home is separately bound to `C-c C-p`.
 The raw RPC widget remains availability data for direct-control guards. Narrow
 layouts prioritize driver and **Review pending** over long names/secondary

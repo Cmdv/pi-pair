@@ -45,7 +45,7 @@
                            (widgetKey . "pi-pair")
                            (widgetLines . ("/pair --control approve Approve task · /pair --control tasks Tasks · /pair --control profile Profile · /pair --control exit Exit Pair"))))
           (let ((panel (pi--prompt-panel session 200)))
-            (should-not (string-search "Options" panel))
+            (should (string-search "C-c C-o Options" panel))
             (should-not (string-match-p "C-a\\|C-l\\|C-s\\|C-x" panel))
             (should-not (string-search "/pair" panel))
             (should-not (string-search "Tasks" (pi--footer)))
@@ -173,7 +173,7 @@
             (should mark-active)
             (should-not (pi-session-history session))))))))
 
-(ert-deftest pi-pair-idle-response-gate-keeps-code-and-composer-editable ()
+(ert-deftest pi-pair-idle-response-gate-opens-inline-and-keeps-code-and-draft ()
   (let ((pi-chat-created-hook (cons #'pi-pair--enable pi-chat-created-hook)))
     (pi-test--with-source
       (pi--select-input session)
@@ -190,35 +190,29 @@
         (pi-test--feed session `((type . "extension_ui_request") (id . "response") (method . "select")
                                 (title . "Pair › Learn › Respond\n1: Backoff: latest guidance")
                                 (options . ,choices)))
-        (let ((picker (window-buffer (selected-window))))
-          (should-not (eq picker chat))
-          (with-current-buffer picker
-            (should (equal pi-dialog--values choices)))
-          (with-current-buffer chat
-            (should (equal (pi--input-text session) "unfinished\nmultiline draft"))
-            (should (= (- (point) pi--prompt-start) 3))
-            (should (= (- (mark) pi--prompt-start) 12))
-            (should mark-active))
-          ;; The chooser remains pending while the developer edits the real source.
-          (with-current-buffer source (goto-char (point-max)) (insert "\nunsaved edit"))
-          (should (buffer-live-p picker))
-          (should-not (assoc "response" pi-test--responses))
-          (should (equal (window-edges source-window) edges))
-          (with-current-buffer picker
-            (dotimes (_ 4) (pi-dialog-next))
-            (pi-dialog-confirm)))
+        ;; Like the Pair menu, the idle chooser lives in the chat's prompt lines, not a window of its own.
+        (should (equal (pi-dialog-buffers session) (list chat)))
+        (should (equal (window-edges source-window) edges))
+        (with-current-buffer chat
+          (should (equal pi-dialog--values choices))
+          (should (string-prefix-p "Home › Learn › Respond" pi-dialog--title)))
+        ;; The chooser remains pending while the developer edits the real source.
+        (with-current-buffer source (goto-char (point-max)) (insert "\nunsaved edit"))
+        (should (equal (pi-dialog-buffers session) (list chat)))
+        (should-not (assoc "response" pi-test--responses))
+        (with-current-buffer chat
+          (dotimes (_ 4) (pi-dialog-next))
+          (pi-dialog-confirm))
         (should (equal (cdr (assoc "response" pi-test--responses)) '((value . "I have a specific request"))))
+        (should-not (pi-dialog-buffers session))
         (dolist (finish '(cancel submit))
           (pi-test--feed session '((type . "extension_ui_request") (id . "specific") (method . "input")
                                   (title . "Pair › Learn › Respond › Specific request") (placeholder . "Your request")))
-          (let ((picker (window-buffer (selected-window))))
-            (should-not (eq picker chat))
-            (with-current-buffer picker
-              (should (equal pi-dialog--typing ""))
-              (if (eq finish 'cancel) (pi-dialog-cancel)
-                (dolist (char (string-to-list "Explain this finding"))
-                  (let ((last-command-event char)) (pi-dialog-typing-insert)))
-                (pi-dialog-typing-accept))))
+          (with-current-buffer chat
+            (should (equal (pi--input-text session) ""))
+            (if (eq finish 'cancel) (pi-abort)
+              (insert "Explain this finding")
+              (pi-send)))
           (should (equal (cdr (assoc "specific" pi-test--responses))
                          (if (eq finish 'cancel) '((cancelled . t)) '((value . "Explain this finding")))))
           (with-current-buffer chat

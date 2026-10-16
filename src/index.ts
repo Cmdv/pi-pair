@@ -11,6 +11,7 @@ import { apply, loadSpec as loadFile, save, writeParameters, type SpecWrite } fr
 import { allowsWrite, CONTRACT, contractFor, guidance, READ_TOOLS, WEB_TOOLS, WRITE, type Contract, type Intent } from "./contracts.ts";
 import { ask as askEditor, bufferState, handshake, open as openEditor, rpcTransport } from "./adapter.ts";
 import { NEEDS, SHOW_CODE, registerShow, type Connected } from "./show.ts";
+import { withLineCount } from "./lines.ts";
 import { answerText, askEach, askParameters, askTabs, type Answers, type Question } from "./ask.ts";
 import { describe, learns, profileFrom, profileParameters, profileQuestions, STARTING, type Profile } from "./settings.ts";
 import { pairContract, pairGuidance, type Guide, type Request } from "./requests.ts";
@@ -154,8 +155,8 @@ export default function (pi: ExtensionAPI) {
 		return [`Driver: ${driver === "human" ? "user" : "model"}`, `Pause: ${checkpoint === "each_step" ? "after each small change" : "after this request"}`,
 			...(driver === "human" ? [`Assistance: ${assistance}`] : []), `Learning: ${learns(preferred()) ? "on" : "off"}`].join(" · ");
 	};
-	// An editor that reports showWhenOff keeps showing code after Pair stops.
-	const showing = () => workingMode() || whenOff;
+	// Presentation needs Pair on (including Home), not an active task or edit grant.
+	const showing = () => pair() || whenOff;
 	const showable = () => showing() && Object.values(NEEDS).some((capability) => capabilities.has(capability));
 	const specPath = (name = spec) => join(SPECS, `${name}.md`);
 	const specFile = (cwd: string, name = spec) => name ? join(cwd, specPath(name)) : undefined;
@@ -215,8 +216,8 @@ export default function (pi: ExtensionAPI) {
 		ctx.ui.setStatus("pair", pair() && !(ctx.mode === "tui" && menus) ? where : undefined);
 		// RPC retains availability data; each frontend decides how to present it.
 		ctx.ui.setWidget?.("pi-pair", !pair() ? undefined : ctx.mode === "tui"
-			? pairing() && !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined
-			: [[...(activity === "home" ? ["/pair Menu"] : []), ...(approve ? [approve] : []), ...(tasks ? ["/pair --control tasks Tasks"] : []), ...(pairing() ? ["/pair --control profile Profile"] : []), ...(response && responseEligible() ? ["/pair --control respond Respond"] : []), "/pair --control exit Exit Pair"].join(" · ")], ctx.mode === "tui" ? { placement: "belowEditor" } : undefined);
+			? !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined
+			: [["/pair --control menu Options", ...(approve ? [approve] : []), ...(tasks ? ["/pair --control tasks Tasks"] : []), ...(!specMode() ? ["/pair --control profile Profile"] : []), ...(response && responseEligible() ? ["/pair --control respond Respond"] : []), "/pair --control exit Exit Pair"].join(" · ")], ctx.mode === "tui" ? { placement: "belowEditor" } : undefined);
 	}
 
 	function setPair(mode: Activity | undefined, name: string | undefined, ctx: ExtensionContext, task?: string) {
@@ -566,7 +567,7 @@ export default function (pi: ExtensionAPI) {
 		menus++;
 		if (ctx.mode === "tui") {
 			ctx.ui.setStatus("pair", undefined);
-			ctx.ui.setWidget?.("pi-pair", pairing() && !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
+			ctx.ui.setWidget?.("pi-pair", pair() && !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
 		}
 		const offered = () => rows().map((row) => ({ ...row, action: async () => {
 			problem = "";
@@ -579,7 +580,7 @@ export default function (pi: ExtensionAPI) {
 			}
 		} }));
 		try { return await menu(ctx, crumbs, offered, () => liveMenu(nav), () => [problem, detail?.()].filter(Boolean).join("\n\n"),
-			pairing() && crumbs[0] !== "Options" ? (close) => {
+			pair() && crumbs[0] !== "Options" ? (close) => {
 				closeOptionsOrigin = close;
 				setTimeout(() => pi.sendUserMessage("/pair --control menu", { expandPromptTemplates: true, deliverAs: "followUp" }), 0);
 			} : undefined); }
@@ -587,7 +588,7 @@ export default function (pi: ExtensionAPI) {
 			menus--;
 			if (ctx.mode === "tui" && !menus) {
 				ctx.ui.setStatus("pair", terminalStatus);
-				ctx.ui.setWidget?.("pi-pair", pairing() && !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
+				ctx.ui.setWidget?.("pi-pair", pair() && !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
 			}
 			offerResponse(ctx);
 		}
@@ -893,7 +894,7 @@ export default function (pi: ExtensionAPI) {
 		menus++;
 		try {
 			chosen = profileFrom(initial, await askDeveloper(ctx, profileQuestions(initial, proposal.proposed, proposal.reason), proposal.signal,
-				`Pair › ${learns(initial) ? "Learn" : "Pairing"} › ${name ? `${name} › ` : ""}Profile`));
+				["Pair", ...(!target && activity === "home" ? [] : [learns(initial) ? "Learn" : "Pairing"]), name, "Profile"].filter(Boolean).join(" › ")));
 			if (!chosen || !live()) return undefined;
 			await saveProfile(ctx, name, current, chosen, live);
 		} finally { menus--; offerResponse(ctx); }
@@ -1228,20 +1229,20 @@ export default function (pi: ExtensionAPI) {
 			if (optionsOpen) return;
 			const closeOrigin = closeOptionsOrigin;
 			closeOptionsOrigin = undefined;
-			if (!pairing() || !ctx.hasUI) {
+			if (!pair() || !ctx.hasUI) {
 				closeOrigin?.();
-				return ctx.ui.notify(!pairing() ? "Options are available while Pairing or Learning." : "Pair needs a UI for explicit choices.", "warning");
+				return ctx.ui.notify(!pair() ? "Turn Pair on with /pair before opening Options." : "Pair needs a UI for explicit choices.", "warning");
 			}
 			const nav = navigation();
 			let choice: string | undefined;
 			optionsOpen = true;
 			try {
-				await navigate(controlContext(ctx), nav, ["Options"], () => ["Home", ...(spec ? ["Task list"] : []), "Profile", "Exit Pair"]
+				await navigate(controlContext(ctx), nav, ["Options"], () => ["Home", ...(spec ? ["Task list"] : []), ...(!specMode() ? ["Profile"] : []), "Exit Pair"]
 					.map((label) => ({ label, action: () => { choice = label; return "closed"; } })));
 			} catch (error) { ctx.ui.notify((error as Error).message, "error"); }
 			finally {
 				optionsOpen = false;
-				if (ctx.mode === "tui") ctx.ui.setWidget?.("pi-pair", pairing() ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
+				if (ctx.mode === "tui") ctx.ui.setWidget?.("pi-pair", pair() ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
 			}
 			if (closeOrigin && (choice !== undefined || !liveMenu(nav))) {
 				closeOrigin();
@@ -1266,7 +1267,7 @@ export default function (pi: ExtensionAPI) {
 			} catch (error) { trace(ctx, "approval_blocked", { error: (error as Error).message }); ctx.ui.notify((error as Error).message, "error"); }
 		},
 		async profile(_args, ctx) {
-			if (!pairing()) return ctx.ui.notify("Start Pairing with /pair before choosing a profile.", "warning");
+			if (!pair() || specMode()) return ctx.ui.notify("Profiles are available at Home or while Pairing/Learning.", "warning");
 			try { await chooseProfile(controlContext(ctx)); } catch (error) { ctx.ui.notify((error as Error).message, "error"); }
 		},
 		async respond(_args, ctx) {
@@ -1391,7 +1392,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.registerShortcut?.(Key.ctrlAlt("p"), {
-		description: "Open Pair/Learn options",
+		description: "Open Pair options",
 		handler: () => { if (!optionsOpen) pi.sendUserMessage("/pair --control menu", { expandPromptTemplates: true, deliverAs: "followUp" }); },
 	});
 
@@ -1643,6 +1644,15 @@ export default function (pi: ExtensionAPI) {
 		if (modified === false) return;
 		const note = modified ? `${path} has unsaved changes in the editor` : `Pair could not check the editor for unsaved changes to ${path}`;
 		return { content: [{ type: "text" as const, text: `Pair: ${note}; this is the saved file. Ask the developer to save it or paste the part that matters before commenting on it precisely.` }, ...event.content] };
+	});
+
+	/** pair_show_code refuses lines past the end and the model guesses where a file ends, so every read says. Pi core's read tool
+	 * is the proper home for this; until it reports the editor's count, the result is augmented here, never replaced. */
+	pi.on("tool_result", async (event, ctx) => {
+		if (event.toolName !== "read" || event.isError || !showable()) return;
+		const target = landing(ctx.cwd, String(event.input.path ?? ""));
+		const content = target && await withLineCount(target, event.content);
+		if (content) return { content };
 	});
 
 	pi.on("tool_call", (event, ctx) => {

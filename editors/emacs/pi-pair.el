@@ -180,10 +180,6 @@ The result is a vector in request order.  Never visit a file."
   "Return non-nil when SESSION has the core's active Pair status."
   (gethash "pair" (pi-session-statuses session)))
 
-(defun pi-pair--pairing-p (session)
-  "Return non-nil while SESSION is pairing or learning, not writing a spec."
-  (string-prefix-p "Pairing:" (or (pi--pair-active-p session) "")))
-
 (defun pi--pair-labels (options)
   "Decorate OPTIONS with task status and discoverable control shortcuts."
   (mapcar (lambda (option)
@@ -259,7 +255,7 @@ This is presentation only; controls still require the core's active status."
 (defun pi--pair-panel (session heading width)
   "Render SESSION's HEADING with only the menu entry shortcut at WIDTH."
   (let* ((context (if (pi--pair-active-p session) (pi--pair-context heading) "Pair"))
-         (controls (and (pi-pair--pairing-p session)
+         (controls (and (pi--pair-active-p session)
                         (not (pi-pair--options-buffer session))
                         "C-c C-o Options"))
          (full (concat " " context (when controls (concat " | " controls))))
@@ -295,10 +291,10 @@ The core remains authoritative; widget availability is only a local guard."
     (pi--request session "prompt" '((message . "/pair")))))
 
 (defun pi-pair-options ()
-  "Open Pair/Learn options; otherwise keep native transcript focus."
+  "Open Options whenever Pair is on; otherwise keep native transcript focus."
   (interactive)
   (let ((session (pi--current-session)))
-    (if (not (pi-pair--pairing-p session))
+    (if (not (pi--pair-active-p session))
         (pi-focus-transcript)
       (if-let ((buffer (pi-pair--options-buffer session)))
           (when-let ((window (get-buffer-window buffer))) (select-window window))
@@ -400,11 +396,9 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
                            (string-prefix-p "Pair › " title) (string-prefix-p "Home › " title))))
 
 (defun pi-pair--separate-control-p (session title)
-  "Keep controls independent during activity, and response gates while editing."
+  "Keep controls independent during activity; idle ones, Respond included, open inline."
   (and (pi-pair--control-title-p title)
-       (or (string-prefix-p "Pair › Pairing › Respond" title)
-           (string-prefix-p "Pair › Learn › Respond" title)
-           (pi-session-busy session) (pi-session-answer session) (pi-dialog-buffers session))))
+       (or (pi-session-busy session) (pi-session-answer session) (pi-dialog-buffers session))))
 
 (defun pi-pair--suspend-menu (session)
   "Suspend SESSION's idle inline controls; return a once-only restore/discard function."
@@ -531,7 +525,7 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
     ('panel
      (when-let ((heading (pi--pair-heading session)))
        (pi--pair-panel session heading (max 1 value))))
-    ('dialog-hint (when (and (pi-pair--pairing-p session) (buffer-live-p value)
+    ('dialog-hint (when (and (pi--pair-active-p session) (buffer-live-p value)
                             (with-current-buffer value (equal pi-dialog--title "Options")))
                     "C-c C-x exit"))
     ('hide-widget (equal value "pi-pair"))

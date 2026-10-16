@@ -50,10 +50,12 @@ From a checkout, use `pi install ./pi-pair` or, for one session,
 ## Pair
 
 - `/pair` turns Pair on immediately and opens its menu. Before you choose any
-  work, its home status is **Pair**, with Menu and Exit Pair controls.
+  work, its home status is **Pair**, with **Options** (Home, Profile and Exit Pair).
+  Task list appears in Options only when a spec is selected.
   Home needs no profile and leaves ordinary Pi's tools, prompts and writes
-  unchanged. Esc leaves you at home; opening and dismissing the menu while
-  already working keeps that activity.
+  unchanged, adding code presentation when a capable editor is connected.
+  Esc leaves you at home; opening and dismissing the menu while already
+  working keeps that activity.
 - The home menu has **Pair**, **Specs** and **Learn**. Pair and Learn share
   **With a spec** (approved, open specs only) and **Without a spec** (choose a
   profile first; cancelling keeps the previous activity). Entering Pair sets
@@ -253,10 +255,10 @@ Keys leave any chat draft untouched:
 | Action | Emacs key | Meaning |
 |---|---|---|
 | Home | `C-c C-p` | Open the Home menu |
-| Options | `C-c C-o` | While Pairing/Learning, choose Home, Task list, Profile or Exit Pair |
+| Options | `C-c C-o` | While Pair is on, choose Home, Task list (with a selected spec), Profile (outside Spec) or Exit Pair |
 | Approve | `C-c C-a` | Agree the task being reviewed, or the spec from the task list |
 | Tasks | `C-c C-l` | Open the task list from anywhere |
-| Profile | `C-c C-s` | Change who drives, assistance, checkpoint and learning (while pairing, not in Spec) |
+| Profile | `C-c C-s` | Change who drives, assistance, checkpoint and learning (at Home or while pairing, not in Spec) |
 | Respond | Widget/tasks menu | Reopen the pending response chooser (user-driving with Learning on) |
 | Exit Pair | `C-c C-x` | Abort active Pair work and restore ordinary Pi |
 
@@ -274,9 +276,9 @@ spec, task, profile, request and session are rechecked before dispatch. Changing
 that context or sending a newer request cancels the pending action. Exit Pair
 cancels it immediately and aborts active work; it is never queued behind it.
 In Emacs, busy Pair pickers use an owned split inside the chat column so existing
-permission/questions and the draft remain intact. During Pairing/Learning,
+permission/questions and the draft remain intact. Whenever Pair is on,
 **Ctrl+Alt+P** in the terminal opens a separate Options chooser: Home, Task list
-(when a spec is active), Profile and Exit Pair. Normal task menus do not gain
+(when a spec is selected), Profile (outside Spec) and Exit Pair. Normal task menus do not gain
 extra navigation rows. **←** goes back; **Esc** dismisses Options back to the
 menu or draft underneath. Busy terminal controls use overlays. `/pair` opens Home; `/pair --control menu` opens Options.
 
@@ -338,7 +340,7 @@ and you decide who writes it.
 
 ### The profile
 
-One choice-only dialog, headed `Pair › Pairing › Profile` (or
+One choice-only dialog, headed `Pair › Profile` at Home, or `Pair › Pairing › Profile` (or
 `Pair › Pairing › <spec> › Profile`), using `Learn` instead of `Pairing` when
 learning is on, with a tab for each choice:
 
@@ -580,9 +582,10 @@ Pi cites `path:line` in text instead of highlighting it.  A frontend running
 Pi in RPC mode asks for the editor handshake by setting `PI_PAIR_EDITOR` (to
 its name) in Pi's environment.
 
-With an editor, Pi shows and annotates code through `pair_show_code` while
-pairing.  Each editor has a setting to keep that with pairing off; in Emacs,
-`pi-show-code-when-off`.
+With a capable editor, `pair_show_code` is available whenever Pair is on,
+including Home before choosing a profile, spec or task. Presentation grants
+no edit access. Each editor has a setting to keep it available with Pair off;
+in Emacs, `pi-show-code-when-off`.
 
 | Editor  | Status                                                                                       |
 |---------|----------------------------------------------------------------------------------------------|
