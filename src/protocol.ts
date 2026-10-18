@@ -53,7 +53,7 @@ export const bufferStateReplySchema = Type.Unsafe<{ ok: true; buffers: BufferSta
 export const showCodeParameters = Type.Object({
 	mode: Type.Union([Type.Literal("show"), Type.Literal("annotate")], {
 		description: "show: highlight ranges only, no notes; they clear on Escape or the next show.  " +
-			"annotate: every range has a note, kept until the developer dismisses it.",
+			"annotate: every range has a note, kept until the user dismisses it.",
 	}),
 	ranges: Type.Array(Type.Object({
 		path: Type.Unsafe<string>({ ...fields.path, description: "Project-relative path with / separators; no . or .. components." }),

@@ -27,7 +27,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 			const offered: string[][] = [];
 			const seen: any[][] = [];
 			let script: any[][] = [];
-			let driver = mode === "model" ? "The model" : "User";
+			let driver = mode === "model" ? "Model" : "User";
 			let pairingMenus = 0;
 			const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 			const agentDir = join(cwd, "agent");
@@ -70,7 +70,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 				select: async (title: string, options: string[]) => title === "Pair" ? "Pair"
 					: title === "Pair › Pairing" ? pairingMenus++ ? undefined : "Without a spec"
 					: title.includes("Who writes the code?") ? options.find((option) => option.startsWith(driver))
-					: title.includes("How much help while you drive?") || title.includes("When should the model pause?") ? options[0] : undefined,
+					: title.includes("How much help should the model give while the user writes code?") || title.includes("When should the model pause?") ? options[0] : undefined,
 			} as unknown as ExtensionUIContext });
 			await session.prompt(mode === "spec" ? "/pair research" : "/pair");
 			for (const name of enabled) assert.equal(session.getActiveToolNames().includes(name), activation === "eager", name);
@@ -94,7 +94,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 			assert.equal(result("denied")?.isError, true);
 			assert.match(text(result("denied")), /Denied by web policy/);
 			assert.equal(result("unrelated")?.isError, true);
-			const canWrite = mode !== "spec" && driver === "The model";
+			const canWrite = mode !== "spec" && driver === "Model";
 			assert.equal(result("unconfirmed")?.isError, !canWrite);
 			assert.equal(existsSync(join(cwd, "unconfirmed.txt")), canWrite);
 			if (mode === "spec") {
@@ -103,7 +103,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 				if (activation === "dynamic without fetching") assert.ok(!contract.includes('"fetch_content"'));
 				assert.ok(!session.getActiveToolNames().includes("bash"));
 			} else {
-				driver = driver === "User" ? "The model" : "User";
+				driver = driver === "User" ? "Model" : "User";
 				await session.prompt("/pair --control profile");
 			}
 			// Settling, switching profiles and a new request must not discard tools the loader enabled.

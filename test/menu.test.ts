@@ -388,14 +388,15 @@ test("compact context rows match Emacs information hierarchy, wrap safely and om
 	const status = "Pairing: flow · Task: 11 (2 of 4) · Driver: user · Pause: after this request · Assistance: hints · Learning: on";
 	assert.deepEqual(contextRows(status, 100), [" Learn · flow · Task 11 (2 of 4) · user drives | Ctrl+Alt+P Options"]);
 	assert.deepEqual(contextRows("Spec: flow", 80, false), [" Specs · flow"]);
-	const long = status.replace("flow", "界é".repeat(40)) + " · Changes awaiting review";
+	const long = status.replace("flow", "界é".repeat(40)) + " · Ready for user review";
 	for (const width of [100, 40, 20, 1]) {
 		const lines = contextRows(long, width);
 		assert.equal(lines.length, 2);
 		assert.ok(lines.every((line) => visibleWidth(line) <= width));
 		assert.equal(contextRows(long, width, false).length, 1);
 	}
-	assert.match(contextRows(long, 100)[0], /^ Review pending · user drives · Task 11/);
+	assert.match(contextRows(long, 100)[0], /^ User review · user drives · Task 11/);
+	assert.deepEqual(contextRows(status + " · Changes awaiting review", 100), contextRows(status + " · Ready for user review", 100));
 	assert.deepEqual(contextRows(status, 0), []);
 });
 
@@ -407,16 +408,16 @@ test("owned Profile tabs preserve choices and focus across Options and narrow re
 	h.key("\x1b[C"); h.key("\x1b[C"); // Checkpoint
 	h.key(DOWN); h.key(ENTER); // after_slice; advance to Learning
 	h.key("\x1b[D");
-	assert.match(h.screen(), /❯ 2\. After completing this request/);
+	assert.match(h.screen(), /❯ 2\. After finishing the requested work/);
 	const options = menu(h.ctx, ["Options"], () => [{ label: "Home" }], () => true, undefined, undefined, pages);
 	await tick();
-	assert.doesNotMatch(h.screen(), /Checkpoint|When should/);
+	assert.doesNotMatch(h.screen(), /Model pauses|When should/);
 	h.key(ESC);
 	await options;
-	assert.match(h.screen(), /❯ 2\. After completing this request/);
+	assert.match(h.screen(), /❯ 2\. After finishing the requested work/);
 	h.terminal.columns = 40; h.terminal.rows = 16;
 	dialogFrame(h);
-	assert.match(h.screen(), /❯ 2\. After completing this request/);
+	assert.match(h.screen(), /❯ 2\. After finishing the requested work/);
 	h.key("\x1b[C"); h.key("\x1b[C"); // Testing
 	h.key(DOWN); h.key(DOWN); h.key(ENTER); // alongside; Submit
 	h.key(ENTER);
@@ -469,7 +470,7 @@ test("protected tool questions stay independent of busy owned input, abort and c
 	h.key("not a model answer");
 	abort.abort();
 	assert.equal(await input, undefined);
-	assert.match(h.screen(), /A tool question[\s\S]*Your answer: AB/);
+	assert.match(h.screen(), /A tool question[\s\S]*User answer: AB/);
 	assert.equal(h.cursor(), true);
 	h.key("!"); h.key(ENTER);
 	assert.deepEqual(await question, [{ answer: "A!B", typed: true }]);
@@ -508,7 +509,8 @@ test("backend Profile returns to its menu; Options preserves answers; the strip 
 	h.key("\x1b[D"); h.key("\x1b[D"); h.key("\x1b[D"); // Submit tab
 	h.key(ENTER);
 	await profile;
-	assert.match(h.messages.at(-1).content, /Pair profile: user drives/);
+	assert.equal(h.messages.length, 0); // Submit updates the profile without a chat confirmation.
+	assert.equal(h.entries.findLast((entry) => entry.customType === "pi-pair-trace" && entry.data.event === "profile")?.data.driver, "human");
 	assert.match(h.screen(), /→ Specs/);
 	h.key(ESC);
 	await home;
@@ -552,7 +554,7 @@ test("written spec questions use the owned frame and save only a submitted answe
 	h.key(DOWN); h.key(DOWN); h.key(ENTER); h.key("src");
 	const options = h.run("--control menu");
 	await tick(); h.key(ESC); await options;
-	assert.match(h.screen(), /Your answer: src/);
+	assert.match(h.screen(), /User answer: src/);
 	h.key(ENTER);
 	await shows(h, /1\. Scope · agreed/);
 	assert.match(readFileSync(file, "utf8"), /- \[x\] Q1: Which files\?/);

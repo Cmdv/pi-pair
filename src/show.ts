@@ -18,10 +18,10 @@ export function registerShow(pi: ExtensionAPI, allowed: (ctx: ExtensionContext) 
 	pi.registerTool({
 		name: SHOW_CODE,
 		label: "Show code",
-		description: "Open and highlight code ranges in the developer's editor; never edits files.  " +
+		description: "Open and highlight code ranges in the user's editor; never edits files.  " +
 			"mode \"show\" just points at code: no notes, and the highlights clear on Escape or the next show.  " +
 			"For code guidance, use one \"annotate\" call with the ranges and their complete notes together, never show then annotate.  " +
-			"Notes stay until the developer dismisses them. Opens the first range. If presentation is unavailable or fails, " +
+			"Notes stay until the user dismisses them. Opens the first range. If presentation is unavailable or fails, " +
 			"give the explanation with path:line in text instead; don't claim notes appeared.",
 		parameters: showCodeParameters,
 		executionMode: "sequential",
@@ -30,9 +30,9 @@ export function registerShow(pi: ExtensionAPI, allowed: (ctx: ExtensionContext) 
 			if (mode === "annotate" && ranges.some((r) => !r.note?.trim())) throw new Error("annotate needs a note on every range; use show to highlight without notes.");
 			if (mode === "show" && ranges.some((r) => r.note !== undefined)) throw new Error("show takes no notes; use annotate to attach notes.");
 			const permission = allowed(ctx);
-			if (!permission) throw new Error("Pairing is off or this turn cannot show code.");
+			if (!permission) throw new Error("Code presentation is unavailable for the current Pair activity. Explain with path:line in chat instead.");
 			const connected = await connect(NEEDS[mode]);
-			if (allowed(ctx) !== permission) throw new Error("Pair request changed while connecting to the editor.");
+			if (allowed(ctx) !== permission) throw new Error("The task or Pair activity changed while connecting to the editor. The model must use the current work context.");
 			const requestSignal = AbortSignal.any([connected.signal, ...(signal ? [signal] : []), ...(permission instanceof AbortSignal ? [permission] : [])]);
 			if (mode === "show") {
 				const shown = ranges.map(range);
@@ -60,7 +60,7 @@ export function registerShow(pi: ExtensionAPI, allowed: (ctx: ExtensionContext) 
 			await clear(connected.send, selection, connected.signal);
 			connected.signal.throwIfAborted();
 			pi.appendEntry("pi-pair-clear", selection);
-			ctx.ui.notify("Cleared editor annotations.", "info");
+			ctx.ui.notify("Cleared Pair notes in the editor.", "info");
 		} catch (error) {
 			if (pending === current()) ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
 		}

@@ -82,10 +82,21 @@ highlights for the current chat/source; otherwise Doom's normal Escape runs.
 
 ## Safety and upgrades
 
+- **Normal source writes:** Model driving permits Pi's normal `edit` and `write`
+  to change existing files, including full replacement or empty contents, during
+  active requested work. No permission package, file-proposal dialog or second
+  Pair approval is required; the user's permission policy still applies.
 - **No configured editor:** backend Pair cannot see unsaved Emacs text. It
   still checks saved files; ordinary Pi remains usable.
-- **Advertised editor:** failed/unavailable/malformed/cancelled safety checks
-  block guarded backend writes. Never fabricate an unmodified-buffer reply.
+- **Advertised editor:** hidden dirty buffers and failed/unavailable/malformed/
+  cancelled safety checks block guarded writes in every permission mode, including
+  YOLO. Never fabricate an unmodified-buffer reply. Save the relevant buffers or
+  reconnect/update the editor before requesting further writes.
+- **Newer saved changes win:** a conflicting operation is refused without undoing
+  earlier successful edits or silently resetting the model's baseline. Rereading
+  does not clear the conflict. The user checks the latest file and sends a fresh
+  request to continue. Pair's guarded `edit`/`write` checks do not sandbox shell
+  effects; non-destructive shell use is an instruction, not an enforced shell policy.
 - **Editor mode, backend availability and Pair activity are separate.** With
   the add-on but no backend, ordinary chat works and Pair controls report that
   `/pair` is unavailable. Pair home says `Pair` and grants no task/edit access.
@@ -129,15 +140,15 @@ and add-on together; old widget literals do not authorize new shortcut actions.
 | `C-c C-x` | Exit Pair safely without consuming the draft |
 
 With **user-driving and Learning on**, core automatically opens a response chooser
-once each guidance/review response settles. Pi is idle while you edit, and the
+once each guidance response finishes. Pi is idle while the user edits, and the
 chooser opens inline in the prompt lines like the Pair menu; the source stays
 editable. It moves to a separate window only if the session is busy or another
 dialog is already open.
 
-Its five choices are **Continue**, **I’ve made the edit**, **Explain that differently**,
-**Give me a hint**, and **I have a specific request**. Continue advances an
+Its five choices are **Continue**, **Check user changes**, **Explain that differently**,
+**Show a hint**, and **Enter a request…**. Continue advances an
 explanation-only step within the current task/request, without requiring or claiming
-a reviewed edit. I’ve made the edit reviews saved changes, then gives the next
+a checked edit. Check user changes checks the user's saved changes, then gives the next
 bounded step if correct or stays on the finding if
 not, never auto-fixing. Unsaved/unchanged/uncheckable context needs a save or shared
 context, not a success claim. Explanation and hint remain within assistance limits.
@@ -150,7 +161,7 @@ starts another task.
 Esc/cancel and blank/cancelled specific input make no model call. The Respond
 control (no default binding) reopens the same pending chooser after cancellation, not a
 new response flow. New requests and task/spec/profile/session changes invalidate
-stale choices. Existing Tasks/Profile dialogs keep priority at settlement.
+stale choices. An already open Tasks/Profile dialog keeps priority when work finishes.
 
 `pi-pair-command-map` is also available for an optional user-chosen prefix.
 Controls preserve draft/cursor/selection/history; the backend validates their
@@ -161,24 +172,31 @@ Closing the picker restores only its owned window. A hidden chat is not reopened
 by incoming controls. Existing chat drafts and partially typed model answers are
 not consumed by a separate input control.
 
-Profile uses the normal tabbed chooser: **Who's driving**, **Assistance**,
-**Checkpoint**, **Learning**, **Testing**, then **Submit**. `(current)` marks the saved value.
-New selections stay unsaved until Submit; Cancel keeps the saved profile.
+Profile uses the normal tabbed chooser: **Who's driving** (**User**/**Model**),
+**Assistance**, **Model pauses**, **Learning**, **Testing**, then **Submit**.
+`(current)` marks the saved value; selections remain unsaved until Submit.
+Cancel saves nothing. **Only when the user asks** is the restrictive Testing label;
+authorizing a stated check through a Pair question does not change that profile.
 
-The checkpoint question **When should the model pause?** offers **After each small
-change** and **After completing this request**; old saved keys keep their meaning.
-A pause ends this request's edit access, not task approval, testing or full review.
-Full model-change review normally waits for task hand-back, with brief interim
-summaries. Trivial wording/docs hand-backs stay brief unless full review is asked
-for, and no effective changes produce no full review UI. Failures, interruptions
-and external edits remain visible. Without a spec, review uses the current request.
-An explicit review still works; the Learning chooser above remains independent.
-These are backend lifecycle decisions, not a new Emacs review or settings protocol.
+**When should the model pause?** offers **After each small change** and **After
+finishing the requested work**. Requested work means the latest user message or
+selected task; neither option starts another task. Old saved keys keep their
+meaning. Pausing, presenting changes for user review, testing and user-owned
+completion are separate. At the work boundary, the model explains its changes
+and actual checks once; **Changes ready for user review** asks the user to inspect
+them, not to trust an independent model self-review. No such pass is started.
+
+Ordinary successful responses stay quiet: no repeated changed-file/no-change/
+request-ended banner. Tiny documentation work gets a concise summary unless a
+full presentation is requested; no effective changes means no user-review banner.
+Questions, blocked/partial work, external changes and verification gaps remain
+visible. Hidden evidence records are retained without rendering another banner or
+automatically opening diffs. Learn's explicit **Check user changes** stays distinct.
 
 Explicit work or plan/task mutations wait in one visible backend pending slot.
 A second submission is refused; a changed task/spec/profile/session or newer
 request cancels stale work. Saved settings apply to your next message or task
-request, not another model call within work already underway. Switching to **You**
+request, not another model call within work already underway. Switching to **User**
 stops model edits immediately; switching back requires a fresh work request. Exit clears pending work and aborts now, never
 waits in that slot. Live busy-session/manual acceptance remains a separate check
 from ERT or simulated backend replay.
@@ -205,7 +223,7 @@ Learn · shimmer · Task 1 (1 of 6) · user drives | C-c C-o Options
 Only the active activity appears: **Pair**, **Specs** or **Learn**, not three
 permanent tabs. **Task 11 (2 of 4)** means task ID 11, second position in the plan,
 not two completed tasks. **Tasks: all marked done** says nothing about spec
-closure or review. **Review pending** names an actual full review presentation;
+closure or review. **User review** names an actual presentation of model changes;
 a new request clears that display state, not task completion.
 
 Driver wording is **user drives** / **model drives**. Assistance, pause and
@@ -236,11 +254,48 @@ hints sit above the rule. The Back row is hidden but its `← back` hint/action
 remains available while searching. Closing a menu or deleting the final draft
 character preserves border/hint visibility and the draft's selection.
 
-Visible Pair custom messages retain their complete bodies and Spec/Pair badges;
-hidden contracts never render. Typed `/pair --control exit` and the Exit shortcut both clear queues
+Visible Pair custom messages retain their complete bodies and Spec/Pair/Learn badges;
+hidden contracts and evidence-only messages never render, including history replay.
+Typed `/pair --control exit` and the Exit shortcut both clear queues
 first, retaining cancelled text in the transcript. Failed queue clearing never
 sends exit. Backend status removal releases that owner's pending controls and
 restores its draft; it does not clear persistent annotations.
+
+### Pair questions
+
+Model-authored decisions open a visibly titled **Pair question** with the actual
+question, recommended options and **Other…** typed-answer path. Required answers
+are awaited; skip/cancel or blank input authorizes nothing. The model must not
+immediately reopen a skipped question in chat or another dialog. Essential missing
+input leaves the action blocked until fresh user instructions; low-risk assumptions
+must stay within existing authority. An answer neither approves a task nor grants
+tool permissions, changes the profile or authorizes unrelated edits/tests.
+
+Session/request/task/profile changes cancel or reject stale answers. Controls do
+not consume an existing draft, another question's text or a permission answer.
+Spec's written questions and Learn's response chooser stay code-owned; the model
+must not duplicate them with `pair_ask`. The adapter rejects malformed replies,
+unlisted choices and typed answers to choice-only profile questions. Without an
+interactive surface, the model explains the limitation and asks one labelled text
+question; it must not claim a dialog appeared. Instructions do not parse or enforce
+the meaning of arbitrary model prose.
+
+## Permission-linked diffs
+
+A permission package is **optional**, not an Emacs add-on or Pair prerequisite.
+The native frontend's existing edit/write preview belongs to an actual supported
+permission prompt. It uses its existing `pi-dialog-auto-review` preference and
+`v` preview action; these are not new Pair settings. A separate outside-directory
+prompt does not automatically open the same tool preview twice. Opening/closing
+a preview never answers a permission question, applies an edit or completes a task.
+
+YOLO, allow-without-prompt and no-permission-extension edits gain no new automatic
+per-edit editor diff, Pair diff toggle, synthetic approval or completed-change diff
+workflow. Package presence is not a preview trigger. Pi's normal tool output and
+user-invoked editor/diff actions are unchanged. Pair's v1 adapter has no diff method.
+Its retained change evidence supports the user's inspection, not model self-review.
+The [root safety boundary](../../README.md#file-safety-and-recovery) still applies:
+Pair's file checks do not sandbox arbitrary shell effects.
 
 ## Code, notes and replies
 
@@ -341,16 +396,26 @@ describes the frontend's structure and development checks.
 
 ## Verification status
 
-The extracted source and isolated compiled suites, four-state offline replay,
-TypeScript check and package-content check passed. Graphical plain/optional
-Emacs checks passed, but release acceptance is **not complete**: configured
-Doom exposed immediate composer-height and note-reply relative-path failures,
-and its workspace-selector check skipped. The backend-wide test run also has
-menu/spec failures and a timeout outside this packaging change. Exact results
-are historical. Current frontend architecture and development commands are in
-its [codebase guide](https://github.com/Cmdv/pi.el/blob/main/AGENT.md).
+The [current wording/workflow record](../../README.md#wording-and-workflow-verification)
+separates fresh baseline/results from live acceptance gaps. On 2026-10-18 the
+source-loaded baseline and post-documentation runs use pi.el 0.2.0 / Emacs 29.4:
+native ERT 148 passed, 16 skipped; add-on ERT 71 passed, 3 skipped; no failures. Node/TypeScript results
+and commands are recorded there. Draft/selection/history, pending permission and
+question title checks are scripted; they do not establish live graphical or
+configured-Doom behaviour. No running editor was reloaded or restarted for these
+checks, and no frontend source outside this repository was changed.
 
-### Busy controls (learning-bugs-1 task 4)
+### Historical packaging results (not the current baseline)
+
+Earlier extracted-source/compiled, four-state replay, TypeScript and package checks
+passed. Earlier graphical plain/optional checks passed, but configured Doom exposed
+composer-height and note-reply relative-path failures, and a workspace-selector
+check skipped. That earlier backend run had menu/spec failures and a timeout.
+Those are historical observations, not current failures or fresh acceptance.
+Current frontend architecture and development commands are in its
+[codebase guide](https://github.com/Cmdv/pi.el/blob/main/AGENT.md).
+
+### Historical: busy controls (learning-bugs-1 task 4)
 
 Checks on 2026-10-14, using source-loaded Emacs 29.4:
 
@@ -380,7 +445,7 @@ one explicit task action and confirm it starts only after settlement. Check
 `C-c C-x` separately with pending work. No developer task completion or release
 acceptance is implied by these scripted passes.
 
-### Automatic response gate (learning-bugs-1 task 5)
+### Historical: automatic response gate (learning-bugs-1 task 5)
 
 Focused backend fixtures cover eligibility, cancellation/reopen, stale replies,
 latest-step scope and unsaved/unchanged/unavailable saved-edit context. A real-Pi
@@ -402,7 +467,7 @@ chooser open while editing, save, choose **I’ve made the edit**, inspect the
 finding/next annotated step and repeat. Verify focus, source layout, composer and
 completion remain usable. Scripted/batch checks do not establish this live loop.
 
-### Checkpoints and review (learning-bugs-1 task 7)
+### Historical: checkpoints and review (learning-bugs-1 task 7)
 
 Checks on 2026-10-14: TypeScript and whitespace checks, 54 focused backend/runtime/
 replay checks and three focused add-on ERT checks passed. These cover request
@@ -417,7 +482,7 @@ its brief hand-back opens no unsolicited annotations/full review UI. Then ask
 for full review explicitly. Batch/replay passes do not establish live model
 restraint. The profile's Testing choice is separate from pausing and review.
 
-### Progress, profile, controls and metrics (learning-bugs-1 task 9)
+### Historical: progress, profile, controls and metrics (learning-bugs-1 task 9)
 
 Checks on 2026-10-14, source-loaded Emacs 29.4:
 

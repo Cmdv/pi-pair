@@ -9,7 +9,7 @@ import { loadSpec } from "../src/proposals.ts";
 import { emptyState, stateFile, writeState } from "../src/state.ts";
 import { contractModel } from "./fixtures/contract-model.ts";
 
-const CHOICES = ["Continue", "I’ve made the edit", "Explain that differently", "Give me a hint", "I have a specific request"];
+const CHOICES = ["Continue", "Check user changes", "Explain that differently", "Show a hint", "Enter a request…"];
 const text = (message: any) => typeof message.content === "string" ? message.content
 	: (message.content ?? []).filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n");
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
@@ -111,7 +111,7 @@ test("real Pi response gate leaves settlement idle and loops after explanation-o
 		assert.doesNotMatch(contract, /Task: 2:/);
 		if (label === "Continue") {
 			assert.match(contract, /Continue from the latest explanation/);
-			assert.doesNotMatch(contract, /No saved change|No saved code context|could not be checked/);
+			assert.doesNotMatch(contract, /No saved change|No saved user-code context|could not be checked/);
 		}
 		assert.equal(readFileSync(stateFile(spec), "utf8"), state, "approval and completion are developer-owned");
 	}

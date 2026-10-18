@@ -10,7 +10,7 @@ import pkg from "../package.json" with { type: "json" };
 const cli = fileURLToPath(new URL("cli.js", import.meta.resolve("@earendil-works/pi-coding-agent")));
 const extension = fileURLToPath(new URL("./fixtures/offline-extension.ts", import.meta.url));
 
-const PROFILE = ["Who writes the code?", "How much help while you drive?", "When should the model pause?", "Learning support?", "How should the model handle tests?"];
+const PROFILE = ["Who writes the code?", "How much help should the model give while the user writes code?", "When should the model pause?", "Learning support?", "How should the model handle tests?"];
 
 test("real Pi RPC starts and falls back without any model calls", async (t) => {
 	for (const response of ["no-adapter", "valid", "invalid"] as const) {
@@ -119,7 +119,7 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			assert.equal(warned, expectsWarning);
 			const warnings = events.filter((event) => event.notifyType === "warning");
 			assert.equal(warnings.length, expectsWarning ? 1 : 0);
-			if (expectsWarning) assert.match(warnings[0].message, /Pairing adapter unavailable/);
+			if (expectsWarning) assert.match(warnings[0].message, /Editor connection failed/);
 			assert.ok(events.some((event) => event.statusKey === "pair" && /Pairing.*Driver: user/.test(event.statusText ?? "")));
 			assert.deepEqual(events.filter((event) => event.method === "select" && PROFILE.some((question) => event.title.includes(question))).map((event) => event.options[0]),
 				["User (current)", "Hints (current)", "After each small change (current)", "Off (current)", "Run existing tests (current)"]);

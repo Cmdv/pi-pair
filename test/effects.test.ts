@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -37,34 +37,31 @@ test("a write resolves symlinks but refuses links leaving the project, its root 
 	assert.equal(landing(join(root, "src/loop"), "x.ts"), undefined);
 });
 
-test("a slice writes only its tracked files, only as they were, and write never replaces an existing file", (t) => {
+test("a slice writes only its tracked files at their expected versions", (t) => {
 	const { root, real } = project(t);
 	assert.throws(() => openSlice(root, ["src"]), /src is not a file/);
 	assert.throws(() => openSlice(root, ["src/escape/x.ts"]), /cannot be written by Pair:.*a link that leaves the project/);
 	const slice = openSlice(root, ["src/client.ts", "src/new.ts"]);
 	const client = join(real, "src/client.ts");
 	const fresh = join(real, "src/new.ts");
-	assert.equal(checkWrite(slice, join(root, "src/client.ts"), "edit"), client);
+	assert.equal(checkWrite(slice, join(root, "src/client.ts")), client);
 	// Untracked, by name or through an alias.
-	for (const path of ["src/other.ts", "src/alias.ts", "../x.ts"]) assert.throws(() => checkWrite(slice, join(root, path), "edit"), /is not a tracked target in this slice/);
-	// write only creates; once the model has created a file, rewriting its own file is fine.
-	assert.throws(() => checkWrite(slice, join(root, "src/client.ts"), "write"), /already exists and write only creates new files/);
-	assert.equal(checkWrite(slice, join(root, "src/new.ts"), "write"), fresh);
+	for (const path of ["src/other.ts", "src/alias.ts", "../x.ts"]) assert.throws(() => checkWrite(slice, join(root, path)), /was not checked for this edit/);
+	assert.equal(checkWrite(slice, join(root, "src/new.ts")), fresh);
 	writeFileSync(fresh, "export {};\n");
 	recordWrite(slice, fresh, "export {};\n");
-	assert.equal(checkWrite(slice, join(root, "src/new.ts"), "write"), fresh);
+	assert.equal(checkWrite(slice, join(root, "src/new.ts")), fresh);
 	assert.ok(targetParent(slice, join(root, "src")));
 	assert.equal(targetParent(slice, join(root, "lib")), false);
 	// The model's own edit moves the expected version on; the developer's does not.
 	writeFileSync(client, "let retries = 3;\n");
-	assert.throws(() => checkWrite(slice, client, "edit"), /client\.ts changed since this slice began/);
+	assert.throws(() => checkWrite(slice, client), /client\.ts changed while the model was working/);
 	recordWrite(slice, client, "let retries = 3;\n");
-	assert.equal(checkWrite(slice, client, "edit"), client);
-	assert.throws(() => checkWrite(slice, client, "write"), /already exists/); // Edited by the model, but never replaced.
+	assert.equal(checkWrite(slice, client), client);
 	// A file that appears where a new one was tracked is someone else's.
 	const late = openSlice(root, ["src/late.ts"]);
 	writeFileSync(join(real, "src/late.ts"), "the developer's\n");
-	assert.throws(() => checkWrite(late, join(root, "src/late.ts"), "write"), /late\.ts changed since this slice began/);
+	assert.throws(() => checkWrite(late, join(root, "src/late.ts")), /late\.ts changed while the model was working/);
 	// Evidence: what the model wrote, against the baseline; a later change by the developer is flagged, never attributed.
 	writeFileSync(client, "let retries = 4; // mine\n");
 	assert.deepEqual(changes(slice), [
@@ -75,6 +72,42 @@ test("a slice writes only its tracked files, only as they were, and write never 
 	const theirs = openSlice(root, ["src/other.ts"]);
 	writeFileSync(join(real, "src/other.ts"), "theirs\n");
 	assert.deepEqual(changes(theirs), []);
+});
+
+test("whole-file replacements retain original baselines through repeated and empty writes", (t) => {
+	const { root, real } = project(t);
+	const slice = openSlice(root, ["src/client.ts", "src/new.ts"]);
+	for (const [name, before] of [["src/client.ts", "let retries = 0;\n"], ["src/new.ts", null]] as const) {
+		for (const after of ["Replacement\r\n", "", "Final version.\n"]) {
+			const target = checkWrite(slice, join(root, name));
+			writeFileSync(target, after);
+			recordWrite(slice, target, after);
+			assert.equal(readFileSync(target, "utf8"), after);
+			assert.equal(checkWrite(slice, target), join(real, name));
+			const change = changes(slice).find((file) => file.path === name)!;
+			assert.deepEqual([change.before, change.after, change.changedSince], [before, after, false]);
+			if (!after) assert.equal(change.span, null);
+		}
+	}
+});
+
+test("external changes cannot be rebased by rereading, but a fresh slice uses the latest saved bytes", (t) => {
+	const { root, real } = project(t);
+	const target = join(real, "src/client.ts");
+	for (const external of ["let retries = 0;\r\n", "let retries = 0;\n// User's unrelated change.\n"]) {
+		writeFileSync(target, "let retries = 0;\n");
+		const slice = openSlice(root, ["src/client.ts"]);
+		writeFileSync(target, external);
+		assert.equal(readFileSync(target, "utf8"), external);
+		openSlice(root, ["src/client.ts"], slice);
+		assert.throws(() => checkWrite(slice, target), {
+			message: "src/client.ts changed while the model was working. This edit was not saved, to protect the newer changes. The user can check the file and send a new request to continue.",
+		});
+		assert.equal(readFileSync(target, "utf8"), external);
+		const fresh = openSlice(root, ["src/client.ts"]);
+		assert.equal(fresh.before.get(target), external);
+		assert.equal(checkWrite(fresh, target), target);
+	}
 });
 
 test("paths typed outside the project resolve, but Pair files and links leaving from inside stay protected", (t) => {
@@ -90,9 +123,9 @@ test("paths typed outside the project resolve, but Pair files and links leaving 
 	assert.equal(landing(root, "src/escape/secret.txt"), undefined);
 	assert.equal(landing(root, ".pi/pi-pair/specs/x.md"), undefined);
 	const slice = openSlice(root, [join(outside, "lib/mod.ts")]);
-	assert.equal(checkWrite(slice, join(outside, "lib/mod.ts"), "edit"), join(realOutside, "lib/mod.ts"));
+	assert.equal(checkWrite(slice, join(outside, "lib/mod.ts")), join(realOutside, "lib/mod.ts"));
 	assert.ok(targetParent(slice, join(outside, "lib")));
-	assert.throws(() => checkWrite(slice, join(outside, "secret.txt"), "edit"), /is not a tracked target in this slice/);
+	assert.throws(() => checkWrite(slice, join(outside, "secret.txt")), /was not checked for this edit/);
 	mkdirSync(join(outside, ".pi/pi-pair/specs"), { recursive: true });
 	writeFileSync(join(outside, ".pi/pi-pair/specs/theirs.md"), "# Theirs\n");
 	assert.equal(landing(root, join(outside, ".pi/pi-pair/specs/theirs.md")), undefined);

@@ -14,7 +14,7 @@ const METHODS = ["on_request", "run_existing", "alongside", "test_first"] as con
 const request: Request = { id: 9, generation: 1, text: "Go on.", task: "1: One" };
 const profile = (driver: Profile["driver"], testing: Profile["testing"]): Profile =>
 	({ driver, assistance: "solution", checkpoint: "each_step", learning: "off", testing });
-const CONFLICT = /If an agreed Done when or Check needs a new test, say so in one line and wait for the developer's answer in chat; don't write it and don't skip it silently/;
+const CONFLICT = /If an agreed Done when or Check needs a new test, explain that need in one line and use pair_ask for explicit user authorization; don't write it and don't skip it silently/;
 const COMMAND = /A Check that only names a command to run needs no new test/;
 const ASSERT = /If Done when and the Checks don't say what the test should assert, ask rather than invent it/;
 
@@ -42,7 +42,7 @@ test("specs are written as outcomes and never order a test, whatever the method"
 	t.after(() => rmSync(cwd, { recursive: true, force: true }));
 	const file = join(cwd, "s.md");
 	const contract = (text: string, selection?: string) => { writeFileSync(file, text); return contractFor(loadSpec(file), selection); };
-	const OUTCOMES = /Write Done when and each Check as an observable outcome, naming the command that checks it where useful; don't order a test to be written, because the developer's testing method decides when tests are created and run once work starts\./;
+	const OUTCOMES = /Write Done when and each Check as an observable outcome, naming the command that checks it where useful; don't order a test to be written, because the user's Testing choice decides when tests are created and run once work starts\./;
 	// The whole spec in one turn (describe), and one task being filled in (populate), both carry it once.
 	const describe = contract("# S\n");
 	const populate = contract("# S\n\n## Goal\nG.\n\n## 1: One\n### Task\nX.\n", "1");
@@ -56,7 +56,7 @@ test("specs are written as outcomes and never order a test, whatever the method"
 	const review = contract("# S\n\n## Goal\nG.\n\n## 1: One\n### Task\nX.\n### Proposed solution\nY.\n### Done when\nZ.\n", "1");
 	assert.equal(review.phase, "review");
 	assert.doesNotMatch(review.instruction, OUTCOMES);
-	for (const { instruction, context } of [describe, populate, review]) assert.doesNotMatch(instruction + context, /on_request|run_existing|alongside|test_first|Only when I ask/);
+	for (const { instruction, context } of [describe, populate, review]) assert.doesNotMatch(instruction + context, /on_request|run_existing|alongside|test_first|Only when the user asks/);
 });
 
 test("E3: changing the testing method leaves every agreement as it was", () => {

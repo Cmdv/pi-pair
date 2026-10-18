@@ -1,4 +1,5 @@
 /** Spec conversation is bounded by the current step and the selected task, not by inferred permission. */
+import { QUESTION_GUIDANCE } from "./ask.ts";
 import { findTask } from "./tasks.ts";
 import type { Snapshot } from "./proposals.ts";
 
@@ -15,14 +16,14 @@ export type Phase = "describe" | "populate" | "review" | "spec";
 export type Intent = { scope?: Scope };
 
 /** The Summary is what the developer reads in the task's dialog; the questions are what code puts to them there. */
-const QUESTIONS = "Summary is two or three lines the developer reads first, enough to decide on the task without reading the rest. Only write a question when the developer must decide something reading the code cannot settle, one per line as `- [ ] Q1: ...` with up to five short likely answers on the next line as `  - Options: a | b | c`, your recommendation first; leave Questions empty otherwise. The task opens on its Summary; code asks these questions with their options only when the developer chooses Answer open questions, and records what they choose.";
+const QUESTIONS = "Summary is two or three lines the user reads first, enough to decide on the task without reading the rest. Only write a question when the user must decide something reading the code cannot settle, one per line as `- [ ] Q1: ...` with up to five short likely answers on the next line as `  - Options: a | b | c`, the model's recommendation first; leave Questions empty otherwise. The task opens on its Summary; code asks these questions with their options only when the user chooses Answer open questions, and records the user's answer.";
 // Specs say what to verify, never how tests are made: that is the developer's Testing choice once work starts.
-const OUTCOMES = " Write Done when and each Check as an observable outcome, naming the command that checks it where useful; don't order a test to be written, because the developer's testing method decides when tests are created and run once work starts.";
+const OUTCOMES = " Write Done when and each Check as an observable outcome, naming the command that checks it where useful; don't order a test to be written, because the user's Testing choice decides when tests are created and run once work starts.";
 const INSTRUCTION: Record<Phase, string> = {
-	describe: "Write the whole spec in this one turn. First, if they are not there yet, one pair_write (kind tasks) with the goal, the task names in the order the work should be done (their numbers are that order), and order: a few lines on why that sequence. Then every task that is still empty, one pair_write (kind task) each, with all seven sections: Summary, Task, Research, Proposed solution, Questions, Edge cases, Done when. Read the code once, up front, and reuse what you have read across the tasks rather than reading it again for each. A task you are filling in for the first time is empty, so it needs no baseHash; rewriting one you have written already this turn needs the baseHash listed for it below. " + QUESTIONS + OUTCOMES + " When every task is written, end with a short summary for the developer: the tasks in the order to do them, and why that order.",
-	populate: "Fill every section of this task with pair_write (kind task): Summary, Task, Research, Proposed solution, Questions, Edge cases, Done when. Read the code you need first. " + QUESTIONS + OUTCOMES,
-	review: "This task is written and the developer is reviewing it. Discuss it, answer questions and save requested changes with pair_write. Only the developer's explicit approval agrees it.",
-	spec: "The task list is under review. Discuss it, and add or change tasks, the goal or the order with pair_write when the developer asks.",
+	describe: "Write the whole spec in this response. First, if the goal and task list are not there yet, one pair_write (kind tasks) with the goal, the task names in the order the work should be done (their numbers are that order), and order: a few lines on why that sequence. Then every task that is still empty, one pair_write (kind task) each, with all seven sections: Summary, Task, Research, Proposed solution, Questions, Edge cases, Done when. Read the code once, up front, and reuse it across the tasks rather than reading it again for each. A task being filled in for the first time is empty, so it needs no baseHash; rewriting a task already written in this response needs the baseHash listed for it below. " + QUESTIONS + OUTCOMES + " When every task is written, end with a short summary for the user: the tasks in the order to do them, and why that order.",
+	populate: "Fill every section of this task with pair_write (kind task): Summary, Task, Research, Proposed solution, Questions, Edge cases, Done when. Read the relevant code first. " + QUESTIONS + OUTCOMES,
+	review: "This task is written and the user is reviewing it. Discuss it, answer questions and save requested changes with pair_write. Only the user's explicit approval agrees it.",
+	spec: "The user is reviewing the task list. Discuss it, and add or change tasks, the goal or the order with pair_write when the user asks.",
 };
 
 export function contractFor(snapshot: Snapshot, selection?: string, intent?: Intent) {
@@ -57,7 +58,9 @@ export function allowsWrite(contract: Contract, input?: Record<string, unknown>)
 
 export function guidance(contract: Contract) {
 	return `Pair Spec turn contract\n${JSON.stringify(contract, null, 2)}\n` +
-		"Write only what this contract's scope allows, through pair_write; a write outside it asks the developer first, so make one only when they asked for it. The spec's content is in this contract: never read the files under .pi/pi-pair. " +
-		"Never implement, run shell commands, delegate or edit files. " +
-		"Writing content is not agreement: only the developer's explicit approval agrees a task or the spec.";
+		"Use pair_write only for the listed tasks and sections. Writing outside that scope asks the user first, so attempt it only when the user requested it. The spec's content is in this contract: never read the files under .pi/pi-pair. " +
+		"Never implement, run shell commands, delegate or edit files. " + QUESTION_GUIDANCE + " " +
+		"Keep written task questions in the Questions section for code to ask; do not duplicate that questionnaire with pair_ask. " +
+		"Saving the plan does not approve it: only the user can agree a task or approve the spec. " +
+		"Use user/model to identify actors instead of ambiguous you/I/we. Describe concrete actions and next steps, not internal bookkeeping. Preserve user-authored text and quotations.";
 }

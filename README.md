@@ -1,672 +1,406 @@
 # pi-pair
 
-Pair with Pi without losing touch with your code: agree a spec, choose who
-drives, and review the model's changes.
+Pair with Pi: agree a plan, choose whether the user or model writes code, and
+inspect the model's changes without another chat frontend or permission system.
 
 ## Install
 
-1. Pi, which needs Node.js 22.19 or newer.  Then run `pi` and `/login` once:
+1. Install Pi (Node.js 22.19+), then run `pi` and `/login` once:
 
    ```sh
    npm install -g --ignore-scripts @earendil-works/pi-coding-agent
-   # or, on macOS and Linux: curl -fsSL https://pi.dev/install.sh | sh
+   # macOS/Linux alternative: curl -fsSL https://pi.dev/install.sh | sh
    ```
 
-2. [pi-permission-system](https://www.npmjs.com/package/@gotgenes/pi-permission-system).
-   Use it for tool and shell approvals; Pair does not replace your permission policy:
+2. Install Pair from this checkout:
 
    ```sh
-   pi install npm:@gotgenes/pi-permission-system
+   pi install /absolute/path/to/pi-pair
    ```
 
-3. pi-pair, pinned to a release:
+   For one session instead, use `pi --extension /absolute/path/to/pi-pair/src/index.ts`.
+   Do not install and explicitly load the same backend twice. A release-pinned
+   install is `pi install git:github.com/Cmdv/pi-pair@v0.1.0`; this README describes
+   the current checkout, not a claim that an older tag includes later changes.
 
-   ```sh
-   pi install git:github.com/Cmdv/pi-pair@v0.1.0
-   ```
+3. Restart existing Pi processes after installation or updates. `pi list` shows
+   installed packages. An [editor integration](#editors) is optional and installed
+   separately; match the backend and editor revisions.
 
-4. Optionally, an editor; see [Editors](#editors).
+### Optional permission policy
 
-For web research, install `pi-web-access` with `pi install npm:pi-web-access`.
-Pair supports its default tool names; your web-provider configuration and
-permission policy still apply.
+Pair works **without a permission extension**. A user who wants additional tool
+and shell approvals can optionally install and configure
+[pi-permission-system](https://www.npmjs.com/package/@gotgenes/pi-permission-system):
 
-Restart Pi after installing; `pi list` shows what is installed.  To skip the
-permission prompts in front of pi-pair's own tools, add these to `permission`
-in `~/.pi/agent/extensions/pi-permission-system/config.json`.  `pair_ask`,
-and `pair_profile` each open their own dialog, so a permission
-prompt in front of them only asks you twice:
-
-```json
-"pair_ask": "allow",
-"pair_write": "allow",
-"pair_show_code": "allow",
-"pair_profile": "allow"
+```sh
+pi install npm:@gotgenes/pi-permission-system
 ```
 
-From a checkout, use `pi install ./pi-pair` or, for one session,
-`pi --extension ./pi-pair/src/index.ts`, instead of step 3, not as well as it.
+Pair neither installs it nor reads or changes its private configuration. The
+user's runtime/permission policy decides whether a tool is allowed, prompted or
+denied; package presence alone says nothing about that decision. There is no
+assumed universal default. If the user's policy asks about Pair tools, allowing
+individual tools is the user's choice, not a second Pair setup requirement.
 
-## Pair
+- **Prompted operation:** existing supported editor previews stay attached to
+  actual permission prompts. The permission UI, not the preview, owns approval.
+- **YOLO or allow-without-prompt:** no new Pair approval, diff toggle or automatic
+  per-edit editor diff is added. Pair's file/request safeguards still apply.
+- **No permission extension:** normal Pi tool behaviour remains subject to Pair's
+  safeguards while working in Pair; arbitrary shell effects are not sandboxed.
 
-- `/pair` turns Pair on immediately and opens its menu. Before you choose any
-  work, its home status is **Pair**, with **Options** (Home, Profile and Exit Pair).
-  Task list appears in Options only when a spec is selected.
-  Home needs no profile and leaves ordinary Pi's tools, prompts and writes
-  unchanged, adding code presentation when a capable editor is connected.
-  Esc leaves you at home; opening and dismissing the menu while already
-  working keeps that activity.
-- The home menu has **Pair**, **Specs** and **Learn**. Pair and Learn share
-  **With a spec** (approved, open specs only) and **Without a spec** (choose a
-  profile first; cancelling keeps the previous activity). Entering Pair sets
-  learning Off; Learn sets it On and starts user-driving. Existing specs keep
-  their assistance/checkpoint settings; a first profile dialog starts with
-  these entry defaults and lets you change them. Specs offers **New spec**,
-  **Edit spec** and **Completed specs**. Browsing alone changes neither the
-  profile, approval nor active spec; work-entry actions apply the preset.
-- Every menu has a breadcrumb such as `Pair › Spec › flow`. `← Back` goes up
-  one level; Esc closes the whole stack. Actions return to their menu,
-  including Show spec file and cancelled text inputs. Model requests leave
-  for the prompt and return to their originating menu when the turn settles.
-  A `─`-only row separates tasks from actions; choosing it in a plain terminal
-  select does nothing.
-- Spec lists are newest first by full creation time, then name, with a
-  `dd/mm/yy` prefix. **Edit spec** marks each row **approved** or **draft**;
-  unreadable specs remain listed as drafts for repair or deletion. Only
-  Markdown with a `.state.json` companion is listed.
-- **Mark spec as done** is in each populated spec's menu. It moves that spec to
-  **Completed specs**, preserving its agreement, task completion and profile.
-  If tasks are still open, it shows their count and asks whether to mark the
-  spec done anyway. Confirming is allowed; those tasks stay unfinished.
-  Back or cancellation changes nothing. A completed spec offers **Restore**, **Delete spec** and **Show spec file**.
-  **Delete spec** is available on every spec, including empty and broken ones;
-  it asks for confirmation, checks both editor buffers, then removes the
-  Markdown and companion state. Deletion is not recoverable through Pair.
-  Completing or deleting the active spec leaves Pair at home. Both actions
-  return to the originating list, which no longer shows that spec. If the list
-  is empty, it returns to the parent menu instead of showing only Back.
-- `/pair <name>` opens or creates that spec directly, keeping its saved profile.
-  Tasks opens the current spec's menu, with Back leading to its spec list.
-  Task navigation, resume and next-session handoff keep the saved learning choice.
-- Profile changes who drives, how much assistance and when Pair checks
-  in; see [Pairing](#pairing).
-- Exit Pair leaves Pair and returns to ordinary Pi.
+A permission denial must not be retried through another tool or shell command.
+An ordinary invalid tool input, such as unmatched edit text, can be corrected
+within the same active work after inspection; it is not a permission denial.
 
-**Pair** is the mode and its home; **Pairing** is working through tasks, with or
-without a spec; **Spec** is writing the plan. The status reads `Pair` at home,
-`Spec: <name>` while writing, and, for example,
-`Pairing: <spec> · Task: 11 (2 of 4) · Driver: model · Pause: after this request · Learning: off`
-while working. `11` is the task ID; `2 of 4` is its position in the plan, not a
-completed-task count. Without a spec, task progress is omitted. When every task
-is marked complete, **Tasks: all marked done** replaces the current task; this
-neither closes the spec nor says its changes were reviewed.
+Optional web research uses `pi install npm:pi-web-access`. Pair supports its
+default tool names and lazy activation, without enabling disabled capabilities.
+Web-provider configuration and permission policy still apply; never put secrets
+or private code into external queries.
 
-Emacs compacts this into one row, with only the active activity and the menu entry:
+## Pair, Specs and Learn
+
+`/pair` opens Home. Its three entries are **Pair**, **Specs** and **Learn**:
+
+- **Pair:** work with an approved spec, or without a spec after choosing a profile.
+- **Specs:** create, discuss and agree a plan before implementation.
+- **Learn:** the same pairing flow with Learning on and User driving. It does not
+  create another session or copy the spec.
+
+Home requires no profile and leaves ordinary Pi tools and writes unchanged.
+With a capable editor it also offers code presentation, which gives no edit
+access. Cancelling a new work/profile choice keeps the previous activity.
+`/pair <name>` opens or creates a spec directly, preserving its saved profile.
+Pair/Learn entry applies its explicit learning preset; task navigation, resume
+and next-session handoff keep the saved choice.
+
+**Options** contains Home, Task list (with a selected spec), Profile (outside
+Spec) and Exit Pair. In the terminal, **Ctrl+Alt+P** opens Options whenever Pair
+is on. **← Back** goes up a menu; **Esc** closes it. Idle menus and Profile share
+the bottom composer, with previous selections/input restored on cancellation.
+Busy controls stay independent of model questions and permission prompts.
+Opening/browsing Tasks or Profile starts no model call. Explicit work or plan
+changes wait until current work finishes, then their captured context is checked
+again. A newer message, changed scope or Exit Pair cancels stale pending work.
+
+Only `/pair` is registered. Editor shortcuts use `/pair --control <action>`;
+old `/pair:*` commands are refused. Exit Pair cancels pending work, stops active
+Pair editing and restores ordinary Pi; it does not disconnect the editor.
+
+Status identifies the activity, task and saved profile, for example:
 
 ```text
-Learn · shimmer · Task 1 (1 of 6) · user drives | C-c C-o Options
+Pairing: flow · Task: 11 (2 of 4) · Driver: model · Pause: after requested work · Learning: off
 ```
 
-The activity reads **Pair**, **Specs** or **Learn**; Learn is the same pairing
-flow with learning enabled, not a separate session or spec copy. Profile details
-stay in Profile and hover help. Narrow windows use at most two rows above the
-unchanged metrics footer. Keys still use the full `C-c C-…` sequence.
-
-Only `/pair` is registered in Pi, across all editors and the terminal. Shortcuts
-use the shared [control route](protocol/README.md#pair-controls-and-presentation),
-not additional slash commands or completion filters. The old `/pair:*` syntax is
-retired and refused without making a model call. Update the backend and editor
-add-on together.
-
-The activity, selected spec and task are saved with the session; the profile
-is saved with the spec. Resuming home opens no menu and grants nothing. Older
-session entries retain their meaning: no spec means Pairing without one;
-an unapproved spec means Spec; an approved spec means Pairing.
-
-**With a spec** and **Without a spec** both pair under the same rules: either driver can inspect, search and
-run non-destructive checks. When the model drives, `edit`/`write` are available
-without a separate file proposal. File and shell approvals follow your permission policy.
-
-Works in Pi's terminal UI and RPC frontends. Editor plugins add highlights
-and notes; see [Editors](#editors).
+`11` is the task ID and `2 of 4` its position, not a completed count. **Tasks:
+all marked done** neither closes the spec nor says changes were reviewed. The
+terminal and Emacs compact this into an activity/context strip; narrow layouts
+prioritize the driver, user review and task over long names. Metrics stay separate.
 
 ## Specs
 
-A new spec starts as `.pi/pi-pair/specs/<name>.md` with a title and empty Goal,
-plus `<name>.state.json`. **New spec** asks for its name under
-`Pair › Spec › New spec`, followed by `Saved as .pi/pi-pair/specs/<name>.md`;
-there is no example or default name. Blank or cancelled input creates nothing.
-A connected editor opens the new file once, then its empty-spec menu appears.
-Choose **Set the goal…** to answer **What are you trying to solve?**; your text
-is sent to the model to record the goal and propose tasks. **New task** asks
-for the goal first if it is missing, then for the task name.
+A spec lives in `.pi/pi-pair/specs/<name>.md`, with agreement/completion/profile
+state in `<name>.state.json`. Spec lists show newest first; completed specs stay
+under **Completed specs**. Markdown without companion state is not listed.
 
-From there the spec is written as you talk:
+1. Choose **Specs → New spec** and enter a name. Blank/cancelled input creates
+   nothing. The editor opens the saved file once; **Show spec file** is the
+   explicit later action. Task navigation does not reopen it automatically.
+2. **Set the goal…** sends the user's goal to the model, which writes the goal,
+   ordered task list and task sections. Spec plans; it cannot implement source
+   changes, run shell commands or delegate. Reading and installed web research
+   remain available. Routine save/progress confirmations do not add chat banners.
+3. A written task opens on its **Summary**. **Answer open questions** uses the
+   task's written questions directly from code, without another model call.
+   Answers are saved in the task. Answering all questions agrees that task;
+   partial answers stay at its menu. **Agree** can also agree a task with open
+   questions. Agreement does not approve the whole spec or start work.
+4. **Make changes…** from a task is task-scoped; from the list it is whole-spec
+   scoped. Saving a changed plan does not approve it. Only the user agrees tasks
+   and approves the spec. Source `edit`/`write` cannot change Pair's spec/state.
+5. **Approve spec**, available after at least one task is agreed, opens Profile.
+   Submit starts the first unfinished task; cancelling starts nothing and keeps
+   the spec approved. **Unapprove spec** returns to planning without losing task
+   agreements, completion or the saved profile. If all tasks are done, approval
+   stays at the menu without starting work.
+6. In Pairing, **Implement task** or **Implement task with instructions…** starts
+   the chosen task under the profile. **Mark task as done** is a separate user
+   action; **Reset task** corrects a mistaken mark. **Make changes…** reopens the
+   same plan for Spec editing, rather than implementing it automatically.
 
-1. Your answer goes to the model, which writes the Goal, the task titles in
-   the order the work should be done, and every task's sections in one turn,
-   reading the code once rather than once per task. The chat shows progress
-   as it goes: **Found 3 tasks. Filling them in…**, then **Finished 1: …**
-   for each.
-2. **Show spec file**, immediately before Back, opens the saved Markdown and
-   leaves the same menu open, without discarding editor changes. Without an
-   editor it shows the path. Model turns and task navigation never reopen the
-   file automatically.
-3. Task rows use the spec's task numbers, not row positions. Below the gap are
-   **New task**, **Make changes…**, **Approve spec** when eligible, **Mark spec
-   as done**, **Delete spec**, and **Show spec file**. A list-level change is
-   whole-spec scope; a task-summary change is scoped to that task.
-4. A written task opens on its **Summary** without starting work or withdrawing
-   approval. It offers **Answer open questions** when needed, **Agree** when
-   not yet agreed, **Make changes…**, and **← Back**. In pi.el, `TAB` or clicking
-   **[more]** expands the full task. An empty task instead starts a request to
-   fill it in, then returns to its summary.
-5. Questions and their options come from the spec, not another model turn.
-   Code records the answers; answering them all agrees the task and returns to
-   the task list. **Agree** (including the approval shortcut) also returns to that
-   spec's refreshed task list when no questions remain open; open edge cases
-   do not prevent the return. Partial answers and **Agree** with unresolved
-   questions stay at the task's menu. You can agree with questions still open.
-   Agreeing a task never approves the spec or starts work.
-   Task headers count open questions and edge cases separately. If saving fails,
-   the error stays visible above the task summary; save any unsaved editor changes
-   before retrying. Received answers and menu errors are recorded in `.pi/pi-pair/logs/<session-id>.log`.
-6. After one task is agreed, the Spec menu offers **Approve spec**. Approval
-   opens the profile picker, prefilled with any saved profile. Submitting starts
-   the first unfinished task and closes the menus to an empty chat prompt.
-   Cancelling starts nothing and returns to the Spec menu; the spec stays approved.
-   **Unapprove spec** replaces **Approve spec** and returns to planning without
-   losing task agreements, completion or the saved profile. You can unapprove and
-   approve again to restart this flow. If every task is done, approval stays at
-   the menu without asking for a profile or starting work.
+**Mark spec as done** is separate again: it moves the spec to Completed specs,
+keeping its records. With unfinished tasks, confirmation leaves those tasks
+unfinished. **Restore** reopens the spec. **Delete spec** confirms deletion of
+both files after editor checks; Pair cannot undo it. Completing/deleting the
+active spec leaves Home.
 
-Messages from the core are badged **Spec** while a spec is being written,
-**Learn** while pairing with learning enabled, and **Pair** otherwise.
+A task contains Summary, Task, Research, Proposed solution, Questions, Edge cases
+and Done when. Summary may fall back to the first Task paragraph. Questions use
+`- [ ] Q1:` and optional `  - Options: a | b | c`; edge cases use `- [ ] E1:` with
+Expected and Check outcomes. Spec says **what to verify**, not when tests must
+be written: that belongs to the profile. Manual task edits reopen its agreement;
+Goal edits reopen spec approval; Order is advice and reopens neither. Invalid
+Markdown/state blocks advancement. Saved-version and unsaved-buffer checks also
+protect spec updates; a stale rewrite cannot silently drop newer work.
 
-Pair writes through its own `pair_write` tool: code validates the content and
-saves it immediately, so the open file *is* the preview—there is no pending
-proposal to accept or dismiss. Writing agrees nothing. The only two gates are
-approving a task and approving the spec, and both are yours alone. The spec must
-be saved in the editor before Pair writes again; unsaved changes block the write
-rather than overwrite your edits.
+## Profile and user decisions
 
-A task that already has content can only be rewritten with the `baseHash` the
-turn contract lists for it, so a stale rewrite cannot silently drop your edits.
-Filling in an empty task needs no hash: there is no earlier version to lose.
+The five Profile tabs are:
 
-**Testing is a profile choice, not a spec field.** A task has no testing section and
-the profile never enters an agreement, so changing the method leaves agreed tasks
-agreed and the next request uses the new one. The spec says what to verify: the
-model is told to write **Done when** and each edge case's **Check** as observable
-outcomes, naming the command that checks them where useful, and never to order a
-test to be written. A Check may name a command to run or a test to add. Under
-**Test first (TDD)** the model takes the first failing test from **Done when** and
-the Checks, and asks you when they do not say what to assert. Under **Only when I
-ask** or **Run existing tests**, an agreed task that needs a new test is a conflict:
-the model says so in one line and waits for your answer rather than writing the
-test or skipping it silently.
+| Tab | Choices and meaning |
+| --- | --- |
+| **Who's driving** | **User** writes code, or **Model** edits for the active requested work. |
+| **Assistance** | While User drives: **Hints**, **Examples**, or **Solution**. Covers code, investigation and debugging; does not affect Model driving. |
+| **Model pauses** | **After each small change** or **After finishing the requested work**. Requested work is the latest user message or selected task; neither starts another task. |
+| **Learning** | **Off** or **On**. Adds concept explanations, not unsolicited quizzes or broader edit scope. Older profiles without this field mean Off. |
+| **Testing** | **Only when the user asks**, **Run existing tests**, **Add tests with changes**, or **Test first (TDD)**. Controls test creation/running, separately from pause timing. |
 
-Pair decisions are appended to `.pi/pi-pair/logs/<session-id>.log`, one line
-each: which task was selected, what was written, what was refused and why, and
-what code did when a turn settled. `/session` shows the current session ID and
-transcript path. Each log line includes that ID and path, so bug notes can point
-to the exact run; custom session IDs are URI-encoded in filenames. Resuming a
-session appends to its existing log; a new or forked session gets its own file.
-Old shared `trace.log` files are left untouched.
+Run existing tests adds no tests. Add tests with changes adds/runs relevant tests;
+Test first establishes a failing test before the smallest passing change. With
+User driving, the user writes test files and the model guides within Assistance.
+Testing defaults to Run existing tests; it is a required saved field. These are
+model instructions, not a test-command sandbox. Runtime file safety checks always
+run independently of the Testing choice.
 
-The readable log is not a full conversation capture: use the linked Pi JSONL
-transcript for prompts, replies and tool calls/results. Without session
-persistence, the transcript path is `null`; the local Pair log still works.
-Logs can contain private text/code, so review them before sharing. This repo
-ignores `.pi/`; other projects should keep these files out of version control.
+Selections are unsaved until **Submit**; Cancel saves nothing. `(current)` marks
+the saved value, `(proposed)` a model proposal. Submitted settings apply to the
+**next user message or task start**, except switching to **User** stops model
+edits immediately. Switching back never revives old edit access. With a spec,
+the profile is saved there; without one it lasts for the session. `pair_profile`
+only proposes a change and reason; it cannot submit for the user or change the
+permission policy.
 
-A spec is `# Title`, `## Goal`, `## Order` and the tasks. Task headings are
-`## 1: Name`, numbered in the order to do them; `## Order` is the model's note
-on why that sequence, written with the task list. Each task has `### Summary`,
-`### Task`, `### Research`, `### Proposed solution`, `### Questions`,
-`### Edge cases`, and `### Done when`. Summary is optional;
-without it, the dialog uses the first paragraph of Task.
-Question/edge markers are `- [ ] Q1:` and `- [ ] E1:` in their respective
-sections; whatever shape the model writes the Questions section in, it is saved
-as those markers, so code can always tell what is still open. An indented
-`  - Options: a | b | c` supplies up to five answers, recommendation first;
-without options the answer is typed. Checked questions need an Answer; checked edges need Expected and
-Check, or either can record an explicit Out of scope reason. A task counts as
-written once Task, Proposed solution and Done when are filled in.
+Real model-authored decisions use an explicit **Pair question**, not a question
+hidden at the end of a reply. `pair_ask` offers one to five questions with two to
+five distinct options each, the recommendation first and marked, plus **Other…**
+for a typed answer. Terminal/editor tabs support revisiting answers and Submit;
+a single question submits when answered. Other supported frontends use sequential
+dialogs. Without interactive UI, the model must explain that limitation and ask
+one clearly labelled question in text, without claiming a dialog appeared.
 
-JSON stores the agreement and completion hashes per task, plus whether the spec
-itself is agreed. Names and task content stay in Markdown. Manual task edits
-reopen that task's agreement; editing the Goal reopens the spec's; editing the
-Order reopens nothing, as it is advice rather than content. Invalid
-Markdown or state blocks advancement. Missing state means nothing has been
-agreed.
+The model inspects code instead of asking what code can answer. Required decisions
+wait for an answer. Skip/cancel or blank typed input gives no authorization; the
+model must not reopen that question in chat or another dialog. Essential missing
+input leaves the specific action blocked until fresh user instructions; only a
+low-risk assumption within existing authority may be stated and used. Late
+answers cannot transfer to another request, session, task or profile. An answer
+is not task approval, a tool permission, a profile switch or unrelated edit/test
+authorization. Under a restrictive Testing choice, required new tests need explicit
+user authorization through this same question UI; the answer does not change the
+Testing profile. Prompt instructions guide this behaviour; Pair does not classify
+assistant prose or mechanically force every possible question into a dialog.
 
-**Talk naturally; there are no intent menus.** A change request from a task
-summary is task-scoped; from the Spec list it is whole-spec scoped. Browsing
-another menu does not change an active request's scope. Writing outside that
-scope has to be asked for: Pair shows **Allow this write** or **← Back**, naming
-what it would change, one write at a time.
-Cancelled, or answered after you stopped Pair, nothing is written. The model
-resolves "task 2" or "the retry one" from the contract; the Tasks control goes back
-to the list.
+### Learn's response chooser
 
-Code binds a hidden contract to each request, leaving your chat text unchanged.
-Read/search, installed web-research tools and the bounded Pair tools are allowed; shell, delegation, source
-implementation and direct file edits are blocked, and so is reading anything
-under `.pi/pi-pair`: the contract carries the spec's content, and the files
-there are yours. The contract never outlives its request. Once the spec is
-approved, [Pairing](#pairing)'s rules apply instead: shell inspection is available,
-and model-driven `edit`/`write` approvals follow your permission policy.
+With **User driving and Learning on**, code opens the existing chooser after a
+guidance response finishes; Pi stays idle while the user edits:
 
-With the optional [Emacs add-on](editors/emacs/README.md), pi.el keeps an
-untinted prompt, coloured Pair border and a compact context/control strip below
-the input and completion results, directly above Pi's metrics footer. The strip
-uses one row when it fits, otherwise two; the native footer keeps session metrics.
-Keys leave any chat draft untouched:
+- **Continue:** next bounded guidance step; no saved edit is required or claimed
+  to have been checked.
+- **Check user changes:** inspect the relevant saved user edit; explain a finding
+  and stay on the step if incorrect, without fixing it automatically.
+- **Explain that differently:** re-explain the latest guidance/finding.
+- **Show a hint:** a smaller hint within Assistance, without editing.
+- **Enter a request…:** blank local input, leaving the chat draft alone. Only
+  nonblank submission starts work under the current profile and permission policy.
 
-| Action | Emacs key | Meaning |
-|---|---|---|
-| Home | `C-c C-p` | Open the Home menu |
-| Options | `C-c C-o` | While Pair is on, choose Home, Task list (with a selected spec), Profile (outside Spec) or Exit Pair |
-| Approve | `C-c C-a` | Agree the task being reviewed, or the spec from the task list |
-| Tasks | `C-c C-l` | Open the task list from anywhere |
-| Profile | `C-c C-s` | Change who drives, assistance, checkpoint, learning and testing (at Home or while pairing, not in Spec) |
-| Respond | Widget/tasks menu | Reopen the pending response chooser (user-driving with Learning on) |
-| Exit Pair | `C-c C-x` | Abort active Pair work and restore ordinary Pi |
+The first four remain guidance-only under either driver. Missing, unchanged,
+unsaved or uncheckable user changes are not a successful check. Cancel/blank input
+starts no model call; **Respond** reopens the same pending chooser. New work or
+changed scope invalidates stale replies. The model must not duplicate this chooser
+with `pair_ask`; legitimate unrelated decisions still use Pair questions. None of
+these actions approves/completes a task or starts another one. Pair keeps no learner
+score and claims no measured learning improvement.
 
-Approve is offered only when something can be approved: a written task, or the
-spec once at least one task is agreed. Ordinary RET stays chat, and a
-conversational "yes" never approves. Stopping preserves the spec and the
-discussion. The Emacs add-on clears queued steering/follow-up messages first and retains
-cancelled text without changing the draft.
+## File safety and recovery
 
-**Tasks and Profile are available during work.** Opening, browsing or cancelling
-starts no model call and does not change the active task or grant. Explicit work
-or task/plan mutations wait in one visible pending-action slot until the run
-settles; a second action is refused rather than replacing the first. The captured
-spec, task, profile, request and session are rechecked before dispatch. Changing
-that context or sending a newer request cancels the pending action. Exit Pair
-cancels it immediately and aborts active work; it is never queued behind it.
-In Emacs, busy Pair pickers use an owned split inside the chat column so existing
-permission/questions and the draft remain intact. Whenever Pair is on,
-**Ctrl+Alt+P** in the terminal opens Options: Home, Task list (when a spec is
-selected), Profile (outside Spec) and Exit Pair. Idle menus, Profile, spec
-questions and Pair inputs share the same framed bottom composer. Options
-replaces its current page; Esc restores the selection, answers and unfinished
-input. Profile returns to its originating menu on Submit or Cancel; choosing
-Home or Task list abandons the old page. Normal task menus gain no extra rows.
-**←** goes back. Busy controls remain independent overlays; model-owned questions
-and write consent keep their own UI. The compact Pair context/Options strip sits
-below the composer, wrapping to at most two rows above unchanged native metrics.
-Inside Options it keeps context without repeating the Options hint. `/pair`
-opens Home; `/pair --control menu` opens Options.
+While Model drives an active, unpaused request, normal Pi **edit and write can
+change existing source files**. `write` can replace all contents, empty a file,
+create it, or rewrite the model's newly created file. There is no new-files-only
+restriction, file-proposal tool or second Pair approval. The user's permission
+policy still applies, inside or outside the project.
 
-Spec's written questions use the same dialogs directly from code, without a
-`pair_ask` tool call or a permission prompt. While pairing, Pi asks its own
-questions with `pair_ask`: one to five at a time,
-each with a few likely answers, the model's recommendation marked
-`(recommended)`, and `Other…` to type your own. Each question
-has a tab, then a Submit tab: ←/→ or Tab move between them, so you can go
-back and change an answer, and submit with some skipped. Skipping or cancelling
-approves nothing. The tabs need Pi's terminal UI or an editor with the `ask`
-capability (the Emacs add-on supplies it); other frontends ask one question at a time. Allow it
-in pi-permission-system (`"pair_ask": "allow"`), or each set of questions is
-preceded by a permission prompt.
+Before each guarded write, Pair checks the captured work, canonical target and
+expected saved bytes, checks the editor, then rechecks authority and disk state
+immediately before saving. Pair protects its own files and refuses paths typed
+inside a project that escape through a symlink. A new user message, User-driver
+switch, Exit Pair, or changed session/task scope cannot give a late operation
+access to a later request.
 
-Pair session entries record what was written, answered, approved, selected,
-blocked and stopped, alongside Pi's normal transcript. Inspect the JSONL path
-with `/session`; records may contain private text/code.
+- **No configured editor:** saved-file protection only. Pair cannot see unsaved
+  buffers, including hidden ones; `read` sees saved content.
+- **Configured editor:** a working `buffer_state` capability must report the
+  target clean. Dirty buffers, missing capability, disconnected/failed negotiation,
+  timeout, cancellation or malformed replies block the guarded operation. A failed
+  expected editor never silently becomes editor-free operation.
+- **Unexpected disk change:** the newer bytes win. The refused operation does
+  not undo earlier saved model changes or silently refresh its baseline. Rereading
+  alone cannot clear that conflict. Check the file and send a **fresh user request**
+  to continue from its current saved contents after the normal checks.
 
-Pairing works with or without a spec. **Approve spec** asks for a profile and
-starts work when you submit it; **Pairing › With a spec** opens its task list
-instead. In Pairing, the Spec machinery stands down: its contract and
-`pair_write` go, and [Pairing](#pairing)'s rules apply instead. Approval agrees
-the plan; the submitted profile determines who writes the code, and source
-edits still follow your permission policy. The system
-prompt carries the plan: the spec's path, goal, order and numbered tasks, with
-the next one marked. The Emacs strip reads
-`Pair · <spec> · Task 1 (2 of 3) · user drives`. The
-task list is now `Pair › Pairing › <name> tasks`, the plan as progress,
-apart from `Pair › Spec › <name>` used while writing. Picking a task offers **Implement task**, which
-starts work on it in this session, **Implement task + prompt**, which first
-asks for a note to send with it, and **Mark task as done**, which records it
-against the version you see and also agrees it. Starting a task chooses the
-work, not the driver: the profile decides who writes the code. Done tasks show in green, and
-picking one offers **Reset task** for a mistaken mark. Marking and resetting
-stay at the task menu; Back returns to the list. The next-session control
-(`/pair --control next`) carries the spec
-and its next unfinished task into a fresh session without starting a model
-turn. Below the gap, **Make changes…** is offered here too, even when every
-task is done: it asks what should change in the plan and reopens the same spec
-in this session, whole-spec scope, Spec tools and no implementation grants, with
-no exit, restart or Edit spec detour. Opening **Edit spec** preserves approval.
-A submitted **New task** or **Make changes…** request, or opening an empty task
-for the model to fill in, withdraws approval and starts Spec activity. Blank,
-cancelled or stale inputs change nothing. Only you agree changed tasks and
-approve the spec again. Hand edits still invalidate changed task agreements; once no
-task is left agreed, Pairing falls back to Spec.
+The conflict says:
 
-With a configured editor, writing requires a working connection and its
-`buffer_state` capability. Unsaved spec/state buffers, failed negotiation and
-failed/malformed/cancelled checks block guarded writes. Without an editor,
-there is no view of unsaved Emacs text; saved files are still rechecked before
-writing. Do not confuse absence with a failed advertised editor.
+> `<path>` changed while the model was working. This edit was not saved, to protect
+> the newer changes. The user can check the file and send a new request to continue.
 
-## Pairing
+Save relevant unsaved buffers before retrying; reconnect/update an unavailable
+editor before requesting further writes. Reads of dirty/uncheckable buffers warn
+that the model has only the saved file; explicitly share relevant unsaved context
+if needed. No automatic buffer syncing, save, rollback or safety-bypass retry occurs.
 
-Pair keeps you connected to your own code: the model does only what you ask,
-and you decide who writes it.
+**The shell is not sandboxed by these guards.** The model is instructed to use it
+only for non-destructive inspection/checks, never for file edits or to bypass a
+refusal. Pair does not classify arbitrary shell commands or enforce a read-only
+shell. The user's runtime/permission policy still matters even when a permission
+package is optional. Stale/paused Pair requests cannot run commands or web tools.
 
-### The profile
+## User review, checks and diffs
 
-One choice-only dialog, headed `Pair › Profile` at Home, or `Pair › Pairing › Profile` (or
-`Pair › Pairing › <spec> › Profile`), using `Learn` instead of `Pairing` when
-learning is on, with a tab for each choice:
+Four events stay separate:
 
-- **Who's driving**: you, or the model.
-- **Assistance**, while you drive. It covers investigating and debugging as well
-  as code. **Hints**: where to look, and a question about your hypothesis, with
-  no code that completes the step. **Examples**: one small next step, or how to
-  find the problem; it asks before showing an example that would be the whole
-  solution. **Solution**: the code for you to type, or the diagnosis, explained.
-  When the model drives, assistance has no effect.
-- **Checkpoint — When should the model pause?**: **After each small change**
-  or **After completing this request**. A request is one message: **Implement
-  task** asks for that task; a typed message may ask for less. Neither choice
-  starts another task. While you drive, this bounds guidance; while the model
-  drives, it bounds implementation. Each request still ends its edit access.
-  Pausing is not a full review or task completion. When tests are created and
-  run is the Testing choice below; Checkpoint only decides how often the model
-  stops, so together they set how often tests run.
-- **Learning**: **Off** or **On**, chosen apart from the three choices above —
-  it is not a fourth assistance level. On asks the model to explain the concept
-  the next step needs, tied to a concrete `path:line` or observed behaviour, and
-  to leave the reasoning and code to you; it spans both your guidance and the
-  model's hand-back, and it never changes the checkpoint or expands the request.
-  Learning does **not** quiz you: knowledge questions stay opt-in (see
-  [Response choices](#response-choices)). Off keeps the plain flow unchanged.
-  A profile with no learning field loads as Off.
-- **Testing — How should the model handle tests?**: when tests are created and
-  when they are run. The last tab, and required: a saved profile without it is
-  rejected. It starts on **Run existing tests**.
-  - **Only when I ask**: creates and runs tests only when your message asks; the
-    hand-back says what was not run.
-  - **Run existing tests**: runs the project's own tests that cover a change, and
-    adds none.
-  - **Add tests with changes**: adds or updates tests for the behaviour it
-    changes, and runs them.
-  - **Test first (TDD)**: a failing test, a run that shows it fails, the smallest
-    change that passes, then a run that shows it passes.
+1. **Pause:** the model stops at the chosen time; finishing its response ends
+   edit access. Nothing automatically starts another task.
+2. **Present changes for user review:** at the work boundary, the model explains
+   changes and actual checks once. `pair_report` records implemented or blocked
+   task work, not every interim pause, and never starts an independent model
+   self-review. The user inspects the changes and check results.
+3. **Testing:** follows the Testing choice, explicit user authorization and normal
+   permissions—not a review notice or a claim that code is correct.
+4. **Complete:** only the user marks the task done. Reporting implementation,
+   presenting changes, passing checks and approving a plan do not do that.
 
-  How often the tests run comes from this choice together with Checkpoint:
-  after each small change the model stops after every change, after completing
-  this request it stops once. The contract tells the model what each method
-  means; it is wording the model follows, not something code enforces.
+Ordinary responses stay quiet: no routine “request ended”, repeated file summary,
+no-change or deferred-review banner. Tiny documentation edits need only a concise
+model summary unless a full presentation is requested. Necessary questions,
+problems, partial work, later file changes and material verification gaps remain
+visible. Consequential work may show **Changes ready for user review**; blocked
+work names the problem and next safe user action instead. Profile/save confirmations
+stay where the user acted, rather than being repeated in chat.
 
-With a spec, the profile is saved in `<spec>.state.json` and the latest choice
-wins. Explicit Pair/Learn entry updates its learning preference (Learn also
-selects user-driving); `/pair <name>` keeps it. The profile dialog opens only
-when the spec has none, so a task picked up later, or with next-session handoff in a
-fresh session, needs no choosing. **Approve spec** always
-opens the dialog before starting unfinished work. **Without a spec** also always opens
-the profile dialog; its last choice is kept for the session.
-Cancelling saves nothing and returns to `Pair › Pairing` or `Pair › Learn`
-without starting or changing an activity. The dialog opens on the saved values, marked
-`(current)`, with no `Other…` row. New choices stay unsaved until **Submit**;
-there is no “pending” setting. Submitted choices apply to your next message or
-task request; switching to **User** stops model edits immediately. Older editors that ignore the closed-question
-flag may still offer typing; those answers are ignored.
+Recorded before/after model versions and partial/changed-since flags remain
+available even when no banner is shown. An intervening user edit is never folded
+into the model's change. Notes explain changed lines only while they still match
+the recorded model version; otherwise explanations use `path:line` in text. If
+editor presentation fails, no notes are claimed to have appeared. Code guidance
+uses one annotated call with complete notes, not bare highlights before explanation.
 
-The Profile shortcut (`C-c C-s` in pi.el) or **Profile** in the Pairing tasks menu
-changes it; cancelling or submitting there returns to that menu. The model can only propose a
-change, with `pair_profile` and a one-line reason: the same dialog opens on its
-proposal, marked `(proposed)`, with the reason above the first tab. Only Submit
-changes anything. The submitted profile is saved for the **next request**, not
-the next tool continuation or model call. Each request retains its captured
-settings. Taking over as driver revokes active/pending edit access immediately;
-switching back never revives that request. An increase requires a fresh explicit
-work request. Cancel and failed saves change nothing. Saved/pending timing is
-stated when submitting, and ordinary tool approvals remain unchanged.
+**Diff policy is unchanged.** Existing supported editor previews belong to actual
+permission prompts. Pair adds no diff toggle, synthetic approval or automatic
+per-edit editor diff for YOLO/no-prompt operation, and no automatic completed-change
+diff workflow. Existing Pi tool output and user-invoked editor/diff actions remain
+unchanged. Opening/closing a diff is only display—not approval, a model check or
+task completion. [Emacs previews](editors/emacs/README.md#permission-linked-diffs)
+are native frontend behaviour; Pair's v1 adapter has no diff method. VS Code
+currently has no preview support. Its conflicting future diff requirements need
+[normal Spec reconciliation](editors/vscode/README.md#diff-policy-before-future-work),
+not permission-mode detection or another setting.
 
-### Response choices
+## Editors and records
 
-When **you drive with Learning on**, code automatically opens the same five-choice
-dialog after each guidance or review response settles. The model is **idle** while
-you edit; no model tool or reminder is needed to bring the chooser back.
+| Frontend | Current support |
+| --- | --- |
+| Pi terminal | Pair/Spec/Learn, questions and normal guarded source tools; no unsaved-buffer visibility without a configured editor. |
+| [Emacs add-on](editors/emacs/README.md) | Separate add-on for [pi.el](https://github.com/Cmdv/pi.el) 0.2.0+, Emacs 29.1+; RPC questions, buffer safety, highlights and notes. |
+| [VS Code companion preview](editors/vscode/README.md) | Pi terminal plus explicit **Pi Pair: Start** bridge; capabilities `[]`. No file safety/presentation capabilities yet, so configured guarded writes fail closed. |
+| [Zed](editors/zed/README.md) | Planned, not verified support. |
 
-- **Continue** — move on from an explanation-only step to the next bounded
-  guidance step within this task/request. No saved edit is required or claimed
-  as reviewed; if the next step needs an edit, the model explains it and pauses.
-- **I’ve made the edit** — inspect the relevant saved changes. If correct, give
-  the next bounded guidance step within this task/request. If incorrect, explain
-  the finding within your assistance level and stay on the step, never auto-fix.
-- **Explain that differently** — re-explain the latest guidance, annotation or
-  finding using its code, without disclosing more of the solution.
-- **Give me a hint** — a smaller actionable hint for the current issue, no edit.
-- **I have a specific request** — open a **blank** input, leaving your composer
-  draft alone. Only submitting nonblank text starts a request, under existing
-  profile and permission checks.
+An ordinary integrated terminal does not discover its editor. RPC frontends
+explicitly set `PI_PAIR_EDITOR`; VS Code uses a launch-owned authenticated bridge.
+The companion installs separately from the backend, and its unfinished connection
+work is not resumed here. Pair Exit is not editor disconnection. Code display is
+available at Home when the editor supports it; Emacs can optionally keep it
+available with Pair off using `pi-show-code-when-off`, set before launch.
 
-The first four actions are guidance-only under either driver: `edit`, `write`,
-spec writes and implementation reports cannot advance them. After each response,
-the same chooser returns. None of the choices approves/completes a task or starts
-another one. If no step remains, the model says so; completion is still yours.
-Saved-edit review compares code read/presented in the guidance with its saved
-version. Unsaved, unchanged, missing or uncheckable context asks for a save or
-shared context rather than claiming success or moving on.
+With the Emacs add-on: `C-c C-p` Home, `C-c C-o` Options, `C-c C-a` offered task/spec
+approval, `C-c C-l` Tasks, `C-c C-s` Profile, `C-c C-x` Exit Pair. Controls preserve
+the draft and pending permission/question answers; backend validation remains
+necessary. See the add-on docs for installation, note navigation/replies, upgrades
+and native UI limitations, and the [protocol](protocol/README.md) for wire contracts.
 
-Esc/cancel, cancelled or blank specific input, and stale replies make no model
-call. **Respond** (in the widget/tasks menu while pending) reopens the
-same cancelled chooser; it cannot invent a new step. Task, session, profile or
-activity changes and newer requests invalidate old choices. An already open
-Tasks/Profile control keeps priority at settlement. Without interactive UI,
-Pair stays idle and explains that limitation.
+Saved session entries restore activity/spec/task, not old edit access or unsent
+editor drafts. `.pi/pi-pair/logs/<session-id>.log` records decisions and failures;
+`/session` identifies the full Pi transcript. Without persistence its path is
+`null`. Logs/transcripts can contain private text/code: inspect them before
+sharing and keep project-local `.pi/` files out of version control.
 
-Learning is instructional guidance, not an enforceable guarantee about every
-sentence: the `edit`/`write` gates above are enforced, while the model's prose
-and its restraint from quizzing are instruction-following, and shell effects
-stay governed by your permission policy. Optional answers are ordinary
-transcript content; Pair keeps no learner score, ability label or private
-knowledge record. No measured learning improvement is claimed.
-
-The chooser uses ordinary `select`/`input` dialogs, not a quiz tool or response-style
-classifier. Terminal/RPC regressions cover idle settlement and scripted review
-loops; a live Emacs edit → review → next-step check remains explicit acceptance.
-
-### What the model can do
-
-Pair controls tool availability and guards `edit`/`write` at the write itself:
-
-- Both drivers get Pi's built-in `read`, `grep`, `find` and `ls`, including
-  discovery tools Pi leaves inactive by default. `bash` stays available if it
-  was enabled in your ordinary Pi loadout: the model can inspect the project
-  and run non-destructive commands while advising you or driving itself.
-- Both drivers, and Spec mode, can use installed `pi-web-access` tools:
-  `web_enable`, `web_search`, `source_check`, `fetch_content` and
-  `get_search_content`. Lazy activation is preserved across turns and profile
-  changes; Pair does not activate disabled web capabilities. Queries and URLs
-  go to the configured web providers, so keep secrets and private code out of
-  searches. Web calls remain subject to your permission policy.
-- It asks with `pair_ask`, shows code with `pair_show_code` and proposes profile
-  changes with `pair_profile`. Delegation, replacements for Pi's built-in tools
-  and unrelated extension tools are refused.
-- While you drive, `edit` and `write` are unavailable.
-- While the model drives, its guarded `edit` and `write` tools are declared
-  before the first model call, including after hand-back or resume. Visibility
-  is not permission: execution still requires a live, unpaused request.
-  There is no file list to confirm and no `pair_files` tool. Configure
-  `pi-permission-system` to allow, ask about or deny those calls.
-  Pair does not grant permissions on that extension's behalf.
-- File approvals, inside or outside the project, follow your permission policy.
-  Pair still protects `.pi/pi-pair` files in every project and refuses a path
-  typed inside the project that resolves outside it through a symlink.
-- Every `edit`/`write` is checked again just before it lands. The file
-  must not have changed since the model's first edit/write call to it in this
-  request or its last write, so subsequent saved edits win. With a connected editor it must have no unsaved changes;
-  a check that fails or cannot be made blocks the write. `write` never replaces
-  an existing file. Your ordinary permission prompts and other extensions'
-  refusals still apply.
-- Notes on the model's changes go only on lines it changed.
-- Edit access ends when the turn ends, when you send another message, when
-  you choose to drive and on Exit Pair. A message queued before Exit Pair
-  reaches the model stale and cannot edit; a new one afterwards is ordinary Pi.
-
-**Shell safety belongs to your permission policy.** Configure
-`pi-permission-system` to allow inspection and ask or deny destructive commands.
-Pair does not classify shell commands or enforce a read-only shell. Its stale-file
-and unsaved-buffer checks guard `edit`/`write`, not shell effects;
-without a restrictive permission policy, bash can bypass those checks.
-Stale or paused Pair requests cannot run shell commands or web tools.
-
-Reads and searches can name any path the Pi process can read, outside the
-project included, subject to your permission policy.
-
-`read` sees the saved file. When your editor holds unsaved changes to it, or
-cannot say, Pair tells the model, which asks you to save or to share the part
-that matters (in pi.el, select it and use `pi-add-context`). There is no
-automatic syncing of unsaved buffers.
-
-### What the model is asked to do
-
-Each model call carries a short contract built from the profile: do only what
-you asked, with no other changes or actions however helpful; mention anything
-else worth doing in one line and ask; your words for this turn win over the
-profile, so "don't edit yet" means no edit; assistance and checkpoints as above;
-use shell only for non-destructive inspection and checks, never to edit files
-or bypass a refusal. For changes or correctness claims, report actual checks
-and material verification gaps, never implying that unrun checks passed. Ordinary
-explanations should omit routine “No files edited or checks run” footers.
-These are instructions, not gates. How well a model follows them is checked
-in live conversations, not by the tests.
-
-While you drive, a request to create or edit a file should get an explicit
-“I can’t edit files in user-driving mode,” followed by guidance within your
-assistance level—not a silent hand-off or an unsolicited driver change.
-Code-adjacent guidance should use one `pair_show_code` **annotate** call with
-all relevant ranges and their complete explanations, within the assistance
-limits. Chat adds only context not already in the notes. **Show** remains for
-deliberately note-free pointing, never a highlight-first prelude to an explanation.
-Without `present` support, or if presentation fails, give the explanation with
-`path:line` in text instead; do not claim the notes appeared.
-
-Pair neither requires nor detects Ponytail or other response-style skills.
-If another prompt requires a footer on every reply, this optional instruction
-is recommended in your own guidance or as a customization of that prompt:
-
-> For ordinary explanations, omit routine no-edits/no-checks footers. For changes
-> or correctness claims, report actual checks and material verification gaps or
-> risks. Never imply that unrun checks passed.
-
-This is a prompt-level preference, not a guaranteed override of other instructions;
-higher-priority requirements still apply. Pair does not modify installed skills.
-
-### Hand-back and checks
-
-Four independent events matter:
-
-- **Pause/end request:** checkpoint controls how much of this request the model
-  tackles before pausing. Settlement always expires edit access, even when full
-  review is deferred. Nothing automatically continues the model or starts another task.
-- **Present full review:** normally at **task hand-back**, with brief interim
-  summaries. `pair_report` hands the task back as implemented, with the checks the testing method calls for, or blocked;
-  it is not needed at every interim pause. An explicit full-review request can
-  present earlier. Without a spec, the current request is the review boundary.
-- **Testing:** writing/running tests follows the profile's Testing choice, your
-  instructions and normal permissions, not the review banner. Pair does not
-  certify checks. Runtime file/editor safety validation still runs independently.
-- **Complete task:** only the developer marks it done; pausing, reporting and
-  showing review never do that.
-
-For trivial prose/documentation changes, prefer a concise summary without
-unsolicited annotations or a full review banner. The model reports `review: false`
-only when all work being handed back is trivial and full review was not requested;
-this transient intent is not a saved preference or a filename classifier. Explicit review still works. Zero effective changes get no
-full review. Failures, interruptions, later external changes and material
-verification gaps stay visible immediately, even when review is deferred.
-
-Within a task, session-local change records retain request IDs. Contiguous model
-versions can share a diff; a developer's intervening edit is never folded into it.
-Full review names the recorded versions/spans, new or emptied files and changes
-since those versions. Notes go only on model-changed lines that still match its
-version; use text for historical or externally changed code. Evidence grants no
-write access, survives another request in the same task, and resets on changed
-spec/task scope, completion or session restoration. It is not persisted.
-At consequential full review, annotations explain what changed, why and how it
-connects; without annotated presentation, use `path:line` plus the explanation.
-The Learning saved-edit response gate remains independent and still returns
-after each eligible guidance/review response.
-
-Pair does not measure what you learn; passing tests and accepted changes are not
-treated as understanding.
-
-The profile group labels **Driver**, **Pause**, **Assistance** (only while you
-drive) and **Learning**. These are saved settings, not permission grants or a
-claim that a running request adopted new settings. **Changes awaiting review**
-appears for an actual full review presentation, not merely because a request
-attempted a write; the next request clears it without marking a task done.
-At narrow widths, driver and pending review take priority over long names and
-secondary settings. Controls wrap without mixing with metrics; full text remains
-available through help text. Extremely narrow windows must still truncate text.
-
-## Editors
-
-Plugins live in `editors/<editor>/` and speak the protocol in
-[`protocol/`](protocol/README.md).  Every feature also works without one:
-Pi cites `path:line` in text instead of highlighting it.  A frontend running
-Pi in RPC mode asks for the editor handshake by setting `PI_PAIR_EDITOR` (to
-its name) in Pi's environment.
-
-With a capable editor, `pair_show_code` is available whenever Pair is on,
-including Home before choosing a profile, spec or task. Presentation grants
-no edit access. Each editor has a setting to keep it available with Pair off;
-in Emacs, `pi-show-code-when-off`.
-
-| Editor  | Status                                                                                       |
-|---------|----------------------------------------------------------------------------------------------|
-| Emacs   | Optional [Emacs add-on](editors/emacs/README.md), requiring standalone [pi.el](https://github.com/Cmdv/pi.el) 0.2.0+ |
-| VS Code | Planned: [`editors/vscode/`](editors/vscode/README.md)                                       |
-| Zed     | Planned: [`editors/zed/`](editors/zed/README.md)                                             |
-
-The Emacs frontend, Emacs add-on and Pi backend are three separate
-installations. Installing this Pi/npm package ships `editors/emacs/`, but does
-not configure Emacs's load-path or enable the add-on. Its documented plain
-Emacs and Doom setup explicitly opts in before launching a child. Existing
-children require a deliberate restart; Pair exit is not editor disconnection.
-See [safe upgrades and editor safety](editors/emacs/README.md#safety-and-upgrades).
-
-## Develop
+## Develop and verification
 
 ```sh
 npm install
-npm test        # node --test
-npm run check   # tsc
+npm test        # deterministic Node and actual Pi runtime fixtures; no live model
+npm run check   # TypeScript
 ```
 
-Tests focus on permissions, file safety, profile/request lifecycle, and usable
-editor controls (drafts, focus, navigation), not emoji, exact colours or repeated
-menu-layout snapshots.
+The Node suite covers file guards, profiles, questions, menus, request ownership,
+quiet messages, retained evidence, Learning and user-owned completion. Its Emacs
+replay checks native-only, installed/inactive, enabled/no-backend and enabled/backend
+setups, schema/source origins and offline RPC. Set `PI_PAIR_EMACS_DIR` (default
+`../pi.el`) and optionally `EMACS`; unavailable optional environments skip, not pass.
+[Add-on ERT commands](editors/emacs/README.md#development-checks) and the native
+frontend's `AGENT.md` describe the Emacs suites. [VS Code checks](editors/vscode/README.md#checks)
+remain separate; deterministic bridge checks do not establish native host parity.
 
-`npm test` needs no model, network or editor: a deterministic local fixture
-provider exercises actual Pi delivery and gates. `test/emacs.test.ts` also
-replays the editor protocol with this repository's Emacs add-on and a native
-pi.el checkout (`PI_PAIR_EMACS_DIR`, default `../pi.el`). `EMACS` overrides the
-executable. It checks actual source origins and the four installation states,
-then a real offline handshake/clear without a model. Missing Emacs/frontend
-may skip; missing packaged add-on files fail. Native ERT is described in pi.el's
-`AGENT.md`; [add-on ERT instructions](editors/emacs/README.md#development-checks)
-load their owner-local fixtures explicitly.
+### Wording and workflow verification
 
-`src/menu.ts` defines the shared menu conventions: breadcrumb titles joined by
-` › `, a last-row `← Back` below the root, and `─`-only separator rows.
-Undefined selection (Esc) closes the stack; Back goes up one level.
-Menus with no selectable rows return to their parent (or close at the root).
-Actions re-show their menu, including cancelled text inputs. Only a model
-request returns `done`; that action records its originating menu for the
-settled-turn return. Each caller supplies a revision guard and checks it again
-after its own awaits. `parent` is reserved for an action that removed the
-current menu's subject (Delete, Mark spec as done, Restore). The core's home,
-section, spec-list, spec and task menus all use this helper; no old picker flow
-runs alongside it. Tests cover the toy tree and the real menu paths.
+Checks on **2026-10-18**. Environment: macOS arm64, Node **26.5.1**, npm **11.17.0**,
+test-runtime Pi **0.87.1**,
+Pair **0.1.0** (working checkout), Emacs **29.4**, native pi.el **0.2.0** from `../pi.el`.
+The editing shell has `TERM=dumb` and no `DISPLAY`; no graphical/native UI pass
+is inferred from batch results. No permission package or private policy was
+installed, inspected or reconfigured; no other repository was edited by this task.
+
+Fresh baseline and post-documentation runs used the commands above and both
+documented source-loaded Emacs ERT commands. No baseline or new failures occurred;
+no fixture changes were needed.
+
+| Check | Before docs | After docs |
+| --- | --- | --- |
+| `npm test` | 252 passed; 0 failed/skipped | Same |
+| `npm run check` | Passed | Passed |
+| Native Emacs ERT (`../pi.el/AGENT.md`) | 148 passed; 16 optional/display skips; 0 failures | Same |
+| Add-on ERT (linked above) | 71 passed; 3 optional/display skips; 0 failures | Same |
+
+`git diff --check` also passed. Combined deterministic evidence:
+
+| Outcome exercised | Existing coverage; passed in both runs |
+| --- | --- |
+| Existing/new/repeated/empty writes, newer disk bytes, dirty/failed editor checks and held-operation stops | `effects`, `spec-mode`, `pair-runtime` tests |
+| Real policy refusals, captured profile timing and user-owned completion | `requests`, `profile`, `pair-runtime`, `spec-mode` tests |
+| Question titles, typed/blank/skipped/cancelled/stale answers and no-UI fallback | `ask`, `ask-runtime`, `adapter`, `spec-mode`, RPC/Emacs replay |
+| Quiet ordinary/no-op responses, partial-work notices and retained change evidence | `spec-mode`, `pair-runtime`, Emacs custom-message fixtures |
+| Code-owned Spec questions and Learn response dispatch | `spec-mode`, `response-runtime`, add-on ERT |
+| Draft/selection/history and pending permission preservation; existing native prompt-preview routing | Native and add-on ERT |
+| Current VS Code empty-capability, connection failure and fail-closed boundaries | `bridge-runtime`, `vscode-start` and launcher fixtures |
+
+These are scripted outcomes, not live-conversation or graphical acceptance.
+
+Live evidence in this documentation conversation is limited: an unsaved VS Code
+README buffer stopped work without mutation; after it was saved, a fresh request
+could proceed; the requested replacement of the existing root README succeeded
+through the normal file tool; test authorization used a Pair question. The combined
+live workflow is not established by those observations or by the prior task's results.
+
+**Remaining acceptance:** real prompted/YOLO/allow/no-extension integration matrix;
+live terminal and plain/configured-Doom Emacs draft/cursor/focus/permission handling;
+external-change and user-stop races in the actual UI; quiet response and Learning
+loops in a freshly loaded runtime; and native VS Code/shared-terminal acceptance.
+The current companion's missing capabilities remain a limitation, not a reason to
+enable unsafe writes. No Linux/Windows, minimum-version VS Code, screen-reader or
+new diff capability pass is claimed. Optional Emacs skips cover unavailable display,
+Evil, Company, Markdown, posframe/Doom conditions; see the suite logs for exact names.
+
+A live acceptance run should keep a draft/selection and a permission answer pending,
+open/cancel Options/Profile and a Pair question, and verify they remain intact.
+Then replace a saved file, protect a dirty/newer edit, stop a held operation, inspect
+a quiet ordinary response and consequential user-review notice, and separately mark
+a task complete. In VS Code, check only the terminal workflow and current fail-closed
+limitations. Do not treat a diff, report or successful check as completion.
+
+Logs: `/tmp/pi-pair-wording-5-baseline-{node,native,addon}.log` and
+`/tmp/pi-pair-wording-5-final-{node,native,addon}.log`. Historical frontend records
+are retained in the Emacs/VS Code docs and are not current acceptance.
 
 ## Licence
 

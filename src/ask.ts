@@ -1,9 +1,18 @@
-/** pair_ask: Pi asks the developer a few questions, each with likely answers and a typed Other. */
+/** Pair questions, each with likely answers and a typed Other. */
 import { Type, type Static } from "typebox";
 import type { ExtensionUIContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type TUI } from "@earendil-works/pi-tui";
 import { pageFrame, type PagePresentation } from "./menu.ts";
 
+export const QUESTION_TITLE = "Pair question";
+export const QUESTION_GUIDANCE = "Use pair_ask for real user decisions or explicit authorization while Pair's interactive question UI is available, including authorization needed under the Testing choice. "
+	+ "Wait for a required answer before dependent work; never infer agreement from silence or hide a required question at the end of a reply. "
+	+ "Inspect code instead of asking what it can answer. Do not re-ask settled decisions, manufacture filler options or open dialogs for rhetorical questions. "
+	+ "Give distinct options with the model's recommendation first; the user can also type an answer or skip. "
+	+ "An answer covers only the stated decision: it does not approve a task, grant tool permissions, switch a profile or authorize unrelated edits or tests. "
+	+ "On skip/cancel, do not reopen the question in chat or another Pair call. If essential, state the specific blocked action and wait for fresh user instructions; "
+	+ "otherwise state only a low-risk assumption within existing authority. Without an interactive question surface, explain the limitation and ask one clearly labelled Pair question in text; "
+	+ "do not claim a dialog or banner appeared.";
 export const OTHER = "Other…";
 const RECOMMENDED = " (recommended)";
 
@@ -19,7 +28,7 @@ export const askParameters = Type.Object({
 			label: Type.String({ minLength: 1, maxLength: 16, description: "A word or two naming the question, shown on its tab" }),
 			question: Type.String({ minLength: 1, description: "One short question" }),
 			// Short enough to read on one line in a dialog, where each option is one row.
-			options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 2, maxItems: 5, description: "Real, distinct answers (no filler) of a few words each, your recommendation first; the developer can also type their own" }),
+			options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 2, maxItems: 5, description: "Real, distinct answers (no filler) of a few words each, the model's recommendation first; the user can also type an answer" }),
 		}, { additionalProperties: false }),
 		{ minItems: 1, maxItems: 5 },
 	),
@@ -34,11 +43,14 @@ export type Answers = (Answer | null)[];
 export async function askEach(ui: Pick<ExtensionUIContext, "select" | "input">, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
 	const answers: Answers = questions.map(() => null);
 	for (const [i, { question, options, closed }] of questions.entries()) {
+		if (signal?.aborted) return questions.map(() => null);
 		if (closed && !options.length) continue;
 		const heading = title ? `${title}\n${question}` : question;
 		const choice = options.length ? await ui.select(heading, [...labelled(options), ...(closed ? [] : [OTHER])], { signal }) : OTHER;
+		if (signal?.aborted) return questions.map(() => null);
 		const typed = !closed && choice === OTHER;
-		const answer = typed ? (await ui.input(heading, "Your answer", { signal }))?.trim() : choice && chosen(choice);
+		const answer = typed ? (await ui.input(heading, "User answer", { signal }))?.trim() : choice && chosen(choice);
+		if (signal?.aborted) return questions.map(() => null);
 		if (!answer) break;
 		answers[i] = { answer, typed };
 	}
@@ -77,6 +89,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 			invalidate() { typing?.invalidate(); },
 			dispose() { finished = true; signal?.removeEventListener("abort", cancel); if (typing) typing.focused = false; },
 			handleInput(data: string) {
+				if (finished) return;
 				if (typing) typing.handleInput(data);
 				else if (matchesKey(data, Key.escape)) return cancel();
 				else if (tabbed && (matchesKey(data, Key.tab) || matchesKey(data, Key.right))) go(tab + 1);
@@ -87,7 +100,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					if (tab === questions.length) return row === 0 ? finish(answers) : cancel();
 					if (row < questions[tab].options.length) answer(questions[tab].options[row], false);
 					else if (!questions[tab].closed) {
-						typing = new Input({ prompt: "Your answer: " });
+						typing = new Input({ prompt: "User answer: " });
 						typing.focused = focused;
 						const previous = answers[tab];
 						// Typed in, not setValue, so the cursor ends up after it.
@@ -115,13 +128,13 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					const tabLine = `← ${tabs.join(" ")} →`;
 					const heading = [...(title ? [theme.bold(truncateToWidth(title.replace(/^Pair(?= ›|$)/, "Home"), width))] : []),
 						...(tabbed ? [visibleWidth(tabLine) <= width ? tabLine : `← ${tabs[tab]} →`] : []),
-						theme.bold(question?.question ?? "Review your answers"), ""].flatMap((line) => wrapTextWithAnsi(line, width));
+						theme.bold(question?.question ?? "Check user answers"), ""].flatMap((line) => wrapTextWithAnsi(line, width));
 					const body = [...review, ...options, "", ...(typing?.render(width) ?? [])].flatMap((line) => wrapTextWithAnsi(line, width));
 					const selected = typing ? body.length - 1 : [...review, ...options.slice(0, row)].flatMap((line) => wrapTextWithAnsi(line, width)).length;
 					return pageFrame(width, tui.terminal.rows, theme, heading, body, selected, theme.fg("dim", hint));
 				}
 				const lines = [...(title ? [theme.bold(title), ""] : []), ...(tabbed ? [`← ${tabs.join(" ")} →`, ""] : []),
-					theme.bold(question?.question ?? "Review your answers"), "", ...review, ...options, ""];
+					theme.bold(question?.question ?? "Check user answers"), "", ...review, ...options, ""];
 				return [...lines.flatMap((line) => wrapTextWithAnsi(line, width)), ...(typing?.render(width) ?? []),
 					...wrapTextWithAnsi(theme.fg("dim", hint), width)];
 			},
@@ -135,11 +148,12 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 export function answerText(questions: Question[], answers: Answers): string {
 	const lines = questions.flatMap(({ question }, i) => {
 		const answer = answers[i];
-		return answer ? [`${question}\n→ ${answer.answer}${answer.typed ? " (typed by the developer)" : ""}`] : [];
+		return answer ? [`${question}\n→ ${answer.answer}${answer.typed ? " (typed by the user)" : ""}`] : [];
 	});
 	const skipped = questions.filter((_, i) => !answers[i]).map(({ question }) => `- ${question}`);
-	if (skipped.length) lines.push(`The developer skipped ${skipped.length > 1 ? "these questions" : "this question"}; don't ask again with pair_ask.  ` +
-		"If a missing answer matters, ask one short question in chat; otherwise carry on and say which low-risk assumption you made.\n" +
+	if (skipped.length) lines.push(`The user skipped ${skipped.length > 1 ? "these questions" : "this question"}; do not ask again in chat or another Pair call. ` +
+		"No decision or authorization was given for the skipped questions. If an answer is essential, state the specific blocked action and wait for fresh user instructions; " +
+		"otherwise state only a low-risk assumption within existing authority.\n" +
 		skipped.join("\n"));
 	return lines.join("\n\n");
 }

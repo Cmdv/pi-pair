@@ -162,7 +162,7 @@ The result is a vector in request order.  Never visit a file."
              (pi-pair--open-control
               session request
               :questions questions
-              :title (alist-get 'title args)
+              :title (or (alist-get 'title args) "Pair question")
               :callback (lambda (answers)
                           (funcall reply
                            `((ok . t)
@@ -233,7 +233,7 @@ This is presentation only; controls still require the core's active status."
                            ((string-prefix-p "Driver: " part)
                             (concat (if (member part '("Driver: you" "Driver: human" "Driver: user"))
                                         "user" "model") " drives"))
-                           ((equal part "Changes awaiting review") "Review pending")
+                           ((member part '("Ready for user review" "Changes awaiting review")) "User review")
                            ((string-prefix-p "Task: " part) (concat "Task " (substring part 6)))
                            (t part))) parts)) " · ")))
 
@@ -241,7 +241,7 @@ This is presentation only; controls still require the core's active status."
   "Fit compact HEADING into WIDTH, prioritizing review, driver and task."
   (if (<= (string-width heading) width) heading
     (let* ((parts (split-string heading " · " t))
-           (critical (append (when (member "Review pending" parts) (list "Review pending"))
+           (critical (append (when (member "User review" parts) (list "User review"))
                              (seq-filter (lambda (part) (member part '("user drives" "model drives"))) parts)
                              (seq-filter (lambda (part) (string-match-p "\\`Tasks?[: ]" part)) parts)))
            (rest (seq-remove (lambda (part) (member part critical)) parts)))
@@ -336,10 +336,10 @@ The core remains authoritative; widget availability is only a local guard."
 Save them, send anyway, or signal a `user-error' so nothing is sent."
   (when-let ((buffers (pi--unsaved-specs session)))
     (pcase (car (read-multiple-choice
-                 (format "Unsaved spec %s; Pi reads the saved file"
+                 (format "Unsaved spec %s; the model reads the saved file"
                          (mapconcat #'buffer-name buffers ", "))
                  '((?s "save and send" "Save the spec, then send")
-                   (?a "send anyway" "Send; Pi won't see the unsaved changes")
+                   (?a "send anyway" "Send; the model won't see the unsaved changes")
                    (?c "cancel" "Send nothing and keep the draft"))))
       (?s (dolist (buffer buffers) (with-current-buffer buffer (save-buffer))))
       (?a nil)
@@ -384,15 +384,17 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
    'pi-pair))
 
 (defun pi-pair--message (session message text)
-  "Render visible Pair MESSAGE and TEXT for SESSION, returning handled."
+  "Handle Pair MESSAGE and TEXT for SESSION, drawing only visible messages."
   (when (equal (alist-get 'customType message) "pi-pair")
-    (pi--insert session 'pair :text text :renderer #'pi-render--pair
-                :label (alist-get 'badge (alist-get 'details message)))
+    (when (eq (alist-get 'display message) t)
+      (pi--insert session 'pair :text text :renderer #'pi-render--pair
+                  :label (alist-get 'badge (alist-get 'details message))))
     t))
 
 (defun pi-pair--control-title-p (title)
-  "Return non-nil for a code-owned Pair control TITLE."
-  (and (stringp title) (or (member title '("Pair" "Home" "Options"))
+  "Return non-nil for a Pair control or question TITLE."
+  (and (stringp title) (or (member title '("Pair" "Home" "Options" "Pair question"))
+                           (string-prefix-p "Pair question\n" title)
                            (string-prefix-p "Pair › " title) (string-prefix-p "Home › " title))))
 
 (defun pi-pair--separate-control-p (session title)
@@ -511,7 +513,7 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
                               (when (equal choice "Exit Pair") (pi-pair-exit))))
                (pi-pair--open-control
                 session request :title title
-                :questions (list (list "Input" (or (alist-get 'placeholder request) "Your request") nil))
+                :questions (list (list "Input" (or (alist-get 'placeholder request) "User request") nil))
                 :callback (lambda (answers)
                             (pi--respond session id (if answers `((value . ,(caar answers))) '((cancelled . t)))))))))
         (when (equal method "input")
@@ -530,7 +532,7 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
                     "C-c C-x exit"))
     ('hide-widget (equal value "pi-pair"))
     ('hide-status (equal value "pair"))
-    ('working (when (pi--pair-active-p session) " Pairing…"))
+    ('working (when (pi--pair-active-p session) " Model responding…"))
     ('asking (when-let ((heading (and (not (pi--pair-active-p session))
                                      (pi--pair-heading session))))
                (propertize heading 'face 'pi-footer-dim)))

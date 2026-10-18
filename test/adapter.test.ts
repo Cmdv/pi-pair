@@ -42,12 +42,25 @@ test("ask waits for the developer and validates one answer or null per question"
 	await ask(send, questions.map((q) => ({ ...q, closed: true })), undefined, "Pair › Pairing › Profile");
 	assert.deepEqual(calls.at(-1), ["ask", { title: "Pair › Pairing › Profile", questions: shown.map((q) => ({ ...q, closed: true })) }, undefined, 0]);
 	for (reply of [{ ok: true }, { ok: true, answers: [null, { answer: "", typed: false }] }, { ok: true, answers: [null, "No"] }]) {
-		await assert.rejects(ask(send, questions), /Invalid adapter ask reply/);
+		await assert.rejects(ask(send, questions), /Invalid editor ask reply/);
 	}
 	reply = { ok: true, answers: [null] };
-	await assert.rejects(ask(send, questions), /does not match the questions/);
+	await assert.rejects(ask(send, questions), /answers do not match the questions/);
 	reply = { ok: false, error: "no dialog" };
-	await assert.rejects(ask(send, questions), /Adapter ask: no dialog/);
+	await assert.rejects(ask(send, questions), /Editor ask: no dialog/);
+});
+
+test("Pair editor answers preserve typed text, treat blank input as skipped and reject invalid choices or late replies", async () => {
+	const questions = [{ label: "Check", question: "Run the check?", options: ["Run", "Wait"] }];
+	const reply = (answer: string, typed = true) => async () => ({ ok: true, answers: [{ answer, typed }] });
+	assert.deepEqual(await ask(reply("  Custom (recommended)  "), questions), [{ answer: "Custom (recommended)", typed: true }]);
+	assert.deepEqual(await ask(reply("   "), questions), [null]);
+	const recommended = [{ ...questions[0], options: ["Run (recommended)", "Wait"] }];
+	assert.deepEqual(await ask(reply("Run (recommended)", false), recommended), [{ answer: "Run (recommended)", typed: false }]);
+	await assert.rejects(ask(reply("Unlisted", false), questions), /No answer was accepted/);
+	await assert.rejects(ask(reply("Run"), questions.map((q) => ({ ...q, closed: true }))), /No answer was accepted/);
+	const controller = new AbortController();
+	await assert.rejects(ask(async () => { controller.abort(); return { ok: true, answers: [{ answer: "Run", typed: false }] }; }, questions, controller.signal), /abort/i);
 });
 
 test("open validates project paths and adapter acknowledgement", async () => {

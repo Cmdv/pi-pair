@@ -76,20 +76,16 @@ export function openSlice(root: string, files: string[],
 }
 
 /** The final check for one write, run with nothing awaited between it and the write. Returns the real path to write. */
-export function checkWrite(slice: Slice, path: string, tool: "edit" | "write"): string {
+export function checkWrite(slice: Slice, path: string): string {
 	const target = landing(slice.root, path);
 	const name = target && slice.targets.get(target);
 	if (!target || !name) {
-		throw new Error(`${relative(slice.root, resolve(slice.root, path))} is not a tracked target in this slice. Nothing was written.`);
+		throw new Error(`${relative(slice.root, resolve(slice.root, path))} was not checked for this edit. This edit was not saved. The user can check the path and send a new request.`);
 	}
 	const now = snapshot(target).version;
 	if (now !== slice.versions.get(target)) {
-		throw new Error(`${name} changed since this slice began or since the model last wrote it, so nothing was written. `
-			+ "Stop and tell the developer; the next slice starts from their version.");
-	}
-	// write is for files new in this slice: one that existed at the baseline is never replaced, even after the model edited it.
-	if (tool === "write" && slice.before.get(target) !== null) {
-		throw new Error(`${name} already exists and write only creates new files, so nothing was written. Use edit for exact changes.`);
+		throw new Error(`${name} changed while the model was working. This edit was not saved, to protect the newer changes. `
+			+ "The user can check the file and send a new request to continue.");
 	}
 	return target;
 }

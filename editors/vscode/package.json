@@ -1,0 +1,35 @@
+{
+  "name": "pi-pair-vscode",
+  "displayName": "Pi Pair",
+  "description": "Session-owned editor companion for Pi Pair's terminal workflow",
+  "version": "0.1.0",
+  "publisher": "cmdv",
+  "license": "GPL-3.0-or-later",
+  "repository": { "type": "git", "url": "https://github.com/Cmdv/pi-pair.git", "directory": "editors/vscode" },
+  "private": true,
+  "type": "module",
+  "engines": { "vscode": "^1.95.0" },
+  "extensionKind": ["workspace"],
+  "main": "./dist/editors/vscode/src/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "commands": [{ "command": "piPair.start", "title": "Pi Pair: Start", "enablement": "isWorkspaceTrusted" }]
+  },
+  "scripts": {
+    "build": "tsc && node build.mjs",
+    "check": "tsc --noEmit",
+    "check:editor": "npm run build && node test/run.mjs",
+    "package": "vsce package --no-dependencies",
+    "check:vsix": "npm run package && node test/run.mjs --vsix",
+    "vscode:prepublish": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "@types/vscode": "1.95.0",
+    "@vscode/vsce": "4.0.0",
+    "typescript": "6.0.3"
+  }
+}

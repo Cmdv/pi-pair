@@ -146,11 +146,11 @@ export function contextRows(status: string, width: number, options = true): stri
 	const activity = first.startsWith("Pairing") ? parts.includes("Learning: on") ? "Learn" : "Pair" : first.startsWith("Spec:") ? "Specs" : first;
 	const name = /^(Pairing|Spec):\s*(.*)$/.exec(first)?.[2];
 	const context = [activity, ...(name ? [name] : []), ...parts.filter((part) => !/^(Pause|Assistance|Learning):/.test(part)).map((part) =>
-		part.startsWith("Driver:") ? `${part.includes("model") ? "model" : "user"} drives` : part === "Changes awaiting review" ? "Review pending" : part.replace(/^Task: /, "Task "))];
+		part.startsWith("Driver:") ? `${part.includes("model") ? "model" : "user"} drives` : ["Ready for user review", "Changes awaiting review"].includes(part) ? "User review" : part.replace(/^Task: /, "Task "))];
 	const control = "Ctrl+Alt+P Options";
 	const full = ` ${context.join(" · ")}${options ? ` | ${control}` : ""}`;
 	if (visibleWidth(full) <= width) return [full];
-	const priority = (part: string) => part === "Review pending" ? 0 : / drives$/.test(part) ? 1 : /^Tasks?[: ]/.test(part) ? 2 : 3;
+	const priority = (part: string) => part === "User review" ? 0 : / drives$/.test(part) ? 1 : /^Tasks?[: ]/.test(part) ? 2 : 3;
 	const fitted = visibleWidth(` ${context.join(" · ")}`) <= width ? context : context.toSorted((a, b) => priority(a) - priority(b));
 	return [truncateToWidth(` ${fitted.join(" · ")}`, width), ...(options ? [truncateToWidth(` ${control}`, width)] : [])];
 }

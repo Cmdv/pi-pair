@@ -131,7 +131,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	assert.equal(calls.length, count); // Off hides the tool, but does not clear existing notes.
 	assert.deepEqual(activeTools, ["read", "another_tool"]);
 	assert.equal(handlers.get("tool_call")!({ toolName: "pair_show_code", input: {} }, ctx).block, true);
-	await assert.rejects(run(), /Pairing is off/);
+	await assert.rejects(run(), /Code presentation is unavailable/);
 	// An editor reporting showWhenOff keeps showing code while off.
 	showWhenOff = true;
 	restored = false;

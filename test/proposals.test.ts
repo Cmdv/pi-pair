@@ -27,9 +27,9 @@ test("writes validate structure, preserve other tasks and never agree what they 
 	const rewritten = status(parseSpec(prepared.text), prepared.state);
 	assert.deepEqual([rewritten.tasks[0].agreed, rewritten.tasks[0].stale, rewritten.tasks[1].agreed, rewritten.approvable], [false, true, true, true]);
 
-	assert.throws(() => apply(before, { ...payload, baseHash: "wrong" }), /Task 1 has content written under a different baseHash/);
+	assert.throws(() => apply(before, { ...payload, baseHash: "wrong" }), /Task 1 no longer matches this update.*current task's baseHash/);
 	// Filling in an empty task has no work to lose, so it needs no hash; a written one still does.
-	assert.throws(() => apply(before, { kind: "task", id: "1", sections: { Task: "Changed." } }), /different baseHash/);
+	assert.throws(() => apply(before, { kind: "task", id: "1", sections: { Task: "Changed." } }), /no longer matches this update/);
 	const fresh = apply(before, { kind: "tasks", names: ["Fresh"] });
 	const withFresh = { ...before, text: fresh.text, parsed: parseSpec(fresh.text), state: fresh.state };
 	assert.equal(apply({ ...withFresh, view: status(withFresh.parsed, withFresh.state) },

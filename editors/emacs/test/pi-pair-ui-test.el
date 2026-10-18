@@ -85,7 +85,7 @@
         (should (string-search "yolo 100%%" (pi--header-line)))
         (puthash "pair" "Pair: flow · 1/2 · model driving" (pi-session-statuses session))
         (pi--update-status session)
-        (should (string-search "Pairing…" (pi--header-line)))
+        (should (string-search "Model responding…" (pi--header-line)))
         (should-not (string-search "flow" (pi--header-line)))
         (should (string-search "1 queued" (pi--header-line)))
         (should (string-search "Named chat" (pi--header-line)))
@@ -94,7 +94,7 @@
           (should (string-search "Pair: flow" panel))
           (should-not (string-match-p "queued\\|Named chat\\|yolo" panel)))
         (should (string-match-p "\n Pair: flow" (overlay-get pi--panel 'before-string)))
-        (should (string-search "Pairing…" (pi--status-line session)))
+        (should (string-search "Model responding…" (pi--status-line session)))
         (should-not (string-search "Pair: flow" (pi--status-line session)))
         (setf (pi-session-compacting session) t)
         (should (string-search "Compacting…" (pi--header-line)))
@@ -110,7 +110,7 @@
 
 (ert-deftest pi-pair-compact-strip-keeps-context-and-controls-apart-from-metrics ()
   (pi-pair-test--with-session
-    (puthash "pair" "Pairing: flow · Task: 11 (2 of 4) · Changes awaiting review · Driver: model · Pause: after this request · Learning: on"
+    (puthash "pair" "Pairing: flow · Task: 11 (2 of 4) · Ready for user review · Driver: model · Pause: after requested work · Learning: on"
              (pi-session-statuses session))
     (puthash "permission" "yolo 100%" (pi-session-statuses session))
     (setf (pi-session-widgets session)
@@ -124,10 +124,10 @@
                (rows (split-string panel "\n"))
                (footer (pi--footer)))
           (should (= (length rows) 1))
-          (should (equal panel " Learn · flow · Task 11 (2 of 4) · Review pending · model drives | C-c C-o Options"))
+          (should (equal panel " Learn · flow · Task 11 (2 of 4) · User review · model drives | C-c C-o Options"))
           (should (= (cl-count ?| panel) 1))
           (should-not (string-match-p "Pause:\\|Learning:\\|\\[Profile\\]\\|\\[Controls\\]" panel))
-          (should (string-search "Pause: after this request" (get-text-property 0 'help-echo panel)))
+          (should (string-search "Pause: after requested work" (get-text-property 0 'help-echo panel)))
           (should-not (pi--footer-keys session))
           (should-not (string-match-p "C-c\\|Pair\\|Driver" footer))
           (should (string-search "25.0%%/200k  fixture" footer))
@@ -149,7 +149,7 @@
 
 (ert-deftest pi-pair-strip-never-exceeds-two-rows-and-retains-full-help ()
   (pi-pair-test--with-session
-    (let ((heading "Pairing: 非常に長い名前-100%-界界界界界界界界界界界界 · Task: 11 (2 of 4) · Changes awaiting review · Driver: model · Pause: after this request · Learning: on"))
+    (let ((heading "Pairing: 非常に長い名前-100%-界界界界界界界界界界界界 · Task: 11 (2 of 4) · Ready for user review · Driver: model · Pause: after requested work · Learning: on"))
       (puthash "pair" heading (pi-session-statuses session))
       (setf (pi-session-widgets session)
             '(("pi-pair" "/pair --control tasks Tasks · /pair --control profile Profile · /pair --control respond Respond · /pair --control exit Exit Pair")))
@@ -162,7 +162,7 @@
             (should (<= (string-width row) width))
             (should (eq (get-text-property 0 'face row) 'pi-footer-dim))
             (should-not (get-text-property 0 'display row)))
-          (when (>= width 16) (should (string-search "Review pending" panel)))
+          (when (>= width 16) (should (string-search "User review" panel)))
           (when (>= width 32)
             (should (string-search "model drives" panel))
             (should (string-search "C-c C-o Options" panel)))
@@ -261,10 +261,11 @@
 (ert-deftest pi-pair-strip-shows-only-the-active-activity-and-driver ()
   (dolist (example '(("Pairing: shimmer · Task: 1 (1 of 6) · Driver: user · Pause: after each small change · Assistance: hints · Learning: off"
                       . "Pair · shimmer · Task 1 (1 of 6) · user drives")
-                     ("Pairing: shimmer · Task: 1 (1 of 6) · Driver: model · Pause: after this request · Learning: on"
+                     ("Pairing: shimmer · Task: 1 (1 of 6) · Driver: model · Pause: after requested work · Learning: on"
                       . "Learn · shimmer · Task 1 (1 of 6) · model drives")
                      ("Pairing · Driver: you · Pause: after each small change · Learning: on"
                       . "Learn · user drives")
+                     ("Pairing · Changes awaiting review · Driver: user" . "Pair · User review · user drives")
                      ("Spec: shimmer" . "Specs · shimmer")
                      ("Pair" . "Pair")))
     (should (equal (pi--pair-context (car example)) (cdr example)))))

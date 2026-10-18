@@ -5,20 +5,38 @@ import {
 	annotationSchema, askReplySchema, bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
 	openSchema, presentSchema, replySchema, showSchema, type Annotation, type BufferState, type Clear, type Range,
 } from "./protocol.ts";
-import { chosen, labelled, type Answers, type Question } from "./ask.ts";
+import { labelled, type Answers, type Question } from "./ask.ts";
+import { connectBridge } from "../protocol/bridge.ts";
 
 /** TIMEOUT, in milliseconds, defaults to five seconds; 0 waits for as long as the editor takes. */
 export type Send = (method: string, args: unknown, signal?: AbortSignal, timeout?: number) => Promise<unknown>;
 
+export function bridgeConfigured(): boolean {
+	return process.env.PI_PAIR_BRIDGE_ENDPOINT !== undefined || process.env.PI_PAIR_BRIDGE_TOKEN !== undefined;
+}
+
+export function expectedEditor(ctx: ExtensionContext): boolean {
+	return bridgeConfigured() || (ctx.mode === "rpc" && !!process.env.PI_PAIR_EDITOR?.trim());
+}
+
+/** Launch environment only; a partial/invalid configuration still means an expected editor. */
+export function bridgeTransport(ctx: ExtensionContext, signal: AbortSignal, onDisconnect: () => void): Send {
+	const connection = connectBridge({
+		endpoint: process.env.PI_PAIR_BRIDGE_ENDPOINT ?? "", token: process.env.PI_PAIR_BRIDGE_TOKEN ?? "",
+		root: ctx.cwd, signal, onDisconnect,
+	});
+	return async (method, args, requestSignal, timeout) => (await connection).send(method, args, requestSignal, timeout);
+}
+
 export function rpcTransport(ctx: ExtensionContext): Send {
 	return async (method, args, signal, timeout = 5000) => {
-		if (ctx.mode !== "rpc") throw new Error("Adapter transport requires RPC mode.");
+		if (ctx.mode !== "rpc") throw new Error("Editor RPC transport requires RPC mode.");
 		const reply = await ctx.ui.input(
 			`pi-pair:v1:${method}`,
 			JSON.stringify(args),
 			{ signal, timeout },
 		);
-		if (reply === undefined) throw new Error("Adapter request cancelled or timed out.");
+		if (reply === undefined) throw new Error("The editor request was cancelled or timed out.");
 		return JSON.parse(reply);
 	};
 }
@@ -32,21 +50,21 @@ async function call(send: Send, method: string, args: unknown, signal?: AbortSig
 	signal?.throwIfAborted();
 	const reply = await send(method, args, signal, timeout);
 	signal?.throwIfAborted(); // Do not record a late acknowledgement in a replacement session.
-	if (Value.Check(replySchema, reply) && !reply.ok) throw new Error(`Adapter ${method}: ${reply.error}`);
+	if (Value.Check(replySchema, reply) && !reply.ok) throw new Error(`Editor ${method}: ${reply.error}`);
 	return reply;
 }
 
 export async function handshake(send: Send, coreVersion: string, signal?: AbortSignal): Promise<{ capabilities: Set<string>; showWhenOff: boolean }> {
-	const args = checked(handshakeRequestSchema, { version: 1, coreVersion }, "Invalid adapter handshake request.");
+	const args = checked(handshakeRequestSchema, { version: 1, coreVersion }, "Invalid editor handshake request.");
 	const reply = checked(handshakeReplySchema, await call(send, "handshake", args, signal),
-		"Invalid or incompatible adapter handshake reply.");
+		"Invalid or incompatible editor handshake reply. Update the editor integration and restart Pi.");
 	return { capabilities: new Set(reply.capabilities), showWhenOff: reply.showWhenOff === true };
 }
 
 export async function annotate(send: Send, annotation: Annotation, signal?: AbortSignal): Promise<void> {
 	checked(annotationSchema, annotation, "Invalid annotation: use a project-relative path, positive line numbers and a non-empty note.");
 	if (annotation.end_line < annotation.start_line) throw new Error("Annotation end_line must be >= start_line.");
-	checked(replySchema, await call(send, "annotate", annotation, signal), "Invalid adapter annotate reply.");
+	checked(replySchema, await call(send, "annotate", annotation, signal), "Invalid editor annotate reply.");
 }
 
 export async function present(send: Send, annotations: Annotation[], signal?: AbortSignal): Promise<void> {
@@ -54,7 +72,7 @@ export async function present(send: Send, annotations: Annotation[], signal?: Ab
 	for (const annotation of annotations) {
 		if (annotation.end_line < annotation.start_line) throw new Error("Presentation end_line must be >= start_line.");
 	}
-	checked(replySchema, await call(send, "present", { annotations }, signal), "Invalid adapter present reply.");
+	checked(replySchema, await call(send, "present", { annotations }, signal), "Invalid editor present reply.");
 }
 
 export async function show(send: Send, ranges: Range[], signal?: AbortSignal): Promise<void> {
@@ -62,22 +80,22 @@ export async function show(send: Send, ranges: Range[], signal?: AbortSignal): P
 	for (const range of ranges) {
 		if (range.end_line < range.start_line) throw new Error("Range end_line must be >= start_line.");
 	}
-	checked(replySchema, await call(send, "show", { ranges }, signal), "Invalid adapter show reply.");
+	checked(replySchema, await call(send, "show", { ranges }, signal), "Invalid editor show reply.");
 }
 
 /** Open the actual file without taking chat focus or discarding editor changes. */
 export async function open(send: Send, path: string, signal?: AbortSignal): Promise<void> {
 	checked(openSchema, { path }, "Invalid open path: use a project-relative file.");
-	checked(replySchema, await call(send, "open", { path }, signal), "Invalid adapter open reply.");
+	checked(replySchema, await call(send, "open", { path }, signal), "Invalid editor open reply.");
 }
 
 /** Whether each path is open and modified in the editor, in request order. */
 export async function bufferState(send: Send, paths: string[], signal?: AbortSignal): Promise<BufferState[]> {
 	checked(bufferStateSchema, { paths }, "Invalid buffer_state paths: use unique non-empty paths.");
 	const { buffers } = checked(bufferStateReplySchema, await call(send, "buffer_state", { paths }, signal),
-		"Invalid adapter buffer_state reply.");
+		"The editor returned invalid buffer_state data; unsaved file changes could not be checked.");
 	if (buffers.length !== paths.length || buffers.some((buffer, i) => buffer.path !== paths[i])) {
-		throw new Error("Adapter buffer_state reply does not match the requested paths.");
+		throw new Error("The editor's buffer_state reply does not match the requested files; unsaved changes could not be checked.");
 	}
 	return buffers;
 }
@@ -85,12 +103,20 @@ export async function bufferState(send: Send, paths: string[], signal?: AbortSig
 /** Ask QUESTIONS in the editor's tabbed dialog, waiting for the developer's answers. */
 export async function ask(send: Send, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
 	const shown = questions.map((question) => ({ ...question, options: labelled(question.options) }));
-	const { answers } = checked(askReplySchema, await call(send, "ask", { questions: shown, ...(title ? { title } : {}) }, signal, 0), "Invalid adapter ask reply.");
-	if (answers.length !== questions.length) throw new Error("Adapter ask reply does not match the questions.");
-	return answers.map((answer) => answer && { ...answer, answer: chosen(answer.answer) });
+	const { answers } = checked(askReplySchema, await call(send, "ask", { questions: shown, ...(title ? { title } : {}) }, signal, 0), "Invalid editor ask reply.");
+	if (answers.length !== questions.length) throw new Error("The editor's answers do not match the questions. No answer was accepted.");
+	return answers.map((answer, i) => {
+		if (!answer) return null;
+		const text = answer.typed ? answer.answer.trim() : questions[i].options[shown[i].options.indexOf(answer.answer)] ?? answer.answer;
+		if (!text.trim()) return null;
+		if (answer.typed ? questions[i].closed : !questions[i].options.includes(text)) {
+			throw new Error("The editor's answer does not match the question's options. No answer was accepted.");
+		}
+		return { ...answer, answer: text };
+	});
 }
 
 export async function clear(send: Send, selection: Clear, signal?: AbortSignal): Promise<void> {
 	checked(clearSchema, selection, "Clear requires either a non-empty list of unique ids or all: true.");
-	checked(replySchema, await call(send, "clear", selection, signal), "Invalid adapter clear reply.");
+	checked(replySchema, await call(send, "clear", selection, signal), "Invalid editor clear reply.");
 }

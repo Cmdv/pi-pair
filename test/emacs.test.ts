@@ -58,6 +58,9 @@ test("Emacs installation matrix, schema conformance and real core RPC, without a
 	for (const closed of [true, false]) cases.push({ method: "ask", args: {
 		title: "Pair › Pairing › Profile", questions: [{ ...question, closed }, question, question],
 	}, valid: true, count: 3 });
+	for (const title of ["Pair question", undefined]) cases.push({ method: "ask", args: {
+		...(title ? { title } : {}), questions: [question, question, question],
+	}, valid: true, count: 3 });
 	for (const title of ["", null, 1]) cases.push({ method: "ask", args: { title, questions: [question] }, valid: false, count: 3 });
 	for (const closed of [null, 1, "true"]) cases.push({ method: "ask", args: { questions: [{ ...question, closed }] }, valid: false, count: 3 });
 	for (const questions of [[], Array(6).fill(question), [{ ...question, label: "A label far too long" }], [{ ...question, options: Array(6).fill("src") }], [{ ...question, extra: true }]]) {

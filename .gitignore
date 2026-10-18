@@ -1,4 +1,7 @@
 node_modules/
+editors/vscode/dist/
+editors/vscode/*.vsix
+editors/vscode/LICENSE
 # Local planning: kept on disk, never published.
 .pi/
 AGENTS.md

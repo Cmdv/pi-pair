@@ -42,19 +42,17 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 	assert.equal(edit(), undefined);
 	await command.handler("", ctx);
 	assert.match(await prompt(), /^base\n\nPair is on without a spec/);
-	assert.match(edit().reason, /^The developer drives: suggest the change for them to make/);
+	assert.match(edit().reason, /^The user drives: suggest the change for the user to make/);
 	assert.ok(activeTools.includes("pair_ask"));
 	assert.equal(pairingMenus, 1); // Successful setup must not reopen the chooser.
-	assert.equal(messages.length, 2);
-	assert.match(String(messages[0].content), /^Pair profile:/);
-	assert.equal(messages[1].content, "What would you like to pair on?");
-	assert.deepEqual(messages.map(({ options }) => options), [{ triggerTurn: false }, { triggerTurn: false }]);
+	assert.equal(messages.length, 1);
+	assert.equal(messages[0].content, "What should Pair work on?");
+	assert.deepEqual(messages[0].options, { triggerTurn: false });
 
 	idle = false;
 	await command.handler("--control exit", ctx);
 	assert.equal(await prompt(), undefined);
-	assert.match(String(messages.at(-1)!.content), /Exited Pair/);
-	assert.deepEqual(messages.at(-1)!.options, { triggerTurn: false });
+	assert.equal(messages.length, 1); // Exit is reflected in activity/status, not another banner.
 	assert.ok(!activeTools.includes("pair_ask"));
 	assert.equal(edit(), undefined); // Stopped: ordinary Pi again.
 	idle = true;
@@ -144,7 +142,7 @@ test("adapter startup is opt-in, non-blocking, capability-driven and safe to res
 		start();
 		assert.match(await prompt(), /cite path:line/);
 		assert.equal(warnings.length, 1);
-		assert.match(String(warnings[0][0]), /Pairing adapter unavailable/);
+		assert.match(String(warnings[0][0]), /Editor connection failed/);
 		assert.equal(warnings[0][1], "warning");
 	}
 

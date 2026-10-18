@@ -73,7 +73,7 @@ export function apply(before: Snapshot, input: unknown) {
 		// An empty task has no work to lose, so filling one in for the first time needs no hash.
 		const empty = SECTIONS.every((section) => !task.sections[section]?.text.trim());
 		if (!empty && task.hash !== change.baseHash) {
-			throw new Error(`Task ${change.id} has content written under a different baseHash. Use the baseHash the contract lists for it, and preserve the developer's edits.`);
+			throw new Error(`Task ${change.id} no longer matches this update. No changes were saved. Use the current task's baseHash and preserve the user's edits.`);
 		}
 		text = updateTask(text, change.id, change);
 		summary = `task ${change.id}`;
@@ -101,7 +101,7 @@ export function apply(before: Snapshot, input: unknown) {
 export function save(file: string, before: Snapshot, prepared: ReturnType<typeof apply>, saveState = writeState) {
 	const current = loadSpec(file);
 	if (current.text !== before.text || JSON.stringify(current.state) !== JSON.stringify(before.state)) {
-		throw new Error("Spec or state changed while writing. Read it again and rewrite; nothing was saved.");
+		throw new Error("The spec or its settings changed while writing. This update was not saved. Check the latest saved version before submitting another update.");
 	}
 	if (prepared.text !== before.text) writeAtomic(file, prepared.text);
 	// On failure, changed content cannot match the previous agreement hash.

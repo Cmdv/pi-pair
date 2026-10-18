@@ -4,6 +4,114 @@
 The TypeScript client validates it with TypeBox, the same library Pi uses for
 its tools. Select a `$defs` entry; the document root is a schema collection.
 
+## Terminal bridge envelope (VS Code)
+
+The terminal companion uses the same `Send` methods and v1 payloads below,
+not RPC UI requests or terminal-output parsing. The bridge envelope schema is
+[`bridge.schema.json`](bridge.schema.json); its dependency-free implementation
+is [`bridge.ts`](bridge.ts). Emacs keeps the RPC envelope unchanged.
+
+### Launch and ownership
+
+**Pi Pair: Start** requires a trusted, local desktop workspace. The
+workspace extension prompts for a folder in a multi-root window, canonicalizes
+it, then creates a new loopback listener and 256-bit random token for that
+terminal. It sets only that terminal's `PI_PAIR_BRIDGE_ENDPOINT` (`127.0.0.1:port`)
+and `PI_PAIR_BRIDGE_TOKEN` (64 lowercase hex characters), removing inherited
+`PI_PAIR_EDITOR`. There are no discovery files, process scans, global terminal
+environment changes, credentials stores or second agent sessions. The one
+bootstrap command is the literal `pi` in a fresh terminal; the bridge cannot
+execute shell/VS Code commands, inject chat, write files or grant permission.
+Chat, Pair/profile/question menus, learning choices and approvals remain in Pi's TUI.
+For a fresh TUI startup, the backend opens `/pair` through its existing command
+route only after a successful handshake, provided no newer user action or busy
+request has replaced that startup scope. Restored Pair state and reload/new/
+resume/fork events are not reopened. The launcher passes no initial prompt to
+Pi, so a missing backend cannot send `/pair` text to a model.
+
+Either bridge variable being present, even empty or incomplete, configures an
+expected editor. Bridge configuration takes precedence over RPC discovery.
+The backend captures that expectation at session start: negotiation failure,
+disconnection, missing `buffer_state`, timeout, cancellation or malformed reply
+cannot turn an existing guarded write into editor-free operation. No bridge
+configuration and no RPC editor retains ordinary saved-file-only behaviour.
+This task-1 companion advertises **no file capabilities** (`[]`); consequently
+existing guarded writes are blocked until task 2 provides `buffer_state`.
+It never advertises `ask` or redirects terminal dialogs.
+
+### Framing and authentication
+
+TCP binds exclusively to IPv4 `127.0.0.1` on an OS-assigned port; clients reject
+other endpoint spellings/hosts. Each frame is a four-byte unsigned big-endian
+length followed by exactly that many UTF-8 JSON bytes. Empty frames, invalid
+UTF-8/JSON, non-object envelopes, extra/missing fields and bodies over 1 MiB
+close the connection. The length is checked before waiting for the body. Split
+and coalesced frames are supported; there is no terminal/stdout protocol.
+
+The first frame within five seconds is:
+
+```json
+{"type":"hello","version":1,"token":"<launch token>","session":"<fresh UUID>","root":"<absolute Pi cwd>"}
+```
+
+The backend creates a fresh UUID for every session/generation and canonicalizes
+its cwd. The listener authenticates the token in constant time, resolves the
+root and requires a directory inside the launch folder's canonical boundary
+(including symlinks/junctions). The project may be a descendant of that folder.
+A bad token, incompatible version, invalid root or malformed hello closes only
+that socket, without editor operations or echoing/logging the token. This is
+local-process authentication, not protection against a process that can read
+Pi's environment or the extension's memory; no TLS or remote host mapping is claimed.
+
+Success returns `{"type":"ready","session":"<same UUID>"}`. A valid replacement
+connection retires the previous owner **of that launch only**, aborting its
+pending work. Another terminal/window has a separate listener/token and remains
+untouched. Subsequent operations always resolve against the authenticated
+owner's canonical Pi root, never the active file/window. A repeated live UUID
+is refused rather than reusing ownership.
+
+### Requests, cancellation and failure
+
+After authentication, negotiate with the existing v1 handshake:
+
+```json
+{"type":"request","session":"<UUID>","id":1,"method":"handshake","args":{"version":1,"coreVersion":"0.1.0"}}
+{"type":"response","session":"<UUID>","id":1,"result":{"version":1,"editor":"VS Code <version>","capabilities":[]}}
+```
+
+Request IDs are strictly increasing positive safe integers per connection.
+Responses carry the same session and ID; replies may arrive out of order.
+The handshake must succeed before any other method. Unknown/unimplemented
+methods return `{"ok":false,"error":"Unsupported bridge method."}` inside
+`result`, without dispatch. The method allowlist contains only the existing
+presentation/safety operations, not `ask` or any generic execution/write API.
+Method payloads and replies retain their v1 validation; each future editor
+handler must validate paths/ranges before any operation. No path handler is
+implemented or advertised by task 1.
+
+The client waits five seconds by default (the `Send` timeout argument can
+shorten it; zero removes the client timer). Abort or timeout rejects that ID
+and sends `{"type":"cancel","session":"<UUID>","id":2}`. The server aborts and
+forgets its request controller; late results are not sent or accepted. Unknown
+cancel IDs are no-ops. Server handlers also have a five-second deadline, so
+zero is not an unlimited bridge operation. Cancellation is not rollback: a
+future presentation may already have happened. There is no retry/replay.
+Each connection permits at most 32 in-flight operations; output is bounded
+and a launch permits at most 16 connected sockets, with unauthenticated sockets
+expiring after five seconds. Handler errors return a bounded generic failure.
+
+Backend setup is asynchronous and never holds `session_start`. Session shutdown,
+replacement or reload aborts the old transport. EOF/errors reject every pending
+operation, make subsequent sends fail immediately, and visibly warn Pi that
+its guarded writes remain blocked. Wrong-session/malformed replies close the
+connection; well-formed late replies for retired IDs are ignored. The listener
+lives only as long as its launched terminal/extension; terminal close or extension
+disposal closes its sockets. Pair Exit alone keeps the editor connection.
+Editor reload does not restart Pi, replace its draft or silently reconnect:
+use **Pi Pair: Start** deliberately after fixing/reloading/upgrading.
+The extension warns after 15 seconds without an authenticated connection if
+Pi/backend setup may be missing.
+
 ## RPC envelope
 
 Pi sends an `extension_ui_request` with `method: "input"`, a correlation `id`,
@@ -106,6 +214,39 @@ or its state directly. While pairing, the core also asks after the model reads
 a file: if its buffer is modified, or the editor cannot say, the model
 is told it read the saved file. That never blocks the read.
 
+## Permissions, writes and diffs
+
+Permission extensions are optional. Pair does not install, inspect or reconfigure
+one, detect its mode, or decide permission on its behalf. Prompted, YOLO,
+allow-without-prompt and no-extension operation all retain Pair's guarded-file
+and request checks. Ordinary Pi tool output is unchanged.
+
+Normal `edit` and `write` may replace existing source files, including emptying
+them or rewriting a newly created file. Both use Pi's own tool definitions and
+mutation queue, with Pair's canonical-path, saved-version, editor and final
+request checks. Source tools cannot edit Pair's spec/state files. An unexpected
+saved-file change refuses that operation, not earlier successful changes:
+
+> `<path>` changed while the model was working. This edit was not saved, to protect
+> the newer changes. The user can check the file and send a new request to continue.
+
+Rereading does not rebase a conflict. A fresh user request can capture current
+saved contents after the usual checks. Save dirty buffers or restore a failed
+expected editor before requesting further writes. Denials/stops/conflicts must
+not be bypassed through another tool or shell command. Pair's edit/write guards
+do not sandbox shell effects; scope and non-destructive shell use are model
+instructions, while runtime/permission policy remains the user's responsibility.
+
+There is **no diff method/capability in the current v1 adapter**. Existing native
+editor previews remain tied to actual supported permission prompts. Package
+presence is not a trigger: allowed-without-prompt/YOLO calls produce no new Pair
+per-edit editor diff. No Pair diff toggle, synthetic approval or automatic
+completed-change diff workflow is added. Existing user-invoked editor/diff actions
+remain available. A diff is display, not permission, a model check or completion.
+The conflicting future VS Code requirements must be reconciled through the
+[normal Spec workflow](../editors/vscode/README.md#diff-policy-before-future-work)
+before that separate implementation resumes.
+
 ## Pair controls and presentation
 
 No new wire envelope is needed for controls. Core status key `pair` identifies
@@ -156,13 +297,13 @@ the chat column during activity; input controls use a blank local typed row,
 not the chat answer or draft. Closing them leaves the original request intact.
 
 While pairing, status text separates work and saved profile settings, for example:
-`Pairing: flow · Task: 11 (2 of 4) · Changes awaiting review · Driver: model · Pause: after this request · Learning: off`.
+`Pairing: flow · Task: 11 (2 of 4) · Ready for user review · Driver: model · Pause: after requested work · Learning: off`.
 The task ID and ordinal position are not a completed count. **Tasks: all marked done**
 means all tasks were marked complete, not that the spec was closed or changes
 reviewed. No-spec Pairing omits task progress; home and Spec omit profile settings.
-**Changes awaiting review** follows an actual full review presentation, not every
-ended request, and clears on the next request without changing completion.
-**Assistance** appears only for the developer-driving profile. Settings remain
+**Ready for user review** follows an actual presentation of model changes, not every
+finished response, and clears on the next request without changing completion.
+**Assistance** appears only for the User-driving profile. Settings remain
 subject to next-request timing; status text is never a grant.
 
 The Emacs add-on uses the existing status/widget hooks: one compact context/control
@@ -172,7 +313,7 @@ divider is used only for the one-row layout. The `C-c C-o Options` entry appears
 whenever Pair is on, including Home, and is hidden inside the Options chooser. That
 chooser's hint includes `C-c C-x exit`; Home is separately bound to `C-c C-p`.
 The raw RPC widget remains availability data for direct-control guards. Narrow
-layouts prioritize driver and **Review pending** over long names/secondary
+layouts prioritize driver and **User review** over long names/secondary
 settings; full text stays in help. No new wire envelope is introduced.
 
 The profile dialog is an `ask` with a breadcrumb `title` and five `closed`
@@ -184,14 +325,15 @@ has no room for another tab.
 For user-driving with **Learning on**, core schedules one ordinary `select` after
 an eligible guidance/review request settles, outside the notification lifecycle.
 Pi remains idle while it is open. Title starts `Pair › Learn › Respond`; options
-are exactly **Continue**, **I’ve made the edit**, **Explain that differently**,
-**Give me a hint**, and **I have a specific request**. Continue gives the next bounded
+are exactly **Continue**, **Check user changes**, **Explain that differently**,
+**Show a hint**, and **Enter a request…**. Continue gives the next bounded
 guidance step after an explanation, without requiring or claiming a reviewed edit.
 The first four dispatch one guidance-only request; the fifth opens `input` titled
 `Pair › Learn › Respond › Specific request`
 with no prefill. Selection alone, cancel and blank input make no model call.
-Emacs keeps these controls separate even while idle so the composer/source remain
-editable. Neither dialog consumes an existing draft or model-owned answer.
+Emacs opens the idle chooser inline, keeping source editing available; busy or
+already-occupied controls use a separate owned window. Neither path consumes an
+existing draft or model-owned answer.
 
 The same chooser returns after continuation, success, error, explanation, hint or a final-step
 response, never approving/completing or advancing to another task. Review uses
@@ -207,54 +349,99 @@ A Spec write outside the task under review also uses an ordinary `select` naming
 what would change. Model-driven source `edit`/`write` calls follow the permission
 policy and current request/profile checks; there is no separate file-proposal
 dialog, and a guidance-only response cannot `edit`/`write` under either driver.
-The checkpoint question is **When should the model pause?**, offering **After each
-small change** (`each_step`) and **After completing this request** (`after_slice`).
-The persisted keys/meaning do not change. Neither permits another task. Request
-settlement always expires edit access. Brief interim summaries normally defer
-full model-change review to task hand-back; explicit review may occur earlier.
-No spec means the current request is the review boundary.
+The **Model pauses** question offers **After each small change** (`each_step`)
+and **After finishing the requested work** (`after_slice`). Stored values and
+meanings do not change. Neither permits another task. Finishing a request always
+expires its edit access, independently of whether any message is displayed.
 
-`pair_report` accepts optional `review: false` for a trivial brief hand-back
-(default true at consequential hand-back), independently of pause/testing settings.
-Its task id is required for captured spec tasks, omitted without a spec. Reports
-never mark tasks done. No effective changes produce no full review. A visible
-Pair message's `details.review.files` includes contributing `requests` IDs;
-`details.summary` is the brief current-request alternative. Session-local evidence
-never extends grants or attributes intervening developer edits to the model.
-Only matching current model versions can receive review annotations. Task/spec
-scope changes, completion and session restoration reset accumulated evidence.
-Failed tools, interruptions and later external changes remain immediately visible.
+`pair_report` accepts optional `review: false` for entirely trivial returned work
+when the user did not request a full presentation (default true for consequential
+work). This is independent of pause/testing settings. Its task id is required for
+captured spec tasks and omitted without a spec. Reports never mark tasks done or
+certify check results. The user reviews the model's changes; no automatic model
+self-review is started. With no spec, the current request is the review boundary.
+
+Pair is quiet after ordinary responses: no routine completion, changed-file,
+no-change or deferred-review banners. Save/profile confirmations remain in the
+menu/status or tool-result surface. Work-start messages and Learning dispatches
+remain intact. A consequential boundary can show one concise user-review action;
+a blocked report instead shows the cause and next user action, never a ready
+status. Tool failures, partial/interrupted work and later file changes remain
+visible when they need attention. A return-to-task menu does not repeat the report.
+
+Existing `details.review.files` and `details.summary` payloads are retained in
+`customType: "pi-pair"` messages, including contributing `requests` IDs and the
+before/after, partial and changed-since data. An evidence-only message has
+`display: false` and placeholder content; consumers read its details, not its
+prose. Pair filters its own hidden evidence records from subsequent model context;
+hidden instruction messages from other custom types are unaffected. Evidence does
+not grant edits, approve work, start a request or fold intervening user edits into
+the model's changes. Only matching current model versions can receive annotations.
+Task/spec scope changes, completion and session restoration still reset accumulated
+evidence; hiding a message does not change that lifecycle.
 
 Profile choices stay unsaved until Submit; `(current)` marks the saved value,
 not a queued switch. Submit saves settings for the next message or task request;
 switching to User revokes model editing immediately. Permission increases and other settings cannot change a running
 request's captured contract. No frontend answer grants anything the core has not
 validated, and a cancelled, stale or failed save grants nothing.
-Visible `customType: "pi-pair"` messages carry full prompt/save/handoff text;
-render them prominently and persistently, tinted apart from the developer's own. Never display `display: false`
-contracts. Control actions are not inferred from conversational replies.
+Visible `customType: "pi-pair"` messages carry work-start prompts, explicit
+questions, user-review actions or problems. Render them with Pair styling, apart
+from user-authored messages. Honour `display: false` for all message types, including
+Pair evidence records, during both live output and history replay. Do not turn
+hidden metadata into a banner, diff or approval. Control actions are not inferred
+from conversational replies.
 
 ## Ask
 
-`ask` accepts `{"questions":[{"label":"Scope","question":"Which files?","options":["src","all"]}]}`:
+`ask` accepts `{"title":"Pair question","questions":[{"label":"Scope","question":"Which files?","options":["src","all"]}]}`:
 one to five questions, each with a short tab label and zero to five options.
-An optional nonempty `title` appears above the tabs. Each question may set
+An optional nonempty `title` appears above the tabs. Model-authored `pair_ask`
+calls always supply **Pair question**; show both that title and the actual
+question/options/typed-answer path, not just a generic waiting status. Each question may set
 `closed: true` to omit `Other…` and allow only its options (it can still be
 skipped); absent or false keeps typed answers. With no options an open question
 is typed into; a closed question can only be skipped. `pair_ask` still requires
 two or more options and does not expose either new field to the model.
-These fields are additive: older editors that ignore them still work; profile
-parsing ignores any typed answer they return.
+These fields are additive, but an editor that ignores `closed` may offer invalid
+profile input: the adapter rejects typed replies to closed questions rather than
+saving a profile. Update that frontend; do not turn an invalid reply into approval.
 The first option is the model's recommendation and arrives labelled
-`(recommended)`, unless it is already marked `(current)` or `(proposed)`, as in
-the core's profile dialog; show the options in the order given.  Show a tab per question and a final
-Submit tab; the developer moves between them freely, picks an option or types
-their own (`Other…`), and may skip questions.  With one question, answering it submits.  Reply once they submit
-or cancel, in request order, `null` for each skipped question:
-`{"ok":true,"answers":[{"answer":"src","typed":false},null]}`.  Cancelling
-skips every question.  Pi sets no timeout; if it stops waiting, the request is
-cancelled and a late reply is ignored.  The core's `pair_ask` uses `ask` when
-offered, else it asks one question at a time with Pi's own dialogs.
+`(recommended)`, unless it already names a recommendation or is marked `(current)`
+or `(proposed)`, as in the core's profile dialog; show options in the order given.  Show a tab per question and a final
+Submit tab; the user moves between them freely, picks an option or types
+an answer (`Other…`), and may skip questions. With one question, answering submits.
+Reply once on Submit/cancel, with exactly one entry per question in request order,
+`null` for each skipped question: `{"ok":true,"answers":[{"answer":"src","typed":false}]}`.
+Cancelling skips every question. Blank typed replies become skipped answers;
+selected replies must match an offered option. Typed text is not parsed as an
+option label or stripped of a literal `(recommended)` suffix.
+
+Pi sets no ask timeout. Cancellation and captured request/session/task/profile
+ownership apply through display and completion; late answers cannot apply to a
+replacement scope. Model questions are cancelled by newer input, changed work or
+profile, Exit Pair and session replacement. Preserve the owning draft/answer
+where supported, never redirect it. An answer covers only the stated decision,
+not task approval, tool permission, a profile change or unrelated tests/edits.
+
+Required decisions and explicit test authorization use `pair_ask`; dependent work
+waits. On skip/cancel, the model must not reopen the question in chat or another
+call. Essential input stays blocked until fresh user instructions; only low-risk
+assumptions within current authority may be stated and used. Spec's written task
+questions and Learn's response chooser remain code-owned and are not duplicated
+with model calls. These instructions guide model prose; no question-mark parser,
+automatic model retry or new approval engine enforces semantic compliance.
+
+Routing uses editor `ask` in RPC when advertised, otherwise terminal tabs in Pi's
+TUI, otherwise sequential `select`/`input` dialogs. VS Code retains questions in
+the terminal and advertises no `ask`. With no interactive UI, the model states the
+limitation and asks one clearly labelled Pair question in text, without claiming
+a dialog/banner appeared. Keep one coherent question/answer record, not duplicate
+prompts in chat plus a dialog or an extra model request.
+
+Current combined verification and native UI gaps are recorded in the
+[root README](../README.md#wording-and-workflow-verification); historical
+frontend test records are not a current acceptance baseline.
 
 ## Clear
 
