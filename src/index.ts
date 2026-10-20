@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { appendFileSync, constants, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { access, mkdir, readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
@@ -9,7 +10,7 @@ import { answeredQuestions, findTask, optionsOf, slug, summaryOf, template } fro
 import { emptyState, readState, stateFile, writeState, type State, type Status, type TaskStatus } from "./state.ts";
 import { apply, loadSpec as loadFile, save, writeParameters, type SpecWrite } from "./proposals.ts";
 import { allowsWrite, CONTRACT, contractFor, guidance, READ_TOOLS, WEB_TOOLS, WRITE, type Contract, type Intent } from "./contracts.ts";
-import { ask as askEditor, bridgeConfigured, bridgeTransport, bufferState, expectedEditor, handshake, open as openEditor, rpcTransport } from "./adapter.ts";
+import { ask as askEditor, bridgeConfigured, bridgeTransport, bufferState, closeDiff, diff as showDiff, expectedEditor, handshake, open as openEditor, rpcTransport } from "./adapter.ts";
 import { NEEDS, SHOW_CODE, registerShow, type Connected } from "./show.ts";
 import { withLineCount } from "./lines.ts";
 import { answerText, askEach, askParameters, askTabs, QUESTION_TITLE, type Answers, type Question } from "./ask.ts";
@@ -17,6 +18,10 @@ import { describe, learns, profileFrom, profileParameters, profileQuestions, STA
 import { pairContract, pairGuidance, type Guide, type Request } from "./requests.ts";
 import { changes, reviewChanges, type ReviewSlice, checkWrite, targetParent, landing, openSlice, recordWrite, within } from "./effects.ts";
 import { contextRows, controlContext, menu, MenuPages, pageContext, type MenuAction, type MenuResult, type MenuRow } from "./menu.ts";
+import { reviewDiff } from "./diff.ts";
+import { assertProposal, proposedDiff, type Proposal, type PreviewPermissions, type PromptObservation } from "./proposed-diff.ts";
+import { annotationFromBranch, noteReplies } from "./note-replies.ts";
+import { checkReplyResult } from "../protocol/replies.ts";
 import pkg from "../package.json" with { type: "json" };
 
 const ENTRY = "pi-pair";
@@ -54,6 +59,8 @@ const RESPONSES: { label: string; guide?: Guide }[] = [
 type ResponseGate = { request: Request; session: string; version: string; controller: AbortController; open: boolean; automatic: boolean };
 const OPENING = "What should this spec solve?";
 const SOURCE_TOOLS = ["edit", "write"];
+/** Operator-facing authorizer link name; previews require naming it in the permission config's `authorizerChain`. */
+const AUTHORIZER = "pi-pair";
 const STOP = "Pair has no readable spec. Report the problem and wait; do not call tools.";
 type Message = MessageStartEvent["message"];
 const messageText = (message: Message) => "content" in message ? typeof message.content === "string" ? message.content
@@ -115,6 +122,7 @@ export default function (pi: ExtensionAPI) {
 	let queued: { revision: number; request: number; session: string; name?: string; version?: string;
 		label: string; run: () => Promise<MenuAction> } | undefined;
 	let requests = 0;
+	let replyEpoch = 0; // Even ordinary Home/off input invalidates a composed editor reply.
 	let waiting: "review" | undefined; // A full presentation, not request completion or task approval.
 	let deferred: { scope: string; task: string; slices: ReviewSlice[] } | undefined; // Session/task-owned evidence, never a write grant.
 	let response: ResponseGate | undefined; // Idle, session-owned hand-back; cancel leaves it available to reopen.
@@ -122,6 +130,18 @@ export default function (pi: ExtensionAPI) {
 	const cancelQuestion = () => { question?.abort(); question = undefined; };
 	let adapter: Promise<Connected | undefined> = Promise.resolve(undefined);
 	let adapterAbort: AbortController | undefined;
+	let reviewAbort: AbortController | undefined;
+	const proposals = new Map<string, Proposal>();
+	const previewControllers = new Set<AbortController>();
+	const pendingInputs = new Map<string, { tool: string; input: Readonly<Record<string, unknown>> }>();
+	const openAsks = new Map<string, AbortController>();
+	let previewDetach: (() => void) | undefined, previewService: object | undefined;
+	let sessionContext: ExtensionContext | undefined;
+	const cancelProposals = () => {
+		for (const controller of previewControllers) controller.abort(); previewControllers.clear(); proposals.clear();
+		for (const controller of openAsks.values()) controller.abort(); openAsks.clear(); pendingInputs.clear();
+	};
+	const cancelReview = () => { reviewAbort?.abort(); reviewAbort = undefined; cancelProposals(); };
 	let editorExpected = false;
 	let capabilities = new Set<string>();
 	let whenOff = false;
@@ -162,7 +182,7 @@ export default function (pi: ExtensionAPI) {
 	// Presentation needs Pair on (including Home), not an active task or edit grant.
 	const showing = () => pair() || whenOff;
 	const showable = () => showing() && Object.values(NEEDS).some((capability) => capabilities.has(capability));
-	const specPath = (name = spec) => join(SPECS, `${name}.md`);
+	const specPath = (name = spec) => join(SPECS, `${name}.md`).split(sep).join("/");
 	const specFile = (cwd: string, name = spec) => name ? join(cwd, specPath(name)) : undefined;
 	const specPaths = (name: string) => [specPath(name), stateFile(specPath(name))];
 	// Messages are badged Spec while a spec is being written, so the transcript says which activity spoke.
@@ -191,7 +211,7 @@ export default function (pi: ExtensionAPI) {
 	function terminalPanel(ctx: ExtensionContext) {
 		if (ctx.mode !== "tui") return;
 		if (!terminalUI(ctx)) {
-			ctx.ui.setWidget?.("pi-pair", pair() && !optionsOpen ? ["Ctrl+Alt+P Options"] : undefined, { placement: "belowEditor" });
+			ctx.ui.setWidget?.("pi-pair", pair() && !optionsOpen ? ["Ctrl+Alt+O Options"] : undefined, { placement: "belowEditor" });
 			return;
 		}
 		ctx.ui.setWidget?.("pi-pair", !pair() ? undefined : (_tui, theme) => ({
@@ -241,6 +261,7 @@ export default function (pi: ExtensionAPI) {
 	function setPair(mode: Activity | undefined, name: string | undefined, ctx: ExtensionContext, task?: string) {
 		cancelQueued(ctx, "Pair changed");
 		cancelQuestion();
+		cancelReview();
 		if (mode !== activity || name !== spec) deferred = undefined;
 		revision++;
 		menuPages.close();
@@ -302,6 +323,8 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function resetAdapter() {
+		cancelReview();
+		previewDetach?.(); previewDetach = undefined; previewService = undefined;
 		adapterAbort?.abort();
 		adapterAbort = undefined;
 		adapter = Promise.resolve(undefined);
@@ -328,7 +351,8 @@ export default function (pi: ExtensionAPI) {
 			return false;
 		}
 		if (!connected.capabilities.has("buffer_state")) throw new Error("The connected editor cannot report unsaved file changes. Update or reconnect the editor integration before retrying.");
-		return (await bufferState(connected.send, paths, connected.signal)).some((buffer) => buffer.modified);
+		const names = [...new Set(paths.map((path) => path.split(sep).join("/")))];
+		return (await bufferState(connected.send, names, connected.signal)).some((buffer) => buffer.modified);
 	}
 
 	/** The developer's own edits win: nothing is written while a file is modified in the editor, or when that cannot be checked. */
@@ -371,15 +395,18 @@ export default function (pi: ExtensionAPI) {
 			...build(process.cwd()),
 			async execute(id, params, signal, update, ctx) {
 				const request = serving;
-				const tool = !workingMode() && !request ? build(ctx.cwd) : build(ctx.cwd, { operations: guardedOps(ctx, request, name, (params as { path: string }).path, signal) });
-				return tool.execute(id, params, signal, update, ctx);
+				const proposal = proposals.get(id);
+				if (proposal) assertProposal(proposal, params);
+				const tool = !workingMode() && !request ? build(ctx.cwd) : build(ctx.cwd, { operations: guardedOps(ctx, request, name, (params as { path: string }).path, signal, proposal) });
+				try { return await tool.execute(id, params, signal, update, ctx); }
+				finally { proposals.delete(id); }
 			},
 		});
 	}
 
 	/** One Pair tool call's file operations. Pi runs them inside its queue for the file, after any approval; each write checks
 	 * the slice, the file and the editor, then checks the slice and the disk again with nothing awaited before writing. */
-	function guardedOps(ctx: ExtensionContext, request: Request | undefined, tool: "edit" | "write", path: string, signal?: AbortSignal) {
+	function guardedOps(ctx: ExtensionContext, request: Request | undefined, tool: "edit" | "write", path: string, signal?: AbortSignal, proposal?: Proposal) {
 		const live = () => {
 			if (signal?.aborted) throw new Error("Operation aborted");
 			if (!request || grant() !== request) throw new Error(`${refusal(tool, request)} This edit was not saved.`);
@@ -403,6 +430,10 @@ export default function (pi: ExtensionAPI) {
 				await requireSaved(ctx, check, name);
 				const slice = live(); // Revoked, paused or cancelled while the editor answered.
 				const target = checkWrite(slice, path); // The disk again; nothing is awaited from here to the write.
+				if (proposal) {
+					assertProposal(proposal);
+					if (target !== proposal.target || content !== proposal.after) throw new Error("The live edit no longer matches its proposed snapshot. This edit was not saved.");
+				}
 				writeFileSync(target, content, "utf-8");
 				recordWrite(slice, target, content);
 			},
@@ -484,6 +515,7 @@ export default function (pi: ExtensionAPI) {
 		name: REPORT,
 		label: "Report work status",
 		description: "Report the current task as implemented with actual check results and gaps, or blocked; not at every interim pause. Without a spec, report the current user request. "
+			+ "Requests that only answer questions or present/annotate existing code are not reportable work; finish those without reporting. "
 			+ "Pausing, presenting changes for user review and the user marking a task complete are separate. Call once, then stop; this never marks a task done.",
 		parameters: Type.Object({
 			task: Type.Optional(Type.String({ minLength: 1, description: "The current task id; omit only when pairing without a spec." })),
@@ -946,6 +978,7 @@ export default function (pi: ExtensionAPI) {
 		if (!target) {
 			clearResponse();
 			cancelQuestion();
+			cancelReview();
 			profile = chosen;
 			// Taking the keyboard back revokes the request, not merely its visible tools.
 			if (current.driver === "model" && chosen.driver === "human") for (const request of [serving, ...pending]) {
@@ -1050,9 +1083,11 @@ export default function (pi: ExtensionAPI) {
 
 	/** A request as it arrives: the developer's words and the task in hand, stamped with the revision so a later Stop, task or
 	 * session change leaves it stale. The current profile determines whether it may edit. */
-	const newRequest = (ctx: ExtensionContext, text: string, task?: { id: string; name: string }): Request =>
-		({ id: ++requests, generation: revision, text, taskId: task?.id, task: task && `${task.id}: ${task.name}`,
-			profile: { ...preferred() }, ...(spec && pairing() ? { plan: { file: specFile(ctx.cwd)!, text: loadSpec(ctx.cwd).text } } : {}) });
+	const newRequest = (ctx: ExtensionContext, text: string, task?: { id: string; name: string }): Request => {
+		cancelReview();
+		return { id: ++requests, generation: revision, text, taskId: task?.id, task: task && `${task.id}: ${task.name}`,
+			profile: { ...preferred() }, ...(spec && pairing() ? { plan: { file: specFile(ctx.cwd)!, text: loadSpec(ctx.cwd).text } } : {}) };
+	};
 
 	/** The approved spec's task being worked on; none without an approved spec. */
 	function taskInHand(ctx: ExtensionContext) {
@@ -1417,6 +1452,7 @@ export default function (pi: ExtensionAPI) {
 	async function exitPair(ctx: ExtensionCommandContext) {
 		cancelQueued(ctx, "Exit Pair");
 		cancelQuestion();
+		cancelReview();
 		clearResponse();
 		next = undefined;
 		report = undefined;
@@ -1427,7 +1463,7 @@ export default function (pi: ExtensionAPI) {
 		setPair(undefined, spec, ctx);
 	}
 
-	pi.registerShortcut?.(Key.ctrlAlt("p"), {
+	pi.registerShortcut?.(Key.ctrlAlt("o"), {
 		description: "Open Pair options",
 		handler: () => { if (!optionsOpen) pi.sendUserMessage("/pair --control menu", { expandPromptTemplates: true, deliverAs: "followUp" }); },
 	});
@@ -1446,7 +1482,7 @@ export default function (pi: ExtensionAPI) {
 			if (!ctx.hasUI) return ctx.ui.notify("Pair needs a UI for explicit choices.", "warning");
 			try {
 				if (!pair()) setPair("home", undefined, ctx);
-				else { cancelQuestion(); clearResponse(); revision++; menuPages.close(); } // Opening a menu revokes old grants, not the running activity.
+				else { cancelQuestion(); cancelReview(); clearResponse(); revision++; menuPages.close(); } // Opening a menu revokes old grants, not the running activity.
 				const before = revision;
 				if (!ctx.isIdle()) await ctx.waitForIdle();
 				if (before !== revision) return;
@@ -1469,9 +1505,18 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
+	pi.registerCommand("pair:options", {
+		description: "Open Pair options",
+		handler: async (args, ctx) => {
+			if (args.trim()) return ctx.ui.notify("The pair:options command takes no arguments.", "warning");
+			return controls.menu("", ctx);
+		},
+	});
+
 	function restore(ctx: ExtensionContext) {
 		cancelQueued(ctx, "session changed");
 		cancelQuestion();
+		cancelReview();
 		revision++;
 		menuPages.close();
 		next = undefined;
@@ -1506,8 +1551,92 @@ export default function (pi: ExtensionAPI) {
 		syncTools();
 	}
 
+	pi.events.on("permissions:ready", (raw) => {
+		const id = (raw as { sessionId?: unknown } | undefined)?.sessionId;
+		if (sessionContext && id === sessionContext.sessionManager.getSessionId()) void attachPreviews(sessionContext);
+	});
+
+	// The exact gated input is cached before any gate can hold the call; the live write still rechecks arguments and bytes.
+	pi.on("tool_execution_start", (event) => {
+		if (!SOURCE_TOOLS.includes(event.toolName) || event.parentToolCallId || pendingInputs.size >= 64) return;
+		const input: unknown = event.args;
+		if (typeof input !== "object" || input === null || Array.isArray(input)) return;
+		pendingInputs.set(event.toolCallId, { tool: event.toolName, input: structuredClone(input) as Record<string, unknown> });
+	});
+	pi.on("tool_result", (event) => { pendingInputs.delete(event.toolCallId); });
+	// The unpatched permission package does not dismiss prompts on abort; a settled turn must still end its previews.
+	pi.on("agent_settled", () => { for (const controller of openAsks.values()) controller.abort(); openAsks.clear(); pendingInputs.clear(); });
+	pi.events.on("permissions:decision", (raw) => {
+		const requestId = (raw as { requestId?: unknown } | undefined)?.requestId;
+		if (typeof requestId !== "string") return;
+		openAsks.get(requestId)?.abort(); openAsks.delete(requestId);
+	});
+
+	type PreviewAsk = Readonly<{ requestId: string; agentName?: string | null; toolCallId?: string; toolName?: string;
+		payload?: Readonly<{ kind?: string }>; forwarding?: unknown }>;
+
+	/** Optional public defer-only authorizer: never decide, replace, suppress or answer a permission request. */
+	async function attachPreviews(ctx: ExtensionContext) {
+		const pending = adapter, generation = revision;
+		try {
+			const api = await import("@gotgenes/pi-permission-system");
+			const service = api.getPermissionsService(ctx.sessionManager.getSessionId()) as
+				{ registerAuthorizer?: (name: string, authorize: (details: PreviewAsk, query: PreviewPermissions) => Promise<{ kind: "defer" }>) => () => void } | undefined;
+			const connection = await pending;
+			if (ctx !== sessionContext || pending !== adapter || generation !== revision || !connection?.capabilities.has("diff") || service === previewService) return;
+			if (!service?.registerAuthorizer) return; // No package/hook means no synthetic approval or preview.
+			previewDetach?.();
+			const dispose = service.registerAuthorizer(AUTHORIZER, async (details, query) => {
+				try { observeAsk(ctx, connection, details, query); } catch { /* A presentation failure must never touch the decision. */ }
+				return { kind: "defer" };
+			});
+			previewService = service;
+			previewDetach = () => { dispose(); cancelProposals(); };
+		} catch (error) {
+			// Either code means the optional package is not loadable in this host; that is "no package", not a connection fault.
+			if (["ERR_MODULE_NOT_FOUND", "ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING"].includes((error as NodeJS.ErrnoException).code ?? "")) return;
+			if (ctx === sessionContext && pending === adapter) ctx.ui.notify(`Proposed diff connection unavailable: ${(error as Error).message}`, "warning");
+		}
+	}
+
+	/** The chain runs only where a human prompt would be shown; a preview starts there and never outlives its request. */
+	function observeAsk(ctx: ExtensionContext, connection: Connected, details: PreviewAsk, query: PreviewPermissions) {
+		const toolCallId = details.toolCallId;
+		const cached = typeof toolCallId === "string" ? pendingInputs.get(toolCallId) : undefined;
+		if (typeof toolCallId !== "string" || !cached || details.payload?.kind !== "tool" || details.forwarding
+			|| cached.tool !== details.toolName || typeof details.requestId !== "string" || openAsks.has(details.requestId)) return;
+		const controller = new AbortController();
+		openAsks.set(details.requestId, controller);
+		void preview(ctx, connection, query, { version: 1, id: randomUUID(), sessionId: ctx.sessionManager.getSessionId(), cwd: ctx.cwd,
+			requestIds: [details.requestId], toolCallId, toolName: cached.tool,
+			agentName: details.agentName ?? null, input: cached.input, signal: controller.signal });
+	}
+
+	async function preview(ctx: ExtensionContext, connection: Connected, service: PreviewPermissions, prompt: PromptObservation) {
+		const request = grant();
+		if (!request || prompt.sessionId !== ctx.sessionManager.getSessionId() || prompt.signal.aborted || proposals.size >= 64) return;
+		const controller = new AbortController(); previewControllers.add(controller);
+		const signal = AbortSignal.any([controller.signal, connection.signal, prompt.signal]);
+		const live = () => { signal.throwIfAborted(); if (grant() !== request) throw new Error("The proposed edit's request is no longer active."); };
+		const close = () => { previewControllers.delete(controller); void closeDiff(connection.send, prompt.id, connection.signal).catch(() => {}); };
+		signal.addEventListener("abort", close, { once: true });
+		try {
+			live();
+			const proposal = await proposedDiff(ctx.cwd, prompt, service, async (paths) => { live(); await requireSaved(ctx, paths, "The proposed file"); live(); }, signal);
+			live();
+			if (!proposal) { signal.removeEventListener("abort", close); previewControllers.delete(controller); return; }
+			proposals.set(prompt.toolCallId, proposal);
+			await showDiff(connection.send, proposal.diff, signal);
+			live();
+		} catch (error) {
+			if (!signal.aborted && grant() === request) ctx.ui.notify(`Proposed diff unavailable: ${(error as Error).message} The existing permission UI still owns the decision.`, "warning");
+			controller.abort();
+		}
+	}
+
 	pi.on("session_start", (event, ctx) => {
 		resetAdapter();
+		sessionContext = ctx;
 		loose = undefined;
 		restore(ctx);
 		const generation = revision;
@@ -1516,6 +1645,12 @@ export default function (pi: ExtensionAPI) {
 		if (!editorExpected) return;
 		const controller = new AbortController();
 		adapterAbort = controller;
+		const receiveReply = noteReplies({
+			scope: () => JSON.stringify([revision, requests, replyEpoch, versionOf(ctx, spec), ctx.sessionManager.getSessionId()]),
+			busy: () => !ctx.isIdle() || ctx.hasPendingMessages() || !!menus || !!profiles || optionsOpen || !!queued || !!response?.open,
+			annotation: (id) => annotationFromBranch(ctx.sessionManager.getBranch(), id),
+			send: (text) => pi.sendUserMessage(text, { expandPromptTemplates: false }),
+		});
 		const send = bridgeConfigured() ? bridgeTransport(ctx, controller.signal, () => {
 			if (controller.signal.aborted) return;
 			controller.abort();
@@ -1525,12 +1660,19 @@ export default function (pi: ExtensionAPI) {
 			whenOff = false;
 			syncTools();
 			ctx.ui.notify("Editor disconnected. Pair cannot safely edit files until the user reconnects the editor. For VS Code, restart Pi with Pi Pair: Start.", "warning");
-		}) : rpcTransport(ctx);
+		}, receiveReply) : rpcTransport(ctx);
 		// RPC replies are read only after session_start returns; bridge setup must not hold startup either.
-		adapter = handshake(send, pkg.version, controller.signal).then((reported) => {
+		adapter = handshake(send, pkg.version, controller.signal).then(async (reported) => {
 			if (controller.signal.aborted) return undefined;
 			capabilities = reported.capabilities;
 			whenOff = reported.showWhenOff;
+			if (bridgeConfigured() && capabilities.has("reply_enable")) {
+				try {
+					const enabled = checkReplyResult(await send("reply_enable", { version: 1 }, controller.signal));
+					if (!enabled.ok) throw new Error(enabled.error);
+				} catch (error) { if (!controller.signal.aborted) ctx.ui.notify(`Editor note replies unavailable: ${(error as Error).message}`, "warning"); }
+			}
+			if (controller.signal.aborted) return undefined;
 			syncTools();
 			if (startPair && generation === revision && ctx.isIdle()) {
 				pi.sendUserMessage("/pair", { expandPromptTemplates: true, deliverAs: "followUp" });
@@ -1540,11 +1682,27 @@ export default function (pi: ExtensionAPI) {
 			if (!controller.signal.aborted) ctx.ui.notify(`Editor connection failed. Pair cannot safely edit files until the connection works. ${(error as Error).message}`, "warning");
 			return undefined;
 		});
+		void attachPreviews(ctx);
 	});
 	// The loadout is forgotten last, so the next session starts from its own tools, not this one's narrowed set.
 	pi.on("session_shutdown", (_event, ctx) => { cancelQueued(ctx, "session closed"); cancelQuestion(); clearResponse(); deferred = undefined; revision++; menuPages.close(); pending = []; serving = undefined; resetAdapter(); loadout = undefined; });
 	pi.on("session_tree", (_event, ctx) => restore(ctx));
 	pi.on("agent_start", () => menuPages.closeIdle());
+
+	/** Presentation runs in the background; it neither holds the permission UI nor grants further work. */
+	async function presentReview(ctx: ExtensionContext, request: Request, files: ReturnType<typeof reviewChanges>, partial: boolean) {
+		cancelReview();
+		const controller = new AbortController(), generation = revision, latest = requests;
+		reviewAbort = controller;
+		const connection = await adapter;
+		if (!connection?.capabilities.has("diff") || controller.signal.aborted || generation !== revision || latest !== requests) return;
+		const signal = AbortSignal.any([controller.signal, connection.signal]);
+		try {
+			await showDiff(connection.send, reviewDiff(ctx.cwd, request.id, request.task ?? null, partial, files), signal);
+		} catch (error) {
+			if (!signal.aborted && generation === revision && latest === requests) ctx.ui.notify(`Editor review unavailable: ${(error as Error).message} Recorded change evidence remains in Pair.`, "warning");
+		} finally { if (reviewAbort === controller) reviewAbort = undefined; }
+	}
 
 	pi.on("agent_settled", (_event, ctx) => {
 		// Request grants always expire here, independently of presentation or task approval.
@@ -1557,7 +1715,8 @@ export default function (pi: ExtensionAPI) {
 		if (ended) {
 			const current = ended.slice ? changes(ended.slice) : [];
 			const slices = evidence(ended);
-			const files = reviewChanges(slices).map(({ target, ...file }) => file);
+			const recorded = reviewChanges(slices);
+			const files = recorded.map(({ target, ...file }) => file);
 			const handedBack = reported?.request === ended;
 			const blocked = handedBack && reported.status === "blocked";
 			const full = files.length > 0 && !ended.guide && (ended.review || (handedBack ? reported.review : !ended.taskId));
@@ -1582,6 +1741,7 @@ export default function (pi: ExtensionAPI) {
 				waiting = full && !partial ? "review" : undefined;
 				// Keep the same evidence payload for consumers, without a routine banner or a new model turn.
 				say(content || "Pair change evidence.", false, details, !!content);
+				if (full) void presentReview(ctx, ended, recorded, partial);
 				trace(ctx, "handed_back", { request: ended.id, task: ended.task, changed: current.map((file) => file.path), partial, full: !!full });
 				show(ctx);
 			}
@@ -1617,6 +1777,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("input", (event, ctx) => {
+		replyEpoch++;
 		// Retired shortcut packets must not fall through to the model as ordinary chat.
 		if (event.text.startsWith("/pair:")) {
 			ctx.ui.notify("Pair now registers only /pair. Update the editor integration, or use /pair to open the menu.", "warning");

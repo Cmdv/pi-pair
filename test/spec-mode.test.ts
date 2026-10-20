@@ -51,6 +51,7 @@ function harness(t: { after: (fn: () => void) => void }, editor?: (method: strin
 			const before = await first(event, c);
 			return (await handler(before?.content ? { ...event, content: before.content } : event, c)) ?? before;
 		}); },
+		events: { on: () => () => {} },
 		registerCommand: (name: string, command: any) => commands.set(name, command),
 		registerTool: (tool: any) => tools.set(tool.name, tool), registerMessageRenderer() {},
 		getActiveTools: () => active, setActiveTools: (names: string[]) => { active = names; },
@@ -138,7 +139,7 @@ const taskWrite = (h: ReturnType<typeof harness>, id = "1", sections: Record<str
 
 test("only /pair is public; malformed controls cannot open specs, change activity or start work", async (t) => {
 	const h = harness(t);
-	assert.deepEqual([...h.commands.keys()], ["pair"]);
+	assert.deepEqual([...h.commands.keys()], ["pair", "pair:options"]);
 	let waited = 0, aborted = 0;
 	h.ctx.isIdle = () => false;
 	h.ctx.waitForIdle = async () => { waited++; };
@@ -1573,7 +1574,7 @@ test("automatic response gate is idle, deduplicated, cancellable and reusable wi
 	await h.settle();
 	assert.deepEqual(seen, [RESPONSE_CHOICES]);
 	assert.equal(h.messages.length, count);
-	assert.deepEqual(h.widgets.at(-1), ["Ctrl+Alt+P Options"]);
+	assert.deepEqual(h.widgets.at(-1), ["Ctrl+Alt+O Options"]);
 	await h.settle(); // Duplicate notification must not reopen a cancelled chooser.
 	assert.equal(seen.length, 1);
 	for (const [label, guide] of [[RESPONSE_CHOICES[0], "continue"], [RESPONSE_CHOICES[1], "review"], [RESPONSE_CHOICES[2], "explain"], [RESPONSE_CHOICES[3], "hint"]]) {

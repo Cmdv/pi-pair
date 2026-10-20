@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import pair from "../src/index.ts";
 import type { Annotation } from "../src/protocol.ts";
 
@@ -13,6 +13,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	const entries: { type: string; data: unknown }[] = [];
 	const api: Partial<ExtensionAPI> = {
 		on(name, handler) { handlers.set(name, handler); return () => {}; },
+		events: { on: () => () => {} } as unknown as ExtensionAPI["events"],
 		registerCommand(name, command) { commands.set(name, command); },
 		registerTool(value) { tools.set(value.name, value); },
 		registerMessageRenderer() {}, sendMessage() {},
@@ -24,7 +25,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 		getAllTools: () => [{ name: "read", sourceInfo: { source: "builtin", path: "<builtin:read>" } }] as any,
 	};
 	pair(api as ExtensionAPI);
-	assert.deepEqual([...commands.keys()], ["pair"]);
+	assert.deepEqual([...commands.keys()], ["pair", "pair:options"]);
 
 	let capabilities = ["present", "annotate", "clear"]; 
 	let showWhenOff: boolean | undefined;
@@ -36,6 +37,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	let pairingMenus = 0;
 	const ctx = {
 		cwd: "/no-project",
+		tools: [], executeTool: async () => { throw new Error("Nested tool execution is not part of this fixture."); },
 		mode: "rpc", hasUI: true,
 		isIdle: () => true, hasPendingMessages: () => false, waitForIdle: async () => {},
 		sessionManager: { getSessionId: () => "test", getBranch: () => [{ type: "custom", customType: "pi-pair", data: { pair: restored } }] },
@@ -50,7 +52,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 				return method === "handshake" ? JSON.stringify({ version: 1, editor: "test", capabilities, showWhenOff }) : response();
 			},
 		},
-	} as unknown as ExtensionCommandContext;
+	} as unknown as ExtensionCommandContext & ExtensionToolContext;
 	const start = async () => {
 		handlers.get("session_start")!({}, ctx);
 		await handlers.get("before_agent_start")!({ systemPrompt: "base" }, ctx);

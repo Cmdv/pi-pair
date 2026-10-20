@@ -106,6 +106,7 @@ async function extension(t: { after: (fn: () => void) => void }, capabilities: s
 			const before = await first(event, ctx);
 			return (await handler(before?.content ? { ...event, content: before.content } : event, ctx)) ?? before;
 		}); },
+		events: { on: () => () => {} },
 		registerCommand() {}, registerTool() {}, registerMessageRenderer() {}, getActiveTools: () => [], setActiveTools() {}, getAllTools: () => [],
 	} as unknown as ExtensionAPI);
 	const entries = on ? [{ type: "custom", customType: "pi-pair", data: { pair: true, activity: "home" } }] : [];

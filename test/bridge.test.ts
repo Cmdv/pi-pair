@@ -13,10 +13,10 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	mkdirSync(join(root, "project"));
 	const calls: string[] = [];
-	const closed: string[] = [];
+	const closed: string[] = [], negotiated: string[] = [];
 	const start = () => listenBridge({ root, editor: "fixture", methods: {
 		clear: async (args, owner) => { assert.deepEqual(args, { all: true }); calls.push(owner.id); return { ok: true }; },
-	}, onDisconnect: (owner) => { closed.push(owner.id); } });
+	}, onDisconnect: (owner) => { closed.push(owner.id); }, onHandshake: (owner) => { negotiated.push(owner.id); } });
 	const a = await start(), b = await start();
 	t.after(() => { a.dispose(); b.dispose(); });
 	assert.notEqual(a.token, b.token);
@@ -29,8 +29,11 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	assert.deepEqual(calls, []);
 	const first = await connect(a), other = await connect(b);
 	t.after(() => { first.dispose(); other.dispose(); });
+	assert.deepEqual(negotiated, [], "authentication alone is not a working Pair handshake");
 	assert.deepEqual(await handshake(first.send, "0.1.0"), { capabilities: new Set(["clear"]), showWhenOff: false });
 	await handshake(other.send, "0.1.0");
+	await handshake(first.send, "0.1.0");
+	assert.equal(negotiated.length, 2, "report successful negotiation once per owner");
 	await clear(first.send, { all: true });
 	await clear(other.send, { all: true });
 	const replacement = await connect(a);
@@ -39,6 +42,7 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	await assert.rejects(clear(first.send, { all: true }), /closed|disconnect/i);
 	await clear(replacement.send, { all: true });
 	await clear(other.send, { all: true });
+	assert.deepEqual(negotiated, [calls[0], calls[1], calls[2]]);
 	assert.equal(new Set(calls).size, 3);
 	assert.equal(calls[1], calls[3]);
 	assert.notEqual(calls[0], calls[2]);

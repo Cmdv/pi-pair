@@ -92,7 +92,7 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 							if (event.type === "response") {
 								assert.equal(event.success, true, event.error);
 								if (event.id === "commands") {
-									assert.deepEqual(event.data.commands.filter((command: any) => command.name.startsWith("pair")).map((command: any) => command.name), ["pair"]);
+									assert.deepEqual(event.data.commands.filter((command: any) => command.name.startsWith("pair")).map((command: any) => command.name), ["pair", "pair:options"]);
 									send({ id: "mode", type: "prompt", message: "/pair" });
 								}
 								if (event.id === "mode") {

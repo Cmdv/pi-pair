@@ -46,7 +46,7 @@ export class MenuPages {
 
 	custom<T>(ctx: MenuContext, factory: MenuFactory<T>, live: () => boolean, cancel: T, signal?: AbortSignal, openOptions?: () => void): Promise<T> {
 		if (this.push) return this.push(factory, live, cancel, signal, openOptions);
-		this.overlay = ctx.isIdle?.() === false;
+		const overlay = this.overlay = ctx.isIdle?.() === false;
 		return ctx.ui.custom<T>((tui, theme, keys, done) => {
 			type Page = { component: PageComponent; live: () => boolean; cancel: () => void; openOptions?: () => void };
 			const pages: Page[] = [];
@@ -90,11 +90,21 @@ export class MenuPages {
 				invalidate() { for (const page of pages) page.component.invalidate(); },
 				handleInput(data) {
 					const page = current();
-					if (page?.openOptions && matchesKey(data, Key.ctrlAlt("p"))) page.openOptions();
+					if (page?.openOptions && matchesKey(data, Key.ctrlAlt("o"))) page.openOptions();
 					else page?.component.handleInput?.(data);
 				},
 				handleMouse(event) { return current()?.component.handleMouse?.(event); },
-				render(width) { return current()?.component.render(width) ?? []; },
+				render(width) {
+					const component = current()?.component;
+					if (!component) return [];
+					if (!overlay || width < 3 || tui.terminal.rows < 8) return component.render(width);
+					const inner = width - 2, side = theme.fg("border", "│");
+					return component.render(inner).map((line, i, lines) => {
+						if (i === 0) return theme.fg("border", `╭${"─".repeat(inner)}╮`);
+						if (i === lines.length - 1) return theme.fg("border", `╰${"─".repeat(inner)}╯`);
+						return side + line + " ".repeat(Math.max(0, inner - visibleWidth(line))) + side;
+					});
+				},
 				dispose() { root.cancel(); },
 			};
 		}, { overlay: this.overlay, overlayOptions: { width: "100%", margin: 1 } });
@@ -147,12 +157,12 @@ export function contextRows(status: string, width: number, options = true): stri
 	const name = /^(Pairing|Spec):\s*(.*)$/.exec(first)?.[2];
 	const context = [activity, ...(name ? [name] : []), ...parts.filter((part) => !/^(Pause|Assistance|Learning):/.test(part)).map((part) =>
 		part.startsWith("Driver:") ? `${part.includes("model") ? "model" : "user"} drives` : ["Ready for user review", "Changes awaiting review"].includes(part) ? "User review" : part.replace(/^Task: /, "Task "))];
-	const control = "Ctrl+Alt+P Options";
-	const full = ` ${context.join(" · ")}${options ? ` | ${control}` : ""}`;
+	const control = "Ctrl+Alt+O Options";
+	const full = `${context.join(" · ")}${options ? ` | ${control}` : ""}`;
 	if (visibleWidth(full) <= width) return [full];
 	const priority = (part: string) => part === "User review" ? 0 : / drives$/.test(part) ? 1 : /^Tasks?[: ]/.test(part) ? 2 : 3;
-	const fitted = visibleWidth(` ${context.join(" · ")}`) <= width ? context : context.toSorted((a, b) => priority(a) - priority(b));
-	return [truncateToWidth(` ${fitted.join(" · ")}`, width), ...(options ? [truncateToWidth(` ${control}`, width)] : [])];
+	const fitted = visibleWidth(context.join(" · ")) <= width ? context : context.toSorted((a, b) => priority(a) - priority(b));
+	return [truncateToWidth(fitted.join(" · "), width), ...(options ? [truncateToWidth(control, width)] : [])];
 }
 
 /** Terminal menus own their navigation; plain selects remain the RPC contract. */

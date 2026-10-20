@@ -1,213 +1,177 @@
-# Pi Pair for VS Code — installable preview
+# Pi Pair for VS Code — preview
 
-The agreed workflow is **Pi's terminal UI plus a small companion**, not another
-chat frontend. Task 1 connects the backend to one trusted local VS Code window.
-File opening/buffer checks, diffs, notes and locations/replies belong to subsequent
-spec tasks and are **not implemented or advertised yet**.
+Keep Pi's terminal UI beside the source editor. Chat, Pair menus, profiles,
+questions, learning choices and permissions stay in Pi; the companion connects
+that session to its VS Code window.
 
-## Scope and setup
+**This preview supports file opening, unsaved-buffer checks, highlights, a
+lower notes pane and note replies.** Guarded source/spec writes require
+the relevant editor buffers to be saved. An ordinary, unconnected Pi terminal
+retains its existing saved-file-only behaviour.
 
-- Target: local desktop macOS, Linux and Windows, VS Code **1.95+**.
-- Remote SSH, WSL, dev containers, browser and virtual workspaces are refused.
-- Backend runtime checks use Pi **0.87.1** and Pair **0.1.0** from this checkout.
-  Other Pi versions have not been verified.
-- Install Pi externally, with `pi` on the integrated shell's PATH. Install/enable
-  this Pair backend separately (`pi install /absolute/path/to/pi-pair` for local
-  development). A permission extension is optional; the user's runtime/permission
-  policy still applies. The companion bundles no agent SDK, credentials,
-  permissions package or installer, and never reads or changes private policy rules.
-- This is a locally installable VSIX preview, not a Marketplace release. Full
-  feature/release acceptance is still pending; no account or publishing token is needed.
+## Requirements
 
-## Install once, then start from the Command Palette
+- Local desktop VS Code **1.95+**. The release targets macOS, Linux and Windows;
+  native Linux/Windows and minimum-version compatibility are not yet verified.
+  SSH, WSL, dev containers, browser and virtual workspaces are not supported.
+- A trusted workspace with a local folder.
+- An external [Pi installation](https://pi.dev/docs/latest/quickstart) and the
+  Pair backend installed/enabled separately. This checkout targets Pi **1.3.0**.
+  When using permission-system, install **41.0.0**. Restart existing Pi processes
+  after upgrading; the companion does not reload their dependencies.
+- On macOS, `"terminal.integrated.macOptionIsMeta": true` so the integrated
+  terminal sends Option as Meta; Pi's Alt shortcuts (including Pair's
+  Ctrl+Alt+O Options) do not work without it. Pi Pair: Start offers to enable
+  it (Enable / Don't ask again); nothing is changed without consent.
+  `/pair:options` needs no setting.
 
-1. Install/enable the current Pair backend in your external Pi installation
-   (for this checkout: `pi install /absolute/path/to/pi-pair`). Restart existing
-   Pi processes after updating it; the backend also handles automatic menu opening.
-2. In VS Code, press **Cmd+Shift+P** (Windows/Linux: **Ctrl+Shift+P**) and choose
-   **Extensions: Install from VSIX…**. Select `pi-pair-vscode-0.1.0.vsix` from
-   `editors/vscode/` in this checkout. Reload VS Code if prompted.
-3. Open/trust your project. Press **Cmd+Shift+P**, type **pair**, and select
-   **Pi Pair: Start**.
+The companion bundles no agent, credentials, permission package or installer.
+A permission extension is optional; the user's existing policy still applies.
 
-That command opens Pi in a native editor terminal beside your code, rather than
-in the bottom terminal panel. After a successful bridge
-handshake, the current backend opens its normal Pair home menu automatically.
-There is no need to create a terminal, type `pi`, or type `/pair` yourself.
-A restored Pair session or a newer user action is left alone; reload/session
-replacement does not pop another menu. If the backend is missing, no `/pair`
-text is sent to a model: ordinary Pi opens and a setup warning appears.
+## Install
 
-Multi-root windows prompt for a folder rather than choosing the active editor's
-project. Every launch owns its terminal/listener/token and uses the external
-Pi installation. The extension never reads terminal output or types into an
-existing draft. Pair can still be opened manually with `/pair`.
+1. Install/enable the Pair backend in Pi. For this checkout:
 
-The planned notes UI belongs to the source editor, not the Pi terminal: highlighted
-code with native inline comment threads directly beneath the annotated range,
-plus hover text. The first explanation will open expanded; persistent notes and
-navigation follow tasks 4/5 after task 2's path/range and buffer-safety checks.
-These notes are not implemented in this preview.
+   ```sh
+   pi install /absolute/path/to/pi-pair
+   ```
 
-## Build a VSIX from this checkout
+   Restart existing Pi processes after backend installation or updates.
 
-From the repository root:
+2. Build the companion from the repository root:
 
-```sh
-npm ci
-npm --prefix editors/vscode ci
-npm --prefix editors/vscode run package
-```
+   ```sh
+   npm ci
+   npm --prefix editors/vscode ci
+   npm --prefix editors/vscode run package
+   ```
 
-This produces `editors/vscode/pi-pair-vscode-0.1.0.vsix`, including the compiled
-companion, shared transport, README and license only. It contains no Pi SDK,
-credentials, backend checkout dependency or development dependencies. Alternatively
-install it with `code --install-extension editors/vscode/pi-pair-vscode-0.1.0.vsix`.
-Nothing is published automatically.
+3. In VS Code, open the Command Palette with **Cmd+Shift+P** (Windows/Linux:
+   **Ctrl+Shift+P**). Choose **Extensions: Install from VSIX…** and select
+   `editors/vscode/pi-pair-vscode-0.1.0.vsix`. Reload if prompted.
 
-For extension development instead of installation:
+   Alternatively:
 
-```sh
-npm --prefix editors/vscode run build
-code --extensionDevelopmentPath="$PWD/editors/vscode" "$PWD"
-```
+   ```sh
+   code --install-extension editors/vscode/pi-pair-vscode-0.1.0.vsix
+   ```
 
-Chat, Pair/spec menus, profile/questions, learning response choices and permission
-prompts remain entirely in Pi's TUI. Real decisions use a titled **Pair question**
-with options and a typed-answer path; skipping gives no authorization and stale
-answers cannot transfer to later work. Ordinary replies do not need repeated Pair
-completion/file-summary banners. User review means inspecting model changes and
-actual checks, not a new automatic model self-review. Task completion is the user's
-separate action. The bridge has no approval authority or model-facing write/command
-API. Emacs's existing RPC transport is unchanged.
+This is a locally installable preview, not a Marketplace release. Rebuild and
+reinstall the VSIX after checkout changes; an existing package does not update
+itself. Nothing is published automatically.
+
+## Start Pair
+
+Open/trust the project, then choose **Pi Pair: Start** from the Command Palette.
+Multi-root windows ask which folder Pi should use.
+
+The command verifies that Pi can run, then opens it in a native editor terminal
+to the right of the source editor—not in the bottom terminal panel. The terminal
+title shows the resolved Pi version; it does not imply version compatibility.
+No manual terminal setup or `/pair` input is needed.
+
+After the backend connects, its normal Pair home menu opens automatically.
+Restored Pair state, busy work and newer user actions are left alone. Pair can
+still be opened manually with `/pair`. The companion never types into an existing
+draft, parses terminal output or creates a second agent session.
+
+### Pi is missing or cannot run
+
+The launcher looks for Pi on VS Code's PATH and probes it with `--version` before
+opening a session. If Pi is missing, its interpreter is unavailable, or the probe
+fails, choose **Select executable…**, **Retry**, or **Installation guide**.
+Selecting an executable applies to that launch; no installer or global setting
+is written.
+
+Probe and launch use the same explicit environment. Shell startup files and
+`terminal.integrated.env.*` overrides are not used. Put Pi and its Node interpreter
+on VS Code's PATH; reload VS Code after environment changes if needed.
+
+### Pi starts but Pair does not connect
+
+A separate warning appears after 15 seconds without a successful Pair handshake.
+Check that the current Pair backend is installed and enabled in Pi. **Retry**
+opens a fresh terminal after setup is repaired; it does not type into or close
+the existing session. A missing backend never causes literal `/pair` text to be
+sent to a model.
 
 ## Connection and safety
 
-Only the new terminal receives `PI_PAIR_BRIDGE_ENDPOINT` and
-`PI_PAIR_BRIDGE_TOKEN`; `PI_PAIR_EDITOR` is removed there. Nothing changes the
-global terminal environment, writes discovery files or scans process trees.
-Authentication binds a fresh Pi session/generation to its canonical project root
-inside the selected workspace folder. A second terminal/window has independent
-ownership even for the same repository. See the [bridge contract](https://github.com/Cmdv/pi-pair/blob/main/protocol/README.md#terminal-bridge-envelope-vs-code).
+Each launch owns its terminal, authenticated connection and project root. Two
+terminals or windows can use the same repository without sharing connection
+state. Only the launched terminal receives the bridge environment; no global
+terminal settings, discovery files or process scanning are used.
 
-**Current capabilities: `[]`.** The connection handshake works, but existing
-Pair guarded source/spec writes refuse a connected editor without `buffer_state`.
-This is deliberate: task 1 must not enable model writes before task 2's unsaved
-buffer safety. Source presentation still falls back to `path:line` in text.
-There are no diff/note/navigation/reply shortcuts or editor diff previews yet.
-This limitation applies in prompted, YOLO/allow-without-prompt and no-permission-
-extension operation. None of those modes disables Pair's safety checks.
+File opening preserves unsaved text and terminal focus. Buffer checks include
+hidden tabs and aliases of the same file; they never open, save or revert a
+buffer. Source presentation is restricted to the connected project, including
+resolved symlinks/junctions. External files are checked only for existing buffers,
+not opened through the companion.
 
-A partial, invalid or disconnected advertised bridge remains an expected editor,
-not an editor-free session. Pending requests fail visibly; guarded writes stay
-blocked. A setup warning after 15 seconds suggests checking PATH and the backend
-installation. Ordinary Pi started in an unconnected terminal still has no editor
-visibility and retains its previous saved-file-only behaviour.
+A failed or disconnected configured editor never silently becomes an editor-free
+session. Dirty or uncheckable buffers block guarded writes and spec approvals,
+regardless of prompted, YOLO or no-permission-extension operation. Save the
+relevant buffers or restore the connection before requesting further writes.
+Reads still use saved content, not unsaved editor text.
 
-Pair Exit leaves the connection alive. Pi session shutdown/replacement closes
-its client and invalidates late replies; closing its terminal closes the launch
-listener. Extension disposal closes listeners without explicitly killing Pi or
-replacing its draft; VS Code controls terminal restoration across window reloads.
-After reload, disconnect or upgrades, deliberately use **Pi Pair: Start**
-again; reconnect/replay is not automatic. Don't copy tokens between terminals or
-attach another Pi process to an already-owned launch. Tokens remain in the
-terminal's inherited environment; local processes with access to that environment
-are inside this trust boundary. Never log/share them.
+Opening or closing an editor view is never approval. Failed source presentation
+is reported to Pi; explanations then fall back to `path:line` in text.
 
-## Diff policy before future work
+## Code highlights and explanations
 
-The settled app-wide policy keeps existing supported editor previews attached to
-**actual permission prompts**. Package presence is not a preview trigger. Pair adds
-no diff toggle, synthetic approval, automatic per-edit editor diff in YOLO/no-prompt
-operation, or automatic completed-change diff workflow. Existing Pi tool output and
-user-invoked editor/diff actions are unchanged. A diff is display, not approval,
-a model correctness check or task completion. This companion currently supports
-no preview path; Emacs's existing native permission-linked path is unchanged.
+`pair_show_code` works without changing its arguments:
 
-**Reconcile the older plan before resuming implementation.** The local `vscode`
-spec's task 3, **Display proposed-edit and completed-change diffs**, and its answered
-Q1 still request pre-approval previews plus automatic completed review/forwarding.
-Those requirements conflict with `wording-flows`. Use **Specs → Edit spec → vscode
-→ task 3 → Make changes…** to revise that task's Summary, proposed capability/
-forwarding work, Q1 and acceptance outcomes to the permission-linked-only boundary;
-update the dependent goal/order and task 6 documentation/acceptance expectations as
-needed through the same Spec workflow. Only the user agrees the revised tasks and
-approves the plan. Do not silently follow both plans or resolve the conflict with
-permission-mode detection or another setting.
+- **show** points to ranges without notes and opens the first in the source pane,
+  preserving terminal focus. The next show replaces that session's temporary
+  highlights. In the source editor, use **Pi Pair: Dismiss Temporary Highlights**
+  (Command Palette or editor context menu), or **Escape** when no selection,
+  completion, find, hover, snippet or rename UI owns Escape. Terminal Escape/abort
+  is untouched. If several sessions have highlights there, choose the owner.
+- **annotate** validates the whole batch, then installs persistent highlights and
+  opens the notes pane below the source. File-grouped locations each occupy one
+  line; the selected explanation appears separately, wraps to the pane width,
+  and is limited to 72 characters' width for readability. Narrow panes stack
+  the list above the explanation. Notes are inert text, not Markdown/HTML.
 
-This documentation identifies that prerequisite; it does not rewrite/approve the
-other spec, complete or resume its separately unfinished connection task, implement
-buffer safety, add a diff capability, change a permission package, or claim native
-editor acceptance. Even a future permission-preview implementation needs its own
-supported, explicitly reviewed integration; it is not authorized by this task.
+A bad later file/range retains the previous presentation. The protocol's
+single-note `annotate` upserts only that owner's matching ID without opening a
+source view; batch `present` replaces its notes. The source, not a copied code
+renderer, retains syntax colouring and native theme/accessibility controls.
+Pair does not create native comment cards or add notes to language-tooling
+hovers. No `comments.openView` override is needed.
 
-## Checks
+In the lower pane, click a location or use **Previous/Next** (also ↑/↓ or n/p).
+**Enter** keeps the source tab open. **Dismiss** removes the selected note;
+**Clear** clears that session's notes and temporary highlights and releases only
+its clean, unpinned preview tabs. Clearing the last session closes the empty pane;
+other sessions' notes, kept tabs and dirty files are preserved. Hiding the pane
+instead retains its notes; use **Pi Pair: Open Locations** to return.
 
-```sh
-npm test                                  # Node transport, launcher and actual Pi runtime fixtures
-npm run check                             # backend + imported fixture types
-npm --prefix editors/vscode run check     # companion typecheck
-npm --prefix editors/vscode run build     # native entry + dependency-free shared bridge
-npm --prefix editors/vscode run package   # installable VSIX, no publishing
-```
+`/pair --control clear <id>` / `all` removes only persistent notes, leaving plain
+show highlights alone. Local dismissal does not delete backend history.
+Closing a source tab retains its locations; reopening rechecks the project
+boundary, range and captured context. Insertions before a range move its anchor;
+replaced/deleted or uncheckable code is labelled stale/unavailable and loses its
+verified highlight. Request a new explanation rather than trusting a stale note.
+Missing locations remain visible in the locations list with a warning.
 
-Native host smoke (uses an installed VS Code, no download/test framework):
+**Reply** opens a highlighted composer beside the selected explanation, not a
+popup at the top of VS Code. **Send** (Ctrl/Cmd+Enter) submits; **Esc** cancels and
+retains the local draft. Replies include the current referenced code, including
+unsaved edits, without saving anything. Busy, disconnected, replaced or stale
+contexts cannot redirect a reply; errors retain its text. Session/selection
+switching is disabled while composing. A cleared or disconnected reply stays
+visible for copying or cancellation. Drafts are in memory, not durable storage.
 
-```sh
-VSCODE_EXECUTABLE='/Applications/Visual Studio Code.app/Contents/MacOS/Code' \
-  npm --prefix editors/vscode run check:editor
-```
+Notes never save, format, synchronize or modify source text.
 
-To rebuild, install and load the VSIX in an isolated clean profile instead of
-loading the checkout as a development extension, use the same environment variable
-with `npm --prefix editors/vscode run check:vsix`.
+**Exit Pair** leaves the connection alive. Closing the terminal or unloading the
+companion closes its connection. After reload, disconnect or upgrades, deliberately
+use **Pi Pair: Start** again; automatic reconnection/replay is not supported.
+The companion does not replace an existing terminal draft.
 
-Set `VSCODE_EXECUTABLE` to the **application executable**, not the `code` CLI wrapper
-(on Linux usually `/usr/share/code/code`; on Windows the installation's `Code.exe`).
-The runner creates a temporary profile/workspace, disables other user extensions
-and workspace-trust prompts for that isolated trusted run, and requires an explicit
-success record. Trust refusal is exercised separately by deterministic launcher
-fixtures. The host smoke checks activation, two actual native terminals, synthetic
-authenticated peers and isolated cleanup. It deliberately suppresses `pi` bootstrap,
-so it never reads your Pi credentials and is **not** live terminal/permission parity.
+Do not copy bridge tokens between terminals or share them in logs. Local processes
+that can read the terminal's environment are inside the connection's trust boundary.
 
-### Current app-wide wording/workflow checks
-
-The [root verification record](../../README.md#wording-and-workflow-verification)
-contains the fresh commands, versions, results and gaps for `wording-flows`.
-Existing Node bridge/launcher/TUI-mode fixtures cover the current empty-capability
-and fail-closed boundaries with deterministic peers, not a complete live VS Code
-conversation. No companion source/capability changed, native host smoke was not
-rerun here, and existing historical VSIX results below are not current UI acceptance.
-
-### Historical task-1 verification (not the current baseline)
-
-Baseline: 200 tests passed; backend typecheck passed before implementation.
-Task-1 connection implementation: 209 tests passed, backend/companion typechecks
-and build passed. macOS arm64: VS Code 1.142.0 native host smoke passed (two
-terminals/handshakes and owner-only cleanup). The backend runtime fixture uses Pi
-0.87.1 with a deterministic local provider in TUI mode, no model credentials.
-Failed auth, incomplete configuration, missing capability and disconnect during/
-after a guarded write all remain blocked. Existing Emacs/RPC and ordinary
-editor-free fixtures passed in the same suite. A Pi-package `npm pack --dry-run`
-found nested companion dev dependencies; `.npmignore` now excludes them and
-build/test-download artifacts. The recheck is about 0.6 MB, with no nested
-dependency tree, local Pair state, VSIX or log files.
-
-Installable-preview update: 210 tests and both typechecks passed. The real Pi TUI
-runtime fixture confirms automatic Pair Home/menu opening with zero model calls;
-lifecycle fixtures check that failed authentication, reload, restored state, busy
-work and newer user choices do not trigger it. A generated VSIX was installed in
-a temporary clean profile and its installed runtime passed the same two-terminal
-smoke in VS Code 1.142.0 on macOS arm64. The host uses the installed package as the
-test extension path, not source code from this checkout. Package inspection finds
-only nine archive entries: manifest/metadata, README/license and compiled runtime,
-with no dependencies, credentials, tests or machine-local runtime paths. Nothing
-was installed in the user's normal profile or published to a Marketplace.
-
-Not verified: Linux/Windows native host runs, VS Code 1.95 minimum-version runtime,
-real external Pi TUI + companion in one live acceptance run, drafts/focus and actual
-permission waiting in that connected workflow. These are gaps, not platform passes.
-The release target remains all three local desktop platforms; it is not
-release-qualified by this connection slice. The local VSIX is a connection preview,
-not acceptance of the unfinished editor features.
+For contributor build/check instructions, see
+[CONTRIBUTING.md](https://github.com/Cmdv/pi-pair/blob/main/CONTRIBUTING.md#vs-code).

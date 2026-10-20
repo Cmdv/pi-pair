@@ -15,12 +15,19 @@ is [`bridge.ts`](bridge.ts). Emacs keeps the RPC envelope unchanged.
 
 **Pi Pair: Start** requires a trusted, local desktop workspace. The
 workspace extension prompts for a folder in a multi-root window, canonicalizes
-it, then creates a new loopback listener and 256-bit random token for that
-terminal. It sets only that terminal's `PI_PAIR_BRIDGE_ENDPOINT` (`127.0.0.1:port`)
+it, then verifies that the selected/discovered external Pi executable can run
+with a five-second `--version` probe before creating a loopback listener and
+256-bit random token for that terminal. Missing executables and interpreter/
+execution failures offer explicit selection, Retry and official installation
+guidance; nothing is installed automatically. Probe and direct terminal launch
+share an explicit environment (`strictEnv`), not shell startup-file state. The
+verified version is reported without claiming compatibility. Pi opens in a new
+right-hand editor group anchored to the actual source, not the active terminal. It sets only that terminal's `PI_PAIR_BRIDGE_ENDPOINT` (`127.0.0.1:port`)
 and `PI_PAIR_BRIDGE_TOKEN` (64 lowercase hex characters), removing inherited
 `PI_PAIR_EDITOR`. There are no discovery files, process scans, global terminal
 environment changes, credentials stores or second agent sessions. The one
-bootstrap command is the literal `pi` in a fresh terminal; the bridge cannot
+agent process is launched directly with the verified executable (Windows npm
+shims use a constrained `cmd.exe` invocation); no startup text is typed. The bridge cannot
 execute shell/VS Code commands, inject chat, write files or grant permission.
 Chat, Pair/profile/question menus, learning choices and approvals remain in Pi's TUI.
 For a fresh TUI startup, the backend opens `/pair` through its existing command
@@ -35,9 +42,10 @@ The backend captures that expectation at session start: negotiation failure,
 disconnection, missing `buffer_state`, timeout, cancellation or malformed reply
 cannot turn an existing guarded write into editor-free operation. No bridge
 configuration and no RPC editor retains ordinary saved-file-only behaviour.
-This task-1 companion advertises **no file capabilities** (`[]`); consequently
-existing guarded writes are blocked until task 2 provides `buffer_state`.
-It never advertises `ask` or redirects terminal dialogs.
+The companion advertises **`open`, `buffer_state`, `diff`, `diff_close`, `show`,
+`annotate`, `present` and `clear`**. Guarded writes require
+clean, checkable buffers and retain the backend's final request/saved-version
+checks. It never advertises `ask` or redirects terminal dialogs.
 
 ### Framing and authentication
 
@@ -76,7 +84,7 @@ After authentication, negotiate with the existing v1 handshake:
 
 ```json
 {"type":"request","session":"<UUID>","id":1,"method":"handshake","args":{"version":1,"coreVersion":"0.1.0"}}
-{"type":"response","session":"<UUID>","id":1,"result":{"version":1,"editor":"VS Code <version>","capabilities":[]}}
+{"type":"response","session":"<UUID>","id":1,"result":{"version":1,"editor":"VS Code <version>","capabilities":["open","buffer_state","diff","diff_close","show","annotate","present","clear"]}}
 ```
 
 Request IDs are strictly increasing positive safe integers per connection.
@@ -85,9 +93,10 @@ The handshake must succeed before any other method. Unknown/unimplemented
 methods return `{"ok":false,"error":"Unsupported bridge method."}` inside
 `result`, without dispatch. The method allowlist contains only the existing
 presentation/safety operations, not `ask` or any generic execution/write API.
-Method payloads and replies retain their v1 validation; each future editor
-handler must validate paths/ranges before any operation. No path handler is
-implemented or advertised by task 1.
+Method payloads and replies retain their v1 validation. VS Code's file handlers
+validate resolved containment, request lifetime and trust before editor operations.
+Source presentations share the same document/path/range preparation as `open`;
+only implemented methods are advertised.
 
 The client waits five seconds by default (the `Send` timeout argument can
 shorten it; zero removes the client timer). Abort or timeout rejects that ID
@@ -109,8 +118,12 @@ lives only as long as its launched terminal/extension; terminal close or extensi
 disposal closes its sockets. Pair Exit alone keeps the editor connection.
 Editor reload does not restart Pi, replace its draft or silently reconnect:
 use **Pi Pair: Start** deliberately after fixing/reloading/upgrading.
-The extension warns after 15 seconds without an authenticated connection if
-Pi/backend setup may be missing.
+The extension warns separately after 15 seconds without a successful v1 handshake
+if the Pair backend is missing/disabled or cannot connect. Authentication alone
+does not suppress the warning. Explicit Retry creates a fresh terminal, leaving
+the old session/draft alone; late answers after successful negotiation/disposal
+are ignored. Extension disposal also cancels setup still awaiting user input or
+executable probing.
 
 ## RPC envelope
 
@@ -160,7 +173,10 @@ to it.
 - Paths use `/` separators and non-empty components; no absolute paths,
   `.`/`..`, backslashes, colons or ASCII control characters.
 - Lines are positive safe integers, 1-based and inclusive. In addition to
-  schema validation, require `end_line >= start_line`.
+  schema validation, require `end_line >= start_line`. An empty document has no
+  presentable range; a final newline ends the last line rather than adding one.
+  VS Code converts to zero-based positions only after validating current text,
+  including unsaved edits and CRLF.
 - The adapter checks the range against the current buffer, preserving unsaved
   edits. It must keep resolved paths inside the project, including symlink
   resolution; lexical schema validation alone is not a filesystem boundary.
@@ -181,6 +197,32 @@ whole request if any range is invalid, keeping the previous highlights.
 
 The core's `pair_show_code` tool needs `show` for its `show` mode and
 `present` for its `annotate` mode; it is offered when either is available.
+
+### VS Code note state
+
+Native source decorations and the lower notes webview share one connection/ID-keyed
+store, separate from visible editors. Batch preparation validates every current
+document before replacing that owner's notes/highlights; display failures are
+negative acknowledgements. `present` opens the first source range and its full
+explanation in the lower pane with terminal focus preserved; `annotate` only
+upserts. Repeated IDs are upserts, including within a batch. Locations are grouped
+by file and line; explanations are separate wrapped plain-text content assigned
+through `textContent`, never HTML. Pair creates no native comments or language
+hovers and changes no Comments settings. Navigation, keep and dismissal are not
+tool approvals, source edits or model requests; only explicit reply submission
+sends a user-authored request.
+
+Temporary shows have a source-editor-only dismissal action/Escape binding, not
+a terminal key handler. Persistent clear/dismissal does not remove plain shows.
+Close/reopen retains locations and revalidates boundaries/ranges/captured context.
+Document changes shift anchors only when demonstrably before the range; replaced
+content stays stale until re-presented, including after undo. Unavailable/stale
+locations lose verified highlights, remain in state and are labelled in the
+locations list and selected explanation. Pair Exit does not clear them;
+disconnect/replacement removes only the retired owner's state. Clearing the last
+session closes the empty notes pane unless an unsent reply is being retained.
+Reply editors keep a fixed owner/note identity and an opaque local draft token;
+stale webview messages cannot submit a newer editor's draft.
 
 ## Open
 
@@ -203,6 +245,20 @@ buffer has unsaved changes. Never open, save or change a buffer to answer.
 A path with no buffer, including one for a missing file, is closed and
 unmodified. Reject the whole request if any path is invalid, or if a
 project-relative path resolves outside the project.
+
+Absolute paths use host-native semantics: POSIX `/...`, or drive/UNC paths on
+Windows. Windows root-relative, drive-relative and device paths are refused.
+The shared schema accepts Windows spellings without changing portable source
+paths or existing POSIX/RPC payloads; clients also enforce host-aware validity.
+Backend-generated relative separators are normalized to `/`.
+
+VS Code inspects all open file documents, not just visible editors. Canonical
+paths and filesystem IDs identify symlink, hard-link and case aliases; any dirty
+alias makes the target modified. Missing targets resolve through existing
+ancestors without creating anything. Dangling links, non-directory parents and
+uncheckable buffers fail, rather than fabricating clean state. A possible case
+alias without a disk identity is treated conservatively as open/modified. Neither
+buffer inspection nor file opening saves, formats or reverts a document.
 
 The core checks the active spec and companion state before every write and
 before approval, and each target file just before a model `edit` or `write`
@@ -243,9 +299,10 @@ presence is not a trigger: allowed-without-prompt/YOLO calls produce no new Pair
 per-edit editor diff. No Pair diff toggle, synthetic approval or automatic
 completed-change diff workflow is added. Existing user-invoked editor/diff actions
 remain available. A diff is display, not permission, a model check or completion.
-The conflicting future VS Code requirements must be reconciled through the
-[normal Spec workflow](../editors/vscode/README.md#diff-policy-before-future-work)
-before that separate implementation resumes.
+The approved VS Code task 3 selects proposed and completed snapshots. The
+[integration investigation](diff-integration.md) records the current public API
+options and recommended prerequisite. No diff capability is implemented by the
+dependency upgrade, and no permission configuration is changed automatically.
 
 ## Pair controls and presentation
 
@@ -439,9 +496,9 @@ limitation and asks one clearly labelled Pair question in text, without claiming
 a dialog/banner appeared. Keep one coherent question/answer record, not duplicate
 prompts in chat plus a dialog or an extra model request.
 
-Current combined verification and native UI gaps are recorded in the
-[root README](../README.md#wording-and-workflow-verification); historical
-frontend test records are not a current acceptance baseline.
+Developer check guidance is in [CONTRIBUTING.md](../CONTRIBUTING.md#verification).
+Record results and native UI gaps with the task; historical frontend records
+are not a current acceptance baseline.
 
 ## Clear
 

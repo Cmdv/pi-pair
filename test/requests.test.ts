@@ -84,6 +84,7 @@ test("while the model drives, permissions own approvals; it annotates, reports a
 		assert.match(text, /No effective changes means no user-review banner/);
 		assert.match(text, /Immediately report failures, interruptions, later external changes and material verification gaps/);
 		assert.match(text, /not for every interim pause/);
+		assert.match(text, /presenting\/annotating existing code changes nothing, so it is not reportable work; never call pair_report/);
 		assert.match(text, /Pausing, presenting changes for user review and the user marking a task complete are separate events\. Testing, run existing tests:/);
 		assert.doesNotMatch(text, /Testing cadence is separate|implemented and checked/);
 	}

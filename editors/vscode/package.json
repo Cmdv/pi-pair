@@ -11,17 +11,39 @@
   "engines": { "vscode": "^1.95.0" },
   "extensionKind": ["workspace"],
   "main": "./dist/editors/vscode/src/extension.js",
+  "activationEvents": ["onStartupFinished", "onWebviewPanel:piPair.locations"],
   "capabilities": {
     "untrustedWorkspaces": { "supported": false },
     "virtualWorkspaces": { "supported": false }
   },
   "contributes": {
-    "commands": [{ "command": "piPair.start", "title": "Pi Pair: Start", "enablement": "isWorkspaceTrusted" }]
+    "commands": [
+      { "command": "piPair.start", "title": "Pi Pair: Start", "enablement": "isWorkspaceTrusted" },
+      { "command": "piPair.dismissNote", "title": "Pi Pair: Dismiss Note", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
+      { "command": "piPair.openLocations", "title": "Pi Pair: Open Locations" },
+      { "command": "piPair.replyNote", "title": "Pi Pair: Reply to Note…", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
+      { "command": "piPair.nextNote", "title": "Pi Pair: Next Note", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
+      { "command": "piPair.previousNote", "title": "Pi Pair: Previous Note", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
+      { "command": "piPair.dismissShow", "title": "Pi Pair: Dismiss Temporary Highlights", "enablement": "editorTextFocus && piPair.hasShow" }
+    ],
+    "menus": {
+      "editor/context": [{ "command": "piPair.dismissShow", "when": "piPair.hasShow", "group": "navigation" }]
+    },
+    "keybindings": [
+      { "command": "piPair.nextNote", "key": "alt+down", "when": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
+      { "command": "piPair.previousNote", "key": "alt+up", "when": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
+    {
+      "command": "piPair.dismissShow", "key": "escape",
+      "when": "editorTextFocus && piPair.hasShow && !suggestWidgetVisible && !findWidgetVisible && !inSnippetMode && !editorHasSelection && !renameInputVisible && !inlineSuggestionVisible && !editorHoverVisible"
+    }]
   },
   "scripts": {
     "build": "tsc && node build.mjs",
     "check": "tsc --noEmit",
     "check:editor": "npm run build && node test/run.mjs",
+    "check:permission": "npm run build && node test/run.mjs --permission",
+    "check:placement": "npm run build && node test/run.mjs --placement",
+    "check:navigation": "npm run build && node test/run.mjs --navigation",
     "package": "vsce package --no-dependencies",
     "check:vsix": "npm run package && node test/run.mjs --vsix",
     "vscode:prepublish": "npm run build"

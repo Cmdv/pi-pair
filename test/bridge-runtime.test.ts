@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,18 +9,22 @@ import pair from "../src/index.ts";
 import { loadSpec } from "../src/proposals.ts";
 import { emptyState, stateFile, writeState } from "../src/state.ts";
 import { contractModel } from "./fixtures/contract-model.ts";
+import { documentMethods } from "../editors/vscode/src/documents.ts";
 
 test("real Pi terminal mode negotiates off-terminal and never loses expected-editor write safety", { timeout: 15000 }, async (t) => {
 	for (const setup of ["working", "no-capability", "bad-token", "missing-token"] as const) await t.test(setup, async (t) => {
 		const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-bridge-runtime-")));
 		t.after(() => rmSync(cwd, { recursive: true, force: true }));
 		let hold = false, connected = 0;
+		const documents: any[] = [];
+		const editor = { workspace: { isTrusted: true, textDocuments: documents } } as unknown as Parameters<typeof documentMethods>[0];
+		const methods = documentMethods(editor);
 		const bridge = await listenBridge({ root: cwd, editor: "fixture", onConnect: (owner) => {
 			assert.equal(owner.root, cwd); connected++;
 		}, methods: setup === "no-capability" ? {} : {
-			buffer_state: async (args) => {
+			buffer_state: async (args, owner) => {
 				if (hold) bridge.dispose(); // Disappear while a guarded write is waiting.
-				return { ok: true, buffers: (args as { paths: string[] }).paths.map((path) => ({ path, open: false, modified: false })) };
+				return methods.buffer_state(args, owner);
 			},
 		} });
 		t.after(() => bridge.dispose());
@@ -76,6 +80,26 @@ test("real Pi terminal mode negotiates off-terminal and never loses expected-edi
 		assert.equal(connected, ["working", "no-capability"].includes(setup) ? 1 : 0);
 		assert.equal(dialogs.some((title) => title.startsWith("pi-pair:v1:")), false);
 		if (setup === "working") {
+			const file = join(cwd, "dirty.txt"); writeFileSync(file, "developer saved\n");
+			const source = { uri: { scheme: "file", fsPath: file, authority: "" }, isDirty: true, isClosed: false };
+			documents.push(source);
+			attempt = "dirty.txt"; await session.prompt("Write while a hidden source buffer is dirty.");
+			assert.equal(readFileSync(file, "utf8"), "developer saved\n");
+			source.isDirty = false;
+			attempt = "dirty.txt"; await session.prompt("The user saved the buffer; write again.");
+			assert.equal(readFileSync(file, "utf8"), "Fixture");
+			for (const path of [spec, stateFile(spec)]) {
+				writeState(stateFile(spec), { ...loadSpec(spec).state, specAgreed: false });
+				await session.prompt("/pair flow");
+				const doc = { uri: { scheme: "file", fsPath: path, authority: "" }, isDirty: true, isClosed: false };
+				documents.push(doc);
+				await session.prompt("/pair --control approve");
+				assert.equal(loadSpec(spec).state.specAgreed, false, "dirty spec/state prevents approval through the bridge");
+				doc.isDirty = false;
+				await session.prompt("/pair --control approve");
+				assert.equal(loadSpec(spec).state.specAgreed, true, "a clean buffer permits the existing approval checks");
+			}
+			await session.prompt("/pair flow");
 			hold = true;
 			attempt = "pending.txt";
 			await session.prompt("Write during disconnect.");

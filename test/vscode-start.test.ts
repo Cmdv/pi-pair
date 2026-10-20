@@ -22,8 +22,9 @@ test("a fresh connected VS Code launch opens Pair once through its command route
 	const sent: unknown[][] = [];
 	let tools = ["read"], savedPair = false, idle = true;
 	pair({
+		events: { on: () => () => {}, emit() {} },
 		on(name, handler) { handlers.set(name, handler); return () => {}; },
-		registerCommand(_name, options) { command = options; },
+		registerCommand(name, options) { if (name === "pair") command = options; },
 		registerTool() {}, registerMessageRenderer() {},
 		getActiveTools: () => tools, setActiveTools: (value) => { tools = value; },
 		getAllTools: () => [{ name: "read", sourceInfo: { source: "builtin", path: "<builtin:read>" } }] as any,

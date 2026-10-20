@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { annotate, ask, bufferState, clear, handshake, open, present, rpcTransport, show, type Send } from "../src/adapter.ts";
 import { type Annotation, type Clear } from "../src/protocol.ts";
+import { sep } from "node:path";
 
 test("RPC transport sends JSON and handles failed replies", async () => {
 	const calls: unknown[][] = [];
@@ -70,6 +71,19 @@ test("open validates project paths and adapter acknowledgement", async () => {
 	for (const path of ["/etc/passwd", "../x", "a/../x", "./x", "a\\\\b", "x\n"]) await assert.rejects(open(send, path), /Invalid open path/);
 	assert.equal(calls, 1);
 	await assert.rejects(open(async () => ({ ok: false, error: "Unavailable" }), "spec.md"), /Unavailable/);
+});
+
+test("buffer_state accepts host-absolute targets and refuses incomplete, reordered, malformed or late acknowledgements", async () => {
+	const paths = ["src/a.ts", sep === "\\" ? "C:\\external\\b.ts" : "/external/b.ts"];
+	const buffers = paths.map((path) => ({ path, open: true, modified: true }));
+	assert.deepEqual(await bufferState(async () => ({ ok: true, buffers }), paths), buffers);
+	for (const reply of [{ ok: true, buffers: [] }, { ok: true, buffers: [...buffers].reverse() },
+		{ ok: true, buffers: buffers.map((buffer) => ({ ...buffer, modified: "false" })) }, { ok: false, error: "Uncheckable" }, null]) {
+		await assert.rejects(bufferState(async () => reply, paths));
+	}
+	const controller = new AbortController();
+	await assert.rejects(bufferState(async () => { controller.abort(); return { ok: true, buffers }; }, paths, controller.signal), /abort/i);
+	for (const path of ["/bad\npath", "../escape", "vscode://host/file", "C:relative"]) await assert.rejects(bufferState(async () => assert.fail("invalid paths never reach the editor"), [path]));
 });
 
 test("handshake negotiates v1 and validates the reply", async () => {

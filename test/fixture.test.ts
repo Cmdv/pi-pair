@@ -8,7 +8,7 @@ test("live fixture sees real developer text, attempts each tool once and uses un
 	delete process.env.PI_PAIR_TEST_TRANSCRIPT;
 	t.after(() => { if (transcript !== undefined) process.env.PI_PAIR_TEST_TRANSCRIPT = transcript; });
 	let provider: any;
-	fixture({ on() {}, registerCommand() {}, registerTool() {}, registerMessageRenderer() {},
+	fixture({ on() {}, events: { on: () => () => {} }, registerCommand() {}, registerTool() {}, registerMessageRenderer() {},
 		registerProvider: (_name: string, value: any) => { provider = value; },
 	} as unknown as ExtensionAPI);
 	const hidden = { role: "user", content: `Pair Spec turn contract\n${JSON.stringify({ phase: "review", task: "1", context: "Current baseHash: " + "a".repeat(64) })}\nWrite only what this contract allows.` };

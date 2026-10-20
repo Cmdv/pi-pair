@@ -13,16 +13,28 @@
   "files": ["src/", "protocol/", "editors/", "README.md", "LICENSE"],
   "scripts": {
     "test": "node --test test/*.test.ts",
+    "test:permission-preview": "node --test test/proposed-diff.test.ts test/permission-runtime.test.ts",
+    "test:permission-proposal-archive": "node --test patches/permission-prompt-observer/permission-preview.test.ts",
+    "patch:permission-preview": "node patches/permission-prompt-observer/permission-upstream.ts --diff",
+    "test:vscode": "node --test test/bridge.test.ts test/bridge-runtime.test.ts test/vscode.test.ts test/vscode-start.test.ts test/vscode-executable.test.ts test/vscode-documents.test.ts test/vscode-diff.test.ts test/diff-runtime.test.ts",
+    "test:vscode-navigation": "node --test test/note-replies.test.ts test/note-reply-runtime.test.ts test/vscode-reply-input.test.ts test/vscode-presentation.test.ts",
+    "test:vscode-notes": "node --test test/vscode-presentation.test.ts test/annotations.test.ts test/adapter.test.ts",
+    "test:editor-safety": "node --test test/adapter.test.ts test/bridge-runtime.test.ts test/effects.test.ts test/read-lines.test.ts test/spec-mode.test.ts test/rpc.test.ts test/emacs.test.ts test/vscode-documents.test.ts",
     "check": "tsc --noEmit"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*",
+    "@gotgenes/pi-permission-system": "^41.0.0",
     "typebox": "*"
   },
+  "peerDependenciesMeta": {
+    "@gotgenes/pi-permission-system": { "optional": true }
+  },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "0.87.1",
-    "@earendil-works/pi-tui": "0.87.1",
+    "@earendil-works/pi-coding-agent": "1.3.0",
+    "@earendil-works/pi-tui": "1.3.0",
+    "@gotgenes/pi-permission-system": "41.0.0",
     "@types/node": "22.19.19",
     "@types/vscode": "1.95.0",
     "typebox": "1.3.27",

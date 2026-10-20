@@ -5,7 +5,7 @@ inspect the model's changes without another chat frontend or permission system.
 
 ## Install
 
-1. Install Pi (Node.js 22.19+), then run `pi` and `/login` once:
+1. Install Pi **1.3.0** (Node.js 22.19+), then run `pi` and `/login` once:
 
    ```sh
    npm install -g --ignore-scripts @earendil-works/pi-coding-agent
@@ -34,7 +34,7 @@ and shell approvals can optionally install and configure
 [pi-permission-system](https://www.npmjs.com/package/@gotgenes/pi-permission-system):
 
 ```sh
-pi install npm:@gotgenes/pi-permission-system
+pi install npm:@gotgenes/pi-permission-system@41.0.0
 ```
 
 Pair neither installs it nor reads or changes its private configuration. The
@@ -76,8 +76,12 @@ Pair/Learn entry applies its explicit learning preset; task navigation, resume
 and next-session handoff keep the saved choice.
 
 **Options** contains Home, Task list (with a selected spec), Profile (outside
-Spec) and Exit Pair. In the terminal, **Ctrl+Alt+P** opens Options whenever Pair
-is on. **← Back** goes up a menu; **Esc** closes it. Idle menus and Profile share
+Spec) and Exit Pair. In the terminal, **Ctrl+Alt+O** or **`/pair:options`**
+opens Options whenever Pair is on. On macOS the terminal must send Option as
+Meta for this and Pi's other Alt shortcuts: in VS Code set
+`"terminal.integrated.macOptionIsMeta": true` (required for the integrated
+terminal); kitty-protocol terminals work as-is; in iTerm2/Terminal.app enable
+"Option as Meta/Esc+". **← Back** goes up a menu; **Esc** closes it. Idle menus and Profile share
 the bottom composer, with previous selections/input restored on cancellation.
 Busy controls stay independent of model questions and permission prompts.
 Opening/browsing Tasks or Profile starts no model call. Explicit work or plan
@@ -293,9 +297,7 @@ diff workflow. Existing Pi tool output and user-invoked editor/diff actions rema
 unchanged. Opening/closing a diff is only display—not approval, a model check or
 task completion. [Emacs previews](editors/emacs/README.md#permission-linked-diffs)
 are native frontend behaviour; Pair's v1 adapter has no diff method. VS Code
-currently has no preview support. Its conflicting future diff requirements need
-[normal Spec reconciliation](editors/vscode/README.md#diff-policy-before-future-work),
-not permission-mode detection or another setting.
+currently has no preview support.
 
 ## Editors and records
 
@@ -303,14 +305,16 @@ not permission-mode detection or another setting.
 | --- | --- |
 | Pi terminal | Pair/Spec/Learn, questions and normal guarded source tools; no unsaved-buffer visibility without a configured editor. |
 | [Emacs add-on](editors/emacs/README.md) | Separate add-on for [pi.el](https://github.com/Cmdv/pi.el) 0.2.0+, Emacs 29.1+; RPC questions, buffer safety, highlights and notes. |
-| [VS Code companion preview](editors/vscode/README.md) | Pi terminal plus explicit **Pi Pair: Start** bridge; capabilities `[]`. No file safety/presentation capabilities yet, so configured guarded writes fail closed. |
+| [VS Code companion preview](editors/vscode/README.md) | Pi terminal plus **Pi Pair: Start**; file opening, unsaved-buffer checks, native highlights and a lower pane with compact locations, wrapped explanations and note replies. No native Comments view is required. Dirty/uncheckable buffers block guarded writes. |
 | [Zed](editors/zed/README.md) | Planned, not verified support. |
 
 An ordinary integrated terminal does not discover its editor. RPC frontends
 explicitly set `PI_PAIR_EDITOR`; VS Code uses a launch-owned authenticated bridge.
-The companion installs separately from the backend, and its unfinished connection
-work is not resumed here. Pair Exit is not editor disconnection. Code display is
-available at Home when the editor supports it; Emacs can optionally keep it
+The companion installs separately from the backend. Its launcher probes the
+external Pi executable, offers setup recovery and opens a right-hand editor
+terminal; see the [companion setup guide](editors/vscode/README.md).
+Pair Exit is not editor disconnection. Code display is available at Home when
+the editor supports it; Emacs can optionally keep it
 available with Pair off using `pi-show-code-when-off`, set before launch.
 
 With the Emacs add-on: `C-c C-p` Home, `C-c C-o` Options, `C-c C-a` offered task/spec
@@ -325,82 +329,11 @@ editor drafts. `.pi/pi-pair/logs/<session-id>.log` records decisions and failure
 `null`. Logs/transcripts can contain private text/code: inspect them before
 sharing and keep project-local `.pi/` files out of version control.
 
-## Develop and verification
+<a id="wording-and-workflow-verification"></a>
 
-```sh
-npm install
-npm test        # deterministic Node and actual Pi runtime fixtures; no live model
-npm run check   # TypeScript
-```
+## Contributing
 
-The Node suite covers file guards, profiles, questions, menus, request ownership,
-quiet messages, retained evidence, Learning and user-owned completion. Its Emacs
-replay checks native-only, installed/inactive, enabled/no-backend and enabled/backend
-setups, schema/source origins and offline RPC. Set `PI_PAIR_EMACS_DIR` (default
-`../pi.el`) and optionally `EMACS`; unavailable optional environments skip, not pass.
-[Add-on ERT commands](editors/emacs/README.md#development-checks) and the native
-frontend's `AGENT.md` describe the Emacs suites. [VS Code checks](editors/vscode/README.md#checks)
-remain separate; deterministic bridge checks do not establish native host parity.
-
-### Wording and workflow verification
-
-Checks on **2026-10-18**. Environment: macOS arm64, Node **26.5.1**, npm **11.17.0**,
-test-runtime Pi **0.87.1**,
-Pair **0.1.0** (working checkout), Emacs **29.4**, native pi.el **0.2.0** from `../pi.el`.
-The editing shell has `TERM=dumb` and no `DISPLAY`; no graphical/native UI pass
-is inferred from batch results. No permission package or private policy was
-installed, inspected or reconfigured; no other repository was edited by this task.
-
-Fresh baseline and post-documentation runs used the commands above and both
-documented source-loaded Emacs ERT commands. No baseline or new failures occurred;
-no fixture changes were needed.
-
-| Check | Before docs | After docs |
-| --- | --- | --- |
-| `npm test` | 252 passed; 0 failed/skipped | Same |
-| `npm run check` | Passed | Passed |
-| Native Emacs ERT (`../pi.el/AGENT.md`) | 148 passed; 16 optional/display skips; 0 failures | Same |
-| Add-on ERT (linked above) | 71 passed; 3 optional/display skips; 0 failures | Same |
-
-`git diff --check` also passed. Combined deterministic evidence:
-
-| Outcome exercised | Existing coverage; passed in both runs |
-| --- | --- |
-| Existing/new/repeated/empty writes, newer disk bytes, dirty/failed editor checks and held-operation stops | `effects`, `spec-mode`, `pair-runtime` tests |
-| Real policy refusals, captured profile timing and user-owned completion | `requests`, `profile`, `pair-runtime`, `spec-mode` tests |
-| Question titles, typed/blank/skipped/cancelled/stale answers and no-UI fallback | `ask`, `ask-runtime`, `adapter`, `spec-mode`, RPC/Emacs replay |
-| Quiet ordinary/no-op responses, partial-work notices and retained change evidence | `spec-mode`, `pair-runtime`, Emacs custom-message fixtures |
-| Code-owned Spec questions and Learn response dispatch | `spec-mode`, `response-runtime`, add-on ERT |
-| Draft/selection/history and pending permission preservation; existing native prompt-preview routing | Native and add-on ERT |
-| Current VS Code empty-capability, connection failure and fail-closed boundaries | `bridge-runtime`, `vscode-start` and launcher fixtures |
-
-These are scripted outcomes, not live-conversation or graphical acceptance.
-
-Live evidence in this documentation conversation is limited: an unsaved VS Code
-README buffer stopped work without mutation; after it was saved, a fresh request
-could proceed; the requested replacement of the existing root README succeeded
-through the normal file tool; test authorization used a Pair question. The combined
-live workflow is not established by those observations or by the prior task's results.
-
-**Remaining acceptance:** real prompted/YOLO/allow/no-extension integration matrix;
-live terminal and plain/configured-Doom Emacs draft/cursor/focus/permission handling;
-external-change and user-stop races in the actual UI; quiet response and Learning
-loops in a freshly loaded runtime; and native VS Code/shared-terminal acceptance.
-The current companion's missing capabilities remain a limitation, not a reason to
-enable unsafe writes. No Linux/Windows, minimum-version VS Code, screen-reader or
-new diff capability pass is claimed. Optional Emacs skips cover unavailable display,
-Evil, Company, Markdown, posframe/Doom conditions; see the suite logs for exact names.
-
-A live acceptance run should keep a draft/selection and a permission answer pending,
-open/cancel Options/Profile and a Pair question, and verify they remain intact.
-Then replace a saved file, protect a dirty/newer edit, stop a held operation, inspect
-a quiet ordinary response and consequential user-review notice, and separately mark
-a task complete. In VS Code, check only the terminal workflow and current fail-closed
-limitations. Do not treat a diff, report or successful check as completion.
-
-Logs: `/tmp/pi-pair-wording-5-baseline-{node,native,addon}.log` and
-`/tmp/pi-pair-wording-5-final-{node,native,addon}.log`. Historical frontend records
-are retained in the Emacs/VS Code docs and are not current acceptance.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and check commands.
 
 ## Licence
 

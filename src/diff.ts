@@ -1,0 +1,28 @@
+import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { relative, sep } from "node:path";
+import { checkDiff, diffText, MAX_FILES, MAX_PAYLOAD_BYTES, type Diff, type DiffFile } from "../protocol/diff.ts";
+import { isProjectPath } from "../protocol/paths.ts";
+import { landing, within, type reviewChanges } from "./effects.ts";
+
+/** Present only recorded model versions; never reread source text or substitute Git/editor contents. */
+export function reviewDiff(root: string, request: number, task: string | null, partial: boolean, evidence: ReturnType<typeof reviewChanges>): Diff {
+	const project = realpathSync.native(root);
+	const diff: Diff = { phase: "review", id: randomUUID(), request, task, partial, files: [] };
+	for (const file of evidence) {
+		if (!within(project, file.target)) throw new Error("The review includes external files; editor diffs are project-only.");
+		const path = relative(project, file.target).split(sep).join("/");
+		if (!isProjectPath(path)) throw new Error("A review file has no portable project-relative path.");
+		const entry: DiffFile = { path, requests: file.requests, changedSince: file.changedSince };
+		if (landing(project, path) !== file.target) entry.unavailable = "The recorded file's resolved location changed.";
+		else if (!(file.before === null || diffText(file.before)) || !diffText(file.after)) entry.unavailable = "Snapshot exceeds 256 KiB per side or is not lossless UTF-8 text.";
+		else { entry.before = file.before; entry.after = file.after; }
+		diff.files.push(entry);
+		if (Buffer.byteLength(JSON.stringify(diff)) > MAX_PAYLOAD_BYTES) {
+			delete entry.before; delete entry.after;
+			entry.unavailable = "Snapshot exceeds the review's 900 KiB payload budget.";
+		}
+	}
+	if (diff.files.length > MAX_FILES) throw new Error(`Review exceeds ${MAX_FILES} records; no editor diff was opened.`);
+	return checkDiff(diff);
+}

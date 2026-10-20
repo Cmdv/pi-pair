@@ -145,6 +145,7 @@ export function pairContract(request: Request, profile: Profile, stale: boolean,
 			+ (learns(profile) ? LEARN_MODEL : "")
 			+ (request.task ? "Call pair_report when returning task work as implemented with the checks the testing method calls for, or blocked; not for every interim pause. "
 				: "Without a spec, present the current user request's changes for user review; pair_report can report them without a task id. ")
+			+ "Answering questions or presenting/annotating existing code changes nothing, so it is not reportable work; never call pair_report for it. "
 			+ "Pausing, presenting changes for user review and the user marking a task complete are separate events. " + testing
 			+ `${CHECKPOINT.model[profile.checkpoint]} ${ALWAYS}`;
 	return [`Request ${request.id}; this contract is for this request only.`, `Profile: ${describe(profile)}.`,

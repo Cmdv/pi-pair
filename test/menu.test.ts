@@ -308,13 +308,14 @@ function backend(t: { after(fn: () => void): void }) {
 	t.after(() => rmSync(cwd, { recursive: true, force: true }));
 	const h = terminal();
 	let command!: Parameters<ExtensionAPI["registerCommand"]>[1];
+	const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
 	const handlers = new Map<string, any>();
 	const entries: any[] = [], sent: string[] = [], messages: any[] = [];
 	const widgets = new Map<string, any>(), statuses = new Map<string, string | undefined>();
 	const registered = new Map<string, any>();
 	let tools = ["read"];
-	pair({ on: (event: string, handler: any) => handlers.set(event, handler),
-		registerCommand: (_: string, value: any) => { command = value; }, registerTool: (tool: any) => registered.set(tool.name, tool), registerMessageRenderer() {},
+	pair({ on: (event: string, handler: any) => handlers.set(event, handler), events: { on: () => () => {} },
+		registerCommand: (name: string, value: any) => { commands.set(name, value); if (name === "pair") command = value; }, registerTool: (tool: any) => registered.set(tool.name, tool), registerMessageRenderer() {},
 		getActiveTools: () => tools, setActiveTools: (value: string[]) => { tools = value; }, getAllTools: () => [],
 		appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
 		sendMessage: (message: any) => messages.push(message), sendUserMessage: (text: string) => sent.push(text),
@@ -326,7 +327,7 @@ function backend(t: { after(fn: () => void): void }) {
 		notify: (message: string, type: string) => { if (type === "error") assert.fail(message); } });
 	const run = (args = "") => command.handler(args, h.ctx as ExtensionCommandContext);
 	const panel = () => widgets.get("pi-pair")?.({}, { fg: (_: string, line: string) => line }).render(h.terminal.columns) ?? [];
-	return { ...h, run, handlers, sent, messages, statuses, panel, registered, entries, cwd };
+	return { ...h, run, commands, handlers, sent, messages, statuses, panel, registered, entries, cwd };
 }
 
 test("backend Options routes replace Home/Tasks once, preserve selection on cancel, and clean up on Exit/session/start", async (t) => {
@@ -334,9 +335,19 @@ test("backend Options routes replace Home/Tasks once, preserve selection on canc
 	const home = run();
 	await tick();
 	h.key(DOWN);
-	h.key("\x1b[112;7u"); // Ctrl+Alt+P, through the normal backend control route.
+	h.key("\x1b[111;7u"); // Ctrl+Alt+O, through the normal backend control route.
 	await tick();
 	assert.deepEqual(sent, ["/pair --control menu"]);
+	{ // /pair:options opens the same Options menu directly and refuses arguments.
+		const direct = h.commands.get("pair:options")!.handler("", h.ctx as ExtensionCommandContext);
+		await tick();
+		assert.match(h.screen(), /Options/);
+		h.key(ESC); await direct;
+		const warnings: string[] = [];
+		const warned = { ...h.ctx, ui: { ...h.ctx.ui, notify: (message: string) => { warnings.push(message); } } };
+		await h.commands.get("pair:options")!.handler("extra", warned as ExtensionCommandContext);
+		assert.match(warnings[0], /takes no arguments/);
+	}
 	let options = run("--control menu");
 	await tick();
 	await run("--control menu");
@@ -384,10 +395,10 @@ function dialogFrame(h: ReturnType<typeof terminal>) {
 }
 
 test("compact context rows match Emacs information hierarchy, wrap safely and omit Options inside Options", () => {
-	assert.deepEqual(contextRows("Pair", 80), [" Pair | Ctrl+Alt+P Options"]);
+	assert.deepEqual(contextRows("Pair", 80), ["Pair | Ctrl+Alt+O Options"]);
 	const status = "Pairing: flow · Task: 11 (2 of 4) · Driver: user · Pause: after this request · Assistance: hints · Learning: on";
-	assert.deepEqual(contextRows(status, 100), [" Learn · flow · Task 11 (2 of 4) · user drives | Ctrl+Alt+P Options"]);
-	assert.deepEqual(contextRows("Spec: flow", 80, false), [" Specs · flow"]);
+	assert.deepEqual(contextRows(status, 100), ["Learn · flow · Task 11 (2 of 4) · user drives | Ctrl+Alt+O Options"]);
+	assert.deepEqual(contextRows("Spec: flow", 80, false), ["Specs · flow"]);
 	const long = status.replace("flow", "界é".repeat(40)) + " · Ready for user review";
 	for (const width of [100, 40, 20, 1]) {
 		const lines = contextRows(long, width);
@@ -395,7 +406,7 @@ test("compact context rows match Emacs information hierarchy, wrap safely and om
 		assert.ok(lines.every((line) => visibleWidth(line) <= width));
 		assert.equal(contextRows(long, width, false).length, 1);
 	}
-	assert.match(contextRows(long, 100)[0], /^ User review · user drives · Task 11/);
+	assert.match(contextRows(long, 100)[0], /^User review · user drives · Task 11/);
 	assert.deepEqual(contextRows(status + " · Changes awaiting review", 100), contextRows(status + " · Ready for user review", 100));
 	assert.deepEqual(contextRows(status, 0), []);
 });
@@ -441,7 +452,7 @@ test("owned questions and inputs retain unfinished text, cursor and IME focus th
 		if (kind === "question") { h.key(DOWN); h.key(DOWN); h.key(ENTER); }
 		h.key("A"); h.key("B"); h.key("\x1b[D");
 		assert.equal(h.cursor(), true);
-		h.key("\x1b[112;7u");
+		h.key("\x1b[111;7u");
 		assert.equal(opened, 1);
 		const options = menu(h.ctx, ["Options"], () => [{ label: "Home" }], () => true, undefined, undefined, pages);
 		await tick();
@@ -484,12 +495,12 @@ test("backend Profile returns to its menu; Options preserves answers; the strip 
 	const h = backend(t);
 	const home = h.run();
 	await tick();
-	assert.deepEqual(h.panel(), [" Pair | Ctrl+Alt+P Options"]);
+	assert.deepEqual(h.panel(), ["Pair | Ctrl+Alt+O Options"]);
 	assert.equal(h.statuses.get("pair"), undefined); // No duplicate Pair text in the native metrics footer.
 	h.key(DOWN); // Keep Specs selected under Profile.
 	const options = h.run("--control menu");
 	await tick();
-	assert.deepEqual(h.panel(), [" Pair"]);
+	assert.deepEqual(h.panel(), ["Pair"]);
 	h.key(DOWN); h.key(ENTER);
 	await shows(h, /Home › Profile/);
 	h.key("\x1b[C"); h.key("\x1b[C"); h.key(DOWN); h.key(ENTER); // Changed checkpoint, unsaved.

@@ -7,7 +7,9 @@
     { "$ref": "#/$defs/ready" },
     { "$ref": "#/$defs/request" },
     { "$ref": "#/$defs/response" },
-    { "$ref": "#/$defs/cancel" }
+    { "$ref": "#/$defs/cancel" },
+    { "$ref": "#/$defs/noteReply" },
+    { "$ref": "#/$defs/noteReplyResult" }
   ],
   "$defs": {
     "session": { "type": "string", "pattern": "^[a-f0-9-]{36}$" },
@@ -52,6 +54,16 @@
       },
       "required": ["type", "session", "id", "result"],
       "additionalProperties": false
+    },
+    "noteReply": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "type": { "const": "note_reply" }, "session": { "$ref": "#/$defs/session" }, "id": { "$ref": "#/$defs/id" }, "args": { "$ref": "replies.schema.json#/$defs/request" } },
+      "required": ["type", "session", "id", "args"]
+    },
+    "noteReplyResult": {
+      "type": "object", "additionalProperties": false,
+      "properties": { "type": { "const": "note_reply_result" }, "session": { "$ref": "#/$defs/session" }, "id": { "$ref": "#/$defs/id" }, "result": { "$ref": "replies.schema.json#/$defs/result" } },
+      "required": ["type", "session", "id", "result"]
     },
     "cancel": {
       "type": "object",

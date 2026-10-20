@@ -3,10 +3,13 @@ import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import {
 	annotationSchema, askReplySchema, bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
-	openSchema, presentSchema, replySchema, showSchema, type Annotation, type BufferState, type Clear, type Range,
+	diffSchema, diffCloseSchema, openSchema, presentSchema, replySchema, showSchema, type Annotation, type BufferState, type Clear, type Range,
 } from "./protocol.ts";
 import { labelled, type Answers, type Question } from "./ask.ts";
 import { connectBridge } from "../protocol/bridge.ts";
+import { isBufferPath } from "../protocol/paths.ts";
+import { checkDiff, type Diff } from "../protocol/diff.ts";
+import type { NoteReply, ReplyResult } from "../protocol/replies.ts";
 
 /** TIMEOUT, in milliseconds, defaults to five seconds; 0 waits for as long as the editor takes. */
 export type Send = (method: string, args: unknown, signal?: AbortSignal, timeout?: number) => Promise<unknown>;
@@ -20,10 +23,10 @@ export function expectedEditor(ctx: ExtensionContext): boolean {
 }
 
 /** Launch environment only; a partial/invalid configuration still means an expected editor. */
-export function bridgeTransport(ctx: ExtensionContext, signal: AbortSignal, onDisconnect: () => void): Send {
+export function bridgeTransport(ctx: ExtensionContext, signal: AbortSignal, onDisconnect: () => void, onNoteReply?: (args: NoteReply, signal: AbortSignal) => ReplyResult): Send {
 	const connection = connectBridge({
 		endpoint: process.env.PI_PAIR_BRIDGE_ENDPOINT ?? "", token: process.env.PI_PAIR_BRIDGE_TOKEN ?? "",
-		root: ctx.cwd, signal, onDisconnect,
+		root: ctx.cwd, signal, onDisconnect, onNoteReply,
 	});
 	return async (method, args, requestSignal, timeout) => (await connection).send(method, args, requestSignal, timeout);
 }
@@ -89,9 +92,21 @@ export async function open(send: Send, path: string, signal?: AbortSignal): Prom
 	checked(replySchema, await call(send, "open", { path }, signal), "Invalid editor open reply.");
 }
 
+/** Read-only snapshots; neither method approves, applies or rolls back a source change. */
+export async function diff(send: Send, value: Diff, signal?: AbortSignal): Promise<void> {
+	checked(diffSchema, checkDiff(value), "Invalid editor diff request.");
+	checked(replySchema, await call(send, "diff", value, signal), "Invalid editor diff reply.");
+}
+
+export async function closeDiff(send: Send, id: string, signal?: AbortSignal): Promise<void> {
+	const args = checked(diffCloseSchema, { id }, "Invalid editor diff_close id.");
+	checked(replySchema, await call(send, "diff_close", args, signal), "Invalid editor diff_close reply.");
+}
+
 /** Whether each path is open and modified in the editor, in request order. */
 export async function bufferState(send: Send, paths: string[], signal?: AbortSignal): Promise<BufferState[]> {
 	checked(bufferStateSchema, { paths }, "Invalid buffer_state paths: use unique non-empty paths.");
+	if (!paths.every((path) => isBufferPath(path))) throw new Error("Invalid buffer_state paths for this host.");
 	const { buffers } = checked(bufferStateReplySchema, await call(send, "buffer_state", { paths }, signal),
 		"The editor returned invalid buffer_state data; unsaved file changes could not be checked.");
 	if (buffers.length !== paths.length || buffers.some((buffer, i) => buffer.path !== paths[i])) {

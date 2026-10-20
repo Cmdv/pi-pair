@@ -11,6 +11,7 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 	let activeTools = ["read", "pair_show_code"];
 	const api: Partial<ExtensionAPI> = {
 		on(name, handler) { handlers.set(name, handler); return () => {}; },
+		events: { on: () => () => {} } as unknown as ExtensionAPI["events"],
 		registerCommand(name, options) { registered.push(name); if (name === "pair") command = options; },
 		registerTool() {},
 		registerMessageRenderer() {},
@@ -22,7 +23,7 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 		sendMessage(message, options) { messages.push({ content: message.content, options }); },
 	};
 	pair(api as ExtensionAPI);
-	assert.deepEqual(registered, ["pair"]);
+	assert.deepEqual(registered, ["pair", "pair:options"]);
 
 	let idle = true;
 	let savedPair = false;
@@ -74,6 +75,7 @@ test("adapter startup is opt-in, non-blocking, capability-driven and safe to res
 	let asking = false;
 	const api: Partial<ExtensionAPI> = {
 		on(name, handler) { handlers.set(name, handler); return () => {}; },
+		events: { on: () => () => {} } as unknown as ExtensionAPI["events"],
 		registerCommand() {},
 		registerTool() {},
 		registerMessageRenderer() {},

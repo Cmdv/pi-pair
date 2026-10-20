@@ -1,23 +1,16 @@
 import { Type } from "typebox";
 import wire from "../protocol/v1.schema.json" with { type: "json" };
 import type { Answers, Question } from "./ask.ts";
+import type { Diff } from "../protocol/diff.ts";
 
-export type Annotation = {
-	id: string;
-	path: string;
-	start_line: number;
-	end_line: number;
-	note: string;
-	kind: "note";
-};
-export type Range = { path: string; start_line: number; end_line: number };
+import type { Annotation, Clear } from "../protocol/presentation.ts";
+export type { Annotation, Clear, Range } from "../protocol/presentation.ts";
 export type RangeInput = {
 	path: string;
 	start_line: number;
 	end_line?: number;
 	note?: string;
 };
-export type Clear = { ids: string[] } | { all: true };
 export type BufferState = { path: string; open: boolean; modified: boolean };
 
 // JSON is the shared contract; these wrappers supply TypeScript types without
@@ -45,10 +38,17 @@ export const openSchema = Type.Object({ path: Type.Unsafe<string>(fields.path) }
 // buffer_state only reports open/modified, so a path is project-relative (inside the project) or absolute
 // (a target outside the project, which has no project-relative form). A relative escape is still refused.
 export const bufferStateSchema = Type.Object({
-	paths: Type.Array(Type.Union([Type.Unsafe<string>(fields.path), Type.String({ pattern: "^/" })]),
+	paths: Type.Array(Type.Union([Type.Unsafe<string>(fields.path), Type.Unsafe<string>(wire.$defs.bufferStateRequest.properties.paths.items.anyOf[1])]),
 		{ minItems: 1, uniqueItems: true }),
 }, { additionalProperties: false });
 export const bufferStateReplySchema = Type.Unsafe<{ ok: true; buffers: BufferState[] }>(wire.$defs.bufferStateReply);
+export const diffSchema = Type.Unsafe<Diff>({
+	...wire.$defs.diffRequest,
+	oneOf: wire.$defs.diffRequest.oneOf.map((branch) => ({ ...branch, properties: {
+		...branch.properties, files: { ...branch.properties.files, items: wire.$defs.diffFile },
+	} })),
+});
+export const diffCloseSchema = Type.Unsafe<{ id: string }>(wire.$defs.diffCloseRequest);
 
 export const showCodeParameters = Type.Object({
 	mode: Type.Union([Type.Literal("show"), Type.Literal("annotate")], {

@@ -4,7 +4,7 @@ import { clear, present, show, type Send } from "./adapter.ts";
 import { showCodeParameters, type Annotation, type Clear, type Range, type RangeInput } from "./protocol.ts";
 
 export const SHOW_CODE = "pair_show_code";
-/** The adapter capability each pair_show_code mode needs. */
+/** Required editor capability for each pair_show_code mode. */
 export const NEEDS = { show: "show", annotate: "present" } as const;
 
 export type Connected = { send: Send; capabilities: Set<string>; signal: AbortSignal };
