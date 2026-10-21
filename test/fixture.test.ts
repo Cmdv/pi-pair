@@ -11,7 +11,7 @@ test("live fixture sees real developer text, attempts each tool once and uses un
 	fixture({ on() {}, events: { on: () => () => {} }, registerCommand() {}, registerTool() {}, registerMessageRenderer() {},
 		registerProvider: (_name: string, value: any) => { provider = value; },
 	} as unknown as ExtensionAPI);
-	const hidden = { role: "user", content: `Pair Spec turn contract\n${JSON.stringify({ phase: "review", task: "1", context: "Current baseHash: " + "a".repeat(64) })}\nWrite only what this contract allows.` };
+	const hidden = { role: "user", content: `Pair Spec turn contract\n${JSON.stringify({ phase: "discuss", task: "1", context: "Task 1: Handoff" })}\nUse pair_write only for the listed sections.` };
 	const reply = async (messages: any[], signal?: AbortSignal) => provider.streamSimple({ ...provider.models[0], provider: "pair-fixture" }, { messages }, { signal }).result();
 	for (const [input, name] of [["write task", "pair_write"], ["try source write", "write"]]) {
 		const messages = [{ role: "user", content: [{ type: "text", text: input }] }, hidden];

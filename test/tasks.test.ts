@@ -1,7 +1,7 @@
 import { setOrder } from "../src/tasks.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendTasks, fingerprint, nextTaskId, parseSpec, questionItems, setGoal, slug, template, updateTask } from "../src/tasks.ts";
+import { appendTasks, nextTaskId, parseSpec, questionItems, reorderTasks, setGoal, slug, template, updateTask } from "../src/tasks.ts";
 
 test("reports malformed structure instead of guessing", () => {
 	const text = [
@@ -48,20 +48,12 @@ test("ignores fenced examples and markers outside Questions and Edge cases", () 
 	assert.deepEqual(fenced.problems, []);
 });
 
-test("hashes a task's content, not its whitespace or its neighbours", () => {
-	const one = "# H\n\n## 1: A\n### Task\nDo A.\n\n## 2: B\n### Task\nDo B.\n";
-	const [a, b] = parseSpec(one).tasks;
-	assert.notEqual(a.hash, b.hash);
-	const spaced = parseSpec(one.replace("Do A.", "Do A.   ").replaceAll("\n", "\r\n"));
-	assert.equal(spaced.tasks[0].hash, a.hash);
-	const changedB = parseSpec(one.replace("Do B.", "Do B differently."));
-	assert.equal(changedB.tasks[0].hash, a.hash);
-	assert.notEqual(changedB.tasks[1].hash, b.hash);
-	assert.notEqual(parseSpec(one.replace("1: A", "1: A renamed")).tasks[0].hash, a.hash); // A name is content.
-	assert.equal(fingerprint(["x", "", ""]), fingerprint(["x "]));
-	const goal = `## Goal\nOld shared goal.\n\n${one}`;
-	const editedGoal = parseSpec(goal.replace("Old shared goal.", "New shared goal."));
-	assert.ok(parseSpec(goal).tasks.every((task, i) => task.hash !== editedGoal.tasks[i].hash));
+test("moves whole task blocks while keeping stable IDs and content", () => {
+	const text = "# S\n\n## Goal\nG.\n\n## 1: A\n### Summary\nDo A.\n\n## 2: B\n### Summary\nDo B.\n";
+	const reordered = parseSpec(reorderTasks(text, ["2", "1"]));
+	assert.deepEqual(reordered.tasks.map((task) => [task.id, task.sections.Summary?.text]), [["2", "Do B."], ["1", "Do A."]]);
+	assert.equal(reordered.goal, "G.");
+	for (const ids of [["1"], ["1", "1"], ["1", "9"]]) assert.throws(() => reorderTasks(text, ids), /every task exactly once/);
 	assert.match(parseSpec("## Goal\nOne\n## Goal\nTwo\n").problems[0].message, /Goal is defined twice/);
 	assert.match(parseSpec("## 1: One\n### Task\nA\n### Task\nB\n").problems[0].message, /Task section is defined twice/);
 });
@@ -77,7 +69,7 @@ test("updates one task's sections and name, keeping the rest of the file", () =>
 	].join("\n"));
 	const spec = parseSpec(updated);
 	assert.deepEqual(spec.problems, []);
-	assert.equal(spec.tasks[1].hash, parseSpec(text).tasks[1].hash);
+	assert.equal(spec.tasks[1].sections.Task?.text, parseSpec(text).tasks[1].sections.Task?.text);
 	assert.throws(() => updateTask(text, "9", { name: "x" }), /no task 9/);
 	assert.throws(() => updateTask(text, "1", { name: " " }), /needs a name/);
 	// An emptied section keeps its heading; two missing sections land in canonical order.
@@ -128,11 +120,11 @@ test("creates specs, sets the goal and appends tasks with fresh IDs", () => {
 	assert.equal(parseSpec(withGoal).goal, "Stay connected.\nAcross sleep.");
 	const { text, ids } = appendTasks(withGoal, ["Detect sleep", "Back off"]);
 	assert.deepEqual(ids, ["1", "2"]);
-	const sections = "### Summary\n\n### Task\n\n### Research\n\n### Proposed solution\n\n### Questions\n\n### Edge cases\n\n### Done when\n";
+	const sections = "### Summary\n\n### Questions\n";
 	assert.equal(text, `${withGoal}\n## 1: Detect sleep\n\n${sections}\n## 2: Back off\n\n${sections}`);
 	const spec = parseSpec(text);
 	assert.deepEqual(spec.problems, []);
-	assert.deepEqual(spec.tasks.map((task) => [task.id, task.name, Object.keys(task.sections).length]), [["1", "Detect sleep", 7], ["2", "Back off", 7]]);
+	assert.deepEqual(spec.tasks.map((task) => [task.id, task.name, Object.keys(task.sections).length]), [["1", "Detect sleep", 2], ["2", "Back off", 2]]);
 	assert.equal(nextTaskId(spec), "3");
 	assert.equal(nextTaskId(spec, ["7", "other"]), "8"); // IDs the state still knows are not reused.
 	assert.deepEqual(appendTasks(text, ["Third"], ["5"]).ids, ["6"]);
@@ -141,7 +133,7 @@ test("creates specs, sets the goal and appends tasks with fresh IDs", () => {
 	// A spec without a Goal section gets one after the title; filling an appended task replaces only its blank body.
 	assert.equal(setGoal("# Bare\n\n## 1: One\n", "G."), "# Bare\n\n## Goal\nG.\n\n## 1: One\n");
 	assert.equal(setGoal("## 1: One\n", "G."), "## Goal\nG.\n\n## 1: One\n");
-	assert.match(updateTask(text, "2", { sections: { Task: "Wait longer." } }), /## 2: Back off\n\n### Summary\n\n### Task\nWait longer\.\n\n### Research\n/);
+	assert.match(updateTask(text, "2", { sections: { Task: "Wait longer." } }), /## 2: Back off\n\n### Summary\n\n### Task\nWait longer\.\n\n### Questions\n/);
 });
 
 test("the order is a top-level section after the goal: advice on the sequence, which reopens no task", () => {
@@ -150,6 +142,7 @@ test("the order is a top-level section after the goal: advice on the sequence, w
 	assert.equal(withOrder, "# S\n\n## Goal\nG.\n\n## Order\n1 first.\n\n## 1: One\n### Task\nA.\n");
 	assert.equal(parseSpec(withOrder).order, "1 first.");
 	assert.equal(setOrder(withOrder, "Still 1 first."), withOrder.replace("1 first.", "Still 1 first."));
-	assert.equal(parseSpec(withOrder).tasks[0].hash, parseSpec(text).tasks[0].hash);
+	assert.equal(setOrder(withOrder, ""), text);
+	assert.equal(parseSpec(withOrder).tasks[0].sections.Task?.text, parseSpec(text).tasks[0].sections.Task?.text);
 	assert.match(parseSpec("## Order\nA\n## Order\nB\n").problems[0].message, /Order is defined twice/);
 });

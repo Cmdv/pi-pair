@@ -1,12 +1,12 @@
-/** Spec files: a title, a goal, the order to do the tasks in, and numbered tasks.  Pure, so it is tested without Pi.
- * Task content lives here, in Markdown; agreement and completion live in state.ts. */
-import { createHash } from "node:crypto";
+/** Pure helpers for the code-owned spec content and its generated Markdown view. */
 
 /** Summary comes first: the few lines a developer reads before deciding whether to read the rest. */
 export const SECTIONS = ["Summary", "Task", "Research", "Proposed solution", "Questions", "Edge cases", "Done when"] as const;
 export type Section = (typeof SECTIONS)[number];
-/** Sections a task must fill before it can be ready; Research may say none was needed, and Summary is optional. */
-export const REQUIRED: readonly Section[] = ["Task", "Proposed solution", "Done when"];
+/** One implementation brief; older saved sections remain readable, but new work does not duplicate them. */
+export const REQUIRED: readonly Section[] = ["Task"];
+export const OUTLINE: readonly Section[] = ["Summary", "Questions"];
+export const AUTHORING = ["Summary", "Task", "Questions"] as const;
 /** Options are the likely answers to a question, `a | b | c`, the recommendation first; code offers them in its dialog. */
 export type Field = "Answer" | "Expected" | "Check" | "Options" | "Out of scope";
 
@@ -22,10 +22,8 @@ export type Task = Range & {
 	sections: Partial<Record<Section, Range & { text: string }>>;
 	questions: Item[];
 	edges: Item[];
-	/** Fingerprint of the task and shared Goal; agreement and completion are recorded against it. */
-	hash: string;
 };
-/** ORDER is the model's advice on the sequence and why; the numbers are the sequence itself. */
+/** Tasks appear in work order; their IDs remain stable when reordered. */
 export type Spec = { title: string; titleLine?: number; goal: string; goalRange?: Range; order: string; orderRange?: Range; tasks: Task[]; problems: Problem[] };
 
 /** File name for a spec called NAME, under .pi/pi-pair/specs/. */
@@ -51,13 +49,6 @@ const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 
 const isSection = (name: string): name is Section => (SECTIONS as readonly string[]).includes(name);
 const number = (id: string) => Number(id);
-
-/** The content fingerprint: line endings and trailing whitespace don't count. */
-export function fingerprint(lines: string[]): string {
-	const trimmed = lines.map((line) => line.trimEnd());
-	while (trimmed.length && !trimmed.at(-1)) trimmed.pop();
-	return createHash("sha256").update(trimmed.join("\n")).digest("hex");
-}
 
 export function parseSpec(text: string): Spec {
 	const lines = text.split("\n");
@@ -111,7 +102,7 @@ export function parseSpec(text: string): Spec {
 				const [, id, name] = match;
 				if (spec.tasks.some((other) => other.id === id)) problem(i, `${id} is defined twice.`);
 				if (!name) problem(i, `${id} has no name.`);
-				task = { id, name, line: i + 1, start: i, end: i, sections: {}, questions: [], edges: [], hash: "" };
+				task = { id, name, line: i + 1, start: i, end: i, sections: {}, questions: [], edges: [] };
 				open = "task";
 			} else if (TASK_LIKE.test(heading[1])) {
 				problem(i, `"${heading[1]}" looks like a task heading; write it as "## 1: Name".`);
@@ -178,9 +169,6 @@ export function parseSpec(text: string): Spec {
 		if (line.trim() && !/^\s/.test(line)) item = field = undefined;
 	}
 	endTop(lines.length);
-	// A shared goal edit conservatively reopens every task; task moves do not.
-	const goal = spec.goalRange ? lines.slice(spec.goalRange.start, spec.goalRange.end) : [];
-	for (const task of spec.tasks) task.hash = fingerprint([...goal, ...lines.slice(task.start, task.end)]);
 	return spec;
 }
 
@@ -211,8 +199,7 @@ export const optionsOf = (item: Item) => item.fields.Options?.split("|").map((op
 /** What the developer reads first: the Summary, or failing that the first paragraph of Task. */
 export const summaryOf = (task: Task) => task.sections.Summary?.text || task.sections.Task?.text.split(/\n\s*\n/)[0] || "";
 
-/** The number after the highest in the spec or in USED, which the state may still know; numbers are not reused,
- * and a task's number is its place in the order of work. */
+/** IDs are never reused or changed by ordering. */
 export function nextTaskId(spec: Spec, used: Iterable<string> = []): string {
 	const known = [...spec.tasks.map((task) => task.id), ...used].filter((id) => /^\d+$/.test(id)).map(number);
 	return `${Math.max(0, ...known) + 1}`;
@@ -255,6 +242,7 @@ export function updateTask(text: string, id: string, changes: TaskChanges): stri
 		const value = changes.sections?.[name];
 		if (value === undefined) continue;
 		const existing = task.sections[name];
+		if (!existing && !value.trim()) continue;
 		if (existing) {
 			edits.push({ start: existing.start + 1, end: existing.end, lines: body(value) });
 		} else {
@@ -301,21 +289,38 @@ export function questionItems(text: string): string {
 	return items.join("\n");
 }
 
-/** TEXT with a task per name appended, every section empty, and the IDs they were given. */
+/** Append task outlines only; detail is added after the user chooses finalisation. */
 export function appendTasks(text: string, names: string[], used: Iterable<string> = []): { text: string; ids: string[] } {
 	if (names.some((name) => !name.trim())) throw new Error("A task needs a name.");
 	if (!names.length) return { text, ids: [] };
 	const lines = text.split("\n");
 	let next = number(nextTaskId(parseSpec(text), used));
 	const ids = names.map(() => `${next++}`);
-	const content = ids.flatMap((id, i) => [`## ${id}: ${names[i].trim()}`, "", ...SECTIONS.flatMap((name) => [`### ${name}`, ""])]);
+	const content = ids.flatMap((id, i) => [`## ${id}: ${names[i].trim()}`, "", ...OUTLINE.flatMap((name) => [`### ${name}`, ""])]);
 	return { text: splice(lines, [block(lines, lines.length, content)]), ids };
+}
+
+/** Move task blocks without renumbering their stable IDs. */
+export function reorderTasks(text: string, ids: string[]): string {
+	const spec = parseSpec(text);
+	if (spec.problems.length || ids.length !== spec.tasks.length || new Set(ids).size !== ids.length || ids.some((id) => !findTask(spec, id))) {
+		throw new Error("Choose every task exactly once.");
+	}
+	if (!ids.length) return text;
+	const lines = text.split("\n");
+	const blocks = ids.map((id) => {
+		const task = findTask(spec, id)!;
+		return lines.slice(task.start, task.end).join("\n").trimEnd();
+	});
+	const prefix = lines.slice(0, spec.tasks[0].start);
+	return (prefix.length ? prefix.join("\n") + "\n" : "") + blocks.join("\n\n") + "\n";
 }
 
 /** TEXT with its Order section's content replaced, or added after the Goal, before the first task. */
 export function setOrder(text: string, order: string): string {
 	const lines = text.split("\n");
 	const spec = parseSpec(text);
+	if (!order.trim()) return spec.orderRange ? splice(lines, [{ ...spec.orderRange, lines: [] }]) : text;
 	if (spec.orderRange) return splice(lines, [{ start: spec.orderRange.start + 1, end: spec.orderRange.end, lines: body(order) }]);
 	const at = spec.goalRange?.end ?? spec.tasks[0]?.start ?? lines.length;
 	return splice(lines, [block(lines, at, ["## Order", ...body(order)])]);

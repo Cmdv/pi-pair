@@ -2,7 +2,7 @@
  * other settings apply to the next request. Only tools and files are enforced; the rest is behavioural guidance. */
 import { QUESTION_GUIDANCE } from "./ask.ts";
 import type { Slice } from "./effects.ts";
-import { describe, learns, type Profile } from "./settings.ts";
+import { describe, learns, presetOf, type Profile, type Testing } from "./settings.ts";
 
 /** Predefined response actions are guidance-only under either driver. */
 export type Guide = "continue" | "review" | "explain" | "hint";
@@ -58,37 +58,32 @@ const CHECKPOINT = {
 	},
 };
 
-// The Testing choice: when tests are created and run. How often follows from Checkpoint, since tests run once at each pause.
-const TESTING = {
-	human: {
-		on_request: "Testing, only when the user asks: don't suggest, write or run tests unless this user message asks for them. ",
-		run_existing: "Testing, run existing tests: once at each pause the model may run the project's own tests that cover the user's saved edit and report "
-			+ "the result; suggest no new tests unless asked. ",
-		alongside: "Testing, add tests with changes: for each change say which test would cover it and where it goes, within the assistance level, "
-			+ "and the model may run the existing tests that cover the user's saved edit once at each pause; the user writes the test files. ",
-		test_first: "Testing, test first: guide a failing test before the change, saying what it should assert and where it goes within the assistance "
-			+ "level; wait for the user to write and run it, or to ask the model to run it, and say a failing run is expected; then guide the smallest "
-			+ "change that passes. The user writes the test files. If Done when and the Checks don't say what the test should assert, ask rather than invent it. ",
-	},
-	model: {
-		on_request: "Testing, only when the user asks: write and run no tests unless this user message asks for them; state what was not run when returning changes for user review. ",
-		run_existing: "Testing, run existing tests: run the project's own tests that cover the model's change once at each pause, not after every edit; "
-			+ "add, edit or delete no tests unless this message asks. ",
-		alongside: "Testing, add tests with changes: add or update tests for the model's requested change, nothing broader, and run them "
-			+ "with the existing tests that cover the change once at each pause. ",
-		test_first: "Testing, test first: before changing code write one failing test for the next behaviour, run it, confirm it fails for the right "
-			+ "reason and say a failing run is expected; then make the smallest change that passes and run again; refactor only if asked. Under After "
-			+ "each small change, pause after the failing test and again after the change. If Done when and the Checks don't say what the test should "
-			+ "assert, ask rather than invent it. ",
-	},
+// Testing is two choices (settings.ts); each contributes one sentence, so a style is never a separate block of text.
+const TEST_FIRST = {
+	human: "Test first: guide a failing test before the change, saying what it should assert and where it goes within the assistance level; wait for the user to "
+		+ "write and run it, or to ask the model to run it, and say a failing run is expected; then guide the smallest change that passes. The user writes the test files. ",
+	model: "Test first: before changing code write one failing test for the next behaviour, run only that test, confirm it fails for the right reason and say a failing "
+		+ "run is expected; then make the smallest change that passes; refactor only if asked. Under After each small change, pause after the failing test and again after the change. ",
 };
-const RUN_TESTS = "When running tests, use the project's own documented command (package scripts, Makefile, README), only what covers the change; never "
-	+ "install a test framework or invent a command, and if there is none say so and report it as a verification gap. Don't propose a "
-	+ "testing change with pair_profile to justify writing tests. ";
+const ASSERT = "If Task outcomes, Done when and the Checks don't say what the test should assert, ask rather than invent it. ";
 
-// These methods create no tests on their own, so an agreed Done when or Check that needs a new one is a conflict to raise, not settle.
-const NEEDS_TEST = "If an agreed Done when or Check needs a new test, explain that need in one line and use pair_ask for explicit user authorization; don't write it "
-	+ "and don't skip it silently. Ask only for the needed tests and wait for the answer; it does not change the Testing profile. A Check that only names a command to run needs no new test. ";
+function testingRule(testing: Testing, human: boolean): string {
+	const covered = human ? "the user's saved edit" : "the model's change";
+	const write = testing.tests === "first" ? TEST_FIRST[human ? "human" : "model"] + ASSERT
+		: testing.tests === "with" ? (human ? "For each change say which test would cover it and where it goes, within the assistance level; the user writes the test files. "
+			: "Add or update tests for the requested change, nothing broader. ")
+		: `${human ? "Suggest" : "Write"} no new tests unless this user message asks. `;
+	const run = testing.running === "never" ? `Run no tests unless this user message asks${human ? "" : "; when returning changes, say what was not run"}. `
+		: testing.running === "each" ? `Run the project's tests that cover ${covered} after each change. `
+		: `Run the project's tests that cover ${covered} once, after the last edit, and only when no further work remains for this request or task; at an interim pause say they have not run yet. Do not re-run them without a change since. `;
+	return `Testing, ${presetOf(testing) ?? "custom"}: ${write}${run}`;
+}
+const RUN_TESTS = "When running tests, use the project's own documented command (package scripts, Makefile, README), only what covers the change; never "
+	+ "install a test framework or invent a command, and if there is none say so and report it as a verification gap. ";
+
+// These methods create no tests on their own; raise conflicts with agreed outcomes rather than silently settling them.
+const NEEDS_TEST = "If an agreed Task outcome, Done when or Check needs a new test, explain that need in one line and use pair_ask for explicit user authorization; don't write it "
+	+ "and don't skip it silently. Ask only for the needed tests and wait for the answer; it does not change the testing style. A Check that only names a command to run needs no new test. ";
 
 const guided = (guide: Guide) => ({
 	continue: "Continue from the latest explanation with the next bounded guidance step within the current task/request. "
@@ -113,8 +108,7 @@ export function pairContract(request: Request, profile: Profile, stale: boolean,
 		: "";
 	const assist = profile.assistance === "hints" && learns(profile) ? ASSISTANCE.hintsLearning : ASSISTANCE[profile.assistance];
 	// Guidance-only responses never edit, so they follow the user-driving wording whatever the profile says. Stale and paused requests run nothing.
-	const testing = (request.guide || profile.driver === "human" ? TESTING.human : TESTING.model)[profile.testing] + RUN_TESTS
-		+ (profile.testing === "on_request" || profile.testing === "run_existing" ? NEEDS_TEST : "");
+	const testing = testingRule(profile.testing, !!request.guide || profile.driver === "human") + RUN_TESTS + (profile.testing.tests === "asked" ? NEEDS_TEST : "");
 	const body = stale
 		? "This request was made before Pair changed (stopped, task or session). The model cannot act on it. Do not edit files or run "
 			+ "commands or use web tools; explain the interruption and ask the user to send a fresh request."

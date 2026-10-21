@@ -59,24 +59,25 @@ default tool names and lazy activation, without enabling disabled capabilities.
 Web-provider configuration and permission policy still apply; never put secrets
 or private code into external queries.
 
-## Pair, Specs and Learn
+## Pair and Specs
 
-`/pair` opens Home. Its three entries are **Pair**, **Specs** and **Learn**:
+`/pair` opens Home. Its two entries are **Pair** and **Specs**:
 
-- **Pair:** work with an approved spec, or without a spec after choosing a profile.
+- **Pair:** work with an approved spec, or without a spec. It starts at once on the
+  saved profile, or the starting one (**Coach**, **Light** testing), and asks no
+  profile questions first. The first message names the mode.
 - **Specs:** create, discuss and agree a plan before implementation.
-- **Learn:** the same pairing flow with Learning on and User driving. It does not
-  create another session or copy the spec.
+
+**Learn** is a mode of the profile, not a separate entry: choose it under Profile.
+Entering Pair never rewrites a saved profile.
 
 Home requires no profile and leaves ordinary Pi tools and writes unchanged.
 With a capable editor it also offers code presentation, which gives no edit
-access. Cancelling a new work/profile choice keeps the previous activity.
-`/pair <name>` opens or creates a spec directly, preserving its saved profile.
-Pair/Learn entry applies its explicit learning preset; task navigation, resume
-and next-session handoff keep the saved choice.
+access. `/pair <name>` opens or creates a spec directly, preserving its saved
+profile. Task navigation, resume and next-session handoff keep the saved choice.
 
-**Options** contains Home, Task list (with a selected spec), Profile (outside
-Spec) and Exit Pair. In the terminal, **Ctrl+Alt+O** or **`/pair:options`**
+**Options** contains Home, Task list (with a selected spec), Profile and Testing
+style (outside Spec) and Exit Pair. In the terminal, **Ctrl+Alt+O** or **`/pair:options`**
 opens Options whenever Pair is on. On macOS the terminal must send Option as
 Meta for this and Pi's other Alt shortcuts: in VS Code set
 `"terminal.integrated.macOptionIsMeta": true` (required for the integrated
@@ -105,34 +106,51 @@ prioritize the driver, user review and task over long names. Metrics stay separa
 
 ## Specs
 
-A spec lives in `.pi/pi-pair/specs/<name>.md`, with agreement/completion/profile
-state in `<name>.state.json`. Spec lists show newest first; completed specs stay
-under **Completed specs**. Markdown without companion state is not listed.
+Spec data, task stages and the profile live in
+`.pi/pi-pair/specs/<name>.state.json`. The matching `<name>.md` is a **generated
+view** for reading: make changes through discussions and menus, not by editing
+either file. Hand edits to Markdown are not imported and may be overwritten.
+**Show spec file** regenerates the view, including if it is missing. Lists show
+newest first; completed specs stay under **Completed specs**.
 
 1. Choose **Specs → New spec** and enter a name. Blank/cancelled input creates
-   nothing. The editor opens the saved file once; **Show spec file** is the
-   explicit later action. Task navigation does not reopen it automatically.
-2. **Set the goal…** sends the user's goal to the model, which writes the goal,
-   ordered task list and task sections. Spec plans; it cannot implement source
-   changes, run shell commands or delegate. Reading and installed web research
-   remain available. Routine save/progress confirmations do not add chat banners.
-3. A written task opens on its **Summary**. **Answer open questions** uses the
-   task's written questions directly from code, without another model call.
-   Answers are saved in the task. Answering all questions agrees that task;
-   partial answers stay at its menu. **Agree** can also agree a task with open
-   questions. Agreement does not approve the whole spec or start work.
-4. **Make changes…** from a task is task-scoped; from the list it is whole-spec
-   scoped. Saving a changed plan does not approve it. Only the user agrees tasks
-   and approves the spec. Source `edit`/`write` cannot change Pair's spec/state.
-5. **Approve spec**, available after at least one task is agreed, opens Profile.
-   Submit starts the first unfinished task; cancelling starts nothing and keeps
-   the spec approved. **Unapprove spec** returns to planning without losing task
-   agreements, completion or the saved profile. If all tasks are done, approval
-   stays at the menu without starting work.
-6. In Pairing, **Implement task** or **Implement task with instructions…** starts
+   nothing. The editor opens the generated view once; task navigation does not
+   reopen it automatically.
+2. **Set the goal…** produces task titles, short summaries and open questions.
+   Code rejects implementation detail and model-authored ordering at this stage.
+   Spec plans; it cannot implement source changes, run shell commands or delegate.
+   Reading and installed web research remain available.
+3. Open a task and choose **Discuss task…**. Iterate on its direction in chat;
+   investigate only what the current decision needs. **Answer open questions**
+   saves decisions locally, without a model call. Continue discussion explicitly
+   if needed. Answers never agree a task, even when every question is answered.
+4. Once its questions are settled, **Finalise task** compiles the discussion into
+   one concise **Task** implementation brief: outcome, agreed constraints,
+   observable verification and useful pointers. There is no fresh source/web
+   research in this step; saved task details remain available for dependency
+   checks. If new questions arise, code saves only those outline/decision updates,
+   leaving any existing brief untouched. After saving, compilation stops for user
+   review. Choose **Agree** separately; answers and model writes cannot agree.
+5. After **every task is agreed**, **Choose task order** lets the user select the
+   sequence and confirm **Save order**, without a model call. Task numbers are
+   stable IDs, not positions in the sequence. **Approve spec** is available only
+   after agreement and ordering. It starts the first unfinished task in the chosen
+   order on the saved profile, or the starting one; it asks no profile questions. **Unapprove spec** returns to planning without losing tasks,
+   completion or the profile.
+6. **Reopen discussion…** revisits an agreed task; **Make changes…** from the list
+   discusses the plan. Focused planning and implementation receive the selected
+   task plus other task summaries as an impact map, not every detailed plan.
+   `pair_read` fetches another saved task only when its detail is needed; it grants
+   no write access. Each related-task write still asks permission and shows the
+   proposed change. Existing briefs can be patched directly, without another
+   compilation. Edits need agreement again; unresolved questions leave a draft,
+   while a complete brief with settled decisions is ready to agree. Untouched
+   tasks retain agreement/completion. Goal changes reopen all tasks. Content
+   changes also require ordering and spec approval again.
+7. In Pairing, **Implement task** or **Implement task with instructions…** starts
    the chosen task under the profile. **Mark task as done** is a separate user
    action; **Reset task** corrects a mistaken mark. **Make changes…** reopens the
-   same plan for Spec editing, rather than implementing it automatically.
+   same plan for Spec discussion, rather than implementing it automatically.
 
 **Mark spec as done** is separate again: it moves the spec to Completed specs,
 keeping its records. With unfinished tasks, confirmation leaves those tasks
@@ -140,41 +158,76 @@ unfinished. **Restore** reopens the spec. **Delete spec** confirms deletion of
 both files after editor checks; Pair cannot undo it. Completing/deleting the
 active spec leaves Home.
 
-A task contains Summary, Task, Research, Proposed solution, Questions, Edge cases
-and Done when. Summary may fall back to the first Task paragraph. Questions use
-`- [ ] Q1:` and optional `  - Options: a | b | c`; edge cases use `- [ ] E1:` with
-Expected and Check outcomes. Spec says **what to verify**, not when tests must
-be written: that belongs to the profile. Manual task edits reopen its agreement;
-Goal edits reopen spec approval; Order is advice and reopens neither. Invalid
-Markdown/state blocks advancement. Saved-version and unsaved-buffer checks also
-protect spec updates; a stale rewrite cannot silently drop newer work.
+Questions use `- [ ] Q1:` and optional `  - Options: a | b | c`. New authoring
+uses only Summary, Task and Questions, rather than duplicating requirements in
+separate research/solution/checklist sections. Older saved sections remain
+readable and are not automatically deleted or rewritten. Spec says **what to
+verify**, not when tests must be written: that belongs to the testing style. Code owns task stages
+(draft, finalised, agreed, done) and an internal revision for delayed-action
+checks. There are no model-supplied content hashes. Invalid saved data blocks
+advancement; editor buffer checks and revision checks prevent stale actions
+from overwriting newer code-owned changes.
 
 ## Profile and user decisions
 
-The five Profile tabs are:
+Pair starts on a default profile and never asks for one first. Change it under
+**Options › Profile** (or `/pair --control profile`; Emacs `C-c C-s`). The Profile
+dialog has three tabs:
 
 | Tab | Choices and meaning |
 | --- | --- |
-| **Who's driving** | **User** writes code, or **Model** edits for the active requested work. |
-| **Assistance** | While User drives: **Hints**, **Examples**, or **Solution**. Covers code, investigation and debugging; does not affect Model driving. |
+| **Mode** | **Learn**: the user writes and the model explains concepts. **Coach**: the user writes and the model guides. **Delegate**: the model writes and the user reviews. |
+| **Help level** | While the user writes (Learn, Coach): **Hints**, **Examples** or **Solution**. Covers code, investigation and debugging; Delegate ignores it. |
 | **Model pauses** | **After each small change** or **After finishing the requested work**. Requested work is the latest user message or selected task; neither starts another task. |
-| **Learning** | **Off** or **On**. Adds concept explanations, not unsolicited quizzes or broader edit scope. Older profiles without this field mean Off. |
-| **Testing** | **Only when the user asks**, **Run existing tests**, **Add tests with changes**, or **Test first (TDD)**. Controls test creation/running, separately from pause timing. |
 
-Run existing tests adds no tests. Add tests with changes adds/runs relevant tests;
-Test first establishes a failing test before the smallest passing change. With
-User driving, the user writes test files and the model guides within Assistance.
-Testing defaults to Run existing tests; it is a required saved field. These are
-model instructions, not a test-command sandbox. Runtime file safety checks always
-run independently of the Testing choice.
+Learn adds concept explanations, not unsolicited quizzes or broader edit scope. A
+mode sets only who writes and whether concepts are explained; it leaves help,
+pauses and testing as they were.
+
+### Testing style
+
+The testing style is chosen apart from the profile, on a page of ticks under **Options ›
+Testing style** (or the task list's **Testing style** row):
+
+```text
+[x] Light · run existing tests once, when work is handed back
+[ ] Hands-off · no tests unless asked
+[ ] With changes · add tests with each change, run them when work is handed back
+[ ] TDD · test first, run after every change
+────────
+[ ] Write new tests with each change
+[ ] Write the test before the change
+[x] Run existing tests
+[ ] Run after every change (unticked: once, when work is handed back)
+Save testing
+```
+
+Ticking a style sets the parts it names, so ticking **TDD** ticks all four. Any part
+can still be changed; when no style matches, the profile reads `tests: custom`.
+A part's dependencies follow it: **Write the test before the change** needs the
+tests to be written and run, and **Run after every change** needs running, so
+unticking what another part needs unticks that part too.
+
+Every `[ ]` row ticks the same way everywhere: **Enter** or **Space** (terminal and VS
+Code), **RET** or **SPC** (Emacs), and the cursor stays on the row. **Save testing**
+keeps the result (Emacs `C-c C-c` does too); **← Back** or **Esc** keeps what was
+saved. The saved choice is stored as two settings, new tests (only when asked, with
+each change, or first) and running (never, once when work is handed back, or after
+every change). Test first always runs tests at least once. The model runs tests when handing work back,
+not at every pause, and does not re-run them without a change since; with User
+driving it guides and the user writes the test files. These are model
+instructions, not a test-command sandbox. Runtime file safety checks always run
+independently of the testing choice. The model cannot propose testing changes.
 
 Selections are unsaved until **Submit**; Cancel saves nothing. `(current)` marks
 the saved value, `(proposed)` a model proposal. Submitted settings apply to the
-**next user message or task start**, except switching to **User** stops model
-edits immediately. Switching back never revives old edit access. With a spec,
-the profile is saved there; without one it lasts for the session. `pair_profile`
-only proposes a change and reason; it cannot submit for the user or change the
-permission policy.
+**next user message or task start**, except leaving **Delegate**, which stops
+model edits immediately. Switching back never revives old edit access. With a
+spec, the profile is saved there; without one it is kept with the session and
+survives a reload. Specs saved with the earlier testing names (`on_request`,
+`run_existing`, `alongside`, `test_first`) read as Hands-off, Light, With changes
+and TDD. `pair_profile` only proposes a mode, help level or pause choice with a
+reason; it cannot submit for the user or change the permission policy.
 
 Real model-authored decisions use an explicit **Pair question**, not a question
 hidden at the end of a reply. `pair_ask` offers one to five questions with two to
@@ -191,9 +244,9 @@ input leaves the specific action blocked until fresh user instructions; only a
 low-risk assumption within existing authority may be stated and used. Late
 answers cannot transfer to another request, session, task or profile. An answer
 is not task approval, a tool permission, a profile switch or unrelated edit/test
-authorization. Under a restrictive Testing choice, required new tests need explicit
+authorization. Under a restrictive testing style, required new tests need explicit
 user authorization through this same question UI; the answer does not change the
-Testing profile. Prompt instructions guide this behaviour; Pair does not classify
+testing style. Prompt instructions guide this behaviour; Pair does not classify
 assistant prose or mechanically force every possible question into a dialog.
 
 ### Learn's response chooser
@@ -270,7 +323,7 @@ Four events stay separate:
    changes and actual checks once. `pair_report` records implemented or blocked
    task work, not every interim pause, and never starts an independent model
    self-review. The user inspects the changes and check results.
-3. **Testing:** follows the Testing choice, explicit user authorization and normal
+3. **Testing:** follows the testing style, explicit user authorization and normal
    permissions—not a review notice or a claim that code is correct.
 4. **Complete:** only the user marks the task done. Reporting implementation,
    presenting changes, passing checks and approving a plan do not do that.
@@ -303,7 +356,7 @@ currently has no preview support.
 
 | Frontend | Current support |
 | --- | --- |
-| Pi terminal | Pair/Spec/Learn, questions and normal guarded source tools; no unsaved-buffer visibility without a configured editor. |
+| Pi terminal | Pair, Specs, questions and normal guarded source tools; no unsaved-buffer visibility without a configured editor. |
 | [Emacs add-on](editors/emacs/README.md) | Separate add-on for [pi.el](https://github.com/Cmdv/pi.el) 0.2.0+, Emacs 29.1+; RPC questions, buffer safety, highlights and notes. |
 | [VS Code companion preview](editors/vscode/README.md) | Pi terminal plus **Pi Pair: Start**; file opening, unsaved-buffer checks, native highlights and a lower pane with compact locations, wrapped explanations and note replies. No native Comments view is required. Dirty/uncheckable buffers block guarded writes. |
 | [Zed](editors/zed/README.md) | Planned, not verified support. |

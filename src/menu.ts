@@ -3,7 +3,9 @@ import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi
 
 export type MenuResult = "back" | "closed" | "done";
 export type MenuAction = MenuResult | "stay" | "parent" | void;
-export type MenuRow = { label: string; action?: () => MenuAction | Promise<MenuAction> };
+export type MenuRow = { label: string; action?: () => MenuAction | Promise<MenuAction>; save?: boolean };
+/** A row that starts [ ] or [x] can be ticked: Enter and Space do the same, and the cursor stays on it. */
+export const isTick = (label: string | undefined) => !!label && /^\[[ x]\] /.test(label);
 const BACK = "← Back";
 
 /** Busy command dialogs use Pi's own components as overlays, leaving tool-owned selectors underneath intact. */
@@ -179,7 +181,7 @@ function terminalMenu(ctx: MenuContext, title: string, options: string[], select
 				else if (matchesKey(data, Key.left) && options.includes(BACK)) done(BACK);
 				else if (keys.matches(data, "tui.select.up") || data === "k") move(-1);
 				else if (keys.matches(data, "tui.select.down") || data === "j") move(1);
-				else if (keys.matches(data, "tui.select.confirm")) {
+				else if (keys.matches(data, "tui.select.confirm") || (data === " " && isTick(selectable[selection.row]?.label))) {
 					done(selectable[selection.row]?.label);
 					if (title === "Options" && selectable[selection.row]?.label !== "Profile") pages.replace();
 				}
@@ -227,7 +229,9 @@ export async function menu(ctx: Pick<ExtensionContext, "ui"> & Partial<Pick<Exte
 		if (!live() || choice === undefined) return "closed";
 		if (parent && choice === BACK) return "back";
 		if (/^─+$/.test(choice)) continue; // Plain-select frontends can choose a separator; it does nothing.
-		const row = offered.find((row) => row.label === choice);
+		// Emacs answers a tick with the row's label behind U+001E, and C-c C-c with U+0006 for the row that saves.
+		const row = choice === "\x06" ? offered.find((row) => row.save) : offered.find((row) => row.label === choice.replace(/^\x1e/, ""));
+		if (!row && choice === "\x06") continue;
 		if (!row) return "closed";
 		const result = await row.action?.();
 		if (!live()) return "closed";

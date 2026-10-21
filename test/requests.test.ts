@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { pairContract, type Request } from "../src/requests.ts";
 import type { Profile } from "../src/settings.ts";
 
-const profile = (driver: Profile["driver"], assistance: Profile["assistance"] = "hints", checkpoint: Profile["checkpoint"] = "each_step", learning: Profile["learning"] = "off", testing: Profile["testing"] = "run_existing"): Profile =>
+const profile = (driver: Profile["driver"], assistance: Profile["assistance"] = "hints", checkpoint: Profile["checkpoint"] = "each_step", learning: Profile["learning"] = "off", testing: Profile["testing"] = { tests: "asked", running: "handback" }): Profile =>
 	({ driver, assistance, checkpoint, learning, testing });
 const request: Request = { id: 7, generation: 3, text: "Explain first, then let me try.", task: "1: Backoff" };
 const ALWAYS = [/^Request 7; this contract is for this request only\.$/m, /Do only what the user asked: no other changes or actions, even small or helpful-looking ones/,
@@ -29,7 +29,7 @@ test("contracts retain the developer's scope and explicit instructions under eit
 
 test("decisions use Pair questions without expanding scope or duplicating Learn's chooser", () => {
 	for (const driver of ["human", "model"] as const) {
-		const text = pairContract(request, profile(driver, "solution", "after_slice", "off", "on_request"), false, true);
+		const text = pairContract(request, profile(driver, "solution", "after_slice", "off", { tests: "asked", running: "never" }), false, true);
 		assert.match(text, /Use pair_ask for real user decisions or explicit authorization/);
 		assert.match(text, /Wait for a required answer before dependent work/);
 		assert.match(text, /Inspect code instead of asking what it can answer/);
@@ -37,7 +37,7 @@ test("decisions use Pair questions without expanding scope or duplicating Learn'
 		assert.match(text, /On skip\/cancel, do not reopen the question in chat or another Pair call/);
 		assert.match(text, /does not approve a task, grant tool permissions, switch a profile/);
 		assert.match(text, /Without an interactive question surface.*clearly labelled Pair question in text/);
-		assert.match(text, /use pair_ask for explicit user authorization.*wait for the answer; it does not change the Testing profile/);
+		assert.match(text, /use pair_ask for explicit user authorization.*wait for the answer; it does not change the testing style/);
 		assert.doesNotMatch(text, /answer in chat/);
 	}
 });
@@ -45,7 +45,7 @@ test("decisions use Pair questions without expanding scope or duplicating Learn'
 test("while the developer drives, assistance covers code, investigation and debugging, and each checkpoint is defined", () => {
 	const human = (assistance: Profile["assistance"], checkpoint: Profile["checkpoint"] = "each_step", show = true) =>
 		pairContract(request, profile("human", assistance, checkpoint), false, show);
-	assert.match(human("hints"), /^Profile: user drives · hints · After each small change · tests: Run existing tests\.$/m);
+	assert.match(human("hints"), /^Profile: user drives · hints · After each small change · tests: Light\.$/m);
 	assert.match(human("hints"), /The user drives: don't edit files\./);
 	assert.match(human("hints"), /Assistance covers code, investigation and debugging\./);
 	assert.match(human("hints", "each_step", false), /Annotated presentation is unavailable: explain the relevant code with path:line in text\./);
@@ -85,7 +85,7 @@ test("while the model drives, permissions own approvals; it annotates, reports a
 		assert.match(text, /Immediately report failures, interruptions, later external changes and material verification gaps/);
 		assert.match(text, /not for every interim pause/);
 		assert.match(text, /presenting\/annotating existing code changes nothing, so it is not reportable work; never call pair_report/);
-		assert.match(text, /Pausing, presenting changes for user review and the user marking a task complete are separate events\. Testing, run existing tests:/);
+		assert.match(text, /Pausing, presenting changes for user review and the user marking a task complete are separate events\. Testing, Light:/);
 		assert.doesNotMatch(text, /Testing cadence is separate|implemented and checked/);
 	}
 	assert.match(pairContract({ ...request, task: undefined }, profile("model"), false, true), /Without a spec, present the current user request's changes for user review/);
@@ -97,7 +97,7 @@ test("learning is a separate preference: it adds concept guidance without compul
 	const learn = (driver: Profile["driver"], assistance: Profile["assistance"] = "hints") =>
 		pairContract(request, profile(driver, assistance, "each_step", "on"), false, true);
 	// It is an independent dimension in the status line.
-	assert.match(learn("human"), /^Profile: user drives \u00b7 hints \u00b7 After each small change \u00b7 learning \u00b7 tests: Run existing tests\.$/m);
+	assert.match(learn("human"), /^Profile: user drives \u00b7 hints \u00b7 After each small change \u00b7 learning \u00b7 tests: Light\.$/m);
 	// Learning-on hints drop the mandatory hypothesis so assessment stays opt-in; non-learning hints keep it.
 	assert.match(learn("human"), /Hints: point to where to look, without code that completes the step\./);
 	assert.doesNotMatch(learn("human"), /ask for the user's hypothesis/);
@@ -176,50 +176,62 @@ test("stale or paused requests read only, whatever the profile", () => {
 	for (const text of [stale, paused]) assert.doesNotMatch(text, /Testing, |When running tests/);
 });
 
-const METHODS = { on_request: "only when the user asks", run_existing: "run existing tests", alongside: "add tests with changes", test_first: "test first" } as const;
+type Testing = Profile["testing"];
+const STYLES: Record<string, Testing> = {
+	Light: { tests: "asked", running: "handback" }, "Hands-off": { tests: "asked", running: "never" },
+	"With changes": { tests: "with", running: "handback" }, TDD: { tests: "first", running: "each" },
+};
 
-test("each driver and method carries exactly its own testing sentence, for create and run, and no other method's", () => {
-	for (const driver of ["human", "model", "guide"] as const) for (const testing of Object.keys(METHODS) as (keyof typeof METHODS)[]) {
+test("each driver and style carries exactly one testing sentence naming its style", () => {
+	for (const driver of ["human", "model", "guide"] as const) for (const [name, testing] of Object.entries(STYLES)) {
 		const text = pairContract(driver === "guide" ? { ...request, guide: "hint" } : request, profile(driver === "human" ? "human" : "model", "solution", "each_step", "off", testing), false, true);
-		const own = `Testing, ${METHODS[testing]}:`;
-		assert.equal(text.split("Testing, ").length - 1, 1, `${driver} ${testing}: one testing sentence`);
-		assert.ok(text.includes(own), `${driver} ${testing}`);
-		assert.match(text, /^Profile: .* · tests: [^.]*(\(TDD\))?\.$/m);
-		// How to run, and what not to do, comes with every method.
+		assert.equal(text.split("Testing, ").length - 1, 1, `${driver} ${name}: one testing sentence`);
+		assert.ok(text.includes(`Testing, ${name}:`), `${driver} ${name}`);
+		assert.match(text, new RegExp(`^Profile: .* · tests: ${name}\\.$`, "m"));
+		// How to run, and what not to do, comes with every style; pair_profile no longer touches testing, so nothing forbids proposing it.
 		assert.match(text, /When running tests, use the project's own documented command.*never install a test framework or invent a command.*say so and report it as a verification gap/s);
-		assert.match(text, /Don't propose a testing change with pair_profile to justify writing tests/);
-		for (const pattern of ALWAYS) assert.match(text, pattern, `${driver} ${testing}`);
+		assert.doesNotMatch(text, /pair_profile to justify writing tests/);
+		for (const pattern of ALWAYS) assert.match(text, pattern, `${driver} ${name}`);
 	}
+	// Two parts that match no style are named custom.
+	assert.match(pairContract(request, profile("model", "hints", "each_step", "off", { tests: "with", running: "each" }), false, true), /Testing, custom:/);
 });
 
-test("model driving: when tests are created and when they are run, per method", () => {
-	const model = (testing: Profile["testing"], checkpoint: Profile["checkpoint"] = "after_slice") =>
+test("model driving: when tests are written and when they are run", () => {
+	const model = (testing: Testing, checkpoint: Profile["checkpoint"] = "after_slice") =>
 		pairContract(request, profile("model", "solution", checkpoint, "off", testing), false, true);
-	// E4: only when I ask still yields to a message that asks.
-	assert.match(model("on_request"), /write and run no tests unless this user message asks for them; state what was not run when returning changes for user review/);
-	assert.match(model("run_existing"), /run the project's own tests that cover the model's change once at each pause, not after every edit; add, edit or delete no tests unless this message asks/);
-	assert.match(model("alongside"), /add or update tests for the model's requested change, nothing broader, and run them with the existing tests that cover the change once at each pause/);
-	// E2: a deliberate red run is named, and each phase pauses under After each small change.
-	assert.match(model("test_first"), /write one failing test for the next behaviour, run it, confirm it fails for the right reason and say a failing run is expected; then make the smallest change that passes and run again; refactor only if asked/);
-	assert.match(model("test_first", "each_step"), /Under After each small change, pause after the failing test and again after the change/);
-	// Checkpoint still decides the stop; the testing sentence does not replace it.
-	assert.match(model("test_first", "each_step"), /After each small change: make one small change for this request, then pause/);
-	assert.match(model("on_request"), /Call pair_report when returning task work as implemented with the checks the testing method calls for, or blocked/);
+	// New tests: only when asked, with the change, or first.
+	assert.match(model(STYLES.Light), /Write no new tests unless this user message asks/);
+	assert.match(model(STYLES["With changes"]), /Add or update tests for the requested change, nothing broader/);
+	assert.match(model(STYLES.TDD), /write one failing test for the next behaviour, run only that test, confirm it fails for the right reason and say a failing run is expected; then make the smallest change that passes; refactor only if asked/);
+	assert.match(model(STYLES.TDD, "each_step"), /Under After each small change, pause after the failing test and again after the change/);
+	// Running: the trigger is handing work back, not a pause.
+	assert.match(model(STYLES["Hands-off"]), /Run no tests unless this user message asks; when returning changes, say what was not run/);
+	assert.match(model(STYLES.Light), /once, after the last edit, and only when no further work remains for this request or task; at an interim pause say they have not run yet\. Do not re-run them without a change since/);
+	assert.match(model(STYLES.TDD), /Run the project's tests that cover the model's change after each change/);
+	assert.doesNotMatch(model(STYLES.Light), /once at each pause/);
+	// The pause choice decides the stop; the testing sentence does not replace it.
+	assert.match(model(STYLES.TDD, "each_step"), /After each small change: make one small change for this request, then pause/);
+	assert.match(model(STYLES.Light), /Call pair_report when returning task work as implemented with the checks the testing method calls for, or blocked/);
+	// Only a style that writes no tests needs the authorization route for a Check that wants one.
+	assert.match(model(STYLES.Light), /use pair_ask for explicit user authorization/);
+	assert.doesNotMatch(model(STYLES["With changes"]), /use pair_ask for explicit user authorization/);
 });
 
 test("user driving: the model guides tests and never writes them, at every assistance level", () => {
 	for (const assistance of ["hints", "examples", "solution"] as const) {
-		const human = (testing: Profile["testing"]) => pairContract(request, profile("human", assistance, "each_step", "off", testing), false, true);
-		assert.match(human("on_request"), /don't suggest, write or run tests unless this user message asks for them/);
-		assert.match(human("run_existing"), /once at each pause the model may run the project's own tests that cover the user's saved edit and report the result; suggest no new tests unless asked/);
-		assert.match(human("alongside"), /say which test would cover it and where it goes, within the assistance level.*the user writes the test files/);
-		// E5: what to assert and where is bounded by the assistance level already in the contract.
-		assert.match(human("test_first"), /guide a failing test before the change, saying what it should assert and where it goes within the assistance level; wait for the user to write and run it, or to ask the model to run it, and say a failing run is expected/);
-		assert.match(human("test_first"), /The user writes the test files/);
-		assert.match(human("test_first"), new RegExp({ hints: "Hints:", examples: "Examples:", solution: "Solution:" }[assistance]));
+		const human = (testing: Testing) => pairContract(request, profile("human", assistance, "each_step", "off", testing), false, true);
+		assert.match(human(STYLES.Light), /Suggest no new tests unless this user message asks/);
+		assert.match(human(STYLES.Light), /Run the project's tests that cover the user's saved edit once, after the last edit, and only when no further work remains/);
+		assert.match(human(STYLES["Hands-off"]), /Run no tests unless this user message asks\./);
+		assert.match(human(STYLES["With changes"]), /say which test would cover it and where it goes, within the assistance level; the user writes the test files/);
+		// What to assert and where is bounded by the assistance level already in the contract.
+		assert.match(human(STYLES.TDD), /guide a failing test before the change, saying what it should assert and where it goes within the assistance level; wait for the user to write and run it, or to ask the model to run it, and say a failing run is expected/);
+		assert.match(human(STYLES.TDD), /The user writes the test files/);
+		assert.match(human(STYLES.TDD), new RegExp({ hints: "Hints:", examples: "Examples:", solution: "Solution:" }[assistance]));
 	}
-	// E7: learning adds no testing quiz, and its sentence is unchanged.
-	const learning = pairContract(request, profile("human", "hints", "each_step", "on", "test_first"), false, true);
+	// Learning adds no testing quiz, and its sentence is unchanged.
+	const learning = pairContract(request, profile("human", "hints", "each_step", "on", STYLES.TDD), false, true);
 	assert.match(learning, /Learning is on: explain the concept this step needs/);
-	assert.doesNotMatch(learning.match(/Testing, test first:(.*?)Learning is on/s)?.[1] ?? "quiz", /quiz/i);
+	assert.doesNotMatch(learning.match(/Testing, TDD:(.*?)Learning is on/s)?.[1] ?? "quiz", /quiz/i);
 });

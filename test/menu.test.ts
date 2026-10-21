@@ -9,6 +9,8 @@ import pair from "../src/index.ts";
 import { contextRows, controlContext, menu, MenuPages, pageContext, type MenuResult, type MenuRow } from "../src/menu.ts";
 import { askTabs } from "../src/ask.ts";
 import { profileFrom, profileQuestions, STARTING } from "../src/settings.ts";
+import { seedSpec } from "./fixtures/spec.ts";
+import { loadSpec } from "../src/proposals.ts";
 
 function tree(picks: (string | undefined)[]) {
 	const seen: { title: string; rows: string[] }[] = [];
@@ -417,7 +419,7 @@ test("owned Profile tabs preserve choices and focus across Options and narrow re
 	const profile = askTabs(h.ctx.ui, questions, undefined, "Pair › Profile", { ctx: h.ctx, pages, live: () => true });
 	await tick();
 	h.key("\x1b[C"); h.key("\x1b[C"); // Checkpoint
-	h.key(DOWN); h.key(ENTER); // after_slice; advance to Learning
+	h.key(DOWN); h.key(ENTER); // after_slice; advance to Submit
 	h.key("\x1b[D");
 	assert.match(h.screen(), /❯ 2\. After finishing the requested work/);
 	const options = menu(h.ctx, ["Options"], () => [{ label: "Home" }], () => true, undefined, undefined, pages);
@@ -429,14 +431,57 @@ test("owned Profile tabs preserve choices and focus across Options and narrow re
 	h.terminal.columns = 40; h.terminal.rows = 16;
 	dialogFrame(h);
 	assert.match(h.screen(), /❯ 2\. After finishing the requested work/);
-	h.key("\x1b[C"); h.key("\x1b[C"); // Testing
-	h.key(DOWN); h.key(DOWN); h.key(ENTER); // alongside; Submit
+	h.key("\x1b[C"); // Submit
 	h.key(ENTER);
 	const chosen = profileFrom(STARTING, await profile)!;
 	assert.equal(chosen.checkpoint, "after_slice");
-	assert.equal(chosen.testing, "alongside");
+	assert.deepEqual(chosen.testing, STARTING.testing); // Testing is not a tab of this dialog.
 	assert.deepEqual(h.mounts, [false]);
 	assert.equal(h.screen(), "chat draft");
+});
+
+test("a [ ] row ticks the same with Enter and Space, the cursor stays on it, and Save is a row", async () => {
+	const h = terminal(), pages = new MenuPages();
+	const ticks = [false, false];
+	let saved = false;
+	const row = (i: number, text: string) => ({ label: `${ticks[i] ? "[x]" : "[ ]"} ${text}`, action: () => { ticks[i] = !ticks[i]; return "stay" as const; } });
+	const page = menu(h.ctx, ["Pair", "Testing style"], () => [row(0, "One"), row(1, "Two"), { label: "Save", save: true, action: () => { saved = true; return "closed" as const; } }],
+		() => true, undefined, undefined, pages);
+	await tick();
+	h.key(DOWN); h.key(" "); // Space ticks the second row
+	await tick();
+	assert.deepEqual(ticks, [false, true]);
+	assert.match(h.screen(), /→ \[x\] Two/); // The cursor stays on the row it ticked.
+	h.key(ENTER); // Enter ticks it the same way
+	await tick();
+	assert.deepEqual(ticks, [false, false]);
+	assert.match(h.screen(), /→ \[ \] Two/);
+	h.key(DOWN); h.key(" "); // Space on a row that is not a [ ] row does nothing
+	await tick();
+	assert.equal(saved, false);
+	h.key(ENTER);
+	assert.equal(await page, "closed");
+	assert.equal(saved, true);
+});
+
+test("frontends that tick a row answer with its label behind U+001E, and C-c C-c saves with U+0006", async () => {
+	const ticks = [false, true];
+	const row = (i: number, text: string) => ({ label: `${ticks[i] ? "[x]" : "[ ]"} ${text}`, action: () => { ticks[i] = !ticks[i]; return "stay" as const; } });
+	let saved = false;
+	const rows = (withSave: boolean) => () => [row(0, "One"), row(1, "Two"), ...(withSave ? [{ label: "Save", save: true, action: () => { saved = true; return "closed" as const; } }] : [])];
+	const answers = ["\x1e[ ] One", "\x1e[x] Two", "\x06"];
+	const seen: string[][] = [];
+	const ui = { select: async (_title: string, options: string[]) => { seen.push(options); return answers.shift(); } };
+	assert.equal(await menu({ ui } as any, ["Pair", "Testing style"], rows(true), () => true), "closed");
+	assert.deepEqual(ticks, [true, false]);
+	assert.equal(saved, true);
+	assert.deepEqual(seen.map((options) => options.slice(0, 2)), [["[ ] One", "[x] Two"], ["[x] One", "[x] Two"], ["[x] One", "[ ] Two"]]);
+	// Without a row that saves, U+0006 is ignored and the page stays open.
+	const quiet = ["\x06", "\x1e[x] One", undefined];
+	const again = { select: async () => quiet.shift() };
+	assert.equal(await menu({ ui: again } as any, ["Pair", "Testing style"], rows(false), () => true), "closed");
+	assert.deepEqual(ticks, [false, false]);
+	assert.deepEqual(quiet, []);
 });
 
 test("owned questions and inputs retain unfinished text, cursor and IME focus through Options", async () => {
@@ -487,7 +532,7 @@ test("protected tool questions stay independent of busy owned input, abort and c
 	assert.deepEqual(await question, [{ answer: "A!B", typed: true }]);
 	const already = new AbortController(); already.abort();
 	assert.deepEqual(await askTabs(h.ctx.ui, profileQuestions(STARTING), already.signal, "Pair › Profile",
-		{ ctx: h.ctx, pages, live: () => true }), Array(5).fill(null));
+		{ ctx: h.ctx, pages, live: () => true }), Array(3).fill(null));
 	assert.equal(h.screen(), "chat draft");
 });
 
@@ -508,7 +553,7 @@ test("backend Profile returns to its menu; Options preserves answers; the strip 
 	await tick();
 	h.key(DOWN); h.key(ENTER); // Profile while Profile is already open: no duplicate page.
 	await interrupted;
-	assert.match(h.screen(), /Learning support/);
+	assert.match(h.screen(), /Check user answers/); // The unsaved choices are still on the open Profile page.
 	h.key(ESC);
 	await options;
 	assert.match(h.screen(), /→ Specs/);
@@ -556,7 +601,7 @@ test("written spec questions use the owned frame and save only a submitted answe
 	const created = h.run("Flow");
 	await tick(); h.key(ESC); await created;
 	const file = join(h.cwd, ".pi/pi-pair/specs/flow.md");
-	writeFileSync(file, "# Flow\n\n## Goal\nFixture scope.\n\n## 1: Scope\n### Task\nChoose scope.\n### Proposed solution\nAsk explicitly.\n### Questions\n- [ ] Q1: Which files?\n  - Options: One | All\n### Done when\nAn answer is recorded.\n");
+	seedSpec(file, "# Flow\n\n## Goal\nFixture scope.\n\n## 1: Scope\n### Task\nChoose scope.\n### Proposed solution\nAsk explicitly.\n### Questions\n- [ ] Q1: Which files?\n  - Options: One | All\n### Done when\nAn answer is recorded.\n");
 	const opened = h.run("Flow");
 	await tick(); h.key(ENTER); await tick(); h.key(ENTER); await tick();
 	assert.match(h.screen(), /Home › Spec › flow › Task 1[\s\S]*Which files/);
@@ -567,10 +612,12 @@ test("written spec questions use the owned frame and save only a submitted answe
 	await tick(); h.key(ESC); await options;
 	assert.match(h.screen(), /User answer: src/);
 	h.key(ENTER);
-	await shows(h, /1\. Scope · agreed/);
+	await shows(h, /Scope · finalised/);
+	assert.deepEqual(h.sent, [], "saving an answer makes no model request");
+	assert.equal(loadSpec(file).state.tasks[1], "finalised");
+	h.key(ESC); await opened;
 	assert.match(readFileSync(file, "utf8"), /- \[x\] Q1: Which files\?/);
 	assert.match(readFileSync(file, "utf8"), /Answer: src/);
-	h.key(ESC); await opened;
 });
 
 test("model Profile proposals remain independent from busy Options and keep their cancellation semantics", { timeout: 5000 }, async (t) => {

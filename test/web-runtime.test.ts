@@ -27,7 +27,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 			const offered: string[][] = [];
 			const seen: any[][] = [];
 			let script: any[][] = [];
-			let driver = mode === "model" ? "Model" : "User";
+			let driver = mode === "model" ? "Delegate" : "Coach";
 			let pairingMenus = 0;
 			const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 			const agentDir = join(cwd, "agent");
@@ -73,6 +73,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 					: title.includes("How much help should the model give while the user writes code?") || title.includes("When should the model pause?") ? options[0] : undefined,
 			} as unknown as ExtensionUIContext });
 			await session.prompt(mode === "spec" ? "/pair research" : "/pair");
+			if (mode === "model") await session.prompt("/pair --control profile"); // Pairing starts as Coach; the mode is chosen under Options.
 			for (const name of enabled) assert.equal(session.getActiveToolNames().includes(name), activation === "eager", name);
 			if (activation !== "eager") assert.ok(session.getActiveToolNames().includes("web_enable"));
 			assert.ok(!session.getActiveToolNames().includes("web_delete"));
@@ -94,7 +95,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 			assert.equal(result("denied")?.isError, true);
 			assert.match(text(result("denied")), /Denied by web policy/);
 			assert.equal(result("unrelated")?.isError, true);
-			const canWrite = mode !== "spec" && driver === "Model";
+			const canWrite = mode !== "spec" && driver === "Delegate";
 			assert.equal(result("unconfirmed")?.isError, !canWrite);
 			assert.equal(existsSync(join(cwd, "unconfirmed.txt")), canWrite);
 			if (mode === "spec") {
@@ -103,7 +104,7 @@ for (const mode of ["human", "model", "spec"] as const) {
 				if (activation === "dynamic without fetching") assert.ok(!contract.includes('"fetch_content"'));
 				assert.ok(!session.getActiveToolNames().includes("bash"));
 			} else {
-				driver = driver === "User" ? "Model" : "User";
+				driver = driver === "Coach" ? "Delegate" : "Coach";
 				await session.prompt("/pair --control profile");
 			}
 			// Settling, switching profiles and a new request must not discard tools the loader enabled.

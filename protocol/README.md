@@ -232,7 +232,14 @@ chat keyboard focus. Refresh a visiting buffer only if it has no unsaved changes
 never revert a modified buffer. No highlighting or scratch representation is
 required. Acknowledge only after opening. The core requests this on initial
 spec creation or the explicit **Show spec file** action. Task/list navigation
-and model turns do not automatically reopen the spec.
+and model turns do not automatically reopen the spec. The Markdown is a generated
+view of code-owned data in the matching `.state.json`; hand edits to the view
+are not imported and may be overwritten. Opening a spec view does not approve
+or implement it. Stages, agreement and ordering remain backend-owned; these
+use the existing menus, not new editor protocol methods. Written question answers
+save locally and return to the task menu without a model request. Compilation
+saves a compact Task brief (or missing questions only), then stops for explicit
+user review; it does not trigger a fresh research pass.
 
 ## Buffer state
 
@@ -260,9 +267,9 @@ uncheckable buffers fail, rather than fabricating clean state. A possible case
 alias without a disk identity is treated conservatively as open/modified. Neither
 buffer inspection nor file opening saves, formats or reverts a document.
 
-The core checks the active spec and companion state before every write and
-before approval, and each target file just before a model `edit` or `write`
-lands. Modified buffers, an expected but unavailable editor connection,
+The core checks the generated spec view and authoritative state before model
+spec writes and approval, and each target file just before a model `edit` or
+`write` lands. Modified buffers, an expected but unavailable editor connection,
 unavailable capability, failed/cancelled requests or malformed replies block
 the write. With no configured editor, there is no view of unsaved editor text;
 that is distinct from a failed advertised editor. The model cannot edit the spec
@@ -329,7 +336,9 @@ never rewrite an unbound `/pair --control …` action as the bare Menu shortcut.
 Actions are `menu`, `approve`, `tasks`, `profile`, `respond`, `exit`, `next` and `clear`.
 All take no further arguments except `clear`, which requires `all` or annotation
 IDs. Whenever Pair is on, `menu` opens an Options chooser containing
-Home, Task list (only with a selected spec), Profile (outside Spec) and Exit Pair. It does not append these
+Home, Task list (only with a selected spec), Profile and Testing style (outside Spec) and Exit Pair.
+Testing style has no control action of its own: it is a row of Options (and of the task list),
+so a frontend needs no new binding to offer it. It does not append these
 actions to normal task menus. `/pair` opens Home and `/pair <name>` opens a spec. `--control` is
 reserved at the start of the arguments; unknown/malformed controls are refused
 without starting an activity or a model turn. Retired `/pair:*` input is also
@@ -360,7 +369,7 @@ means all tasks were marked complete, not that the spec was closed or changes
 reviewed. No-spec Pairing omits task progress; home and Spec omit profile settings.
 **Ready for user review** follows an actual presentation of model changes, not every
 finished response, and clears on the next request without changing completion.
-**Assistance** appears only for the User-driving profile. Settings remain
+**Assistance** appears only for the User-driving modes (Learn, Coach). Settings remain
 subject to next-request timing; status text is never a grant.
 
 The Emacs add-on uses the existing status/widget hooks: one compact context/control
@@ -373,11 +382,22 @@ The raw RPC widget remains availability data for direct-control guards. Narrow
 layouts prioritize driver and **User review** over long names/secondary
 settings; full text stays in help. No new wire envelope is introduced.
 
-The profile dialog is an `ask` with a breadcrumb `title` and five `closed`
-questions covering who drives, assistance, checkpoint, the independent
-**Learning** preference and, last, **Testing**, whose options are marked
-`(current)` or `(proposed)`. Five is the most one `ask` allows, so the dialog
-has no room for another tab.
+The profile dialog is an `ask` with a breadcrumb `title` and three `closed`
+questions: **Mode** (Learn, Coach or Delegate), **Help level** and **Model pauses**,
+whose options are marked `(current)` or `(proposed)`.
+
+The testing style is not an `ask`: it is an ordinary menu page (`select`) titled
+`Pair › … › Testing style`, reached from the Options and task-list rows. **Tick rows:** a
+row whose label starts `[ ] ` or `[x] ` can be ticked, and every tick behaves the same
+way. A frontend that ticks a row answers with that row's label, optionally behind
+U+001E, and the core treats both forms as a tick, refreshes the page and sends it
+again; the frontend should reselect the ticked row when the page reopens. U+0006
+(C-c C-c in Emacs) answers the page's save row. A plain label answer also ticks, so a
+frontend that knows nothing about tick rows still works. The terminal UI keeps the
+cursor row itself. Model proposals never include testing.
+
+Without a spec, the session's profile is stored in the `pi-pair` session entry
+(`loose`) and restored with Pair's other state, so a reload keeps it.
 
 For user-driving with **Learning on**, core schedules one ordinary `select` after
 an eligible guidance/review request settles, outside the notification lifecycle.

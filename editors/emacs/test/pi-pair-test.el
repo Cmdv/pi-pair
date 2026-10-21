@@ -404,6 +404,50 @@
                     ((questions . [((label . "A label far too long") (question . "x") (options . ["a" "b"]))]))))
       (should-not (alist-get 'ok (pi-test--adapter session "ask" args))))))
 
+(ert-deftest pi-pair-testing-page-ticks-the-same-with-ret-and-spc-and-keeps-its-place ()
+  "Testing is a Pair menu page of [ ] rows.  RET and SPC tick a row the same way,
+the reissued page opens on the same row, C-c C-c saves, and the draft stays."
+  (pi-pair-test--with-session
+    (with-current-buffer (pi-session-transcript session)
+      (insert "unfinished draft")
+      (goto-char (+ pi--prompt-start 3)))
+    (let ((page (lambda (every)
+                  (pi-test--feed
+                   session
+                   `((type . "extension_ui_request") (id . "page") (method . "select")
+                     (title . "Pair › Pairing › flow › Testing style\nTick a style or any part.")
+                     (options "[x] Light · run existing tests once, when work is handed back"
+                              "[ ] TDD · test first, run after every change"
+                              "────────"
+                              "[ ] Write new tests with each change"
+                              ,every
+                              "Save testing" "← Back"))))))
+      (dolist (key '(ret spc))
+        (funcall page "[ ] Run after every change")
+        (with-current-buffer (car (pi-dialog-buffers session))
+          (should (string-search "Home › Pairing › flow › Testing style" (buffer-string)))
+          (setq pi-dialog--index 4 pi-dialog--opened-at nil)
+          (should (string-search "RET/SPC tick" (pi-dialog--hint)))
+          (if (eq key 'ret) (pi-dialog-confirm) (pi-dialog-select)))
+        (should (equal (cdr (assoc "page" pi-test--responses))
+                       `((value . ,(concat (string #x1e) "[ ] Run after every change")))))
+        ;; The page comes back with that row ticked, and opens on it.
+        (funcall page "[x] Run after every change")
+        (with-current-buffer (car (pi-dialog-buffers session))
+          (should (= pi-dialog--index 4))
+          (pi-dialog-cancel)))
+      (funcall page "[ ] Run after every change")
+      (with-current-buffer (car (pi-dialog-buffers session))
+        (setq pi-dialog--opened-at nil)
+        (pi-dialog-save))
+      (should (equal (cdr (assoc "page" pi-test--responses)) `((value . ,(string #x06)))))
+      (funcall page "[ ] Run after every change")
+      (with-current-buffer (car (pi-dialog-buffers session))
+        (setq pi-dialog--index 5 pi-dialog--opened-at nil)
+        (pi-dialog-confirm))
+      (should (equal (cdr (assoc "page" pi-test--responses)) '((value . "Save testing")))))
+    (should (string-search "unfinished draft" (with-current-buffer (pi-session-transcript session) (buffer-string))))))
+
 (ert-deftest pi-pair-no-spec-profile-returns-to-an-empty-prompt ()
   (pi-pair-test--with-session
     (pi--select-input session)
@@ -432,7 +476,7 @@
       (should-not (get-char-property pi--prompt-start 'face)))))
 
 (ert-deftest pi-pair-profile-and-proposed-files-dialogs ()
-  "The core's profile dialog is the ask dialog under four tabs, opening on the
+  "The core's profile dialog is the ask dialog under three tabs, opening on the
 proposed or current values, never on a recommendation; a model's proposal heads
 the first tab with its reason.  Proposed files arrive as an ordinary select
 whose title lists them.  Neither touches the draft."
@@ -448,29 +492,27 @@ whose title lists them.  Neither touches the draft."
         . ,(json-encode
             '((title . "Pair › Pairing › flow › Profile")
               (questions
-               . [((label . "Who's driving") (closed . t)
+               . [((label . "Mode") (closed . t)
                    (question . "The model proposes a change: They want to type it.\n\nWho writes the code?")
-                   (options . ["User (proposed)" "Model (current)"]))
-                  ((label . "Assistance") (closed . t) (question . "How much help should the model give while the user writes code?")
+                   (options . ["Coach · the user writes, the model guides (proposed)" "Delegate · the model writes, the user reviews (current)"]))
+                  ((label . "Help level") (closed . t) (question . "How much help should the model give while the user writes code?")
                    (options . ["Solution (current)" "Hints" "Examples"]))
                   ((label . "Model pauses") (closed . t) (question . "When should the model pause?")
-                   (options . ["After finishing the requested work (current)" "After each small change"]))
-                  ((label . "Learning") (closed . t) (question . "Learning support?")
-                   (options . ["On (current)" "Off"]))]))))))
+                   (options . ["After finishing the requested work (current)" "After each small change"]))]))))))
     (with-current-buffer (car (pi-dialog-buffers session))
-      (should (string-match-p "Home › Pairing › flow › Profile\n\n← +☐ Who's driving +☐ Assistance +☐ Model pauses +☐ Learning +✔ Submit" (buffer-string)))
+      (should (string-match-p "Home › Pairing › flow › Profile\n\n← +☐ Mode +☐ Help level +☐ Model pauses +✔ Submit" (buffer-string)))
       (should (string-search "The model proposes a change: They want to type it.\n\nWho writes the code?" (buffer-string)))
-      (should (string-match-p "→ User (proposed)" (buffer-string)))
+      (should (string-match-p "→ Coach · the user writes, the model guides (proposed)" (buffer-string)))
       (should-not (string-search "recommended" (buffer-string)))
       ;; Every tab is choice-only; the title survives navigation and Submit.
-      (dotimes (_ 4)
+      (dotimes (_ 3)
         (should-not (member "Other…" pi-dialog--options))
         (should (string-search "Home › Pairing › flow › Profile" (buffer-string)))
         (pi-dialog-confirm))
       (should (string-match-p "Review your answers" (buffer-string)))
       (pi-dialog-confirm))
     (should (equal (cdr (assoc "profile" pi-test--responses))
-                   '((value . "{\"ok\":true,\"answers\":[{\"answer\":\"User (proposed)\",\"typed\":false},{\"answer\":\"Solution (current)\",\"typed\":false},{\"answer\":\"After finishing the requested work (current)\",\"typed\":false},{\"answer\":\"On (current)\",\"typed\":false}]}"))))
+                   '((value . "{\"ok\":true,\"answers\":[{\"answer\":\"Coach · the user writes, the model guides (proposed)\",\"typed\":false},{\"answer\":\"Solution (current)\",\"typed\":false},{\"answer\":\"After finishing the requested work (current)\",\"typed\":false}]}"))))
     (let ((title "The model proposes to change:\n  src/retry.ts — Retry three times.\n  test/retry.test.ts — Cover it.\nConfirm lets it edit exactly these until it stops; Cancel lets it edit none of them."))
       (pi-test--feed session `((type . "extension_ui_request") (id . "files") (method . "select")
                                (title . ,title) (options "Confirm" "Cancel")))

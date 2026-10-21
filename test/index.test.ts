@@ -47,7 +47,7 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 	assert.ok(activeTools.includes("pair_ask"));
 	assert.equal(pairingMenus, 1); // Successful setup must not reopen the chooser.
 	assert.equal(messages.length, 1);
-	assert.equal(messages[0].content, "What should Pair work on?");
+	assert.equal(messages[0].content, "Coach mode; change it under Options › Profile. What should Pair work on?");
 	assert.deepEqual(messages[0].options, { triggerTurn: false });
 
 	idle = false;

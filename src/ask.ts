@@ -5,7 +5,7 @@ import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi
 import { pageFrame, type PagePresentation } from "./menu.ts";
 
 export const QUESTION_TITLE = "Pair question";
-export const QUESTION_GUIDANCE = "Use pair_ask for real user decisions or explicit authorization while Pair's interactive question UI is available, including authorization needed under the Testing choice. "
+export const QUESTION_GUIDANCE = "Use pair_ask for real user decisions or explicit authorization while Pair's interactive question UI is available, including authorization needed under the testing style. "
 	+ "Wait for a required answer before dependent work; never infer agreement from silence or hide a required question at the end of a reply. "
 	+ "Inspect code instead of asking what it can answer. Do not re-ask settled decisions, manufacture filler options or open dialogs for rhetorical questions. "
 	+ "Give distinct options with the model's recommendation first; the user can also type an answer or skip. "

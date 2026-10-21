@@ -8,8 +8,9 @@ import { listenBridge } from "../protocol/bridge.ts";
 import { checkDiff, type Diff } from "../protocol/diff.ts";
 import pair from "../src/index.ts";
 import { loadSpec } from "../src/proposals.ts";
-import { emptyState, stateFile, writeState } from "../src/state.ts";
+import { stateFile, writeState } from "../src/state.ts";
 import { contractModel } from "./fixtures/contract-model.ts";
+import { seedSpec } from "./fixtures/spec.ts";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 test("real Pi sends only full completed reviews, preserves attribution and cancels stale presentation", { timeout: 20000 }, async (t) => {
@@ -32,10 +33,10 @@ test("real Pi sends only full completed reviews, preserves attribution and cance
 	process.env.PI_PAIR_BRIDGE_ENDPOINT = bridge.endpoint; process.env.PI_PAIR_BRIDGE_TOKEN = bridge.token; delete process.env.PI_PAIR_EDITOR;
 	const spec = join(cwd, ".pi/pi-pair/specs/flow.md");
 	mkdirSync(join(cwd, ".pi/pi-pair/specs"), { recursive: true });
-	writeFileSync(spec, "# Flow\n\n## Goal\nReview.\n\n## 1: Diffs\n### Task\nReview changes.\n### Done when\nReviewed.\n");
-	writeState(stateFile(spec), { ...emptyState(), specAgreed: true,
-		profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: "on_request" },
-		tasks: { "1": { agreedHash: loadSpec(spec).parsed.tasks[0].hash, completedHash: null } } });
+	seedSpec(spec, "# Flow\n\n## Goal\nReview.\n\n## 1: Diffs\n### Task\nReview changes.\n### Proposed solution\nShow the changes.\n");
+	writeState(stateFile(spec), { ...loadSpec(spec).state, specAgreed: true,
+		profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: { tests: "asked", running: "never" } },
+		tasks: { "1": "agreed" } });
 	const file = join(cwd, "a.txt"); writeFileSync(file, "initial\r\n");
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }), agentDir = join(cwd, "agent");
 	let script: any[][] = [], modelCalls = 0, id = 0;
@@ -85,6 +86,6 @@ test("real Pi sends only full completed reviews, preserves attribution and cance
 	assert.ok(aborted, "new work cancels the in-flight editor request");
 	const calls = modelCalls; await tick();
 	assert.equal(modelCalls, calls, "presentation starts no follow-up model turn");
-	assert.equal(loadSpec(spec).state.tasks["1"].completedHash, null);
+	assert.equal(loadSpec(spec).state.tasks["1"], "agreed");
 	assert.deepEqual(errors, []);
 });

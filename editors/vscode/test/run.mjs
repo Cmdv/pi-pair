@@ -27,15 +27,16 @@ try {
 	if (permission) {
 		if (process.platform !== "darwin") throw new Error("The real-terminal permission acceptance runner currently targets macOS only.");
 		const project = fileURLToPath(new URL("../../..", import.meta.url));
-		const { loadSpec } = await import(join(project, "src/proposals.ts"));
-		const { emptyState, stateFile, writeState } = await import(join(project, "src/state.ts"));
+		const { emptyState, renderSpec, stateFile, writeState } = await import(join(project, "src/state.ts"));
 		// The installed, unpatched optional package; previews attach through its public authorizer seam.
 		const permissions = join(project, "node_modules/@gotgenes/pi-permission-system");
 		const spec = join(workspace, ".pi/pi-pair/specs/flow.md"); mkdirSync(dirname(spec), { recursive: true });
-		writeFileSync(spec, "# Flow\n\n## Goal\nCheck native permission previews.\n\n## 1: Preview\n### Task\nReview the proposed change.\n### Done when\nChecked in the native editor.\n");
-		writeState(stateFile(spec), { ...emptyState(), specAgreed: true,
+		const content = "# Flow\n\n## Goal\nCheck native permission previews.\n\n## 1: Preview\n### Task\nReview the proposed change; check it in the native editor.\n### Proposed solution\nPreview the changes.\n";
+		const state = { ...emptyState(undefined, content), orderChosen: true, specAgreed: true,
 			profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: "on_request" },
-			tasks: { "1": { agreedHash: loadSpec(spec).parsed.tasks[0].hash, completedHash: null } } });
+			tasks: { "1": "agreed" } };
+		writeState(stateFile(spec), state);
+		renderSpec(spec, state);
 		writeFileSync(join(workspace, "a.txt"), "before\n");
 		env.PI_PAIR_ACCEPTANCE_LOGS = join(directory, "observations"); mkdirSync(env.PI_PAIR_ACCEPTANCE_LOGS);
 		for (const mode of ["ask", "allow", "yolo", "none"]) {

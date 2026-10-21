@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import pair from "../src/index.ts";
-import { loadSpec } from "../src/proposals.ts";
-import { emptyState, stateFile, writeState } from "../src/state.ts";
+import { seedSpec } from "./fixtures/spec.ts";
+import { readState, stateFile, writeState } from "../src/state.ts";
 import { contractModel } from "./fixtures/contract-model.ts";
 
 const question = { label: "Check", question: "Authorize this check only?", options: ["Run this check", "Wait"] };
@@ -22,10 +22,10 @@ for (const surface of ["sequential", "editor"] as const) test(`real Pi ${surface
 	t.after(() => { if (editor === undefined) delete process.env.PI_PAIR_EDITOR; else process.env.PI_PAIR_EDITOR = editor; });
 	const spec = join(cwd, ".pi/pi-pair/specs/flow.md");
 	mkdirSync(join(cwd, ".pi/pi-pair/specs"), { recursive: true });
-	writeFileSync(spec, "# Flow\n\n## Goal\nStay scoped.\n\n## 1: Check\n### Task\nAsk first.\n### Proposed solution\nOne decision.\n### Done when\nAnswer stays scoped.\n");
-	writeState(stateFile(spec), { ...emptyState(), specAgreed: true,
-		profile: { driver: "human", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: "on_request" },
-		tasks: { "1": { agreedHash: loadSpec(spec).parsed.tasks[0].hash, completedHash: null } } });
+	seedSpec(spec, "# Flow\n\n## Goal\nStay scoped.\n\n## 1: Check\n### Task\nAsk first.\n### Proposed solution\nOne decision.\n### Done when\nAnswer stays scoped.\n");
+	writeState(stateFile(spec), { ...readState(stateFile(spec)), specAgreed: true,
+		profile: { driver: "human", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: { tests: "asked", running: "never" } },
+		tasks: { "1": "agreed" } });
 	const state = readFileSync(stateFile(spec), "utf8");
 	const calls: any[][] = [], errors: unknown[] = [], drafts: string[] = [], shown: string[] = [];
 	let ask = true;

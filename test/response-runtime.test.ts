@@ -6,8 +6,9 @@ import { test } from "node:test";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import pair from "../src/index.ts";
 import { loadSpec } from "../src/proposals.ts";
-import { emptyState, stateFile, writeState } from "../src/state.ts";
+import { stateFile, writeState } from "../src/state.ts";
 import { contractModel } from "./fixtures/contract-model.ts";
+import { seedSpec } from "./fixtures/spec.ts";
 
 const CHOICES = ["Continue", "Check user changes", "Explain that differently", "Show a hint", "Enter a request…"];
 const text = (message: any) => typeof message.content === "string" ? message.content
@@ -22,11 +23,11 @@ test("real Pi response gate leaves settlement idle and loops after explanation-o
 	t.after(() => { if (editor !== undefined) process.env.PI_PAIR_EDITOR = editor; });
 	const spec = join(cwd, ".pi/pi-pair/specs/flow.md");
 	mkdirSync(join(cwd, ".pi/pi-pair/specs"), { recursive: true });
-	writeFileSync(spec, "# Flow\n\n## Goal\nBound retries.\n\n" + ["Backoff", "Report"].map((name, i) =>
+	seedSpec(spec, "# Flow\n\n## Goal\nBound retries.\n\n" + ["Backoff", "Report"].map((name, i) =>
 		`## ${i + 1}: ${name}\n### Task\nHelp with ${name}.\n### Proposed solution\nOne bounded step.\n### Done when\nChecked.\n`).join("\n"));
-	writeState(stateFile(spec), { ...emptyState(), specAgreed: true,
-		profile: { driver: "human", assistance: "hints", checkpoint: "after_slice", learning: "on", testing: "run_existing" },
-		tasks: Object.fromEntries(loadSpec(spec).parsed.tasks.map((task) => [task.id, { agreedHash: task.hash, completedHash: null }])) });
+	writeState(stateFile(spec), { ...loadSpec(spec).state, specAgreed: true,
+		profile: { driver: "human", assistance: "hints", checkpoint: "after_slice", learning: "on", testing: { tests: "asked", running: "handback" } },
+		tasks: Object.fromEntries(loadSpec(spec).parsed.tasks.map((task) => [task.id, "agreed"])) });
 	const state = readFileSync(stateFile(spec), "utf8");
 	const source = join(cwd, "retry.txt");
 	writeFileSync(source, "unbounded\n");

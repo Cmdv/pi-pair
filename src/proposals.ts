@@ -1,109 +1,119 @@
-/** Validate and write spec content. The model proposes a payload; code checks it and owns the file.
- * Dialogs and editor checks stay in index.ts. */
-import { readFileSync } from "node:fs";
+/** Code owns spec writes, stage transitions and stale-action checks. */
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
-import { appendTasks, findTask, parseSpec, questionItems, SECTIONS, setGoal, setOrder, updateTask } from "./tasks.ts";
-import { readState, stateFile, status, writeAtomic, writeState } from "./state.ts";
+import { appendTasks, AUTHORING, findTask, parseSpec, questionItems, reorderTasks, SECTIONS, setGoal, setOrder, updateTask } from "./tasks.ts";
+import { readState, renderSpec, stateFile, status, writeState, type State } from "./state.ts";
 
 const id = Type.String({ pattern: "^[0-9]+$" });
 const name = Type.String({ pattern: "^[^\\r\\n]+$", minLength: 1 });
-const sections = Type.Object(Object.fromEntries(SECTIONS.map((section) => [section, Type.Optional(Type.String())])), { additionalProperties: false, minProperties: 1,
-	description: "Summary: 2–3 lines to review first. Questions: - [ ] Q1: text, then an indented - Options: a | b | c (up to five, recommendation first); code asks and records the answers." });
-const normalized = (text?: string) => text?.replace(/\r\n/g, "\n").trim();
-/** What a payload must be, per kind. Checked before anything is written. */
+const sections = Type.Object(Object.fromEntries(AUTHORING.map((section) => [section, Type.Optional(Type.String())])), {
+	additionalProperties: false, minProperties: 1,
+	description: "Summary: 2–3 lines. Task: one concise implementation brief (outcome, constraints, verification and useful pointers), first written at finalisation; later updates patch only this brief. Questions: - [ ] Q1: text with optional indented - Options: a | b | c.",
+});
+const normalized = (text = "") => text.replace(/\r\n/g, "\n").trim();
 export const writeSchema = Type.Union([
-	Type.Object({ kind: Type.Literal("tasks"), goal: Type.Optional(Type.String()), order: Type.Optional(Type.String()), names: Type.Optional(Type.Array(name, { minItems: 1 })) }, { additionalProperties: false }),
-	Type.Object({ kind: Type.Literal("task"), id, baseHash: Type.Optional(Type.String()), name: Type.Optional(name), sections }, { additionalProperties: false }),
+	Type.Object({ kind: Type.Literal("tasks"), goal: Type.Optional(Type.String()), names: Type.Optional(Type.Array(name, { minItems: 1 })) }, { additionalProperties: false }),
+	Type.Object({ kind: Type.Literal("task"), id, name: Type.Optional(name), sections }, { additionalProperties: false }),
 ]);
 export type SpecWrite = Static<typeof writeSchema>;
-/** The tool's wire schema: one object with every field, because MCP bridges and model APIs reject a top-level union. */
 export const writeParameters = Type.Object({
-	kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")],
-		{ description: "tasks: the shared goal, the order of work and new task names. task: one task's number, baseHash and sections." }),
-	goal: Type.Optional(Type.String({ description: "tasks only: the goal to record" })),
-	order: Type.Optional(Type.String({ description: "tasks only: a few lines on the order to do the tasks in and why; the numbers are that order" })),
-	names: Type.Optional(Type.Array(name, { minItems: 1, description: "tasks only: one name per new task, appended after the existing ones" })),
+	kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
+	goal: Type.Optional(Type.String()),
+	names: Type.Optional(Type.Array(name, { minItems: 1 })),
 	id: Type.Optional(id),
-	baseHash: Type.Optional(Type.String({ description: "task only: the task's baseHash from the turn contract, needed once the task has content; omit it when filling in an empty task" })),
 	name: Type.Optional(name),
 	sections: Type.Optional(sections),
 }, { additionalProperties: false });
 export type WriteParameters = Static<typeof writeParameters>;
 
 export function loadSpec(file: string) {
-	const text = readFileSync(file, "utf8");
-	const parsed = parseSpec(text);
 	const state = readState(stateFile(file));
+	const text = state.content;
+	const parsed = parseSpec(text);
 	const view = status(parsed, state);
 	if (view.problems.length) throw new Error(`${file}:\n${view.problems.map((p) => `${p.line ? `Line ${p.line}: ` : ""}${p.message}`).join("\n")}`);
 	return { text, parsed, state, view };
 }
 export type Snapshot = ReturnType<typeof loadSpec>;
+export type Prepared = { text: string; state: State; summary: string; ids: string[] };
 
-/** Produce exactly the content a save would write; never accept structural heading injection.
- * Writing content never records agreement: only the developer's explicit approval does. */
-export function apply(before: Snapshot, input: unknown) {
-	if (!Value.Check(writeSchema, input)) {
-		throw new Error("Invalid payload. kind tasks takes any of goal, order and names; kind task takes id, sections, an optional name, and baseHash once the task has content. Send no other fields.");
+/** Scope permission never authorises skipping a stage, even for another task. */
+export function validateWrite(before: Snapshot, input: unknown, finalise?: string): asserts input is SpecWrite {
+	if (!Value.Check(writeSchema, input)) throw new Error("Invalid payload. kind tasks takes goal and/or names; kind task takes id, sections (Summary, Task, Questions) and an optional name. Send no other fields.");
+	if (finalise && (input.kind !== "task" || input.id !== finalise)) throw new Error(`Finalisation can update only task ${finalise}; use discussion for related-task changes.`);
+	if (input.kind === "task" && input.sections.Task !== undefined && input.id !== finalise && !findTask(before.parsed, input.id)?.sections.Task?.text) {
+		throw new Error("The user must choose Finalise task before creating a brief. Until then only Summary and Questions can be written; existing briefs can be patched.");
 	}
-	// However the model phrases them, questions are stored as items: code asks whatever stays unchecked.
+}
+
+export function apply(before: Snapshot, input: unknown, finalise?: string): Prepared {
+	validateWrite(before, input, finalise);
 	const change = input.kind === "task" && input.sections.Questions !== undefined
-		? { ...input, sections: { ...input.sections, Questions: questionItems(input.sections.Questions) } }
-		: input;
+		? { ...input, sections: { ...input.sections, Questions: questionItems(input.sections.Questions) } } : input;
 	let text = before.text;
 	const state = structuredClone(before.state);
 	let summary: string;
 	let ids: string[] = [];
 	if (change.kind === "tasks") {
-		if (change.goal === undefined && change.order === undefined && !change.names) throw new Error("Send a goal, an order, names, or any of them.");
+		if (change.goal === undefined && !change.names) throw new Error("Send a goal, names, or both.");
 		if (!(change.goal ?? before.parsed.goal).trim()) throw new Error("Record the goal with the task list.");
 		if (change.goal !== undefined) text = setGoal(text, change.goal);
-		if (change.order !== undefined) text = setOrder(text, change.order);
 		const added = change.names ? appendTasks(text, change.names, Object.keys(state.tasks)) : { text, ids: [] };
 		text = added.text;
 		ids = added.ids;
-		for (const id of ids) state.tasks[id] = { agreedHash: null, completedHash: null };
-		const parts = [...(added.ids.length ? [`task${added.ids.length === 1 ? "" : "s"} ${added.ids.join(", ")}`] : []),
-			...(change.goal === undefined ? [] : ["the goal"]), ...(change.order === undefined ? [] : ["the order"])];
-		summary = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+		for (const id of ids) state.tasks[id] = "draft";
+		const parts = [...(ids.length ? [`task${ids.length === 1 ? "" : "s"} ${ids.join(", ")}`] : []), ...(change.goal === undefined ? [] : ["the goal"])];
+		summary = parts.join(" and ");
 	} else {
-		const task = findTask(before.parsed, change.id);
-		if (!task) throw new Error(`No task ${change.id} in this spec. The contract lists the tasks there are.`);
-		// An empty task has no work to lose, so filling one in for the first time needs no hash.
-		const empty = SECTIONS.every((section) => !task.sections[section]?.text.trim());
-		if (!empty && task.hash !== change.baseHash) {
-			throw new Error(`Task ${change.id} no longer matches this update. No changes were saved. Use the current task's baseHash and preserve the user's edits.`);
-		}
+		if (!findTask(before.parsed, change.id)) throw new Error(`No task ${change.id} in this spec. The contract lists the tasks there are.`);
 		text = updateTask(text, change.id, change);
 		summary = `task ${change.id}`;
 	}
-
 	const parsed = parseSpec(text);
 	if (parsed.problems.length) throw new Error(parsed.problems.map((p) => p.message).join("\n"));
 	if (change.kind === "task") {
-		const task = findTask(parsed, change.id)!;
-		if (parsed.tasks.length !== before.parsed.tasks.length || Object.entries(change.sections).some(([section, value]) => normalized(task?.sections[section as typeof SECTIONS[number]]?.text) !== normalized(value))) {
+		let task = findTask(parsed, change.id)!;
+		if (parsed.tasks.length !== before.parsed.tasks.length || task.name !== (change.name?.trim() ?? findTask(before.parsed, change.id)!.name)
+			|| Object.entries(change.sections).some(([section, value]) => normalized(task.sections[section as typeof SECTIONS[number]]?.text) !== normalized(value))) {
 			throw new Error("A section cannot contain structural spec headings; use fenced examples instead.");
 		}
+		if (change.sections.Task !== undefined && task.questions.some((q) => !q.checked)) {
+			const { Task: _deferred, ...outline } = change.sections;
+			text = updateTask(before.text, change.id, { name: change.name, sections: outline });
+			task = findTask(parseSpec(text), change.id)!;
+			summary = `questions for task ${change.id}; its brief was not changed`;
+		}
+		if (change.id === finalise && !task.sections.Task?.text && task.questions.every((q) => q.checked)) throw new Error("Finalisation needs a Task brief or new questions. No changes were saved.");
+		const original = findTask(before.parsed, change.id)!;
+		const changed = task.name !== original.name || AUTHORING.some((section) => normalized(original.sections[section]?.text) !== normalized(task.sections[section]?.text));
+		if (changed || change.id === finalise) state.tasks[change.id] = task.sections.Task?.text && task.questions.every((q) => q.checked) ? "finalised" : "draft";
+		if (!changed) text = before.text;
 	} else if (change.goal !== undefined && normalized(parsed.goal) !== normalized(change.goal)) {
 		throw new Error("A goal cannot contain structural spec headings.");
-	} else if (change.order !== undefined && normalized(parsed.order) !== normalized(change.order)) {
-		throw new Error("An order cannot contain structural spec headings.");
 	}
-	const view = status(parsed, state);
-	if (view.problems.length) throw new Error(view.problems.map((p) => p.message).join("\n"));
+	if (parsed.goal !== before.parsed.goal) for (const task of parsed.tasks) state.tasks[task.id] = "draft";
+	else if (change.kind === "tasks" && !ids.length) text = before.text;
+	if (text !== before.text) {
+		state.specAgreed = false;
+		state.orderChosen = false;
+		text = setOrder(text, "");
+	}
+	state.content = text;
 	return { text, state, summary, ids };
 }
 
-/** Recheck after any dialog/editor round trip, then publish content before its state.
- * ponytail: any intervening file/state change requires a fresh read; merge disjoint changes only if needed. */
-export function save(file: string, before: Snapshot, prepared: ReturnType<typeof apply>, saveState = writeState) {
-	const current = loadSpec(file);
-	if (current.text !== before.text || JSON.stringify(current.state) !== JSON.stringify(before.state)) {
-		throw new Error("The spec or its settings changed while writing. This update was not saved. Check the latest saved version before submitting another update.");
+export function orderSpec(before: Snapshot, ids: string[]): Prepared {
+	if (!before.view.orderable) throw new Error("Agree every task before choosing the order.");
+	const text = setOrder(reorderTasks(before.text, ids), ids.map((id, i) => `${i + 1}. Task ${id}: ${findTask(before.parsed, id)!.name}`).join("\n"));
+	return { text, state: { ...before.state, content: text, orderChosen: true, specAgreed: false }, summary: "the order", ids: [] };
+}
+
+/** No model-supplied hashes: delayed actions compare the code-owned revision. */
+export function save(file: string, before: Snapshot, prepared: Prepared, saveState = writeState) {
+	if (readState(stateFile(file)).revision !== before.state.revision) {
+		throw new Error("The spec or its settings changed while writing. This update was not saved. Choose the action again.");
 	}
-	if (prepared.text !== before.text) writeAtomic(file, prepared.text);
-	// On failure, changed content cannot match the previous agreement hash.
 	saveState(stateFile(file), prepared.state);
+	try { renderSpec(file, prepared.state); }
+	catch (error) { throw new Error(`Spec data was saved, but its Markdown view could not be updated: ${(error as Error).message}`); }
 }

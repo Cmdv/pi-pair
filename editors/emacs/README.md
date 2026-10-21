@@ -118,12 +118,11 @@ highlights for the current chat/source; otherwise Doom's normal Escape runs.
 
 ## Controls and presentation
 
-The `/pair` menu offers **Pair**, **Specs** and **Learn**. Pair and Learn reuse
-one with/without-a-spec flow: Pair enters with learning Off; Learn enters with
-learning On and user-driving. Saved assistance/checkpoint choices are retained.
-A first profile dialog uses those entry defaults; cancelling it changes nothing.
-Specs manages plans. Direct `/pair <name>`, Tasks, resume and next-session handoff
-keep the saved profile rather than resetting learning.
+The `/pair` menu offers **Pair** and **Specs**. Pair starts at once, with or without a
+spec, on the saved profile or the starting one (**Coach**, **Light** testing); it asks
+no profile questions first. **Learn** is a mode chosen in Profile, not a menu entry, and
+entering Pair never rewrites a saved profile. Specs manages plans. Direct
+`/pair <name>`, Tasks, resume and next-session handoff keep the saved profile.
 
 Only `/pair` is registered in Pi. Editor shortcuts send `/pair --control <action>`
 through that single entry point; no completion filtering or editor-specific Pi
@@ -136,7 +135,7 @@ and add-on together; old widget literals do not authorize new shortcut actions.
 | `C-c C-o` | Options (`/pair --control menu`) whenever Pair is on; otherwise native transcript focus |
 | `C-c C-a` | Approve — only the offered task/spec approval |
 | `C-c C-l` | Tasks in the prompt/Pair controls; native redraw in the transcript |
-| `C-c C-s` | Profile — driver, assistance, checkpoint, learning, testing |
+| `C-c C-s` | Profile — mode, help level, pauses (Testing style is a row of Options) |
 | `C-c C-x` | Exit Pair safely without consuming the draft |
 
 With **user-driving and Learning on**, core automatically opens a response chooser
@@ -172,11 +171,16 @@ Closing the picker restores only its owned window. A hidden chat is not reopened
 by incoming controls. Existing chat drafts and partially typed model answers are
 not consumed by a separate input control.
 
-Profile uses the normal tabbed chooser: **Who's driving** (**User**/**Model**),
-**Assistance**, **Model pauses**, **Learning**, **Testing**, then **Submit**.
-`(current)` marks the saved value; selections remain unsaved until Submit.
-Cancel saves nothing. **Only when the user asks** is the restrictive Testing label;
-authorizing a stated check through a Pair question does not change that profile.
+Profile uses the normal tabbed chooser: **Mode** (**Learn**, **Coach** or **Delegate**),
+**Help level**, **Model pauses**, then **Submit**. `(current)` marks the saved value;
+selections remain unsaved until Submit. Cancel saves nothing.
+
+**Testing style** (Options › Testing style) is a page of `[ ]` rows: the styles (**Light**,
+**Hands-off**, **With changes**, **TDD**), then the parts each one sets. `RET` or `SPC`
+ticks a row the same way, wherever a `[ ]` row appears; the page reopens on the same
+row, `C-c C-c` or **Save testing** keeps the result, and **← Back** or `Esc` keeps what was
+saved. With an older native Pi, `RET` still ticks but the page reopens on its first row; `SPC` keeps its place. Authorizing a
+stated check through a Pair question does not change the testing choice.
 
 **When should the model pause?** offers **After each small change** and **After
 finishing the requested work**. Requested work means the latest user message or
@@ -230,8 +234,8 @@ Driver wording is **user drives** / **model drives**. Assistance, pause and
 learning details remain in Profile and hover help; these are saved settings,
 not a grant for work already running. **C-c C-o Options** appears whenever Pair
 is on, including Home before starting any activity. Its chooser contains
-**Home**, **Task list** (only with a selected spec), **Profile** (outside Spec),
-**Exit Pair**. Before selecting a spec it offers Home, Profile and Exit Pair. These are not
+**Home**, **Task list** (only with a selected spec), **Profile** and **Testing style** (outside
+Spec), **Exit Pair**. Before selecting a spec it offers Home, Profile, Testing style and Exit Pair. These are not
 extra rows in task menus. Inside Options, the footer retains context without
 repeating its entry hint, and the wrapping menu hint shows **C-c C-x exit**.
 Idle Options and Profile pages replace the current page in the same bottom
@@ -480,7 +484,7 @@ changing saved checkpoint keys. The broader spec-suite attempt timed out after
 **Live acceptance still required:** make a trivial documentation edit and verify
 its brief hand-back opens no unsolicited annotations/full review UI. Then ask
 for full review explicitly. Batch/replay passes do not establish live model
-restraint. The profile's Testing choice is separate from pausing and review.
+restraint. The testing style is separate from pausing and review.
 
 ### Historical: progress, profile, controls and metrics (learning-bugs-1 task 9)
 

@@ -7,8 +7,9 @@ import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsMana
 import { listenBridge } from "../protocol/bridge.ts";
 import pair from "../src/index.ts";
 import { loadSpec } from "../src/proposals.ts";
-import { emptyState, stateFile, writeState } from "../src/state.ts";
+import { stateFile, writeState } from "../src/state.ts";
 import { contractModel } from "./fixtures/contract-model.ts";
+import { seedSpec } from "./fixtures/spec.ts";
 import { documentMethods } from "../editors/vscode/src/documents.ts";
 
 test("real Pi terminal mode negotiates off-terminal and never loses expected-editor write safety", { timeout: 15000 }, async (t) => {
@@ -37,10 +38,10 @@ test("real Pi terminal mode negotiates off-terminal and never loses expected-edi
 		delete process.env.PI_PAIR_EDITOR;
 		const spec = join(cwd, ".pi/pi-pair/specs/flow.md");
 		mkdirSync(join(cwd, ".pi/pi-pair/specs"), { recursive: true });
-		writeFileSync(spec, "# Flow\n\n## Goal\nConnect.\n\n## 1: Bridge\n### Task\nConnect.\n### Done when\nConnected.\n");
-		writeState(stateFile(spec), { ...emptyState(), specAgreed: true,
-			profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: "test_first" },
-			tasks: { "1": { agreedHash: loadSpec(spec).parsed.tasks[0].hash, completedHash: null } } });
+		seedSpec(spec, "# Flow\n\n## Goal\nConnect.\n\n## 1: Bridge\n### Task\nConnect.\n### Proposed solution\nConnect the bridge.\n");
+		writeState(stateFile(spec), { ...loadSpec(spec).state, specAgreed: true,
+			profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: { tests: "first", running: "each" } },
+			tasks: { "1": "agreed" } });
 		const agentDir = join(cwd, "agent");
 		const errors: unknown[] = [], notices: string[] = [], dialogs: string[] = [];
 		let attempt: string | undefined;

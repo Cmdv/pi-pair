@@ -11,8 +11,9 @@ import { createAgentSessionFromServices, createAgentSessionRuntime, createAgentS
 import { listenBridge } from "../protocol/bridge.ts";
 import { checkDiff, checkDiffClose, type Diff } from "../protocol/diff.ts";
 import { loadSpec } from "../src/proposals.ts";
-import { emptyState, stateFile, writeState } from "../src/state.ts";
+import { stateFile, writeState } from "../src/state.ts";
 import { contractModel } from "./fixtures/contract-model.ts";
+import { seedSpec } from "./fixtures/spec.ts";
 
 type Dialog = { component: { render(width: number): string[]; handleInput(key: string): void }; closed: boolean };
 async function connected(t: TestContext, policy: "ask" | "allow" | "yolo" | "none" | "no-read" = "ask", pairFirst = false) {
@@ -48,10 +49,10 @@ async function connected(t: TestContext, policy: "ask" | "allow" | "yolo" | "non
 		permission: { "*": "allow", path_read: policy === "no-read" ? "deny" : "allow", path_write: "allow",
 			edit: policy === "allow" ? "allow" : "ask", write: policy === "allow" ? "allow" : "ask" } }));
 	const spec = join(cwd, ".pi/pi-pair/specs/flow.md"); mkdirSync(join(cwd, ".pi/pi-pair/specs"), { recursive: true });
-	writeFileSync(spec, "# Flow\n\n## Goal\nCheck pending edits.\n\n## 1: Preview\n### Task\nPreview changes.\n### Done when\nReviewed.\n");
-	writeState(stateFile(spec), { ...emptyState(), specAgreed: true,
-		profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: "on_request" },
-		tasks: { "1": { agreedHash: loadSpec(spec).parsed.tasks[0].hash, completedHash: null } } });
+	seedSpec(spec, "# Flow\n\n## Goal\nCheck pending edits.\n\n## 1: Preview\n### Task\nPreview changes.\n### Proposed solution\nPreview the changes.\n");
+	writeState(stateFile(spec), { ...loadSpec(spec).state, specAgreed: true,
+		profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: { tests: "asked", running: "never" } },
+		tasks: { "1": "agreed" } });
 	const file = join(cwd, "a.txt"); writeFileSync(file, "before\n");
 	const pairPath = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 	const permissionPath = policy === "none" ? undefined : fileURLToPath(new URL("../node_modules/@gotgenes/pi-permission-system", import.meta.url));

@@ -7,14 +7,14 @@ import { createEditToolDefinition, createWriteToolDefinition, withFileMutationQu
 	type ExtensionContext, type MessageStartEvent, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Box, Key, Spacer, Text } from "@earendil-works/pi-tui";
 import { answeredQuestions, findTask, optionsOf, slug, summaryOf, template } from "./tasks.ts";
-import { emptyState, readState, stateFile, writeState, type State, type Status, type TaskStatus } from "./state.ts";
-import { apply, loadSpec as loadFile, save, writeParameters, type SpecWrite } from "./proposals.ts";
-import { allowsWrite, CONTRACT, contractFor, guidance, READ_TOOLS, WEB_TOOLS, WRITE, type Contract, type Intent } from "./contracts.ts";
+import { emptyState, readProfile, readState, renderSpec, stateFile, writeState, type State, type Status, type TaskStatus } from "./state.ts";
+import { apply, loadSpec as loadFile, orderSpec, save, validateWrite, writeParameters, type SpecWrite } from "./proposals.ts";
+import { allowsWrite, CONTRACT, contractFor, guidance, READ_SPEC, READ_TOOLS, specContext, WEB_TOOLS, WRITE, type Contract, type Intent } from "./contracts.ts";
 import { ask as askEditor, bridgeConfigured, bridgeTransport, bufferState, closeDiff, diff as showDiff, expectedEditor, handshake, open as openEditor, rpcTransport } from "./adapter.ts";
 import { NEEDS, SHOW_CODE, registerShow, type Connected } from "./show.ts";
 import { withLineCount } from "./lines.ts";
 import { answerText, askEach, askParameters, askTabs, QUESTION_TITLE, type Answers, type Question } from "./ask.ts";
-import { describe, learns, profileFrom, profileParameters, profileQuestions, STARTING, type Profile } from "./settings.ts";
+import { describe, learns, modeName, modeOf, PRESETS, presetOf, profileFrom, profileParameters, profileQuestions, STARTING, TICKS, ticksOf, toggle, type Profile, type Testing } from "./settings.ts";
 import { pairContract, pairGuidance, type Guide, type Request } from "./requests.ts";
 import { changes, reviewChanges, type ReviewSlice, checkWrite, targetParent, landing, openSlice, recordWrite, within } from "./effects.ts";
 import { contextRows, controlContext, menu, MenuPages, pageContext, type MenuAction, type MenuResult, type MenuRow } from "./menu.ts";
@@ -42,6 +42,10 @@ const APPROVE_SPEC = "Approve spec";
 const UNAPPROVE_SPEC = "Unapprove spec";
 const SEPARATOR = "────────";
 const AGREE = "Agree";
+const DISCUSS = "Discuss task…";
+const FINALISE = "Finalise task";
+const COMPILING = "Finalisation compiles the existing discussion; use Discuss task for new investigation.";
+const ORDER = "Choose task order";
 const IMPLEMENT = "Implement task";
 const IMPLEMENT_PROMPT = "Implement task with instructions…";
 const MARK_DONE = "Mark task as done";
@@ -70,22 +74,22 @@ const strings = (value: unknown): string[] =>
 	typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
 /** A menu to return to after a request; ancestors are rebuilt on the call stack. */
 type Destination = { area: "pairing" | "spec" | "completed"; name?: string; task?: string; order?: string[] };
-/** One menu invocation; learning is a one-shot entry preset, not another activity. */
-type Navigation = { revision: number; page?: number; request?: number; learning?: boolean };
+/** One menu invocation. */
+type Navigation = { revision: number; page?: number; request?: number };
 /** Task/request hand-back controls review presentation, never developer-owned completion. */
 type Report = { request: Request; task?: string; status: "implemented" | "blocked"; summary: string; review: boolean };
 
 /** A spec on disk, as /pair lists it. */
 type Listed = { name: string; created: number; done: boolean };
-/** Specs with companion state in DIR, newest first by state.created. Unreadable state uses the Markdown's mtime for listing only. */
+/** List authoritative state files, newest first; a missing Markdown view can be regenerated. */
 function listSpecs(dir: string): Listed[] {
 	if (!existsSync(dir)) return [];
 	return readdirSync(dir).filter((file) => file.endsWith(".state.json")).map((file) => file.slice(0, -".state.json".length))
-		.filter((name) => existsSync(join(dir, `${name}.md`))).map((name) => {
+		.map((name) => {
 			const file = join(dir, `${name}.state.json`);
 			let state: State | undefined;
 			try { state = readState(file); } catch { /* A spec with broken state stays listed, so it can be repaired. */ }
-			const created = state ? Date.parse(state.created) : statSync(join(dir, `${name}.md`)).mtimeMs;
+			const created = state ? Date.parse(state.created) : statSync(file).mtimeMs;
 			return { name, created, done: state?.done === true };
 		}).sort((a, b) => b.created - a.created || a.name.localeCompare(b.name));
 }
@@ -103,14 +107,16 @@ export default function (pi: ExtensionAPI) {
 	const workingMode = () => pairing() || specMode();
 	let spec: string | undefined;
 	let selection: string | undefined; // The task being filled in or reviewed; none means the task list.
-	let intent: Intent | undefined; // Where the developer typed a change, which scopes what the model may write.
+	let intent: Intent | undefined; // The explicit user action, never inferred from the model's words.
+	const finalising = () => specMode() && !!intent?.finalise;
+	let specTurnRevision: number | undefined;
 	let next: Destination | "progress" | undefined;
 	let report: Report | undefined; // The last pair_report, read once by agent_settled so the return is one dialog.
 	let requested: string | undefined; // A change request from our dialog, already scoped by where it was typed.
 	let revision = 0; // Any scope change invalidates a picker or dialog that is already open.
 	let ready = false; // Approval on disk, independent of the activity.
 	let profile: Profile | undefined; // The spec's saved profile, or the session's without one; none until the developer chooses.
-	let loose: Profile | undefined; // Without a spec the profile lives in memory, for this session only.
+	let loose: Profile | undefined; // Without a spec the profile belongs to the session, remembered with Pair's other state.
 	// Ordinary Pair's requests: recorded when they arrive, served once Pi delivers them, and never saved.
 	let pending: Request[] = [];
 	let serving: Request | undefined; // The request the model is working on now.
@@ -148,7 +154,7 @@ export default function (pi: ExtensionAPI) {
 	let loadout: string[] | undefined; // The developer's own active tools, kept while Pair narrows them and given back after.
 
 	const preferred = () => profile ?? STARTING;
-	const workSection = (nav?: Navigation) => (nav?.learning ?? learns(preferred())) ? "Learn" : "Pairing";
+	const workSection = () => learns(preferred()) ? "Learn" : "Pairing";
 	/** Anything resolved before Pair last changed (Stop, task, session) grants nothing. */
 	const stale = (request: Request) => {
 		if (request.generation !== revision) return true;
@@ -165,6 +171,7 @@ export default function (pi: ExtensionAPI) {
 		&& serving && !stale(serving) && !serving.paused && !serving.guide ? serving : undefined;
 	// The profile lives with the spec, not the session, so a task picked up in a new session needs no choosing again.
 	const snapshot = () => ({ pair: pair(), activity, spec, selection });
+	const persisted = () => ({ ...snapshot(), ...(loose && { loose }) });
 	const savedProfile = (ctx: ExtensionContext) => { try { return spec ? loadSpec(ctx.cwd).state.profile : undefined; } catch { return undefined; } };
 	const reviewScope = (request: Request) => request.plan && request.taskId
 		? JSON.stringify([request.plan.file, request.plan.text, request.taskId]) : undefined;
@@ -237,7 +244,7 @@ export default function (pi: ExtensionAPI) {
 				tasks = view.total > 0;
 				const task = view.tasks.find((item) => item.id === selection);
 				// Only the control whose requirement is met is offered.
-				approve = ready ? undefined : task ? task.populated && !task.agreed ? "/pair --control approve Agree task" : undefined
+				approve = ready ? undefined : task ? task.finalised && !task.agreed ? "/pair --control approve Agree task" : undefined
 					: view.approvable ? "/pair --control approve Approve spec" : undefined;
 				// Where the developer is, and nothing else: the task under review, or the next one to do.
 				const current = nextTask(view);
@@ -267,6 +274,7 @@ export default function (pi: ExtensionAPI) {
 		menuPages.close();
 		selection = task;
 		intent = undefined;
+		specTurnRevision = undefined;
 		next = undefined;
 		report = undefined;
 		requested = undefined;
@@ -275,7 +283,7 @@ export default function (pi: ExtensionAPI) {
 		activity = mode;
 		spec = mode === "home" ? undefined : name;
 		profile = mode === "home" ? undefined : spec ? savedProfile(ctx) : loose;
-		pi.appendEntry(ENTRY, snapshot());
+		pi.appendEntry(ENTRY, persisted());
 		show(ctx);
 		syncTools();
 	}
@@ -284,7 +292,7 @@ export default function (pi: ExtensionAPI) {
 	const origin = (name: string) => pi.getAllTools().find((tool) => tool.name === name)?.sourceInfo;
 	/** Both drivers can inspect with Pi's read tools, bash and the named web tools; approvals belong to the permission policy.
 	 * Pair guards edit/write itself, and stale or paused requests cannot run commands or web tools. */
-	const permitted = (name: string) => name === ASK || name === PROFILE
+	const permitted = (name: string) => name === ASK || name === PROFILE || (name === READ_SPEC && !!spec && origin(name)?.path === origin(ASK)?.path)
 		|| (name === REPORT && pairing() && !serving?.guide)
 		|| (READ_TOOLS.includes(name) && origin(name)?.source === "builtin")
 		|| ((WEB_TOOLS.includes(name) || (name === "bash" && origin(name)?.source === "builtin"))
@@ -294,11 +302,12 @@ export default function (pi: ExtensionAPI) {
 	function syncTools() {
 		const active = pi.getActiveTools();
 		// Keep research tools activated by web_enable mid-session, without activating any disabled web capability ourselves.
-		const own = [...new Set([...(loadout ?? active.filter((name) => ![SHOW_CODE, ASK, PROFILE, REPORT, WRITE].includes(name))),
+		const own = [...new Set([...(loadout ?? active.filter((name) => ![SHOW_CODE, ASK, PROFILE, REPORT, READ_SPEC, WRITE].includes(name))),
 			...active.filter((name) => WEB_TOOLS.includes(name))])];
 		// Only a working activity narrows tools, plus any old Pair request still being served after Stop.
 		const narrowed = workingMode() || !!serving;
 		loadout = narrowed ? own : undefined;
+		if (finalising()) { pi.setActiveTools([READ_SPEC, WRITE]); return; }
 		// Pi snapshots tools before message_start; expose model-driver tools now, but keep execution gated by grant().
 		const tools = !narrowed ? [...own] : specMode() ? [...new Set([...own.filter((name) => READ_TOOLS.includes(name) || WEB_TOOLS.includes(name)), ...READ_TOOLS])]
 			: [...new Set([...own, ...READ_TOOLS, ...SOURCE_TOOLS])].filter((name) => SOURCE_TOOLS.includes(name)
@@ -310,6 +319,7 @@ export default function (pi: ExtensionAPI) {
 		// Hand-back controls presentation; it never completes a task or extends a request's grant.
 		if (pairing()) tools.push(REPORT);
 		if (specMode()) tools.push(WRITE);
+		if (workingMode() && spec) tools.push(READ_SPEC);
 		pi.setActiveTools(tools);
 	}
 
@@ -317,6 +327,7 @@ export default function (pi: ExtensionAPI) {
 		const before = revision;
 		const connected = await adapter;
 		if (before !== revision) return;
+		renderSpec(specFile(ctx.cwd, name)!, loadSpec(ctx.cwd, name).state);
 		if (!connected?.capabilities.has("open")) return ctx.ui.notify(`Spec file: ${specPath(name)}`, "info");
 		try { await openEditor(connected.send, specPath(name), connected.signal); }
 		catch (error) { ctx.ui.notify(`Could not open spec: ${(error as Error).message}`, "warning"); }
@@ -366,7 +377,7 @@ export default function (pi: ExtensionAPI) {
 		if (!specMode()) return undefined;
 		try {
 			const contract = contractFor(loadSpec(ctx.cwd), selection, intent);
-			contract.tools.push(...pi.getActiveTools().filter((name) => WEB_TOOLS.includes(name)));
+			if (contract.phase !== "finalise") contract.tools.push(...pi.getActiveTools().filter((name) => WEB_TOOLS.includes(name)));
 			return contract;
 		} catch { return undefined; }
 	};
@@ -385,7 +396,7 @@ export default function (pi: ExtensionAPI) {
 		return box;
 	});
 
-	const clearAnnotations = registerShow(pi, () => showing(), requireAdapter, () => adapter);
+	const clearAnnotations = registerShow(pi, () => showing() && !finalising(), requireAdapter, () => adapter);
 
 	/** Pi's own edit and write, under the same names and schemas, so no unguarded copy stays reachable. Outside Pair they are
 	 * Pi's tools unchanged; in Pair they run Pi's code with file operations bound to the request the call was made in. */
@@ -457,11 +468,12 @@ export default function (pi: ExtensionAPI) {
 		label: QUESTION_TITLE,
 		description: "Open an explicit Pair question for real user decisions or authorization, not questions hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options, the model's recommendation first; the user can also type an answer or skip. " +
 			"Wait for essential answers. On skip/cancel, explain the blocked action and wait for fresh instructions; do not reopen it. Never ask what inspecting code can answer or re-ask settled decisions. " +
-			"Answers do not expand work scope, grant tool permissions or change the Testing profile. Spec's written questions and Learn's response chooser are code-owned; do not duplicate them here.",
+			"Answers do not expand work scope, grant tool permissions or change the testing style. Spec's written questions and Learn's response chooser are code-owned; do not duplicate them here.",
 		parameters: askParameters,
 		executionMode: "sequential",
 		async execute(_id, params, signal, _update, ctx): Promise<{ content: { type: "text"; text: string }[]; details: { answers: Answers } }> {
 			if (!workingMode()) throw new Error("No Pair activity has started.");
+			if (finalising()) throw new Error(COMPILING);
 			const request = serving;
 			if (request && (stale(request) || request.paused)) throw new Error("This work is no longer active. No Pair question was opened; wait for fresh user instructions.");
 			if (!ctx.hasUI) throw new Error("No interactive Pair question UI is available. Ask one clearly labelled Pair question in text and wait for the user's reply; do not claim a dialog or banner appeared.");
@@ -493,8 +505,9 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: PROFILE,
 		label: "Propose profile",
-		description: "Propose a change to the user's Pair profile (driver, assistance, model pauses, learning, testing), with one line on why. "
-			+ "Only the user's Submit changes the profile. Switching to User stops model edits immediately; other settings apply to the next user message or task start.",
+		description: "Propose a change to the user's Pair profile (mode: learn, coach or delegate; help level; model pauses), with one line on why. "
+			+ "Only the user's Submit changes the profile. Switching from Delegate stops model edits immediately; other settings apply to the next user message or task start. "
+			+ "The testing style is the user's alone.",
 		parameters: profileParameters,
 		executionMode: "sequential",
 		async execute(_id, params, signal, _update, ctx) {
@@ -502,7 +515,7 @@ export default function (pi: ExtensionAPI) {
 			if (!ctx.hasUI) throw new Error("No dialogs available; ask in chat instead.");
 			const { reason, ...fields } = params;
 			const current = preferred();
-			const proposed = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== undefined && value !== current[key as keyof Profile]));
+			const proposed = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== undefined && value !== (key === "mode" ? modeOf(current) : current[key as "assistance" | "checkpoint"])));
 			if (!Object.keys(proposed).length) return said(`The profile is already ${describe(current)}.`);
 			trace(ctx, "profile_proposed", { ...proposed, reason });
 			const chosen = await chooseProfile(ctx, { proposed, reason, signal, tool: true });
@@ -519,9 +532,9 @@ export default function (pi: ExtensionAPI) {
 			+ "Pausing, presenting changes for user review and the user marking a task complete are separate. Call once, then stop; this never marks a task done.",
 		parameters: Type.Object({
 			task: Type.Optional(Type.String({ minLength: 1, description: "The current task id; omit only when pairing without a spec." })),
-			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented when the requested work is implemented and actual check results and gaps are reported under the Testing choice; blocked when the model cannot finish it." }),
+			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented when the requested work is implemented and actual check results and gaps are reported under the testing style; blocked when the model cannot finish it." }),
 			summary: Type.String({ minLength: 1, maxLength: 1000, description: "A short note on changes, actual checks and material verification gaps. If blocked, include the cause and next safe user action." }),
-			review: Type.Optional(Type.Boolean({ description: "False only when all returned work is trivial prose/documentation and the user did not request a full presentation of changes; default true for consequential work. Presentation only, never permission or the Testing choice." })),
+			review: Type.Optional(Type.Boolean({ description: "False only when all returned work is trivial prose/documentation and the user did not request a full presentation of changes; default true for consequential work. Presentation only, never permission or the testing style." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(_id, params, _signal, _update, ctx) {
@@ -549,10 +562,27 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerTool({
+		name: READ_SPEC,
+		label: "Read task",
+		description: "Read one task's complete saved content when its summary is not enough to assess an impact or dependency. Does not change focus or authorize edits.",
+		parameters: Type.Object({ id: Type.String({ pattern: "^[0-9]+$" }) }, { additionalProperties: false }),
+		annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+		async execute(_id, params, signal, _update, ctx) {
+			signal?.throwIfAborted();
+			if (!workingMode() || !spec) throw new Error("An active spec is required.");
+			if (finalising() && !currentContract(ctx)?.tools.includes(READ_SPEC)) throw new Error("Compilation already saved; wait for user review or answers.");
+			if (serving && (stale(serving) || serving.paused)) throw new Error("This work is no longer active; wait for fresh user instructions.");
+			const snapshot = loadSpec(ctx.cwd);
+			const task = findTask(snapshot.parsed, params.id);
+			if (!task) throw new Error(`No task ${params.id} in this spec.`);
+			return { content: [{ type: "text" as const, text: snapshot.text.split("\n").slice(task.start, task.end).join("\n").trim() }], details: { task: task.id } };
+		},
+	});
+
+	pi.registerTool({
 		name: WRITE,
 		label: "Write spec",
-		description: "Save spec content. kind tasks: the goal, the order of work and new task titles. kind task: one task's number and its sections, plus the baseHash the contract lists for it once that task has content. " +
-			"Code validates and saves immediately, so change only the listed plan sections. Saving content does not approve the plan: only the user can agree a task or approve the spec.",
+		description: "Save task titles, the goal, Summary, Questions or a compact Task brief. First creation of the brief needs Finalise task; existing briefs can be patched. With open questions, only the outline/decisions are saved, never a speculative brief. Code owns agreement and ordering; related-task writes require permission.",
 		parameters: writeParameters,
 		executionMode: "sequential",
 		async execute(_id, params, signal, _update, ctx) {
@@ -560,6 +590,10 @@ export default function (pi: ExtensionAPI) {
 			const name = spec, generation = revision;
 			const contract = currentContract(ctx);
 			if (!contract) throw new Error(`This update can change ${scopeText(contract)}. This operation did not save changes.`);
+			if (!contract.tools.includes(WRITE)) throw new Error("Compilation already saved; wait for user review or answers.");
+			const expected = specTurnRevision ?? loadSpec(ctx.cwd).state.revision;
+			const finalise = contract.phase === "finalise" ? contract.task ?? undefined : undefined;
+			validateWrite(loadSpec(ctx.cwd), params, finalise);
 			if (!allowsWrite(contract, params as Record<string, unknown>)) await allowWider(ctx, contract, params, signal);
 			signal?.throwIfAborted();
 			const file = specFile(ctx.cwd, name)!;
@@ -570,9 +604,10 @@ export default function (pi: ExtensionAPI) {
 					signal?.throwIfAborted();
 					if (revision !== generation || spec !== name || !specMode()) throw new Error("The task or Pair activity changed while checking the spec. This update was not saved; the user must choose the work again.");
 					const before = loadFile(file);
-					const prepared = apply(before, params);
-					if (prepared.text !== before.text) prepared.state.specAgreed = false;
+					if (before.state.revision !== expected) throw new Error("The spec changed since this request began. This update was not saved; choose the work again.");
+					const prepared = apply(before, params, finalise);
 					save(file, before, prepared);
+					specTurnRevision = loadFile(file).state.revision;
 					summary = prepared.summary;
 				});
 			} catch (error) {
@@ -586,31 +621,32 @@ export default function (pi: ExtensionAPI) {
 			show(ctx);
 			const task = selection ? written.view.tasks.find((item) => item.id === selection) : undefined;
 			// Explicit menu requests keep their origin; ordinary drafting returns to the resulting list or task.
-			if (!next && (!selection || task?.populated)) next = { area: "spec", name, task: selection };
-			return { content: [{ type: "text" as const, text: `Saved ${summary}.` }], details: { summary } };
+			if (!next && (!selection || task?.outlined)) next = { area: "spec", name, task: selection };
+			if (finalise) pi.setActiveTools([]);
+			return { content: [{ type: "text" as const, text: `Saved ${summary}.` }], details: { summary }, terminate: !!finalise };
 		},
 	});
 
 	/** Q2: a write outside the turn's scope asks the developer first, one key, one write. Declined, cancelled or late, it is refused. */
-	async function allowWider(ctx: ExtensionContext, contract: Contract, params: { kind: string; id?: string; names?: string[] }, signal?: AbortSignal) {
+	async function allowWider(ctx: ExtensionContext, contract: Contract, params: { kind: string; id?: string; names?: string[]; sections?: unknown }, signal?: AbortSignal) {
 		const before = revision;
 		const name = params.id ? findTask(loadSpec(ctx.cwd).parsed, params.id)?.name : undefined;
 		const what = params.kind === "task" ? `task ${params.id}${name ? `: ${name}` : ""}`
-			: `the goal, order or task list${params.names?.length ? `, adding ${params.names.join(", ")}` : ""}`;
-		const choice = ctx.hasUI ? await ctx.ui.select(`Pair › Spec › ${spec} › Allow write\nThe model wants to update ${what}. The current request covers ${scopeText(contract)}.`, [ALLOW_WRITE, BACK], { signal }) : undefined;
+			: `the goal or task list${params.names?.length ? `, adding ${params.names.join(", ")}` : ""}`;
+		const choice = ctx.hasUI ? await ctx.ui.select(`Pair › Spec › ${spec} › Allow write\nThe model wants to update ${what}. The current request covers ${scopeText(contract)}.\n${JSON.stringify(params.sections ?? params, null, 2)}`, [ALLOW_WRITE, BACK], { signal }) : undefined;
 		if (choice === ALLOW_WRITE && revision === before) return trace(ctx, "write_allowed", { scope: contract.write, params });
 		trace(ctx, "write_declined", { scope: contract.write, params });
 		throw new Error(`The user did not allow updating ${what}. The current request covers ${scopeText(contract)}; this update was not saved.`);
 	}
 
 	const scopeText = (contract?: Contract) =>
-		!contract ? "nothing" : contract.write === "task" ? `task ${contract.task} only` : contract.write === "tasks" ? "the goal, the order and new tasks" : "any task";
+		!contract ? "nothing" : contract.write === "task" ? `task ${contract.task} only` : contract.write === "tasks" ? "the goal and new tasks" : "any task";
 
 	const openQuestions = (ctx: ExtensionContext, name: string, id: string) =>
 		findTask(loadSpec(ctx.cwd, name).parsed, id)?.questions.filter((item) => !item.checked) ?? [];
 
 	/** A task's standing, as the list and its own dialog both put it. */
-	const label = (task: TaskStatus) => `${task.agreed ? "agreed" : task.populated ? "written" : "empty"}`
+	const label = (task: TaskStatus) => `${task.agreed ? "agreed" : task.finalised ? "finalised" : task.outlined ? "draft" : "empty"}`
 		+ (task.openQuestions ? ` · ${task.openQuestions} open question${task.openQuestions === 1 ? "" : "s"}` : "")
 		+ (task.openEdges ? ` · ${task.openEdges} open edge case${task.openEdges === 1 ? "" : "s"}` : "");
 
@@ -726,9 +762,8 @@ export default function (pi: ExtensionAPI) {
 			if (result !== "back") return result;
 		}
 		return navigate(ctx, nav, ["Pair"], () => [
-			{ label: "Pair", action: () => { nav.learning = false; return sectionMenu(ctx, nav, "pairing"); } },
-			{ label: "Specs", action: () => { delete nav.learning; return sectionMenu(ctx, nav, "spec"); } },
-			{ label: "Learn", action: () => { nav.learning = true; return sectionMenu(ctx, nav, "pairing"); } },
+			{ label: "Pair", action: () => sectionMenu(ctx, nav, "pairing") },
+			{ label: "Specs", action: () => sectionMenu(ctx, nav, "spec") },
 		]);
 	}
 
@@ -737,11 +772,11 @@ export default function (pi: ExtensionAPI) {
 			const result = await specList(ctx, nav, initial.area, initial);
 			if (result !== "back") return result;
 		}
-		return navigate(ctx, nav, ["Pair", area === "pairing" ? workSection(nav) : "Spec"], () => area === "pairing" ? [
+		return navigate(ctx, nav, ["Pair", area === "pairing" ? workSection() : "Spec"], () => area === "pairing" ? [
 			{ label: "With a spec", action: () => specList(ctx, nav, "pairing") },
-			{ label: "Without a spec", action: () => afterWork(ctx, nav, undefined, `${workSection(nav) === "Learn" ? "Learn" : "Pair"} without a spec`, async () => {
+			{ label: "Without a spec", action: () => afterWork(ctx, nav, undefined, `${workSection() === "Learn" ? "Learn" : "Pair"} without a spec`, async () => {
 				if (!await startPairing(ctx, nav)) return;
-				say(learns(preferred()) ? "What should the user learn?" : "What should Pair work on?");
+				say(`${modeName(preferred())} mode; change it under Options › Profile. ${learns(preferred()) ? "What should the user learn?" : "What should Pair work on?"}`);
 				return "closed";
 			}) },
 		] : [
@@ -763,7 +798,7 @@ export default function (pi: ExtensionAPI) {
 			if (result !== "back") return result;
 		}
 		let notified = false;
-		return navigate(ctx, nav, ["Pair", area === "pairing" ? workSection(nav) : "Spec",
+		return navigate(ctx, nav, ["Pair", area === "pairing" ? workSection() : "Spec",
 			area === "pairing" ? "With a spec" : area === "completed" ? COMPLETED_SPECS : EDIT_SPEC], () => {
 			const items = listSpecs(join(ctx.cwd, SPECS)).filter((item) => area === "completed" ? item.done
 				: !item.done && (area !== "pairing" || approved(ctx, item.name)));
@@ -813,6 +848,7 @@ export default function (pi: ExtensionAPI) {
 				rows.push({ label: NEW_TASK, action: () => newTask(ctx, nav, name) });
 				if (view.total) {
 					rows.push({ label: MAKE_CHANGES, action: () => makeChanges(ctx, nav, name) });
+					if (view.orderable && !view.ready) rows.push({ label: ORDER, action: () => afterWork(ctx, nav, name, ORDER, () => chooseOrder(ctx, nav, name)) });
 					if (view.ready) {
 						rows.push({ label: UNAPPROVE_SPEC, action: () => afterWork(ctx, nav, name, UNAPPROVE_SPEC, async () => {
 							await beforeChange(ctx, nav, name);
@@ -834,22 +870,24 @@ export default function (pi: ExtensionAPI) {
 			const open = openQuestions(ctx, name, id).length;
 			return [
 				...(open ? [{ label: `Answer ${open} open question${open === 1 ? "" : "s"}`, action: () => afterWork(ctx, nav, name, `Answer task ${id}`, () => answerTask(ctx, nav, name, id)) }] : []),
-				...(task.populated && !task.agreed ? [{ label: AGREE, action: () => afterWork(ctx, nav, name, `Agree task ${id}`, () => approve(ctx, nav, name, id)) }] : []),
-				{ label: MAKE_CHANGES, action: () => makeChanges(ctx, nav, name, id) },
+				{ label: task.agreed ? "Reopen discussion…" : DISCUSS, action: () => makeChanges(ctx, nav, name, id) },
+				...(task.outlined && !task.finalised && !open ? [{ label: FINALISE, action: () => afterWork(ctx, nav, name, `Finalise task ${id}`, () => finaliseTask(ctx, nav, name, id)) }] : []),
+				...(task.finalised && !task.agreed ? [{ label: AGREE, action: () => afterWork(ctx, nav, name, `Agree task ${id}`, () => approve(ctx, nav, name, id)) }] : []),
 			];
 		}, () => {
 			const { text, parsed, view } = loadSpec(ctx.cwd, name);
 			const task = view.tasks.find((item) => item.id === id)!;
 			const detail = findTask(parsed, id)!;
 			return `${task.name} · ${label(task)}\n\n${summaryOf(detail)}`
-				+ (ctx.mode === "rpc" ? `\n---\n${text.split("\n").slice(detail.start, detail.end).join("\n").trim()}` : "");
+				+ (ctx.mode === "rpc" || task.finalised ? `\n---\n${text.split("\n").slice(detail.start, detail.end).join("\n").trim()}`
+					: detail.questions.map((q) => `\n${q.id}: ${q.text}${q.checked ? ` — ${q.fields.Answer ?? q.fields["Out of scope"]}` : ""}`).join(""));
 		});
 	}
 
-	/** Written questions are answered by code; viewing their summary never activates a spec. */
+	/** Answers are discussion input, never agreement. */
 	async function answerTask(ctx: ExtensionContext, nav: Navigation, name: string, id: string): Promise<MenuAction> {
-		const original = findTask(loadSpec(ctx.cwd, name).parsed, id)!;
-		const open = original.questions.filter((item) => !item.checked).slice(0, 5);
+		const original = loadSpec(ctx.cwd, name);
+		const open = findTask(original.parsed, id)!.questions.filter((item) => !item.checked).slice(0, 5);
 		trace(ctx, "asking", { name, task: id, questions: open.map((item) => item.id) });
 		const answers = await askDeveloper(ctx, open.map((item) => ({ label: item.id, question: item.text, options: optionsOf(item) })), undefined,
 			ctx.mode === "tui" ? `Pair › Spec › ${name} › Task ${id}` : undefined, () => liveMenu(nav));
@@ -859,26 +897,18 @@ export default function (pi: ExtensionAPI) {
 		trace(ctx, "answers_received", { name, task: id, answers: given });
 		if (!Object.keys(given).length) return;
 		const file = specFile(ctx.cwd, name)!;
-		let agreed = false;
 		await withFileMutationQueue(file, async () => {
 			await requireSaved(ctx, specPaths(name));
 			if (!liveMenu(nav)) return;
 			const snapshot = loadFile(file);
 			const task = findTask(snapshot.parsed, id);
 			if (!task) throw new Error(`The spec has no task ${id}.`);
-			save(file, snapshot, apply(snapshot, { kind: "task", id, baseHash: original.hash, sections: { Questions: answeredQuestions(task, given) } }));
-			const written = loadFile(file);
-			const updated = findTask(written.parsed, id)!;
-			agreed = updated.questions.every((item) => item.checked);
-			if (agreed) {
-				written.state.tasks[id] = { agreedHash: updated.hash, completedHash: null };
-				writeState(stateFile(file), written.state);
-			}
+			if (snapshot.state.revision !== original.state.revision) throw new Error("The task changed while answering. The answers were not saved; reopen the discussion.");
+			save(file, snapshot, apply(snapshot, { kind: "task", id, sections: { Questions: answeredQuestions(task, given) } }));
 		});
 		if (!liveMenu(nav)) return;
-		trace(ctx, "answered", { name, task: id, answers: given, agreed });
+		trace(ctx, "answered", { name, task: id, answers: given });
 		refreshMenu(ctx, nav);
-		if (agreed) return "parent";
 	}
 
 	/** A change to the plan from the Spec menu, one task's summary or the Pairing tasks menu. From a list the request is whole-spec,
@@ -886,8 +916,8 @@ export default function (pi: ExtensionAPI) {
 	 * same session and spec, implementation grants gone, Spec tools on, before the words reach the model. */
 	async function makeChanges(ctx: ExtensionContext, nav: Navigation, name: string, id?: string, from: "spec" | "pairing" = "spec"): Promise<MenuAction> {
 		const version = versionOf(ctx, name);
-		const crumbs = from === "pairing" ? `Pair › ${workSection(nav)} › ${name} tasks` : `Pair › Spec › ${name}${id ? ` › Task ${id}` : ""}`;
-		const text = await ctx.ui.input(`${crumbs} › Make changes`, "What should change in the plan?");
+		const crumbs = from === "pairing" ? `Pair › ${workSection()} › ${name} tasks` : `Pair › Spec › ${name}${id ? ` › Task ${id}` : ""}`;
+		const text = await ctx.ui.input(`${crumbs} › ${id ? "Discuss task" : "Make changes"}`, id ? "What would you like to discuss or change?" : "What should change in the plan?");
 		if (!liveMenu(nav) || !text?.trim()) return;
 		if (version !== versionOf(ctx, name)) throw new Error("The plan changed while entering the request; choose it again.");
 		return afterWork(ctx, nav, name, `Change plan ${name}${id ? ` task ${id}` : ""}`, async () => {
@@ -899,6 +929,41 @@ export default function (pi: ExtensionAPI) {
 			pi.sendUserMessage(text);
 			return "done";
 		});
+	}
+
+	async function finaliseTask(ctx: ExtensionContext, nav: Navigation, name: string, id: string): Promise<MenuAction> {
+		const task = loadSpec(ctx.cwd, name).view.tasks.find((task) => task.id === id);
+		if (!task?.outlined || task.openQuestions) throw new Error("Discuss the task and settle its open questions before finalising.");
+		if (!await beforeChange(ctx, nav, name, id)) return;
+		intent = { scope: "task", finalise: id };
+		next = { area: "spec", name, task: id };
+		syncTools();
+		say(`Compile the agreed discussion for task ${id}: ${task.name} into a concise implementation brief. Reuse captured findings; if a decision is missing, save only the questions.`, true, { task: id });
+		return "done";
+	}
+
+	async function chooseOrder(ctx: ExtensionContext, nav: Navigation, name: string): Promise<MenuAction> {
+		const original = loadSpec(ctx.cwd, name);
+		if (!original.view.orderable) throw new Error("Agree every task before choosing the order.");
+		const remaining = [...original.parsed.tasks];
+		const ids: string[] = [];
+		while (remaining.length) {
+			const options = remaining.map((task) => `Task ${task.id}: ${task.name}`);
+			const choice = await ctx.ui.select(`Pair › Spec › ${name} › ${ORDER}\nChoose task ${ids.length + 1} of ${original.view.total}`, [...options, BACK]);
+			if (!liveMenu(nav) || !choice || choice === BACK) return;
+			const at = options.indexOf(choice);
+			if (at < 0) return;
+			ids.push(remaining.splice(at, 1)[0].id);
+		}
+		const sequence = ids.map((id, i) => `${i + 1}. ${findTask(original.parsed, id)!.name}`).join("\n");
+		if (await ctx.ui.select(`Pair › Spec › ${name} › ${ORDER}\n${sequence}`, ["Save order", BACK]) !== "Save order" || !liveMenu(nav)) return;
+		const file = specFile(ctx.cwd, name)!;
+		await withFileMutationQueue(file, async () => {
+			await requireSaved(ctx, specPaths(name));
+			if (!liveMenu(nav)) return;
+			save(file, original, orderSpec(original, ids));
+		});
+		refreshMenu(ctx, nav);
 	}
 
 	async function setGoal(ctx: ExtensionContext, nav: Navigation, name: string): Promise<MenuAction> {
@@ -950,27 +1015,27 @@ export default function (pi: ExtensionAPI) {
 			unchanged(state.profile);
 			writeState(stateFile(file), { ...state, profile: chosen });
 		});
-		else { unchanged(loose); loose = chosen; }
+		else { unchanged(loose); loose = chosen; pi.appendEntry(ENTRY, persisted()); }
 	}
 
-	/** The one profile dialog, for the first choice, the profile control and the model's pair_profile proposals. Only Submit changes it:
+	/** The one profile dialog, for the profile control and the model's pair_profile proposals; the Testing style page saves through it too. Only Submit changes it:
 	 * the latest choice is saved with the spec, or kept in memory without one. Cancelling, or a reply after Pair changed, keeps what
 	 * was there. A submitted permission reduction revokes immediately; other settings apply to the next request. */
 	async function chooseProfile(ctx: ExtensionContext,
-		proposal: { proposed?: Partial<Profile>; reason?: string; signal?: AbortSignal; tool?: boolean } = {}, target?: { name?: string; defaults?: Partial<Profile> }) {
+		proposal: { proposed?: Parameters<typeof profileQuestions>[1]; reason?: string; signal?: AbortSignal; tool?: boolean;
+			pick?: (initial: Profile) => Promise<Profile | undefined> } = {}, target?: { name?: string }) {
 		if (!ctx.hasUI) throw new Error("No dialogs available; the profile was not changed.");
 		const before = revision, session = ctx.sessionManager.getSessionId(), page = menuPages.generation;
 		const name = target ? target.name : spec;
 		const current = target ? (name ? loadSpec(ctx.cwd, name).state.profile : loose) ?? STARTING : preferred();
-		const initial = { ...current, ...target?.defaults };
 		const live = () => revision === before && ctx.sessionManager.getSessionId() === session && !proposal.signal?.aborted
 			&& (proposal.tool || page === menuPages.generation);
 		let chosen: Profile | undefined;
 		menus++;
 		profiles++;
 		try {
-			chosen = profileFrom(initial, await askDeveloper(ctx, profileQuestions(initial, proposal.proposed, proposal.reason), proposal.signal,
-				["Pair", ...(!target && activity === "home" ? [] : [learns(initial) ? "Learn" : "Pairing"]), name, "Profile"].filter(Boolean).join(" › "), proposal.tool ? undefined : live));
+			chosen = proposal.pick ? await proposal.pick(current) : profileFrom(current, await askDeveloper(ctx, profileQuestions(current, proposal.proposed, proposal.reason), proposal.signal,
+				["Pair", ...(!target && activity === "home" ? [] : [learns(current) ? "Learn" : "Pairing"]), name, "Profile"].filter(Boolean).join(" › "), proposal.tool ? undefined : live));
 			if (!chosen || !live()) return undefined;
 			await saveProfile(ctx, name, current, chosen, live);
 		} finally { menus--; profiles--; offerResponse(ctx); }
@@ -995,23 +1060,31 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	const profileTiming = () => "Saved. These settings apply to the next user message or task start."
-		+ (serving ? " Current work keeps its settings, except that switching to User stops model edits immediately." : "");
+		+ (serving ? " Current work keeps its settings, except that leaving Delegate stops model edits immediately." : "");
 
+	/** Testing is a page of ticks, apart from the rest of the profile: a style sets them, and any can still be changed. Save keeps the
+	 * result; Back or Esc keeps what was saved. Every [ ] row ticks the same way, with Enter or Space. */
+	async function testingPage(ctx: ExtensionContext, nav: Navigation, initial: Profile, name?: string): Promise<Profile | undefined> {
+		let testing: Testing = initial.testing, saved = false;
+		const box = (on: boolean) => on ? "[x]" : "[ ]";
+		await navigate(ctx, nav, ["Pair", workSection(), ...(name ? [name] : []), "Testing style"], () => [
+			...Object.values(PRESETS).map((preset) => ({ label: `${box(presetOf(testing) === preset.label)} ${preset.label} · ${preset.about}`,
+				action: () => { testing = { ...preset.testing }; return "stay" as const; } })),
+			{ label: SEPARATOR },
+			...(Object.entries(TICKS) as [keyof typeof TICKS, string][]).map(([key, text]) => ({ label: `${box(ticksOf(testing)[key])} ${text}`,
+				action: () => { testing = toggle(testing, key); return "stay" as const; } })),
+			{ label: SEPARATOR },
+			{ label: "Save testing", save: true, action: () => { saved = true; return "closed" as const; } },
+		], () => "Tick a style or any part. Applies to the next user message or task start. ← Back or Esc keeps the saved settings.");
+		return saved && JSON.stringify(testing) !== JSON.stringify(initial.testing) ? { ...initial, testing } : undefined;
+	}
+	const chooseTesting = (ctx: ExtensionContext, nav: Navigation, target?: { name?: string }) =>
+		chooseProfile(ctx, { pick: (initial) => testingPage(ctx, nav, initial, target ? target.name : spec) }, target);
+
+	/** Pairing starts on the saved profile, else the starting one: the mode is chosen under Options, never in the way. */
 	async function startPairing(ctx: ExtensionContext, nav: Navigation, name?: string): Promise<boolean> {
 		if (name && !approved(ctx, name)) throw new Error("Approve the spec before starting Pairing.");
-		const defaults: Partial<Profile> = nav.learning === undefined ? {} : {
-			learning: nav.learning ? "on" : "off", ...(nav.learning ? { driver: "human" } : {}),
-		};
-		const saved = name ? loadSpec(ctx.cwd, name).state.profile : undefined;
-		const chosen = saved ? { ...saved, ...defaults } : await chooseProfile(ctx, {}, { name, defaults });
-		if (!liveMenu(nav) || !chosen) return false;
-		if (saved && JSON.stringify(saved) !== JSON.stringify(chosen)) {
-			await saveProfile(ctx, name, saved, chosen, () => liveMenu(nav));
-			trace(ctx, "profile", { name, ...chosen });
-		}
 		if (!liveMenu(nav)) return false;
-		if (name && !approved(ctx, name)) throw new Error("The spec changed; approve it before starting Pairing.");
-		delete nav.learning;
 		activate(ctx, nav, "pairing", name);
 		return true;
 	}
@@ -1021,7 +1094,7 @@ export default function (pi: ExtensionAPI) {
 			const result = await taskAction(ctx, nav, name, initial.task, initial.order);
 			if (result !== "back") return result;
 		}
-		return navigate(ctx, nav, ["Pair", workSection(nav), `${name} tasks`], () => {
+		return navigate(ctx, nav, ["Pair", workSection(), `${name} tasks`], () => {
 			const { view } = loadSpec(ctx.cwd, name);
 			const current = name === spec ? nextTask(view) : view.tasks.find((task) => !task.completed);
 			return [
@@ -1037,7 +1110,8 @@ export default function (pi: ExtensionAPI) {
 				{ label: MAKE_CHANGES, action: () => makeChanges(ctx, nav, name, undefined, "pairing") },
 				{ label: MARK_SPEC_DONE, action: () => finishSpec(ctx, nav, name) },
 				{ label: "Profile", action: async () => { await chooseProfile(ctx, {}, name === spec ? undefined : { name }); } },
-				{ label: DELETE_SPEC, action: () => deleteSpec(ctx, nav, name, ["Pair", workSection(nav), `${name} tasks`]) },
+				{ label: "Testing style", action: async () => { await chooseTesting(ctx, nav, name === spec ? undefined : { name }); } },
+				{ label: DELETE_SPEC, action: () => deleteSpec(ctx, nav, name, ["Pair", workSection(), `${name} tasks`]) },
 				{ label: SHOW_SPEC, action: () => openSpec(ctx, name) },
 			];
 		});
@@ -1045,7 +1119,7 @@ export default function (pi: ExtensionAPI) {
 
 	async function taskAction(ctx: ExtensionContext, nav: Navigation, name: string, id: string,
 		order = [IMPLEMENT, IMPLEMENT_PROMPT, MARK_DONE]): Promise<MenuResult> {
-		return navigate(ctx, nav, ["Pair", workSection(nav), name, `Task ${id}`], () => {
+		return navigate(ctx, nav, ["Pair", workSection(), name, `Task ${id}`], () => {
 			const task = loadSpec(ctx.cwd, name).view.tasks.find((item) => item.id === id);
 			if (!task) throw new Error(`The spec has no task ${id}.`);
 			if (task.completed) return [{ label: RESET_TASK, action: () => afterWork(ctx, nav, name, `Reset task ${id}`, () => resetTask(ctx, nav, name, id)) }];
@@ -1053,7 +1127,7 @@ export default function (pi: ExtensionAPI) {
 				if (label === MARK_DONE) return afterWork(ctx, nav, name, `Mark task ${id} done`, () => markDone(ctx, nav, name, id));
 				const version = versionOf(ctx, name);
 				const extra = label === IMPLEMENT_PROMPT
-					? await ctx.ui.input(`Pair › ${workSection(nav)} › ${name} › Task ${id}\n${task.name}`, "Anything to add before the model starts") : "";
+					? await ctx.ui.input(`Pair › ${workSection()} › ${name} › Task ${id}\n${task.name}`, "Anything to add before the model starts") : "";
 				if (!liveMenu(nav) || extra === undefined) return;
 				if (version !== versionOf(ctx, name)) throw new Error("The task changed while entering the request; choose it again.");
 				if (!approved(ctx, name)) throw new Error("The spec is no longer approved; open it under Spec.");
@@ -1170,7 +1244,7 @@ export default function (pi: ExtensionAPI) {
 		cancelQuestion();
 		clearResponse();
 		revision++; // A new task start: whatever arrived before it is stale.
-		pi.appendEntry(ENTRY, snapshot());
+		pi.appendEntry(ENTRY, persisted());
 		const request = newRequest(ctx, `${implementation(task)}${extra ? `\n\n${extra}` : ""}`, task);
 		trace(ctx, "implementing", { task: task.id, request: request.id, ...(extra ? { prompt: extra } : {}) });
 		pending.push(request);
@@ -1178,7 +1252,7 @@ export default function (pi: ExtensionAPI) {
 		say(request.text, true, { task: task.id, request: request.id });
 	}
 
-	/** Completion is the developer's call; marking done also agrees the saved version. */
+	/** Only the developer marks an already agreed task complete. */
 	async function markDone(ctx: ExtensionContext, nav: Navigation, name: string, id: string): Promise<MenuAction> {
 		const file = specFile(ctx.cwd, name)!;
 		await withFileMutationQueue(file, async () => {
@@ -1188,12 +1262,13 @@ export default function (pi: ExtensionAPI) {
 			const task = findTask(snapshot.parsed, id);
 			if (!task) throw new Error(`The spec has no task ${id}.`);
 			const state = structuredClone(snapshot.state);
-			state.tasks[id] = { agreedHash: task.hash, completedHash: task.hash };
+			if (!snapshot.view.tasks.find((task) => task.id === id)?.agreed) throw new Error("Agree the task before marking it done.");
+			state.tasks[id] = "done";
 			writeState(stateFile(file), state);
 		});
 		if (!liveMenu(nav)) return;
 		if (spec === name && deferred?.task === id) deferred = undefined;
-		if (spec === name && selection === id) { selection = undefined; pi.appendEntry(ENTRY, snapshot()); }
+		if (spec === name && selection === id) { selection = undefined; pi.appendEntry(ENTRY, persisted()); }
 		trace(ctx, "done", { name, task: id });
 		refreshMenu(ctx, nav);
 		return "parent"; // Back to the task list to pick what comes next.
@@ -1208,7 +1283,8 @@ export default function (pi: ExtensionAPI) {
 			const task = findTask(snapshot.parsed, id);
 			if (!task) throw new Error(`The spec has no task ${id}.`);
 			const state = structuredClone(snapshot.state);
-			state.tasks[id] = { agreedHash: state.tasks[id]?.agreedHash ?? task.hash, completedHash: null };
+			if (state.tasks[id] !== "done") throw new Error("Only a completed task can be reset.");
+			state.tasks[id] = "agreed";
 			writeState(stateFile(file), state);
 		});
 		if (!liveMenu(nav)) return;
@@ -1245,7 +1321,7 @@ export default function (pi: ExtensionAPI) {
 	async function openTask(ctx: ExtensionContext, nav: Navigation, name: string, id: string): Promise<MenuAction> {
 		const task = loadSpec(ctx.cwd, name).view.tasks.find((item) => item.id === id);
 		if (!task) return;
-		if (task.populated) return taskMenu(ctx, nav, name, id);
+		if (task.outlined || task.populated) return taskMenu(ctx, nav, name, id);
 		return afterWork(ctx, nav, name, `Fill in task ${id}`, async () => {
 			if (!await beforeChange(ctx, nav, name, id)) return;
 			next = { area: "spec", name, task: id };
@@ -1258,20 +1334,19 @@ export default function (pi: ExtensionAPI) {
 	/** Agreement changes metadata, not the writing scope of a merely browsed task. */
 	async function approve(ctx: ExtensionContext, nav: Navigation, name: string, id?: string): Promise<MenuAction> {
 		const file = specFile(ctx.cwd, name)!;
-		let destination: MenuAction = undefined;
+		const expected = loadFile(file).state.revision;
 		await withFileMutationQueue(file, async () => {
 			await requireSaved(ctx, specPaths(name));
 			if (!liveMenu(nav)) return;
 			const snapshot = loadFile(file);
 			const state = structuredClone(snapshot.state);
+			if (snapshot.state.revision !== expected) throw new Error("The spec changed while approving. Review it again before agreeing.");
 			if (id) {
-				const task = findTask(snapshot.parsed, id);
-				if (!task || !snapshot.view.tasks.find((item) => item.id === id)?.populated) throw new Error(`Task ${id} has nothing written to approve yet.`);
-				state.tasks[id] = { agreedHash: task.hash, completedHash: state.tasks[id]?.completedHash ?? null };
-				if (task.questions.every((item) => item.checked)) destination = "parent";
+				if (!snapshot.view.tasks.find((item) => item.id === id)?.finalised) throw new Error(`Finalise task ${id} and settle its open questions before agreeing.`);
+				if (state.tasks[id] !== "done") state.tasks[id] = "agreed";
 			} else {
 				if (snapshot.view.ready) throw new Error("The spec is already approved.");
-				if (!snapshot.view.approvable) throw new Error("Agree a task before approving the spec.");
+				if (!snapshot.view.approvable) throw new Error("Agree every task and choose the order before approving the spec.");
 				state.specAgreed = true;
 			}
 			writeState(stateFile(file), state);
@@ -1279,9 +1354,8 @@ export default function (pi: ExtensionAPI) {
 		if (!liveMenu(nav)) return;
 		trace(ctx, "approved", { name, task: id });
 		refreshMenu(ctx, nav);
-		if (id) return destination;
+		if (id) return "parent";
 		if (loadSpec(ctx.cwd, name).view.tasks.every((task) => task.completed)) return;
-		if (!await chooseProfile(ctx, {}, { name }) || !liveMenu(nav)) return;
 		const task = loadSpec(ctx.cwd, name).view.tasks.find((item) => !item.completed);
 		if (!task) throw new Error("Every task in the spec is done.");
 		if (!await startPairing(ctx, nav, name)) return;
@@ -1290,6 +1364,12 @@ export default function (pi: ExtensionAPI) {
 		nav.revision = revision;
 		next = { area: "pairing", name, task: task.id };
 		return "done";
+	}
+
+	async function openTesting(ctx: ExtensionCommandContext) {
+		if (terminalUI(ctx) && profiles) return;
+		if (!pair() || specMode()) return ctx.ui.notify("Testing style is available at Home or while Pairing/Learning.", "warning");
+		try { await chooseTesting(controlContext(ctx), navigation()); } catch (error) { ctx.ui.notify((error as Error).message, "error"); }
 	}
 
 	const controls: Record<string, (args: string, ctx: ExtensionCommandContext) => Promise<void>> = {
@@ -1305,7 +1385,7 @@ export default function (pi: ExtensionAPI) {
 			let choice: string | undefined;
 			optionsOpen = true;
 			try {
-				await navigate(controlContext(ctx), nav, ["Options"], () => ["Home", ...(spec ? ["Task list"] : []), ...(!specMode() ? ["Profile"] : []), "Exit Pair"]
+				await navigate(controlContext(ctx), nav, ["Options"], () => ["Home", ...(spec ? ["Task list"] : []), ...(!specMode() ? ["Profile", "Testing style"] : []), "Exit Pair"]
 					.map((label) => ({ label, action: () => { choice = label; return "closed"; } })));
 			} catch (error) { ctx.ui.notify((error as Error).message, "error"); }
 			finally {
@@ -1320,6 +1400,7 @@ export default function (pi: ExtensionAPI) {
 			if (choice === "Home") await homeMenu(ctx, nav);
 			else if (choice === "Task list") await controls.tasks("", ctx);
 			else if (choice === "Profile") await controls.profile("", ctx);
+			else if (choice === "Testing style") await openTesting(ctx);
 			else if (choice === "Exit Pair") await controls.exit("", ctx);
 			offerResponse(ctx);
 		},
@@ -1422,7 +1503,7 @@ export default function (pi: ExtensionAPI) {
 				for (const path of [file, stateFile(file)]) {
 					if (existsSync(path) && statSync(path).isDirectory()) throw new Error(`${path} is not a spec file; nothing was deleted.`);
 				}
-				rmSync(file);
+				rmSync(file, { force: true });
 				rmSync(stateFile(file), { force: true });
 				deleted = true;
 			});
@@ -1439,12 +1520,9 @@ export default function (pi: ExtensionAPI) {
 		const id = slug(name);
 		if (!id) throw new Error(`"${name}" has no letters or digits to name a spec file.`);
 		const file = join(cwd, SPECS, `${id}.md`);
-		const created = !existsSync(file);
-		if (created) {
-			mkdirSync(join(cwd, SPECS), { recursive: true });
-			writeFileSync(file, template(name.replace(/\s+/g, " ")), { flag: "wx" });
-			if (!existsSync(stateFile(file))) writeState(stateFile(file), emptyState());
-		}
+		const created = !existsSync(stateFile(file));
+		if (created) writeState(stateFile(file), emptyState(undefined, template(name.replace(/\s+/g, " "))));
+		if (created) renderSpec(file, loadFile(file).state);
 		return { id, created };
 	}
 
@@ -1469,7 +1547,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("pair", {
-		description: "Pair, manage Specs or Learn; /pair <name> opens a spec",
+		description: "Pair or manage Specs; /pair <name> opens a spec",
 		handler: async (args, ctx) => {
 			const input = args.trim();
 			if (/^--control(?:\s|=|$)/.test(input)) {
@@ -1528,11 +1606,12 @@ export default function (pi: ExtensionAPI) {
 		clearResponse();
 		// Only the active branch counts, and a slice's grant never outlives its turn; the spec holds the profile.
 		const entry = ctx.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === ENTRY) as
-			{ data?: { pair?: boolean; activity?: Activity; spec?: string; selection?: string } } | undefined;
+			{ data?: { pair?: boolean; activity?: Activity; spec?: string; selection?: string; loose?: unknown } } | undefined;
 		const name = entry?.data?.spec;
 		spec = typeof name === "string" && name && slug(name) === name ? name : undefined;
 		activity = undefined;
 		selection = entry?.data?.selection;
+		loose = readProfile(entry?.data?.loose);
 		try {
 			if (entry?.data?.pair === true && (name === undefined || spec !== undefined)) {
 				const saved = entry.data.activity;
@@ -1709,6 +1788,8 @@ export default function (pi: ExtensionAPI) {
 		const ended = serving;
 		cancelQuestion();
 		serving = undefined;
+		intent = undefined;
+		specTurnRevision = undefined;
 		syncTools();
 		const todo = next;
 		const reported = report;
@@ -1799,6 +1880,8 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		if (!specMode()) return;
+		revision++;
+		specTurnRevision = -1; // New instructions revoke writes until Pi delivers the message.
 		trace(ctx, "input", { text: event.text, source: event.source });
 		// A submitted change keeps its menu's scope; other messages get the active step's scope.
 		if (event.text === requested) requested = undefined;
@@ -1825,7 +1908,10 @@ export default function (pi: ExtensionAPI) {
 		if (workingMode() && spec) {
 			// Re-read the spec: one reopened by hand is Spec again, with its own contract and gates.
 			show(ctx);
-			if (specMode()) { serving = undefined; syncTools(); return; }
+			if (specMode()) {
+				try { specTurnRevision = loadSpec(ctx.cwd).state.revision; } catch { specTurnRevision = -1; }
+				serving = undefined; syncTools(); return;
+			}
 		}
 		serving = delivered ?? unresolved(ctx, text);
 		if (deferred && deferred.scope !== reviewScope(serving)) deferred = undefined;
@@ -1872,6 +1958,11 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("tool_call", (event, ctx) => {
+		if (finalising()) {
+			const tools = currentContract(ctx)?.tools ?? [];
+			if (!tools.includes(event.toolName)) return { block: true, reason: tools.length ? COMPILING : "Compilation already saved; wait for user review or answers." };
+		}
+		if (event.toolName === READ_SPEC && origin(READ_SPEC)?.path !== origin(ASK)?.path) return { block: true, reason: "pair_read is provided by another extension; Pair cannot guarantee saved-task-only access." };
 		if (serving && stale(serving) && !READ_TOOLS.includes(event.toolName) && ![ASK, SHOW_CODE].includes(event.toolName))
 			return { block: true, reason: refusal(event.toolName, serving) };
 		if (event.toolName === SHOW_CODE) {
@@ -1914,7 +2005,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			return;
 		}
-		if (event.toolName === ASK || WEB_TOOLS.includes(event.toolName)) return;
+		if (event.toolName === ASK || event.toolName === READ_SPEC || WEB_TOOLS.includes(event.toolName)) return;
 		if (READ_TOOLS.includes(event.toolName)) {
 			// The files under .pi/pi-pair are the developer's view of the spec; the contract is the model's.
 			const home = join(ctx.cwd, HOME);
@@ -1928,10 +2019,14 @@ export default function (pi: ExtensionAPI) {
 			return { block: true, reason: "Spec plans, it never implements: reading, web research, questions, showing code and pair_write are available here. No shell, edits, delegation or other tools." };
 		}
 		const contract = currentContract(ctx);
-		if (!allowsWrite(contract!, event.input)) {
-			trace(ctx, "write_blocked", { phase: contract?.phase, scope: contract?.write, input: event.input });
-			return { block: true, reason: `This update can change ${scopeText(contract)}. This operation did not save changes.` };
+		try {
+			if (!contract) throw new Error(STOP);
+			validateWrite(loadSpec(ctx.cwd), event.input, contract.phase === "finalise" ? contract.task ?? undefined : undefined);
+		} catch (error) {
+			trace(ctx, "write_blocked", { phase: contract?.phase, input: event.input });
+			return { block: true, reason: (error as Error).message };
 		}
+		// Scope confirmation happens in execute, where direct and nested calls cannot bypass it.
 	});
 
 	pi.on("before_agent_start", async (event, ctx) => {
@@ -1943,17 +2038,16 @@ export default function (pi: ExtensionAPI) {
 		const fallback = showable() && pi.getActiveTools().includes(SHOW_CODE) ? "" : "\nShowing code in the editor is unavailable; cite path:line in text instead.";
 		if (pairing() && !spec) return { systemPrompt: `${event.systemPrompt}\n\nPair is on without a spec. Pair tools are available; no spec is being written.${fallback}` };
 		if (pairing()) return { systemPrompt: `${event.systemPrompt}\n\n${working(ctx)}${fallback}` };
+		try { specTurnRevision = loadSpec(ctx.cwd).state.revision; } catch { specTurnRevision = undefined; }
 		return { systemPrompt: `${event.systemPrompt}\n\nPair Spec: plan and agree, never implement. Follow the hidden turn contract.${fallback}`, message: hidden(ctx) };
 	});
 
 	/** Pairing with an approved spec: the plan is in the prompt, and the ordinary tools are back. */
 	function working(ctx: ExtensionContext) {
-		const { parsed, view } = loadSpec(ctx.cwd);
-		const current = nextTask(view);
-		return `Pair is on with the approved spec ${specPath()}; it is the plan, so read a task there before working on it.\n`
-			+ `Goal: ${parsed.goal}\n${parsed.order ? `Order: ${parsed.order}\n` : ""}Tasks:\n`
-			+ view.tasks.map((task) => `${task.id}: ${task.name}${task.completed ? " · done" : task.id === current?.id ? " · next" : ""}`).join("\n")
-			+ "\nPause at the time chosen in the profile, with a brief interim summary. Call pair_report when returning finished or blocked task work to the user, with actual check results and gaps, not at every pause. Never start another task or mark it done. Present the model's changes for user review when returning task work; tests follow the profile's Testing choice.";
+		const snapshot = loadSpec(ctx.cwd);
+		const current = nextTask(snapshot.view);
+		return `Pair is on with the approved spec ${specPath()}; the selected task and related-task summaries are below. Use pair_read only when another task's full detail is needed. The Markdown file is only a generated view.\n`
+			+ specContext(snapshot, current?.id) + "\n\nPause at the time chosen in the profile, with a brief interim summary. Call pair_report when returning finished or blocked task work to the user, with actual check results and gaps, not at every pause. Never start another task or mark it done. Present the model's changes for user review when returning task work; tests follow the testing style.";
 	}
 
 	pi.on("context", (event, ctx) => {
