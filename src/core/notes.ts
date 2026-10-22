@@ -1,0 +1,54 @@
+/** Guidance and change notes. A note's id is its identity: updates keep it, other notes and the comparison baselines.
+ * Notes locate context; their lines are not authoritative current positions. */
+import { randomUUID } from "node:crypto";
+import { Type, type Static } from "typebox";
+import { isProjectPath } from "../../protocol/paths.ts";
+import type { Snapshot } from "./precheck.ts";
+
+export const noteSchema = Type.Object({
+	id: Type.String({ minLength: 1, maxLength: 256 }),
+	kind: Type.Union([Type.Literal("guidance"), Type.Literal("change")]),
+	task: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
+	path: Type.String(),
+	start_line: Type.Integer({ minimum: 1 }),
+	end_line: Type.Integer({ minimum: 1 }),
+	text: Type.String(),
+	/** Guidance only: the digest of each relevant file as last given to the model (null: the file did not exist). */
+	baselines: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]))),
+}, { additionalProperties: false });
+export type Note = Static<typeof noteSchema>;
+export type Notes = Record<string, Note>;
+
+export function checkNote(note: Note, key = note.id): Note {
+	if (key !== note.id) throw new Error(`Note ${key} is stored under another id.`);
+	if (!isProjectPath(note.path) || note.end_line < note.start_line) throw new Error("A note needs a project path and positive inclusive lines.");
+	if (!note.text.trim()) throw new Error("A note needs text.");
+	if (note.kind === "change" && note.baselines) throw new Error("Only guidance notes carry comparison baselines.");
+	if (note.baselines && !Object.keys(note.baselines).every((path) => isProjectPath(path))) throw new Error("Baselines must use project paths.");
+	return note;
+}
+
+export function addNote(notes: Notes, input: Omit<Note, "id"> & { id?: string }): { notes: Notes; note: Note } {
+	const note = checkNote({ ...input, id: input.id ?? randomUUID() });
+	if (notes[note.id]) throw new Error(`Note ${note.id} already exists; update it instead.`);
+	return { notes: { ...notes, [note.id]: note }, note };
+}
+/** Revise what the model says and where; identity, kind, task and baselines stay. */
+export function updateNote(notes: Notes, id: string, changes: Partial<Pick<Note, "text" | "path" | "start_line" | "end_line">>): Notes {
+	const note = notes[id];
+	if (!note) throw new Error(`There is no note ${id}.`);
+	return { ...notes, [id]: checkNote({ ...note, ...changes }) };
+}
+export function removeNote(notes: Notes, id: string): Notes {
+	const { [id]: _removed, ...rest } = notes;
+	return rest;
+}
+/** Files whose saved state matters to a Check on this note: its own and any others recorded for the guidance. */
+export const relevantFiles = (note: Note) => [...new Set([note.path, ...Object.keys(note.baselines ?? {})])];
+/** After a completed assessment: each assessed file's baseline becomes the version assessed, not anything newer. */
+export function advanceBaselines(notes: Notes, id: string, snapshot: Snapshot): Notes {
+	const note = notes[id];
+	if (!note || note.kind !== "guidance") throw new Error(`There is no guidance note ${id}.`);
+	const baselines = { ...note.baselines, ...Object.fromEntries(Object.entries(snapshot).map(([path, file]) => [path, file.digest])) };
+	return { ...notes, [id]: { ...note, baselines } };
+}
