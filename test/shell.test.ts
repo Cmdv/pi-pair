@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseSpec } from "../src/tasks.ts";
+import { viewOf } from "../src/core/plan.ts";
+import { readPlan, writePlan } from "../src/core/plan-store.ts";
+import { readWork } from "../src/core/work.ts";
+import { call, harness } from "./fixtures/shell.ts";
+
+test("the model drives an approved task: edits land, the report hands back, and the run's progress is recorded without touching the plan", async (t) => {
+	const h = await harness(t);
+	const revision = h.revision();
+	await h.say("Build it.", [call("make", "write", { path: "new.txt", content: "hello\n" })],
+		[call("report", "pair_report", { status: "implemented", summary: "Made new.txt.", checks: "Not run: no runner.", changes: [{ path: "new.txt", why: "The new file." }] }),
+			call("late", "write", { path: "late.txt", content: "too late" })]);
+	assert.equal(h.read("new.txt"), "hello\n");
+	assert.equal(h.result("late").isError, true); // Handing back ends writes, even later in the same batch.
+	assert.throws(() => h.read("late.txt"));
+	assert.deepEqual(h.progress(), { started: true, outcome: "ready" });
+	assert.equal(h.revision(), revision); // Progress is not a plan change.
+	assert.ok(h.notices.some((notice) => /Task 1 is handed back for review\. Made new\.txt/.test(notice)));
+	assert.match(h.statuses.at(-1) ?? "", /Task 1: First · Ready for review/);
+	assert.match(h.state.contracts[0], /^Pair request 1: The model writes the code/);
+});
+
+test("a refused call is only that call: the request goes on, and nothing is left blocked for the next one", async (t) => {
+	const h = await harness(t, { editor: true });
+	h.state.dirty = true;
+	h.state.gate = async (_name, input) => { if (input.path === "second.txt") h.state.dirty = false; }; // The user saves before the second write.
+	await h.say("Write two files.", [call("first", "write", { path: "first.txt", content: "1" })], [call("second", "write", { path: "second.txt", content: "2" })]);
+	assert.match(h.result("first").content[0].text, /unsaved changes in the editor/);
+	assert.throws(() => h.read("first.txt"));
+	assert.equal(h.read("second.txt"), "2"); // The same request carried on once the file was saved.
+	// Another refusal kind (a file the model never read), then a fresh request that simply works.
+	await h.say("Replace a.txt.", [call("blind", "write", { path: "a.txt", content: "lost" })]);
+	assert.equal(h.result("blind").isError, true);
+	assert.equal(h.read("a.txt"), "before\n");
+	await h.say("Add third.", [call("third", "write", { path: "third.txt", content: "3" })]);
+	assert.equal(h.read("third.txt"), "3");
+	assert.deepEqual(h.errors, []);
+});
+
+test("a file is replaced only from the version the model read: unread or since-saved files are left alone", async (t) => {
+	const h = await harness(t);
+	await h.say("Replace a.txt.", [call("read", "read", { path: "a.txt" })], [call("replace", "write", { path: "a.txt", content: "model's version\n" })]);
+	assert.equal(h.read("a.txt"), "model's version\n");
+	// Read it again; the developer saves a change before the model writes: their version stays.
+	h.state.gate = async (name) => { if (name === "write") h.write("a.txt", "developer's version\n"); };
+	await h.say("Replace it again.", [call("read2", "read", { path: "a.txt" })], [call("replace2", "write", { path: "a.txt", content: "model's second version\n" })]);
+	assert.match(h.result("replace2").content[0].text, /changed since the model last read it/);
+	assert.equal(h.read("a.txt"), "developer's version\n");
+});
+
+test("a queued prompt does not cancel the running request; it is served as its own request when Pi delivers it", async (t) => {
+	const h = await harness(t);
+	const hold = h.block("release", [call("first", "write", { path: "one.txt", content: "1" })]);
+	h.state.script = [hold.step, [call("second", "write", { path: "two.txt", content: "2" })]];
+	const running = h.session.prompt("Write one.");
+	await hold.entered;
+	await h.session.followUp("Write two."); // Queued while the first request is mid-run.
+	hold.release();
+	await running;
+	await h.session.waitForIdle();
+	assert.equal(h.result("first").isError, false); // Queuing did not revoke the running request's edit.
+	assert.equal(h.read("one.txt"), "1");
+	assert.equal(h.read("two.txt"), "2");
+	assert.deepEqual(h.state.contracts.map((text) => text.match(/^Pair request (\d+):/)![1]).filter((id, i, all) => all.indexOf(id) === i), ["1", "2"]);
+});
+
+test("Stop ends the run, not the task: it reads Paused, saved changes stay, and a normal prompt carries on", async (t) => {
+	const h = await harness(t);
+	const hang = h.block("abort");
+	h.state.script = [[call("make", "write", { path: "kept.txt", content: "saved before Stop\n" })], hang.step]; // Writes, then hangs until Stop.
+	const running = h.session.prompt("Work on it.");
+	await hang.entered;
+	await h.session.abort();
+	await running;
+	assert.equal(h.read("kept.txt"), "saved before Stop\n"); // Changes saved before Stop are not rolled back.
+	assert.deepEqual(h.progress(), { started: true, outcome: "paused" });
+	assert.match(h.statuses.at(-1) ?? "", /Task 1: First · Paused/);
+	assert.ok(h.notices.some((notice) => /Task 1 stopped/.test(notice)));
+	await h.say("Carry on, but call it done.txt.", [call("again", "write", { path: "done.txt", content: "after Stop\n" })]);
+	assert.equal(h.read("done.txt"), "after Stop\n");
+	assert.equal(h.result("again").isError, false);
+	assert.equal(h.read("kept.txt"), "saved before Stop\n");
+	assert.deepEqual(h.errors, []);
+});
+
+test("switching to User stops model edits at once without blocking anything later; switching back starts nothing", async (t) => {
+	const h = await harness(t);
+	h.state.gate = async (_name, input) => { if (input.path === "second.txt") h.setSettings({ driver: "user" }); };
+	await h.say("Write two.", [call("one", "write", { path: "first.txt", content: "1" })], [call("two", "write", { path: "second.txt", content: "2" })]);
+	assert.equal(h.read("first.txt"), "1");
+	assert.match(h.result("two").content[0].text, /user is writing the code/);
+	assert.throws(() => h.read("second.txt"));
+	h.state.gate = async () => {};
+	h.setSettings({ driver: "model" });
+	assert.equal(h.state.script.length, 0); // Changing settings sent nothing to the model.
+	await h.say("Now write.", [call("three", "write", { path: "third.txt", content: "3" })]);
+	assert.equal(h.read("third.txt"), "3");
+});
+
+test("a typed prompt takes its purpose from the view: planning cannot edit, user-writes guides with notes", async (t) => {
+	const planning = await harness(t, { view: "planning" });
+	await planning.say("Tighten the plan.", [call("w", "write", { path: "x.txt", content: "no" })]);
+	assert.match(planning.state.contracts[0], /^Pair request 1: Discuss and shape the plan/);
+	assert.equal(planning.result("w").isError, true);
+	assert.throws(() => planning.read("x.txt"));
+
+	const guiding = await harness(t, { editor: true });
+	guiding.setSettings({ driver: "user" });
+	await guiding.say("Where do I start?", [call("w", "write", { path: "x.txt", content: "no" })],
+		[call("n", "pair_note", { path: "a.txt", start_line: 1, note: "Start here." })]);
+	assert.match(guiding.state.contracts[0], /^Pair request 1: The user writes the code/);
+	assert.equal(guiding.result("w").isError, true);
+	assert.equal(guiding.result("n").isError, false);
+	const [note] = Object.values(readWork(guiding.work).notes);
+	assert.deepEqual([note.kind, note.task, note.text, Object.keys(note.baselines!)], ["guidance", "1", "Start here.", ["a.txt"]]);
+	assert.equal(guiding.state.annotations.length, 1);
+	assert.equal(guiding.state.annotations[0].id, note.id);
+});
+
+test("revising a note by id keeps its identity and its baselines, and shows it in place", async (t) => {
+	const h = await harness(t, { editor: true });
+	h.setSettings({ driver: "user" });
+	await h.say("Guide me.", [call("a", "pair_note", { path: "a.txt", start_line: 1, note: "First version." })]);
+	const [first] = Object.values(readWork(h.work).notes);
+	h.write("a.txt", "changed\n"); // The user edits; the note's baseline must not move because the note was revised.
+	await h.say("Explain differently.", [call("b", "pair_note", { id: first.id, path: "a.txt", start_line: 1, end_line: 2, note: "Second version." })]);
+	const notes = Object.values(readWork(h.work).notes);
+	assert.equal(notes.length, 1);
+	assert.deepEqual([notes[0].id, notes[0].text, notes[0].end_line, notes[0].baselines], [first.id, "Second version.", 2, first.baselines]);
+	assert.deepEqual(h.state.annotations.map((annotation) => [annotation.id, annotation.note]), [[first.id, "First version."], [first.id, "Second version."]]);
+});
+
+test("plan writes stay in the task the request covers, protect recorded answers, and refuse when the plan moved", async (t) => {
+	const h = await harness(t, { view: "planning" });
+	await h.say("Rework task 1's questions.",
+		[call("other", "pair_plan_write", { kind: "task", id: "2", sections: { Summary: "Changed." } })],
+		[call("mine", "pair_plan_write", { kind: "task", id: "1", sections: { Questions: "- [ ] Q1: A rewritten question?" } })]);
+	assert.match(h.result("other").content[0].text, /covers task 1 only/);
+	assert.match(h.result("mine").content[0].text, /Recorded answers Q1 were kept/);
+	const task = viewOf(readPlan(h.plan).plan).tasks.find((item) => item.id === "1")!;
+	assert.deepEqual([task.openQuestions, task.approved, task.changedSinceApproval], [1, false, true]); // A new open question needs approval again.
+	assert.match(parseSpec(readPlan(h.plan).plan.content).tasks[0].questions[0].fields.Answer ?? "", /^a$/);
+	// The plan moves while a request is running: its write is stale and saves nothing.
+	h.state.gate = async () => { const { plan } = readPlan(h.plan); writePlan(h.plan, plan, plan.revision); };
+	await h.say("Again.", [call("stale", "pair_plan_write", { kind: "task", id: "1", sections: { Summary: "Late." } })]);
+	assert.match(h.result("stale").content[0].text, /plan changed since this request began/);
+});
+
+test("Pair off is ordinary Pi, opening a spec turns it on, and Check progress starts nothing", async (t) => {
+	const h = await harness(t, { pairOn: false });
+	await h.say("Write freely.", [call("free", "write", { path: "free.txt", content: "ordinary" })]);
+	assert.equal(h.read("free.txt"), "ordinary");
+	assert.equal(h.state.contracts.length, 0);
+	await h.settle("/pair flow");
+	assert.match(h.statuses.at(-1) ?? "", /Pair · flow · Task progress · Task 1: First/);
+	assert.equal(h.progress(), undefined);
+	await h.settle("/pair --control check-progress");
+	assert.match(h.state.contracts[0], /Inspect the current code against the task/);
+	assert.equal(h.progress(), undefined); // Checking progress is not starting work.
+	await h.settle("/pair --control exit");
+	assert.equal(h.statuses.at(-1), undefined);
+});

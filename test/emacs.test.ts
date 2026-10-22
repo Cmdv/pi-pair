@@ -130,7 +130,6 @@ test("Emacs installation matrix, schema conformance and real core RPC, without a
 	const events: any[] = result.events;
 	assert.equal(events.filter(e => e.title === "pi-pair:v1:handshake").length, 1);
 	assert.equal(events.filter(e => e.title === "pi-pair:v1:clear").length, 1);
-	assert.ok(events.some(e => e.type === "entry_appended" && e.entry.customType === "pi-pair-clear" && e.entry.data.all === true));
 	assert.equal(events.some(e => e.type === "agent_start" || e.type === "extension_error" || e.notifyType === "warning"), false);
 	assert.equal(result.modified, true);
 	assert.equal(result.text, "one\ntwo\nunsaved\n");

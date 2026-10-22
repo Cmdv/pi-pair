@@ -109,7 +109,7 @@ async function extension(t: { after: (fn: () => void) => void }, capabilities: s
 		events: { on: () => () => {} },
 		registerCommand() {}, registerTool() {}, registerMessageRenderer() {}, getActiveTools: () => [], setActiveTools() {}, getAllTools: () => [],
 	} as unknown as ExtensionAPI);
-	const entries = on ? [{ type: "custom", customType: "pi-pair", data: { pair: true, activity: "home" } }] : [];
+	const entries = on ? [{ type: "custom", customType: "pi-pair", data: { on: true } }] : [];
 	const ctx = { cwd, mode: "rpc", hasUI: true,
 		ui: { setStatus() {}, setWidget() {}, notify() {},
 			input: async (title: string) => title === "pi-pair:v1:handshake" ? JSON.stringify({ version: 1, editor: "test", capabilities }) : undefined },
@@ -119,15 +119,15 @@ async function extension(t: { after: (fn: () => void) => void }, capabilities: s
 	return { cwd, result: (event: object) => handlers.get("tool_result")({ toolName: "read", toolCallId: "call", isError: false, ...event }, ctx) };
 }
 
-test("Pair adds the count to a read exactly when pair_show_code could be given a range", async (t) => {
+test("Pair adds the count to a read exactly when pair_note could be given a range", async (t) => {
 	const content = [{ type: "text", text: "a\nb\n" }];
-	const open = await extension(t, ["show"]);
+	const open = await extension(t, ["annotate"]);
 	writeFileSync(join(open.cwd, "f.txt"), "a\nb\n");
 	assert.deepEqual(await open.result({ input: { path: "f.txt" }, content }), { content: [...content, { type: "text", text: "[2 lines total]" }] });
 	assert.equal(await open.result({ input: { path: "f.txt" }, content, isError: true }), undefined);
 	assert.equal(await open.result({ input: { path: "missing.txt" }, content }), undefined);
 	assert.equal(await open.result({ toolName: "grep", input: { path: "f.txt" }, content }), undefined); // Only read output is a file's text.
-	for (const [name, editor] of [["no show or present", await extension(t, ["buffer_state"])], ["Pair off", await extension(t, ["show"], false)]] as const) {
+	for (const [name, editor] of [["no annotate or present", await extension(t, ["buffer_state"])], ["Pair off", await extension(t, ["annotate"], false)]] as const) {
 		writeFileSync(join(editor.cwd, "f.txt"), "a\nb\n");
 		assert.equal(await editor.result({ input: { path: "f.txt" }, content }), undefined, name);
 	}

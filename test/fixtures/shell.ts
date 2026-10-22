@@ -1,0 +1,94 @@
+/** A real Pi session with Pair loaded, a scripted model, and a fake editor, in a temporary project that has an approved spec. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import pair from "../../src/index.ts";
+import { addTasks, answerQuestions, approveTask, newPlan, writeTask } from "../../src/core/plan.ts";
+import { planFile, readPlan, workFile, writePlan } from "../../src/core/plan-store.ts";
+import { readWork, writeWork } from "../../src/core/work.ts";
+import { contractModel } from "./contract-model.ts";
+
+export const call = (id: string, name: string, args: object = {}) => ({ type: "toolCall", id, name, arguments: args });
+export const textOf = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((part: any) => part.text ?? "").join("\n");
+
+/** A plan whose tasks 1 and 2 have a settled decision and an approved brief; the rest of its tasks are not approved. */
+export function seedPlan(cwd: string, { approved = ["1", "2"], extra = [] as string[] } = {}) {
+	let plan = addTasks(newPlan("Flow"), { goal: "Do the flow.", names: ["First", "Second", ...extra] });
+	for (const id of ["1", "2"]) {
+		plan = writeTask(plan, id, { sections: { Summary: `Summary ${id}.`, Questions: "- [ ] Q1: Which way?\n  - Options: a | b" } }).plan;
+		plan = answerQuestions(plan, id, { Q1: "a" });
+		plan = writeTask(plan, id, { sections: { Task: `Brief ${id}.` } }, { createBrief: true }).plan;
+		if (approved.includes(id)) plan = approveTask(plan, id);
+	}
+	writePlan(planFile(join(cwd, ".pi", "pi-pair", "specs"), "flow"), plan, "new");
+}
+
+export async function harness(t: TestContext, { editor = false, pairOn = true, view = "progress" as "progress" | "planning", selection = "1" } = {}) {
+	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
+	const env = process.env.PI_PAIR_EDITOR;
+	if (editor) process.env.PI_PAIR_EDITOR = "fixture editor"; else delete process.env.PI_PAIR_EDITOR;
+	t.after(() => { if (env === undefined) delete process.env.PI_PAIR_EDITOR; else process.env.PI_PAIR_EDITOR = env; rmSync(cwd, { recursive: true, force: true }); });
+	mkdirSync(join(cwd, ".pi", "pi-pair", "specs"), { recursive: true });
+	seedPlan(cwd);
+	const plan = join(cwd, ".pi", "pi-pair", "specs", "flow.state.json"), work = workFile(plan);
+	const manager = SessionManager.inMemory(cwd);
+	if (pairOn) manager.appendCustomEntry("pi-pair", { on: true, spec: "flow", selection, view });
+	// script: one entry per model call. hang: block the next model call until Stop. gate: runs before each tool call.
+	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, annotations: [] as any[], contracts: [] as string[] };
+	const notices: string[] = [], statuses: (string | undefined)[] = [], errors: unknown[] = [];
+	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
+	const agentDir = join(cwd, "agent");
+	const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
+		agentsFilesOverride: () => ({ agentsFiles: [] }), extensionFactories: [(pi) => {
+			pair(pi);
+			contractModel(pi, async (messages, signal) => {
+				const contract = messages.map(textOf).filter((text: string) => text.startsWith("Pair request ")).at(-1);
+				if (contract) state.contracts.push(contract);
+				const next = state.script.shift();
+				return typeof next === "function" ? next(signal) : next ?? [{ type: "text", text: "Finished." }];
+			});
+			pi.on("tool_call", async (event) => { await state.gate(event.toolName, event.input); });
+		}] });
+	await loader.reload();
+	const { session } = await createAgentSession({ cwd, agentDir, resourceLoader: loader, settingsManager, sessionManager: manager, thinkingLevel: "off" });
+	t.after(() => session.dispose());
+	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
+	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
+		setStatus(_key: string, value?: string) { statuses.push(value); }, setWidget() {}, notify(message: string) { notices.push(message); },
+		select: async () => undefined,
+		input: async (title: string, body?: string) => {
+			if (title === "pi-pair:v1:handshake") return JSON.stringify({ version: 1, editor: "fixture", capabilities: ["buffer_state", "annotate"] });
+			if (title === "pi-pair:v1:buffer_state") return JSON.stringify({ ok: true, buffers: JSON.parse(body!).paths.map((path: string) => ({ path, open: true, modified: state.dirty })) });
+			if (title === "pi-pair:v1:annotate") { state.annotations.push(JSON.parse(body!)); return JSON.stringify({ ok: true }); }
+			return undefined;
+		},
+	} as unknown as ExtensionUIContext });
+	writeFileSync(join(cwd, "a.txt"), "before\n");
+	return {
+		cwd, session, state, notices, statuses, errors, plan, work,
+		/** One model call per entry: what the model does next. */
+		say: async (text: string, ...script: Step[]) => { state.script = script; await session.prompt(text); await session.waitForIdle(); },
+		result: (id: string) => session.messages.find((message: any) => message.role === "toolResult" && message.toolCallId === id) as any,
+		read: (path: string) => readFileSync(join(cwd, path), "utf8"),
+		write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
+		progress: (id = "1") => readWork(work).progress[id],
+		settle: async (command: string) => { await session.prompt(command); await session.waitForIdle(); },
+		setSettings: (change: object) => { const current = readWork(work, undefined); writeWork(work, { ...current, settings: { ...current.settings, ...change } }); },
+		/** A script step that holds its model call: until RELEASE (a queued message can arrive meanwhile) or until Stop. THEN is what it returns afterwards. */
+		block(until: "release" | "abort", then: any[] = []) {
+			let entered!: () => void, release!: () => void;
+			const waiting = new Promise<void>((resolve) => { entered = resolve; });
+			const released = new Promise<void>((resolve) => { release = resolve; });
+			const step: Step = async (signal) => {
+				entered();
+				await (until === "abort" ? new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true })) : released);
+				return then;
+			};
+			return { step, entered: waiting, release: () => release() };
+		},
+		revision: () => readPlan(plan).plan.revision,
+	};
+}

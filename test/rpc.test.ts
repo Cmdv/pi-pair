@@ -10,8 +10,6 @@ import pkg from "../package.json" with { type: "json" };
 const cli = fileURLToPath(new URL("cli.js", import.meta.resolve("@earendil-works/pi-coding-agent")));
 const extension = fileURLToPath(new URL("./fixtures/offline-extension.ts", import.meta.url));
 
-const PROFILE = ["Who writes the code?", "How much help should the model give while the user writes code", "When should the model pause?", "How should the model handle tests?"];
-
 test("real Pi RPC starts and falls back without any model calls", async (t) => {
 	for (const response of ["no-adapter", "valid", "invalid"] as const) {
 		await t.test(response, { timeout: 20000 }, async (t) => {
@@ -41,9 +39,7 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			const send = (record: object) => child.stdin.write(`${JSON.stringify(record)}\n`);
 			const expectsWarning = !["no-adapter", "valid"].includes(response);
 			let modeDone = false;
-			let clearDone = response !== "valid";
 			let warned = false;
-			let pairingMenus = 0;
 			let buffer = "";
 
 			const finished = new Promise<void>((resolve, reject) => {
@@ -73,35 +69,16 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 									}),
 								});
 							}
-							if (event.type === "extension_ui_request" && event.method === "select" && event.title === "Pair") {
-								send({ type: "extension_ui_response", id: event.id, value: "Pair" });
-							}
-							if (event.type === "extension_ui_request" && event.method === "select" && event.title === "Pair › Pairing") {
-								send({ type: "extension_ui_response", id: event.id,
-									...(pairingMenus++ ? { cancelled: true } : { value: "Without a spec" }) });
-							}
-											if (event.type === "extension_ui_request" && event.method === "select" && PROFILE.some((question) => event.title.includes(question))) {
-								send({ type: "extension_ui_response", id: event.id, value: event.options[0] });
-							}
-							if (event.type === "extension_ui_request" && event.title === "pi-pair:v1:clear") {
-								assert.equal(event.method, "input");
-								assert.deepEqual(JSON.parse(event.placeholder), { all: true });
-								send({ type: "extension_ui_response", id: event.id, value: '{"ok":true}' });
-							}
 							if (event.type === "response") {
 								assert.equal(event.success, true, event.error);
 								if (event.id === "commands") {
-									assert.deepEqual(event.data.commands.filter((command: any) => command.name.startsWith("pair")).map((command: any) => command.name), ["pair", "pair:options"]);
+									assert.deepEqual(event.data.commands.filter((command: any) => command.name.startsWith("pair")).map((command: any) => command.name).sort(), ["pair", "pair:options"]);
 									send({ id: "mode", type: "prompt", message: "/pair" });
 								}
-								if (event.id === "mode") {
-									modeDone = true;
-									if (response === "valid") send({ id: "clear", type: "prompt", message: "/pair --control clear all" });
-								}
-								if (event.id === "clear") clearDone = true;
+								if (event.id === "mode") modeDone = true;
 							}
 							if (event.type === "extension_ui_request" && event.notifyType === "warning") warned = true;
-							if (modeDone && clearDone && (!expectsWarning || warned)) child.stdin.end();
+							if (modeDone && (!expectsWarning || warned)) child.stdin.end();
 						}
 					} catch (error) { reject(error); }
 				});
@@ -109,19 +86,14 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			send({ id: "commands", type: "get_commands" });
 			await finished;
 			assert.equal(modeDone, true);
-			assert.equal(clearDone, true);
-			assert.equal(events.filter((event) => event.title === "pi-pair:v1:clear").length, response === "valid" ? 1 : 0);
-			if (response === "valid") {
-				assert.ok(events.some((event) => event.type === "entry_appended" && event.entry.customType === "pi-pair-clear" && event.entry.data.all === true));
-			}
 			assert.equal(events.filter((event) => event.title === "pi-pair:v1:handshake").length, response === "no-adapter" ? 0 : 1);
 			assert.equal(warned, expectsWarning);
 			const warnings = events.filter((event) => event.notifyType === "warning");
 			assert.equal(warnings.length, expectsWarning ? 1 : 0);
 			if (expectsWarning) assert.match(warnings[0].message, /Editor connection failed/);
-			assert.ok(events.some((event) => event.statusKey === "pair" && /Pairing.*Driver: user/.test(event.statusText ?? "")));
-			// Starting without a spec never asks for the profile; the mode is chosen under Options.
-			assert.deepEqual(events.filter((event) => event.method === "select" && PROFILE.some((question) => event.title.includes(question))), []);
+			assert.ok(events.some((event) => event.statusKey === "pair" && /^Pair · model writes$/.test(event.statusText ?? "")), "opening Pair shows its status");
+			// Opening Pair never asks anything: no dialog, and the defaults apply.
+			assert.deepEqual(events.filter((event) => event.method === "select"), []);
 			assert.equal(events.some((event) => event.type === "agent_start" || event.type === "extension_error"), false);
 		});
 	}

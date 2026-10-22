@@ -32,7 +32,7 @@ test("a fresh connected VS Code launch opens Pair once through its command route
 	} as Partial<ExtensionAPI> as ExtensionAPI);
 	const ctx = {
 		cwd: root, mode: "tui", hasUI: true, isIdle: () => idle,
-		sessionManager: { getSessionId: () => "fixture", getBranch: () => savedPair ? [{ type: "custom", customType: "pi-pair", data: { pair: true, activity: "home" } }] : [] },
+		sessionManager: { getSessionId: () => "fixture", getBranch: () => savedPair ? [{ type: "custom", customType: "pi-pair", data: { on: true } }] : [] },
 		ui: { setStatus() {}, setWidget() {}, notify() {}, select: async () => undefined },
 	} as unknown as ExtensionContext;
 	t.after(() => handlers.get("session_shutdown")!({}, ctx));
