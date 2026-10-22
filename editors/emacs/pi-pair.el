@@ -189,8 +189,6 @@ The result is a vector in request order.  Never visit a file."
                             option))
                    (command (pcase option
                               ("Home" #'pi-pair-menu)
-                              ((or "Tasks" "Task list") #'pi-chat-list)
-                              ("Profile" #'pi-pair-profile)
                               ("Exit Pair" #'pi-pair-exit)))
                    (key (and command (where-is-internal command nil t))))
               (if key (concat label (propertize (concat "  " (key-description key)) 'face 'pi-footer-dim)) label)))
@@ -214,36 +212,15 @@ This is presentation only; controls still require the core's active status."
                              (string-prefix-p "Pair · " heading)))
         heading))))
 
-(defun pi--pair-context (heading)
-  "Compact backend HEADING, leaving secondary profile settings in help text."
-  (let* ((parts (split-string heading " · " t))
-         (learning (member "Learning: on" parts))
-         (first (car parts))
-         (activity (cond ((string-prefix-p "Pairing" first) (if learning "Learn" "Pair"))
-                         ((string-prefix-p "Spec:" first) "Specs"))))
-    (when activity
-      (setq parts (cons activity
-                        (cons (string-trim (replace-regexp-in-string "\\`[^:]+:?" "" first))
-                              (cdr parts)))))
-    (string-join
-     (delq nil
-           (mapcar (lambda (part)
-                     (cond ((string-empty-p part) nil)
-                           ((string-match-p "\\`\\(Pause:\\|Assistance:\\|Learning:\\)" part) nil)
-                           ((string-prefix-p "Driver: " part)
-                            (concat (if (member part '("Driver: you" "Driver: human" "Driver: user"))
-                                        "user" "model") " drives"))
-                           ((member part '("Ready for user review" "Changes awaiting review")) "User review")
-                           ((string-prefix-p "Task: " part) (concat "Task " (substring part 6)))
-                           (t part))) parts)) " · ")))
-
 (defun pi--pair-fit (heading width)
-  "Fit compact HEADING into WIDTH, prioritizing review, driver and task."
+  "Fit the core's HEADING into WIDTH.
+When it is too wide, the task comes first with its status label, then who
+writes, then the rest: Pair, the spec and the view."
   (if (<= (string-width heading) width) heading
     (let* ((parts (split-string heading " · " t))
-           (critical (append (when (member "User review" parts) (list "User review"))
-                             (seq-filter (lambda (part) (member part '("user drives" "model drives"))) parts)
-                             (seq-filter (lambda (part) (string-match-p "\\`Tasks?[: ]" part)) parts)))
+           (critical (append (seq-filter (lambda (part) (string-match-p "\\`Task [0-9]+:" part)) parts)
+                             (seq-filter (lambda (part) (member part '("Working" "Paused" "Ready for review" "Complete"))) parts)
+                             (seq-filter (lambda (part) (member part '("user writes" "model writes"))) parts)))
            (rest (seq-remove (lambda (part) (member part critical)) parts)))
       (truncate-string-to-width (string-join (append critical rest) " · ") width nil nil "…"))))
 
@@ -254,7 +231,7 @@ This is presentation only; controls still require the core's active status."
 
 (defun pi--pair-panel (session heading width)
   "Render SESSION's HEADING with only the menu entry shortcut at WIDTH."
-  (let* ((context (if (pi--pair-active-p session) (pi--pair-context heading) "Pair"))
+  (let* ((context (if (pi--pair-active-p session) heading "Pair"))
          (controls (and (pi--pair-active-p session)
                         (not (pi-pair--options-buffer session))
                         "C-c C-o Options"))
@@ -269,15 +246,14 @@ This is presentation only; controls still require the core's active status."
 
 (defun pi--pair-control (command)
   "Send Pair COMMAND without consuming the chat draft.
-The core remains authoritative; widget availability is only a local guard."
+The core decides whether the control applies now."
   (let ((session (pi--current-session)))
     (unless (buffer-local-value 'pi-pair-mode (pi-session-transcript session))
       (user-error "Enable pi-pair-mode in this chat first"))
     (unless (pi--pair-active-p session) (user-error "Pair is inactive"))
-    (unless (seq-some (lambda (line) (string-search command line))
-                      (alist-get "pi-pair" (pi-session-widgets session) nil nil #'equal))
-      (user-error "Pair control is not currently available"))
-    ;; Registered extension commands execute immediately; unknown controls must not become steering input.
+    ;; Registered extension commands execute immediately; without /pair the text would become a prompt to the model.
+    (unless (pi--pi-command-p session "pair")
+      (user-error "This Pi backend does not offer /pair"))
     (pi--request session "prompt" `((message . ,command)))))
 
 (defun pi-pair-menu ()
@@ -299,21 +275,6 @@ The core remains authoritative; widget availability is only a local guard."
       (if-let ((buffer (pi-pair--options-buffer session)))
           (when-let ((window (get-buffer-window buffer))) (select-window window))
         (pi--request session "prompt" '((message . "/pair --control menu")))))))
-
-(defun pi-pair-approve ()
-  "Approve the core's exact pending Pair proposal, keeping the chat draft."
-  (interactive)
-  (pi--pair-control "/pair --control approve"))
-
-(defun pi-pair-tasks ()
-  "Open the core's Pair task list from anywhere in the session."
-  (interactive)
-  (pi--pair-control "/pair --control tasks"))
-
-(defun pi-pair-profile ()
-  "Open the core's Pair profile, keeping the chat draft."
-  (interactive)
-  (pi--pair-control "/pair --control profile"))
 
 (defun pi-pair-exit ()
   "Exit Pair and cancel its outstanding work, keeping the chat draft."
@@ -597,20 +558,10 @@ SEND continues once; FAIL retains the draft and blocks exit."
           (mapc (lambda (marker) (set-marker marker nil)) (cdr pi--context-note))))))
   nil)
 
-(defun pi-chat-list ()
-  "Open Pair tasks in the prompt, or reload from the transcript."
-  (interactive)
-  (if (or (pi--in-prompt-p) (pi-dialog-at-point-p) (derived-mode-p 'pi-dialog-mode))
-      (pi-pair-tasks)
-    (pi-reload)))
-
 (defvar-keymap pi-pair-mode-map
   :doc "Pair controls for an opted-in chat."
-  "C-c C-a" #'pi-pair-approve
   "C-c C-p" #'pi-pair-menu
   "C-c C-o" #'pi-pair-options
-  "C-c C-l" #'pi-chat-list
-  "C-c C-s" #'pi-pair-profile
   "C-c C-x" #'pi-pair-exit)
 
 (define-minor-mode pi-pair-control-mode
@@ -620,9 +571,6 @@ SEND continues once; FAIL retains the draft and blocks exit."
 (defvar-keymap pi-pair-command-map
   :doc "Optional Pair commands, suitable for a plain Emacs or Doom prefix."
   "p" #'pi-pair-menu
-  "a" #'pi-pair-approve
-  "l" #'pi-pair-tasks
-  "s" #'pi-pair-profile
   "x" #'pi-pair-exit
   "h" #'pi-clear-highlight)
 

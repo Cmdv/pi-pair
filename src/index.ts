@@ -40,7 +40,7 @@ export default function (pi: ExtensionAPI) {
 		} catch { /* An unreadable spec leaves reading only. */ }
 		pi.setActiveTools(wanted.filter(supported));
 	}
-	registerCommand(pi, shell, sync);
+	const menus = registerCommand(pi, shell, sync);
 
 	pi.on("session_start", (event, ctx) => {
 		shell.restore(ctx);
@@ -144,7 +144,12 @@ export default function (pi: ExtensionAPI) {
 		sync(ctx);
 		if (!done) return;
 		const { run, end } = done, task = run.scope.task ? `Task ${run.scope.task}` : "The work";
-		// shortcut: a plain notice; stage 3 opens the View changes / Review changes menus here.
+		// The hand-back menu opens once Pi has settled, and only if nothing is queued: a queued prompt is the user's next step.
+		if (run.purpose === "work" && ctx.hasUI) setTimeout(() => {
+			try {
+				if (shell.on && ctx.isIdle() && !ctx.hasPendingMessages()) void menus.handBack(ctx, run, end)?.catch((error) => ctx.ui.notify((error as Error).message, "error"));
+			} catch { /* The session was replaced meanwhile. */ }
+		}, 0);
 		if (end === "ready") ctx.ui.notify(`${task} is handed back for review. ${run.report!.summary}${run.report!.checks ? ` Checks: ${run.report!.checks}` : ""}`, "info");
 		else if (end === "blocked") ctx.ui.notify(`${task} is blocked. ${run.report!.summary}`, "warning");
 		else if (end === "checkpoint") ctx.ui.notify(`${task} paused after a change.`, "info");

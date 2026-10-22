@@ -57,6 +57,8 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 							const event = JSON.parse(buffer.slice(0, end));
 							buffer = buffer.slice(end + 1);
 							events.push(event);
+							// /pair opens Home; closing it ends the command.
+							if (event.type === "extension_ui_request" && event.method === "select") send({ type: "extension_ui_response", id: event.id, cancelled: true });
 							if (event.type === "extension_ui_request" && event.title === "pi-pair:v1:handshake") {
 								assert.equal(event.method, "input");
 								assert.deepEqual(JSON.parse(event.placeholder), { version: 1, coreVersion: pkg.version });
@@ -92,8 +94,8 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			assert.equal(warnings.length, expectsWarning ? 1 : 0);
 			if (expectsWarning) assert.match(warnings[0].message, /Editor connection failed/);
 			assert.ok(events.some((event) => event.statusKey === "pair" && /^Pair · model writes$/.test(event.statusText ?? "")), "opening Pair shows its status");
-			// Opening Pair never asks anything: no dialog, and the defaults apply.
-			assert.deepEqual(events.filter((event) => event.method === "select"), []);
+			// Opening Pair shows Home and asks nothing else: no setup dialog, and the defaults apply.
+			assert.deepEqual(events.filter((event) => event.method === "select" || event.method === "input" && !event.title.startsWith("pi-pair:v1:")).map((event) => event.title), ["Pair"]);
 			assert.equal(events.some((event) => event.type === "agent_start" || event.type === "extension_error"), false);
 		});
 	}

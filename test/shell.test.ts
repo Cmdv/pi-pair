@@ -148,17 +148,70 @@ test("plan writes stay in the task the request covers, protect recorded answers,
 	assert.match(h.result("stale").content[0].text, /plan changed since this request began/);
 });
 
-test("Pair off is ordinary Pi, opening a spec turns it on, and Check progress starts nothing", async (t) => {
+test("Pair off is ordinary Pi; opening a spec starts nothing, and Check progress leaves the task's progress as it was", async (t) => {
 	const h = await harness(t, { pairOn: false });
 	await h.say("Write freely.", [call("free", "write", { path: "free.txt", content: "ordinary" })]);
 	assert.equal(h.read("free.txt"), "ordinary");
 	assert.equal(h.state.contracts.length, 0);
-	await h.settle("/pair flow");
-	assert.match(h.statuses.at(-1) ?? "", /Pair · flow · Task progress · Task 1: First/);
-	assert.equal(h.progress(), undefined);
-	await h.settle("/pair --control check-progress");
-	assert.match(h.state.contracts[0], /Inspect the current code against the task/);
-	assert.equal(h.progress(), undefined); // Checking progress is not starting work.
+	h.state.choices = [/^1\. First/, "Start task"];
+	await h.say("/pair flow", [call("report", "pair_report", { status: "implemented", summary: "Done." })]);
+	await h.turn();
+	assert.equal(h.state.contracts.length, 1); // Opening the spec asked nothing; Start task did.
+	assert.deepEqual(h.progress(), { started: true, outcome: "ready" });
+	h.state.choices = [/^1\. First/, "Check progress"];
+	await h.say("/pair --control menu");
+	assert.match(h.state.contracts[1], /Inspect the current code against the task/);
+	assert.deepEqual(h.progress(), { started: true, outcome: "ready" }); // An inspection is not work on the task.
 	await h.settle("/pair --control exit");
 	assert.equal(h.statuses.at(-1), undefined);
+});
+
+test("at a finished hand-back, Mark task complete is the user's own step: saved by code, no model call, the task reads Complete", async (t) => {
+	const h = await harness(t);
+	h.state.choices = ["Mark task complete"];
+	await h.say("Build it.", [call("make", "write", { path: "new.txt", content: "hello\n" })],
+		[call("report", "pair_report", { status: "implemented", summary: "Made new.txt." })]);
+	const calls = h.state.contracts.length;
+	await h.turn();
+	assert.equal(viewOf(readPlan(h.plan).plan).tasks[0].completed, true);
+	assert.equal(h.state.contracts.length, calls);
+	assert.match(h.statuses.at(-1) ?? "", /Task 1: First · Complete/);
+});
+
+test("at an interim checkpoint, Continue task starts the next chunk of the same task as a new request", async (t) => {
+	const h = await harness(t);
+	h.state.choices = ["Continue task"];
+	await h.say("Build it.", [call("one", "write", { path: "one.txt", content: "1" })], [{ type: "text", text: "Paused." }],
+		[call("two", "write", { path: "two.txt", content: "2" })]);
+	await h.turn();
+	assert.equal(h.read("two.txt"), "2");
+	assert.match(h.state.contracts.at(-1)!, /^Pair request 2: The model writes the code[\s\S]*Selected task 1: First/);
+	assert.deepEqual(h.progress(), { started: true, outcome: "paused" });
+});
+
+test("Review decisions saves the user's answers by code: keeping one keeps the approval, changing one withdraws only that task's", async (t) => {
+	const h = await harness(t, { view: "planning" });
+	const approved = () => viewOf(readPlan(h.plan).plan).tasks.map((task) => task.approved);
+	h.state.choices = [/^1\. First/, "Review decisions", "a (current)"];
+	await h.settle("/pair --control menu");
+	assert.deepEqual(approved(), [true, true]);
+	h.state.choices = [/^1\. First/, "Review decisions", "b"];
+	await h.settle("/pair --control menu");
+	assert.deepEqual(approved(), [false, true]);
+	assert.equal(parseSpec(readPlan(h.plan).plan.content).tasks[0].questions[0].fields.Answer, "b");
+	assert.equal(h.state.contracts.length, 0);
+});
+
+test("the current spec cannot change while Pi works on it: opening another is refused and the request keeps its spec", async (t) => {
+	const h = await harness(t);
+	const hold = h.block("release");
+	h.state.script = [hold.step];
+	const running = h.session.prompt("Work on it.");
+	await hold.entered;
+	await h.session.prompt("/pair other");
+	assert.ok(h.notices.some((notice) => /still working on the current spec/.test(notice)));
+	assert.match(h.statuses.at(-1) ?? "", /Pair · flow ·/);
+	assert.throws(() => h.read(".pi/pi-pair/specs/other.state.json"));
+	hold.release();
+	await running;
 });

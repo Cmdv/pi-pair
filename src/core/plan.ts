@@ -39,7 +39,7 @@ export const briefHash = (task: Task) => sha256(JSON.stringify([task.name, norm(
 export const goalHash = (spec: Spec) => sha256(norm(spec.goal));
 
 export type TaskView = {
-	id: string; name: string; outlined: boolean; hasBrief: boolean; openQuestions: number;
+	id: string; name: string; outlined: boolean; hasBrief: boolean; openQuestions: number; answered: number;
 	ready: boolean; // A brief exists and no question is open: it can be approved.
 	approved: boolean;
 	changedSinceApproval: boolean; // Approved once, but the brief or decisions differ now.
@@ -60,7 +60,7 @@ export function viewOf(plan: Plan): PlanView {
 		const ready = hasBrief && openQuestions === 0;
 		const approved = ready && record.approved?.brief === hash;
 		const completed = !!record.completed;
-		return { id: task.id, name: task.name, outlined: !!summaryOf(task), hasBrief, openQuestions, ready, approved,
+		return { id: task.id, name: task.name, outlined: !!summaryOf(task), hasBrief, openQuestions, answered: task.questions.length - openQuestions, ready, approved,
 			changedSinceApproval: !!record.approved && record.approved.brief !== hash, goalChanged: !!record.approved && record.approved.goal !== goal,
 			completed, stage: completed ? "done" : approved ? "approved" : ready ? "prepared" : "draft" };
 	});

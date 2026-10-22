@@ -1,5 +1,5 @@
-import { ExtensionInputComponent, ExtensionSelectorComponent, keyHint, rawKeyHint, type ExtensionContext, type ExtensionUIContext, type KeybindingsManager, type Theme } from "@earendil-works/pi-coding-agent";
-import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type TUI } from "@earendil-works/pi-tui";
+import { keyHint, rawKeyHint, type ExtensionContext, type KeybindingsManager, type Theme } from "@earendil-works/pi-coding-agent";
+import { Key, matchesKey, visibleWidth, wrapTextWithAnsi, type Component, type TUI } from "@earendil-works/pi-tui";
 
 export type MenuResult = "back" | "closed" | "done";
 export type MenuAction = MenuResult | "stay" | "parent" | void;
@@ -8,28 +8,6 @@ export type MenuRow = { label: string; action?: () => MenuAction | Promise<MenuA
 export const isTick = (label: string | undefined) => !!label && /^\[[ x]\] /.test(label);
 const BACK = "← Back";
 
-/** Busy command dialogs use Pi's own components as overlays, leaving tool-owned selectors underneath intact. */
-export function controlContext(ctx: ExtensionContext): ExtensionContext {
-	if (ctx.mode !== "tui" || ctx.isIdle() || typeof ctx.ui.custom !== "function") return ctx;
-	const select: ExtensionUIContext["select"] = (title, options, opts) => ctx.ui.custom((tui, _theme, _keys, done) => {
-		const finish = (value?: string) => { opts?.signal?.removeEventListener("abort", cancel); component.dispose(); done(value); };
-		const cancel = () => finish();
-		const component = new ExtensionSelectorComponent(title, options, finish, cancel, { tui, timeout: opts?.timeout });
-		opts?.signal?.addEventListener("abort", cancel, { once: true });
-		if (opts?.signal?.aborted) queueMicrotask(cancel);
-		return component;
-	}, { overlay: true });
-	const input: ExtensionUIContext["input"] = (title, placeholder, opts) => ctx.ui.custom((tui, _theme, _keys, done) => {
-		const finish = (value?: string) => { opts?.signal?.removeEventListener("abort", cancel); component.dispose(); done(value); };
-		const cancel = () => finish();
-		const component = new ExtensionInputComponent(title, placeholder, finish, cancel, { tui, timeout: opts?.timeout });
-		opts?.signal?.addEventListener("abort", cancel, { once: true });
-		if (opts?.signal?.aborted) queueMicrotask(cancel);
-		return component;
-	}, { overlay: true });
-	return { ...ctx, ui: { ...ctx.ui, select, input } };
-}
-
 type PageComponent = Component & { focused?: boolean; dispose?(): void };
 type MenuFactory<T> = (tui: TUI, theme: Theme, keys: KeybindingsManager, done: (value: T) => void) => PageComponent;
 type MenuContext = Pick<ExtensionContext, "ui"> & Partial<Pick<ExtensionContext, "isIdle">>;
@@ -37,14 +15,11 @@ export type PagePresentation = { ctx: MenuContext; pages: MenuPages; live: () =>
 
 /** One Pi mount: Options swaps its page, not the editor underneath an unresolved dialog. */
 export class MenuPages {
-	generation = 0;
 	private push?: <T>(factory: MenuFactory<T>, live: () => boolean, cancel: T, signal?: AbortSignal, openOptions?: () => void) => Promise<T>;
 	private dismiss?: () => void;
 	private overlay = false;
 
 	close() { this.dismiss?.(); }
-	replace() { this.generation++; this.close(); }
-	closeIdle() { if (!this.overlay) this.close(); }
 
 	custom<T>(ctx: MenuContext, factory: MenuFactory<T>, live: () => boolean, cancel: T, signal?: AbortSignal, openOptions?: () => void): Promise<T> {
 		if (this.push) return this.push(factory, live, cancel, signal, openOptions);
@@ -127,46 +102,6 @@ export function pageFrame(width: number, height: number, theme: Theme, heading: 
 	return [rule, ...top, ...body.slice(first, first + available), ...footer, rule];
 }
 
-/** Only callers owning navigation receive these selects/inputs; tool UI keeps the original context. */
-export function pageContext(ctx: ExtensionContext, pages: MenuPages, live: () => boolean, openOptions: () => void): ExtensionContext {
-	if (ctx.mode !== "tui" || typeof ctx.ui.custom !== "function") return ctx;
-	const select: ExtensionUIContext["select"] = (title, options, opts) => terminalMenu(ctx, title, options, { row: 0 }, live, pages, openOptions, opts?.signal);
-	const input: ExtensionUIContext["input"] = (title, placeholder, opts) => pages.custom<string | undefined>(ctx, (tui, theme, keys, done) => {
-		const input = new Input();
-		input.onSubmit = done;
-		input.onEscape = () => done(undefined);
-		return {
-			get focused() { return input.focused; },
-			set focused(value) { input.focused = value; },
-			invalidate() { input.invalidate(); },
-			handleInput(data) { if (keys.matches(data, "tui.select.cancel")) done(undefined); else input.handleInput(data); tui.requestRender(); },
-			render(width) {
-				const heading = [theme.bold(title.replace(/^Pair(?= ›|$)/, "Home")), ...(placeholder ? [placeholder] : []), ""]
-					.flatMap((line) => wrapTextWithAnsi(line, width));
-				return pageFrame(width, tui.terminal.rows, theme, heading, input.render(width), 0, "Enter submit · Esc cancel");
-			},
-		};
-	}, live, undefined, opts?.signal, openOptions);
-	return { ...ctx, ui: { ...ctx.ui, select, input } };
-}
-
-/** Match the Emacs information hierarchy without changing backend/RPC status data. */
-export function contextRows(status: string, width: number, options = true): string[] {
-	if (width < 1) return [];
-	const parts = status.split(" · ");
-	const first = parts.shift()!;
-	const activity = first.startsWith("Pairing") ? parts.includes("Learning: on") ? "Learn" : "Pair" : first.startsWith("Spec:") ? "Specs" : first;
-	const name = /^(Pairing|Spec):\s*(.*)$/.exec(first)?.[2];
-	const context = [activity, ...(name ? [name] : []), ...parts.filter((part) => !/^(Pause|Assistance|Learning):/.test(part)).map((part) =>
-		part.startsWith("Driver:") ? `${part.includes("model") ? "model" : "user"} drives` : ["Ready for user review", "Changes awaiting review"].includes(part) ? "User review" : part.replace(/^Task: /, "Task "))];
-	const control = "Ctrl+Alt+O Options";
-	const full = `${context.join(" · ")}${options ? ` | ${control}` : ""}`;
-	if (visibleWidth(full) <= width) return [full];
-	const priority = (part: string) => part === "User review" ? 0 : / drives$/.test(part) ? 1 : /^Tasks?[: ]/.test(part) ? 2 : 3;
-	const fitted = visibleWidth(context.join(" · ")) <= width ? context : context.toSorted((a, b) => priority(a) - priority(b));
-	return [truncateToWidth(fitted.join(" · "), width), ...(options ? [truncateToWidth(control, width)] : [])];
-}
-
 /** Terminal menus own their navigation; plain selects remain the RPC contract. */
 function terminalMenu(ctx: MenuContext, title: string, options: string[], selection: { row: number }, live: () => boolean,
 	pages: MenuPages, openOptions?: () => void, signal?: AbortSignal) {
@@ -183,7 +118,6 @@ function terminalMenu(ctx: MenuContext, title: string, options: string[], select
 				else if (keys.matches(data, "tui.select.down") || data === "j") move(1);
 				else if (keys.matches(data, "tui.select.confirm") || (data === " " && isTick(selectable[selection.row]?.label))) {
 					done(selectable[selection.row]?.label);
-					if (title === "Options" && selectable[selection.row]?.label !== "Profile") pages.replace();
 				}
 			},
 			handleMouse(event) {

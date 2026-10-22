@@ -8,8 +8,8 @@ import {
 	type ExtensionAPI, type ExtensionContext, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { isProjectPath } from "../protocol/paths.ts";
-import { annotate, ask as askEditor } from "./adapter.ts";
-import { answerText, askEach, askParameters, askTabs, QUESTION_TITLE, type Answers, type Question } from "./ask.ts";
+import { annotate } from "./adapter.ts";
+import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
 import { sha256 } from "./core/hash.ts";
 import { projectFiles } from "./core/fs.ts";
 import { addNote, updateNote, type Note } from "./core/notes.ts";
@@ -22,7 +22,6 @@ import { findTask, parseSpec } from "./tasks.ts";
 
 type Text = { content: { type: "text"; text: string }[]; details: Record<string, unknown>; terminate?: boolean };
 const text = (value: string, extra: Partial<Text> = {}): Text => ({ content: [{ type: "text", text: value }], details: {}, ...extra });
-const terminalUI = (ctx: ExtensionContext) => ctx.mode === "tui" && typeof ctx.ui.custom === "function";
 
 export function registerTools(pi: ExtensionAPI, shell: Shell) {
 	/** The request this call belongs to, or why the call cannot run. Failing here fails only this call. */
@@ -101,14 +100,6 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 
 	// --- questions ---
 	let questionOpen = false;
-	async function askDeveloper(ctx: ExtensionContext, questions: Question[], signal: AbortSignal): Promise<Answers> {
-		const editor = ctx.mode === "rpc" ? await shell.editor.connection : undefined;
-		if (signal.aborted) return questions.map(() => null);
-		const answers = editor?.capabilities.has("ask") ? await askEditor(editor.send, questions, AbortSignal.any([signal, editor.signal]), QUESTION_TITLE)
-			: terminalUI(ctx) ? await askTabs(ctx.ui, questions, signal, QUESTION_TITLE)
-			: await askEach(ctx.ui, questions, signal, QUESTION_TITLE);
-		return signal.aborted ? questions.map(() => null) : answers;
-	}
 	pi.registerTool({
 		name: "pair_ask",
 		label: QUESTION_TITLE,
@@ -123,7 +114,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 			questionOpen = true;
 			const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
 			try {
-				const answers = await askDeveloper(ctx, params.questions, cancelled);
+				const answers = await shell.ask(ctx, params.questions, cancelled, QUESTION_TITLE);
 				cancelled.throwIfAborted();
 				return text(answerText(params.questions, answers), { details: { answers } });
 			} catch (error) {

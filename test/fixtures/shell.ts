@@ -37,7 +37,9 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 	if (pairOn) manager.appendCustomEntry("pi-pair", { on: true, spec: "flow", selection, view });
 	// script: one entry per model call. hang: block the next model call until Stop. gate: runs before each tool call.
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
-	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, annotations: [] as any[], contracts: [] as string[] };
+	// choices: what the user picks in each menu, in order (no match, or none left, closes it). inputs: what the user types into each input.
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, annotations: [] as any[], contracts: [] as string[],
+		choices: [] as (string | RegExp)[], inputs: [] as string[], menus: [] as { title: string; options: string[] }[] };
 	const notices: string[] = [], statuses: (string | undefined)[] = [], errors: unknown[] = [];
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 	const agentDir = join(cwd, "agent");
@@ -58,12 +60,16 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
 	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
 		setStatus(_key: string, value?: string) { statuses.push(value); }, setWidget() {}, notify(message: string) { notices.push(message); },
-		select: async () => undefined,
+		select: async (title: string, options: string[]) => {
+			state.menus.push({ title, options });
+			const choice = state.choices.shift();
+			return choice === undefined ? undefined : options.find((option) => typeof choice === "string" ? option === choice : choice.test(option));
+		},
 		input: async (title: string, body?: string) => {
 			if (title === "pi-pair:v1:handshake") return JSON.stringify({ version: 1, editor: "fixture", capabilities: ["buffer_state", "annotate"] });
 			if (title === "pi-pair:v1:buffer_state") return JSON.stringify({ ok: true, buffers: JSON.parse(body!).paths.map((path: string) => ({ path, open: true, modified: state.dirty })) });
 			if (title === "pi-pair:v1:annotate") { state.annotations.push(JSON.parse(body!)); return JSON.stringify({ ok: true }); }
-			return undefined;
+			return title.startsWith("pi-pair:v1:") ? undefined : state.inputs.shift();
 		},
 	} as unknown as ExtensionUIContext });
 	writeFileSync(join(cwd, "a.txt"), "before\n");
@@ -76,6 +82,8 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 		write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
 		progress: (id = "1") => readWork(work).progress[id],
 		settle: async (command: string) => { await session.prompt(command); await session.waitForIdle(); },
+		/** Let a menu that opens after Pi settles (the hand-back) run, and any request it starts finish. */
+		turn: async () => { for (let i = 0; i < 3; i++) { await new Promise((resolve) => setTimeout(resolve, 5)); await session.waitForIdle(); } },
 		setSettings: (change: object) => { const current = readWork(work, undefined); writeWork(work, { ...current, settings: { ...current.settings, ...change } }); },
 		/** A script step that holds its model call: until RELEASE (a queued message can arrive meanwhile) or until Stop. THEN is what it returns afterwards. */
 		block(until: "release" | "abort", then: any[] = []) {

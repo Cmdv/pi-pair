@@ -50,19 +50,15 @@
                      (push (cons type fields) sent)))
                   ((symbol-function 'pi--check-unsaved-specs)
                    (lambda (_) (ert-fail "Controls must not save source buffers"))))
-          (dolist (control '(pi-pair-approve pi-pair-tasks pi-pair-profile pi-pair-exit))
-            (should-error (funcall control) :type 'user-error))
+          (should-error (pi-pair-exit) :type 'user-error)
           (pi-test--feed session
                          '((type . "extension_ui_request") (method . "setStatus")
                            (statusKey . "pair") (statusText . "Pair/Spec · Task one")))
           (should-not (get-char-property pi--prompt-start 'face))
           (should (eq (pi--border-face session) 'pi-pair-border))
-          (dolist (control '(pi-pair-approve pi-pair-tasks pi-pair-profile))
-            (should-error (funcall control) :type 'user-error))
-          (pi-test--feed session
-                         '((type . "extension_ui_request") (method . "setWidget")
-                           (widgetKey . "pi-pair")
-                           (widgetLines . ("/pair --control approve Approve task · /pair --control tasks Tasks · /pair --control profile Profile · /pair --control exit Exit Pair"))))
+          ;; Without /pair in the backend, the control text would reach the model as a prompt.
+          (should-error (pi-pair-exit) :type 'user-error)
+          (setf (pi-session-commands session) '(((name . "pair"))))
           (let ((panel (pi--prompt-panel session 200)))
             (should (string-search "C-c C-o Options" panel))
             (should-not (string-match-p "C-a\\|C-l\\|C-s\\|C-x" panel))
@@ -70,11 +66,10 @@
             (should-not (string-search "Tasks" (pi--footer)))
             (should (string-search "Task one" (overlay-get pi--panel 'before-string))))
           (setf (pi-session-busy session) t)
-          (dolist (control '(pi-pair-approve pi-pair-tasks pi-pair-profile pi-pair-exit))
-            (funcall control))
+          (pi-pair-exit)
           (should (equal (mapcar (lambda (request) (alist-get 'message (cdr request)))
                                 (reverse sent))
-                         '("/pair --control approve" "/pair --control tasks" "/pair --control profile" "/pair --control exit")))
+                         '("/pair --control exit")))
           (should (cl-every (lambda (request)
                               (and (equal (car request) "prompt")
                                    (not (assq 'streamingBehavior (cdr request))))) sent))
@@ -82,18 +77,8 @@
           (should (= (- (point) pi--prompt-start) 3))
           (should-not (pi-session-history session))
           (should (eq (lookup-key pi-mode-map (kbd "RET")) #'pi-return))
-          (dolist (binding '(("C-c C-a" . pi-pair-approve) ("C-c C-l" . pi-chat-list)
-                             ("C-c C-s" . pi-pair-profile) ("C-c C-x" . pi-pair-exit)))
+          (dolist (binding '(("C-c C-p" . pi-pair-menu) ("C-c C-o" . pi-pair-options) ("C-c C-x" . pi-pair-exit)))
             (should (eq (lookup-key pi-pair-mode-map (kbd (car binding))) (cdr binding))))
-          ;; Before anything is approved there is no approval control, but the
-          ;; task list and stop stay reachable.  Spec offers no settings.
-          (pi-test--feed session
-                         '((type . "extension_ui_request") (method . "setWidget")
-                           (widgetKey . "pi-pair") (widgetLines . ("/pair --control tasks Tasks · /pair --control exit Exit Pair"))))
-          (should-error (pi-pair-approve) :type 'user-error)
-          (should-error (pi-pair-profile) :type 'user-error)
-          (pi-pair-tasks)
-          (pi-pair-exit)
           (pi-test--feed session
                          '((type . "extension_ui_request") (method . "setStatus") (statusKey . "pair")))
           (should-not (get-char-property pi--prompt-start 'face))
@@ -108,7 +93,7 @@
       (goto-char (+ pi--prompt-start 3))
       (puthash "pair" "Spec: test" (pi-session-statuses session))
       (setf (pi-session-busy session) t
-            (pi-session-widgets session) '(("pi-pair" "/pair --control exit Exit Pair")))
+            (pi-session-commands session) '(((name . "pair"))))
       (let (sent)
         (cl-letf (((symbol-function 'pi--process) (lambda (_) 'test-process))
                   ((symbol-function 'pi-rpc-request)
@@ -155,7 +140,6 @@
             (windows (window-list)))
         (setf (pi-session-busy session) t)
         (puthash "pair" "Pairing: flow" (pi-session-statuses session))
-        (setf (pi-session-widgets session) '(("pi-pair" "/pair --control tasks Tasks · /pair --control profile Profile · /pair --control exit Exit Pair")))
         (let ((edges (window-edges source-window)))
           (dolist (request
                    (list '((type . "extension_ui_request") (id . "tasks") (method . "select")
@@ -183,7 +167,6 @@
               (should (equal (window-edges source-window) edges))
               (pi-dialog-next)
               (should (eq (key-binding (kbd "C-c C-x")) #'pi-pair-exit))
-              (should (eq (key-binding (kbd "C-c C-l")) #'pi-chat-list))
               (pi--notice session "Output during menu navigation")
               (with-current-buffer chat
                 (should (eq pi-dialog--request permission))
@@ -275,7 +258,7 @@
                (lambda (_) (ert-fail "Pair controls must use backend validation")))
               ((symbol-function 'pi--process) (lambda (_) 'test-process))
               ((symbol-function 'pi--request) #'ignore))
-      (dolist (command '("/pair --control approve" "/pair --control tasks" "/pair --control profile" "/pair --control exit"))
+      (dolist (command '("/pair --control menu" "/pair --control exit"))
         (pi--prompt session command)))))
 
 (ert-deftest pi-pair-status-preserves-bash-busy-and-thinking ()
@@ -618,7 +601,7 @@ whose title lists them.  Neither touches the draft."
         (should (equal (pi--input-text session) ""))
         (should (get-text-property pi--question-start 'read-only))
         (should-not (pi--pair-active-p session))
-        (should-error (pi-pair-approve) :type 'user-error)
+        (should-error (pi-pair-exit) :type 'user-error)
         (pi--notice session "Output while the question is open")
         (should (string-search "Pair › Spec › New spec"
                                (buffer-substring-no-properties pi--question-start pi--prompt-start)))

@@ -1,14 +1,17 @@
 /** What Pair is doing in this Pi session, and the only place that reads and writes a spec's files. Event wiring is index.ts. */
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { newPlan, startable, viewOf } from "./core/plan.ts";
+import { ask as askEditor } from "./adapter.ts";
+import { askEach, askTabs, type Answers, type Question } from "./ask.ts";
+import { newPlan, startable, viewOf, type Plan } from "./core/plan.ts";
 import { planFile, readPlan, workFile, writePlan } from "./core/plan-store.ts";
 import { classifyEnd, labelOf, settle, start, type End } from "./core/status.ts";
 import { checkWork, emptyWork, readWork, writeWork, type Work } from "./core/work.ts";
 import type { Settings } from "./core/settings.ts";
 import type { ReviewSlice } from "./effects.ts";
 import { Editor } from "./editor.ts";
+import { MenuPages } from "./menu.ts";
 import { Runs, type Purpose, type Run, type Scope } from "./run.ts";
 import { findTask, parseSpec, slug } from "./tasks.ts";
 import type { Context } from "./prompt.ts";
@@ -30,6 +33,9 @@ export class Shell {
 	readonly editor = new Editor();
 	/** Model changes by task for this session only, so they can be viewed. */
 	readonly ledger = new Map<string, { slices: ReviewSlice[]; why: Map<string, string> }>();
+	/** Bumped when Pair turns off or the session changes: open menus belong to the old one and close. */
+	generation = 0;
+	readonly pages = new MenuPages();
 	private readonly pi: ExtensionAPI;
 	constructor(pi: ExtensionAPI) { this.pi = pi; }
 
@@ -52,6 +58,22 @@ export class Shell {
 	}
 	settings = (cwd: string): Settings => this.work(cwd).settings;
 	taskKey = (task?: string) => `${this.spec ?? ""}:${task ?? ""}`;
+	/** Every spec in the project, by name, with whether it is archived; one that cannot be read says why. */
+	specs(cwd: string): { name: string; archived: boolean; problem?: string }[] {
+		if (!existsSync(this.dir(cwd))) return [];
+		return readdirSync(this.dir(cwd)).filter((file) => file.endsWith(".state.json")).map((file) => file.slice(0, -".state.json".length))
+			.filter((name) => slug(name) === name).sort().map((name) => {
+				try { return { name, archived: readPlan(this.file(cwd, name)).plan.archived === true }; }
+				catch (error) { return { name, archived: false, problem: (error as Error).message.split("\n")[0] }; }
+			});
+	}
+	/** Change NAME's plan: the revision just read, the editor's unsaved spec files respected. */
+	async changePlan(ctx: ExtensionContext, edit: (plan: Plan) => Plan, name = this.spec!) {
+		await this.requireSavedSpec(name);
+		const file = this.file(ctx.cwd, name), { plan } = readPlan(file);
+		const saved = writePlan(file, edit(plan), plan.revision);
+		if (saved.viewError) ctx.ui.notify(saved.viewError, "warning");
+	}
 
 	// --- session memory ---
 	persist() {
@@ -60,6 +82,7 @@ export class Shell {
 	}
 	restore(ctx: ExtensionContext) {
 		this.runs.clear();
+		this.closeMenus();
 		const entry = ctx.sessionManager.getBranch().findLast((item) => item.type === "custom" && item.customType === ENTRY) as { data?: Saved } | undefined;
 		const data = entry?.data ?? {};
 		this.on = data.on === true;
@@ -69,6 +92,8 @@ export class Shell {
 		try { this.noSpec = checkWork(data.noSpec); } catch { this.noSpec = emptyWork(); }
 		if (this.spec && !existsSync(this.file(ctx.cwd))) this.spec = this.selection = undefined;
 	}
+
+	closeMenus() { this.generation++; this.pages.close(); }
 
 	// --- requests ---
 	/** Who a typed message is for is decided by the view: Spec planning shapes the plan; Task progress is work or guidance by who writes. */
@@ -144,34 +169,60 @@ export class Shell {
 		return { run, end };
 	}
 
+	/** Questions in the editor's dialog, Pi's tabs, or one select at a time: whichever this frontend has. From a menu (INMENU), Pi's tabs
+	 * take the menu's place in the composer area instead of floating above the conversation. */
+	async ask(ctx: ExtensionContext, questions: Question[], signal: AbortSignal, title: string, inMenu?: () => boolean): Promise<Answers> {
+		const editor = ctx.mode === "rpc" ? await this.editor.connection : undefined;
+		if (signal.aborted) return questions.map(() => null);
+		const answers = editor?.capabilities.has("ask") ? await askEditor(editor.send, questions, AbortSignal.any([signal, editor.signal]), title)
+			: ctx.mode === "tui" && typeof ctx.ui.custom === "function" ? await askTabs(ctx.ui, questions, signal, title, inMenu && { ctx, pages: this.pages, live: inMenu })
+			: await askEach(ctx.ui, questions, signal, title);
+		return signal.aborted ? questions.map(() => null) : answers;
+	}
+
 	/** The developer's own edits win: nothing is written while the spec's files are modified in the editor. */
-	requireSavedSpec() {
-		const base = join(".pi", "pi-pair", "specs", this.spec!).split("\\").join("/");
+	requireSavedSpec(name = this.spec!) {
+		const base = join(".pi", "pi-pair", "specs", name).split("\\").join("/");
 		return this.editor.requireSaved([`${base}.md`, `${base}.state.json`], "The spec");
 	}
 
 	// --- opening a spec ---
-	/** Open SPEC, creating it when it does not exist yet. Pair turns on; nothing starts. */
-	open(ctx: ExtensionContext, name: string) {
+	/** Make NAME (or no spec) the current one. The request being served belongs to the current spec, so it cannot change underneath it. */
+	canSwitch(ctx: ExtensionContext, name: string | undefined) {
+		if (name !== this.spec && !ctx.isIdle()) throw new Error("Pi is still working on the current spec. Wait for it to finish, or stop it, before switching.");
+	}
+	/** Open SPEC, creating it when it does not exist yet, in VIEW or else in Task progress when it has an approved task. Pair turns on; nothing starts. */
+	open(ctx: ExtensionContext, name: string, view?: View) {
 		const id = slug(name);
 		if (!id) throw new Error(`"${name}" has no letters or digits to name a spec file.`);
 		const file = this.file(ctx.cwd, id);
+		this.canSwitch(ctx, id);
 		if (!existsSync(file)) writePlan(file, newPlan(name.replace(/\s+/g, " ").trim()), "new");
+		const next = viewOf(readPlan(file).plan).tasks.find(startable);
+		if (id !== this.spec) this.selection = next?.id;
 		this.spec = id;
 		this.on = true;
-		const { view } = this.load(ctx.cwd);
-		const next = view.tasks.find(startable);
-		this.selection = next?.id;
-		this.view = next ? "progress" : "planning";
+		this.view = view ?? (next ? "progress" : "planning");
+		this.persist();
+		this.show(ctx);
+	}
+	/** Pair without a spec: settings and notes are the session's. */
+	leave(ctx: ExtensionContext) {
+		this.canSwitch(ctx, undefined);
+		this.spec = this.selection = undefined;
+		this.on = true;
+		this.view = "progress";
 		this.persist();
 		this.show(ctx);
 	}
 
 	// --- what the user sees ---
-	label(cwd: string) {
-		const task = this.selectedTask(cwd);
+	/** TASK's status label (Working / Paused / Ready for review / Complete), from events, never from the model's prose. */
+	label(cwd: string, task = this.selectedTask(cwd)) {
 		if (!task) return undefined;
-		return labelOf({ progress: this.work(cwd).progress[task.id] ?? {}, completed: task.completed, running: this.runs.serving?.scope.task === task.id && this.runs.serving.open });
+		const serving = this.runs.serving;
+		return labelOf({ progress: this.work(cwd).progress[task.id] ?? {}, completed: task.completed,
+			running: !!serving?.open && serving.scope.spec === this.spec && serving.scope.task === task.id });
 	}
 	status(cwd: string): string | undefined {
 		if (!this.on) return undefined;

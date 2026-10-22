@@ -110,12 +110,10 @@
 
 (ert-deftest pi-pair-compact-strip-keeps-context-and-controls-apart-from-metrics ()
   (pi-pair-test--with-session
-    (puthash "pair" "Pairing: flow · Task: 11 (2 of 4) · Ready for user review · Driver: model · Pause: after requested work · Learning: on"
+    (puthash "pair" "Pair · flow · Task progress · Task 11: Retry failures · Ready for review · model writes"
              (pi-session-statuses session))
     (puthash "permission" "yolo 100%" (pi-session-statuses session))
-    (setf (pi-session-widgets session)
-          '(("pi-pair" "/pair --control tasks Tasks · /pair --control profile Profile · /pair --control exit Exit Pair"))
-          (pi-session-state session) '((model (id . "fixture")))
+    (setf (pi-session-state session) '((model (id . "fixture")))
           (pi-session-stats session) '((contextUsage (percent . 25) (contextWindow . 200000))))
     (with-current-buffer (pi-session-transcript session)
       (cl-letf (((symbol-function 'window-width) (lambda (&rest _) 200))
@@ -124,24 +122,20 @@
                (rows (split-string panel "\n"))
                (footer (pi--footer)))
           (should (= (length rows) 1))
-          (should (equal panel " Learn · flow · Task 11 (2 of 4) · User review · model drives | C-c C-o Options"))
+          (should (equal panel " Pair · flow · Task progress · Task 11: Retry failures · Ready for review · model writes | C-c C-o Options"))
           (should (= (cl-count ?| panel) 1))
-          (should-not (string-match-p "Pause:\\|Learning:\\|\\[Profile\\]\\|\\[Controls\\]" panel))
-          (should (string-search "Pause: after requested work" (get-text-property 0 'help-echo panel)))
           (should-not (pi--footer-keys session))
-          (should-not (string-match-p "C-c\\|Pair\\|Driver" footer))
+          (should-not (string-match-p "C-c\\|Pair\\|writes" footer))
           (should (string-search "25.0%%/200k  fixture" footer))
           (should-not (string-match-p "fixture\\|25.0" panel))
           (should (string-search "yolo 100%%" (pi--header-line)))
-          (should-not (string-search "Driver:" (pi--header-line)))
+          (should-not (string-search "writes" (pi--header-line)))
           (should-not (pi--widget-lines session)))))))
 
 (ert-deftest pi-pair-two-row-strip-omits-divider-and-uses-the-extra-space ()
   (pi-pair-test--with-session
-    (puthash "pair" "Pairing: shimmer · Task: 1 (1 of 6) · Driver: user · Learning: off"
+    (puthash "pair" "Pair · shimmer · Task progress · Task 1: Backoff · Paused · user writes"
              (pi-session-statuses session))
-    (setf (pi-session-widgets session)
-          '(("pi-pair" "/pair --control tasks Tasks · /pair --control profile Profile · /pair --control exit Exit Pair")))
     (let* ((controls " C-c C-o Options")
            (rows (split-string (pi--prompt-panel session (string-width controls)) "\n")))
       (should (= (length rows) 2))
@@ -149,10 +143,8 @@
 
 (ert-deftest pi-pair-strip-never-exceeds-two-rows-and-retains-full-help ()
   (pi-pair-test--with-session
-    (let ((heading "Pairing: 非常に長い名前-100%-界界界界界界界界界界界界 · Task: 11 (2 of 4) · Ready for user review · Driver: model · Pause: after requested work · Learning: on"))
+    (let ((heading "Pair · 非常に長い名前-100%-界界界界界界界界界界界界 · Task progress · Task 11: Retry failures · Ready for review · model writes"))
       (puthash "pair" heading (pi-session-statuses session))
-      (setf (pi-session-widgets session)
-            '(("pi-pair" "/pair --control tasks Tasks · /pair --control profile Profile · /pair --control respond Respond · /pair --control exit Exit Pair")))
       (dolist (width '(1 6 12 24 32 50 80 200))
         (let* ((panel (pi--prompt-panel session width))
                (rows (split-string panel "\n")))
@@ -162,11 +154,11 @@
             (should (<= (string-width row) width))
             (should (eq (get-text-property 0 'face row) 'pi-footer-dim))
             (should-not (get-text-property 0 'display row)))
-          (when (>= width 16) (should (string-search "User review" panel)))
-          (when (>= width 32)
-            (should (string-search "model drives" panel))
-            (should (string-search "C-c C-o Options" panel)))
-          (should-not (string-search "/pair --control respond" panel))
+          ;; Too narrow for everything: the task and its status label come first, then who writes.
+          (when (>= width 16) (should (string-search "Task 11" panel)))
+          (when (>= width 32) (should (string-search "C-c C-o Options" panel)))
+          (when (>= width 60)
+            (should (string-search "Task 11: Retry failures · Ready for review · model writes" panel)))
           (should (string-search "非常に長い名前-100%" (get-text-property 0 'help-echo panel)))
           (should-not (string-search "100%%" panel)))))))
 
@@ -186,10 +178,7 @@
         (pi-test--feed session
                        '((type . "extension_ui_request") (method . "setStatus")
                          (statusKey . "pair")
-                         (statusText . "Pairing: flow · Task: 1 (1 of 2) · Driver: user · Pause: after each small change · Assistance: hints · Learning: on"))
-                       '((type . "extension_ui_request") (method . "setWidget")
-                         (widgetKey . "pi-pair")
-                         (widgetLines "/pair --control tasks Tasks · /pair --control profile Profile · /pair --control exit Exit Pair")))
+                         (statusText . "Pair · flow · Task progress · Task 1: First · Working · user writes")))
         (pi-test--composer-output
          session (lambda ()
                    (should (equal (pi--input-text session) "unfinished\nselected draft"))
@@ -204,7 +193,7 @@
         (pi--update-status session)
         (should pi-dialog--start)
         (should (string-search "← back" (overlay-get pi--border 'after-string)))
-        (should (string-search "user drives" (overlay-get pi--panel 'before-string)))
+        (should (string-search "Task 1: First · Working" (overlay-get pi--panel 'before-string)))
         (should (string-search "C-c C-o Options" (overlay-get pi--panel 'before-string)))
         (pi-dialog-cancel)
         (should (equal (pi--input-text session) "unfinished\nselected draft"))
@@ -218,10 +207,8 @@
   (pi-pair-test--with-session
     (let ((pi-side nil)) (pi--select-input session))
     (company-mode 1)
-    (puthash "pair" "Pairing: flow · Task: 1 (1 of 2) · Driver: model · Pause: after this request · Learning: off"
+    (puthash "pair" "Pair · flow · Task progress · Task 1: First · Working · model writes"
              (pi-session-statuses session))
-    (setf (pi-session-widgets session)
-          '(("pi-pair" "/pair --control tasks Tasks · /pair --control profile Profile · /pair --control exit Exit Pair")))
     (pi--set-input session "/")
     (let ((window (selected-window)))
       (cl-labels
@@ -257,17 +244,5 @@
         (should (string-search " C-c C-o Options" (overlay-get pi--panel 'before-string)))
         (should-not (string-search "[Pair]" (overlay-get pi--border 'after-string)))
         (should (<= (pi--display-rows window) (window-body-height window)))))))
-
-(ert-deftest pi-pair-strip-shows-only-the-active-activity-and-driver ()
-  (dolist (example '(("Pairing: shimmer · Task: 1 (1 of 6) · Driver: user · Pause: after each small change · Assistance: hints · Learning: off"
-                      . "Pair · shimmer · Task 1 (1 of 6) · user drives")
-                     ("Pairing: shimmer · Task: 1 (1 of 6) · Driver: model · Pause: after requested work · Learning: on"
-                      . "Learn · shimmer · Task 1 (1 of 6) · model drives")
-                     ("Pairing · Driver: you · Pause: after each small change · Learning: on"
-                      . "Learn · user drives")
-                     ("Pairing · Changes awaiting review · Driver: user" . "Pair · User review · user drives")
-                     ("Spec: shimmer" . "Specs · shimmer")
-                     ("Pair" . "Pair")))
-    (should (equal (pi--pair-context (car example)) (cdr example)))))
 
 ;;; pi-pair-ui-test.el ends here
