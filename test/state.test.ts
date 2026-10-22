@@ -47,7 +47,10 @@ test("all tasks must be finalised, agreed and ordered before spec approval", () 
 	assert.equal(status(spec, state).orderable, false);
 	state.tasks[2] = "agreed";
 	assert.equal(status(spec, state).orderable, true);
-	assert.equal(status(spec, state).approvable, false);
+	assert.equal(status(spec, state).approvable, true, "the startup action is visible before a model order exists");
+	state.specAgreed = true;
+	assert.equal(status(spec, state).ready, false, "implementation still needs an order");
+	state.specAgreed = false;
 	state.orderChosen = true;
 	assert.equal(status(spec, state).approvable, true);
 	assert.equal(status(spec, state).ready, false);

@@ -45,6 +45,7 @@ test("real Pi carries one live contract, blocks effects, writes only through pai
 	await session.setModel(model);
 	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
 		setStatus() {}, notify: (message: string) => { notices.push(message); }, select: async () => undefined,
+		input: async (title: string) => title === "Pair › Start work" ? "Break it down." : undefined,
 	} as unknown as ExtensionUIContext });
 
 	await session.prompt("/pair runtime");
@@ -60,11 +61,12 @@ test("real Pi carries one live contract, blocks effects, writes only through pai
 	await session.prompt("Try the forbidden tool.");
 	assert.equal(existsSync(join(cwd, "forbidden.txt")), false);
 	assert.ok(session.messages.some((m) => m.role === "toolResult" && m.toolCallId === "forbidden-write" && m.isError));
-	assert.equal(contracts(requests.at(-1)!).length, 1); // No accumulated historical contracts.
+	assert.equal(contracts(requests.at(-1)!).length, 0); // Blocked work gets the read-only lifecycle contract instead.
 
 	// The one write that is allowed goes through code, and lands without anyone approving it.
 	attempt = [{ type: "toolCall", id: "write-tasks", name: "pair_write", arguments: { kind: "tasks", goal: "Stay up.", names: ["Backoff", "Report"] } }];
-	await session.prompt("Break it down.");
+	await session.prompt("/pair --control start");
+	await session.waitForIdle();
 	assert.match(readFileSync(spec, "utf8"), /## Goal\nStay up\.[\s\S]*## 1: Backoff[\s\S]*## 2: Report/);
 	assert.equal(JSON.parse(readFileSync(join(cwd, ".pi/pi-pair/specs/runtime.state.json"), "utf8").trim()).specAgreed, false);
 	assert.ok(session.messages.some((m) => m.role === "toolResult" && m.toolCallId === "write-tasks" && !m.isError));
@@ -117,7 +119,7 @@ test("real Pi keeps finalisation separate from conversation, agreement and code-
 	t.after(() => { if (editor !== undefined) process.env.PI_PAIR_EDITOR = editor; });
 	const agentDir = join(cwd, "agent"), file = join(cwd, ".pi/pi-pair/specs/stages.md");
 	const errors: unknown[] = [], dialogs: string[] = [], toolsets: string[][] = [];
-	let script: any[][] = [], picks: string[] = [], calls = 0;
+	let script: any[][] = [], picks: string[] = [], calls = 0, profileQuestions = 0;
 	const call = (id: string, args: object, name = "pair_write") => ({ type: "toolCall", id, name, arguments: args });
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 	const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noExtensions: true, noSkills: true,
@@ -132,6 +134,12 @@ test("real Pi keeps finalisation separate from conversation, agreement and code-
 	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
 		setStatus() {}, setWidget() {}, setEditorText() {}, notify() {}, select: async (title: string, options: string[]) => {
 			dialogs.push(title);
+			if (title.includes(" › Profile\n")) {
+				profileQuestions++;
+				assert.equal(loadSpec(file).state.specAgreed, false);
+				if (title.includes("Who writes the code?")) assert.match(title, /Task order[\s\S]*Task 1: Backoff/);
+				return options[0];
+			}
 			const pick = picks.shift();
 			if (pick) assert.ok(options.includes(pick), `${title} does not offer ${pick}`);
 			return pick;
@@ -153,7 +161,7 @@ test("real Pi keeps finalisation separate from conversation, agreement and code-
 	await session.prompt("/pair --control tasks"); await idle();
 	assert.equal(calls, beforeAnswers, "saving answers makes no model request");
 	assert.equal(loadSpec(file).parsed.tasks[0].questions[0].fields.Answer, "Three");
-	picks = ["1. Backoff · draft", "Finalise task"];
+	picks = ["1. Backoff · draft", "Prepare task brief"];
 	script = [[call("forbidden-research", { path: "src/index.ts" }, "read")],
 		[call("details", { kind: "task", id: "1", sections: { Task: "Use exponential backoff; stop after three failed attempts." } })]];
 	const beforeCompile = calls;
@@ -172,17 +180,19 @@ test("real Pi keeps finalisation separate from conversation, agreement and code-
 	assert.match(loadSpec(file).text, /stop after four failed attempts/);
 	assert.equal(loadSpec(file).parsed.tasks[0].sections["Proposed solution"], undefined);
 	const before = calls;
-	picks = ["1. Backoff · finalised", "Agree"];
+	picks = ["1. Backoff · ready for review", "Approve task"];
 	await session.prompt("/pair --control tasks");
 	assert.equal(loadSpec(file).state.tasks[1], "agreed");
-	assert.equal(loadSpec(file).view.approvable, false);
-	picks = ["Choose task order", "Task 1: Backoff", "Save order"];
-	await session.prompt("/pair --control tasks");
 	assert.equal(loadSpec(file).view.approvable, true);
-	assert.equal(calls, before, "agreement and ordering make no model call");
-	picks = ["Approve spec"];
+	assert.equal(loadSpec(file).state.orderChosen, false);
+	assert.equal(calls, before, "task approval makes no model call");
+	picks = ["Approve spec & start pairing…"];
+	script = [[call("suggest-order", { kind: "order", ids: ["1"] })]];
 	await session.prompt("/pair --control tasks"); await idle();
+	for (let i = 0; i < 100 && calls < before + 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+	await session.waitForIdle();
+	assert.equal(profileQuestions, 3);
 	assert.equal(loadSpec(file).view.ready, true);
-	assert.equal(calls, before + 1, "spec approval starts implementation once");
+	assert.equal(calls, before + 2, "one model order suggestion, followed by the first implementation request");
 	assert.deepEqual(errors, []);
 });

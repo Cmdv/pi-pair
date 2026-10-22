@@ -89,14 +89,15 @@ highlights for the current chat/source; otherwise Doom's normal Escape runs.
 - **No configured editor:** backend Pair cannot see unsaved Emacs text. It
   still checks saved files; ordinary Pi remains usable.
 - **Advertised editor:** hidden dirty buffers and failed/unavailable/malformed/
-  cancelled safety checks block guarded writes in every permission mode, including
-  YOLO. Never fabricate an unmodified-buffer reply. Save the relevant buffers or
+  cancelled safety checks revoke the request's effects. Unsupported permission
+  integrations (currently permission-system 41, including YOLO) leave effects unavailable.
+  Never fabricate an unmodified-buffer reply. Save the relevant buffers or
   reconnect/update the editor before requesting further writes.
 - **Newer saved changes win:** a conflicting operation is refused without undoing
   earlier successful edits or silently resetting the model's baseline. Rereading
-  does not clear the conflict. The user checks the latest file and sends a fresh
-  request to continue. Pair's guarded `edit`/`write` checks do not sandbox shell
-  effects; non-destructive shell use is an instruction, not an enforced shell policy.
+  does not clear the conflict. The user checks the latest file and chooses
+  **Options › Start work…** with a fresh scope. Ordinary discussion does not resume
+  effects. Shell and web effect tools stay unavailable until supported.
 - **Editor mode, backend availability and Pair activity are separate.** With
   the add-on but no backend, ordinary chat works and Pair controls report that
   `/pair` is unavailable. Pair home says `Pair` and grants no task/edit access.
@@ -205,8 +206,12 @@ stops model edits immediately; switching back requires a fresh work request. Exi
 waits in that slot. Live busy-session/manual acceptance remains a separate check
 from ERT or simulated backend replay.
 
-Ordinary chat does not approve a task or spec. Approval agrees a
-plan, not permission to edit source. Model-driven `edit`/`write` follow the
+Ordinary chat does not approve a task or spec. **Prepare task brief** writes
+content; **Approve task** accepts it. Once all tasks are approved, **Approve spec
+& start pairing…** obtains a model-suggested order and opens Profile before work
+starts. Cancel starts nothing; **Change task order…** overrides the order.
+**Archive spec** shelves a plan without marking its tasks complete. Plan approval
+is not permission to edit source. Model-driven `edit`/`write` follow the
 current permission policy and request/profile checks; there is no separate
 file-proposal workflow or confirmed-file counter.
 
@@ -287,7 +292,10 @@ the meaning of arbitrary model prose.
 ## Permission-linked diffs
 
 A permission package is **optional**, not an Emacs add-on or Pair prerequisite.
-The native frontend's existing edit/write preview belongs to an actual supported
+During Pair/Spec work, permission-system 41 leaves model effects unavailable:
+its decisions cannot be reliably correlated to originating tool calls. No Pair
+preview authorizer or substitute approval is registered. Outside Pair, the
+native frontend's existing edit/write preview belongs to an actual supported
 permission prompt. It uses its existing `pi-dialog-auto-review` preference and
 `v` preview action; these are not new Pair settings. A separate outside-directory
 prompt does not automatically open the same tool preview twice. Opening/closing
@@ -299,7 +307,7 @@ workflow. Package presence is not a preview trigger. Pi's normal tool output and
 user-invoked editor/diff actions are unchanged. Pair's v1 adapter has no diff method.
 Its retained change evidence supports the user's inspection, not model self-review.
 The [root safety boundary](../../README.md#file-safety-and-recovery) still applies:
-Pair's file checks do not sandbox arbitrary shell effects.
+Pair leaves shell/web effects unavailable rather than claiming to sandbox them.
 
 ## Code, notes and replies
 

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { contractFor } from "../src/contracts.ts";
 import { loadSpec } from "../src/proposals.ts";
 import { pairContract, type Request } from "../src/requests.ts";
+import { authority } from "../src/lifecycle.ts";
 import type { Profile } from "../src/settings.ts";
 import { emptyState, parseState, status, type State } from "../src/state.ts";
 import { parseSpec } from "../src/tasks.ts";
@@ -15,10 +16,10 @@ const METHODS: Record<string, Profile["testing"]> = {
 	hands_off: { tests: "asked", running: "never" }, light: { tests: "asked", running: "handback" },
 	with_changes: { tests: "with", running: "handback" }, tdd: { tests: "first", running: "each" },
 };
-const request: Request = { id: 9, generation: 1, text: "Go on.", task: "1: One" };
+const request: Request = { authority: authority(), id: 9, generation: 1, text: "Go on.", task: "1: One" };
 const profile = (driver: Profile["driver"], testing: Profile["testing"]): Profile =>
 	({ driver, assistance: "solution", checkpoint: "each_step", learning: "off", testing });
-const CONFLICT = /If an agreed Task outcome, Done when or Check needs a new test, explain that need in one line and use pair_ask for explicit user authorization; don't write it and don't skip it silently/;
+const CONFLICT = /If an approved Task outcome, Done when or Check needs a new test, explain that need in one line and use pair_ask for explicit user authorization; don't write it and don't skip it silently/;
 const COMMAND = /A Check that only names a command to run needs no new test/;
 const ASSERT = /If Task outcomes, Done when and the Checks don't say what the test should assert, ask rather than invent it/;
 
@@ -38,7 +39,7 @@ test("a spec that needs a new test the method does not create is raised once and
 	assert.match(guide, CONFLICT);
 	const stale = pairContract(request, profile("model", METHODS.hands_off), true, true);
 	const paused = pairContract({ ...request, paused: "The developer is driving now." }, profile("model", METHODS.light), false, true);
-	for (const text of [stale, paused]) assert.doesNotMatch(text, /agreed Task outcome|When you run tests/);
+	for (const text of [stale, paused]) assert.doesNotMatch(text, /approved Task outcome|When you run tests/);
 });
 
 test("specs are written as outcomes and never order a test, whatever the method", (t) => {

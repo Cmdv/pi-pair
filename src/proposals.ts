@@ -8,16 +8,18 @@ const id = Type.String({ pattern: "^[0-9]+$" });
 const name = Type.String({ pattern: "^[^\\r\\n]+$", minLength: 1 });
 const sections = Type.Object(Object.fromEntries(AUTHORING.map((section) => [section, Type.Optional(Type.String())])), {
 	additionalProperties: false, minProperties: 1,
-	description: "Summary: 2–3 lines. Task: one concise implementation brief (outcome, constraints, verification and useful pointers), first written at finalisation; later updates patch only this brief. Questions: - [ ] Q1: text with optional indented - Options: a | b | c.",
+	description: "Summary: 2–3 lines. Task: one concise implementation brief (outcome, constraints, verification and useful pointers), first written by Prepare task brief; later updates patch only this brief. Questions: - [ ] Q1: text with optional indented - Options: a | b | c.",
 });
 const normalized = (text = "") => text.replace(/\r\n/g, "\n").trim();
 export const writeSchema = Type.Union([
 	Type.Object({ kind: Type.Literal("tasks"), goal: Type.Optional(Type.String()), names: Type.Optional(Type.Array(name, { minItems: 1 })) }, { additionalProperties: false }),
 	Type.Object({ kind: Type.Literal("task"), id, name: Type.Optional(name), sections }, { additionalProperties: false }),
+	Type.Object({ kind: Type.Literal("order"), ids: Type.Array(id, { minItems: 1, uniqueItems: true }) }, { additionalProperties: false }),
 ]);
 export type SpecWrite = Static<typeof writeSchema>;
 export const writeParameters = Type.Object({
-	kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
+	kind: Type.Union([Type.Literal("tasks"), Type.Literal("task"), Type.Literal("order")]),
+	ids: Type.Optional(Type.Array(id, { minItems: 1, uniqueItems: true, description: "order only: every existing task ID, once each, in suggested implementation order" })),
 	goal: Type.Optional(Type.String()),
 	names: Type.Optional(Type.Array(name, { minItems: 1 })),
 	id: Type.Optional(id),
@@ -38,16 +40,18 @@ export type Snapshot = ReturnType<typeof loadSpec>;
 export type Prepared = { text: string; state: State; summary: string; ids: string[] };
 
 /** Scope permission never authorises skipping a stage, even for another task. */
-export function validateWrite(before: Snapshot, input: unknown, finalise?: string): asserts input is SpecWrite {
-	if (!Value.Check(writeSchema, input)) throw new Error("Invalid payload. kind tasks takes goal and/or names; kind task takes id, sections (Summary, Task, Questions) and an optional name. Send no other fields.");
-	if (finalise && (input.kind !== "task" || input.id !== finalise)) throw new Error(`Finalisation can update only task ${finalise}; use discussion for related-task changes.`);
+export function validateWrite(before: Snapshot, input: unknown, finalise?: string, ordering = false): asserts input is SpecWrite {
+	if (!Value.Check(writeSchema, input)) throw new Error("Invalid payload. kind tasks takes goal and/or names; kind task takes id, sections (Summary, Task, Questions) and an optional name; kind order takes ids. Send no other fields.");
+	if (ordering && input.kind !== "order") throw new Error("Only task order can change while suggesting the implementation order.");
+	if (finalise && (input.kind !== "task" || input.id !== finalise)) throw new Error(`Brief preparation can update only task ${finalise}; use discussion for related-task changes.`);
 	if (input.kind === "task" && input.sections.Task !== undefined && input.id !== finalise && !findTask(before.parsed, input.id)?.sections.Task?.text) {
-		throw new Error("The user must choose Finalise task before creating a brief. Until then only Summary and Questions can be written; existing briefs can be patched.");
+		throw new Error("The user must choose Prepare task brief before creating a brief. Until then only Summary and Questions can be written; existing briefs can be patched.");
 	}
 }
 
-export function apply(before: Snapshot, input: unknown, finalise?: string): Prepared {
-	validateWrite(before, input, finalise);
+export function apply(before: Snapshot, input: unknown, finalise?: string, ordering = false): Prepared {
+	validateWrite(before, input, finalise, ordering);
+	if (input.kind === "order") return orderSpec(before, input.ids);
 	const change = input.kind === "task" && input.sections.Questions !== undefined
 		? { ...input, sections: { ...input.sections, Questions: questionItems(input.sections.Questions) } } : input;
 	let text = before.text;
@@ -83,7 +87,7 @@ export function apply(before: Snapshot, input: unknown, finalise?: string): Prep
 			task = findTask(parseSpec(text), change.id)!;
 			summary = `questions for task ${change.id}; its brief was not changed`;
 		}
-		if (change.id === finalise && !task.sections.Task?.text && task.questions.every((q) => q.checked)) throw new Error("Finalisation needs a Task brief or new questions. No changes were saved.");
+		if (change.id === finalise && !task.sections.Task?.text && task.questions.every((q) => q.checked)) throw new Error("Brief preparation needs a Task brief or new questions. No changes were saved.");
 		const original = findTask(before.parsed, change.id)!;
 		const changed = task.name !== original.name || AUTHORING.some((section) => normalized(original.sections[section]?.text) !== normalized(task.sections[section]?.text));
 		if (changed || change.id === finalise) state.tasks[change.id] = task.sections.Task?.text && task.questions.every((q) => q.checked) ? "finalised" : "draft";
@@ -103,7 +107,7 @@ export function apply(before: Snapshot, input: unknown, finalise?: string): Prep
 }
 
 export function orderSpec(before: Snapshot, ids: string[]): Prepared {
-	if (!before.view.orderable) throw new Error("Agree every task before choosing the order.");
+	if (!before.view.orderable) throw new Error("Approve every task before changing the task order.");
 	const text = setOrder(reorderTasks(before.text, ids), ids.map((id, i) => `${i + 1}. Task ${id}: ${findTask(before.parsed, id)!.name}`).join("\n"));
 	return { text, state: { ...before.state, content: text, orderChosen: true, specAgreed: false }, summary: "the order", ids: [] };
 }

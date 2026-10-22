@@ -197,7 +197,7 @@ function terminalMenu(ctx: MenuContext, title: string, options: string[], select
 					if (label === BACK) return [];
 					const here = index === selectable[selection.row]?.index;
 					const text = /^─+$/.test(label) ? theme.fg("dim", `  ${label}`)
-						: `${here ? theme.fg("accent", "→ ") : "  "}${theme.fg(/ · (agreed|done)(?: ·|$)/.test(label) ? "success" : "text", label)}`;
+						: `${here ? theme.fg("accent", "→ ") : "  "}${theme.fg(/ · (approved|done)(?: ·|$)/.test(label) ? "success" : "text", label)}`;
 					const lines = wrapTextWithAnsi(text, width);
 					if (here) selected = bodyOffset;
 					bodyOffset += lines.length;

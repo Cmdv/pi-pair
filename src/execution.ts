@@ -1,0 +1,4 @@
+/** Capability, not a testing preference or permission grant. No isolated runner is implemented. */
+export const CHECKS_UNAVAILABLE = "Model commands/checks are unavailable: no isolated execution boundary is configured.";
+export const CHECK_EFFECTS = "A supported check runner may write only disposable isolated artifacts, never user work, repository caches or files outside isolation; network access, host processes and other external effects are prohibited. Isolation never grants authorization or bypasses permissions.";
+export const CHECK_GUIDANCE = `${CHECKS_UNAVAILABLE} Do not run commands through shell aliases, test tools, scripts, delegation or other tool routes. When verification is due, suggest a documented check for the user to run and report the missing model-run verification. ${CHECK_EFFECTS}`;

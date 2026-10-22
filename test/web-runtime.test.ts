@@ -15,7 +15,7 @@ const call = (id: string, name: string, args: object = {}) => ({ type: "toolCall
 
 for (const mode of ["human", "model", "spec"] as const) {
 	for (const activation of ["eager", "dynamic", "dynamic without fetching"] as const) {
-		test(`real Pi web research: ${mode}, ${activation}; policy and lazy activation survive Pair`, async (t) => {
+		test(`real Pi leaves unsupported web effects unavailable: ${mode}, ${activation}`, async (t) => {
 			const cwd = mkdtempSync(join(tmpdir(), "pair-web-runtime-"));
 			t.after(() => rmSync(cwd, { recursive: true, force: true }));
 			const editor = process.env.PI_PAIR_EDITOR;
@@ -74,8 +74,8 @@ for (const mode of ["human", "model", "spec"] as const) {
 			} as unknown as ExtensionUIContext });
 			await session.prompt(mode === "spec" ? "/pair research" : "/pair");
 			if (mode === "model") await session.prompt("/pair --control profile"); // Pairing starts as Coach; the mode is chosen under Options.
-			for (const name of enabled) assert.equal(session.getActiveToolNames().includes(name), activation === "eager", name);
-			if (activation !== "eager") assert.ok(session.getActiveToolNames().includes("web_enable"));
+			for (const name of enabled) assert.equal(session.getActiveToolNames().includes(name), false, name);
+			assert.ok(!session.getActiveToolNames().includes("web_enable"));
 			assert.ok(!session.getActiveToolNames().includes("web_delete"));
 
 			script = [
@@ -88,31 +88,28 @@ for (const mode of ["human", "model", "spec"] as const) {
 			await session.prompt("Research the public API documentation.");
 			const result = (id: string) => session.messages.find((message: any) => message.role === "toolResult" && message.toolCallId === id) as any;
 			for (const name of enabled) {
-				assert.equal(result(name)?.isError, false, name);
-				assert.ok(offered.at(-1)!.includes(name), `${name} offered after activation`);
+				assert.equal(result(name)?.isError, true, name);
+				assert.ok(!offered.at(-1)!.includes(name), `${name} stays unavailable`);
 			}
-			assert.deepEqual(executed.sort(), [...enabled].sort());
+			assert.deepEqual(executed, []);
 			assert.equal(result("denied")?.isError, true);
-			assert.match(text(result("denied")), /Denied by web policy/);
 			assert.equal(result("unrelated")?.isError, true);
-			const canWrite = mode !== "spec" && driver === "Delegate";
-			assert.equal(result("unconfirmed")?.isError, !canWrite);
-			assert.equal(existsSync(join(cwd, "unconfirmed.txt")), canWrite);
+			assert.equal(result("unconfirmed")?.isError, true);
+			assert.equal(existsSync(join(cwd, "unconfirmed.txt")), false);
 			if (mode === "spec") {
-				const contract = seen.at(-1)!.map(text).find((content) => content.startsWith("Pair Spec turn contract"))!;
-				for (const name of enabled) assert.ok(contract.includes(`"${name}"`), name);
-				if (activation === "dynamic without fetching") assert.ok(!contract.includes('"fetch_content"'));
+				const contract = seen.at(-1)!.map(text).find((content) => content.startsWith("Pair request contract"))!;
+				assert.match(contract, /blocked/);
 				assert.ok(!session.getActiveToolNames().includes("bash"));
 			} else {
 				driver = driver === "Coach" ? "Delegate" : "Coach";
 				await session.prompt("/pair --control profile");
 			}
-			// Settling, switching profiles and a new request must not discard tools the loader enabled.
+			// Ordinary discussion or a profile change cannot restore a refused request's effects.
 			script = [[call("again", "web_search", { value: "Public API examples" })]];
 			await session.prompt("Find an example too.");
-			assert.equal(result("again")?.isError, false);
+			assert.equal(result("again")?.isError, true);
 			await session.prompt("/pair --control exit");
-			for (const name of enabled) assert.ok(session.getActiveToolNames().includes(name), name);
+			for (const name of enabled) assert.equal(session.getActiveToolNames().includes(name), activation === "eager", name);
 			if (activation === "dynamic without fetching") {
 				assert.ok(session.getAllTools().every((tool) => tool.name !== "fetch_content"));
 				assert.ok(offered.every((tools) => !tools.includes("fetch_content")));

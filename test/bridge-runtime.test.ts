@@ -11,12 +11,13 @@ import { stateFile, writeState } from "../src/state.ts";
 import { contractModel } from "./fixtures/contract-model.ts";
 import { seedSpec } from "./fixtures/spec.ts";
 import { documentMethods } from "../editors/vscode/src/documents.ts";
+import { KeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 
 test("real Pi terminal mode negotiates off-terminal and never loses expected-editor write safety", { timeout: 15000 }, async (t) => {
 	for (const setup of ["working", "no-capability", "bad-token", "missing-token"] as const) await t.test(setup, async (t) => {
 		const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-bridge-runtime-")));
 		t.after(() => rmSync(cwd, { recursive: true, force: true }));
-		let hold = false, connected = 0;
+		let hold = false, connected = 0, submitProfile = false;
 		const documents: any[] = [];
 		const editor = { workspace: { isTrusted: true, textDocuments: documents } } as unknown as Parameters<typeof documentMethods>[0];
 		const methods = documentMethods(editor);
@@ -64,9 +65,20 @@ test("real Pi terminal mode negotiates off-terminal and never loses expected-edi
 		await session.setModel(session.modelRuntime.getModels("pair-fixture").find((m) => m.id === "fixture")!);
 		await session.bindExtensions({ mode: "tui", onError: (error) => errors.push(error), uiContext: {
 			setStatus() {}, setWidget() {}, notify(message: string) { notices.push(message); },
-			input: async (title: string) => { dialogs.push(title); return undefined; },
+			input: async (title: string) => { dialogs.push(title); return title === "Pair › Start work" ? "Write the requested file after checking saved buffers." : undefined; },
 			select: async (title: string) => { dialogs.push(title); return undefined; },
-			custom: async () => { dialogs.push("custom-menu"); return undefined; },
+			custom: async (factory: any) => {
+				dialogs.push("custom-menu");
+				if (!submitProfile) return undefined;
+				submitProfile = false;
+				return new Promise((resolve) => {
+					const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text, bold: (text: string) => text };
+					const component = factory({ terminal: { rows: 50, columns: 120 }, requestRender() {} }, theme, new KeybindingsManager(TUI_KEYBINDINGS), resolve);
+					assert.match(component.render(120).join("\n"), /Task order[\s\S]*Task 1: Bridge/);
+					for (let i = 0; i < 3; i++) component.handleInput("\t");
+					component.handleInput("\r"); // Explicitly submit the saved profile before starting work.
+				});
+			},
 		} as unknown as ExtensionUIContext });
 		if (["working", "no-capability"].includes(setup)) {
 			for (let i = 0; i < 100 && !dialogs.includes("custom-menu"); i++) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -87,16 +99,18 @@ test("real Pi terminal mode negotiates off-terminal and never loses expected-edi
 			attempt = "dirty.txt"; await session.prompt("Write while a hidden source buffer is dirty.");
 			assert.equal(readFileSync(file, "utf8"), "developer saved\n");
 			source.isDirty = false;
-			attempt = "dirty.txt"; await session.prompt("The user saved the buffer; write again.");
+			attempt = "dirty.txt"; await session.prompt("/pair --control start"); await session.waitForIdle();
 			assert.equal(readFileSync(file, "utf8"), "Fixture");
 			for (const path of [spec, stateFile(spec)]) {
 				writeState(stateFile(spec), { ...loadSpec(spec).state, specAgreed: false });
 				await session.prompt("/pair flow");
 				const doc = { uri: { scheme: "file", fsPath: path, authority: "" }, isDirty: true, isClosed: false };
 				documents.push(doc);
+				submitProfile = true;
 				await session.prompt("/pair --control approve");
 				assert.equal(loadSpec(spec).state.specAgreed, false, "dirty spec/state prevents approval through the bridge");
 				doc.isDirty = false;
+				submitProfile = true;
 				await session.prompt("/pair --control approve");
 				assert.equal(loadSpec(spec).state.specAgreed, true, "a clean buffer permits the existing approval checks");
 			}

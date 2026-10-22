@@ -31,7 +31,7 @@ export function slug(name: string): string {
 	return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-/** A new spec: the title and an empty goal.  Tasks are appended once the developer confirms them. */
+/** A new spec: the title and an empty goal; tasks are added as outlines. */
 export function template(title: string): string {
 	return `# ${title}\n\n## Goal\n`;
 }
@@ -289,7 +289,7 @@ export function questionItems(text: string): string {
 	return items.join("\n");
 }
 
-/** Append task outlines only; detail is added after the user chooses finalisation. */
+/** Append task outlines only; detail is added after the user chooses Prepare task brief. */
 export function appendTasks(text: string, names: string[], used: Iterable<string> = []): { text: string; ids: string[] } {
 	if (names.some((name) => !name.trim())) throw new Error("A task needs a name.");
 	if (!names.length) return { text, ids: [] };

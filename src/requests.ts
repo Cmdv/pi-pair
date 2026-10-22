@@ -1,7 +1,9 @@
-/** Ordinary Pair: each request retains its captured profile. Permission reductions revoke it immediately;
- * other settings apply to the next request. Only tools and files are enforced; the rest is behavioural guidance. */
+/** Request context explains code-owned lifecycle and capabilities; response quality remains model judgment. */
 import { QUESTION_GUIDANCE } from "./ask.ts";
 import type { Slice } from "./effects.ts";
+import type { Authority } from "./lifecycle.ts";
+import type { Contract } from "./contracts.ts";
+import { CHECK_GUIDANCE } from "./execution.ts";
 import { describe, learns, presetOf, type Profile, type Testing } from "./settings.ts";
 
 /** Predefined response actions are guidance-only under either driver. */
@@ -9,6 +11,8 @@ export type Guide = "continue" | "review" | "explain" | "hint";
 
 export type Request = {
 	id: number;
+	authority: Authority;
+	planning?: { contract: Contract; revision: number };
 	generation: number; // Pair's revision when this arrived; a later Stop, task or session change makes it stale.
 	text: string; // The developer's own words, matched to the message Pi delivers.
 	task?: string;
@@ -27,8 +31,8 @@ export type Request = {
 // The two goals: the model does only what was asked, and the developer stays connected to their code.
 const ALWAYS = "Do only what the user asked: no other changes or actions, even small or helpful-looking ones; mention anything "
 	+ "else worth doing in one line and ask. The user's instructions for the current work take precedence over the profile, within what the tools allow: "
-	+ "if the user says not to edit yet, don't. Propose a profile change with pair_profile when one would help; never assume it. Shell is for "
-	+ "non-destructive inspection and checks only; obey the user's permission policy. Never use it to edit files or bypass a refusal. "
+	+ "if the user says not to edit yet, don't. Propose a profile change with pair_profile when one would help; never assume it. "
+	+ "Web tools are unavailable until their request-bound execution and refusal integrations are supported. Never bypass a refusal. "
 	+ "For changes or correctness claims, report actual checks and material verification gaps; never imply unrun checks passed. "
 	+ "Omit routine no-edits/no-checks footers for ordinary explanations. Summarise the work once; don't repeat Pair bookkeeping or invent a model-self-review activity. "
 	+ "User-review notices ask the user to inspect changes, not certify correctness. If blocked, state the cause and next safe user action. Use user/model to identify actors instead of ambiguous you/I/we. "
@@ -61,28 +65,26 @@ const CHECKPOINT = {
 // Testing is two choices (settings.ts); each contributes one sentence, so a style is never a separate block of text.
 const TEST_FIRST = {
 	human: "Test first: guide a failing test before the change, saying what it should assert and where it goes within the assistance level; wait for the user to "
-		+ "write and run it, or to ask the model to run it, and say a failing run is expected; then guide the smallest change that passes. The user writes the test files. ",
-	model: "Test first: before changing code write one failing test for the next behaviour, run only that test, confirm it fails for the right reason and say a failing "
-		+ "run is expected; then make the smallest change that passes; refactor only if asked. Under After each small change, pause after the failing test and again after the change. ",
+		+ "write and run it, and say a failing run is expected; then guide the smallest change that passes. The user writes the test files. ",
+	model: "Test first: before changing code write one failing test for the next behaviour. Model execution is unavailable: ask the user to run the documented test command "
+		+ "and wait for its result before changing implementation. Say a failing run is expected, not observed; then make the smallest change that passes. Refactor only if asked. "
+		+ "Under After each small change, pause after the failing test and again after the change. ",
 };
 const ASSERT = "If Task outcomes, Done when and the Checks don't say what the test should assert, ask rather than invent it. ";
 
 function testingRule(testing: Testing, human: boolean): string {
-	const covered = human ? "the user's saved edit" : "the model's change";
 	const write = testing.tests === "first" ? TEST_FIRST[human ? "human" : "model"] + ASSERT
 		: testing.tests === "with" ? (human ? "For each change say which test would cover it and where it goes, within the assistance level; the user writes the test files. "
 			: "Add or update tests for the requested change, nothing broader. ")
 		: `${human ? "Suggest" : "Write"} no new tests unless this user message asks. `;
-	const run = testing.running === "never" ? `Run no tests unless this user message asks${human ? "" : "; when returning changes, say what was not run"}. `
-		: testing.running === "each" ? `Run the project's tests that cover ${covered} after each change. `
-		: `Run the project's tests that cover ${covered} once, after the last edit, and only when no further work remains for this request or task; at an interim pause say they have not run yet. Do not re-run them without a change since. `;
-	return `Testing, ${presetOf(testing) ?? "custom"}: ${write}${run}`;
+	const run = testing.running === "never" ? "only when explicitly requested" : testing.running === "each" ? "after each change" : "once at hand-back, not at interim pauses";
+	return `Testing, ${presetOf(testing) ?? "custom"}: ${write}Saved running preference: ${run}. This preference does not enable model execution. `;
 }
-const RUN_TESTS = "When running tests, use the project's own documented command (package scripts, Makefile, README), only what covers the change; never "
+const RUN_TESTS = `${CHECK_GUIDANCE} When suggesting a check, use the project's own documented command (package scripts, Makefile, README), only what covers the change; never `
 	+ "install a test framework or invent a command, and if there is none say so and report it as a verification gap. ";
 
-// These methods create no tests on their own; raise conflicts with agreed outcomes rather than silently settling them.
-const NEEDS_TEST = "If an agreed Task outcome, Done when or Check needs a new test, explain that need in one line and use pair_ask for explicit user authorization; don't write it "
+// These methods create no tests on their own; raise conflicts with approved outcomes rather than silently settling them.
+const NEEDS_TEST = "If an approved Task outcome, Done when or Check needs a new test, explain that need in one line and use pair_ask for explicit user authorization; don't write it "
 	+ "and don't skip it silently. Ask only for the needed tests and wait for the answer; it does not change the testing style. A Check that only names a command to run needs no new test. ";
 
 const guided = (guide: Guide) => ({
@@ -97,7 +99,7 @@ const guided = (guide: Guide) => ({
 })[guide];
 
 /** The one contract for a model call. Stale, paused, human-driven and guidance-only requests cannot edit. */
-export function pairContract(request: Request, profile: Profile, stale: boolean, present: boolean): string {
+export function pairContract(request: Request, profile: Profile, stale: boolean, present: boolean, effectsAvailable = true): string {
 	const point = present
 		? "For code guidance, use one pair_show_code call in annotate mode with every range and its full note, within the assistance limits. "
 			+ "Never show bare highlights before the explanation. Keep chat to context not in the notes; show is only for deliberate note-free pointing. "
@@ -109,9 +111,12 @@ export function pairContract(request: Request, profile: Profile, stale: boolean,
 	const assist = profile.assistance === "hints" && learns(profile) ? ASSISTANCE.hintsLearning : ASSISTANCE[profile.assistance];
 	// Guidance-only responses never edit, so they follow the user-driving wording whatever the profile says. Stale and paused requests run nothing.
 	const testing = testingRule(profile.testing, !!request.guide || profile.driver === "human") + RUN_TESTS + (profile.testing.tests === "asked" ? NEEDS_TEST : "");
-	const body = stale
+	const body = request.authority.phase !== "active"
+		? `This request is ${request.authority.phase}: ${request.authority.reason ?? "Control has returned to the user."} Only local read-only inspection is available. After a refusal, use Options > Start work with a fresh scope; discussion does not restart work.`
+		: stale
 		? "This request was made before Pair changed (stopped, task or session). The model cannot act on it. Do not edit files or run "
 			+ "commands or use web tools; explain the interruption and ask the user to send a fresh request."
+		: !effectsAvailable ? "Only local read-only inspection is available: the configured permission integration cannot correlate refusal categories to tool calls. Changing the profile or asking again cannot enable unsupported effects."
 		: request.paused ? `Changes are paused: ${request.paused} Do not edit files or run commands or use web tools; answer from reading, or ask the user how to continue. ${ALWAYS}`
 		: request.guide
 			? `This is a guidance-only response, whatever the profile says: don't edit or write files. ${restriction}${point} `
@@ -128,7 +133,8 @@ export function pairContract(request: Request, profile: Profile, stale: boolean,
 			+ "An ordinary tool-input error, such as unmatched edit text, may be corrected within the same active request after reading the current file. "
 			+ "A permission denial, user stop, file-version conflict or failed/unsaved editor check requires the model to stop editing and explain why; "
 			+ "never bypass it through another tool, a shell command or an automatic retry. Rereading a file does not reset a tracked version conflict; "
-			+ "the user must check the file and send a fresh request to continue. Pair's safety checks apply in every permission mode, including YOLO. "
+			+ "the user must check the file and use Options > Start work with a fresh scope to continue. Discussion alone cannot restore effects. "
+			+ "Unsupported permission integrations remain unavailable, including their YOLO/allow modes. "
 			+ "After the model finishes responding to this user request, it cannot make more edits without a new user request. "
 			+ "Keep interim summaries brief; present a combined explanation for user review when returning finished or blocked task work, or when the user explicitly requests it. "
 			+ "For trivial prose/documentation changes, give a concise summary without unsolicited annotations or a user-review banner; "

@@ -184,7 +184,7 @@ The result is a vector in request order.  Never visit a file."
   "Decorate OPTIONS with task status and discoverable control shortcuts."
   (mapcar (lambda (option)
             (let* ((label (if (and (stringp option)
-                                   (or (string-search " · agreed" option) (string-search " · done" option)))
+                                   (or (string-search " · approved" option) (string-search " · done" option)))
                               (propertize option 'face 'pi-pair-agreed)
                             option))
                    (command (pcase option
@@ -354,7 +354,7 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
 (defface pi-pair-border '((t :inherit font-lock-keyword-face))
   "Pair composer borders; bash borders still take precedence." :group 'pi)
 (defface pi-pair-agreed '((t :inherit success))
-  "Tasks the developer has already agreed, in Pair's lists." :group 'pi)
+  "Tasks the developer has approved, in Pair's lists." :group 'pi)
 
 (defun pi-pair--refresh-tints ()
   "Refresh the Pair-owned message and source highlight faces."

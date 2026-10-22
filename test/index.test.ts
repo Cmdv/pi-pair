@@ -43,7 +43,7 @@ test("Pair restores on/off; while it is on, the model may not edit, and after St
 	assert.equal(edit(), undefined);
 	await command.handler("", ctx);
 	assert.match(await prompt(), /^base\n\nPair is on without a spec/);
-	assert.match(edit().reason, /^The user drives: suggest the change for the user to make/);
+	assert.match(edit().reason, /no active request/);
 	assert.ok(activeTools.includes("pair_ask"));
 	assert.equal(pairingMenus, 1); // Successful setup must not reopen the chooser.
 	assert.equal(messages.length, 1);
@@ -93,7 +93,7 @@ test("adapter startup is opt-in, non-blocking, capability-driven and safe to res
 	const warnings: unknown[][] = [];
 	const ctx = {
 		mode: "rpc",
-		sessionManager: { getBranch: () => [{ type: "custom", customType: "pi-pair", data: { pair: true } }] },
+		sessionManager: { getSessionId: () => "test", getBranch: () => [{ type: "custom", customType: "pi-pair", data: { pair: true } }] },
 		ui: {
 			setStatus() {},
 			notify(...args: unknown[]) { warnings.push(args); },

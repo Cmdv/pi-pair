@@ -21,8 +21,8 @@ test("outline-only writes are enforced even when a model tries to skip stages", 
 	const file = fixture(t);
 	seedSpec(file, "# S\n\n## Goal\nG.\n\n## 1: One\n### Summary\nOne.\n\n## 2: Two\n### Summary\nTwo.\n", { tasks: { 1: "draft", 2: "draft" } });
 	const before = loadSpec(file);
-	assert.throws(() => apply(before, { kind: "task", id: "1", sections: { Task: "Too soon." } }), /must choose Finalise task/);
-	assert.throws(() => apply(before, { kind: "task", id: "2", sections: { Task: "Wrong task." } }, "1"), /Finalisation can update only task 1/);
+	assert.throws(() => apply(before, { kind: "task", id: "1", sections: { Task: "Too soon." } }), /must choose Prepare task brief/);
+	assert.throws(() => apply(before, { kind: "task", id: "2", sections: { Task: "Wrong task." } }, "1"), /Brief preparation can update only task 1/);
 	for (const sections of [{ Research: "Unneeded." }, { "Proposed solution": "Duplicated." }, { "Done when": "Duplicated." }, { "Edge cases": "In the brief." }]) {
 		assert.throws(() => apply(before, { kind: "task", id: "1", sections }, "1"), /Invalid payload/);
 	}
@@ -59,14 +59,14 @@ test("only code-authorised finalisation can produce a finalised task; questions 
 	assert.equal(detail.state.tasks[2], "done");
 	assert.equal(parseSpec(detail.text).tasks[0].sections["Proposed solution"]?.text, "B.", "previously saved sections are not deleted");
 	assert.equal(detail.state.specAgreed, false);
-	assert.throws(() => apply(before, { kind: "task", id: "2", sections: { Summary: "Broaden the review." } }, "1"), /Finalisation can update only task 1/);
-	assert.throws(() => apply(before, { kind: "tasks", goal: "A new plan." }, "1"), /Finalisation can update only task 1/);
+	assert.throws(() => apply(before, { kind: "task", id: "2", sections: { Summary: "Broaden the review." } }, "1"), /Brief preparation can update only task 1/);
+	assert.throws(() => apply(before, { kind: "tasks", goal: "A new plan." }, "1"), /Brief preparation can update only task 1/);
 	const unresolved = apply(before, { ...input, sections: { ...input.sections, Questions: "Should it retry?" } }, "1");
 	assert.equal(unresolved.state.tasks[1], "draft");
 	assert.match(unresolved.text, /- \[ \] Q1: Should it retry\?/);
 	assert.equal(parseSpec(unresolved.text).tasks[0].sections.Task?.text, "A.", "new questions preserve the old brief rather than publishing speculation");
 	assert.match(unresolved.summary, /brief was not changed/);
-	assert.throws(() => apply(before, { ...input, sections: { Task: "" } }, "1"), /Finalisation needs a Task brief or new questions/);
+	assert.throws(() => apply(before, { ...input, sections: { Task: "" } }, "1"), /Brief preparation needs a Task brief or new questions/);
 	assert.equal(apply(before, { ...input, sections: { Task: "" } }).state.tasks[1], "draft", "a discussion edit can remove an obsolete brief");
 	const patch = apply(before, input);
 	assert.equal(patch.state.tasks[1], "finalised", "existing briefs can be patched outside finalisation");
@@ -108,7 +108,9 @@ test("schema and Markdown validation still reject malformed or injected content"
 
 test("ordering is code-owned, needs all agreements and never changes stable task IDs", (t) => {
 	const before = loadSpec(fixture(t));
-	const ordered = orderSpec(before, ["2", "1"]);
+	const ordered = apply(before, { kind: "order", ids: ["2", "1"] }, undefined, true);
+	assert.throws(() => apply(before, { kind: "task", id: "1", sections: { Summary: "Unexpected task rewrite." } }, undefined, true), /Only task order can change/);
+	assert.throws(() => apply(before, { kind: "order", ids: ["1", "1"] }), /Invalid payload/);
 	assert.deepEqual(parseSpec(ordered.text).tasks.map((task) => [task.id, task.name]), [["2", "Two"], ["1", "One"]]);
 	assert.deepEqual(ordered.state.tasks, before.state.tasks);
 	assert.equal(ordered.state.orderChosen, true);
@@ -117,7 +119,7 @@ test("ordering is code-owned, needs all agreements and never changes stable task
 	assert.equal(parseSpec(apply(after, { kind: "task", id: "1", sections: { Summary: "A different outcome." } }).text).order, "");
 	for (const ids of [["1"], ["1", "1"], ["1", "9"]]) assert.throws(() => orderSpec(before, ids), /every task exactly once/);
 	const draft = { ...before, view: { ...before.view, orderable: false } };
-	assert.throws(() => orderSpec(draft, ["1", "2"]), /Agree every task/);
+	assert.throws(() => orderSpec(draft, ["1", "2"]), /Approve every task/);
 });
 
 test("generated Markdown is not imported; revisions reject delayed writes", (t) => {

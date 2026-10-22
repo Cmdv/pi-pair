@@ -612,7 +612,7 @@ test("written spec questions use the owned frame and save only a submitted answe
 	await tick(); h.key(ESC); await options;
 	assert.match(h.screen(), /User answer: src/);
 	h.key(ENTER);
-	await shows(h, /Scope · finalised/);
+	await shows(h, /Scope · ready for review/);
 	assert.deepEqual(h.sent, [], "saving an answer makes no model request");
 	assert.equal(loadSpec(file).state.tasks[1], "finalised");
 	h.key(ESC); await opened;

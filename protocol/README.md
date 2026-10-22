@@ -237,9 +237,15 @@ view of code-owned data in the matching `.state.json`; hand edits to the view
 are not imported and may be overwritten. Opening a spec view does not approve
 or implement it. Stages, agreement and ordering remain backend-owned; these
 use the existing menus, not new editor protocol methods. Written question answers
-save locally and return to the task menu without a model request. Compilation
-saves a compact Task brief (or missing questions only), then stops for explicit
-user review; it does not trigger a fresh research pass.
+save locally and return to the task menu without a model request. **Prepare task
+brief** saves content (or missing questions only), then stops at **ready for
+review**; **Approve task** is the user's separate content approval. There is no
+fresh research pass. Once all tasks are approved, **Approve spec & start pairing…**
+can request one model order suggestion, then presents the order in the profile
+question. Only profile Submit approves the spec and starts work. Cancel starts
+nothing; **Change task order…** offers a manual override. **Archive spec** shelves
+the plan without completing its tasks. Saved task stage IDs and v1 wire envelopes
+are unchanged.
 
 ## Buffer state
 
@@ -280,9 +286,11 @@ is told it read the saved file. That never blocks the read.
 ## Permissions, writes and diffs
 
 Permission extensions are optional. Pair does not install, inspect or reconfigure
-one, detect its mode, or decide permission on its behalf. Prompted, YOLO,
-allow-without-prompt and no-extension operation all retain Pair's guarded-file
-and request checks. Ordinary Pi tool output is unchanged.
+one, detect its mode, or decide permission on its behalf. Permission-system 41
+leaves effects unavailable during Pair/Spec work, including YOLO/allow modes:
+its decision events do not identify the originating tool call. Local reads
+remain subject to its policy; Pair does not bypass approvals or classify failures
+from prose. Ordinary Pi outside Pair is unchanged.
 
 Normal `edit` and `write` may replace existing source files, including emptying
 them or rewriting a newly created file. Both use Pi's own tool definitions and
@@ -293,14 +301,17 @@ saved-file change refuses that operation, not earlier successful changes:
 > `<path>` changed while the model was working. This edit was not saved, to protect
 > the newer changes. The user can check the file and send a new request to continue.
 
-Rereading does not rebase a conflict. A fresh user request can capture current
-saved contents after the usual checks. Save dirty buffers or restore a failed
-expected editor before requesting further writes. Denials/stops/conflicts must
-not be bypassed through another tool or shell command. Pair's edit/write guards
-do not sandbox shell effects; scope and non-destructive shell use are model
-instructions, while runtime/permission policy remains the user's responsibility.
+Rereading does not rebase a conflict. A safety refusal records a blocked outcome
+and revokes all remaining request effects; only local read-only inspection remains.
+Save dirty buffers or restore a failed editor, then use **Options › Start work…**
+with fresh scope (or explicitly start a task). Discussion cannot restart effects.
+Calls keep their originating request across asynchronous waits, and hand-back
+closes authority before sibling calls can act. Unsupported shell/web effect
+paths stay unavailable; Pair does not claim to sandbox arbitrary commands.
 
-There is **no diff method/capability in the current v1 adapter**. Existing native
+Permission-linked Pair proposals are unavailable with the unsupported permission
+integration; Pair registers no preview authorizer or substitute approval UI.
+Existing native
 editor previews remain tied to actual supported permission prompts. Package
 presence is not a trigger: allowed-without-prompt/YOLO calls produce no new Pair
 per-edit editor diff. No Pair diff toggle, synthetic approval or automatic

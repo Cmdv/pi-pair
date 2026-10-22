@@ -14,7 +14,7 @@ const plural = (count: number) => `${count} range${count === 1 ? "" : "s"}`;
 
 /** Register pair_show_code and return the annotation-clear control. ALLOWED says whether showing code is on now; CONNECT
  * resolves the adapter or throws; CURRENT identifies it, so a stale failure stays quiet. */
-export function registerShow(pi: ExtensionAPI, allowed: (ctx: ExtensionContext) => boolean | AbortSignal, connect: (capability: "show" | "present" | "clear") => Promise<Connected>, current: () => unknown) {
+export function registerShow(pi: ExtensionAPI, allowed: (ctx: ExtensionContext, id?: string) => boolean | AbortSignal, connect: (capability: "show" | "present" | "clear") => Promise<Connected>, current: () => unknown) {
 	pi.registerTool({
 		name: SHOW_CODE,
 		label: "Show code",
@@ -29,10 +29,10 @@ export function registerShow(pi: ExtensionAPI, allowed: (ctx: ExtensionContext) 
 			const { mode, ranges } = params;
 			if (mode === "annotate" && ranges.some((r) => !r.note?.trim())) throw new Error("annotate needs a note on every range; use show to highlight without notes.");
 			if (mode === "show" && ranges.some((r) => r.note !== undefined)) throw new Error("show takes no notes; use annotate to attach notes.");
-			const permission = allowed(ctx);
+			const permission = allowed(ctx, _id);
 			if (!permission) throw new Error("Code presentation is unavailable for the current Pair activity. Explain with path:line in chat instead.");
 			const connected = await connect(NEEDS[mode]);
-			if (allowed(ctx) !== permission) throw new Error("The task or Pair activity changed while connecting to the editor. The model must use the current work context.");
+			if (allowed(ctx, _id) !== permission) throw new Error("The task or Pair activity changed while connecting to the editor. The model must use the current work context.");
 			const requestSignal = AbortSignal.any([connected.signal, ...(signal ? [signal] : []), ...(permission instanceof AbortSignal ? [permission] : [])]);
 			if (mode === "show") {
 				const shown = ranges.map(range);

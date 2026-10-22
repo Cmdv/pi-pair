@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pairContract, type Request } from "../src/requests.ts";
+import { authority } from "../src/lifecycle.ts";
 import type { Profile } from "../src/settings.ts";
 
 const profile = (driver: Profile["driver"], assistance: Profile["assistance"] = "hints", checkpoint: Profile["checkpoint"] = "each_step", learning: Profile["learning"] = "off", testing: Profile["testing"] = { tests: "asked", running: "handback" }): Profile =>
 	({ driver, assistance, checkpoint, learning, testing });
-const request: Request = { id: 7, generation: 3, text: "Explain first, then let me try.", task: "1: Backoff" };
+const request: Request = { authority: authority(), id: 7, generation: 3, text: "Explain first, then let me try.", task: "1: Backoff" };
 const ALWAYS = [/^Request 7; this contract is for this request only\.$/m, /Do only what the user asked: no other changes or actions, even small or helpful-looking ones/,
 	/mention anything else worth doing in one line and ask/, /The user's instructions for the current work take precedence over the profile.*if the user says not to edit yet, don't/,
 	/Propose a profile change with pair_profile when one would help; never assume it/,
-	/Shell is for non-destructive inspection and checks only; obey the user's permission policy/, /Never use it to edit files or bypass a refusal/,
+	/Web tools are unavailable/, /Never bypass a refusal/,
 	/For changes or correctness claims, report actual checks and material verification gaps; never imply unrun checks passed/,
 	/Omit routine no-edits\/no-checks footers for ordinary explanations/,
 	/Summarise the work once; don't repeat Pair bookkeeping or invent a model-self-review activity/,
@@ -74,8 +75,8 @@ test("while the model drives, permissions own approvals; it annotates, reports a
 		assert.match(text, /ordinary tool-input error.*may be corrected within the same active request after reading the current file/);
 		assert.match(text, /permission denial, user stop, file-version conflict or failed\/unsaved editor check requires the model to stop editing and explain why/);
 		assert.match(text, /never bypass it through another tool, a shell command or an automatic retry/);
-		assert.match(text, /Rereading a file does not reset a tracked version conflict; the user must check the file and send a fresh request/);
-		assert.match(text, /Pair's safety checks apply in every permission mode, including YOLO/);
+		assert.match(text, /Rereading a file does not reset a tracked version conflict; the user must check the file and use Options > Start work/);
+		assert.match(text, /Unsupported permission integrations remain unavailable, including their YOLO\/allow modes/);
 		assert.doesNotMatch(text, /If a write is refused, stop/);
 		assert.match(text, /After the model finishes responding to this user request, it cannot make more edits without a new user request/);
 		assert.match(text, /Keep interim summaries brief; present a combined explanation for user review.*finished or blocked task work.*user explicitly requests it/);
@@ -189,8 +190,12 @@ test("each driver and style carries exactly one testing sentence naming its styl
 		assert.ok(text.includes(`Testing, ${name}:`), `${driver} ${name}`);
 		assert.match(text, new RegExp(`^Profile: .* · tests: ${name}\\.$`, "m"));
 		// How to run, and what not to do, comes with every style; pair_profile no longer touches testing, so nothing forbids proposing it.
-		assert.match(text, /When running tests, use the project's own documented command.*never install a test framework or invent a command.*say so and report it as a verification gap/s);
+		assert.match(text, /When suggesting a check, use the project's own documented command.*never install a test framework or invent a command.*say so and report it as a verification gap/s);
 		assert.doesNotMatch(text, /pair_profile to justify writing tests/);
+		assert.match(text, /Model commands\/checks are unavailable: no isolated execution boundary is configured/);
+		assert.match(text, /only disposable isolated artifacts/);
+		assert.match(text, /Isolation never grants authorization or bypasses permissions/);
+		assert.doesNotMatch(text, /Run the project's tests|run only that test|ask the model to run it/);
 		for (const pattern of ALWAYS) assert.match(text, pattern, `${driver} ${name}`);
 	}
 	// Two parts that match no style are named custom.
@@ -203,12 +208,12 @@ test("model driving: when tests are written and when they are run", () => {
 	// New tests: only when asked, with the change, or first.
 	assert.match(model(STYLES.Light), /Write no new tests unless this user message asks/);
 	assert.match(model(STYLES["With changes"]), /Add or update tests for the requested change, nothing broader/);
-	assert.match(model(STYLES.TDD), /write one failing test for the next behaviour, run only that test, confirm it fails for the right reason and say a failing run is expected; then make the smallest change that passes; refactor only if asked/);
+	assert.match(model(STYLES.TDD), /write one failing test for the next behaviour\. Model execution is unavailable: ask the user to run the documented test command and wait for its result before changing implementation/);
 	assert.match(model(STYLES.TDD, "each_step"), /Under After each small change, pause after the failing test and again after the change/);
-	// Running: the trigger is handing work back, not a pause.
-	assert.match(model(STYLES["Hands-off"]), /Run no tests unless this user message asks; when returning changes, say what was not run/);
-	assert.match(model(STYLES.Light), /once, after the last edit, and only when no further work remains for this request or task; at an interim pause say they have not run yet\. Do not re-run them without a change since/);
-	assert.match(model(STYLES.TDD), /Run the project's tests that cover the model's change after each change/);
+	// Saved cadence stays visible, but cannot enable an unavailable execution capability.
+	assert.match(model(STYLES["Hands-off"]), /Saved running preference: only when explicitly requested/);
+	assert.match(model(STYLES.Light), /Saved running preference: once at hand-back, not at interim pauses/);
+	assert.match(model(STYLES.TDD), /Saved running preference: after each change/);
 	assert.doesNotMatch(model(STYLES.Light), /once at each pause/);
 	// The pause choice decides the stop; the testing sentence does not replace it.
 	assert.match(model(STYLES.TDD, "each_step"), /After each small change: make one small change for this request, then pause/);
@@ -222,11 +227,11 @@ test("user driving: the model guides tests and never writes them, at every assis
 	for (const assistance of ["hints", "examples", "solution"] as const) {
 		const human = (testing: Testing) => pairContract(request, profile("human", assistance, "each_step", "off", testing), false, true);
 		assert.match(human(STYLES.Light), /Suggest no new tests unless this user message asks/);
-		assert.match(human(STYLES.Light), /Run the project's tests that cover the user's saved edit once, after the last edit, and only when no further work remains/);
-		assert.match(human(STYLES["Hands-off"]), /Run no tests unless this user message asks\./);
+		assert.match(human(STYLES.Light), /Saved running preference: once at hand-back, not at interim pauses/);
+		assert.match(human(STYLES["Hands-off"]), /Saved running preference: only when explicitly requested/);
 		assert.match(human(STYLES["With changes"]), /say which test would cover it and where it goes, within the assistance level; the user writes the test files/);
 		// What to assert and where is bounded by the assistance level already in the contract.
-		assert.match(human(STYLES.TDD), /guide a failing test before the change, saying what it should assert and where it goes within the assistance level; wait for the user to write and run it, or to ask the model to run it, and say a failing run is expected/);
+		assert.match(human(STYLES.TDD), /guide a failing test before the change, saying what it should assert and where it goes within the assistance level; wait for the user to write and run it, and say a failing run is expected/);
 		assert.match(human(STYLES.TDD), /The user writes the test files/);
 		assert.match(human(STYLES.TDD), new RegExp({ hints: "Hints:", examples: "Examples:", solution: "Solution:" }[assistance]));
 	}

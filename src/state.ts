@@ -30,6 +30,8 @@ type Saved = Static<typeof profileSchema>;
 export type Profile = Omit<Saved, "testing"> & { testing: Testing };
 const stage = Type.Union([Type.Literal("draft"), Type.Literal("finalised"), Type.Literal("agreed"), Type.Literal("done")]);
 export type Stage = Static<typeof stage>;
+/** Keep saved stage IDs stable; user-facing language distinguishes preparation from approval. */
+export const stageLabel = (stage: Stage) => ({ draft: "draft", finalised: "ready for review", agreed: "approved", done: "done" })[stage];
 export const stateSchema = Type.Object({
 	content: Type.String(),
 	revision: Type.Integer({ minimum: 0 }),
@@ -80,6 +82,7 @@ export type Status = {
 	agreed: number;
 	completed: number;
 	orderable: boolean;
+	/** All tasks approved: startup can request the order and profile before granting implementation. */
 	approvable: boolean;
 	ready: boolean;
 	problems: Problem[];
@@ -103,9 +106,9 @@ export function status(spec: Spec, state: State): Status {
 	});
 	const agreed = tasks.filter((task) => task.agreed).length;
 	const orderable = tasks.length > 0 && agreed === tasks.length && problems.length === 0;
-	const approvable = orderable && state.orderChosen;
+	const approvable = orderable;
 	return { tasks, total: tasks.length, agreed, completed: tasks.filter((task) => task.completed).length,
-		orderable, approvable, ready: approvable && state.specAgreed, problems };
+		orderable, approvable, ready: approvable && state.orderChosen && state.specAgreed, problems };
 }
 
 export function readState(file: string): State {

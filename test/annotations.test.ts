@@ -40,7 +40,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 		tools: [], executeTool: async () => { throw new Error("Nested tool execution is not part of this fixture."); },
 		mode: "rpc", hasUI: true,
 		isIdle: () => true, hasPendingMessages: () => false, waitForIdle: async () => {},
-		sessionManager: { getSessionId: () => "test", getBranch: () => [{ type: "custom", customType: "pi-pair", data: { pair: restored } }] },
+		sessionManager: { getSessionId: () => "test", getSessionFile: () => undefined, getBranch: () => [{ type: "custom", customType: "pi-pair", data: { pair: restored } }] },
 		ui: {
 			setStatus() {},
 			notify(...args: unknown[]) { notices.push(args); },
@@ -57,7 +57,13 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 		handlers.get("session_start")!({}, ctx);
 		await handlers.get("before_agent_start")!({ systemPrompt: "base" }, ctx);
 	};
-	const call = (params: unknown, signal?: AbortSignal) => tools.get("pair_show_code")!.execute("call-1", params as never, signal, undefined, ctx);
+	const call = (params: unknown, signal?: AbortSignal) => {
+		const text = "Present the requested code.";
+		handlers.get("input")!({ text, source: "interactive" }, ctx);
+		handlers.get("message_start")!({ message: { role: "user", content: text } }, ctx);
+		handlers.get("message_end")!({ message: { role: "assistant", content: [{ type: "toolCall", id: "call-1", name: "pair_show_code", arguments: params }] } }, ctx);
+		return tools.get("pair_show_code")!.execute("call-1", params as never, signal, undefined, ctx);
+	};
 	const run = (signal?: AbortSignal) => call({ mode: "annotate", ranges: [{ path: "src/one.ts", start_line: 4, note: "A useful note" }] }, signal);
 	const clear = (args: string) => commands.get("pair")!.handler(`--control clear ${args}`, ctx);
 	const annotations = () => entries.filter((entry) => entry.type === "pi-pair-annotation");
@@ -73,7 +79,7 @@ test("annotations are capability-gated, acknowledged before persistence and safe
 	await start();
 	assert.deepEqual(activeTools, ["read", "pair_show_code", "pair_report"]); // Pair on: other extensions' tools are hidden.
 	assert.equal(asking, true);
-	assert.equal(handlers.get("tool_call")!({ toolName: "pair_show_code", input: {} }, ctx), undefined);
+	assert.equal(handlers.get("tool_call")!({ toolName: "pair_show_code", input: {} }, ctx).block, true, "presentation needs an active request");
 	const result = await run();
 	const notes = (result.details as { annotations: Annotation[] }).annotations;
 	const note = notes[0];

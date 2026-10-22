@@ -13,7 +13,7 @@ test("focused contracts include the current task and other summaries, not other 
 	const contract = contractFor(snapshot, "1");
 	assert.match(contract.context, /Keep the selected constraint/);
 	assert.match(contract.context, /Answer: Three attempts/);
-	assert.match(contract.context, /2: Report · agreed/);
+	assert.match(contract.context, /2: Report · approved/);
 	assert.match(contract.context, /Report the last failure/);
 	assert.doesNotMatch(contract.context, /UNRELATED_DETAIL|UNRELATED_RESEARCH/);
 	assert.ok(contract.tools.includes(READ_SPEC));

@@ -43,21 +43,22 @@ denied; package presence alone says nothing about that decision. There is no
 assumed universal default. If the user's policy asks about Pair tools, allowing
 individual tools is the user's choice, not a second Pair setup requirement.
 
-- **Prompted operation:** existing supported editor previews stay attached to
-  actual permission prompts. The permission UI, not the preview, owns approval.
-- **YOLO or allow-without-prompt:** no new Pair approval, diff toggle or automatic
-  per-edit editor diff is added. Pair's file/request safeguards still apply.
-- **No permission extension:** normal Pi tool behaviour remains subject to Pair's
-  safeguards while working in Pair; arbitrary shell effects are not sandboxed.
+- **Permission-system 41:** effects are unavailable while Pair or Spec is working,
+  including allow/YOLO modes. Its decision events do not identify the originating
+  tool call, so Pair cannot reliably revoke the right request after a refusal.
+  Local read-only tools remain available, subject to the existing permission policy.
+  Pair neither bypasses approvals nor guesses refusal categories from error text.
+- **No permission extension:** Pair-owned guarded writes and workflow tools remain
+  available within an active request. Unsupported effect tools stay unavailable.
 
 A permission denial must not be retried through another tool or shell command.
 An ordinary invalid tool input, such as unmatched edit text, can be corrected
 within the same active work after inspection; it is not a permission denial.
 
-Optional web research uses `pi install npm:pi-web-access`. Pair supports its
-default tool names and lazy activation, without enabling disabled capabilities.
-Web-provider configuration and permission policy still apply; never put secrets
-or private code into external queries.
+Shell, model-run checks, web research and other external effect tools are currently
+unavailable during Pair/Spec work: they lack supported request-bound execution
+and refusal integrations. Ordinary Pi outside Pair keeps its original tool set.
+A prompt is not a sandbox.
 
 ## Pair and Specs
 
@@ -76,7 +77,7 @@ With a capable editor it also offers code presentation, which gives no edit
 access. `/pair <name>` opens or creates a spec directly, preserving its saved
 profile. Task navigation, resume and next-session handoff keep the saved choice.
 
-**Options** contains Home, Task list (with a selected spec), Profile and Testing
+**Options** contains Home, **Start work…** (while working), Task list (with a selected spec), Profile and Testing
 style (outside Spec) and Exit Pair. In the terminal, **Ctrl+Alt+O** or **`/pair:options`**
 opens Options whenever Pair is on. On macOS the terminal must send Option as
 Meta for this and Pi's other Alt shortcuts: in VS Code set
@@ -111,7 +112,7 @@ Spec data, task stages and the profile live in
 view** for reading: make changes through discussions and menus, not by editing
 either file. Hand edits to Markdown are not imported and may be overwritten.
 **Show spec file** regenerates the view, including if it is missing. Lists show
-newest first; completed specs stay under **Completed specs**.
+newest first; archived specs stay under **Archived specs**.
 
 1. Choose **Specs → New spec** and enter a name. Blank/cancelled input creates
    nothing. The editor opens the generated view once; task navigation does not
@@ -119,60 +120,70 @@ newest first; completed specs stay under **Completed specs**.
 2. **Set the goal…** produces task titles, short summaries and open questions.
    Code rejects implementation detail and model-authored ordering at this stage.
    Spec plans; it cannot implement source changes, run shell commands or delegate.
-   Reading and installed web research remain available.
+   Local reading remains available; unsupported external research stays unavailable.
 3. Open a task and choose **Discuss task…**. Iterate on its direction in chat;
    investigate only what the current decision needs. **Answer open questions**
    saves decisions locally, without a model call. Continue discussion explicitly
-   if needed. Answers never agree a task, even when every question is answered.
-4. Once its questions are settled, **Finalise task** compiles the discussion into
-   one concise **Task** implementation brief: outcome, agreed constraints,
+   if needed. Answers never approve a task, even when every question is answered.
+4. Once its questions are settled, **Prepare task brief** compiles the discussion
+   into one concise **Task** implementation brief: outcome, settled constraints,
    observable verification and useful pointers. There is no fresh source/web
    research in this step; saved task details remain available for dependency
    checks. If new questions arise, code saves only those outline/decision updates,
    leaving any existing brief untouched. After saving, compilation stops for user
-   review. Choose **Agree** separately; answers and model writes cannot agree.
-5. After **every task is agreed**, **Choose task order** lets the user select the
-   sequence and confirm **Save order**, without a model call. Task numbers are
-   stable IDs, not positions in the sequence. **Approve spec** is available only
-   after agreement and ordering. It starts the first unfinished task in the chosen
-   order on the saved profile, or the starting one; it asks no profile questions. **Unapprove spec** returns to planning without losing tasks,
-   completion or the profile.
-6. **Reopen discussion…** revisits an agreed task; **Make changes…** from the list
+   review. Its status is **ready for review**, not approved. **Approve task** accepts
+   that brief; preparation is content generation, not a second approval.
+5. Once **every task is approved**, **Approve spec & start pairing…** is available,
+   even if an order has not been chosen. The model suggests an implementation
+   order using saved task dependencies, without source/web research or task
+   rewrites. The profile screen shows that order. **Submit** saves the profile,
+   approves the spec and starts its first unfinished task; cancelling starts
+   nothing and leaves the spec unapproved. **Change task order…** lets the user
+   override the sequence and confirm **Save order**, without another model call.
+   Task IDs stay stable. A retry reuses the saved order instead of asking the
+   model again. **Reopen spec for editing** withdraws spec approval and returns
+   to planning without discarding task approvals, completion or the profile.
+6. **Reopen discussion…** revisits an approved task; **Make changes…** from the list
    discusses the plan. Focused planning and implementation receive the selected
    task plus other task summaries as an impact map, not every detailed plan.
    `pair_read` fetches another saved task only when its detail is needed; it grants
    no write access. Each related-task write still asks permission and shows the
    proposed change. Existing briefs can be patched directly, without another
-   compilation. Edits need agreement again; unresolved questions leave a draft,
-   while a complete brief with settled decisions is ready to agree. Untouched
-   tasks retain agreement/completion. Goal changes reopen all tasks. Content
+   compilation. Edits need task approval again; unresolved questions leave a draft,
+   while a complete brief with settled decisions is ready for review. Untouched
+   tasks retain approval/completion. Goal changes reopen all tasks. Content
    changes also require ordering and spec approval again.
 7. In Pairing, **Implement task** or **Implement task with instructions…** starts
    the chosen task under the profile. **Mark task as done** is a separate user
    action; **Reset task** corrects a mistaken mark. **Make changes…** reopens the
    same plan for Spec discussion, rather than implementing it automatically.
 
-**Mark spec as done** is separate again: it moves the spec to Completed specs,
-keeping its records. With unfinished tasks, confirmation leaves those tasks
-unfinished. **Restore** reopens the spec. **Delete spec** confirms deletion of
-both files after editor checks; Pair cannot undo it. Completing/deleting the
-active spec leaves Home.
+**Archive spec** moves the plan to **Archived specs**, keeping its records;
+archiving does not complete its tasks. With unfinished tasks, confirmation makes
+that distinction explicit. **Restore** reopens the archive. **Delete spec**
+confirms deletion of both files after editor checks; Pair cannot undo it.
+Archiving/deleting the active spec leaves Home.
+
+In short: **prepare** writes a brief; **approve task** accepts its content;
+**approve spec & start pairing** chooses a profile and starts implementation;
+**mark task as done** records completed work; **archive spec** shelves the plan.
 
 Questions use `- [ ] Q1:` and optional `  - Options: a | b | c`. New authoring
 uses only Summary, Task and Questions, rather than duplicating requirements in
 separate research/solution/checklist sections. Older saved sections remain
 readable and are not automatically deleted or rewritten. Spec says **what to
 verify**, not when tests must be written: that belongs to the testing style. Code owns task stages
-(draft, finalised, agreed, done) and an internal revision for delayed-action
+(draft, ready for review, approved, done) and an internal revision for delayed-action
 checks. There are no model-supplied content hashes. Invalid saved data blocks
 advancement; editor buffer checks and revision checks prevent stale actions
 from overwriting newer code-owned changes.
 
 ## Profile and user decisions
 
-Pair starts on a default profile and never asks for one first. Change it under
-**Options › Profile** (or `/pair --control profile`; Emacs `C-c C-s`). The Profile
-dialog has three tabs:
+Ordinary Pair entry uses the saved/default profile. Approving a spec for its
+first implementation always asks the user to select a profile before starting.
+Change it later under **Options › Profile** (or `/pair --control profile`; Emacs
+`C-c C-s`). The Profile dialog has three tabs:
 
 | Tab | Choices and meaning |
 | --- | --- |
@@ -294,8 +305,8 @@ access to a later request.
   expected editor never silently becomes editor-free operation.
 - **Unexpected disk change:** the newer bytes win. The refused operation does
   not undo earlier saved model changes or silently refresh its baseline. Rereading
-  alone cannot clear that conflict. Check the file and send a **fresh user request**
-  to continue from its current saved contents after the normal checks.
+  alone cannot clear that conflict. Check the file and choose **Options › Start work…**
+  with a fresh scope to continue after the normal checks.
 
 The conflict says:
 
@@ -307,11 +318,23 @@ editor before requesting further writes. Reads of dirty/uncheckable buffers warn
 that the model has only the saved file; explicitly share relevant unsaved context
 if needed. No automatic buffer syncing, save, rollback or safety-bypass retry occurs.
 
-**The shell is not sandboxed by these guards.** The model is instructed to use it
-only for non-destructive inspection/checks, never for file edits or to bypass a
-refusal. Pair does not classify arbitrary shell commands or enforce a read-only
-shell. The user's runtime/permission policy still matters even when a permission
-package is optional. Stale/paused Pair requests cannot run commands or web tools.
+**Lifecycle is enforced at execution, not only in prompts.** Reporting work closes
+its authority immediately, including sibling calls and work waiting on editor
+checks. Tool calls retain their originating request; they cannot adopt a newer one.
+A safety refusal records a blocked outcome without a model report and revokes all
+remaining effects, including questions, profile proposals and code presentation.
+Local read-only inspection remains available. Ordinary discussion, rereading and
+profile changes do not restart effects: choose **Options › Start work…** and enter
+a fresh scope, or explicitly start a task. Current safety and permission checks
+still apply. Refusal state survives session restoration.
+
+A declined related-task write blocks that target for the request, not unrelated
+already-authorized work. Approval covers only the proposed write and is consumed
+once. Late answers cannot transfer to another request. Invalid inputs remain
+recoverable; they are not guessed to be safety or permission refusals.
+
+Shell/web tools stay unavailable until a supported execution boundary exists;
+Pair does not claim to sandbox arbitrary commands. Human-run checks remain possible.
 
 ## User review, checks and diffs
 
@@ -343,14 +366,11 @@ the recorded model version; otherwise explanations use `path:line` in text. If
 editor presentation fails, no notes are claimed to have appeared. Code guidance
 uses one annotated call with complete notes, not bare highlights before explanation.
 
-**Diff policy is unchanged.** Existing supported editor previews belong to actual
-permission prompts. Pair adds no diff toggle, synthetic approval or automatic
-per-edit editor diff for YOLO/no-prompt operation, and no automatic completed-change
-diff workflow. Existing Pi tool output and user-invoked editor/diff actions remain
-unchanged. Opening/closing a diff is only display—not approval, a model check or
-task completion. [Emacs previews](editors/emacs/README.md#permission-linked-diffs)
-are native frontend behaviour; Pair's v1 adapter has no diff method. VS Code
-currently has no preview support.
+Permission-linked proposals are unavailable with the unsupported permission
+integration; Pair registers no preview authorizer or substitute approval UI.
+Recorded changes remain review evidence, never authorization. Supported editor
+review presentation and user-invoked diff actions do not approve an edit or
+complete a task. After refusal, the model cannot send further editor presentations.
 
 ## Editors and records
 

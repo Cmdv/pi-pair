@@ -110,8 +110,11 @@ not opened through the companion.
 
 A failed or disconnected configured editor never silently becomes an editor-free
 session. Dirty or uncheckable buffers block guarded writes and spec approvals,
-regardless of prompted, YOLO or no-permission-extension operation. Save the
-relevant buffers or restore the connection before requesting further writes.
+without discarding user work. Permission-system 41 leaves model effects
+unavailable during Pair/Spec work, including YOLO, because its refusal events
+cannot be correlated to tool calls. After a safety refusal, save the relevant
+buffers or restore the connection, then use **Options › Start work…** with a
+fresh scope. Ordinary discussion cannot restart effects.
 Reads still use saved content, not unsaved editor text.
 
 Opening or closing an editor view is never approval. Failed source presentation
