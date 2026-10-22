@@ -72,9 +72,9 @@ test("what each kind of request may do, and who writes decides editing live", ()
 
 test("compile-only plan steps read saved task data only; discussion may read source", () => {
 	const runs = new Runs();
-	const plan = (scope: "discuss" | "prepare" | "order") => runs.create("plan", "x", { spec: "s", plan: scope }, settings);
+	const plan = (scope: "discuss" | "prepare") => runs.create("plan", "x", { spec: "s", plan: scope }, settings);
 	assert.equal(refusal(plan("discuss"), "read", "model"), undefined);
-	for (const scope of ["prepare", "order"] as const) assert.match(refusal(plan(scope), "read", "model")!, /saved task data only/);
+	assert.match(refusal(plan("prepare"), "read", "model")!, /saved task data only/);
 	assert.equal(refusal(plan("prepare"), "pair_plan_write", "model"), undefined);
 });
 

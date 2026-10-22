@@ -13,7 +13,7 @@ import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
 import { sha256 } from "./core/hash.ts";
 import { projectFiles } from "./core/fs.ts";
 import { addNote, updateNote, type Note } from "./core/notes.ts";
-import { addTasks, setTaskOrder, writeTask } from "./core/plan.ts";
+import { addTasks, writeTask } from "./core/plan.ts";
 import { readPlan, writePlan } from "./core/plan-store.ts";
 import { checkWrite, landing, openSlice, recordWrite, targetParent, within } from "./effects.ts";
 import { refusal, type Run } from "./run.ts";
@@ -224,16 +224,16 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 	pi.registerTool({
 		name: "pair_plan_write",
 		label: "Write plan",
-		description: "Save plan content: kind tasks (goal and/or new task names), kind task (id, optional name, sections Summary / Task / Questions), or kind order (every task id once). "
-			+ "Questions are `- [ ] Q1: text` with optional `  - Options: a | b | c`. A ticked question is the user's decision and cannot be changed here. The first brief is written only when the user chose Prepare task brief. Only the user approves briefs.",
+		description: "Save plan content: kind tasks (goal and/or new task names, in the order they should be done), or kind task (id, optional name, sections Summary / Task / Questions). "
+			+ "Section text is plain Markdown without # headings; use **bold** labels or lists. Questions are `- [ ] Q1: text` with optional `  - Options: a | b | c`. "
+			+ "A ticked question is the user's decision and cannot be changed here. The first brief is written only when the user chose Prepare task brief. Only the user approves briefs.",
 		parameters: Type.Object({
-			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task"), Type.Literal("order")]),
+			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
 			goal: Type.Optional(Type.String()),
 			names: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })),
 			id: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
 			name: Type.Optional(Type.String({ minLength: 1 })),
 			sections: Type.Optional(Type.Object({ Summary: section, Task: section, Questions: section }, { additionalProperties: false })),
-			ids: Type.Optional(Type.Array(Type.String({ pattern: "^[0-9]+$" }), { minItems: 1, uniqueItems: true })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
@@ -241,7 +241,6 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 			const { task: focus, plan: step } = run.scope;
 			if (params.kind === "tasks" && focus) throw new Error(`This request covers task ${focus} only; ask the user to open the plan to add tasks.`);
 			if (params.kind === "task" && focus && params.id !== focus) throw new Error(`This request covers task ${focus} only; ask the user to open task ${params.id} to change it.`);
-			if (params.kind === "order" && step !== "order") throw new Error("The order changes only when the user asks for a suggested order.");
 			const file = shell.file(ctx.cwd);
 			await shell.requireSavedSpec();
 			signal?.throwIfAborted();
@@ -250,7 +249,6 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				if (plan.revision !== run.revision) throw new Error("The plan changed since this request began. Nothing was saved; ask the user to send the request again.");
 				let next = plan, said = "";
 				if (params.kind === "tasks") { next = addTasks(plan, { goal: params.goal, names: params.names }); said = "Saved the goal and task list."; }
-				else if (params.kind === "order") { next = setTaskOrder(plan, params.ids ?? []); said = "Saved the suggested order."; }
 				else {
 					if (!params.id || !params.sections && params.name === undefined) throw new Error("kind task needs an id and a name or sections.");
 					const written = writeTask(plan, params.id, { name: params.name, sections: params.sections ?? {} }, { createBrief: step === "prepare" && params.id === focus });
@@ -261,8 +259,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				}
 				const saved = writePlan(file, next, plan.revision);
 				run.revision = saved.plan.revision;
-				if (step === "prepare" || step === "order") run.close(); // Compile-only steps end once saved.
-				return text(said + (saved.viewError ? ` ${saved.viewError}` : ""), { terminate: step === "prepare" || step === "order" });
+				// A typed planning request that changed the plan returns to the result, as one started from the menus does.
+				run.returnTo ??= { view: "planning", spec: run.scope.spec!, ...(focus ? { task: focus } : {}) };
+				if (step === "prepare") run.close(); // Compile-only: it ends once saved.
+				return text(said + (saved.viewError ? ` ${saved.viewError}` : ""), { terminate: step === "prepare" });
 			});
 		},
 	});

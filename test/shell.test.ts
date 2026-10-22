@@ -102,7 +102,7 @@ test("switching to User stops model edits at once without blocking anything late
 test("a typed prompt takes its purpose from the view: planning cannot edit, user-writes guides with notes", async (t) => {
 	const planning = await harness(t, { view: "planning" });
 	await planning.say("Tighten the plan.", [call("w", "write", { path: "x.txt", content: "no" })]);
-	assert.match(planning.state.contracts[0], /^Pair request 1: Discuss and shape the plan/);
+	assert.match(planning.state.contracts[0], /^Pair request 1: Iterate on the selected task/);
 	assert.equal(planning.result("w").isError, true);
 	assert.throws(() => planning.read("x.txt"));
 
@@ -199,6 +199,33 @@ test("at an interim checkpoint, Continue task starts the next chunk of the same 
 	assert.equal(h.read("two.txt"), "2");
 	assert.match(h.state.contracts.at(-1)!, /^Pair request 2: The model writes the code[\s\S]*Selected task 1: First/);
 	assert.deepEqual(h.progress(), { started: true, outcome: "paused" });
+});
+
+test("a planning step comes back to the page it started from when the model finishes, and Back walks up the tree from there", async (t) => {
+	const h = await harness(t, { view: "planning" });
+	h.state.choices = [/^1\. First/, "Discuss task…", "← Back", "← Back"];
+	h.state.inputs = ["Tighten it."];
+	await h.say("/pair --control menu", [call("w", "pair_plan_write", { kind: "task", id: "1", sections: { Summary: "Tighter." } })]);
+	await h.turn();
+	assert.deepEqual(h.titles(), ["Pair › Specs › Spec planning — flow", "Pair › Specs › Spec planning — flow › Task 1", // Where the user started the discussion.
+		"Pair › Specs › Spec planning — flow › Task 1", "Pair › Specs › Spec planning — flow", "Pair › Specs › Edit spec"]); // Back again, and up.
+});
+
+test("approving a brief returns to the spec's task list, where the task now reads approved", async (t) => {
+	const h = await harness(t, { view: "planning", approved: ["1"] });
+	h.state.choices = [/^2\. Second/, "Approve task brief"];
+	await h.settle("/pair --control menu");
+	const last = h.state.menus.at(-1)!;
+	assert.equal(last.title.split("\n")[0], "Pair › Specs › Spec planning — flow");
+	assert.ok(last.options.some((option) => /^2\. Second · approved/.test(option)));
+	assert.equal(h.state.contracts.length, 0);
+});
+
+test("the other view opens in its own tree: Back from Task progress goes to its spec list, not Home", async (t) => {
+	const h = await harness(t, { view: "planning" });
+	h.state.choices = ["Task progress — flow", "← Back"];
+	await h.settle("/pair --control menu");
+	assert.deepEqual(h.titles(), ["Pair › Specs › Spec planning — flow", "Pair › Pair › Task progress — flow", "Pair › Pair › With a spec"]);
 });
 
 test("Review decisions saves the user's answers by code: keeping one keeps the approval, changing one withdraws only that task's", async (t) => {

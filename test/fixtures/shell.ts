@@ -25,13 +25,13 @@ export function seedPlan(cwd: string, { approved = ["1", "2"], extra = [] as str
 	writePlan(planFile(join(cwd, ".pi", "pi-pair", "specs"), "flow"), plan, "new");
 }
 
-export async function harness(t: TestContext, { editor = false, pairOn = true, view = "progress" as "progress" | "planning", selection = "1" } = {}) {
+export async function harness(t: TestContext, { editor = false, pairOn = true, view = "progress" as "progress" | "planning", selection = "1", approved = ["1", "2"] } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
 	const env = process.env.PI_PAIR_EDITOR;
 	if (editor) process.env.PI_PAIR_EDITOR = "fixture editor"; else delete process.env.PI_PAIR_EDITOR;
 	t.after(() => { if (env === undefined) delete process.env.PI_PAIR_EDITOR; else process.env.PI_PAIR_EDITOR = env; rmSync(cwd, { recursive: true, force: true }); });
 	mkdirSync(join(cwd, ".pi", "pi-pair", "specs"), { recursive: true });
-	seedPlan(cwd);
+	seedPlan(cwd, { approved });
 	const plan = join(cwd, ".pi", "pi-pair", "specs", "flow.state.json"), work = workFile(plan);
 	const manager = SessionManager.inMemory(cwd);
 	if (pairOn) manager.appendCustomEntry("pi-pair", { on: true, spec: "flow", selection, view });
@@ -99,5 +99,7 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 			return { step, entered: waiting, release: () => release() };
 		},
 		revision: () => readPlan(plan).plan.revision,
+		/** The title line of each menu shown, in order. */
+		titles: () => state.menus.map((menu) => menu.title.split("\n")[0]),
 	};
 }

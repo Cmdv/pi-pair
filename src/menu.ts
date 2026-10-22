@@ -125,7 +125,9 @@ function terminalMenu(ctx: MenuContext, title: string, options: string[], select
 			},
 			render(width: number) {
 				if (width < 1) return [];
-				const heading = [...wrapTextWithAnsi(theme.bold(title.replace(/^Pair(?= ›|$)/, "Home")), width), ""];
+				// The title stands out; what the page says sits apart from it and from the options, quieter.
+				const [first, ...text] = title.replace(/^Pair(?= ›|$)/, "Home").split("\n");
+				const heading = [...wrapTextWithAnsi(theme.bold(first), width), ...(text.length ? ["", ...text.flatMap((line) => wrapTextWithAnsi(theme.fg("muted", line), width))] : []), ""];
 				let selected = 0, bodyOffset = 0;
 				const body = options.flatMap((label, index) => {
 					if (label === BACK) return [];

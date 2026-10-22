@@ -1,5 +1,5 @@
 /** What Pair is doing in this Pi session, and the only place that reads and writes a spec's files. Event wiring is index.ts. */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ask as askEditor } from "./adapter.ts";
@@ -58,14 +58,19 @@ export class Shell {
 	}
 	settings = (cwd: string): Settings => this.work(cwd).settings;
 	taskKey = (task?: string) => `${this.spec ?? ""}:${task ?? ""}`;
-	/** Every spec in the project, by name, with whether it is archived; one that cannot be read says why. */
-	specs(cwd: string): { name: string; archived: boolean; problem?: string }[] {
+	/** Every spec in the project, most recently changed first (its plan or its work file), with whether it is archived and whether any task
+	 * is approved or complete (something for Task progress). One that cannot be read says why and stays listed, so it can be deleted. */
+	specs(cwd: string): { name: string; changed: number; archived: boolean; progress: boolean; problem?: string }[] {
 		if (!existsSync(this.dir(cwd))) return [];
 		return readdirSync(this.dir(cwd)).filter((file) => file.endsWith(".state.json")).map((file) => file.slice(0, -".state.json".length))
-			.filter((name) => slug(name) === name).sort().map((name) => {
-				try { return { name, archived: readPlan(this.file(cwd, name)).plan.archived === true }; }
-				catch (error) { return { name, archived: false, problem: (error as Error).message.split("\n")[0] }; }
-			});
+			.filter((name) => slug(name) === name).map((name) => {
+				const file = this.file(cwd, name);
+				const changed = Math.max(...[file, workFile(file)].map((path) => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+				try {
+					const { plan } = readPlan(file);
+					return { name, changed, archived: plan.archived === true, progress: viewOf(plan).tasks.some((task) => task.approved || task.completed) };
+				} catch (error) { return { name, changed, archived: false, progress: false, problem: (error as Error).message.split("\n")[0] }; }
+			}).sort((a, b) => b.changed - a.changed || a.name.localeCompare(b.name));
 	}
 	/** Change NAME's plan: the revision just read, the editor's unsaved spec files respected. */
 	async changePlan(ctx: ExtensionContext, edit: (plan: Plan) => Plan, name = this.spec!) {
@@ -130,6 +135,7 @@ export class Shell {
 			const task = run.scope.task ? findTask(parseSpec(plan.content), run.scope.task) : undefined;
 			const text = task ? plan.content.split("\n").slice(task.start, task.end).join("\n").trim() : undefined;
 			return { goal: view.goal, ...(task && text ? { task: { id: task.id, name: task.name, text } } : {}),
+				...(!view.tasks.length || view.tasks.some((item) => !item.outlined) ? { outline: true } : {}),
 				others: view.tasks.filter((item) => item.id !== task?.id).map((item) => `${item.id}: ${item.name} (${item.stage}${item.changedSinceApproval ? ", changed since approval" : ""})`) };
 		} catch (error) { return { facts: [`The spec could not be read: ${(error as Error).message.split("\n")[0]}`] }; }
 	}

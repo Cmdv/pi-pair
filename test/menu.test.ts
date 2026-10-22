@@ -9,20 +9,20 @@ const task = (over: Partial<TaskView> = {}): TaskView => ({ id: "1", name: "Firs
 const progress = (view: TaskView, state: Progress = {}, changes = false) => taskActions("progress", view, { progress: state, changes });
 const planning = (view: TaskView) => taskActions("planning", view, { progress: {}, changes: false });
 
-test("Task progress offers work only on an approved, unfinished task, and inspection only once it is started", () => {
+test("Task progress puts the next step first, offers work only on an approved, unfinished task, and inspection once it is started", () => {
 	assert.deepEqual(progress(task()), ["start", "prompt", "complete"]); // Completion needs no report, but checking needs a start.
-	assert.deepEqual(progress(task(), { started: true, outcome: "paused" }, true), ["continue", "prompt", "check", "view", "complete"]);
-	assert.deepEqual(progress(task(), { started: true, outcome: "ready" }, true), ["continue", "prompt", "check", "review", "complete"]);
+	assert.deepEqual(progress(task(), { started: true, outcome: "paused" }, true), ["continue", "prompt", "view", "check", "complete"]);
+	assert.deepEqual(progress(task(), { started: true, outcome: "ready" }, true), ["review", "complete", "continue", "prompt", "check"]);
 	// A brief changed since approval cannot be worked on; it is approved again in Spec planning. Checking and viewing stay.
-	assert.deepEqual(progress(task({ approved: false, changedSinceApproval: true }), { started: true }, true), ["check", "view", "planning"]);
+	assert.deepEqual(progress(task({ approved: false, changedSinceApproval: true }), { started: true }, true), ["planning", "check", "view"]);
 	assert.deepEqual(progress(task({ completed: true }), { started: true, outcome: "ready" }), ["reopen"]);
 });
 
-test("Spec planning: discussing is always explicit; prepare and approve follow the brief's state", () => {
+test("Spec planning goes one task at a time, the next step first: answer, prepare, approve; discussing is always explicit", () => {
 	assert.deepEqual(planning(task({ outlined: false, hasBrief: false, ready: false, approved: false, answered: 0 })), ["discuss"]); // An empty task is passive.
-	assert.deepEqual(planning(task({ hasBrief: false, ready: false, approved: false, openQuestions: 1, answered: 0 })), ["discuss", "answer"]);
-	assert.deepEqual(planning(task({ hasBrief: false, ready: false, approved: false })), ["discuss", "decisions", "prepare"]);
-	assert.deepEqual(planning(task({ approved: false })), ["discuss", "decisions", "approve"]);
+	assert.deepEqual(planning(task({ hasBrief: false, ready: false, approved: false, openQuestions: 1, answered: 0 })), ["answer", "discuss"]);
+	assert.deepEqual(planning(task({ hasBrief: false, ready: false, approved: false })), ["prepare", "discuss", "decisions"]);
+	assert.deepEqual(planning(task({ approved: false })), ["approve", "discuss", "decisions"]);
 	assert.deepEqual(planning(task()), ["discuss", "decisions"]);
 });
 

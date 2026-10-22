@@ -14,12 +14,25 @@ export type Context = {
 	note?: { id: string; text: string; code: string };
 	/** Plain facts code observed that the model should know, such as files that changed since Pair last looked. */
 	facts?: string[];
+	/** The plan has no tasks yet, or a task without an outline: a spec-wide planning request drafts the outline. */
+	outline?: boolean;
 };
 
+// The planning sequence: an outline of tasks, then each task discussed, its questions answered by the user, its brief prepared and approved.
+const QUESTIONS = "Summary is two or three lines describing the intended outcome. Only ask what the user must decide, not what code can answer. "
+	+ "Keep unresolved questions in Questions as `- [ ] Q1: ...`, with optional `  - Options: a | b | c`: the user answers them task by task, so do not also ask them with pair_ask. "
+	+ "Record decisions the user gave in the conversation with an Answer; recorded answers are the user's and cannot be changed. Answering questions never approves a task.";
 const PLAN_JOB = {
-	discuss: "Discuss and shape the plan with the user. Ask real technical questions with pair_ask and record settled content with pair_plan_write. Recorded answers are the user's: you cannot change them.",
-	prepare: "Compile this task's brief from its saved summary and decisions, and save it with pair_plan_write. Use pair_read_task for detail. Do not research source.",
-	order: "Suggest the implementation order from the tasks' saved dependencies: one pair_plan_write of kind order listing every task id once, then stop.",
+	outline: "Propose the smallest useful task breakdown, in the order the tasks should be done. Save the goal and task names, then only Summary and Questions for each task. "
+		+ "Do not write implementation detail. Read only enough code to ground the outline. " + QUESTIONS,
+	spec: "Discuss the task list. Save requested goal or outline changes, or patch an existing brief; use pair_read_task if another task's detail is needed. "
+		+ "Explain direct cross-task impacts, not a fresh review of the whole plan. " + QUESTIONS,
+	discuss: "Iterate on the selected task, not the whole plan. Save only what changed in its Summary, Questions or existing Task brief. Investigate only facts needed for the current decision; reuse prior findings. "
+		+ QUESTIONS + " Other tasks are an impact map: flag direct knock-on effects, but do not re-evaluate unrelated tasks.",
+	prepare: "Compile the settled discussion into one concise Task brief: outcome, settled decisions and constraints, observable verification and useful file pointers. "
+		+ "Include exceptional cases only when material. Do not repeat the questionnaire, add a research diary or design every implementation step. Use the saved task; this step has no source research. "
+		+ "If a decision is missing, save Questions only, without a speculative brief. If a brief exists, patch only what the decisions changed. Save once with pair_plan_write. "
+		+ "Verification describes outcomes, not authorization to create or run tests.",
 };
 const JOB: Record<Exclude<Purpose, "plan">, string> = {
 	work: "The model writes the code for the selected task with edit and write. When the task's work is finished, call pair_report once with the checks actually run and why each file changed, then stop.",
@@ -49,7 +62,8 @@ const PAUSE = {
 export function contract(run: Run, settings: Settings, context: Context = {}): string {
 	const { purpose } = run;
 	const user = purpose === "guide" || purpose === "feedback";
-	const lines = [`Pair request ${run.id}: ${purpose === "plan" ? PLAN_JOB[run.scope.plan ?? "discuss"] : JOB[purpose]}`];
+	const plan = run.scope.plan === "prepare" ? "prepare" : run.scope.task ? "discuss" : context.outline ? "outline" : "spec";
+	const lines = [`Pair request ${run.id}: ${purpose === "plan" ? PLAN_JOB[plan] : JOB[purpose]}`];
 	if (context.goal) lines.push(`Goal: ${context.goal}`);
 	if (context.task) lines.push(`Selected task ${context.task.id}: ${context.task.name}\n${context.task.text}`);
 	if (context.others?.length) lines.push(`Other tasks:\n${context.others.join("\n")}`);

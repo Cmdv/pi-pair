@@ -7,13 +7,17 @@ import type { Slice } from "./effects.ts";
 /** plan: shape the plan, no source edits. work: the model writes. guide: the user writes and the model guides. feedback: assess saved changes.
  * progress: inspect only. ordinary: a message Pair did not start; reading only. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
-export type Scope = { spec?: string; task?: string; plan?: "discuss" | "prepare" | "order"; note?: string };
+export type Scope = { spec?: string; task?: string; plan?: "discuss" | "prepare"; note?: string };
+/** A menu page: a spec in one of its views, and optionally one of its tasks. */
+export type Place = { view: "planning" | "progress"; spec: string; task?: string };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; changes: { path: string; why: string }[] };
 
 export class Run {
 	readonly controller = new AbortController();
 	open = true;
 	report?: Report;
+	/** Where the user goes back to when this request ends normally: the page it was started from, or the plan it changed. */
+	returnTo?: Place;
 	/** The note a feedback run updated: the proof its assessment completed. */
 	noteUpdated?: string;
 	slice?: Slice;
