@@ -5,7 +5,10 @@ export const MAX_SIDE_BYTES = 256 * 1024;
 export const MAX_PAYLOAD_BYTES = 900 * 1024;
 export const MAX_FILES = 64;
 
-/** A file's recorded text. `before: null` is a new file; `after: ""` an emptied one. Without text, `unavailable` says why. */
+export const MAX_WHY = 300;
+
+/** A file's recorded text. `before: null` is a new file; `after: ""` an emptied one. Without text, `unavailable` says why.
+ * `why` is the model's own line on why the file changed, from its report. */
 export type DiffFile = {
 	path: string;
 	before?: string | null;
@@ -13,10 +16,10 @@ export type DiffFile = {
 	requests?: number[];
 	changedSince?: boolean;
 	unavailable?: string;
+	why?: string;
 };
-export type Diff =
-	| { phase: "proposed"; id: string; tool: "edit" | "write"; call: string; files: DiffFile[] }
-	| { phase: "review"; id: string; request: number; task: string | null; partial: boolean; files: DiffFile[] };
+/** Recorded model changes, shown read-only: a view or review of work already done, never a proposal awaiting approval. PARTIAL: an interim checkpoint. */
+export type Diff = { phase: "review"; id: string; request: number; task: string | null; partial: boolean; files: DiffFile[] };
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const keys = (value: Record<string, unknown>, allowed: string[], required: string[]) =>
@@ -35,31 +38,24 @@ export function checkDiff(value: unknown): Diff {
 	const fail = (reason: string): never => { throw new Error(`Invalid diff: ${reason}.`); };
 	if (!value || typeof value !== "object" || Array.isArray(value)) return fail("not an object");
 	const diff = value as Record<string, unknown>;
-	const proposed = diff.phase === "proposed";
-	if (!proposed && diff.phase !== "review") return fail("unknown phase");
-	if (!keys(diff, proposed ? ["phase", "id", "tool", "call", "files"] : ["phase", "id", "request", "task", "partial", "files"],
-		proposed ? ["phase", "id", "tool", "call", "files"] : ["phase", "id", "request", "task", "partial", "files"])) return fail("unexpected or missing fields");
+	if (diff.phase !== "review") return fail("unknown phase");
+	const fields = ["phase", "id", "request", "task", "partial", "files"];
+	if (!keys(diff, fields, fields)) return fail("unexpected or missing fields");
 	if (typeof diff.id !== "string" || !UUID.test(diff.id)) return fail("bad id");
-	if (proposed) {
-		if (diff.tool !== "edit" && diff.tool !== "write") return fail("unknown tool");
-		if (typeof diff.call !== "string" || !diff.call || diff.call.length > 256) return fail("bad call id");
-	} else {
-		if (!Number.isSafeInteger(diff.request) || (diff.request as number) < 1) return fail("bad request");
-		if (diff.task !== null && (typeof diff.task !== "string" || !diff.task || diff.task.length > 1024)) return fail("bad task");
-		if (typeof diff.partial !== "boolean") return fail("bad partial flag");
-	}
+	if (!Number.isSafeInteger(diff.request) || (diff.request as number) < 1) return fail("bad request");
+	if (diff.task !== null && (typeof diff.task !== "string" || !diff.task || diff.task.length > 1024)) return fail("bad task");
+	if (typeof diff.partial !== "boolean") return fail("bad partial flag");
 	const files = diff.files;
 	if (!Array.isArray(files) || !files.length || files.length > MAX_FILES) return fail(`expected 1–${MAX_FILES} files`);
-	if (proposed && files.length !== 1) return fail("a proposal covers one file");
 	for (const entry of files as unknown[]) {
 		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return fail("bad file");
 		const file = entry as Record<string, unknown>;
-		if (!keys(file, ["path", "before", "after", "requests", "changedSince", "unavailable"], ["path"]) || !isProjectPath(file.path) || file.path.length > 4096) return fail("bad file path");
+		if (!keys(file, ["path", "before", "after", "requests", "changedSince", "unavailable", "why"], ["path"]) || !isProjectPath(file.path) || file.path.length > 4096) return fail("bad file path");
+		if (file.why !== undefined && (typeof file.why !== "string" || !file.why.trim() || file.why.length > MAX_WHY)) return fail("bad why");
 		if (file.requests !== undefined && (!Array.isArray(file.requests) || file.requests.length > 1024 || !file.requests.every((id) => Number.isSafeInteger(id) && id > 0))) return fail("bad request ids");
 		if (file.changedSince !== undefined && typeof file.changedSince !== "boolean") return fail("bad changedSince");
 		if (file.unavailable !== undefined) {
 			if (typeof file.unavailable !== "string" || !file.unavailable || file.unavailable.length > 200 || file.before !== undefined || file.after !== undefined) return fail("bad unavailable file");
-			if (proposed) return fail("a proposal needs its text");
 			continue;
 		}
 		if (!(file.before === null || diffText(file.before)) || !diffText(file.after)) return fail("text is missing, not lossless UTF-8 or too large");

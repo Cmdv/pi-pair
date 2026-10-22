@@ -80,7 +80,6 @@ export function diffMethods(vscode: typeof VSCode) {
 				check(owner);
 				if (presentations.has(id)) throw new Error("This diff id is already in use.");
 				const dirty = new Set(state.buffers.filter((file) => file.modified).map((file) => file.path));
-				if (diff.phase === "proposed" && dirty.size) throw new Error("Save the source buffer before previewing a proposed edit.");
 				const available = diff.files.filter((file) => file.unavailable === undefined);
 				const unavailable = diff.files.filter((file) => file.unavailable !== undefined);
 				if (!available.length) throw new Error(`No review snapshots can be displayed. ${unavailable.map((file) => `${file.path}: ${file.unavailable}`).join("; ")}`);
@@ -93,10 +92,10 @@ export function diffMethods(vscode: typeof VSCode) {
 					const extension = /^\.[a-z0-9]{1,16}$/i.test(extname(file.path)) ? extname(file.path) : ".txt";
 					const token = randomUUID();
 					const left = vscode.Uri.parse(`${scheme}:/${token}/before${extension}`), right = vscode.Uri.parse(`${scheme}:/${token}/after${extension}`);
-					const label = diff.phase === "proposed" ? "PROPOSED — not applied" : `REVIEW — request ${diff.request}${diff.task ? ` — ${diff.task}` : ""}`;
+					const label = `REVIEW — request ${diff.request}${diff.task ? ` — ${diff.task}` : ""}`;
 					const flags = [file.before === null && "new file", file.after === "" && "emptied file", file.changedSince && "changed since", dirty.has(file.path) && "source has unsaved changes",
-						diff.phase === "review" && diff.partial && "partial", file.requests?.length && `requests ${file.requests.join(", ")}`].filter(Boolean);
-					entry.views.push({ left, right, title: `${file.path} — ${label}${flags.length ? ` (${flags.join("; ")})` : ""}` });
+						diff.partial && "partial", file.requests?.length && `requests ${file.requests.join(", ")}`].filter(Boolean);
+					entry.views.push({ left, right, title: `${file.path}${file.why ? ` — ${file.why}` : ""} — ${label}${flags.length ? ` (${flags.join("; ")})` : ""}` });
 					contents.set(left.toString(), file.before ?? ""); contents.set(right.toString(), file.after!);
 				}
 				const live = () => { check(owner); if (presentations.get(id!) !== entry) throw new Error("This diff was closed while opening."); };

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Value } from "typebox/value";
 import {
-	annotationSchema, askReplySchema, askRequestSchema, bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
+	annotationSchema, askReplySchema, askRequestSchema, bufferStateReplySchema, bufferStateSchema, clearSchema, diffCloseSchema, diffSchema, handshakeReplySchema, handshakeRequestSchema,
 	presentSchema, replySchema, showSchema,
 } from "../src/protocol.ts";
 
@@ -69,11 +69,17 @@ test("Emacs installation matrix, schema conformance and real core RPC, without a
 	for (const args of [{}, { all: false }, { all: null }, { ids: [] }, { ids: ["one", "one"] }, { ids: ["one", 42] }, { ids: ["one"], all: true }]) {
 		cases.push({ method: "clear", args, valid: false, count: 3 });
 	}
+	// A review the core would send is accepted by Emacs's own checks; one it would refuse is refused there too. Neither touches notes.
+	const review = { phase: "review", id: "11111111-2222-3333-4444-555555555555", request: 1, task: null, partial: true, files: [
+		{ path: "code.txt", before: "one\n", after: "one\ntwo\n", why: "Adds two." }, { path: "new.txt", before: null, after: "x\n" }, { path: "big.txt", unavailable: "Too large." }] };
+	cases.push({ method: "diff", args: review, valid: true, count: 3 });
+	cases.push({ method: "diff", args: { ...review, phase: "proposed" }, valid: false, count: 3 });
+	cases.push({ method: "diff_close", args: { id: review.id }, valid: true, count: 3 });
 	cases.push({ method: "clear", args: { ids: ["unknown"] }, valid: true, count: 3 });
 	cases.push({ method: "clear", args: { all: true }, valid: true, count: 0 });
 	const requests = cases.map(({ method, args, valid }, i) => {
 		const schema = { handshake: handshakeRequestSchema, annotate: annotationSchema, present: presentSchema, show: showSchema,
-			buffer_state: bufferStateSchema, ask: askRequestSchema }[method] ?? clearSchema;
+			buffer_state: bufferStateSchema, ask: askRequestSchema, diff: diffSchema, diff_close: diffCloseSchema }[method] ?? clearSchema;
 		assert.equal(Value.Check(schema, args), valid, `fixture ${i}`);
 		return { method: "input", id: `case-${i}`, title: `pi-pair:v1:${method}`, placeholder: JSON.stringify(args) };
 	});

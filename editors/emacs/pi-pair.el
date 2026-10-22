@@ -115,6 +115,114 @@ The result is a vector in request order.  Never visit a file."
               paths)
      'vector)))
 
+;; ── Review: recorded changes, read-only ─────────────────────────────────
+
+(defconst pi-pair--uuid
+  "\\`[a-f0-9]\\{8\\}-[a-f0-9]\\{4\\}-[a-f0-9]\\{4\\}-[a-f0-9]\\{4\\}-[a-f0-9]\\{12\\}\\'"
+  "A diff id: a snapshot identity, never a grant.")
+
+(defvar-local pi-pair--review nil
+  "This chat's open Pair review: a plist of :id, :files (those with text),
+:index (the file shown) and :view (its `pi-review-show' session).")
+
+(defvar-local pi-pair--review-owner nil
+  "The session whose Pair review this preview buffer belongs to.")
+
+(defun pi-pair--diff-files (args)
+  "Validate diff ARGS, recorded model changes; return their files."
+  (pi--adapter-fields args '(phase id request task partial files))
+  (let-alist args
+    (unless (and (equal .phase "review") (stringp .id) (string-match-p pi-pair--uuid .id)
+                 (natnump .request) (> .request 0) (memq .partial '(t :json-false))
+                 (or (eq .task :json-null) (and (stringp .task) (not (string-empty-p .task))))
+                 (vectorp .files) (<= 1 (length .files) 64))
+      (user-error "Invalid diff"))
+    (seq-map (lambda (file)
+               (unless (and (consp file)
+                            (cl-every (lambda (field) (memq (car-safe field) '(path before after requests changedSince unavailable why))) file)
+                            (pi--safe-relative-path-p (alist-get 'path file))
+                            (let-alist file
+                              (and (or (null .why) (and (stringp .why) (string-match-p "[^ \t\n]" .why) (<= (length .why) 300)))
+                                   (if (assq 'unavailable file)
+                                       (and (stringp .unavailable) (not (assq 'before file)) (not (assq 'after file)))
+                                     (and (or (eq .before :json-null) (stringp .before)) (stringp .after)
+                                          (not (equal .before .after)))))))
+                 (user-error "Invalid diff file"))
+               file)
+             .files)))
+
+(defun pi-pair--review-show (session)
+  "Show the current file of SESSION's Pair review beside the chat, read-only.
+Only Pair's own preview panes change; focus stays where it is."
+  (pi--in-transcript session
+    (let* ((files (plist-get pi-pair--review :files))
+           (index (plist-get pi-pair--review :index))
+           (file (nth index files))
+           (path (alist-get 'path file))
+           (why (alist-get 'why file))
+           (position (if (cdr files) (format " (%d/%d · n/p file)" (1+ index) (length files)) ""))
+           (escape (lambda (text) (string-replace "%" "%%" text)))
+           (before (alist-get 'before file)))
+      (when-let ((view (plist-get pi-pair--review :view))) (pi-review-close view))
+      (let ((view (pi-review-show
+                   path (if (eq before :json-null) "" before) (alist-get 'after file)
+                   (list (funcall escape (format "BEFORE: %s%s · read-only; Esc closes" path position))
+                         (funcall escape (format "AFTER%s%s" (if (eq (alist-get 'changedSince file) t) " (changed since)" "")
+                                                 (if why (concat " — " why) "")))))))
+        (setq pi-pair--review (plist-put pi-pair--review :view view))
+        (dolist (buffer (pi-review--session-buffers view))
+          (with-current-buffer buffer
+            (setq pi-pair--review-owner session)
+            (pi-pair-review-mode 1)))
+        view))))
+
+(defun pi-pair--review-open (session args)
+  "Open diff ARGS for SESSION, replacing its earlier Pair review."
+  (let* ((files (pi-pair--diff-files args))
+         (shown (seq-remove (lambda (file) (assq 'unavailable file)) files))
+         (omitted (mapconcat (lambda (file) (format "%s: %s" (alist-get 'path file) (alist-get 'unavailable file)))
+                             (seq-filter (lambda (file) (assq 'unavailable file)) files) "; ")))
+    (unless shown (user-error "No review snapshots can be displayed. %s" omitted))
+    (pi-pair--review-close session)
+    (pi--in-transcript session
+      (setq pi-pair--review (list :id (alist-get 'id args) :files shown :index 0)))
+    (pi-pair--review-show session)
+    (unless (string-empty-p omitted) (message "Pair review omitted: %s" omitted))))
+
+(defun pi-pair--review-close (session &optional id)
+  "Close SESSION's Pair review, only if it is ID's when given.
+Its preview panes go; developer windows and buffers stay."
+  (pi--in-transcript session
+    (when (and pi-pair--review (or (null id) (equal id (plist-get pi-pair--review :id))))
+      (when-let ((view (plist-get pi-pair--review :view))) (pi-review-close view))
+      (setq pi-pair--review nil))))
+
+(defun pi-pair-review-next (&optional step)
+  "Show the next file of this Pair review, or STEP files on."
+  (interactive)
+  (let ((session pi-pair--review-owner))
+    (pi--in-transcript session
+      (unless pi-pair--review (user-error "This Pair review has closed"))
+      (let ((count (length (plist-get pi-pair--review :files))))
+        (setq pi-pair--review (plist-put pi-pair--review :index
+                                         (mod (+ (plist-get pi-pair--review :index) (or step 1)) count)))))
+    (when-let ((view (pi-pair--review-show session)))
+      (select-window (car (pi-review--session-windows view))))))
+
+(defun pi-pair-review-previous ()
+  "Show the previous file of this Pair review."
+  (interactive)
+  (pi-pair-review-next -1))
+
+(defvar-keymap pi-pair-review-mode-map
+  :doc "Step through the files of a Pair review."
+  "n" #'pi-pair-review-next
+  "p" #'pi-pair-review-previous)
+
+(define-minor-mode pi-pair-review-mode
+  "A Pair review's preview pane: n and p step through its files."
+  :lighter nil :keymap pi-pair-review-mode-map)
+
 (defun pi--adapter-request (session request)
   "Handle a pi v1 adapter REQUEST, replying once on its original connection."
   (let* ((process (pi-session-process session))
@@ -137,7 +245,7 @@ The result is a vector in request order.  Never visit a file."
              (user-error "Invalid handshake"))
            (funcall reply
                                      `((version . 1) (editor . "emacs")
-                                       (capabilities . ["show" "present" "annotate" "clear" "buffer_state" "ask" "open"])
+                                       (capabilities . ["show" "present" "annotate" "clear" "buffer_state" "ask" "open" "diff" "diff_close"])
                                        (showWhenOff . ,(if pi-show-code-when-off t :json-false)))))
           ("buffer_state"
            (funcall reply
@@ -156,6 +264,15 @@ The result is a vector in request order.  Never visit a file."
            (funcall reply '((ok . t))))
           ("clear"
            (pi--clear-annotations session args)
+           (funcall reply '((ok . t))))
+          ("diff"
+           (pi-pair--review-open session args)
+           (funcall reply '((ok . t))))
+          ("diff_close"
+           (pi--adapter-fields args '(id))
+           (unless (and (stringp (alist-get 'id args)) (string-match-p pi-pair--uuid (alist-get 'id args)))
+             (user-error "Invalid diff_close id"))
+           (pi-pair--review-close session (alist-get 'id args))
            (funcall reply '((ok . t))))
           ("ask"
            (let ((questions (pi--ask-questions args)))
@@ -224,17 +341,19 @@ writes, then the rest: Pair, the spec and the view."
            (rest (seq-remove (lambda (part) (member part critical)) parts)))
       (truncate-string-to-width (string-join (append critical rest) " · ") width nil nil "…"))))
 
-(defun pi-pair--options-buffer (session)
-  "Return SESSION's active Options dialog, inline or separate."
-  (seq-find (lambda (buffer) (with-current-buffer buffer (equal pi-dialog--title "Options")))
+(defun pi-pair--pending-control (session)
+  "Return the buffer of SESSION's open Pair menu or question: the chat itself
+when it is inline, or its own picker."
+  (seq-find (lambda (buffer)
+              (with-current-buffer buffer
+                (and (not pi-dialog--resolved)
+                     (pi-pair--control-title-p (or pi-dialog--heading pi-dialog--title)))))
             (pi-dialog-buffers session)))
 
 (defun pi--pair-panel (session heading width)
   "Render SESSION's HEADING with only the menu entry shortcut at WIDTH."
   (let* ((context (if (pi--pair-active-p session) heading "Pair"))
-         (controls (and (pi--pair-active-p session)
-                        (not (pi-pair--options-buffer session))
-                        "C-c C-o Options"))
+         (controls (and (pi--pair-active-p session) "C-c C-o Options"))
          (full (concat " " context (when controls (concat " | " controls))))
          (rows (if (<= (string-width full) width) (list full)
                  (cons (concat " " (pi--pair-fit context (max 0 (1- width))))
@@ -267,14 +386,19 @@ The core decides whether the control applies now."
     (pi--request session "prompt" '((message . "/pair")))))
 
 (defun pi-pair-options ()
-  "Open Options whenever Pair is on; otherwise keep native transcript focus."
+  "Open Pair's options: the open Pair menu, or else the core's current view.
+An open menu takes the composer's place again; the draft it covers is kept.
+With Pair off, keep native transcript focus."
   (interactive)
   (let ((session (pi--current-session)))
-    (if (not (pi--pair-active-p session))
-        (pi-focus-transcript)
-      (if-let ((buffer (pi-pair--options-buffer session)))
-          (when-let ((window (get-buffer-window buffer))) (select-window window))
-        (pi--request session "prompt" '((message . "/pair --control menu")))))))
+    (cond
+     ((not (pi--pair-active-p session)) (pi-focus-transcript))
+     ((when-let ((buffer (pi-pair--pending-control session)))
+        (if (eq buffer (pi-session-transcript session))
+            (with-current-buffer buffer (pi-focus-dialog))
+          (when-let ((window (get-buffer-window buffer))) (select-window window)))
+        t))
+     (t (pi--request session "prompt" '((message . "/pair --control menu")))))))
 
 (defun pi-pair-exit ()
   "Exit Pair and cancel its outstanding work, keeping the chat draft."
@@ -354,7 +478,7 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
 
 (defun pi-pair--control-title-p (title)
   "Return non-nil for a Pair control or question TITLE."
-  (and (stringp title) (or (member title '("Pair" "Home" "Options" "Pair question"))
+  (and (stringp title) (or (member title '("Pair" "Home" "Pair question"))
                            (string-prefix-p "Pair question\n" title)
                            (string-prefix-p "Pair › " title) (string-prefix-p "Home › " title))))
 
@@ -363,82 +487,16 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
   (and (pi-pair--control-title-p title)
        (or (pi-session-busy session) (pi-session-answer session) (pi-dialog-buffers session))))
 
-(defun pi-pair--suspend-menu (session)
-  "Suspend SESSION's idle inline controls; return a once-only restore/discard function."
-  (let ((chat (pi-session-transcript session)))
-    (when (and (buffer-live-p chat) (not (pi-session-busy session))
-               (not (pi-session-answer session)) (= (length (pi-dialog-buffers session)) 1))
-      (with-current-buffer chat
-        (when (and pi-dialog--start (eq pi-dialog--owner session)
-                   (or (not pi-dialog--questions)
-                       (and (string-suffix-p " › Profile" (or pi-dialog--heading ""))
-                            (seq-every-p (lambda (question) (nth 3 question)) pi-dialog--questions)))
-                   (not pi-dialog--permission) (not pi-dialog--timer) (not pi-dialog--review)
-                   (pi-pair--control-title-p (or pi-dialog--heading pi-dialog--title))
-                   (not (string-suffix-p " › Allow write" pi-dialog--title)))
-          (let* ((request `((id . ,(car pi-dialog--request))))
-                 (process (pi-session-process session))
-                 (callback pi-dialog--callback)
-                 (expanded pi-dialog--expanded)
-                 (answers pi-dialog--answers) (tab pi-dialog--tab) (index pi-dialog--index)
-                 (arguments (list :title (or pi-dialog--heading pi-dialog--title)
-                                  :questions pi-dialog--questions :options pi-dialog--options :values pi-dialog--values
-                                  :detail pi-dialog--detail :callback callback :menu pi-dialog--menu
-                                  :current pi-dialog--current :selected pi-dialog--index
-                                  :search pi-dialog--search :counter pi-dialog--counter))
-                 used)
-            (setq pi-dialog--callback nil)
-            (pi-dialog-cancel)
-            (lambda (restore)
-              (unless used
-                (setq used t)
-                (when (and (buffer-live-p chat) (not (pi-session-quitting session))
-                           (eq process (pi-session-process session))
-                           (or (null process) (process-live-p process)))
-                  (with-current-buffer chat
-                    (if (and restore (pi--pair-active-p session) (not pi-dialog--request))
-                        (progn
-                          (apply #'pi--open-dialog session request arguments)
-                          (when answers
-                            (setq pi-dialog--answers answers)
-                            (pi-dialog--set-tab tab))
-                          (setq pi-dialog--expanded expanded pi-dialog--index index)
-                          (pi-dialog--render))
-                      (when callback
-                        (let ((pi-dialog--opening t)) (funcall callback nil))))))))))))))
-
 (defun pi-pair--open-control (session request &rest arguments)
   "Open Pair controls without answering SESSION's pending questions or permissions."
   (let* ((title (plist-get arguments :title))
-         (resume (when (or (equal title "Options") (and title (string-suffix-p " › Profile" title)))
-                   (pi-pair--suspend-menu session)))
-         (callback (plist-get arguments :callback))
-         (arguments (if resume
-                        (plist-put arguments :callback
-                                   (lambda (choice)
-                                     (let ((back (and (not (bound-and-true-p pi-dialog--opening))
-                                                      (or (not (equal title "Options")) (null choice)
-                                                          (equal choice "Profile")))))
-                                       (unless back (funcall resume nil))
-                                       (unwind-protect (when callback (funcall callback choice))
-                                         (when back (funcall resume t))))))
-                      arguments))
          (separate (pi-pair--separate-control-p session title))
          (arguments (if (and title (string-match-p "\\`Pair\\(?: ›\\|\\'\\)" title))
                         (plist-put arguments :title (concat "Home" (substring title 4)))
                       arguments))
-         (buffer (condition-case error
-                     (apply #'pi--open-dialog session request :separate separate arguments)
-                   (error (when resume (funcall resume t)) (signal (car error) (cdr error))))))
+         (buffer (apply #'pi--open-dialog session request :separate separate arguments)))
     (when separate
-      (with-current-buffer buffer
-        (pi-pair-control-mode 1)
-        (when (equal title "Options")
-          ;; Mode lines cannot wrap the navigation and Exit hints.
-          (setq pi-dialog--footer nil)
-          (setq-local mode-line-format '(:eval (pi--footer)))
-          (pi-dialog--render)
-          (pi-dialog--fit))))
+      (with-current-buffer buffer (pi-pair-control-mode 1)))
     buffer))
 
 (defun pi-pair--ui-request (session request)
@@ -459,16 +517,6 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
                   session request :title title
                   :options (pi--pair-labels (alist-get 'options request)) :values (alist-get 'options request)
                   :callback (lambda (choice)
-                              (when (equal title "Options")
-                                (when choice
-                                  ;; A destination replaces old menus; Esc leaves them untouched.
-                                  (dolist (other (pi-dialog-buffers session))
-                                    (with-current-buffer other
-                                      (when (and (not pi-dialog--questions) (not pi-dialog--permission)
-                                                 (pi-pair--control-title-p pi-dialog--title)
-                                                 (not (string-suffix-p " › Allow write" pi-dialog--title)))
-                                        (pi-dialog-cancel)))))
-                                (pi--draw-widgets session))
                               (pi--respond session id (if (and choice (not (equal choice "Exit Pair")))
                                                          `((value . ,choice)) '((cancelled . t))))
                               (when (equal choice "Exit Pair") (pi-pair-exit))))
@@ -488,9 +536,6 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
     ('panel
      (when-let ((heading (pi--pair-heading session)))
        (pi--pair-panel session heading (max 1 value))))
-    ('dialog-hint (when (and (pi--pair-active-p session) (buffer-live-p value)
-                            (with-current-buffer value (equal pi-dialog--title "Options")))
-                    "C-c C-x exit"))
     ('hide-widget (equal value "pi-pair"))
     ('hide-status (equal value "pair"))
     ('working (when (pi--pair-active-p session) " Model responding…"))
@@ -549,6 +594,7 @@ SEND continues once; FAIL retains the draft and blocks exit."
   "Clean SESSION's Pair-owned state at lifecycle EVENT boundaries."
   (pi-clear-highlight session)
   (when (memq event '(exit kill))
+    (pi-pair--review-close session)
     (setq pi-pair--advertised nil)
     (pi--clear-annotations session '((all . t)))
     (dolist (buffer (buffer-list))

@@ -44,9 +44,7 @@ export const bufferStateSchema = Type.Object({
 export const bufferStateReplySchema = Type.Unsafe<{ ok: true; buffers: BufferState[] }>(wire.$defs.bufferStateReply);
 export const diffSchema = Type.Unsafe<Diff>({
 	...wire.$defs.diffRequest,
-	oneOf: wire.$defs.diffRequest.oneOf.map((branch) => ({ ...branch, properties: {
-		...branch.properties, files: { ...branch.properties.files, items: wire.$defs.diffFile },
-	} })),
+	properties: { ...wire.$defs.diffRequest.properties, files: { ...wire.$defs.diffRequest.properties.files, items: wire.$defs.diffFile } },
 });
 export const diffCloseSchema = Type.Unsafe<{ id: string }>(wire.$defs.diffCloseRequest);
 

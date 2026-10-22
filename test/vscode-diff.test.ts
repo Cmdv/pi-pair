@@ -27,10 +27,11 @@ function fixture(t: TestContext) {
 test("diff validation bounds serialized text and rejects misleading or malformed snapshots before transport", async () => {
 	const valid = payload();
 	assert.ok(Value.Check(diffSchema, valid)); assert.equal(checkDiff(valid), valid);
-	const proposed: Diff = { phase: "proposed", id: randomUUID(), tool: "write", call: "call-1", files: [{ path: "new.txt", before: null, after: "" }] };
-	assert.ok(Value.Check(diffSchema, proposed)); checkDiff(proposed);
+	const why = (text: string) => ({ ...valid, files: [{ ...valid.files[0], why: text }] });
+	assert.ok(Value.Check(diffSchema, why("Retries the request.")));
+	checkDiff(why("Retries the request."));
 	for (const bad of [null, { ...valid, extra: true }, { ...valid, id: "-".repeat(36) }, { ...valid, files: [] }, { ...valid, request: 0 },
-		{ ...valid, files: [{ path: "../escape", before: "a", after: "b" }] }, { ...proposed, files: [{ path: "a", unavailable: "missing" }] }]) {
+		{ ...valid, phase: "proposed" }, { ...valid, files: [{ path: "../escape", before: "a", after: "b" }] }, why(""), why(" "), why("x".repeat(301))]) {
 		assert.equal(Value.Check(diffSchema, bad), false); assert.throws(() => checkDiff(bad));
 	}
 	for (const bad of ["\0", "\uFFFD", "\uD800", "x".repeat(256 * 1024 + 1)]) assert.throws(() => checkDiff({ ...valid, files: [{ path: "a", before: "", after: bad }] }));
@@ -63,6 +64,10 @@ test("review payload preserves separate model versions and labels omitted snapsh
 	const omitted = reviewDiff(root, 2, null, false, [{ ...evidence[0], after: "x".repeat(256 * 1024 + 1) }]);
 	assert.ok(omitted.files[0].unavailable); assert.equal(omitted.files[0].after, undefined);
 	assert.throws(() => reviewDiff(root, 2, null, false, [{ ...evidence[0], target: join(root, "..", "outside") }]), /external/);
+	// The report names files project-relative; the tool may have used another spelling of the same file.
+	const named = openSlice(root, ["./b.txt"]);
+	recordWrite(named, join(root, "b.txt"), "b\n");
+	assert.equal(reviewDiff(root, 3, null, false, reviewChanges([{ request: 3, slice: named }]), new Map([["b.txt", "Adds b."]])).files[0].why, "Adds b.");
 });
 
 test("VS Code native diffs preserve exact snapshots, dirty sources, labels and focus without opening real files", async (t) => {
@@ -102,7 +107,7 @@ test("diff close, local tab closure and disconnect clean only owned snapshots", 
 	assert.deepEqual(await f.viewer.methods.diff_close({ id: second.id }, other), { ok: true }, "already closed is a no-op");
 });
 
-test("diffs reject unsafe paths, dirty proposals, expired requests and over-budget retention", async (t) => {
+test("diffs reject unsafe paths, expired requests and over-budget retention", async (t) => {
 	const f = fixture(t);
 	const failure = async (value: unknown) => assert.equal((await f.viewer.methods.diff(value, f.owner) as any).ok, false);
 	await failure({ ...payload(), files: [{ path: "../escape", before: "a", after: "b" }] });
@@ -110,9 +115,6 @@ test("diffs reject unsafe paths, dirty proposals, expired requests and over-budg
 		symlinkSync(join(f.root, ".."), join(f.root, "escape"));
 		await failure(payload("escape/file.txt"));
 	}
-	writeFileSync(join(f.root, "source.ts"), "saved");
-	f.documents.push({ uri: { scheme: "file", fsPath: join(f.root, "source.ts"), authority: "" }, isDirty: true });
-	await failure({ phase: "proposed", id: randomUUID(), tool: "edit", call: "call", files: payload().files });
 	f.state.trusted = false; await failure(payload()); f.state.trusted = true;
 	assert.equal(f.opened.length, 0);
 	for (let i = 0; i < 8; i++) assert.deepEqual(await f.viewer.methods.diff(payload(), f.owner), { ok: true });

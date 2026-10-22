@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { relative, sep } from "node:path";
-import { checkDiff, diffText, MAX_FILES, MAX_PAYLOAD_BYTES, type Diff, type DiffFile } from "../protocol/diff.ts";
+import { checkDiff, diffText, MAX_FILES, MAX_PAYLOAD_BYTES, MAX_WHY, type Diff, type DiffFile } from "../protocol/diff.ts";
 import { isProjectPath } from "../protocol/paths.ts";
 import { landing, within, type reviewChanges } from "./effects.ts";
 
-/** Present only recorded model versions; never reread source text or substitute Git/editor contents. */
-export function reviewDiff(root: string, request: number, task: string | null, partial: boolean, evidence: ReturnType<typeof reviewChanges>): Diff {
+/** Present only recorded model versions; never reread source text or substitute Git/editor contents. WHY: the model's reason per path, from its report. */
+export function reviewDiff(root: string, request: number, task: string | null, partial: boolean, evidence: ReturnType<typeof reviewChanges>, why = new Map<string, string>()): Diff {
 	const project = realpathSync.native(root);
 	const diff: Diff = { phase: "review", id: randomUUID(), request, task, partial, files: [] };
 	for (const file of evidence) {
@@ -14,6 +14,8 @@ export function reviewDiff(root: string, request: number, task: string | null, p
 		const path = relative(project, file.target).split(sep).join("/");
 		if (!isProjectPath(path)) throw new Error("A review file has no portable project-relative path.");
 		const entry: DiffFile = { path, requests: file.requests, changedSince: file.changedSince };
+		const reason = why.get(path)?.trim().slice(0, MAX_WHY);
+		if (reason) entry.why = reason;
 		if (landing(project, path) !== file.target) entry.unavailable = "The recorded file's resolved location changed.";
 		else if (!(file.before === null || diffText(file.before)) || !diffText(file.after)) entry.unavailable = "Snapshot exceeds 256 KiB per side or is not lossless UTF-8 text.";
 		else { entry.before = file.before; entry.after = file.after; }

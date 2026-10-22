@@ -6,6 +6,10 @@ import { handBack, notices, taskActions, viewerActions, type Action } from "./co
 import { answerQuestions, approveTask, completeTask, reopenTask, setArchived, startable, type TaskView } from "./core/plan.ts";
 import { deletePlan } from "./core/plan-store.ts";
 import { reopened, type End } from "./core/status.ts";
+import type { Diff } from "../protocol/diff.ts";
+import { closeDiff, diff as showDiff } from "./adapter.ts";
+import { reviewDiff } from "./diff.ts";
+import type { Connected } from "./editor.ts";
 import { reviewChanges } from "./effects.ts";
 import { menu, type MenuAction, type MenuResult, type MenuRow } from "./menu.ts";
 import type { Purpose, Run, Scope } from "./run.ts";
@@ -242,14 +246,29 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 		if (Object.keys(changed).length) await shell.changePlan(ctx, (plan) => answerQuestions(plan, id, changed));
 	}
 
-	/** The recorded changes for TASK (or the work without a spec), with why each file changed, and what can follow. */
-	function viewer(ctx: Ctx, kind: "view" | "review", task?: TaskView) {
-		const key = shell.taskKey(task?.id);
-		return page(ctx, ["Pair", task ? `Task ${task.id}` : "Without a spec", LABEL[kind]], () => viewerActions(kind, { task: !!task }).map((action) => row(ctx, action, task)), () => {
-			const kept = shell.ledger.get(key);
-			if (!kept) return "No changes are recorded in this session.";
-			return reviewChanges(kept.slices).map((file) => `${file.path}${kept.why.get(file.path) ? ` — ${kept.why.get(file.path)}` : ""}${file.changedSince ? " (changed since)" : ""}`).join("\n");
-		});
+	/** The recorded changes for TASK (or the work without a spec), read-only in the editor beside this menu, with why each file changed and what can
+	 * follow. The menu lists the files too, so without an editor viewer (or when it fails) nothing is lost. Leaving the menu closes the editor's view. */
+	async function viewer(ctx: Ctx, kind: "view" | "review", task?: TaskView): Promise<MenuResult> {
+		const kept = shell.ledger.get(shell.taskKey(task?.id));
+		if (!kept) throw new Error("No changes are recorded for this in this session.");
+		let review: Diff | undefined, problem = "";
+		const files = reviewChanges(kept.slices);
+		try { review = reviewDiff(ctx.cwd, kept.slices.at(-1)!.request, task ? `${task.id}: ${task.name}` : null, kind === "view", files, kept.why); }
+		catch (error) { problem = (error as Error).message; }
+		const connected = review && await shell.editor.connection;
+		let shown: Connected | undefined;
+		if (review && connected?.capabilities.has("diff")) {
+			try { await showDiff(connected.send, review, connected.signal); shown = connected; }
+			catch (error) { problem = `The editor could not show the changes: ${(error as Error).message}`; }
+		}
+		const list = review ? review.files.map((file) => `${file.path}${file.why ? ` — ${file.why}` : ""}${file.changedSince ? " (changed since)" : ""}${file.unavailable ? ` (not shown: ${file.unavailable})` : ""}`)
+			: files.map((file) => file.path);
+		try {
+			return await page(ctx, ["Pair", task ? `Task ${task.id}` : "Without a spec", LABEL[kind]], () => viewerActions(kind, { task: !!task }).map((action) => row(ctx, action, task)),
+				() => [problem, ...list].filter(Boolean).join("\n"));
+		} finally {
+			if (shown) void closeDiff(shown.send, review!.id, shown.signal).catch(() => { /* The editor closed it already, or is gone. */ });
+		}
 	}
 
 	async function archive(ctx: Ctx, name: string): Promise<MenuAction> {

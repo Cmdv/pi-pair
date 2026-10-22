@@ -9,7 +9,7 @@
     (let ((reply (pi-test--adapter session "handshake" '((version . 1) (coreVersion . "test")))))
       (should (= (alist-get 'version reply) 1))
       (should (equal (alist-get 'editor reply) "emacs"))
-      (should (equal (alist-get 'capabilities reply) '("show" "present" "annotate" "clear" "buffer_state" "ask" "open")))
+      (should (equal (alist-get 'capabilities reply) '("show" "present" "annotate" "clear" "buffer_state" "ask" "open" "diff" "diff_close")))
       (should (string-match-p "\"showWhenOff\":false"
                               (alist-get 'value (cdar pi-test--responses)))))
     (let ((pi-show-code-when-off t))
@@ -356,7 +356,7 @@
         (should (string-match-p "type your answer · RET accept" (funcall pi-dialog--footer (pi-dialog--hint))))
         (dolist (char (string-to-list "AGPL1q "))
           (let ((last-command-event char)) (pi-dialog-typing-insert)))
-        (should (string-match-p "→ Other… AGPL1q" (buffer-string)))
+        (should (string-match-p "→ Other…\n\n  Answer: AGPL1q" (buffer-string)))
         (pi-dialog-typing-delete) (pi-dialog-typing-delete) (pi-dialog-typing-delete)
         (pi-dialog-typing-accept))
       ;; Back to change answers, each still selected; Other… shows what was typed.
@@ -431,88 +431,47 @@ the reissued page opens on the same row, C-c C-c saves, and the draft stays."
       (should (equal (cdr (assoc "page" pi-test--responses)) '((value . "Save testing")))))
     (should (string-search "unfinished draft" (with-current-buffer (pi-session-transcript session) (buffer-string))))))
 
-(ert-deftest pi-pair-no-spec-profile-returns-to-an-empty-prompt ()
-  (pi-pair-test--with-session
-    (pi--select-input session)
-    (let ((window (selected-window)))
-      (pi--open-dialog session '((id . "profile"))
-                       :title "Pair › Pairing › Profile"
-                       :questions '(("Driver" "Who writes the code?" ("Model" "User") t)
-                                    ("Assistance" "How much help?" ("Solution" "Hints") t)
-                                    ("Model pauses" "When should the model pause?" ("After finishing the requested work" "After each small change") t)
-                                    ("Learning" "Learning support?" ("Off (current)" "On") t))
-                       :callback #'ignore)
-      (dotimes (_ 5) (pi-dialog-confirm))
-      (pi-test--feed session
-                     '((type . "extension_ui_request") (method . "setStatus")
-                       (statusKey . "pair") (statusText . "Pairing · model driving")))
-      (dolist (text '("Pair profile: model drives · solution · After finishing the requested work."
-                      "What should Pair work on?"))
-        (pi-test--feed session `((type . "message_start")
-                                (message (role . "custom") (customType . "pi-pair")
-                                         (display . t) (content . ,text))))
-        (should (string-search text (buffer-string))))
-      (should-not (pi-dialog-buffers session))
-      (should (eq (selected-window) window))
-      (should (equal (pi--input-text session) ""))
-      (should (= (point) pi--prompt-start))
-      (should-not (get-char-property pi--prompt-start 'face)))))
-
-(ert-deftest pi-pair-profile-and-proposed-files-dialogs ()
-  "The core's profile dialog is the ask dialog under three tabs, opening on the
-proposed or current values, never on a recommendation; a model's proposal heads
-the first tab with its reason.  Proposed files arrive as an ordinary select
-whose title lists them.  Neither touches the draft."
-  (pi-pair-test--with-session
-    (with-current-buffer (pi-session-transcript session)
-      (insert "unfinished draft")
-      (goto-char (+ pi--prompt-start 3)))
-    (pi-test--feed
-     session
-     `((type . "extension_ui_request") (id . "profile") (method . "input")
-       (title . "pi-pair:v1:ask")
-       (placeholder
-        . ,(json-encode
-            '((title . "Pair › Pairing › flow › Profile")
-              (questions
-               . [((label . "Mode") (closed . t)
-                   (question . "The model proposes a change: They want to type it.\n\nWho writes the code?")
-                   (options . ["Coach · the user writes, the model guides (proposed)" "Delegate · the model writes, the user reviews (current)"]))
-                  ((label . "Help level") (closed . t) (question . "How much help should the model give while the user writes code?")
-                   (options . ["Solution (current)" "Hints" "Examples"]))
-                  ((label . "Model pauses") (closed . t) (question . "When should the model pause?")
-                   (options . ["After finishing the requested work (current)" "After each small change"]))]))))))
-    (with-current-buffer (car (pi-dialog-buffers session))
-      (should (string-match-p "Home › Pairing › flow › Profile\n\n← +☐ Mode +☐ Help level +☐ Model pauses +✔ Submit" (buffer-string)))
-      (should (string-search "The model proposes a change: They want to type it.\n\nWho writes the code?" (buffer-string)))
-      (should (string-match-p "→ Coach · the user writes, the model guides (proposed)" (buffer-string)))
-      (should-not (string-search "recommended" (buffer-string)))
-      ;; Every tab is choice-only; the title survives navigation and Submit.
-      (dotimes (_ 3)
-        (should-not (member "Other…" pi-dialog--options))
-        (should (string-search "Home › Pairing › flow › Profile" (buffer-string)))
-        (pi-dialog-confirm))
-      (should (string-match-p "Review your answers" (buffer-string)))
-      (pi-dialog-confirm))
-    (should (equal (cdr (assoc "profile" pi-test--responses))
-                   '((value . "{\"ok\":true,\"answers\":[{\"answer\":\"Coach · the user writes, the model guides (proposed)\",\"typed\":false},{\"answer\":\"Solution (current)\",\"typed\":false},{\"answer\":\"After finishing the requested work (current)\",\"typed\":false}]}"))))
-    (let ((title "The model proposes to change:\n  src/retry.ts — Retry three times.\n  test/retry.test.ts — Cover it.\nConfirm lets it edit exactly these until it stops; Cancel lets it edit none of them."))
-      (pi-test--feed session `((type . "extension_ui_request") (id . "files") (method . "select")
-                               (title . ,title) (options "Confirm" "Cancel")))
-      (with-current-buffer (car (pi-dialog-buffers session))
-        (should (string-search "  src/retry.ts — Retry three times.\n  test/retry.test.ts — Cover it.\nConfirm lets it" (buffer-string)))
-        (should (string-match-p "→ Confirm" (buffer-string)))
-        (pi-dialog-confirm))
-      (should (equal (cdr (assoc "files" pi-test--responses)) '((value . "Confirm"))))
-      ;; Cancelling grants nothing: the core hears a cancellation, not an answer.
-      (pi-test--feed session `((type . "extension_ui_request") (id . "files-again") (method . "select")
-                               (title . ,title) (options "Confirm" "Cancel")))
-      (with-current-buffer (car (pi-dialog-buffers session)) (pi-dialog-cancel))
-      (should (equal (cdr (assoc "files-again" pi-test--responses)) '((cancelled . t)))))
-    (should-not (pi-dialog-buffers session))
-    (with-current-buffer (pi-session-transcript session)
-      (should (equal (pi--input-text session) "unfinished draft"))
-      (should (= (- (point) pi--prompt-start) 3)))))
+(ert-deftest pi-pair-review-is-read-only-steps-files-and-closes-only-its-own-panes ()
+  "A diff shows recorded text read-only beside the chat, with the model's why.
+An invalid request is refused without touching the open review; diff_close for
+another id leaves it alone; its own id closes only the preview panes."
+  (let ((pi-chat-created-hook (cons #'pi-pair--enable pi-chat-created-hook)))
+    (pi-test--with-source
+      (let* ((id "11111111-2222-3333-4444-555555555555")
+             (window (selected-window))
+             (diff `((phase . "review") (id . ,id) (request . 2) (task . "1: First") (partial . :json-false)
+                     (files . [((path . "code.txt") (before . "one\n") (after . "one\nadded\n") (why . "Adds a line."))
+                               ((path . "new.txt") (before . nil) (after . "new\n"))
+                               ((path . "big.txt") (unavailable . "Snapshot too large."))])))
+             (previews (lambda () (seq-filter (lambda (buffer) (with-current-buffer buffer (derived-mode-p 'pi-review-mode)))
+                                              (buffer-list)))))
+        (should (alist-get 'ok (pi-test--adapter session "diff" diff)))
+        (should (= (length (funcall previews)) 2))
+        (should (eq (selected-window) window)) ; Showing it takes no focus.
+        (let ((after (cadr (pi-review--session-buffers (with-current-buffer (pi-session-transcript session)
+                                                         (plist-get pi-pair--review :view))))))
+          (with-current-buffer after
+            (should buffer-read-only)
+            (should (string-search "added" (buffer-string)))
+            (should (string-search "Adds a line." header-line-format))
+            (pi-pair-review-next))
+          (should (string-search "new" (with-current-buffer (cadr (funcall previews)) (buffer-string)))))
+        ;; Refused requests leave the open review as it was.
+        (dolist (bad (list (cons '(phase . "proposed") (assq-delete-all 'phase (copy-alist diff)))
+                           `((phase . "review") (id . ,id) (request . 2) (task . :json-null) (partial . t)
+                             (files . [((path . "../escape") (before . "a") (after . "b"))]))
+                           `((phase . "review") (id . ,id) (request . 2) (task . :json-null) (partial . t)
+                             (files . [((path . "a") (before . "a") (after . "b") (why . ,(make-string 301 ?x)))]))))
+          (should-not (alist-get 'ok (pi-test--adapter session "diff" bad))))
+        (should (= (length (funcall previews)) 2))
+        (should (alist-get 'ok (pi-test--adapter session "diff_close" '((id . "99999999-2222-3333-4444-555555555555")))))
+        (should (= (length (funcall previews)) 2))
+        (should (alist-get 'ok (pi-test--adapter session "diff_close" `((id . ,id)))))
+        (should-not (funcall previews))
+        (should (buffer-live-p source))
+        (should (eq (window-buffer window) source))
+        (should-not (buffer-modified-p source))
+        (should (equal (with-current-buffer source (buffer-string)) "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"))))))
 
 (ert-deftest pi-adapter-buffer-state-reports-without-visiting ()
   (pi-pair-test--with-session

@@ -178,6 +178,18 @@ test("at a finished hand-back, Mark task complete is the user's own step: saved 
 	assert.match(h.statuses.at(-1) ?? "", /Task 1: First · Complete/);
 });
 
+test("Review changes shows the recorded changes with the model's why in the editor, and leaving it closes that view", async (t) => {
+	const h = await harness(t, { editor: true });
+	h.state.choices = ["Review changes", "Close"];
+	await h.say("Build it.", [call("make", "write", { path: "new.txt", content: "hello\n" })],
+		[call("report", "pair_report", { status: "implemented", summary: "Made new.txt.", changes: [{ path: "new.txt", why: "The greeting." }] })]);
+	await h.turn();
+	const [[shown, review], [closed, which]] = h.state.views;
+	assert.deepEqual([shown, closed, which.id], ["diff", "diff_close", review.id]);
+	assert.deepEqual(review.files, [{ path: "new.txt", before: null, after: "hello\n", requests: [1], changedSince: false, why: "The greeting." }]);
+	assert.equal(review.partial, false);
+});
+
 test("at an interim checkpoint, Continue task starts the next chunk of the same task as a new request", async (t) => {
 	const h = await harness(t);
 	h.state.choices = ["Continue task"];
