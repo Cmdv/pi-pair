@@ -317,9 +317,7 @@ presence is not a trigger: allowed-without-prompt/YOLO calls produce no new Pair
 per-edit editor diff. No Pair diff toggle, synthetic approval or automatic
 completed-change diff workflow is added. Existing user-invoked editor/diff actions
 remain available. A diff is display, not permission, a model check or completion.
-The approved VS Code task 3 selects proposed and completed snapshots. The
-[integration investigation](diff-integration.md) records the current public API
-options and recommended prerequisite. No diff capability is implemented by the
+No diff capability is implemented by the
 dependency upgrade, and no permission configuration is changed automatically.
 
 ## Pair controls and presentation
