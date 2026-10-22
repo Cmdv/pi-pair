@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseSpec } from "../src/tasks.ts";
-import { viewOf } from "../src/core/plan.ts";
+import { viewOf, writeTask } from "../src/core/plan.ts";
 import { readPlan, writePlan } from "../src/core/plan-store.ts";
 import { readWork } from "../src/core/work.ts";
 import { call, harness } from "./fixtures/shell.ts";
@@ -209,6 +209,35 @@ test("a planning step comes back to the page it started from when the model fini
 	await h.turn();
 	assert.deepEqual(h.titles(), ["Pair › Specs › Spec planning — flow", "Pair › Specs › Spec planning — flow › Task 1", // Where the user started the discussion.
 		"Pair › Specs › Spec planning — flow › Task 1", "Pair › Specs › Spec planning — flow", "Pair › Specs › Edit spec"]); // Back again, and up.
+});
+
+test("planning receives its tools even when another extension edits the old tool selection before the request", async (t) => {
+	const h = await harness(t, { approved: ["1"], extensions: [(pi) => {
+		// Like a tool-loading extension: explicitly amend Pi's pre-request snapshot, before Pair syncs the live tools.
+		pi.on("before_agent_start", (event) => { event.systemPromptOptions.selectedTools.push("bash"); });
+	}] });
+	const { plan } = readPlan(h.plan);
+	writePlan(h.plan, writeTask(plan, "2", { sections: { Task: "" } }).plan, plan.revision);
+	h.state.choices = ["Specs", "Edit spec", / flow$/, /^2\. Second/, "Prepare task brief"];
+	await h.say("/pair", [call("brief", "pair_plan_write", { kind: "task", id: "2", sections: { Task: "The prepared brief." } })]);
+	await h.turn();
+	assert.ok(h.state.tools[0].includes("pair_plan_write")); // Check declarations received by the model, not just executable tools.
+	assert.ok(h.state.tools[0].includes("pair_read_task"));
+	assert.deepEqual(h.state.tools[0].filter((name) => ["edit", "write", "pair_note", "pair_report", "bash"].includes(name)), []);
+	assert.equal(h.result("brief").isError, false);
+	assert.equal(viewOf(readPlan(h.plan).plan).tasks[1].ready, true);
+	assert.equal(viewOf(readPlan(h.plan).plan).tasks[0].approved, true);
+
+	h.state.choices = ["Task progress — flow", /^1\. First/, "Start task"];
+	await h.say("/pair --control menu", [call("work", "write", { path: "new.txt", content: "work" })]);
+	await h.turn();
+	assert.ok(h.state.tools[1].includes("write"));
+	assert.equal(h.state.tools[1].includes("pair_plan_write"), false);
+	assert.equal(h.read("new.txt"), "work");
+	await h.settle("/pair --control exit");
+	await h.say("Ordinary chat.");
+	assert.ok(h.state.tools.at(-1)!.includes("bash")); // Pair off leaves the other extension's selection alone.
+	assert.deepEqual(h.errors, []);
 });
 
 test("approving a brief returns to the spec's task list, where the task now reads approved", async (t) => {

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionFactory, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import pair from "../../src/index.ts";
 import { addTasks, answerQuestions, approveTask, newPlan, writeTask } from "../../src/core/plan.ts";
 import { planFile, readPlan, workFile, writePlan } from "../../src/core/plan-store.ts";
@@ -25,7 +25,7 @@ export function seedPlan(cwd: string, { approved = ["1", "2"], extra = [] as str
 	writePlan(planFile(join(cwd, ".pi", "pi-pair", "specs"), "flow"), plan, "new");
 }
 
-export async function harness(t: TestContext, { editor = false, pairOn = true, view = "progress" as "progress" | "planning", selection = "1", approved = ["1", "2"] } = {}) {
+export async function harness(t: TestContext, { editor = false, pairOn = true, view = "progress" as "progress" | "planning", selection = "1", approved = ["1", "2"], extensions = [] as ExtensionFactory[] } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
 	const env = process.env.PI_PAIR_EDITOR;
 	if (editor) process.env.PI_PAIR_EDITOR = "fixture editor"; else delete process.env.PI_PAIR_EDITOR;
@@ -38,15 +38,16 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 	// script: one entry per model call. hang: block the next model call until Stop. gate: runs before each tool call.
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
 	// choices: what the user picks in each menu, in order (no match, or none left, closes it). inputs: what the user types into each input.
-	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, annotations: [] as any[], contracts: [] as string[],
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, annotations: [] as any[], contracts: [] as string[], tools: [] as string[][],
 		choices: [] as (string | RegExp)[], inputs: [] as string[], menus: [] as { title: string; options: string[] }[], views: [] as [string, any][] };
 	const notices: string[] = [], statuses: (string | undefined)[] = [], errors: unknown[] = [];
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 	const agentDir = join(cwd, "agent");
 	const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
-		agentsFilesOverride: () => ({ agentsFiles: [] }), extensionFactories: [(pi) => {
+		agentsFilesOverride: () => ({ agentsFiles: [] }), extensionFactories: [...extensions, (pi) => {
 			pair(pi);
-			contractModel(pi, async (messages, signal) => {
+			contractModel(pi, async (messages, signal, tools) => {
+				state.tools.push(tools);
 				const contract = messages.map(textOf).filter((text: string) => text.startsWith("Pair request ")).at(-1);
 				if (contract) state.contracts.push(contract);
 				const next = state.script.shift();

@@ -67,7 +67,12 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_tree", (_event, ctx) => { shell.restore(ctx); sync(ctx); shell.show(ctx); });
 	pi.on("session_shutdown", () => { shell.runs.clear(); shell.editor.reset(); });
 	// The first request waits for the editor handshake, so its writes are never checked against a connection still being made.
-	pi.on("before_agent_start", async (_event, ctx) => { await shell.editor.connection; sync(ctx); });
+	pi.on("before_agent_start", async (event, ctx) => {
+		await shell.editor.connection;
+		sync(ctx);
+		// Pi prefers an explicitly edited snapshot over setActiveTools; it must not restore a previous view's tools.
+		if (shell.on) event.systemPromptOptions.selectedTools = pi.getActiveTools();
+	});
 
 	/** A message typed (or sent by another extension): note it with the purpose its view gives it. Queuing it ends nothing; Pi delivers it later. */
 	pi.on("input", (event, ctx) => {

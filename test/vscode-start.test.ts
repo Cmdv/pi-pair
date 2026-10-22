@@ -37,7 +37,7 @@ test("a fresh connected VS Code launch opens Pair once through its command route
 	} as unknown as ExtensionContext;
 	t.after(() => handlers.get("session_shutdown")!({}, ctx));
 	const start = (reason: SessionStartEvent["reason"]) => handlers.get("session_start")!({ type: "session_start", reason }, ctx);
-	const settled = () => handlers.get("before_agent_start")!({ systemPrompt: "base" }, ctx);
+	const settled = () => handlers.get("before_agent_start")!({ systemPromptOptions: { selectedTools: tools } }, ctx);
 	assert.equal(start("startup"), undefined, "connection and menu startup must be non-blocking");
 	await settled();
 	assert.deepEqual(sent, [["/pair", { expandPromptTemplates: true, deliverAs: "followUp" }]]);
