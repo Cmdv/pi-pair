@@ -602,8 +602,9 @@ the session's border colour, as above and below the prompt."
          ;; wrap without fringes, as in `pi--border-width'.
          (usable (max 20 (- (window-body-width) gutter 1)))
          (lines (pi--note-wrap text (min 72 (- usable 2))))
-         ;; ponytail: clipped at 15 rows; r opens a composer with the range.
-         (lines (if (nthcdr 15 lines) (append (seq-take lines 14) '("\u2026")) lines))
+         ;; ponytail: clipped at 15 rows, keeping the last (the keys); r opens a composer with the range.
+         (keys (length (pi--note-wrap pi--note-controls (min 72 (- usable 2)))))
+         (lines (if (nthcdr 15 lines) (append (seq-take lines (- 13 keys)) '("\u2026" "") (last lines keys)) lines))
          ;; A box as wide as its content, not a band across the window.
          (width (min usable (+ 2 (apply #'max (mapcar #'string-width lines)))))
          (rows (mapcar (lambda (line)
@@ -652,8 +653,10 @@ echo area is the last resort when the code is not visible."
     (setq pi--note-popup
           (when (window-live-p source)
             (with-selected-window source
-              (or (condition-case nil (pi--note-tip text anchor) (error nil))
-                  (condition-case nil (pi--note-inline text anchor) (error nil))))))
+              ;; The keys end every popup, so answering a note (r) is as visible as the note.
+              (let ((shown (concat text "\n\n" pi--note-controls)))
+                (or (condition-case nil (pi--note-tip shown anchor) (error nil))
+                    (condition-case nil (pi--note-inline shown anchor) (error nil)))))))
     (unless pi--note-popup
       (setq pi--note-echo
             (concat (propertize "Pi note" 'face '(bold pi-note-popup))

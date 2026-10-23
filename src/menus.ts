@@ -396,13 +396,15 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 
 	// --- Options and the pairing style ---
 	/** Options: the pairing style first, then where to go. From the composer, Back returns to the draft; over a page, to that page. */
-	const optionsPage = (ctx: Ctx) => page(ctx, ["Pair", "Options"], () => [
-		{ label: "Pairing style", action: () => stylePage(ctx, ["Pair", "Options", "Pairing style"]) },
-		...(shell.planName ? [{ label: `${VIEW[shell.view]} — ${shell.planName}`, action: () => go(() => here(ctx)) }] : []),
-		{ label: "Home", action: () => go(() => home(ctx)) },
-		...noteRows(ctx),
-		{ label: "Exit Pair", action: () => exit(ctx) },
-	], () => `${shell.status(ctx.cwd)}\nPairing style: ${styleSummary(shell.settings(ctx.cwd))}`, false);
+	const optionsPage = (ctx: Ctx) => page(ctx, ["Pair", "Options"], () => {
+		const now = noteRows(ctx); // What the current state offers comes first, apart from what is always there.
+		return [...now, ...(now.length ? [{ label: SEPARATOR }] : []),
+			{ label: "Pairing style", action: () => stylePage(ctx, ["Pair", "Options", "Pairing style"]) },
+			...(shell.planName ? [{ label: `${VIEW[shell.view]} — ${shell.planName}`, action: () => go(() => here(ctx)) }] : []),
+			{ label: "Home", action: () => go(() => home(ctx)) },
+			{ label: "Exit Pair", action: () => exit(ctx) },
+		];
+	}, () => `${shell.status(ctx.cwd)}\nPairing style: ${styleSummary(shell.settings(ctx.cwd))}`, false);
 	/** A row for each control that applies now, each opening its choices. A choice is saved at once and starts nothing.
 	 * ACCEPT (before the first work request) keeps the style shown. */
 	const stylePage = (ctx: Ctx, crumbs: string[], accept?: () => MenuAction) => page(ctx, crumbs, () => {
