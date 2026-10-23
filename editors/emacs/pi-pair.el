@@ -564,12 +564,17 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
   (and (pi-pair--control-title-p title)
        (or (pi-session-busy session) (pi-session-answer session) (pi-dialog-buffers session))))
 
+(defun pi-pair--spaced (title)
+  "TITLE with an empty line between its breadcrumb and the text beneath it."
+  (if (string-match "\n" title) (replace-match "\n\n" t t title) title))
+
 (defun pi-pair--open-control (session request &rest arguments)
   "Open Pair controls without answering SESSION's pending questions or permissions."
   (let* ((title (plist-get arguments :title))
          (separate (pi-pair--separate-control-p session title))
+         ;; Home is the breadcrumb's first step, and an empty line sets the breadcrumb apart from the page's text, as in the terminal.
          (arguments (if (and title (string-match-p "\\`Pair\\(?: ›\\|\\'\\)" title))
-                        (plist-put arguments :title (concat "Home" (substring title 4)))
+                        (plist-put arguments :title (pi-pair--spaced (concat "Home" (substring title 4))))
                       arguments))
          (buffer (apply #'pi--open-dialog session request :separate separate arguments)))
     (when separate
