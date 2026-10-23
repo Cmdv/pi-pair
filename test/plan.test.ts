@@ -45,9 +45,9 @@ test("a goal change flags approved tasks and resets nothing", () => {
 });
 
 test("a task cannot be approved without a brief and settled questions", () => {
-	assert.throws(() => approveTask(outline(), "1"), /Prepare the brief/);
+	assert.throws(() => approveTask(outline(), "1"), /Generate the brief/);
 	const open = writeTask(outline(), "1", { sections: { Questions: "- [ ] Q1: Which delay?" } }).plan;
-	assert.throws(() => approveTask(open, "1"), /Prepare the brief/);
+	assert.throws(() => approveTask(open, "1"), /Generate the brief/);
 });
 
 test("a model rewrite cannot replace, drop or renumber a recorded answer", () => {
@@ -65,9 +65,9 @@ test("a model rewrite cannot replace, drop or renumber a recorded answer", () =>
 	assert.equal(questions(changed, "1")[0].fields.Answer, "fixed");
 });
 
-test("the first brief needs Prepare task brief and waits while questions are open", () => {
+test("the first brief needs Generate task brief and waits while questions are open", () => {
 	const plan = outline();
-	assert.throws(() => writeTask(plan, "1", { sections: { Task: "Too early." } }), /Prepare task brief/);
+	assert.throws(() => writeTask(plan, "1", { sections: { Task: "Too early." } }), /Generate task brief/);
 	const open = writeTask(plan, "1", { sections: { Task: "Brief.", Questions: "- [ ] Q1: Which delay?" } }, { createBrief: true });
 	assert.equal(open.deferredBrief, true);
 	assert.equal(task(open.plan, "1").hasBrief, false);

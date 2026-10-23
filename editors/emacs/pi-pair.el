@@ -368,7 +368,7 @@ Its preview panes go; developer windows and buffers stay."
   "Decorate OPTIONS with task status and discoverable control shortcuts."
   (mapcar (lambda (option)
             (let* ((label (if (and (stringp option)
-                                   (string-match-p " · Complete\\(?: ·\\|$\\)" option))
+                                   (string-match-p " · \\(?:Complete\\|Settled\\)\\(?: ·\\|$\\)" option))
                               (propertize option 'face 'pi-pair-complete)
                             option))
                    (command (pcase option
@@ -516,7 +516,7 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
 (defface pi-pair-border '((t :inherit font-lock-keyword-face))
   "Pair composer borders; bash borders still take precedence." :group 'pi)
 (defface pi-pair-complete '((t :inherit success))
-  "Tasks the developer has completed, in Pair's lists." :group 'pi)
+  "Tasks the developer has completed, or whose brief is settled in Plan, in Pair's lists." :group 'pi)
 
 (defun pi-pair--refresh-tints ()
   "Refresh the Pair-owned message and source highlight faces."

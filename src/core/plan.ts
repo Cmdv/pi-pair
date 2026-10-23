@@ -128,7 +128,7 @@ function mergeQuestions(existing: Item[], raw: string): { items: Item[]; kept: s
 }
 
 export type TaskWrite = { name?: string; sections: Partial<Record<"Summary" | "Task" | "Questions", string>> };
-/** A model write to one task. The first brief needs CREATEBRIEF (the user chose Prepare task brief); with open questions the brief waits. */
+/** A model write to one task. The first brief needs CREATEBRIEF (the user chose Generate task brief); with open questions the brief waits. */
 export function writeTask(plan: Plan, id: string, input: TaskWrite, { createBrief = false } = {}): { plan: Plan; kept: string[]; deferredBrief: boolean } {
 	const task = taskOf(plan, id);
 	if (Object.keys(input.sections).some((section) => !(AUTHORING as readonly string[]).includes(section))) throw new Error("Only Summary, Task and Questions can be written.");
@@ -143,7 +143,7 @@ export function writeTask(plan: Plan, id: string, input: TaskWrite, { createBrie
 	}
 	let deferredBrief = false;
 	if (sections.Task !== undefined) {
-		if (!task.sections.Task?.text && !createBrief) throw new Error("The user must choose Prepare task brief before the first brief is written. Until then only Summary and Questions can be saved.");
+		if (!task.sections.Task?.text && !createBrief) throw new Error("The user must choose Generate task brief before the first brief is written. Until then only Summary and Questions can be saved.");
 		if (openAfter) { delete sections.Task; deferredBrief = true; }
 	}
 	const content = updateTask(plan.content, id, { name: input.name, sections });
@@ -183,7 +183,7 @@ export function setTaskOrder(plan: Plan, ids: string[]): Plan {
 export function approveTask(plan: Plan, id: string): Plan {
 	const parsed = parsedOf(plan), task = findTask(parsed, id);
 	if (!task) throw new Error(`The plan has no task ${id}.`);
-	if (!viewOfTask(plan, id).ready) throw new Error(`Prepare the brief for task ${id} and settle its open questions before approving it.`);
+	if (!viewOfTask(plan, id).ready) throw new Error(`Generate the brief for task ${id} and settle its open questions before approving it.`);
 	return record(plan, id, { ...plan.tasks[id], approved: { brief: briefHash(task), goal: goalHash(parsed) } });
 }
 export function completeTask(plan: Plan, id: string): Plan {

@@ -225,7 +225,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		label: "Write plan",
 		description: "Save plan content: kind tasks (goal and/or new task names, in the order they should be done), or kind task (id, optional name, sections Summary / Task / Questions). "
 			+ "Section text is plain Markdown without # headings; use **bold** labels or lists. Questions are `- [ ] Q1: text` with optional `  - Options: a | b | c`. "
-			+ "A ticked question is the user's decision and cannot be changed here. The first brief is written only when the user chose Prepare task brief.",
+			+ "A ticked question is the user's decision and cannot be changed here. The first brief is written only when the user chose Generate task brief.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
 			goal: Type.Optional(Type.String()),

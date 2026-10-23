@@ -25,7 +25,7 @@ import { findTask, optionsOf, parsePlan, slug, summaryOf, type Item } from "./ta
 const LABEL: Record<Action, string> = {
 	start: "Start task", continue: "Continue task", prompt: "Additional prompt", check: "Check progress", view: "View changes", review: "Review changes",
 	complete: "Mark task complete", reopen: "Reopen task", plan: "Edit task plan",
-	discuss: "Discuss task", answer: "Answer open questions", decisions: "Review decisions", prepare: "Prepare task brief", approve: "Approve task brief",
+	discuss: "Discuss task", answer: "Answer open questions", decisions: "Review decisions", prepare: "Generate task brief", approve: "Approve task brief",
 	close: "Close",
 };
 const VIEW: Record<View, string> = { plan: "Plan", work: "Work" };
@@ -203,8 +203,8 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	}
 	/** A task's standing, as its row and its own page both say it. */
 	function status(ctx: Ctx, view: View, task: TaskView) {
-		if (view === "plan") return [task.completed ? "Complete" : task.approved ? "Settled" : task.ready ? "Brief ready" : task.outlined ? "Draft" : "Empty",
-			task.openQuestions && `${task.openQuestions} open question${task.openQuestions === 1 ? "" : "s"}`,
+		if (view === "plan") return [task.openQuestions && `${task.openQuestions} open question${task.openQuestions === 1 ? "" : "s"}`, // What waits on the user, first.
+			task.completed ? "Complete" : task.approved ? "Settled" : task.ready ? "Brief ready" : task.outlined ? "Draft" : "Empty",
 			task.changedSinceApproval && "changed since approval", task.goalChanged && "goal changed"].filter(Boolean).join(" · ");
 		return shell.label(ctx.cwd, task) ?? (task.approved ? "Not started" : "Brief not settled");
 	}
@@ -301,7 +301,7 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 			case "discuss": return discuss(ctx, task);
 			case "answer": case "decisions": return decide(ctx, id, action === "answer");
 			case "prepare": return request(ctx, { task: id, view: "plan", purpose: "plan", scope: { planName, task: id, step: "prepare" }, returnTo: { view: "plan", planName, task: id } },
-				`Prepare the brief for task ${id}: ${task!.name}.`);
+				`Generate the brief for task ${id}: ${task!.name}.`);
 			case "approve":
 				await shell.changePlan(ctx, (plan) => approveTask(plan, id));
 				shell.show(ctx);

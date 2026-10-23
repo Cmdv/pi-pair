@@ -371,7 +371,7 @@ test("planning receives its tools even when another extension edits the old tool
 	}] });
 	const { plan } = readPlan(h.plan);
 	writePlan(h.plan, writeTask(plan, "2", { sections: { Task: "" } }).plan, plan.revision);
-	h.state.choices = ["Plan", "Existing plans", / flow$/, /^2\. Second/, "Prepare task brief"];
+	h.state.choices = ["Plan", "Existing plans", / flow$/, /^2\. Second/, "Generate task brief"];
 	await h.say("/pair", [call("brief", "pair_plan_write", { kind: "task", id: "2", sections: { Task: "The prepared brief." } })]);
 	await h.turn();
 	assert.ok(h.state.tools[0].includes("pair_plan_write")); // Check declarations received by the model, not just executable tools.
