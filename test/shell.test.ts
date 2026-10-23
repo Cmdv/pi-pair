@@ -311,6 +311,7 @@ test("Pair off is ordinary Pi; opening a plan starts nothing, and Check progress
 	h.state.choices = [HERE, /^1\. First/, "Check progress"];
 	await h.say("/pair --control menu");
 	assert.match(h.state.contracts[1], /Inspect the current code against the task/);
+	assert.equal(h.state.tools.at(-1)!.includes("pair_ask"), false); // An inspection cannot act on an answer, so it is not offered a question.
 	assert.deepEqual(h.progress(), { started: true, outcome: "ready" }); // An inspection is not work on the task.
 	await h.settle("/pair --control exit");
 	assert.equal(h.statuses.at(-1), undefined);

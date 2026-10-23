@@ -33,10 +33,11 @@ export default function (pi: ExtensionAPI) {
 	function sync(ctx: ExtensionContext) {
 		if (!shell.on) { if (loadout) pi.setActiveTools(loadout); loadout = undefined; return; }
 		loadout ??= pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name));
-		const wanted = [...READ_TOOLS, "pair_ask"];
+		const wanted = [...READ_TOOLS];
 		try {
 			const run = shell.runs.serving?.open ? shell.runs.serving : shell.runs.pending[0];
 			const purpose = run?.purpose ?? shell.purposeFor(ctx.cwd);
+			if (purpose !== "progress" && purpose !== "ordinary") wanted.push("pair_ask"); // Questions belong to requests that can act on the answer.
 			if (shell.planName) wanted.push("pair_read_task");
 			if (purpose === "plan") wanted.push("pair_plan_write");
 			if (purpose === "guide" || purpose === "feedback" || purpose === "work" || run?.scope.note) wanted.push("pair_note");
@@ -164,7 +165,7 @@ export default function (pi: ExtensionAPI) {
 		if (shell.runs.ownerOf(event.toolCallId)) {
 			const state = await shell.editor.modified([path]).then((modified) => modified[path], () => undefined);
 			if (state !== false) {
-				content = [{ type: "text" as const, text: `Pair: ${state ? `${path} has unsaved changes in the editor` : `Pair could not check the editor for unsaved changes to ${path}`}; this is the saved file. Ask the user to save it or paste the part that matters before commenting on it precisely.` }, ...content];
+				content = [{ type: "text" as const, text: `Pair: ${state ? `${path} has unsaved changes in the editor` : `Pair could not check the editor for unsaved changes to ${path}`}; this is the saved file.` }, ...content];
 				touched = true;
 			}
 		}

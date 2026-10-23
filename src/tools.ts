@@ -128,13 +128,12 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 	pi.registerTool({
 		name: "pair_report",
 		label: "Report finished work",
-		description: "Report that the selected task's work is finished (or blocked), once. Not for interim pauses: stopping is enough. Include the checks actually run and their results, checks not run and why, and one line per changed file saying why. "
-			+ "This never marks the task complete; the user does that.",
+		description: "Report that the work is finished, or blocked. Not for interim pauses: stopping is enough.",
 		parameters: Type.Object({
 			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")]),
 			summary: Type.String({ minLength: 1, maxLength: 1000, description: "What was done, or the cause and next safe step if blocked." }),
 			checks: Type.String({ minLength: 1, maxLength: 1000, description: "Tests added or updated, checks actually run with results, and checks not run with reasons. Say which results the user reported." }),
-			changes: Type.Optional(Type.Array(Type.Object({ path: Type.String(), why: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }), { maxItems: 40 })),
+			changes: Type.Optional(Type.Array(Type.Object({ path: Type.String(), why: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }), { maxItems: 40, description: "Each changed file, with one line on why." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, _signal, _update, ctx): Promise<Text> {
@@ -145,8 +144,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 			if (changes.some((change) => !isProjectPath(change.path))) throw new Error("Report changed files by project-relative path.");
 			run.report = { status: params.status, summary: params.summary, checks: params.checks, changes };
 			run.close(); // Handing work back ends this request's writes, even for calls later in the same batch.
-			return text(params.status === "implemented" ? "Recorded. Stop here: the user reviews the changes and decides whether the task is complete."
-				: "Recorded as blocked. Stop here and explain what the user needs to do.", { terminate: true });
+			return text(params.status === "implemented" ? "Recorded for the user's review." : "Recorded as blocked.", { terminate: true });
 		},
 	});
 
@@ -227,7 +225,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		label: "Write plan",
 		description: "Save plan content: kind tasks (goal and/or new task names, in the order they should be done), or kind task (id, optional name, sections Summary / Task / Questions). "
 			+ "Section text is plain Markdown without # headings; use **bold** labels or lists. Questions are `- [ ] Q1: text` with optional `  - Options: a | b | c`. "
-			+ "A ticked question is the user's decision and cannot be changed here. The first brief is written only when the user chose Prepare task brief. Only the user approves briefs.",
+			+ "A ticked question is the user's decision and cannot be changed here. The first brief is written only when the user chose Prepare task brief.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
 			goal: Type.Optional(Type.String()),

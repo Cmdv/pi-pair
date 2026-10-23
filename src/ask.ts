@@ -5,14 +5,9 @@ import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi
 import { OPTIONS, pageFrame, type PagePresentation } from "./menu.ts";
 
 export const QUESTION_TITLE = "Pair question";
-export const QUESTION_GUIDANCE = "Use pair_ask for real user decisions or explicit authorization while Pair's interactive question UI is available, including authorization needed under the testing style. "
-	+ "Wait for a required answer before dependent work; never infer agreement from silence or hide a required question at the end of a reply. "
-	+ "Inspect code instead of asking what it can answer. Do not re-ask settled decisions, manufacture filler options or open dialogs for rhetorical questions. "
-	+ "Give distinct options with the model's recommendation first; the user can also type an answer or skip. "
-	+ "An answer covers only the stated decision: it does not approve a task, grant tool permissions, switch a profile or authorize unrelated edits or tests. "
-	+ "On skip/cancel, do not reopen the question in chat or another Pair call. If essential, state the specific blocked action and wait for fresh user instructions; "
-	+ "otherwise state only a low-risk assumption within existing authority. Without an interactive question surface, explain the limitation and ask one clearly labelled Pair question in text; "
-	+ "do not claim a dialog or banner appeared.";
+/** When to ask; the tool's own description says how, and a skipped answer says what follows. */
+export const QUESTION_GUIDANCE = "Use pair_ask only for real decisions the user must make, and wait for an essential answer before work that depends on it; "
+	+ "never infer agreement from silence or bury a question at the end of a reply. An answer covers only the decision asked.";
 export const OTHER = "Other…";
 const RECOMMENDED = " (recommended)";
 
