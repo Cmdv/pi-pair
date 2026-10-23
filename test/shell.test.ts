@@ -27,7 +27,7 @@ test("the model drives an approved task: edits land, the report hands back, and 
 	assert.deepEqual(h.progress(), { started: true, outcome: "ready" });
 	assert.equal(h.revision(), revision); // Progress is not a plan change.
 	assert.ok(h.notices.some((notice) => /Task 1 is handed back for review\. Made new\.txt/.test(notice)));
-	assert.match(h.statuses.at(-1) ?? "", /Task 1: First · Ready for review/);
+	assert.match(h.statuses.at(-1) ?? "", /Task 1 · Ready for review/);
 	assert.match(h.state.contracts[0], /^Pair request 1: The model writes the code/);
 });
 
@@ -85,7 +85,7 @@ test("Stop ends the run, not the task: it reads Paused, saved changes stay, and 
 	await running;
 	assert.equal(h.read("kept.txt"), "saved before Stop\n"); // Changes saved before Stop are not rolled back.
 	assert.deepEqual(h.progress(), { started: true, outcome: "paused" });
-	assert.match(h.statuses.at(-1) ?? "", /Task 1: First · Paused/);
+	assert.match(h.statuses.at(-1) ?? "", /Task 1 · Paused/);
 	assert.ok(h.notices.some((notice) => /Task 1 stopped/.test(notice)));
 	await h.say("Carry on, but call it done.txt.", [call("again", "write", { path: "done.txt", content: "after Stop\n" })]);
 	assert.equal(h.read("done.txt"), "after Stop\n");
@@ -327,7 +327,7 @@ test("at a finished hand-back, Mark task complete is the user's own step: saved 
 	await h.turn();
 	assert.equal(viewOf(readPlan(h.plan).plan).tasks[0].completed, true);
 	assert.equal(h.state.contracts.length, calls);
-	assert.match(h.statuses.at(-1) ?? "", /Task 1: First · Complete/);
+	assert.match(h.statuses.at(-1) ?? "", /Task 1 · Complete/);
 });
 
 test("Review changes shows the recorded changes with the model's why in the editor, and leaving it closes that view", async (t) => {
@@ -640,7 +640,7 @@ test("a planning step that saves nothing leaves the composer for the reply; the 
 
 test("while a page of the plan is open the status strip leaves out what its breadcrumb says, and says it all again once the menus close", async (t) => {
 	const h = await harness(t);
-	const full = "Pair · flow · Work · Task 1: First · model writes";
+	const full = "Pair · flow · Work · Task 1 · model writes";
 	h.state.choices = [HERE, /^1\. First/];
 	await h.settle("/pair --control menu");
 	const shown = h.statuses.slice(h.statuses.lastIndexOf(full, -2));
@@ -650,4 +650,17 @@ test("while a page of the plan is open the status strip leaves out what its brea
 	h.state.choices = ["Review changes"];
 	await h.turn();
 	assert.ok(h.statuses.includes("Pair · flow · Work · model writes")); // The hand-back page names the task only.
+});
+
+test("new guidance is shown in the editor when its request ends; revising a note by id leaves the editor's focus alone", async (t) => {
+	const h = await harness(t, { editor: true });
+	h.setSettings({ driver: "user" });
+	await h.say("Where do I start?", [call("n", "pair_note", { path: "a.txt", start_line: 1, note: "Start here." })]);
+	await h.turn();
+	assert.deepEqual(h.state.views.filter(([kind]) => kind === "notes_show").length, 1);
+	const [note] = Object.values(readWork(h.work).notes);
+	await h.say("Say it differently.", [call("r", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Begin here." })]);
+	await h.turn();
+	assert.equal(h.result("r").isError, false);
+	assert.deepEqual(h.state.views.filter(([kind]) => kind === "notes_show").length, 1);
 });

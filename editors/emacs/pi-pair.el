@@ -295,11 +295,13 @@ Its preview panes go; developer windows and buffers stay."
            (funcall reply '((ok . t))))
           ("notes_show"
            (pi--adapter-fields args nil)
-           (let ((note (or (car (pi--notes-sorted session)) (user-error "No notes to show"))))
+           (let ((note (or (gethash (gethash session pi-pair--newest) (pi-pair-annotations session))
+                           (car (pi--notes-sorted session)) (user-error "No notes to show"))))
              (pi--note-open note)
              (pi--open-code session (overlay-buffer note) (overlay-start note) t)
-             (select-window (get-buffer-window (overlay-buffer note) t))
-             (pi-note-list))
+             ;; The list opens on this note, so its explanation shows and n/p walks the rest.
+             (select-window (with-selected-window (get-buffer-window (overlay-buffer note) t) (pi--locations-open session note)))
+             (pi--locations-sync))
            (funcall reply '((ok . t))))
           ("note_result"
            (pi--adapter-fields args '(id result))
@@ -402,7 +404,7 @@ When it is too wide, the task comes first with its status label, then who
 writes, then the rest: Pair, the plan and the view."
   (if (<= (string-width heading) width) heading
     (let* ((parts (split-string heading " · " t))
-           (critical (append (seq-filter (lambda (part) (string-match-p "\\`Task [0-9]+:" part)) parts)
+           (critical (append (seq-filter (lambda (part) (string-match-p "\\`Task [0-9]+\\(?::\\|\\'\\)" part)) parts)
                              (seq-filter (lambda (part) (member part '("Working" "Paused" "Ready for review" "Complete"))) parts)
                              (seq-filter (lambda (part) (member part '("user writes" "model writes"))) parts)))
            (rest (seq-remove (lambda (part) (member part critical)) parts)))

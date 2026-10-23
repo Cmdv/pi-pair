@@ -1115,6 +1115,9 @@ Recapture the live source at send."
   (or (eq plan :json-null)
       (and (stringp plan) (string-match-p "\\`[a-z0-9]+\\(?:-[a-z0-9]+\\)*\\'" plan))))
 
+(defvar pi-pair--newest (make-hash-table :test #'eq :weakness 'key)
+  "Each session's most recently created note id: Show notes opens it first.")
+
 (defun pi-pair--upsert-note (session args)
   "Validate v2 note ARGS and update its overlay in SESSION without moving focus."
   (pi--adapter-fields args '(plan note))
@@ -1130,12 +1133,14 @@ Recapture the live source at send."
     (let ((start (alist-get 'start_line note)) (end (alist-get 'end_line note)))
       (unless (and (integerp start) (integerp end) (<= 1 start end 9007199254740991))
         (user-error "Invalid note range"))
-      (let* ((first (pi--range-location session `((path . ,(alist-get 'path note)) (start_line . 1) (end_line . 1)) t))
+      (let* ((created (not (gethash id (pi-pair-annotations session))))
+             (first (pi--range-location session `((path . ,(alist-get 'path note)) (start_line . 1) (end_line . 1)) t))
              (last (with-current-buffer (car first)
                      (max 1 (line-number-at-pos (max (point-min) (1- (point-max))))))))
         (pi--annotate session `((id . ,id) (kind . "note") (path . ,(alist-get 'path note))
                                (start_line . ,(min start last)) (end_line . ,(min end last))
                                (note . ,(alist-get 'text note))))
+        (when created (puthash session id pi-pair--newest))
         (let ((overlay (gethash id (pi-pair-annotations session))))
           (overlay-put overlay 'pi-plan plan)
           (overlay-put overlay 'pi-kind kind)

@@ -23,6 +23,8 @@ export class Run {
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
 	feedback?: { notes: Note[]; snapshot: Snapshot };
 	readonly notesUpdated = new Set<string>();
+	/** This request left a new note. */
+	noted?: true;
 	/** A planning request saved to the plan. */
 	saved?: true;
 	/** What moved on since Pair last looked at the plan's files, told to the model with this request. */

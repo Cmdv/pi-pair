@@ -185,6 +185,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				notes = updateNote(notes, params.id, { text: params.note, path: params.path, start_line: params.start_line, end_line: end });
 				note = notes[params.id] = { ...notes[params.id], files: [...new Set([...(notes[params.id].files ?? []), ...files])] };
 			} else {
+				run.noted = true;
 				({ notes, note } = addNote(notes, { kind: "guidance", ...(run.scope.task ? { task: run.scope.task } : {}), path: params.path, start_line: params.start_line,
 					end_line: end, text: params.note, files, baselines: baselines(ctx.cwd, run, files) }));
 			}

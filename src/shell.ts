@@ -319,6 +319,11 @@ export class Shell {
 			this.ledger.set(key, kept);
 		}
 		if (run.purpose === "work" || run.purpose === "guide") this.progress(ctx.cwd, run.scope.task, (current) => settle(current, end));
+		// New guidance is shown with its code; a revised note changes in place and moves nobody's focus.
+		if (run.purpose === "guide" && run.noted && !aborted && run.scope.planName === this.planName) {
+			void this.editor.connection.then((connected) => connected?.capabilities.has("notes_show") ? showNotes(connected.send, connected.signal) : undefined)
+				.catch((error) => tell(ctx, `The editor could not show the new notes: ${(error as Error).message}`, "warning"));
+		}
 		if (run.scope.planName && ["work", "guide", "feedback"].includes(run.purpose)) {
 			// What this run worked with: its changes, and the files its notes rely on. Not everything it read.
 			try {
@@ -416,7 +421,7 @@ export class Shell {
 			const onPlan = !!this.planName && shown.includes(`— ${this.planName}`);
 			if (this.planName && !onPlan) parts.push(this.planName, this.view === "plan" ? "Plan" : "Work");
 			const task = this.selectedTask(cwd);
-			if (task && !onPlan && !new RegExp(`\\bTask ${task.id}(?!\\d)`).test(shown)) parts.push(`Task ${task.id}: ${task.name}${this.label(cwd) ? ` · ${this.label(cwd)}` : ""}`);
+			if (task && !onPlan && !new RegExp(`\\bTask ${task.id}(?!\\d)`).test(shown)) parts.push(`Task ${task.id}${this.label(cwd) ? ` · ${this.label(cwd)}` : ""}`); // Its name is on the plan's pages.
 			parts.push(this.settings(cwd).driver === "model" ? "model writes" : "user writes");
 		} catch (error) { parts.push(`needs attention: ${(error as Error).message.split("\n")[0]}`); }
 		return parts.join(" · ");

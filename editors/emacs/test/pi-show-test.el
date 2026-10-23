@@ -1118,3 +1118,17 @@
     (should (zerop (hash-table-count (pi--in-transcript session pi-pair--note-results))))))
 
 ;;; pi-show-test.el ends here
+
+(ert-deftest pi-v2-show-notes-opens-the-newest-note-and-a-revision-keeps-it ()
+  "Show notes opens the most recently created note's code with the note list;
+revising an older note by id does not make it the newest."
+  (pi-test--with-notes
+    (dolist (spec '(("a" 1) ("b" 3)))
+      (pi-pair--upsert-note session `((plan . "flow") (note . ((id . ,(car spec)) (kind . "guidance") (path . "code.txt")
+                                                              (start_line . ,(cadr spec)) (end_line . ,(cadr spec)) (text . ,(car spec)))))))
+    (pi-pair--upsert-note session '((plan . "flow") (note . ((id . "a") (kind . "guidance") (path . "code.txt")
+                                                            (start_line . 1) (end_line . 1) (text . "Revised A")))))
+    (let ((b (gethash "b" (pi-pair-annotations session))))
+      (pi--select-input session) ; The code opens beside a visible chat.
+      (should (eq (alist-get 'ok (pi-test--adapter session "notes_show" (make-hash-table))) t))
+      (should (eq b (with-current-buffer (pi--locations-buffer session) (get-text-property (point) 'pi-location)))))))

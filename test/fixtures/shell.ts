@@ -79,7 +79,8 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 			if (title === "pi-pair:v2:note_upsert") { const value = JSON.parse(body!); state.annotations.push({ ...value.note, note: value.note.text, plan: value.plan }); return JSON.stringify({ ok: true }); }
 			if (title === "pi-pair:v2:note_remove") { state.removed.push(JSON.parse(body!)); return JSON.stringify({ ok: true }); }
 			if (title === "pi-pair:v2:note_result") { const value = JSON.parse(body!); state.results.set(value.id, value.result); return JSON.stringify({ ok: true }); }
-			if (title === "pi-pair:v2:notes_show" || title === "pi-pair:v2:note_status") return JSON.stringify({ ok: true });
+			if (title === "pi-pair:v2:notes_show") { state.views.push(["notes_show", JSON.parse(body!)]); return JSON.stringify({ ok: true }); }
+			if (title === "pi-pair:v2:note_status") return JSON.stringify({ ok: true });
 			return title.startsWith("pi-pair:v2:") ? undefined : state.inputs.shift();
 		},
 	} as unknown as ExtensionUIContext });
