@@ -295,7 +295,7 @@ Its preview panes go; developer windows and buffers stay."
            (funcall reply '((ok . t))))
           ("notes_show"
            (pi--adapter-fields args nil)
-           (let ((note (or (gethash (gethash session pi-pair--newest) (pi-pair-annotations session))
+           (let ((note (or (gethash (gethash session pi-pair--latest) (pi-pair-annotations session))
                            (car (pi--notes-sorted session)) (user-error "No notes to show"))))
              (pi--note-open note)
              (pi--open-code session (overlay-buffer note) (overlay-start note) t)

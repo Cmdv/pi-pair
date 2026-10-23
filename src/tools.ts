@@ -185,12 +185,12 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				notes = updateNote(notes, params.id, { text: params.note, path: params.path, start_line: params.start_line, end_line: end });
 				note = notes[params.id] = { ...notes[params.id], files: [...new Set([...(notes[params.id].files ?? []), ...files])] };
 			} else {
-				run.noted = true;
 				({ notes, note } = addNote(notes, { kind: "guidance", ...(run.scope.task ? { task: run.scope.task } : {}), path: params.path, start_line: params.start_line,
 					end_line: end, text: params.note, files, baselines: baselines(ctx.cwd, run, files) }));
 			}
 			shell.saveWork(ctx.cwd, { ...work, notes });
 			run.notesUpdated.add(note.id);
+			run.noted = true;
 			const connected = await shell.editor.connection;
 			if (!connected?.capabilities.has("note_upsert")) return text(`Recorded note ${note.id}. No editor is connected to show it; explain with path:line in text.`);
 			try {

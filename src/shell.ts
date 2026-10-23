@@ -319,8 +319,8 @@ export class Shell {
 			this.ledger.set(key, kept);
 		}
 		if (run.purpose === "work" || run.purpose === "guide") this.progress(ctx.cwd, run.scope.task, (current) => settle(current, end));
-		// New guidance is shown with its code; a revised note changes in place and moves nobody's focus.
-		if (run.purpose === "guide" && run.noted && !aborted && run.scope.planName === this.planName) {
+		// Guidance asked for in the chat is shown with its code; a reply or a check updates its note in place and moves nobody's focus.
+		if (run.purpose === "guide" && !run.scope.note && run.noted && !aborted && run.scope.planName === this.planName) {
 			void this.editor.connection.then((connected) => connected?.capabilities.has("notes_show") ? showNotes(connected.send, connected.signal) : undefined)
 				.catch((error) => tell(ctx, `The editor could not show the new notes: ${(error as Error).message}`, "warning"));
 		}

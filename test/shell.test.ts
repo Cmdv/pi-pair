@@ -652,15 +652,24 @@ test("while a page of the plan is open the status strip leaves out what its brea
 	assert.ok(h.statuses.includes("Pair · flow · Work · model writes")); // The hand-back page names the task only.
 });
 
-test("new guidance is shown in the editor when its request ends; revising a note by id leaves the editor's focus alone", async (t) => {
+test("guidance asked for in the chat is shown in the editor when its request ends; a reply updates its note without moving focus", async (t) => {
 	const h = await harness(t, { editor: true });
 	h.setSettings({ driver: "user" });
 	await h.say("Where do I start?", [call("n", "pair_note", { path: "a.txt", start_line: 1, note: "Start here." })]);
 	await h.turn();
 	assert.deepEqual(h.state.views.filter(([kind]) => kind === "notes_show").length, 1);
 	const [note] = Object.values(readWork(h.work).notes);
-	await h.say("Say it differently.", [call("r", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Begin here." })]);
+	await h.say("Show me the note again.", [call("r", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Begin here." })]);
 	await h.turn();
 	assert.equal(h.result("r").isError, false);
-	assert.deepEqual(h.state.views.filter(([kind]) => kind === "notes_show").length, 1);
+	assert.deepEqual(h.state.views.filter(([kind]) => kind === "notes_show").length, 2); // Revised from the chat: shown again.
+	await h.say("Just explain it in words.");
+	assert.deepEqual(h.state.views.filter(([kind]) => kind === "notes_show").length, 2); // No note, nothing to show.
+	const prepared = await h.noteAction({ phase: "prepare", plan: "flow", note: note.id });
+	h.state.script = [[call("reply", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Begin at the top." })]];
+	assert.deepEqual(await h.noteAction({ phase: "submit", plan: "flow", note: note.id, token: prepared.token, text: "Why here?",
+		context: { path: "a.txt", start_line: 1, end_line: 1, text: "before", unsaved: false } }), { ok: true });
+	await h.turn();
+	assert.equal(h.result("reply").isError, false);
+	assert.deepEqual(h.state.views.filter(([kind]) => kind === "notes_show").length, 2); // A reply changes the note in place.
 });
