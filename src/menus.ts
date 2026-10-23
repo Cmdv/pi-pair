@@ -223,8 +223,11 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 		}, () => {
 			const { task, detail, text } = find();
 			const questions = view === "plan" ? detail.questions.map((item) => `- ${item.id}: ${item.text}${item.checked ? ` — ${answerOf(item)}` : ""}`).join("\n") : "";
+			// Recorded changes last only for the session they were made in.
+			const earlier = view === "work" && !task.completed && shell.work(ctx.cwd).progress[id]?.outcome === "ready" && !shell.ledger.has(shell.taskKey(id))
+				? "It was handed back in an earlier session, so its changes cannot be reviewed here: Check progress inspects the current code." : "";
 			// Emacs folds what follows --- behind [more]: the whole task as saved.
-			return [[`${bold(ctx, task.name)} · ${status(ctx, view, task)}`, ...notices(task)].join("\n"), summaryOf(detail), questions].filter(Boolean).join("\n\n")
+			return [[`${bold(ctx, task.name)} · ${status(ctx, view, task)}`, ...notices(task), earlier].filter(Boolean).join("\n"), summaryOf(detail), questions].filter(Boolean).join("\n\n")
 				+ (ctx.mode === "rpc" ? `\n---\n${text}` : "");
 		});
 	}

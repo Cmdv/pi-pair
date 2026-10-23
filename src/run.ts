@@ -23,6 +23,8 @@ export class Run {
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
 	feedback?: { notes: Note[]; snapshot: Snapshot };
 	readonly notesUpdated = new Set<string>();
+	/** What moved on since Pair last looked at the plan's files, told to the model with this request. */
+	facts?: string[];
 	slice?: Slice;
 	/** Real path to the digest of what the model last read or wrote there: the only version it may replace. */
 	readonly reads = new Map<string, string>();

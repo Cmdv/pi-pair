@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { parsePlan } from "../src/tasks.ts";
 import { completeTask, newPlan, setArchived, viewOf, writeTask } from "../src/core/plan.ts";
 import { readPlan, writePlan } from "../src/core/plan-store.ts";
-import { emptyWork, readWork } from "../src/core/work.ts";
+import { emptyWork, readWork, writeWork } from "../src/core/work.ts";
+import { workFile } from "../src/core/plan-store.ts";
+import { join } from "node:path";
 import { call, harness } from "./fixtures/shell.ts";
 import { OPTIONS } from "../src/menu.ts";
 import { defaultSettings } from "../src/core/settings.ts";
@@ -540,4 +542,79 @@ test("a style change during a request applies from the model's next response", a
 	await h.say("Build it.", [call("look", "read", { path: "a.txt" })], [{ type: "text", text: "Done." }]);
 	assert.match(h.state.contracts[0], /Stop after one coherent, reviewable piece of work/);
 	assert.match(h.state.contracts[1], /Finish the task's work before stopping/);
+});
+
+/** A second approved plan, OTHER, beside flow: the same tasks under its own title, with its style chosen. */
+function otherPlan(h: Awaited<ReturnType<typeof harness>>) {
+	const { plan } = readPlan(h.plan), file = join(h.cwd, ".pi", "pi-pair", "specs", "other.state.json");
+	writePlan(file, { ...plan, content: plan.content.replace("# Flow", "# Other") }, "new");
+	writeWork(workFile(file), { ...emptyWork(), styleChosen: true });
+}
+
+test("returning to a plan says once what moved on since Pair last worked there, and the next request carries it once; nothing starts", async (t) => {
+	const h = await harness(t);
+	await h.say("Build it.", [call("make", "write", { path: "new.txt", content: "hello\n" })], [{ type: "text", text: "Paused." }]);
+	await h.turn();
+	assert.deepEqual(Object.keys(readWork(h.work).tracked), ["new.txt"]); // What the run changed, not everything it could read.
+	h.write("new.txt", "the user's version\n");
+	otherPlan(h);
+	await h.settle("/pair other");
+	await h.settle("/pair flow"); await h.turn();
+	const calls = h.state.contracts.length;
+	assert.equal(h.notices.filter((notice) => /^Since Pair last worked on flow: changed: new\.txt/.test(notice)).length, 1);
+	await h.say("Carry on.");
+	assert.equal(h.state.contracts.length, calls + 1); // Returning asked the model nothing.
+	assert.match(h.state.contracts.at(-1)!, /Known since Pair last looked \(authorship unknown\):\nchanged: new\.txt/);
+	await h.say("And again.");
+	assert.doesNotMatch(h.state.contracts.at(-1)!, /Known since Pair last looked/);
+	await h.settle("/pair other");
+	await h.settle("/pair flow"); await h.turn();
+	assert.equal(h.notices.filter((notice) => /^Since Pair last worked on flow/.test(notice)).length, 1); // Told already: not again.
+});
+
+test("a task handed back in an earlier session offers Check progress instead of a review it cannot show", async (t) => {
+	const h = await harness(t);
+	writeWork(h.work, { ...readWork(h.work), progress: { 1: { started: true, outcome: "ready" } } });
+	h.state.choices = [HERE, /^1\. First/];
+	await h.settle("/pair --control menu");
+	const page = h.state.menus.at(-1)!;
+	assert.match(page.title, /handed back in an earlier session[^\n]*Check progress/);
+	assert.ok(page.options.includes("Check progress"));
+	assert.equal(page.options.includes("Review changes"), false);
+});
+
+test("the session is named after a plan when work starts on it, never for planning; a Pair name follows the work, the user's own name stays", async (t) => {
+	const planning = await harness(t, { view: "plan" });
+	await planning.say("Tighten the plan.");
+	assert.equal(planning.session.sessionManager.getSessionName(), undefined);
+
+	const h = await harness(t);
+	otherPlan(h);
+	await h.say("Build it.");
+	assert.equal(h.session.sessionManager.getSessionName(), "Flow");
+	await h.settle("/pair other");
+	assert.equal(h.session.sessionManager.getSessionName(), "Flow"); // Opening a plan is not working on it.
+	await h.say("Work on the other one.");
+	assert.equal(h.session.sessionManager.getSessionName(), "Other");
+	h.session.setSessionName("My session");
+	await h.settle("/pair flow");
+	await h.say("Back to the first.");
+	assert.equal(h.session.sessionManager.getSessionName(), "My session");
+});
+
+test("plans worked on in one session keep their own style and selected task: switching back restores them and starts nothing", async (t) => {
+	const h = await harness(t);
+	otherPlan(h);
+	h.setSettings({ driver: "user" });
+	h.state.choices = [HERE, /^2\. Second/, "Start task"];
+	await h.settle("/pair --control menu");
+	assert.match(h.state.contracts.at(-1)!, /^Pair request \d+: The user writes the code[\s\S]*Selected task 2: Second/);
+	await h.settle("/pair other");
+	await h.say("Work on it.");
+	assert.match(h.state.contracts.at(-1)!, /^Pair request \d+: The model writes the code[\s\S]*Selected task 1: First/);
+	const calls = h.state.contracts.length;
+	await h.settle("/pair flow");
+	assert.equal(h.state.contracts.length, calls);
+	await h.say("Next step.");
+	assert.match(h.state.contracts.at(-1)!, /^Pair request \d+: The user writes the code[\s\S]*Selected task 2: Second/);
 });

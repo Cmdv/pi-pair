@@ -28,3 +28,12 @@ export async function record(paths: string[], io: Pick<TrackedAccess, "stat">): 
 	for (const path of paths) { const now = await io.stat(path); if (now) seen[path] = now; }
 	return seen;
 }
+
+/** What the user is told on return, and the model with the next request: plain facts, no authorship or meaning. */
+export const factsOf = (report: FileReport): string[] => [
+	report.changed.length ? `changed: ${report.changed.join(", ")}` : "",
+	report.missing.length ? `missing: ${report.missing.join(", ")}` : "",
+	report.unsaved.length ? `unsaved changes in the editor: ${report.unsaved.join(", ")}` : "",
+	report.unverified.length ? `could not be checked: ${report.unverified.join(", ")}` : "",
+	report.unsavedUnknown ? "whether the editor holds unsaved changes could not be checked" : "",
+].filter(Boolean);

@@ -65,6 +65,7 @@ export default function (pi: ExtensionAPI) {
 		} });
 		sync(ctx);
 		shell.show(ctx);
+		void shell.returnCheck(ctx);
 		// A fresh VS Code launch opens Pair once, through the command, never on reload.
 		if (event.reason === "startup" && ctx.mode === "tui" && process.env.PI_PAIR_BRIDGE_ENDPOINT !== undefined) {
 			// Decided when the connection is known: a choice made meanwhile, restored state or busy work all win.

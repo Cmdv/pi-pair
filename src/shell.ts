@@ -1,6 +1,6 @@
 /** What Pair is doing in this Pi session, and the only place that reads and writes a plan's files. Event wiring is index.ts. */
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ask as askEditor, upsertNote, removeNotes, showNotes, noteStatus } from "./adapter.ts";
 import { publicNote } from "../protocol/notes.ts";
@@ -12,6 +12,8 @@ import { newPlan, startable, viewOf, type Plan } from "./core/plan.ts";
 import { planFile, readPlan, workFile, writePlan } from "./core/plan-store.ts";
 import { classifyEnd, labelOf, settle, start, type End } from "./core/status.ts";
 import { checkWork, emptyWork, readWork, writeWork, type Work } from "./core/work.ts";
+import { compareTracked, factsOf, record, type Seen } from "./core/tracked.ts";
+import { within } from "./effects.ts";
 import type { Settings } from "./core/settings.ts";
 import type { ReviewSlice } from "./effects.ts";
 import { Editor } from "./editor.ts";
@@ -21,10 +23,13 @@ import { findTask, parsePlan, slug } from "./tasks.ts";
 import type { Context } from "./prompt.ts";
 
 export const ENTRY = "pi-pair";
+/** A notice from work that finishes later; the session may have been replaced meanwhile. */
+const tell = (ctx: ExtensionContext, message: string, level: "info" | "warning") => { try { ctx.ui.notify(message, level); } catch { /* Gone with its session. */ } };
 export const CONTRACT = "pi-pair-contract";
 export type View = "plan" | "work";
-/** What a session remembers about Pair. Per-plan facts live in the plan's files, not here. */
-type Saved = { on?: boolean; planName?: string; selection?: string; view?: View; withoutPlan?: unknown };
+/** What a session remembers about Pair. Per-plan facts live in the plan's files, not here.
+ * NAMED: the session name Pair last gave this session, so a name the user chose is never replaced. */
+type Saved = { on?: boolean; planName?: string; selection?: string; view?: View; withoutPlan?: unknown; named?: string };
 
 export class Shell {
 	on = false;
@@ -41,6 +46,9 @@ export class Shell {
 	generation = 0;
 	readonly pages = new MenuPages();
 	checking = false;
+	named?: string;
+	/** Found on returning to the current plan: what moved on since Pair last looked, for the next request to carry. */
+	returned?: { plan: string; facts: string[]; seen: Record<string, Seen>; missing: string[] };
 	/** Note replies still enter through Pi's ordinary user-input route, with their own note/task context. */
 	readonly replies = new Map<string, Scope>();
 	receiveNote?: (value: unknown, signal: AbortSignal) => Promise<import("../protocol/replies.ts").ReplyResult>;
@@ -56,14 +64,15 @@ export class Shell {
 		const { plan } = readPlan(this.file(cwd));
 		return { plan, view: viewOf(plan) };
 	}
-	work(cwd: string): Work {
-		if (!this.planName) return this.withoutPlan;
-		const file = this.file(cwd), work = workFile(file);
+	/** NAME's work (the current plan's by default; the session's without a plan). */
+	work(cwd: string, name = this.planName): Work {
+		if (!name) return this.withoutPlan;
+		const file = this.file(cwd, name), work = workFile(file);
 		return existsSync(work) ? readWork(work) : readWork(work, readPlan(file).settings);
 	}
-	saveWork(cwd: string, work: Work) {
-		if (!this.planName) { this.withoutPlan = checkWork(structuredClone(work)); this.persist(); }
-		else writeWork(workFile(this.file(cwd)), work);
+	saveWork(cwd: string, work: Work, name = this.planName) {
+		if (!name) { this.withoutPlan = checkWork(structuredClone(work)); this.persist(); }
+		else writeWork(workFile(this.file(cwd, name)), work);
 	}
 	settings = (cwd: string): Settings => this.work(cwd).settings;
 	taskKey = (task?: string) => `${this.planName ?? ""}:${task ?? ""}`;
@@ -90,7 +99,7 @@ export class Shell {
 
 	// --- session memory ---
 	persist() {
-		const saved: Saved = { on: this.on, planName: this.planName, selection: this.selection, view: this.view, withoutPlan: this.withoutPlan };
+		const saved: Saved = { on: this.on, planName: this.planName, selection: this.selection, view: this.view, withoutPlan: this.withoutPlan, named: this.named };
 		this.pi.appendEntry(ENTRY, saved);
 	}
 	restore(ctx: ExtensionContext) {
@@ -104,6 +113,8 @@ export class Shell {
 		const name = data.planName ?? data.spec;
 		this.planName = typeof name === "string" && name && slug(name) === name ? name : undefined;
 		this.selection = typeof data.selection === "string" ? data.selection : undefined;
+		this.named = typeof data.named === "string" ? data.named : undefined;
+		this.returned = undefined;
 		this.view = data.view === "plan" || data.view === "planning" ? "plan" : "work";
 		try { this.withoutPlan = checkWork(data.withoutPlan ?? data.noSpec); } catch { this.withoutPlan = emptyWork(); }
 		if (this.planName && !existsSync(this.file(ctx.cwd))) this.planName = this.selection = undefined;
@@ -148,15 +159,16 @@ export class Shell {
 		const note = run.feedback ? { id: run.feedback.notes.map((note) => note.id).join(", "), text: run.feedback.notes.map((note) => `${note.id}: ${note.text} (location may have moved: ${note.path}:${note.start_line}–${note.end_line})`).join("\n"),
 			code: JSON.stringify(run.feedback.snapshot) }
 			: selected ? { id: selected.id, text: selected.text, code: "Current code is explicitly attached to the user's reply; the old note location is context only." } : undefined;
-		if (!this.planName) return { note };
+		const facts = run.facts;
+		if (!this.planName) return { note, facts };
 		try {
 			const { plan, view } = this.load(cwd);
 			const task = run.scope.task ? findTask(parsePlan(plan.content), run.scope.task) : undefined;
 			const text = task ? plan.content.split("\n").slice(task.start, task.end).join("\n").trim() : undefined;
-			return { note, goal: view.goal, ...(task && text ? { task: { id: task.id, name: task.name, text } } : {}),
+			return { note, facts, goal: view.goal, ...(task && text ? { task: { id: task.id, name: task.name, text } } : {}),
 				...(!view.tasks.length || view.tasks.some((item) => !item.outlined) ? { outline: true } : {}),
 				others: view.tasks.filter((item) => item.id !== task?.id).map((item) => `${item.id}: ${item.name} (${item.stage}${item.changedSinceApproval ? ", changed since approval" : ""})`) };
-		} catch (error) { return { note, facts: [`The plan could not be read: ${(error as Error).message.split("\n")[0]}`] }; }
+		} catch (error) { return { note, facts: [...facts ?? [], `The plan could not be read: ${(error as Error).message.split("\n")[0]}`] }; }
 	}
 	/** A request Pair starts itself: one message, delivered by id, never typed text. */
 	dispatch(ctx: ExtensionContext, text: string, purpose?: Purpose, scope?: Scope): Run {
@@ -225,8 +237,58 @@ export class Shell {
 	}
 	/** A message was delivered: the user is working with the task now (guidance counts; reading and plan changes do not). */
 	delivered(ctx: ExtensionContext, run: Run) {
-		if (run.purpose === "work" || run.purpose === "guide") this.progress(ctx.cwd, run.scope.task, () => start());
+		if (run.purpose === "work" || run.purpose === "guide") {
+			this.progress(ctx.cwd, run.scope.task, () => start());
+			if (run.scope.planName && run.scope.planName === this.planName) this.nameSession(ctx.cwd);
+		}
+		const returned = this.returned;
+		if (returned && returned.plan === this.planName && run.scope.planName === returned.plan) {
+			run.facts = returned.facts; // Told once: what Pair last saw is now what the model has been told about.
+			this.returned = undefined;
+			try {
+				const work = this.work(ctx.cwd), tracked = { ...work.tracked, ...returned.seen };
+				for (const path of returned.missing) delete tracked[path];
+				this.saveWork(ctx.cwd, { ...work, tracked });
+			} catch { /* An unreadable work file says so where it is used. */ }
+		}
 		this.show(ctx);
+	}
+	/** Work started on the current plan: name the session after it, unless the session has a name the user gave it. */
+	private nameSession(cwd: string) {
+		let title: string;
+		try { title = this.load(cwd).view.title || this.planName!; } catch { return; }
+		const current = this.pi.getSessionName();
+		if (current === title || (current !== undefined && current !== this.named)) return;
+		this.pi.setSessionName(title);
+		this.named = title;
+		this.persist();
+	}
+
+	// --- returning to a plan ---
+	/** Record what PLAN's files look like now (metadata only): the files Pair last worked with there. */
+	private async track(ctx: ExtensionContext, plan: string, paths: string[]) {
+		const cwd = ctx.cwd; // The plan's files, even if the session is replaced meanwhile.
+		try {
+			const seen = await record(paths, projectFiles(cwd));
+			const work = this.work(cwd, plan);
+			this.saveWork(cwd, { ...work, tracked: { ...work.tracked, ...seen } }, plan);
+		} catch (error) { tell(ctx, `Pair could not record the files it worked with: ${(error as Error).message.split("\n")[0]}`, "warning"); }
+	}
+	/** Back on the current plan (a resumed session, or opening it again): have the files Pair last worked with moved on? Advisory only:
+	 * a notice now, and the facts go with the next request. Nothing is restored, reset or blocked. */
+	async returnCheck(ctx: ExtensionContext) {
+		const plan = this.planName, generation = this.generation;
+		if (!this.on || !plan) return;
+		try {
+			const tracked = this.work(ctx.cwd).tracked;
+			if (!Object.keys(tracked).length) return;
+			const files = projectFiles(ctx.cwd);
+			const report = await compareTracked(tracked, { stat: files.stat, modified: (paths) => this.editor.modified(paths) });
+			const facts = factsOf(report), seen = await record(report.changed, files); // Written once the model has been told.
+			if (!facts.length || plan !== this.planName || generation !== this.generation) return;
+			this.returned = { plan, facts, seen, missing: report.missing };
+			tell(ctx, `Since Pair last worked on ${plan}: ${facts.join("; ")}. The next request tells the model.`, "info");
+		} catch (error) { tell(ctx, `Pair could not check the plan's files: ${(error as Error).message.split("\n")[0]}`, "warning"); }
 	}
 	/** Pi has settled. Returns how the run ended. */
 	settled(ctx: ExtensionContext, aborted: boolean): { run: Run; end: End } | undefined {
@@ -255,6 +317,16 @@ export class Shell {
 			this.ledger.set(key, kept);
 		}
 		if (run.purpose === "work" || run.purpose === "guide") this.progress(ctx.cwd, run.scope.task, (current) => settle(current, end));
+		if (run.scope.planName && ["work", "guide", "feedback"].includes(run.purpose)) {
+			// What this run worked with: its changes, and the files its notes rely on. Not everything it read.
+			try {
+				const root = realpathSync.native(ctx.cwd), work = this.work(ctx.cwd, run.scope.planName);
+				const changed = [...run.slice?.after.keys() ?? []].filter((path) => within(root, path)).map((path) => relative(root, path).split("\\").join("/"));
+				const noted = [...run.notesUpdated, ...run.feedback?.notes.map((note) => note.id) ?? []].flatMap((id) => work.notes[id] ? relevantFiles(work.notes[id]) : []);
+				const paths = [...new Set([...changed, ...noted])];
+				if (paths.length) void this.track(ctx, run.scope.planName, paths);
+			} catch { /* An unreadable work file says so where it is used; the run's ending is unaffected. */ }
+		}
 		this.show(ctx);
 		return { run, end };
 	}
@@ -289,16 +361,35 @@ export class Shell {
 		this.canSwitch(ctx, id);
 		if (!existsSync(file)) writePlan(file, newPlan(name.replace(/\s+/g, " ").trim()), "new");
 		const tasks = viewOf(readPlan(file).plan).tasks, next = tasks.find(startable);
-		if (id !== this.planName) { this.clearNotes(ctx); this.selection = next?.id; }
+		const returning = id !== this.planName;
+		if (returning) {
+			this.remember(ctx.cwd);
+			this.clearNotes(ctx);
+			let last: string | undefined;
+			try { last = this.work(ctx.cwd, id).selection; } catch { /* Its page says why the work file cannot be read. */ }
+			this.selection = tasks.some((task) => task.id === last) ? last : next?.id; // The task last selected there, else the next to start.
+			this.returned = undefined;
+		}
 		this.planName = id;
 		this.on = true;
 		this.view = view ?? (tasks.some((task) => task.approved || task.completed) ? "work" : "plan");
 		this.persist();
 		this.show(ctx);
+		if (returning) void this.returnCheck(ctx);
+	}
+	/** Leaving the current plan: its selected task is where switching back to it starts. */
+	private remember(cwd: string) {
+		if (!this.planName || !this.selection) return;
+		try {
+			const work = this.work(cwd);
+			if (work.selection !== this.selection) this.saveWork(cwd, { ...work, selection: this.selection });
+		} catch { /* An unreadable work file keeps its problem; the next plan opens anyway. */ }
 	}
 	/** Work without a plan: settings and notes are the session's. */
 	leave(ctx: ExtensionContext) {
 		this.canSwitch(ctx, undefined);
+		this.remember(ctx.cwd);
+		this.returned = undefined;
 		if (this.planName) this.clearNotes(ctx);
 		this.planName = this.selection = undefined;
 		this.on = true;
