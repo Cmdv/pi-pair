@@ -59,10 +59,19 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	/** Where to go once the menus on the stack have closed: a choice that moves to another place rather than opening a child page. */
 	const then: { next?: () => Promise<MenuResult> } = {};
 	const go = (next: () => Promise<MenuResult>): MenuAction => { then.next = next; return "closed"; };
+	/** The page on screen, for the status strip: it leaves out what the page's breadcrumb says. */
+	let strip: Ctx | undefined;
+	function shown(ctx: Ctx | undefined, breadcrumb: string | undefined) {
+		strip = breadcrumb === undefined ? undefined : ctx;
+		if (shell.breadcrumb === breadcrumb) return;
+		shell.breadcrumb = breadcrumb;
+		try { if (ctx) shell.show(ctx); } catch { /* The session was replaced meanwhile. */ }
+	}
 	async function top(first: () => Promise<MenuResult>): Promise<MenuResult | undefined> {
 		if (open) return undefined; // One menu at a time; the open one keeps its place.
 		let next: (() => Promise<MenuResult>) | undefined = first, result: MenuResult | undefined;
-		while (next) { then.next = undefined; result = await next(); next = then.next; }
+		try { while (next) { then.next = undefined; result = await next(); next = then.next; } }
+		finally { shown(strip, undefined); } // The strip says everything again once no page does.
 		return result;
 	}
 
@@ -76,11 +85,11 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 		};
 		open++;
 		try {
-			return await menu(ctx, crumbs, () => guard(rows, []).map((row) => ({ ...row, action: row.action && (async () => {
+			return await menu(ctx, crumbs, () => { shown(ctx, crumbs.join(" › ")); return guard(rows, []).map((row) => ({ ...row, action: row.action && (async () => {
 				problem = "";
 				try { return await row.action!(); }
 				catch (error) { problem = (error as Error).message; ctx.ui.notify(problem, "error"); }
-			}) })), () => shell.generation === generation, () => {
+			}) })); }, () => shell.generation === generation, () => {
 				const body = guard(() => detail?.(), undefined);
 				return [problem, body].filter(Boolean).join("\n\n");
 			}, options ? () => optionsPage(ctx) : undefined, shell.pages);

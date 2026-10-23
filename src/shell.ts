@@ -47,6 +47,8 @@ export class Shell {
 	readonly pages = new MenuPages();
 	checking = false;
 	named?: string;
+	/** The open Pair page's breadcrumb, if any: the status strip leaves out what it already says. */
+	breadcrumb?: string;
 	/** Found on returning to the current plan: what moved on since Pair last looked, for the next request to carry. */
 	returned?: { plan: string; facts: string[]; seen: Record<string, Seen>; missing: string[] };
 	/** Note replies still enter through Pi's ordinary user-input route, with their own note/task context. */
@@ -408,13 +410,13 @@ export class Shell {
 	}
 	status(cwd: string): string | undefined {
 		if (!this.on) return undefined;
-		const parts = ["Pair"];
+		const parts = ["Pair"], shown = this.breadcrumb ?? "";
 		try {
-			if (this.planName) {
-				parts.push(this.planName, this.view === "plan" ? "Plan" : "Work");
-				const task = this.selectedTask(cwd);
-				if (task) parts.push(`Task ${task.id}: ${task.name}${this.label(cwd) ? ` · ${this.label(cwd)}` : ""}`);
-			}
+			// A page of this plan lists or is its tasks; a page named for the task shows it. Elsewhere the strip is the only place that says.
+			const onPlan = !!this.planName && shown.includes(`— ${this.planName}`);
+			if (this.planName && !onPlan) parts.push(this.planName, this.view === "plan" ? "Plan" : "Work");
+			const task = this.selectedTask(cwd);
+			if (task && !onPlan && !new RegExp(`\\bTask ${task.id}(?!\\d)`).test(shown)) parts.push(`Task ${task.id}: ${task.name}${this.label(cwd) ? ` · ${this.label(cwd)}` : ""}`);
 			parts.push(this.settings(cwd).driver === "model" ? "model writes" : "user writes");
 		} catch (error) { parts.push(`needs attention: ${(error as Error).message.split("\n")[0]}`); }
 		return parts.join(" · ");

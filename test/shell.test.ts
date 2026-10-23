@@ -637,3 +637,17 @@ test("a planning step that saves nothing leaves the composer for the reply; the 
 	await h.turn();
 	assert.deepEqual(h.titles().slice(shown), ["Pair › Plan — flow › Task 1"]);
 });
+
+test("while a page of the plan is open the status strip leaves out what its breadcrumb says, and says it all again once the menus close", async (t) => {
+	const h = await harness(t);
+	const full = "Pair · flow · Work · Task 1: First · model writes";
+	h.state.choices = [HERE, /^1\. First/];
+	await h.settle("/pair --control menu");
+	const shown = h.statuses.slice(h.statuses.lastIndexOf(full, -2));
+	assert.ok(shown.includes("Pair · model writes")); // On the plan's pages: the breadcrumb names the plan, and they list or are its tasks.
+	assert.equal(h.statuses.at(-1), full); // Nothing on screen says it any more.
+	await h.say("Build it.", [call("report", "pair_report", { status: "implemented", summary: "Done.", checks: "None run." })]);
+	h.state.choices = ["Review changes"];
+	await h.turn();
+	assert.ok(h.statuses.includes("Pair · flow · Work · model writes")); // The hand-back page names the task only.
+});
