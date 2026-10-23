@@ -31,7 +31,7 @@ test("labels come from progress, never from prose: Working, Paused, Ready for re
 
 test("settings: defaults, TDD fixing the run choice, and controls that depend on who writes", () => {
 	const defaults = defaultSettings();
-	assert.deepEqual(defaults, { driver: "model", learning: "off", help: "hints", pauses: "small", create: "asked", run: "asked" });
+	assert.deepEqual(defaults, { driver: "model", learning: "off", help: "hints", pauses: "small", create: "asked", run: "handback" });
 	assert.equal(effectiveRun({ ...defaults, run: "handback" }), "handback");
 	const tdd = { ...defaults, create: "tdd" as const, run: "handback" as const };
 	assert.equal(effectiveRun(tdd), "each");

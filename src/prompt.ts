@@ -40,7 +40,7 @@ const JOB: Record<Exclude<Purpose, "plan">, string> = {
 	guide: "The user writes the code. Guide within the help level, as notes on the code with pair_note.",
 	feedback: "Assess the user's saved changes against the note, using only the saved versions supplied below. Update that note with pair_note to say what is right, what is not and what to try next.",
 	progress: "Inspect the current code against the task and report what is done, what remains and what is uncertain.",
-	ordinary: "Answer from reading only: nothing can change for this message.",
+	ordinary: "Answer without changing files: this message is not work on a task.",
 };
 const HELP = {
 	hints: "Hints: point to where to look and ask for the user's hypothesis, without code that completes the step.",
@@ -53,7 +53,7 @@ const CREATE = {
 	model: {
 		asked: "Tests: write no new tests unless the user asks; an approved brief that names tests counts as asking.",
 		with: "Tests: add or update tests for the requested change, nothing broader.",
-		tdd: "Test first: write one failing test for the next behaviour, ask the user to run it and report, then make the smallest change that passes. Pause after the failing test and after each change.",
+		tdd: "Test first: write one failing test for the next behaviour and run it, then make the smallest change that passes and run it again. Pause after the failing test and after each change.",
 	},
 	user: {
 		asked: "Tests: suggest tests only when the user asks; an approved brief that names tests counts as asking. The user writes the test files.",
@@ -86,10 +86,13 @@ export function contract(run: Run, settings: Settings, context: Context = {}): s
 		if (user) lines.push(settings.help === "hints" && settings.learning === "on" ? HELP.hintsLearning : HELP[settings.help]);
 		else lines.push(PAUSE[settings.pauses]);
 		lines.push(CREATE[user ? "user" : "model"][settings.create]);
-		lines.push(`Running tests: model commands are unavailable. When a check is due (${RUN[effectiveRun(settings)]}), name the project's documented command and ask the user to run it and report. Say which results the user reported and which you observed; never imply an unrun check passed.`);
+		lines.push(`Running tests: only when a check is due (${RUN[effectiveRun(settings)]}), run the project's documented command with bash. Report what ran and its results, and what did not run and why; say which results the user reported; never imply an unrun check passed.`);
 		if (settings.learning === "on") lines.push(user ? "Learning is on: explain the concept behind each step, tied to a concrete path:line. Do not quiz the user."
 			: "Learning is on: when handing work back, explain the concepts behind the changes. Do not quiz the user.");
 	}
+	// Pair guards edit and write; it cannot see what a shell command changes, so this is guidance, not a guarantee.
+	lines.push(purpose === "work" && !reply ? "Shell commands are for reading, checks and what the task needs to run; change source files with edit and write, so the user's unsaved and newer edits stay protected."
+		: "Shell commands are for reading and running checks; do not change files with them.");
 	lines.push("Do only what the user asked; mention anything else worth doing in one line. Name actors as user and model.");
 	if (purpose !== "ordinary" && purpose !== "progress") lines.push(QUESTION_GUIDANCE); // Only where pair_ask is available.
 	return lines.join("\n\n");

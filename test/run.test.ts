@@ -78,6 +78,16 @@ test("compile-only plan steps read saved task data only; discussion may read sou
 	assert.equal(refusal(plan("prepare"), "pair_plan_write", "model"), undefined);
 });
 
+test("shell and web research are open to every Pair request under the user's permissions, except compile-only steps and calls outside a request", () => {
+	const runs = new Runs();
+	for (const purpose of ["plan", "work", "guide", "feedback", "progress", "ordinary"] as const) {
+		assert.equal(refusal(runs.create(purpose, "x", { planName: "s" }, settings), "bash", "user", true), undefined, `${purpose} may use the shell`);
+	}
+	assert.match(refusal(runs.create("plan", "x", { planName: "s", step: "prepare" }, settings), "web_search", "model", true)!, /saved task data only/);
+	assert.match(refusal(undefined, "bash", "model", true)!, /does not belong to a Pair request/);
+	assert.match(refusal(runs.create("guide", "x", {}, settings), "spawn_agent", "user")!, /not available/); // Anything else stays off.
+});
+
 test("closing a request cancels what it is waiting on", () => {
 	const run = make(new Runs());
 	run.close();

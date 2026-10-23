@@ -23,6 +23,8 @@ export class Run {
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
 	feedback?: { notes: Note[]; snapshot: Snapshot };
 	readonly notesUpdated = new Set<string>();
+	/** A planning request saved to the plan. */
+	saved?: true;
 	/** What moved on since Pair last looked at the plan's files, told to the model with this request. */
 	facts?: string[];
 	slice?: Slice;
@@ -55,9 +57,11 @@ const BY_PURPOSE: Record<Purpose, string[]> = {
 };
 
 /** Why TOOL may not run for RUN now, or undefined. DRIVER is who writes now, so switching to User stops model edits at once,
- * while switching to Model never revives a run that began with the user writing. */
-export function refusal(run: Run | undefined, tool: string, driver: Settings["driver"]): string | undefined {
-	if (READ_TOOLS.includes(tool)) {
+ * while switching to Model never revives a run that began with the user writing. OUTSIDE: shell or web research, which every Pair request
+ * may use under the user's own permissions; what a shell command changes is the prompt's to steer, not Pair's to see. */
+export function refusal(run: Run | undefined, tool: string, driver: Settings["driver"], outside = false): string | undefined {
+	if (outside && !run) return "This tool call does not belong to a Pair request, so only reading is available.";
+	if (READ_TOOLS.includes(tool) || outside) {
 		return run?.purpose === "plan" && run.scope.step && run.scope.step !== "discuss"
 			? "This step uses saved task data only; use Discuss task for source research." : undefined;
 	}

@@ -1,7 +1,7 @@
 /** Pair for Pi. Event wiring only: what a request may do is run.ts, what Pair remembers is shell.ts, the tools are tools.ts. */
 import { realpathSync } from "node:fs";
 import { relative } from "node:path";
-import type { ExtensionAPI, ExtensionContext, MessageStartEvent } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, MessageStartEvent, SourceInfo } from "@earendil-works/pi-coding-agent";
 import { withLineCount } from "./lines.ts";
 import { noteReplies } from "./note-replies.ts";
 import { registerCommand } from "./command.ts";
@@ -14,6 +14,9 @@ import { registerTools } from "./tools.ts";
 import pkg from "../package.json" with { type: "json" };
 
 const PAIR_TOOLS = ["pair_ask", "pair_note", "pair_report", "pair_read_task", "pair_plan_write"];
+/** Extensions whose tools stay on while pairing: they reach the web, never the project's files. */
+const KEPT = ["pi-web-access"];
+const kept = (info?: SourceInfo) => !!info && KEPT.some((name) => info.source === `npm:${name}` || info.path.split(/[\\/]/).includes(name));
 type Message = MessageStartEvent["message"];
 const messageText = (message: Message) => "content" in message ? typeof message.content === "string" ? message.content
 	: message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n") : "";
@@ -26,14 +29,17 @@ export default function (pi: ExtensionAPI) {
 	const origin = (name: string) => pi.getAllTools().find((tool) => tool.name === name)?.sourceInfo;
 	const ours = (name: string) => !!origin("pair_ask")?.path && origin(name)?.path === origin("pair_ask")?.path;
 	const supported = (name: string) => ours(name) && (PAIR_TOOLS.includes(name) || ["read", "edit", "write"].includes(name))
-		|| (["grep", "find", "ls"].includes(name) && origin(name)?.source === "builtin");
+		|| (["grep", "find", "ls", "bash"].includes(name) && origin(name)?.source === "builtin") || kept(origin(name));
+	/** Shell and web research: available to every Pair request, under the user's own permission rules. Pair cannot see what a command does. */
+	const outside = (name: string) => name === "bash" || kept(origin(name));
 
 	/** While Pair is on, only Pair's tools and Pi's own reading tools are active, chosen by the view and who writes. The developer's tools come back when it is off. */
 	let loadout: string[] | undefined;
 	function sync(ctx: ExtensionContext) {
 		if (!shell.on) { if (loadout) pi.setActiveTools(loadout); loadout = undefined; return; }
 		loadout ??= pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name));
-		const wanted = [...READ_TOOLS];
+		// Web research as the user had it, including tools its loader turned on since.
+		const wanted = [...READ_TOOLS, "bash", ...[...loadout, ...pi.getActiveTools()].filter((name) => kept(origin(name)))];
 		try {
 			const run = shell.runs.serving?.open ? shell.runs.serving : shell.runs.pending[0];
 			const purpose = run?.purpose ?? shell.purposeFor(ctx.cwd);
@@ -150,7 +156,7 @@ export default function (pi: ExtensionAPI) {
 		if (!supported(event.toolName)) return { block: true, reason: `${event.toolName} is not available while pairing: only reading, the model's guarded edits and Pair's own tools are.` };
 		let driver: "user" | "model" = "model";
 		try { driver = shell.settings(ctx.cwd).driver; } catch { /* The call's own check reports an unreadable plan. */ }
-		const why = refusal(run, event.toolName, driver);
+		const why = refusal(run, event.toolName, driver, outside(event.toolName));
 		if (why) return { block: true, reason: why };
 	});
 
@@ -181,12 +187,15 @@ export default function (pi: ExtensionAPI) {
 		sync(ctx);
 		if (!done) return;
 		const { run, end } = done, task = run.scope.task ? `Task ${run.scope.task}` : "The work";
+		// A planning step comes back to its page only with something saved; otherwise the composer stays free for the reply it may be waiting for.
+		const back = end !== "aborted" && !!run.returnTo && (run.purpose !== "plan" || run.saved);
+		if (run.purpose === "plan" && run.returnTo && !run.saved && end !== "aborted") ctx.ui.notify("Nothing was saved to the plan: reply here, or use Options to go back to it.", "info");
 		// Once Pi has settled, and only if nothing is queued (a queued prompt is the user's next step): work hands back; a request started from a
 		// page, or one that changed the plan, returns to that page unless the user stopped it to say something else.
 		if (ctx.hasUI) setTimeout(() => {
 			try {
 				if (!shell.on || !ctx.isIdle() || ctx.hasPendingMessages()) return;
-				const opened = run.purpose === "work" ? menus.handBack(ctx, run, end) : end !== "aborted" && run.returnTo ? menus.returnTo(ctx, run.returnTo) : undefined;
+				const opened = run.purpose === "work" ? menus.handBack(ctx, run, end) : back ? menus.returnTo(ctx, run.returnTo!) : undefined;
 				void opened?.catch((error) => ctx.ui.notify((error as Error).message, "error"));
 			} catch { /* The session was replaced meanwhile. */ }
 		}, 0);

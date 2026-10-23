@@ -11,8 +11,7 @@ export const settingsSchema = Type.Object({
 }, { additionalProperties: false });
 export type Settings = Static<typeof settingsSchema>;
 
-// shortcut: Run tests defaults to "asked" (the design said "handback") because no model test runner exists; revisit when one does.
-export const defaultSettings = (): Settings => ({ driver: "model", learning: "off", help: "hints", pauses: "small", create: "asked", run: "asked" });
+export const defaultSettings = (): Settings => ({ driver: "model", learning: "off", help: "hints", pauses: "small", create: "asked", run: "handback" });
 
 /** Before implementation (TDD) fixes running to after each change while selected; the saved choice returns when it is not. */
 export const effectiveRun = (settings: Settings): Settings["run"] => settings.create === "tdd" ? "each" : settings.run;

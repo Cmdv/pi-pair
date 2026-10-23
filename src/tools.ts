@@ -258,6 +258,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				}
 				const saved = writePlan(file, next, plan.revision);
 				run.revision = saved.plan.revision;
+				run.saved = true;
 				// A typed planning request that changed the plan returns to the result, as one started from the menus does.
 				run.returnTo ??= { view: "plan", planName: run.scope.planName!, ...(focus ? { task: focus } : {}) };
 				if (step === "prepare") run.close(); // Compile-only: it ends once saved.

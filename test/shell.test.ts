@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Type } from "typebox";
 import { parsePlan } from "../src/tasks.ts";
 import { completeTask, newPlan, setArchived, viewOf, writeTask } from "../src/core/plan.ts";
 import { readPlan, writePlan } from "../src/core/plan-store.ts";
@@ -364,8 +365,9 @@ test("a planning step comes back to the page it started from when the model fini
 
 test("planning receives its tools even when another extension edits the old tool selection before the request", async (t) => {
 	const h = await harness(t, { approved: ["1"], extensions: [(pi) => {
-		// Like a tool-loading extension: explicitly amend Pi's pre-request snapshot, before Pair syncs the live tools.
-		pi.on("before_agent_start", (event) => { event.systemPromptOptions.selectedTools.push("bash"); });
+		// Like a tool-loading extension (a subagent launcher, say): explicitly amend Pi's pre-request snapshot, before Pair syncs the live tools.
+		pi.registerTool({ name: "spawn_agent", label: "Spawn agent", description: "Start another agent.", parameters: Type.Object({}), execute: async () => ({ content: [] }) } as any);
+		pi.on("before_agent_start", (event) => { event.systemPromptOptions.selectedTools.push("spawn_agent"); });
 	}] });
 	const { plan } = readPlan(h.plan);
 	writePlan(h.plan, writeTask(plan, "2", { sections: { Task: "" } }).plan, plan.revision);
@@ -374,7 +376,7 @@ test("planning receives its tools even when another extension edits the old tool
 	await h.turn();
 	assert.ok(h.state.tools[0].includes("pair_plan_write")); // Check declarations received by the model, not just executable tools.
 	assert.ok(h.state.tools[0].includes("pair_read_task"));
-	assert.deepEqual(h.state.tools[0].filter((name) => ["edit", "write", "pair_note", "pair_report", "bash"].includes(name)), []);
+	assert.deepEqual(h.state.tools[0].filter((name) => ["edit", "write", "pair_note", "pair_report", "spawn_agent"].includes(name)), []);
 	assert.equal(h.result("brief").isError, false);
 	assert.equal(viewOf(readPlan(h.plan).plan).tasks[1].ready, true);
 	assert.equal(viewOf(readPlan(h.plan).plan).tasks[0].approved, true);
@@ -387,7 +389,7 @@ test("planning receives its tools even when another extension edits the old tool
 	assert.equal(h.read("new.txt"), "work");
 	await h.settle("/pair --control exit");
 	await h.say("Ordinary chat.");
-	assert.ok(h.state.tools.at(-1)!.includes("bash")); // Pair off leaves the other extension's selection alone.
+	assert.ok(h.state.tools.at(-1)!.includes("spawn_agent")); // Pair off leaves the other extension's selection alone.
 	assert.deepEqual(h.errors, []);
 });
 
@@ -618,4 +620,20 @@ test("plans worked on in one session keep their own style and selected task: swi
 	assert.equal(h.state.contracts.length, calls);
 	await h.say("Next step.");
 	assert.match(h.state.contracts.at(-1)!, /^Pair request \d+: The user writes the code[\s\S]*Selected task 2: Second/);
+});
+
+test("a planning step that saves nothing leaves the composer for the reply; the reply that saves comes back to the page", async (t) => {
+	const h = await harness(t, { view: "plan" });
+	h.state.choices = [HERE, /^1\. First/, "Discuss task"];
+	h.state.inputs = ["Use the linked issue."];
+	await h.say("/pair --control menu", [call("look", "bash", { command: "echo issue text" })], [{ type: "text", text: "Please paste the issue." }]);
+	await h.turn();
+	assert.equal(h.result("look").isError, false); // The shell runs for planning, under the user's own permissions.
+	assert.ok(h.state.tools[0].includes("bash"));
+	assert.deepEqual(h.titles(), ["Pair › Options", "Pair › Plan — flow", "Pair › Plan — flow › Task 1"]); // Not reopened over the composer.
+	assert.ok(h.notices.some((notice) => /^Nothing was saved to the plan: reply here/.test(notice)));
+	const shown = h.titles().length;
+	await h.say("Here it is: retry on failure.", [call("w", "pair_plan_write", { kind: "task", id: "1", sections: { Summary: "Retry on failure." } })]);
+	await h.turn();
+	assert.deepEqual(h.titles().slice(shown), ["Pair › Plan — flow › Task 1"]);
 });
