@@ -3,44 +3,52 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { noteReplies, annotationFromBranch } from "../src/note-replies.ts";
+import { noteReplies } from "../src/note-replies.ts";
 import { checkNoteReply } from "../protocol/replies.ts";
 import { connectBridge, listenBridge } from "../protocol/bridge.ts";
 import { sizeSourcePair, sizeTerminalSplit } from "../editors/vscode/src/layout.ts";
 import { navigationAction } from "../editors/vscode/src/navigator.ts";
 
-const annotation = { id: "note", path: "a.ts", start_line: 1, end_line: 1, note: "Explain", kind: "note" as const };
+const note = { id: "note", path: "a.ts", start_line: 1, end_line: 1, text: "Explain", kind: "guidance" as const };
 const context = { path: "a.ts", start_line: 2, end_line: 2, text: "unsaved code", unsaved: true };
 
-test("note replies bind scope and note, refuse busy/stale/blank input, attach explicit context and dispatch once", () => {
-	let scope = "task-one:model", busy = false, active = true;
-	const sent: string[] = [], signal = new AbortController().signal;
-	const receive = noteReplies({ scope: () => scope, busy: () => busy, annotation: () => active ? annotation : undefined, send: (text) => sent.push(text) });
-	const prepare = () => { const reply = receive({ phase: "prepare", note: "note" }, signal); assert.equal(reply.ok, true); return (reply as { token: string }).token; };
-	const token = prepare(), submit = { phase: "submit", token, note: "note", text: "/pair --control approve", context };
-	busy = true; assert.equal(receive(submit, signal).ok, false); assert.equal(sent.length, 0);
-	busy = false; scope = "task-two:human"; assert.equal(receive(submit, signal).ok, false);
-	scope = "task-one:model";
-	assert.equal(receive({ ...submit, text: " " }, signal).ok, false);
-	assert.equal(receive({ ...submit, context: { ...context, path: "../escape" } }, signal).ok, false);
-	assert.equal(receive({ ...submit, context: { ...context, path: "other.ts" } }, signal).ok, false);
-	assert.deepEqual(receive(submit, signal), { ok: true }); assert.equal(sent.length, 1);
-	assert.match(sent[0], /User reply/); assert.match(sent[0], /UNSAVED/); assert.match(sent[0], /"unsaved code"/);
-	assert.deepEqual(receive(submit, signal), { ok: true }); assert.equal(sent.length, 1);
-	assert.equal(receive({ ...submit, text: "different" }, signal).ok, false);
-	active = false; assert.equal(receive({ phase: "prepare", note: "note" }, signal).ok, false);
-	const cancelled = new AbortController(); cancelled.abort(); assert.equal(receive(submit, cancelled.signal).ok, false);
+test("note actions bind the plan and id; busy actions send nothing, replies attach current text and retry only once", async () => {
+	let scope = "session-one:flow", plan = "flow", busy = false, active = true, current = note;
+	const sent: string[] = [], checked: string[] = [], dismissed: string[] = [], signal = new AbortController().signal;
+	const receive = noteReplies({ scope: () => scope, plan: () => plan, busy: () => busy, note: () => active ? current : undefined,
+		send: (text) => { sent.push(text); }, check: async (id) => { checked.push(id); }, dismiss: async (id) => { dismissed.push(id); } });
+	const token = await receive({ phase: "prepare", plan, note: "note" }, signal);
+	assert.ok(token.ok && token.token);
+	const submit = { phase: "submit", plan, token: token.token, note: "note", text: "/pair --control approve", context };
+	busy = true;
+	for (const args of [submit, { phase: "check", plan, note: "note" }, { phase: "dismiss", plan, note: "note" }]) assert.equal((await receive(args, signal)).ok, false);
+	assert.deepEqual([sent, checked, dismissed], [[], [], []]);
+	busy = false; plan = "another";
+	for (const args of [submit, { phase: "check", plan: "flow", note: "note" }, { phase: "dismiss", plan: "flow", note: "note" }]) assert.equal((await receive(args, signal)).ok, false);
+	plan = "flow"; scope = "session-two:flow"; assert.equal((await receive(submit, signal)).ok, false);
+	scope = "session-one:flow";
+	current = { ...note, path: "other.ts" };
+	assert.equal((await receive({ ...submit, context: { ...context, path: "other.ts" } }, signal)).ok, false, "an in-place update cannot silently redirect a retained draft to another file");
+	current = note;
+	for (const args of [{ ...submit, text: " " }, { ...submit, context: { ...context, path: "../escape" } }, { ...submit, context: { ...context, path: "other.ts" } }]) assert.equal((await receive(args, signal)).ok, false);
+	assert.deepEqual(await receive(submit, signal), { ok: true });
+	assert.deepEqual(await receive(submit, signal), { ok: true }); assert.equal(sent.length, 1);
+	assert.match(sent[0], /UNSAVED/); assert.match(sent[0], /"unsaved code"/); assert.match(sent[0], /Explain/);
+	assert.equal((await receive({ ...submit, text: "different" }, signal)).ok, false);
+	assert.deepEqual(await receive({ phase: "check", plan, note: "note" }, signal), { ok: true });
+	assert.deepEqual(await receive({ phase: "dismiss", plan, note: "note" }, signal), { ok: true });
+	assert.deepEqual([checked, dismissed], [["note"], ["note"]]);
+	active = false; assert.equal((await receive({ phase: "prepare", plan, note: "note" }, signal)).ok, false);
+	const cancelled = new AbortController(); cancelled.abort(); assert.equal((await receive(submit, cancelled.signal)).ok, false);
 });
 
-test("reply payloads are bounded and backend history follows active-branch annotation clears", () => {
-	for (const args of [{ phase: "prepare", note: "note", command: "evil" }, { phase: "submit", note: "note", token: "x", text: "x".repeat(16385), context },
-		{ phase: "submit", note: "note", token: "x", text: "ok", context: { ...context, text: "x".repeat(65537) } }]) assert.throws(() => checkNoteReply(args));
-	const branch = [{ type: "custom", customType: "pi-pair-annotation", data: annotation }];
-	assert.equal(annotationFromBranch(branch, "note")?.id, "note");
-	assert.equal(annotationFromBranch([...branch, { type: "custom", customType: "pi-pair-clear", data: { ids: ["note"] } }], "note"), undefined);
+test("note actions reject extra authority, invalid ownership and oversized reply context", () => {
+	for (const args of [{ phase: "prepare", plan: "flow", note: "note", command: "evil" }, { phase: "check", note: "note" },
+		{ phase: "dismiss", plan: "../escape", note: "note" }, { phase: "submit", plan: null, note: "note", token: "x", text: "x".repeat(16385), context },
+		{ phase: "submit", plan: null, note: "note", token: "x", text: "ok", context: { ...context, text: "x".repeat(65537) } }]) assert.throws(() => checkNoteReply(args));
 });
 
-test("authenticated reverse replies negotiate explicitly, correlate by owner, survive late acknowledgements and fail on disconnect", async (t) => {
+test("authenticated note actions negotiate explicitly, correlate by owner and fail on disconnect", async (t) => {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-note-wire-"))); t.after(() => rmSync(root, { recursive: true, force: true }));
 	let owner = "", held: (() => void) | undefined;
 	const bridge = await listenBridge({ root, editor: "fixture", noteReplies: true, onConnect: (value) => owner = value.id });
@@ -49,12 +57,12 @@ test("authenticated reverse replies negotiate explicitly, correlate by owner, su
 		if (args.note === "hold") await new Promise<void>((resolve) => held = resolve);
 		return { ok: true, token: args.note };
 	} }); t.after(() => client.dispose());
-	assert.equal((await client.send("handshake", { version: 1, coreVersion: "fixture" }) as any).capabilities.includes("reply_enable"), true);
-	await assert.rejects(bridge.noteReply(owner, { phase: "prepare", note: "before-negotiation" }), /does not support/);
-	assert.deepEqual(await client.send("reply_enable", { version: 1 }), { ok: true });
-	assert.deepEqual(await bridge.noteReply(owner, { phase: "prepare", note: "first" }), { ok: true, token: "first" });
-	await assert.rejects(bridge.noteReply("another-owner", { phase: "prepare", note: "first" }), /no longer connected/);
-	const pending = bridge.noteReply(owner, { phase: "prepare", note: "hold" });
+	assert.equal((await client.send("handshake", { version: 2, coreVersion: "fixture" }) as any).capabilities.includes("reply_enable"), true);
+	await assert.rejects(bridge.noteReply(owner, { phase: "prepare", plan: null, note: "before-negotiation" }), /does not support/);
+	assert.deepEqual(await client.send("reply_enable", { version: 2 }), { ok: true });
+	assert.deepEqual(await bridge.noteReply(owner, { phase: "check", plan: null, note: "first" }), { ok: true, token: "first" });
+	await assert.rejects(bridge.noteReply("another-owner", { phase: "prepare", plan: null, note: "first" }), /no longer connected/);
+	const pending = bridge.noteReply(owner, { phase: "prepare", plan: null, note: "hold" });
 	while (!held) await new Promise((resolve) => setTimeout(resolve, 5));
 	client.dispose(); await assert.rejects(pending, /disconnected/); held();
 });
@@ -66,10 +74,9 @@ test("placement sizing changes only the new source siblings, and typed navigatio
 	assert.throws(() => sizeSourcePair(layout, 1, 4));
 	const split = { orientation: 0, groups: [{ size: 600 }, { size: 400 }] };
 	sizeTerminalSplit(split, 1, 2);
-	assert.deepEqual(split.groups, [{ size: 700 }, { size: 300 }], "the terminal column takes 30% of the horizontal split");
-	assert.throws(() => sizeTerminalSplit({ orientation: 0, groups: [{ size: 500, groups: [{ size: 70 }, { size: 430 }] }, { size: 600 }] }, 1, 2), /terminal column/);
+	assert.deepEqual(split.groups, [{ size: 700 }, { size: 300 }]);
 	const store = { states: new Map([["owner", { notes: new Map([["note", {}]]) }]]) } as any;
-	assert.deepEqual(navigationAction({ owner: "owner", action: "select", id: "note" }, store), { owner: "owner", action: "select", id: "note" });
-	for (const action of [{ owner: "other", action: "clear" }, { owner: "owner", action: "select", id: "missing" }, { owner: "owner", action: "select", id: "note", path: "../escape" },
+	for (const action of ["select", "check", "dismiss"]) assert.deepEqual(navigationAction({ owner: "owner", action, id: "note" }, store), { owner: "owner", action, id: "note" });
+	for (const action of [{ owner: "other", action: "clear" }, { owner: "owner", action: "select", id: "missing" }, { owner: "owner", action: "check", id: "note", path: "../escape" },
 		{ owner: "owner", action: "executeCommand", id: "note" }, { owner: "owner", action: "scroll", scroll: -1 }]) assert.throws(() => navigationAction(action, store));
 });

@@ -63,11 +63,13 @@ export function contract(run: Run, settings: Settings, context: Context = {}): s
 	const { purpose } = run;
 	const user = purpose === "guide" || purpose === "feedback";
 	const step = run.scope.step === "prepare" ? "prepare" : run.scope.task ? "discuss" : context.outline ? "outline" : "plan";
-	const lines = [`Pair request ${run.id}: ${purpose === "plan" ? PLAN_JOB[step] : JOB[purpose]}`];
+	const job = run.scope.note && !run.feedback ? `Answer the reply about note ${run.scope.note}, using the explicitly attached current code. Revise that same note with pair_note when its explanation changes; leave other notes in place.`
+		: purpose === "plan" ? PLAN_JOB[step] : JOB[purpose];
+	const lines = [`Pair request ${run.id}: ${job}`];
 	if (context.goal) lines.push(`Goal: ${context.goal}`);
 	if (context.task) lines.push(`Selected task ${context.task.id}: ${context.task.name}\n${context.task.text}`);
 	if (context.others?.length) lines.push(`Other tasks:\n${context.others.join("\n")}`);
-	if (context.note) lines.push(`Note ${context.note.id}:\n${context.note.text}\nSaved code to assess:\n${context.note.code}`);
+	if (context.note) lines.push(`Note ${context.note.id}:\n${context.note.text}\nSource context (as identified below):\n${context.note.code}`);
 	if (context.facts?.length) lines.push(`Known since Pair last looked (authorship unknown):\n${context.facts.join("\n")}`);
 	if (purpose !== "ordinary" && purpose !== "plan" && purpose !== "progress") {
 		if (user) lines.push(settings.help === "hints" && settings.learning === "on" ? HELP.hintsLearning : HELP[settings.help]);

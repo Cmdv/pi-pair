@@ -13,7 +13,7 @@ export function activate(context: vscode.ExtensionContext) {
 	}));
 	const launches = new Map<vscode.Terminal, vscode.Disposable>();
 	const lifetime = new AbortController(), hooks: PresentationHooks = {}, presentation = presentationMethods(vscode, hooks);
-	const navigator = createNavigator(vscode, context.extensionUri, presentation, (owner, id) => replies.compose(owner, id));
+	const navigator = createNavigator(vscode, context.extensionUri, presentation, (owner, id) => replies.compose(owner, id), (owner, id, action) => replies.action(owner, id, action));
 	const replies = replyInputs(vscode, presentation, (owner, id) => navigator.replyInput(owner, id));
 	hooks.present = (owner) => navigator.reveal(owner, false);
 	hooks.source = () => navigator.source();
@@ -24,6 +24,7 @@ export function activate(context: vscode.ExtensionContext) {
 		vscode.commands.registerCommand("piPair.nextNote", () => run(() => navigator.act("next"))),
 		vscode.commands.registerCommand("piPair.previousNote", () => run(() => navigator.act("previous"))),
 		vscode.commands.registerCommand("piPair.replyNote", () => run(() => navigator.act("reply"))),
+		vscode.commands.registerCommand("piPair.checkChanges", () => run(() => navigator.act("check"))),
 		vscode.commands.registerCommand("piPair.dismissNote", () => run(() => navigator.act("dismiss"))),
 		vscode.commands.registerCommand("piPair.dismissShow", () => presentation.dismissShow()),
 		vscode.commands.registerCommand("piPair.start", async () => {

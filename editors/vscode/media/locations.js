@@ -47,7 +47,7 @@
 		position.textContent = state.rows.length ? `${selected?.position ?? 0} / ${state.rows.length}` : 'Reply draft';
 		position.title = `${state.rows.length} notes in ${groups.size} files`;
 		for (const button of document.querySelectorAll('header button')) {
-			button.disabled = !!state.reply || !selected || (button.dataset.action === 'reply' && !!selected.error);
+			button.disabled = !!state.reply || !selected || (button.dataset.action === 'reply' && selected.unavailable) || (button.dataset.action === 'check' && !selected.guidance);
 		}
 		status.textContent = ''; status.hidden = true;
 		setText(get('note-location'), state.note ? `${state.note.path}:${range(state.note)}` : 'Select a location');
@@ -90,7 +90,7 @@
 	owners.addEventListener('change', () => send('owner', undefined, owners.value));
 	for (const button of document.querySelectorAll('header button')) button.addEventListener('click', () => {
 		const action = button.dataset.action;
-		send(action, ['reply', 'dismiss'].includes(action) ? state?.selected : undefined);
+		send(action, ['reply', 'dismiss', 'check'].includes(action) ? state?.selected : undefined);
 	});
 	// Entering the panel aims keys at the list; presenting notes never steals focus from the editor or terminal.
 	window.addEventListener('focus', () => { if (!state?.reply && document.activeElement === document.body) list.focus({ preventScroll: true }); });
@@ -106,9 +106,9 @@
 		}
 		const tag = event.target instanceof Element ? event.target.tagName : '';
 		if (state?.reply || event.altKey || event.ctrlKey || event.metaKey || ['TEXTAREA', 'SELECT', 'INPUT', 'BUTTON'].includes(tag)) return;
-		const action = ({ ArrowDown: 'next', n: 'next', ArrowUp: 'previous', p: 'previous', Enter: 'keep', d: 'dismiss', r: 'reply' })[event.key];
+		const action = ({ ArrowDown: 'next', n: 'next', ArrowUp: 'previous', p: 'previous', Enter: 'keep', d: 'dismiss', r: 'reply', c: 'check' })[event.key];
 		if (!action) return;
-		event.preventDefault(); send(action, ['keep', 'dismiss', 'reply'].includes(action) ? state?.selected : undefined);
+		event.preventDefault(); send(action, ['keep', 'dismiss', 'reply', 'check'].includes(action) ? state?.selected : undefined);
 	});
 	text.addEventListener('input', () => { updateSend(); sendReply('replyChange'); });
 	text.addEventListener('keydown', event => {

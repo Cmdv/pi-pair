@@ -29,7 +29,7 @@ test("Emacs installation matrix, schema conformance and real core RPC, without a
 	t.after(() => rmSync(cwd, { recursive: true, force: true }));
 	const note = { id: "one", path: "code.txt", start_line: 3, end_line: 3, note: "plain text", kind: "note" } as const;
 	const cases: { method: string; args: unknown; valid: boolean; count: number; buffers?: unknown }[] = [
-		{ method: "handshake", args: { version: 1, coreVersion: "test" }, valid: true, count: 0 },
+		{ method: "handshake", args: { version: 2, coreVersion: "test" }, valid: true, count: 0 },
 		{ method: "annotate", args: note, valid: true, count: 1 }, // line exists only in the unsaved buffer
 		{ method: "present", args: { annotations: [{ ...note, id: "shown" }, { ...note, id: "shown-2", start_line: 1, end_line: 1 }] }, valid: true, count: 3 },
 	];
@@ -81,7 +81,7 @@ test("Emacs installation matrix, schema conformance and real core RPC, without a
 		const schema = { handshake: handshakeRequestSchema, annotate: annotationSchema, present: presentSchema, show: showSchema,
 			buffer_state: bufferStateSchema, ask: askRequestSchema, diff: diffSchema, diff_close: diffCloseSchema }[method] ?? clearSchema;
 		assert.equal(Value.Check(schema, args), valid, `fixture ${i}`);
-		return { method: "input", id: `case-${i}`, title: `pi-pair:v1:${method}`, placeholder: JSON.stringify(args) };
+		return { method: "input", id: `case-${i}`, title: `pi-pair:v2:${method}`, placeholder: JSON.stringify(args) };
 	});
 	writeFileSync(join(cwd, "code.txt"), "one\ntwo\n");
 	writeFileSync(join(cwd, "requests.json"), JSON.stringify(requests));
@@ -112,7 +112,7 @@ test("Emacs installation matrix, schema conformance and real core RPC, without a
 	};
 	for (const installation of ["native", "inactive", "enabled"]) {
 		const result = replay(installation);
-		assert.equal(result.events.some((event: any) => event.title?.startsWith("pi-pair:v1:")), false);
+		assert.equal(result.events.some((event: any) => event.title?.startsWith("pi-pair:v2:")), false);
 		assert.equal(result.events.some((event: any) => event.type === "agent_start" || event.type === "extension_error"), false);
 	}
 	const result = replay("backend");
@@ -134,8 +134,7 @@ test("Emacs installation matrix, schema conformance and real core RPC, without a
 		}
 	}
 	const events: any[] = result.events;
-	assert.equal(events.filter(e => e.title === "pi-pair:v1:handshake").length, 1);
-	assert.equal(events.filter(e => e.title === "pi-pair:v1:clear").length, 1);
+	assert.equal(events.filter(e => e.title === "pi-pair:v2:handshake").length, 1);
 	assert.equal(events.some(e => e.type === "agent_start" || e.type === "extension_error" || e.notifyType === "warning"), false);
 	assert.equal(result.modified, true);
 	assert.equal(result.text, "one\ntwo\nunsaved\n");

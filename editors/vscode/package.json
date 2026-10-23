@@ -19,6 +19,7 @@
   "contributes": {
     "commands": [
       { "command": "piPair.start", "title": "Pi Pair: Start", "enablement": "isWorkspaceTrusted" },
+      { "command": "piPair.checkChanges", "title": "Pi Pair: Check My Changes", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
       { "command": "piPair.dismissNote", "title": "Pi Pair: Dismiss Note", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
       { "command": "piPair.openLocations", "title": "Pi Pair: Open Locations" },
       { "command": "piPair.replyNote", "title": "Pi Pair: Reply to Note…", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },

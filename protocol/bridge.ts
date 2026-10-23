@@ -10,7 +10,7 @@ const TIMEOUT = 5000;
 export type BridgeSend = (method: string, args: unknown, signal?: AbortSignal, timeout?: number) => Promise<unknown>;
 export type Owner = { id: string; root: string; signal: AbortSignal };
 export type BridgeMethod = (args: unknown, owner: Owner) => Promise<unknown>;
-const METHODS = new Set(["show", "annotate", "present", "clear", "open", "buffer_state", "diff", "diff_close"]);
+const METHODS = new Set(["show", "annotate", "present", "clear", "open", "buffer_state", "diff", "diff_close", "note_upsert", "note_status", "note_remove", "notes_show"]);
 const sessionId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9-]{36}$/.test(value);
 const requestId = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -107,7 +107,7 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 	});
 	options.signal?.addEventListener("abort", abort, { once: true });
 	socket.once("connect", () => {
-		try { wire.send({ type: "hello", version: 1, token: options.token, session, root }); } catch { wire.dispose(); }
+		try { wire.send({ type: "hello", version: 2, token: options.token, session, root }); } catch { wire.dispose(); }
 	});
 	await connected;
 	const send: BridgeSend = async (method, args, signal, timeout = TIMEOUT) => {
@@ -165,7 +165,7 @@ export async function listenBridge(options: { root: string; editor: string; meth
 		const timer = setTimeout(() => wire.dispose(), TIMEOUT);
 		const wire = channel(socket, (message) => {
 			if (!owner) {
-				if (!keys(message, ["type", "version", "token", "session", "root"]) || message.type !== "hello" || message.version !== 1 || !sessionId(message.session)
+				if (!keys(message, ["type", "version", "token", "session", "root"]) || message.type !== "hello" || message.version !== 2 || !sessionId(message.session)
 					|| typeof message.token !== "string" || !/^[a-f0-9]{64}$/.test(message.token)
 					|| !timingSafeEqual(Buffer.from(token), Buffer.from(message.token)) || typeof message.root !== "string" || !isAbsolute(message.root)) return wire.dispose();
 				let project: string;
@@ -200,19 +200,19 @@ export async function listenBridge(options: { root: string; editor: string; meth
 			last = id;
 			const reply = (result: unknown) => wire.send({ type: "response", session: owner!.id, id, result });
 			if (message.method === "handshake") {
-				if (!object(message.args) || !keys(message.args, ["version", "coreVersion"]) || message.args.version !== 1 || typeof message.args.coreVersion !== "string" || !message.args.coreVersion) {
+				if (!object(message.args) || !keys(message.args, ["version", "coreVersion"]) || message.args.version !== 2 || typeof message.args.coreVersion !== "string" || !message.args.coreVersion) {
 					reply(failure("Invalid or incompatible handshake."));
 					return;
 				}
 				const first = !negotiated;
 				negotiated = true;
-				reply({ version: 1, editor: options.editor, capabilities: [...Object.keys(methods), ...(options.noteReplies ? ["reply_enable"] : [])] });
+				reply({ version: 2, editor: options.editor, capabilities: [...Object.keys(methods), ...(options.noteReplies ? ["reply_enable"] : [])] });
 				if (first) options.onHandshake?.(owner);
 				return;
 			}
 			if (!negotiated) return reply(failure("Handshake required."));
 			if (message.method === "reply_enable" && options.noteReplies) {
-				if (!object(message.args) || !keys(message.args, ["version"]) || message.args.version !== 1) return reply(failure("Invalid reply negotiation."));
+				if (!object(message.args) || !keys(message.args, ["version"]) || message.args.version !== 2) return reply(failure("Invalid reply negotiation."));
 				replyReady = true; reply({ ok: true }); options.onRepliesReady?.(owner); return;
 			}
 			if (!Object.hasOwn(methods, message.method)) return reply(failure("Unsupported bridge method."));

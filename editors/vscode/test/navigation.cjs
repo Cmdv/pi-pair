@@ -46,7 +46,7 @@ exports.run = async () => {
 		return result;
 	} };
 	const host = { ...vscode, window, commands }, hooks = {}, store = presentationMethods(host, hooks);
-	const navigator = createNavigator(host, extension.extensionUri, store, (owner, id) => replies.compose(owner, id));
+	const navigator = createNavigator(host, extension.extensionUri, store, (owner, id) => replies.compose(owner, id), (owner, id, action) => replies.action(owner, id, action));
 	const replies = replyInputs(host, store, (owner, id) => navigator.replyInput(owner, id));
 	hooks.present = owner => navigator.reveal(owner, false); hooks.source = () => navigator.source();
 	const owner = { id: 'owner-one', root, signal: new AbortController().signal }, other = { ...owner, id: 'owner-two' };
@@ -81,6 +81,9 @@ exports.run = async () => {
 		assert.equal(vscode.workspace.getConfiguration('comments').get('openView'), 'firstFile');
 		assert.equal(requests.length, 0, 'navigation never prepares or submits a reply automatically');
 		const state = store.states.get(owner.id);
+		const upsert = annotation => store.methods.note_upsert({ plan: 'flow', note: { id: annotation.id, kind: 'guidance', path: annotation.path,
+			start_line: annotation.start_line, end_line: annotation.end_line, text: annotation.note } }, owner);
+		for (const annotation of annotations) assert.deepEqual(await upsert(annotation), { ok: true });
 		const send = async action => {
 			panels.at(-1).receive({ owner: owner.id, ...action });
 			await new Promise(resolve => setTimeout(resolve, 100));
@@ -89,12 +92,24 @@ exports.run = async () => {
 		assert.equal(vscode.window.visibleTextEditors.find(editor => editor.viewColumn === source.viewColumn).document.uri.fsPath, join(root, 'b.ts'));
 		await wait(() => dom(`document.getElementById('note-text').textContent.startsWith('Full note second')`));
 		assert.equal('thread' in state.notes.get('second'), false);
+		await wait(() => dom(`!document.querySelector('[data-action="check"]').disabled`));
+		await dom(`(() => { document.querySelector('[data-action="check"]').click(); return true; })()`);
+		await wait(() => dom(`document.getElementById('note-warning').textContent.includes('Busy fixture')`));
+		assert.equal(requests.at(-1).phase, 'check'); assert.equal(requests.at(-1).plan, 'flow');
 		await navigator.act('reply', owner.id, 'second');
 		await wait(() => dom(`!document.getElementById('reply').hidden`));
 		assert.equal(await dom(`['reply-send', 'reply-cancel'].every(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= document.defaultView.innerHeight; })`), true, 'reply controls fit inside the short notes pane');
 		await dom(`(() => { const text = document.getElementById('reply-text'); text.value = 'Native reply'; text.dispatchEvent(new document.defaultView.Event('input')); document.getElementById('reply-send').click(); return true; })()`);
 		await wait(() => dom(`document.getElementById('reply-error').textContent.includes('Busy fixture')`));
 		assert.equal(await dom(`document.getElementById('reply-text').value`), 'Native reply');
+		const b = state.notes.get('second'), a = state.notes.get('first'), cNote = state.notes.get('third');
+		assert.deepEqual(await upsert({ ...annotations[1], note: 'Updated B in place' }), { ok: true });
+		assert.equal(state.notes.get('second'), b); assert.equal(state.notes.get('first'), a); assert.equal(state.notes.get('third'), cNote);
+		await wait(() => dom(`document.getElementById('note-text').textContent === 'Updated B in place' && document.getElementById('reply-text').value === 'Native reply'`));
+		const bDoc = await vscode.workspace.openTextDocument(join(root, 'b.ts'));
+		const changeB = new vscode.WorkspaceEdit(); changeB.replace(bDoc.uri, new vscode.Range(1, 0, 1, bDoc.lineAt(1).text.length), 'const b = false;');
+		assert.equal(await vscode.workspace.applyEdit(changeB), true);
+		await wait(() => dom(`document.getElementById('note-warning').textContent.includes('may have moved') && !document.getElementById('reply-send').disabled`));
 		const retiredDraft = panels.at(-1).messages.findLast(message => message.reply)?.reply.token;
 		await dom(`(() => { document.getElementById('reply-text').dispatchEvent(new document.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()`);
 		await wait(() => dom(`document.getElementById('reply').hidden`));
@@ -107,6 +122,7 @@ exports.run = async () => {
 		await dom(`(() => { document.getElementById('reply-send').click(); return true; })()`);
 		await wait(() => dom(`document.getElementById('reply').hidden`));
 		assert.equal(requests.at(-1).text, 'Native reply');
+		assert.equal(requests.at(-1).context.unsaved, true); assert.match(requests.at(-1).context.text, /const b = false/);
 		await navigator.act('keep', owner.id, 'second');
 		const kept = vscode.window.tabGroups.all.flatMap(group => group.tabs).find(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.fsPath === join(root, 'b.ts'));
 		assert.equal(kept.isPreview, false);
@@ -135,6 +151,6 @@ exports.run = async () => {
 		assert.ok(vscode.window.tabGroups.all.flatMap(group => group.tabs).includes(kept));
 		await navigator.act('clear', other.id);
 		await wait(() => panels.at(-1).disposed);
-		writeFileSync(process.env.PI_PAIR_SMOKE_RESULT, JSON.stringify({ vscode: vscode.version, platform: process.platform, threeAreaLayout: true, localScriptReady: true, terminalFocusPreserved: true, crossFileNotes: true, wrappedInertNote: true, oneLineLocations: true, replyDraftRetained: true, replyControlsVisible: true, emptyPaneClosed: true, noSplitAccumulation: true, pinnedDirtyPreexistingTabsPreserved: true, hideReopenSelectionAndScroll: true, previewDisabledRespected: true, ownerOnlyClear: true, narrowRejected }));
+		writeFileSync(process.env.PI_PAIR_SMOKE_RESULT, JSON.stringify({ vscode: vscode.version, platform: process.platform, threeAreaLayout: true, localScriptReady: true, terminalFocusPreserved: true, crossFileNotes: true, v2NoteIdentity: true, editedNoteReply: true, inlineCheckWarning: true, wrappedInertNote: true, oneLineLocations: true, replyDraftRetained: true, replyControlsVisible: true, emptyPaneClosed: true, noSplitAccumulation: true, pinnedDirtyPreexistingTabsPreserved: true, hideReopenSelectionAndScroll: true, previewDisabledRespected: true, ownerOnlyClear: true, narrowRejected }));
 	} finally { replies.dispose(); navigator.dispose(); store.dispose(); terminal.dispose(); }
 };

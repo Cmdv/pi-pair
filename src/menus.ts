@@ -77,12 +77,23 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	}
 	const bold = (ctx: Ctx, text: string) => ctx.mode === "rpc" ? `**${text}**` : text; // Emacs renders a page's text as Markdown.
 
+	const noteRows = (ctx: Ctx, task?: string): MenuRow[] => {
+		const notes = Object.values(shell.work(ctx.cwd).notes).filter((note) => !task || note.task === task);
+		return notes.length ? [
+			{ label: "Show notes", action: () => shell.showNotes(ctx) },
+			...(notes.some((note) => note.kind === "guidance") ? [{ label: "Check my changes", action: async (): Promise<MenuAction> => {
+				await shell.checkNotes(ctx, notes.filter((note) => note.kind === "guidance").map((note) => note.id)); return "done";
+			} }] : []),
+		] : [];
+	};
+
 	// --- Home, Plan and Work ---
 	const home = (ctx: Ctx, to?: Destination): Promise<MenuResult> => via(to && (() => to.view === "work" ? workSection(ctx, to) : planSection(ctx, to)),
 		() => page(ctx, ["Pair"], () => [
 			{ label: "Plan", action: () => planSection(ctx) },
 			{ label: "Work", action: () => workSection(ctx) },
 			...(shell.on && !shell.planName && shell.ledger.has(shell.taskKey()) ? [{ label: LABEL.view, action: () => viewer(ctx, "view") }] : []),
+			...(shell.on && !shell.planName ? noteRows(ctx) : []),
 			...(shell.on ? [{ label: "Exit Pair", action: () => exit(ctx) }] : []),
 		]));
 	const workSection = (ctx: Ctx, to?: Destination) => via(to && (() => withPlan(ctx, to)), () => page(ctx, ["Pair", "Work"], () => [
@@ -154,7 +165,7 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 					rows.push({ label: "Add task", action: () => newTask(ctx) });
 					if (plan.tasks.length) rows.push({ label: "Discuss plan", action: () => discuss(ctx) });
 					if (plan.tasks.length > 1) rows.push({ label: "Change task order", action: () => reorder(ctx) });
-				} else rows.push({ label: "Edit plan", action: () => switchView(ctx, "plan") });
+				} else rows.push(...noteRows(ctx), { label: "Edit plan", action: () => switchView(ctx, "plan") });
 			}
 			if (view === "plan") rows.push({ label: "Plan options", action: () => planOptions(ctx, name) });
 			return rows;
@@ -184,7 +195,8 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 		};
 		return page(ctx, [...crumbsFor(view), `Task ${id}`], () => {
 			const { task } = find();
-			return taskActions(view, task, { progress: shell.work(ctx.cwd).progress[id] ?? {}, changes: shell.ledger.has(shell.taskKey(id)) }).map((action) => row(ctx, action, task));
+			return [...taskActions(view, task, { progress: shell.work(ctx.cwd).progress[id] ?? {}, changes: shell.ledger.has(shell.taskKey(id)) }).map((action) => row(ctx, action, task)),
+				...(view === "work" ? noteRows(ctx, id) : [])];
 		}, () => {
 			const { task, detail, text } = find();
 			const questions = view === "plan" ? detail.questions.map((item) => `- ${item.id}: ${item.text}${item.checked ? ` — ${answerOf(item)}` : ""}`).join("\n") : "";
@@ -362,8 +374,8 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	}
 	const remove = (ctx: Ctx, name: string) => page(ctx, ["Pair", "Plan", name, "Delete plan"], () => [{ label: "Delete plan", action: (): MenuAction => {
 		if (name === shell.planName) shell.canSwitch(ctx, undefined);
-		deletePlan(shell.file(ctx.cwd, name));
 		if (name === shell.planName) shell.leave(ctx);
+		deletePlan(shell.file(ctx.cwd, name));
 		return go(() => home(ctx, { view: "plan" }));
 	} }], () => `Delete ${name}? This removes its plan and Pair's progress and notes for it; project files and chat history stay.`);
 

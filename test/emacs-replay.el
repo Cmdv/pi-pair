@@ -99,19 +99,10 @@
                   (progn (pi-pair-menu) (error "Unavailable menu was sent"))
                 (user-error nil))))
           (when backend
-            (dolist (owner (list session peer))
-              (pi--annotate owner '((id . "real-clear") (path . "code.txt")
-                                   (start_line . 3) (end_line . 3)
-                                   (note . "Clear through real RPC") (kind . "note"))))
-            ;; Dismiss home without starting model activity, then clear via RPC.
             (cl-letf (((symbol-function 'pi--open-dialog)
                        (lambda (_session _request &rest args)
                          (funcall (plist-get args :callback) nil))))
-              (dolist (command '("/pair" "/pair --control clear all"))
-                (pi--request-sync session "prompt" `((message . ,command)))))
-            (unless (and (zerop (hash-table-count (pi-pair-annotations session)))
-                         (= 1 (hash-table-count (pi-pair-annotations peer))))
-              (error "Core clear violated annotation ownership"))))
+              (pi--request-sync session "prompt" '((message . "/pair"))))))
         (with-temp-file replies-file
           (insert (json-encode
                    `((replies . ,(vconcat (nreverse replies)))

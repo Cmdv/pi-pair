@@ -3,6 +3,8 @@ import type * as VSCode from "vscode";
 import type { BridgeMethod, Owner } from "../../../protocol/bridge.ts";
 import { checkBatch, checkClear, checkRange, type Annotation, type Range } from "../../../protocol/presentation.ts";
 import { documentRange, projectDocument } from "./documents.ts";
+import { checkUpsert, checkStatus, checkRemove } from "../../../protocol/notes.ts";
+import { lineCount } from "../../../protocol/lines.ts";
 
 export type Location = {
 	source: Range | Annotation;
@@ -14,6 +16,9 @@ export type Location = {
 	context: string;
 	stale?: string;
 	unavailable?: string;
+	plan?: string | null;
+	kind?: "guidance" | "change";
+	warning?: string;
 };
 export type Presentation = {
 	owner: Owner;
@@ -78,21 +83,25 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 			value.shown.some((entry) => key(entry.uri) === key(active.document.uri))));
 		changed.fire();
 	}
-	async function prepare(owner: Owner, source: Range | Annotation): Promise<Location> {
+	async function prepare(owner: Owner, source: Range | Annotation, approximate = false): Promise<Location> {
 		const doc = await projectDocument(vscode, owner, source.path);
-		const range = documentRange(vscode, doc, source.start_line, source.end_line);
+		const count = lineCount(doc.getText());
+		const start = approximate ? Math.min(source.start_line, count) : source.start_line;
+		const end = approximate ? Math.min(source.end_line, count) : source.end_line;
+		const range = documentRange(vscode, doc, start, end);
 		return { source, uri: doc.uri, range, start: doc.offsetAt(range.start), end: doc.offsetAt(range.end),
-			text: doc.getText(range), context: context(doc, range) };
+			text: doc.getText(range), context: context(doc, range), ...(end !== source.end_line ? { stale: "This note's location may have moved." } : {}) };
 	}
 	async function validate(owner: Owner, entry: Location) {
 		const doc = await projectDocument(vscode, owner, entry.source.path);
-		const range = documentRange(vscode, doc, entry.source.start_line, entry.source.end_line);
-		if (key(doc.uri) !== key(entry.uri) || doc.getText(range) !== entry.text || context(doc, range) !== entry.context) {
-			entry.stale = "The source location or captured context changed; request a new explanation.";
-			throw new Error(entry.stale);
-		}
-		if (entry.stale) throw new Error(entry.stale);
-		entry.range = range; entry.start = doc.offsetAt(range.start); entry.end = doc.offsetAt(range.end);
+		const note = "id" in entry.source;
+		const count = lineCount(doc.getText());
+		const start = note ? Math.min(entry.source.start_line, count) : entry.source.start_line;
+		const end = note ? Math.min(entry.source.end_line, count) : entry.source.end_line;
+		const range = documentRange(vscode, doc, start, end);
+		if (key(doc.uri) !== key(entry.uri) || doc.getText(range) !== entry.text || context(doc, range) !== entry.context) entry.stale = "The code changed; this note's location may have moved.";
+		if (entry.stale && !note) throw new Error(entry.stale);
+		entry.uri = doc.uri; entry.range = range; entry.start = doc.offsetAt(range.start); entry.end = doc.offsetAt(range.end);
 		entry.unavailable = undefined;
 		return doc;
 	}
@@ -148,6 +157,37 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 		catch (error) { return { ok: false, error: (error as Error).message }; }
 	};
 	const methods = {
+		note_upsert: method(async (args, owner) => {
+			const { plan, note } = checkUpsert(args), value = state(owner), revision = ++value.revision;
+			const source: Annotation = { id: note.id, path: note.path, start_line: note.start_line, end_line: note.end_line, note: note.text, kind: "note" };
+			const entry = await prepare(owner, source, true);
+			check(owner);
+			if (states.get(owner.id) !== value || value.revision !== revision) throw new Error("This note update was superseded.");
+			const old = value.notes.get(note.id);
+			entry.plan = plan; entry.kind = note.kind;
+			if (old && old.plan === plan) { Object.assign(old, entry, { stale: entry.stale, unavailable: undefined, warning: undefined }); value.notes.set(note.id, old); }
+			else value.notes.set(note.id, entry);
+			value.selected ??= note.id;
+			paint();
+		}),
+		note_status: method(async (args, owner) => {
+			const status = checkStatus(args), entry = state(owner).notes.get(status.id);
+			if (entry?.plan === status.plan) entry.warning = status.warning;
+			paint();
+		}),
+		note_remove: method(async (args, owner) => {
+			const { plan, ids } = checkRemove(args), value = state(owner); ++value.revision;
+			for (const id of ids) if (value.notes.get(id)?.plan === plan) value.notes.delete(id);
+			if (value.selected && !value.notes.has(value.selected)) value.selected = value.notes.keys().next().value;
+			paint();
+		}),
+		notes_show: method(async (args, owner) => {
+			if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length) throw new Error("Invalid Show notes request.");
+			const value = state(owner), entry = value.notes.get(value.selected ?? "") ?? value.notes.values().next().value;
+			if (!entry) throw new Error("There are no notes to show.");
+			await reveal(value, entry, owner);
+			await hooks.present?.(owner.id);
+		}),
 		show: method((args, owner) => install(args, owner, "show")),
 		annotate: method((args, owner) => install(args, owner, "annotate")),
 		present: method((args, owner) => install(args, owner, "present")),
@@ -166,14 +206,14 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 				for (const change of event.contentChanges) {
 					const end = change.rangeOffset + change.rangeLength;
 					if (end < entry.start || (end === entry.start && (change.rangeLength > 0 || change.text.endsWith("\n")))) shift += change.text.length - change.rangeLength;
-					else if (change.rangeOffset <= entry.end) entry.stale = "The referenced code was edited; request a new explanation.";
+					else if (change.rangeOffset <= entry.end) entry.stale = "The code was edited; this note's location may have moved.";
 				}
 				entry.start += shift; entry.end += shift;
 				if (!entry.stale) {
 					const start = event.document.positionAt(entry.start), end = event.document.positionAt(entry.end);
 					entry.source = { ...entry.source, start_line: start.line + 1, end_line: end.line + 1 };
 					entry.range = documentRange(vscode, event.document, entry.source.start_line, entry.source.end_line);
-					if (event.document.getText(entry.range) !== entry.text) entry.stale = "The referenced lines changed; request a new explanation.";
+					if (event.document.getText(entry.range) !== entry.text) entry.stale = "The lines changed; this note's location may have moved.";
 					else entry.context = context(event.document, entry.range);
 				}
 			}
@@ -208,6 +248,7 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 	subscriptions.push(watcher, watcher.onDidChange(fileChanged), watcher.onDidDelete(fileChanged), watcher.onDidCreate(fileChanged));
 	return {
 		methods, states: states as ReadonlyMap<string, Presentation>, onDidChange: changed.event,
+		warn(owner: string, id: string, warning: string) { const entry = states.get(owner)?.notes.get(id); if (entry) entry.warning = warning; paint(); },
 		async select(ownerId: string, id: string, preserveFocus = true) {
 			const value = states.get(ownerId), entry = value?.notes.get(id);
 			if (!value || !entry) throw new Error("This Pair note is no longer available.");
@@ -225,7 +266,7 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 			try {
 				const doc = await validate(value.owner, entry);
 				if (states.get(ownerId) !== value || value.notes.get(id) !== entry) throw new Error("This note was replaced.");
-				return { entry, context: { path: entry.source.path, start_line: entry.source.start_line, end_line: entry.source.end_line, text: doc.getText(entry.range), unsaved: doc.isDirty } };
+				return { entry, context: { path: entry.source.path, start_line: entry.range.start.line + 1, end_line: entry.range.end.line + 1, text: doc.getText(entry.range), unsaved: doc.isDirty } };
 			} catch (error) { entry.unavailable = (error as Error).message; paint(); throw error; }
 		},
 		async keep(ownerId: string, id: string) {

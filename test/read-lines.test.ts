@@ -112,7 +112,7 @@ async function extension(t: { after: (fn: () => void) => void }, capabilities: s
 	const entries = on ? [{ type: "custom", customType: "pi-pair", data: { on: true } }] : [];
 	const ctx = { cwd, mode: "rpc", hasUI: true,
 		ui: { setStatus() {}, setWidget() {}, notify() {},
-			input: async (title: string) => title === "pi-pair:v1:handshake" ? JSON.stringify({ version: 1, editor: "test", capabilities }) : undefined },
+			input: async (title: string) => title === "pi-pair:v2:handshake" ? JSON.stringify({ version: 2, editor: "test", capabilities }) : undefined },
 		sessionManager: { getBranch: () => entries, getLeafId: () => null, getSessionId: () => "test", getSessionFile: () => "/sessions/s.jsonl" } };
 	handlers.get("session_start")({}, ctx);
 	await new Promise((resolve) => setTimeout(resolve, 10)); // The handshake settles.

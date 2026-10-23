@@ -24,11 +24,13 @@ export async function checkFeedback(files: string[], baselines: Record<string, s
 		const unsaved = files.filter((path) => state[path]);
 		if (unsaved.length) return { ok: false, reason: "unsaved", paths: unsaved };
 	} catch (error) { return { ok: false, reason: "unverified", message: `Editor state could not be verified: ${(error as Error).message}` }; }
-	const snapshot: Snapshot = {};
+	const snapshot: Snapshot = Object.create(null);
 	try {
 		for (const path of files) {
 			const bytes = await io.read(path);
-			snapshot[path] = { digest: bytes ? sha256(bytes) : null, text: bytes ? bytes.toString("utf8") : null };
+			const text = bytes ? new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) : null;
+			if (text?.includes("\0")) throw new Error(`${path} is not a text source file.`);
+			snapshot[path] = { digest: bytes ? sha256(bytes) : null, text };
 		}
 	} catch (error) { return { ok: false, reason: "unverified", message: `A file could not be read: ${(error as Error).message}` }; }
 	const same = files.every((path) => Object.hasOwn(baselines, path) && baselines[path] === snapshot[path].digest);

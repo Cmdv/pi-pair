@@ -354,6 +354,7 @@ CREATED means this source window was split solely for the preview."
 (defvar-keymap pi-note-map
   :doc "Temporary controls while an annotation note is visible."
   "r" #'pi-note-reply
+  "c" #'pi-note-check
   "d" #'pi-note-dismiss
   "l" #'pi-note-list
   "C-g" #'pi-note-close)
@@ -449,7 +450,7 @@ floating frame is gone."
   (add-hook 'window-selection-change-functions #'pi--note-leave)
   (add-hook 'window-buffer-change-functions #'pi--note-leave))
 
-(defconst pi--note-controls "r reply · d dismiss · l list · C-g close/open")
+(defconst pi--note-controls "r reply · c check my changes · d dismiss · l list · C-g close/open")
 
 (define-derived-mode pi-note-view-mode special-mode "Pi note"
   "Read a note in a source-local pane, with the usual note controls."
@@ -639,7 +640,9 @@ echo area is the last resort when the code is not visible."
   (pi--note-hide)
   (setq pi--note-active overlay pi--note-window (selected-window)
         pi--note-explicit explicit)
-  (let* ((text (overlay-get overlay 'pi-note))
+  (let* ((text (concat (when-let ((warning (overlay-get overlay 'pi-warning)))
+                         (unless (string-empty-p warning) (concat warning "\n\n")))
+                       (overlay-get overlay 'pi-note)))
          (buffer (overlay-buffer overlay))
          (source (if (eq (window-buffer) buffer) (selected-window)
                    (get-buffer-window buffer)))
@@ -786,18 +789,17 @@ the list.  Otherwise dismiss the note entirely."
          (when (pi--note-current) (pi--note-show note t)))))))
 
 (defun pi-note-dismiss ()
-  "Dismiss this annotation's local display, then visit the next one.
-The core's history is kept."
+  "Dismiss this note from the current plan, then visit the next one."
   (interactive)
   (let* ((current (or (pi--note-current) (user-error "No note here")))
          (notes (pi--notes-sorted (overlay-get current 'pi-session)))
          (next (or (cadr (memq current notes)) (car notes))))
-    (pi--note-delete current)
+    (pi-pair--act-on-note current "dismiss")
     (unless (eq next current) (pi--note-visit next))))
 
 ;; ── Locations pane ───────────────────────────────────────
 
-(defconst pi--locations-controls "n/p preview · RET keep/open · r reply · d dismiss · Esc clear/close")
+(defconst pi--locations-controls "n/p preview · RET keep/open · r reply · c check my changes · d dismiss · Esc close")
 
 (defvar-keymap pi-locations-mode-map
   :doc "Keys for the annotation locations pane."
@@ -811,6 +813,7 @@ The core's history is kept."
   "<up>" #'pi-locations-previous
   "RET" #'pi-locations-visit
   "r" #'pi-locations-reply
+  "c" #'pi-note-check
   "d" #'pi-locations-dismiss
   "<escape>" #'pi-locations-quit)
 
@@ -943,9 +946,11 @@ NOTE, when given, starts selected.  The pane never takes focus itself."
           (pi--preview-prune session))
       (when buffer
         (with-current-buffer buffer
-          (let ((line (line-number-at-pos)))
+          (let ((line (line-number-at-pos)) (selected (get-text-property (point) 'pi-location)))
             (pi--locations-render session)
-            (forward-line (1- line))
+            (if-let ((row (and selected (text-property-any (point-min) (point-max) 'pi-location selected))))
+                (goto-char row)
+              (forward-line (1- line)))
             (pi--locations-select (or (get-text-property (point) 'pi-location)
                                       (save-excursion (pi--locations-step -1 t))))))))))
 
@@ -1004,7 +1009,7 @@ Return the row's annotation, or nil at the list's edge."
       (select-window (pi--note-preview-window preview)))))
 
 (defun pi-locations-quit ()
-  "Dismiss this session's notes and highlights everywhere, then close previews."
+  "Close this session's note display and highlights, keeping its stored notes."
   (interactive)
   (let ((session (pi--current-session)))
     (pi-clear-highlight session)
@@ -1023,7 +1028,7 @@ Return the row's annotation, or nil at the list's edge."
   (interactive)
   (let ((note (or (pi--note-current) (user-error "No location here")))
         (buffer (current-buffer)))
-    (pi--note-delete note)
+    (pi-pair--act-on-note note "dismiss")
     ;; Dismissing the last note closed the pane and killed this buffer.
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
@@ -1049,19 +1054,25 @@ Moving the selection shows each location, and its note, in the window above."
     (pi--reply-to-note overlay)))
 
 (defvar-local pi--context-note nil
-  "Reply context as (NOTE START-MARKER END-MARKER), owned by Pair.")
+  "Reply context as (PATH START-MARKER END-MARKER), owned by Pair.")
 
-(defun pi--note-context (session note start end)
-  "Format NOTE and the current source between START and END for SESSION."
+(defun pi--note-context (session path start end)
+  "Capture the live source between START and END for SESSION, including unsaved text."
   (unless (and (marker-buffer start) (eq (marker-buffer start) (marker-buffer end)))
     (user-error "The note's source buffer was closed; cancel or reopen this reply"))
   (with-current-buffer (marker-buffer start)
     (save-restriction
       (widen)
-      (format "Reply to note:\n%s\n\n@%s lines %d-%d:\n```\n%s\n```"
-              note (file-relative-name buffer-file-name (pi-session-directory session))
-              (line-number-at-pos start) (line-number-at-pos (max start (1- end)))
-              (buffer-substring-no-properties start end)))))
+      (let ((file (file-truename buffer-file-name))
+            (target (concat (file-name-as-directory (pi-session-directory session)) path)))
+        (unless (and (pi--safe-relative-path-p path)
+                     (file-in-directory-p file (pi-session-directory session))
+                     (or (equal file (file-truename target)) (file-equal-p file target)))
+          (user-error "The note's source file changed or is outside this project"))
+        `((path . ,path) (start_line . ,(line-number-at-pos start))
+          (end_line . ,(line-number-at-pos (max start (1- end))))
+          (text . ,(buffer-substring-no-properties start end))
+          (unsaved . ,(if (buffer-modified-p) t :json-false)))))))
 
 (defun pi--reply-to-note (annotation)
   "Compose a reply to ANNOTATION, reusing its visible locations pane.
@@ -1069,25 +1080,89 @@ Recapture the live source at send."
   (let* ((session (overlay-get annotation 'pi-session))
          (window (when-let ((locations (pi--locations-buffer session)))
                    (get-buffer-window locations)))
+         (id (overlay-get annotation 'pi-id))
+         (plan (or (overlay-get annotation 'pi-plan) :json-null))
+         (prepared (pi-pair--act-on-note annotation "prepare"))
          (begin (overlay-start annotation))
          (end (overlay-end annotation))
-         (note (list (overlay-get annotation 'pi-note)
+         (note (list (alist-get 'path (overlay-get annotation 'pi-location))
                      (copy-marker begin) (copy-marker end t)))
          (label (format "%s lines %d-%d"
-                        (file-relative-name buffer-file-name (pi-session-directory session))
+                        (car note)
                         (line-number-at-pos begin t)
                         (line-number-at-pos (max begin (1- end)) t)))
          buffer)
     (unwind-protect
         (progn
           (setq buffer (pi--compose-context
-                        session label (lambda () (apply #'pi--note-context session note)) begin end window))
+                        session label "" begin end window))
           (with-current-buffer buffer
-            (setq pi--context-note note pi--context-title "Reply to note · ")
+            (setq pi--context-note note pi--context-title "Reply to note · "
+                  pi--context-send-function
+                  (lambda (text)
+                    (when (string-empty-p text) (user-error "Write a reply before sending"))
+                    (pi-pair--note-action session
+                                          `((phase . "submit") (plan . ,plan) (note . ,id)
+                                            (token . ,(alist-get 'token prepared)) (text . ,text)
+                                            (context . ,(apply #'pi--note-context session note))))))
             (add-hook 'kill-buffer-hook
                       (lambda () (mapc (lambda (marker) (set-marker marker nil)) (cdr note))) nil t)))
       (unless buffer
         (mapc (lambda (marker) (set-marker marker nil)) (cdr note))))))
+
+(defun pi-pair--note-plan-p (plan)
+  "Return non-nil for a v2 PLAN identity, including work without a plan."
+  (or (eq plan :json-null)
+      (and (stringp plan) (string-match-p "\\`[a-z0-9]+\\(?:-[a-z0-9]+\\)*\\'" plan))))
+
+(defun pi-pair--upsert-note (session args)
+  "Validate v2 note ARGS and update its overlay in SESSION without moving focus."
+  (pi--adapter-fields args '(plan note))
+  (let* ((plan (alist-get 'plan args)) (note (alist-get 'note args))
+         (id (alist-get 'id note)) (kind (alist-get 'kind note)))
+    (pi--adapter-fields note (if (assq 'task note) '(id kind path start_line end_line text task)
+                              '(id kind path start_line end_line text)))
+    (unless (and (pi-pair--note-plan-p plan) (stringp id) (< 0 (length id) 257)
+                 (member kind '("guidance" "change"))
+                 (or (not (assq 'task note)) (and (stringp (alist-get 'task note))
+                                                (string-match-p "\\`[0-9]+\\'" (alist-get 'task note)))))
+      (user-error "Invalid note identity"))
+    (let ((start (alist-get 'start_line note)) (end (alist-get 'end_line note)))
+      (unless (and (integerp start) (integerp end) (<= 1 start end 9007199254740991))
+        (user-error "Invalid note range"))
+      (let* ((first (pi--range-location session `((path . ,(alist-get 'path note)) (start_line . 1) (end_line . 1)) t))
+             (last (with-current-buffer (car first)
+                     (max 1 (line-number-at-pos (max (point-min) (1- (point-max))))))))
+        (pi--annotate session `((id . ,id) (kind . "note") (path . ,(alist-get 'path note))
+                               (start_line . ,(min start last)) (end_line . ,(min end last))
+                               (note . ,(alist-get 'text note))))
+        (let ((overlay (gethash id (pi-pair-annotations session))))
+          (overlay-put overlay 'pi-plan plan)
+          (overlay-put overlay 'pi-kind kind)
+          (overlay-put overlay 'pi-warning (when (> end last) "This note's location may have moved.")))))))
+
+(defun pi-pair--note-warning (note text)
+  "Show TEXT on NOTE, without changing its explanation or any draft."
+  (overlay-put note 'pi-warning text)
+  (pi--locations-refresh (overlay-get note 'pi-session))
+  (when (and (eq note pi--note-active) (window-live-p pi--note-window))
+    (with-selected-window pi--note-window (pi--note-show note t))))
+
+(defun pi-pair--act-on-note (note phase)
+  "Perform PHASE on NOTE; a refusal stays inline and affects only this action."
+  (condition-case err
+      (pi-pair--note-action (overlay-get note 'pi-session)
+                            `((phase . ,phase) (plan . ,(or (overlay-get note 'pi-plan) :json-null))
+                              (note . ,(overlay-get note 'pi-id))))
+    (error (pi-pair--note-warning note (error-message-string err))
+           (signal (car err) (cdr err)))))
+
+(defun pi-note-check ()
+  "Check saved changes for this guidance note; never save or queue a request."
+  (interactive)
+  (let ((note (or (pi--note-current) (user-error "No note here"))))
+    (unless (equal (overlay-get note 'pi-kind) "guidance") (user-error "This is not a guidance note"))
+    (pi-pair--act-on-note note "check")))
 
 (defun pi--range-location (session args &optional preview)
   "Validate ARGS for SESSION; return (BUFFER BEGIN END).
@@ -1125,9 +1200,9 @@ PREVIEW keeps newly opened annotation buffers disposable."
   (let ((id (alist-get 'id args))
         (note (alist-get 'note args)))
     (pcase-let ((`(,buffer ,begin ,finish) (or location (pi--annotation-location session args))))
-      (when-let ((old (gethash id (pi-pair-annotations session))))
-        (pi--note-delete old t))
-      (let ((overlay (make-overlay begin finish buffer nil t)))
+      (let ((overlay (gethash id (pi-pair-annotations session))))
+        (if overlay (pi--note-delete overlay t)
+          (setq overlay (make-overlay begin finish buffer nil t)))
         (overlay-put overlay 'face 'pi-note-highlight)
         (overlay-put overlay 'priority 90)
         (overlay-put overlay 'pi-note note)

@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import wire from "../protocol/v1.schema.json" with { type: "json" };
+import wire from "../protocol/v2.schema.json" with { type: "json" };
 import type { Answers, Question } from "./ask.ts";
 import type { Diff } from "../protocol/diff.ts";
 
@@ -15,8 +15,8 @@ export type BufferState = { path: string; open: boolean; modified: boolean };
 
 // JSON is the shared contract; these wrappers supply TypeScript types without
 // copying validation rules into a second implementation.
-export const handshakeRequestSchema = Type.Unsafe<{ version: 1; coreVersion: string }>(wire.$defs.handshakeRequest);
-export const handshakeReplySchema = Type.Unsafe<{ version: 1; editor: string; capabilities: string[]; showWhenOff?: boolean }>(wire.$defs.handshakeReply);
+export const handshakeRequestSchema = Type.Unsafe<{ version: 2; coreVersion: string }>(wire.$defs.handshakeRequest);
+export const handshakeReplySchema = Type.Unsafe<{ version: 2; editor: string; capabilities: string[]; showWhenOff?: boolean }>(wire.$defs.handshakeReply);
 export const annotationSchema = Type.Unsafe<Annotation>(wire.$defs.annotateRequest);
 export const presentSchema = Type.Object({ annotations: Type.Array(annotationSchema, { minItems: 1 }) }, { additionalProperties: false });
 export const clearSchema = Type.Unsafe<Clear>(wire.$defs.clearRequest);

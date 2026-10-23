@@ -22,8 +22,8 @@ test("RPC transport sends JSON and handles failed replies", async () => {
 	assert.deepEqual(await send("clear", { all: true }, signal), { ok: true });
 	assert.deepEqual(await send("ask", {}, signal, 0), { ok: true });
 	assert.deepEqual(calls, [
-		["pi-pair:v1:clear", '{"all":true}', { signal, timeout: 5000 }],
-		["pi-pair:v1:ask", "{}", { signal, timeout: 0 }],
+		["pi-pair:v2:clear", '{"all":true}', { signal, timeout: 5000 }],
+		["pi-pair:v2:ask", "{}", { signal, timeout: 0 }],
 	]);
 	reply = undefined;
 	await assert.rejects(send("clear", {}), /cancelled or timed out/);
@@ -86,11 +86,11 @@ test("buffer_state accepts host-absolute targets and refuses incomplete, reorder
 	for (const path of ["/bad\npath", "../escape", "vscode://host/file", "C:relative"]) await assert.rejects(bufferState(async () => assert.fail("invalid paths never reach the editor"), [path]));
 });
 
-test("handshake negotiates v1 and validates the reply", async () => {
-	const valid = { version: 1, editor: "test", capabilities: ["annotate"] };
+test("handshake negotiates v2 and validates the reply", async () => {
+	const valid = { version: 2, editor: "test", capabilities: ["annotate"] };
 	const reported = await handshake(async (method, args) => {
 		assert.equal(method, "handshake");
-		assert.deepEqual(args, { version: 1, coreVersion: "0.1.0" });
+		assert.deepEqual(args, { version: 2, coreVersion: "0.1.0" });
 		return valid;
 	}, "0.1.0");
 	assert.deepEqual(reported, { capabilities: new Set(["annotate"]), showWhenOff: false });
@@ -99,7 +99,7 @@ test("handshake negotiates v1 and validates the reply", async () => {
 	for (const reply of [
 		null,
 		{},
-		{ ...valid, version: 2 },
+		{ ...valid, version: 1 },
 		{ ...valid, editor: 42 },
 		{ ...valid, capabilities: [42] },
 		{ ...valid, showWhenOff: "yes" },

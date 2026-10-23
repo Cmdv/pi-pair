@@ -87,6 +87,25 @@ test("annotate upserts without opening; present, clear, dismissal and teardown a
 	assert.equal(f.view.states.get(f.other.id)!.notes.size, 1);
 });
 
+test("v2 updates keep note identity and selection; statuses and removals cannot affect another plan", async (t) => {
+	const f = fixture(t);
+	const upsert = (id: string, text = id) => f.view.methods.note_upsert({ plan: "flow", note: { id, kind: "guidance", path: "a.ts", start_line: 2, end_line: 2, text } }, f.owner);
+	for (const id of ["a", "b", "c"]) assert.deepEqual(await upsert(id), { ok: true });
+	const state = f.view.states.get(f.owner.id)!, b = state.notes.get("b")!, a = state.notes.get("a"), c = state.notes.get("c");
+	await f.view.select(f.owner.id, "b"); const opened = f.shown.length;
+	assert.deepEqual(await upsert("b", "B updated"), { ok: true });
+	assert.equal(state.notes.get("b"), b); assert.equal(state.selected, "b"); assert.equal(f.shown.length, opened);
+	assert.equal(state.notes.get("a"), a); assert.equal(state.notes.get("c"), c);
+	assert.equal((b.source as any).note, "B updated");
+	await f.view.methods.note_status({ plan: "other", id: "b", warning: "Wrong" }, f.owner);
+	assert.equal(b.warning, undefined);
+	await f.view.methods.note_status({ plan: "flow", id: "b", warning: "Save first" }, f.owner);
+	assert.equal(b.warning, "Save first");
+	await f.view.methods.note_remove({ plan: "other", ids: ["b"] }, f.owner); assert.equal(state.notes.size, 3);
+	await f.view.methods.note_remove({ plan: "flow", ids: ["b"] }, f.owner); assert.deepEqual([...state.notes.keys()], ["a", "c"]);
+	assert.equal((await f.view.methods.note_upsert({ plan: "flow", note: { id: "bad", kind: "guidance", path: "../escape", start_line: 1, end_line: 1, text: "Bad" } }, f.owner) as any).ok, false);
+});
+
 test("temporary show replaces atomically, has no notes, survives persistent clear and dismisses only in the source context", async (t) => {
 	const f = fixture(t), ranges = [{ path: "a.ts", start_line: 2, end_line: 2 }];
 	assert.deepEqual(await f.view.methods.show({ ranges }, f.owner), { ok: true });
@@ -111,7 +130,11 @@ test("anchors move for edits before code and become visibly stale on replacement
 	f.change(doc, entry.start, 5, "other");
 	assert.match(entry.stale!, /edited/);
 	assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 0);
-	await assert.rejects(f.view.select(f.owner.id, "first"), /new explanation|edited/);
+	await f.view.select(f.owner.id, "first");
+	const captured = await f.view.capture(f.owner.id, "first");
+	assert.match(captured.context.text, /other/);
+	assert.equal(captured.context.unsaved, true);
+	assert.match(entry.stale!, /may have moved/);
 	assert.equal(f.view.states.get(f.owner.id)!.notes.get("first"), entry);
 });
 
@@ -125,7 +148,8 @@ test("close/reopen revalidates context and boundaries; missing files remain unav
 	const reopened = f.docs.findLast((doc) => doc.uri.fsPath === join(f.root, "a.ts"));
 	reopened.isClosed = true; f.events.closed.fire(reopened); f.editors.splice(0);
 	writeFileSync(join(f.root, "a.ts"), "unrelated\ntext\n");
-	await assert.rejects(f.view.select(f.owner.id, "first"), /context changed/);
+	await f.view.select(f.owner.id, "first");
+	assert.match((await f.view.capture(f.owner.id, "first")).context.text, /text/);
 	assert.ok(entry.stale);
 	unlinkSync(join(f.root, "b.ts")); f.events.files.fire(f.host.Uri.file(join(f.root, "b.ts"))); await f.settle();
 	await assert.rejects(f.view.select(f.owner.id, "second"), /ENOENT|changed location|file/);

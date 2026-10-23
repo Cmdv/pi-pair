@@ -13,6 +13,7 @@ export const noteSchema = Type.Object({
 	start_line: Type.Integer({ minimum: 1 }),
 	end_line: Type.Integer({ minimum: 1 }),
 	text: Type.String(),
+	files: Type.Optional(Type.Array(Type.String(), { uniqueItems: true })),
 	/** Guidance only: the digest of each relevant file as last given to the model (null: the file did not exist). */
 	baselines: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]))),
 }, { additionalProperties: false });
@@ -24,6 +25,7 @@ export function checkNote(note: Note, key = note.id): Note {
 	if (!isProjectPath(note.path) || note.end_line < note.start_line) throw new Error("A note needs a project path and positive inclusive lines.");
 	if (!note.text.trim()) throw new Error("A note needs text.");
 	if (note.kind === "change" && note.baselines) throw new Error("Only guidance notes carry comparison baselines.");
+	if (note.files && !note.files.every(isProjectPath)) throw new Error("Guidance files must use project paths.");
 	if (note.baselines && !Object.keys(note.baselines).every((path) => isProjectPath(path))) throw new Error("Baselines must use project paths.");
 	return note;
 }
@@ -44,7 +46,7 @@ export function removeNote(notes: Notes, id: string): Notes {
 	return rest;
 }
 /** Files whose saved state matters to a Check on this note: its own and any others recorded for the guidance. */
-export const relevantFiles = (note: Note) => [...new Set([note.path, ...Object.keys(note.baselines ?? {})])];
+export const relevantFiles = (note: Note) => [...new Set([note.path, ...(note.files ?? []), ...Object.keys(note.baselines ?? {})])];
 /** After a completed assessment: each assessed file's baseline becomes the version assessed, not anything newer. */
 export function advanceBaselines(notes: Notes, id: string, snapshot: Snapshot): Notes {
 	const note = notes[id];

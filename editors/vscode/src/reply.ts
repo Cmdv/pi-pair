@@ -16,13 +16,22 @@ export function replyInputs(vscode: typeof VSCode, store: Store, createInput?: (
 			routes.delete(owner.id);
 			if (current?.owner === owner.id) current.input.validationMessage = "This Pi session disconnected. Copy or cancel this retained reply; it will not be redirected.";
 		},
+		async action(owner: string, id: string, phase: "check" | "dismiss") {
+			const route = routes.get(owner), entry = store.states.get(owner)?.notes.get(id);
+			if (!route || !entry) throw new Error("The note's Pi session is unavailable.");
+			try {
+				const result = checkReplyResult(await route({ phase, plan: entry.plan ?? null, note: id }));
+				if (!result.ok) throw new Error(result.error);
+				store.warn(owner, id, "");
+			} catch (error) { store.warn(owner, id, (error as Error).message); throw error; }
+		},
 		async compose(owner: string, id: string) {
 			if (current) { current.input.show(); throw new Error("Finish or cancel the existing note reply before opening another."); }
 			const route = routes.get(owner);
 			if (!route) throw new Error("This Pi backend has not enabled note replies. Restart both integrations after upgrading.");
 			const captured = await store.capture(owner, id);
-			const prepared = checkReplyResult(await route({ phase: "prepare", note: id }));
-			if (!prepared.ok) throw new Error(prepared.error);
+			const prepared = checkReplyResult(await route({ phase: "prepare", plan: captured.entry.plan ?? null, note: id }));
+			if (!prepared.ok) { store.warn(owner, id, prepared.error); throw new Error(prepared.error); }
 			if (!prepared.token) throw new Error("Pi did not provide a reply identity.");
 			if (routes.get(owner) !== route || store.states.get(owner)?.notes.get(id) !== captured.entry) throw new Error("This note/session changed before the reply opened.");
 			const key = `${owner}\0${id}`, input = createInput ? await createInput(owner, id) : vscode.window.createInputBox();
@@ -44,7 +53,7 @@ export function replyInputs(vscode: typeof VSCode, store: Store, createInput?: (
 					try {
 						if (routes.get(owner) !== route || store.states.get(owner)?.notes.get(id) !== captured.entry) throw new Error("This note/session was replaced. Reply retained; nothing was sent.");
 						const { context } = await store.capture(owner, id);
-						const result = checkReplyResult(await route({ phase: "submit", note: id, token: prepared.token!, text: input.value, context }));
+						const result = checkReplyResult(await route({ phase: "submit", plan: captured.entry.plan ?? null, note: id, token: prepared.token!, text: input.value, context }));
 						if (!result.ok) throw new Error(result.error);
 						drafts.delete(key);
 						if (current?.input === input) input.hide();

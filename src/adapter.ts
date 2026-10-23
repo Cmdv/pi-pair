@@ -10,6 +10,7 @@ import { connectBridge } from "../protocol/bridge.ts";
 import { isBufferPath } from "../protocol/paths.ts";
 import { checkDiff, type Diff } from "../protocol/diff.ts";
 import type { NoteReply, ReplyResult } from "../protocol/replies.ts";
+import { checkUpsert, checkStatus, checkRemove, type NoteUpsert, type NoteStatus, type NoteRemove } from "../protocol/notes.ts";
 
 /** TIMEOUT, in milliseconds, defaults to five seconds; 0 waits for as long as the editor takes. */
 export type Send = (method: string, args: unknown, signal?: AbortSignal, timeout?: number) => Promise<unknown>;
@@ -23,7 +24,7 @@ export function expectedEditor(ctx: ExtensionContext): boolean {
 }
 
 /** Launch environment only; a partial/invalid configuration still means an expected editor. */
-export function bridgeTransport(ctx: ExtensionContext, signal: AbortSignal, onDisconnect: () => void, onNoteReply?: (args: NoteReply, signal: AbortSignal) => ReplyResult): Send {
+export function bridgeTransport(ctx: ExtensionContext, signal: AbortSignal, onDisconnect: () => void, onNoteReply?: (args: NoteReply, signal: AbortSignal) => Promise<ReplyResult>): Send {
 	const connection = connectBridge({
 		endpoint: process.env.PI_PAIR_BRIDGE_ENDPOINT ?? "", token: process.env.PI_PAIR_BRIDGE_TOKEN ?? "",
 		root: ctx.cwd, signal, onDisconnect, onNoteReply,
@@ -35,7 +36,7 @@ export function rpcTransport(ctx: ExtensionContext): Send {
 	return async (method, args, signal, timeout = 5000) => {
 		if (ctx.mode !== "rpc") throw new Error("Editor RPC transport requires RPC mode.");
 		const reply = await ctx.ui.input(
-			`pi-pair:v1:${method}`,
+			`pi-pair:v2:${method}`,
 			JSON.stringify(args),
 			{ signal, timeout },
 		);
@@ -58,10 +59,23 @@ async function call(send: Send, method: string, args: unknown, signal?: AbortSig
 }
 
 export async function handshake(send: Send, coreVersion: string, signal?: AbortSignal): Promise<{ capabilities: Set<string>; showWhenOff: boolean }> {
-	const args = checked(handshakeRequestSchema, { version: 1, coreVersion }, "Invalid editor handshake request.");
+	const args = checked(handshakeRequestSchema, { version: 2, coreVersion }, "Invalid editor handshake request.");
 	const reply = checked(handshakeReplySchema, await call(send, "handshake", args, signal),
 		"Invalid or incompatible editor handshake reply. Update the editor integration and restart Pi.");
 	return { capabilities: new Set(reply.capabilities), showWhenOff: reply.showWhenOff === true };
+}
+
+export async function upsertNote(send: Send, value: NoteUpsert, signal?: AbortSignal): Promise<void> {
+	checked(replySchema, await call(send, "note_upsert", checkUpsert(value), signal), "Invalid editor note acknowledgement.");
+}
+export async function noteStatus(send: Send, value: NoteStatus, signal?: AbortSignal): Promise<void> {
+	checked(replySchema, await call(send, "note_status", checkStatus(value), signal), "Invalid editor note status acknowledgement.");
+}
+export async function removeNotes(send: Send, value: NoteRemove, signal?: AbortSignal): Promise<void> {
+	checked(replySchema, await call(send, "note_remove", checkRemove(value), signal), "Invalid editor note removal acknowledgement.");
+}
+export async function showNotes(send: Send, signal?: AbortSignal): Promise<void> {
+	checked(replySchema, await call(send, "notes_show", {}, signal), "Invalid editor Show notes acknowledgement.");
 }
 
 export async function annotate(send: Send, annotation: Annotation, signal?: AbortSignal): Promise<void> {

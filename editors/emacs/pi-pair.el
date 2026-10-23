@@ -23,8 +23,8 @@
 (require 'pi)
 (unless (and (boundp 'pi-version) (not (version< pi-version "0.2.0")))
   (error "pi-pair requires pi 0.2.0 or newer; update the frontend and restart Emacs"))
-(unless (fboundp 'pi--separate-dialog-window)
-  (error "pi-pair busy controls require updated native Pi; update the frontend and restart Emacs"))
+(unless (and (fboundp 'pi--separate-dialog-window) (fboundp 'pi-context-warn))
+  (error "pi-pair notes and busy controls require updated native Pi; update the frontend and restart Emacs"))
 (require 'pi-pair-show)
 
 ;; ── Options ─────────────────────────────────────────────────────────────
@@ -223,8 +223,30 @@ Its preview panes go; developer windows and buffers stay."
   "A Pair review's preview pane: n and p step through its files."
   :lighter nil :keymap pi-pair-review-mode-map)
 
+(defvar-local pi-pair--note-results nil
+  "Acknowledgements for this connection's pending note actions.")
+
+(defun pi-pair--note-action (session args)
+  "Send note action ARGS through SESSION; refuse locally on any failed acknowledgement."
+  (unless (pi--pi-command-p session "pair") (user-error "This backend does not offer Pair note actions"))
+  (let ((id (format "note-%s-%s" (float-time) (random))))
+    (pi--in-transcript session
+      (unless pi-pair--note-results (setq pi-pair--note-results (make-hash-table :test #'equal)))
+      (puthash id :pending pi-pair--note-results))
+    (unwind-protect
+        (progn
+          (pi--request-sync session "prompt"
+                            `((message . ,(concat "/pair --control note "
+                                                   (json-encode `((id . ,id) (args . ,args)))))))
+          (let ((result (pi--in-transcript session (gethash id pi-pair--note-results))))
+            (when (eq result :pending) (user-error "Note action was not acknowledged; draft retained"))
+            (unless (eq (alist-get 'ok result) t)
+              (user-error "%s" (or (alist-get 'error result) "Note action failed; draft retained")))
+            result))
+      (pi--in-transcript session (remhash id pi-pair--note-results)))))
+
 (defun pi--adapter-request (session request)
-  "Handle a pi v1 adapter REQUEST, replying once on its original connection."
+  "Handle a pi v2 adapter REQUEST, replying once on its original connection."
   (let* ((process (pi-session-process session))
          answered
          (reply (lambda (value)
@@ -236,17 +258,62 @@ Its preview panes go; developer windows and buffers stay."
       (let ((args (json-parse-string (alist-get 'placeholder request)
                                     :object-type 'alist :array-type 'array
                                     :null-object :json-null :false-object :json-false)))
-        (pcase (string-remove-prefix "pi-pair:v1:" (alist-get 'title request))
+        (pcase (string-remove-prefix "pi-pair:v2:" (alist-get 'title request))
           ("handshake"
            (pi--adapter-fields args '(version coreVersion))
-           (unless (and (numberp (alist-get 'version args)) (= (alist-get 'version args) 1)
+           (unless (and (numberp (alist-get 'version args)) (= (alist-get 'version args) 2)
                         (stringp (alist-get 'coreVersion args))
                         (not (string-empty-p (alist-get 'coreVersion args))))
              (user-error "Invalid handshake"))
            (funcall reply
-                                     `((version . 1) (editor . "emacs")
-                                       (capabilities . ["show" "present" "annotate" "clear" "buffer_state" "ask" "open" "diff" "diff_close"])
+                                     `((version . 2) (editor . "emacs")
+                                       (capabilities . ["show" "present" "annotate" "clear" "buffer_state" "ask" "open" "diff" "diff_close" "note_upsert" "note_status" "note_remove" "notes_show"])
                                        (showWhenOff . ,(if pi-show-code-when-off t :json-false)))))
+          ("note_upsert"
+           (pi-pair--upsert-note session args)
+           (funcall reply '((ok . t))))
+          ("note_status"
+           (pi--adapter-fields args '(plan id warning))
+           (unless (and (pi-pair--note-plan-p (alist-get 'plan args))
+                        (stringp (alist-get 'id args)) (stringp (alist-get 'warning args))
+                        (<= (length (alist-get 'warning args)) 4096)) (user-error "Invalid note status"))
+           (when-let ((note (gethash (alist-get 'id args) (pi-pair-annotations session))))
+             (when (equal (overlay-get note 'pi-plan) (alist-get 'plan args))
+               (pi-pair--note-warning note (alist-get 'warning args))))
+           (funcall reply '((ok . t))))
+          ("note_remove"
+           (pi--adapter-fields args '(plan ids))
+           (unless (pi-pair--note-plan-p (alist-get 'plan args)) (user-error "Invalid note plan"))
+           ;; Validate all ids before removing only the matching plan's overlays.
+           (let ((ids (alist-get 'ids args)))
+             (unless (and (vectorp ids) (> (length ids) 0)
+                          (seq-every-p (lambda (id) (and (stringp id) (< 0 (length id) 257))) ids)
+                          (= (length ids) (length (seq-uniq ids)))) (user-error "Invalid note ids"))
+             (seq-doseq (id ids)
+               (when-let ((note (gethash id (pi-pair-annotations session))))
+                 (when (equal (overlay-get note 'pi-plan) (alist-get 'plan args)) (pi--note-delete note)))))
+           (funcall reply '((ok . t))))
+          ("notes_show"
+           (pi--adapter-fields args nil)
+           (let ((note (or (car (pi--notes-sorted session)) (user-error "No notes to show"))))
+             (pi--note-open note)
+             (pi--open-code session (overlay-buffer note) (overlay-start note) t)
+             (select-window (get-buffer-window (overlay-buffer note) t))
+             (pi-note-list))
+           (funcall reply '((ok . t))))
+          ("note_result"
+           (pi--adapter-fields args '(id result))
+           (let ((id (alist-get 'id args)) (result (alist-get 'result args)))
+             (unless (and (stringp id)
+                          (pi--in-transcript session (and pi-pair--note-results (eq (gethash id pi-pair--note-results) :pending)))
+                          (listp result)
+                          (if (eq (alist-get 'ok result) t)
+                              (and (cl-every (lambda (field) (memq (car field) '(ok token))) result)
+                                   (or (not (assq 'token result)) (and (stringp (alist-get 'token result)) (not (string-empty-p (alist-get 'token result))))))
+                            (and (eq (alist-get 'ok result) :json-false)
+                                 (stringp (alist-get 'error result))))) (user-error "Invalid note acknowledgement"))
+             (pi--in-transcript session (puthash id result pi-pair--note-results)))
+           (funcall reply '((ok . t))))
           ("buffer_state"
            (funcall reply
                                      `((ok . t) (buffers . ,(pi--buffer-state session args)))))
@@ -500,12 +567,12 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
     buffer))
 
 (defun pi-pair--ui-request (session request)
-  "Claim SESSION's v1 REQUEST and isolate busy Pair menus from model-owned UI."
+  "Claim SESSION's v2 REQUEST and isolate busy Pair menus from model-owned UI."
   (let ((title (alist-get 'title request))
         (method (alist-get 'method request))
         (id (alist-get 'id request)))
     (cond
-     ((and (equal method "input") (stringp title) (string-prefix-p "pi-pair:v1:" title))
+     ((and (equal method "input") (stringp title) (string-prefix-p "pi-pair:v2:" title))
       (pi--adapter-request session request)
       t)
      ((and (pi-pair--control-title-p title)

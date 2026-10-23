@@ -59,15 +59,15 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 							events.push(event);
 							// /pair opens Home; closing it ends the command.
 							if (event.type === "extension_ui_request" && event.method === "select") send({ type: "extension_ui_response", id: event.id, cancelled: true });
-							if (event.type === "extension_ui_request" && event.title === "pi-pair:v1:handshake") {
+							if (event.type === "extension_ui_request" && event.title === "pi-pair:v2:handshake") {
 								assert.equal(event.method, "input");
-								assert.deepEqual(JSON.parse(event.placeholder), { version: 1, coreVersion: pkg.version });
+								assert.deepEqual(JSON.parse(event.placeholder), { version: 2, coreVersion: pkg.version });
 								assert.equal(event.timeout, 5000);
 								send({
 									type: "extension_ui_response",
 									id: event.id,
 									value: response === "invalid" ? "not JSON" : JSON.stringify({
-										version: 1, editor: "any-editor", capabilities: ["annotate", "clear"],
+										version: 2, editor: "any-editor", capabilities: ["annotate", "clear"],
 									}),
 								});
 							}
@@ -88,14 +88,14 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			send({ id: "commands", type: "get_commands" });
 			await finished;
 			assert.equal(modeDone, true);
-			assert.equal(events.filter((event) => event.title === "pi-pair:v1:handshake").length, response === "no-adapter" ? 0 : 1);
+			assert.equal(events.filter((event) => event.title === "pi-pair:v2:handshake").length, response === "no-adapter" ? 0 : 1);
 			assert.equal(warned, expectsWarning);
 			const warnings = events.filter((event) => event.notifyType === "warning");
 			assert.equal(warnings.length, expectsWarning ? 1 : 0);
 			if (expectsWarning) assert.match(warnings[0].message, /Editor connection failed/);
 			assert.ok(events.some((event) => event.statusKey === "pair" && /^Pair · model writes$/.test(event.statusText ?? "")), "opening Pair shows its status");
 			// Opening Pair shows Home and asks nothing else: no setup dialog, and the defaults apply.
-			assert.deepEqual(events.filter((event) => event.method === "select" || event.method === "input" && !event.title.startsWith("pi-pair:v1:")).map((event) => event.title), ["Pair"]);
+			assert.deepEqual(events.filter((event) => event.method === "select" || event.method === "input" && !event.title.startsWith("pi-pair:v2:")).map((event) => event.title), ["Pair"]);
 			assert.equal(events.some((event) => event.type === "agent_start" || event.type === "extension_error"), false);
 		});
 	}

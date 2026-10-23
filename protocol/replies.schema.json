@@ -1,25 +1,25 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Opt-in Pi Pair note reply payloads",
+  "title": "Pi Pair v2 note actions",
   "$comment": "replies.ts also enforces UTF-8 byte limits (16 KiB reply, 64 KiB source), no NUL, nonblank replies and end_line >= start_line. Tokens are opaque and session-owned.",
   "$defs": {
     "request": {
       "oneOf": [
         {
           "type": "object", "additionalProperties": false,
-          "properties": { "phase": { "const": "prepare" }, "note": { "type": "string", "minLength": 1, "maxLength": 256 } },
-          "required": ["phase", "note"]
+          "properties": { "phase": { "enum": ["prepare", "check", "dismiss"] }, "plan": { "$ref": "v2.schema.json#/$defs/noteUpsert/properties/plan" }, "note": { "type": "string", "minLength": 1, "maxLength": 256 } },
+          "required": ["phase", "plan", "note"]
         },
         {
           "type": "object", "additionalProperties": false,
           "properties": {
-            "phase": { "const": "submit" }, "note": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "phase": { "const": "submit" }, "plan": { "$ref": "v2.schema.json#/$defs/noteUpsert/properties/plan" }, "note": { "type": "string", "minLength": 1, "maxLength": 256 },
             "token": { "type": "string", "minLength": 1, "maxLength": 256 },
             "text": { "type": "string", "pattern": "\\S", "maxLength": 16384 },
             "context": {
               "type": "object", "additionalProperties": false,
               "properties": {
-                "path": { "$ref": "v1.schema.json#/$defs/annotateRequest/properties/path" },
+                "path": { "$ref": "v2.schema.json#/$defs/annotateRequest/properties/path" },
                 "start_line": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
                 "end_line": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
                 "text": { "type": "string", "maxLength": 65536 }, "unsaved": { "type": "boolean" }
@@ -27,7 +27,7 @@
               "required": ["path", "start_line", "end_line", "text", "unsaved"]
             }
           },
-          "required": ["phase", "note", "token", "text", "context"]
+          "required": ["phase", "plan", "note", "token", "text", "context"]
         }
       ]
     },

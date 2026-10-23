@@ -2,7 +2,6 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
 import { Value } from "typebox/value";
-import { clear } from "./adapter.ts";
 import { settingsSchema } from "./core/settings.ts";
 import { menus } from "./menus.ts";
 import type { Shell } from "./shell.ts";
@@ -17,13 +16,16 @@ export function registerCommand(pi: ExtensionAPI, shell: Shell, sync: (ctx: Exte
 	const controls: Record<string, (rest: string, ctx: ExtensionCommandContext) => Promise<unknown> | void> = {
 		menu: (_rest, ctx) => options(ctx),
 		exit: (_rest, ctx) => menu.exit(ctx),
-		/** Dismiss every note: in the editor, and from the plan's work file. */
-		async clear(rest, ctx) {
-			if (rest !== "all") throw new Error("Use: /pair --control clear all");
-			const connected = await shell.editor.connection;
-			if (connected?.capabilities.has("clear")) await clear(connected.send, { all: true }, connected.signal);
-			shell.saveWork(ctx.cwd, { ...shell.work(ctx.cwd), notes: {} });
+		async note(rest, ctx) {
+			if (ctx.mode !== "rpc" || !shell.receiveNote) throw new Error("Note actions need the editor connection.");
+			const value = JSON.parse(rest);
+			if (!value || typeof value !== "object" || Object.keys(value).length !== 2 || typeof value.id !== "string" || !value.id || value.id.length > 256 || !("args" in value)) throw new Error("Invalid note action request.");
+			const connected = await shell.editor.require("note_upsert");
+			const result = await shell.receiveNote(value.args, connected.signal);
+			await connected.send("note_result", { id: value.id, result }, connected.signal);
 		},
+		"show-notes": (_rest, ctx) => shell.showNotes(ctx),
+		"check-changes": (_rest, ctx) => shell.checkNotes(ctx),
 		// shortcut: settings are text until stage 5 gives them their menu.
 		set(rest, ctx) {
 			const [key, value] = rest.split(/\s+/);

@@ -8,10 +8,10 @@ import {
 	type ExtensionAPI, type ExtensionContext, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { isProjectPath } from "../protocol/paths.ts";
-import { annotate } from "./adapter.ts";
+import { upsertNote } from "./adapter.ts";
+import { publicNote } from "../protocol/notes.ts";
 import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
 import { sha256 } from "./core/hash.ts";
-import { projectFiles } from "./core/fs.ts";
 import { addNote, updateNote, type Note } from "./core/notes.ts";
 import { addTasks, writeTask } from "./core/plan.ts";
 import { readPlan, writePlan } from "./core/plan-store.ts";
@@ -151,15 +151,12 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 	});
 
 	// --- notes ---
-	/** Digest of each file as the model was given it (or as it is now, for a file it did not read); null when the file does not exist. */
-	async function baselines(cwd: string, run: Run, paths: string[]) {
-		const files = projectFiles(cwd), result: Record<string, string | null> = {};
+	/** Baselines describe bytes actually read for this guidance; never invent one by reading newer code behind the model's back. */
+	function baselines(cwd: string, run: Run, paths: string[]) {
+		const result: Record<string, string> = Object.create(null);
 		for (const path of paths) {
-			const read = landing(cwd, path);
-			const known = read && run.reads.get(read);
-			if (known) { result[path] = known; continue; }
-			const bytes = await files.read(path);
-			result[path] = bytes ? sha256(bytes) : null;
+			const read = landing(cwd, path), known = read && run.reads.get(read);
+			if (known) result[path] = known;
 		}
 		return result;
 	}
@@ -180,21 +177,25 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = allowed(ctx, id, "pair_note");
 			const work = shell.work(ctx.cwd), end = params.end_line ?? params.start_line;
+			const root = realpathSync.native(ctx.cwd);
+			const files = [...new Set([params.path, ...(params.files ?? []), ...[...run.reads.keys()].filter((path) => within(root, path)).map((path) => relative(root, path).split("\\").join("/"))])];
 			let notes = work.notes, note: Note;
+			if ((run.scope.note || run.feedback) && !params.id) throw new Error("Update the existing note by id; do not create a duplicate for this reply or assessment.");
 			if (params.id) {
+				if (run.feedback && !run.feedback.notes.some((note) => note.id === params.id)) throw new Error("Update only a note in this feedback request.");
 				if (run.scope.note && run.scope.note !== params.id) throw new Error(`This request is about note ${run.scope.note}; update that note.`);
 				notes = updateNote(notes, params.id, { text: params.note, path: params.path, start_line: params.start_line, end_line: end });
-				note = notes[params.id];
-				if (run.purpose === "feedback") run.noteUpdated = note.id;
+				note = notes[params.id] = { ...notes[params.id], files: [...new Set([...(notes[params.id].files ?? []), ...files])] };
 			} else {
 				({ notes, note } = addNote(notes, { kind: "guidance", ...(run.scope.task ? { task: run.scope.task } : {}), path: params.path, start_line: params.start_line,
-					end_line: end, text: params.note, baselines: await baselines(ctx.cwd, run, [...new Set([params.path, ...(params.files ?? [])])]) }));
+					end_line: end, text: params.note, files, baselines: baselines(ctx.cwd, run, files) }));
 			}
 			shell.saveWork(ctx.cwd, { ...work, notes });
+			run.notesUpdated.add(note.id);
 			const connected = await shell.editor.connection;
-			if (!connected?.capabilities.has("annotate")) return text(`Recorded note ${note.id}. No editor is connected to show it; explain with path:line in text.`);
+			if (!connected?.capabilities.has("note_upsert")) return text(`Recorded note ${note.id}. No editor is connected to show it; explain with path:line in text.`);
 			try {
-				await annotate(connected.send, { id: note.id, path: note.path, start_line: note.start_line, end_line: note.end_line, note: note.text, kind: "note" },
+				await upsertNote(connected.send, publicNote(shell.planName, note),
 					AbortSignal.any([connected.signal, ...(signal ? [signal] : []), run.controller.signal]));
 			} catch (error) { return text(`Recorded note ${note.id}, but the editor could not show it: ${(error as Error).message} Explain with path:line in text; do not claim it appeared.`); }
 			return text(`Note ${note.id} is shown in the editor.`);

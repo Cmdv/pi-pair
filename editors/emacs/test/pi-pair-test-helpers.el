@@ -14,7 +14,7 @@
   (let ((id (format "adapter-%s" method)))
     (pi-test--feed session
                    `((type . "extension_ui_request") (id . ,id) (method . "input")
-                     (title . ,(format "pi-pair:v1:%s" method))
+                     (title . ,(format "pi-pair:v2:%s" method))
                      (placeholder . ,(json-encode args))))
     (should (equal (caar pi-test--responses) id))
     (pi-rpc-parse (alist-get 'value (cdar pi-test--responses)))))
@@ -26,7 +26,13 @@
      (pi-test--with-source
        (unwind-protect
            (cl-letf (((symbol-function 'pi--note-tip) #'ignore)
-                     ((symbol-function 'pi--note-inline) #'ignore))
+                     ((symbol-function 'pi--note-inline) #'ignore)
+                     ((symbol-function 'pi-pair--note-action)
+                      (lambda (session args)
+                        (when (equal (alist-get 'phase args) "dismiss")
+                          (when-let ((note (gethash (alist-get 'note args) (pi-pair-annotations session))))
+                            (pi--note-delete note)))
+                        '((ok . t) (token . "fixture-token")))))
              ,@body)
          (pi--note-hide)))))
 

@@ -85,7 +85,7 @@
               (should-not (getenv "PI_PAIR_EDITOR"))
               (should (equal (alist-get 'editor
                                        (pi-test--adapter session "handshake"
-                                                         '((version . 1) (coreVersion . "test"))))
+                                                         '((version . 2) (coreVersion . "test"))))
                              "emacs"))
               (with-current-buffer (pi-session-transcript session)
                 (should-error (pi-pair-mode -1) :type 'user-error)
@@ -146,7 +146,7 @@
     (dolist (payload '("{" "false" "null" "[]" "{\"version\":1}"))
       (setq pi-test--responses nil)
       (pi--ui-request session `((id . "bad") (method . "input")
-                               (title . "pi-pair:v1:handshake") (placeholder . ,payload)))
+                               (title . "pi-pair:v2:handshake") (placeholder . ,payload)))
       (should (= 1 (length pi-test--responses)))
       (should-not (alist-get 'ok (pi-rpc-parse (alist-get 'value (cdar pi-test--responses)))))
       (should-not (pi-session-answer session))
@@ -162,7 +162,7 @@
   (pi-pair-test--with-session
     (pi--set-input session "draft")
     (pi--ui-request session
-                    `((id . "ask") (method . "input") (title . "pi-pair:v1:ask")
+                    `((id . "ask") (method . "input") (title . "pi-pair:v2:ask")
                       (placeholder . ,(json-encode
                                        '((questions . [((label . "A") (question . "Choose?")
                                                          (options . ["Yes" "No"]))]))))))

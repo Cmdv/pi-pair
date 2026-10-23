@@ -34,9 +34,12 @@ export default function (pi: ExtensionAPI) {
 		loadout ??= pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name));
 		const wanted = [...READ_TOOLS, "pair_ask"];
 		try {
+			const run = shell.runs.serving?.open ? shell.runs.serving : shell.runs.pending[0];
+			const purpose = run?.purpose ?? shell.purposeFor(ctx.cwd);
 			if (shell.planName) wanted.push("pair_read_task");
-			if (shell.planName && shell.view === "plan") wanted.push("pair_plan_write");
-			else wanted.push("pair_note", ...(shell.settings(ctx.cwd).driver === "model" ? ["edit", "write", "pair_report"] : []));
+			if (purpose === "plan") wanted.push("pair_plan_write");
+			if (purpose === "guide" || purpose === "feedback" || purpose === "work" || run?.scope.note) wanted.push("pair_note");
+			if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");
 		} catch { /* An unreadable plan leaves reading only. */ }
 		pi.setActiveTools(wanted.filter(supported));
 	}
@@ -44,14 +47,17 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_start", (event, ctx) => {
 		shell.restore(ctx);
-		const receiveReply = noteReplies({
-			scope: () => JSON.stringify([ctx.sessionManager.getSessionId(), shell.planName ?? "", shell.selection ?? ""]),
-			busy: () => !ctx.isIdle() || ctx.hasPendingMessages(),
-			annotation: (id) => {
-				const note = shell.work(ctx.cwd).notes[id];
-				return note && { id, path: note.path, start_line: note.start_line, end_line: note.end_line, note: note.text, kind: "note" as const };
+		const receiveReply = shell.receiveNote = noteReplies({
+			scope: () => JSON.stringify([ctx.sessionManager.getSessionId(), shell.planName ?? ""]),
+			plan: () => shell.planName ?? null,
+			busy: () => !ctx.isIdle() || ctx.hasPendingMessages() || shell.checking,
+			note: (id) => shell.on ? shell.work(ctx.cwd).notes[id] : undefined,
+			send: (reply, note) => {
+				shell.replies.set(reply, { ...(shell.planName ? { planName: shell.planName } : {}), ...(note.task ? { task: note.task } : {}), note: note.id });
+				pi.sendUserMessage(reply, { expandPromptTemplates: false });
 			},
-			send: (reply) => pi.sendUserMessage(reply, { expandPromptTemplates: false }),
+			check: (id, signal) => shell.checkNotes(ctx, [id], signal),
+			dismiss: (id, signal) => shell.dismissNote(ctx, id, signal),
 		});
 		shell.editor.connect(ctx, { version: pkg.version, receiveReply, disconnected: () => {
 			ctx.ui.notify("Editor disconnected. Pair cannot safely edit files until the user reconnects the editor. For VS Code, restart Pi with Pi Pair: Start.", "warning");
@@ -77,7 +83,11 @@ export default function (pi: ExtensionAPI) {
 	/** A message typed (or sent by another extension): note it with the purpose its view gives it. Queuing it ends nothing; Pi delivers it later. */
 	pi.on("input", (event, ctx) => {
 		if (!shell.on) return;
-		try { shell.newRun(ctx.cwd, event.text); }
+		try {
+			const scope = shell.replies.get(event.text);
+			shell.replies.delete(event.text);
+			shell.newRun(ctx.cwd, event.text, undefined, scope);
+		}
 		catch (error) {
 			ctx.ui.notify(`${(error as Error).message.split("\n")[0]} Nothing was sent to the model.`, "error");
 			return { action: "handled" as const };
@@ -137,7 +147,7 @@ export default function (pi: ExtensionAPI) {
 				touched = true;
 			}
 		}
-		if (["present", "annotate"].some((capability) => shell.editor.capabilities.has(capability))) {
+		if (["note_upsert", "present", "annotate"].some((capability) => shell.editor.capabilities.has(capability))) {
 			const counted = await withLineCount(target, content);
 			if (counted) { content = counted; touched = true; }
 		}

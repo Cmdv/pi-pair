@@ -23,7 +23,7 @@ export class Editor {
 	}
 
 	/** Start connecting; never blocks Pi's startup. DISCONNECTED fires once if a working connection is lost. */
-	connect(ctx: ExtensionContext, hooks: { version: string; receiveReply: (args: NoteReply, signal: AbortSignal) => ReplyResult; disconnected: () => void }) {
+	connect(ctx: ExtensionContext, hooks: { version: string; receiveReply: (args: NoteReply, signal: AbortSignal) => Promise<ReplyResult>; disconnected: () => void }) {
 		this.reset();
 		this.expected = expectedEditor(ctx);
 		if (!this.expected) return;
@@ -43,7 +43,7 @@ export class Editor {
 			this.whenOff = reported.showWhenOff;
 			if (bridgeConfigured() && this.capabilities.has("reply_enable")) {
 				try {
-					const enabled = checkReplyResult(await send("reply_enable", { version: 1 }, controller.signal));
+					const enabled = checkReplyResult(await send("reply_enable", { version: 2 }, controller.signal));
 					if (!enabled.ok) throw new Error(enabled.error);
 				} catch (error) { if (!controller.signal.aborted) ctx.ui.notify(`Editor note replies unavailable: ${(error as Error).message}`, "warning"); }
 			}

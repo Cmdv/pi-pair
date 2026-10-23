@@ -13,14 +13,14 @@ export function navigationAction(value: unknown, store: Store): { action: string
 		|| Object.keys(value).some((key) => !["owner", "action", "id", "scroll"].includes(key))) throw new Error("Invalid locations action.");
 	const state = store.states.get(value.owner);
 	if (!state) throw new Error("This Pair session is no longer connected.");
-	if (["select", "keep", "dismiss", "reply"].includes(value.action)) {
+	if (["select", "keep", "dismiss", "reply", "check"].includes(value.action)) {
 		if (typeof value.id !== "string" || !state.notes.has(value.id) || value.scroll !== undefined) throw new Error("This note is no longer available.");
 	} else if (value.id !== undefined || !["owner", "next", "previous", "clear", "scroll"].includes(value.action)) throw new Error("Invalid locations action.");
 	if (value.action === "scroll" ? !Number.isFinite(value.scroll) || Number(value.scroll) < 0 : value.scroll !== undefined) throw new Error("Invalid locations scroll position.");
 	return value as { action: string; owner: string; id?: string; scroll?: number };
 }
 
-export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri, store: Store, reply: (owner: string, id: string) => Promise<void>) {
+export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri, store: Store, reply: (owner: string, id: string) => Promise<void>, noteAction: (owner: string, id: string, action: "check" | "dismiss") => Promise<void>) {
 	let panel: VSCode.WebviewPanel | undefined, sourceGroup: VSCode.TabGroup | undefined, navigatorGroup: VSCode.TabGroup | undefined;
 	let owner: string | undefined, disposed = false, opening: Promise<void> | undefined, queue = Promise.resolve();
 	let composer: { token: string; owner: string; id: string; entry: Location; input: ReplyInput; change: VSCode.EventEmitter<string>; accept: VSCode.EventEmitter<void> } | undefined;
@@ -44,11 +44,11 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 		if (composer && !owners.some((value) => value.id === owner)) owners.push({ id: owner, label: "Disconnected / cleared session" });
 		void panel.webview.postMessage({ type: "locations", owner, selected, scroll: scroll.get(owner) ?? 0, owners,
 			rows: entries.map(([id, entry], index) => ({ id, path: entry.source.path, start: entry.source.start_line, end: entry.source.end_line,
-				position: index + 1, preview: entry.text.replace(/\s+/g, " ").slice(0, 160), error: entry.stale ?? entry.unavailable })),
+				position: index + 1, preview: entry.text.replace(/\s+/g, " ").slice(0, 160), error: entry.warning || entry.unavailable || entry.stale, unavailable: !!entry.unavailable, guidance: entry.kind === "guidance" })),
 			note: entry && "note" in entry.source ? { path: entry.source.path, start: entry.source.start_line, end: entry.source.end_line,
-				text: entry.source.note, error: entry.stale ?? entry.unavailable } : null,
+				text: entry.source.note, error: entry.warning || entry.unavailable || entry.stale } : null,
 			reply: composer ? { token: composer.token, value: composer.input.value, busy: composer.input.busy, enabled: composer.input.enabled,
-				canSend: !replaced && !entry?.stale && !entry?.unavailable, prompt: composer.input.prompt,
+				canSend: !replaced && !entry?.unavailable, prompt: composer.input.prompt,
 				error: (typeof composer.input.validationMessage === "string" ? composer.input.validationMessage : composer.input.validationMessage?.message)
 					?? (replaced ? "This note or session changed. Draft retained; cancel and reopen a current note." : undefined) } : null });
 	}
@@ -118,7 +118,7 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 <header><label id="session-picker" hidden><select id="owners" aria-label="Pi session"></select></label>
 <span id="position" aria-live="polite"></span><nav aria-label="Locations">
 <button data-action="previous" title="Previous note (↑)">Previous</button><button data-action="next" title="Next note (↓)">Next</button>
-<button data-action="reply">Reply</button><button data-action="dismiss">Dismiss</button><button data-action="clear">Clear</button></nav></header>
+<button data-action="reply">Reply</button><button data-action="check">Check my changes</button><button data-action="dismiss">Dismiss</button><button data-action="clear">Close</button></nav></header>
 <p id="status" role="status" hidden></p>
 <main><div id="locations" role="listbox" aria-label="Annotated code locations" tabindex="0"></div>
 <section id="detail" aria-label="Selected note"><div id="note-reader" tabindex="0" role="document" aria-label="Note explanation">
@@ -127,7 +127,7 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 <textarea id="reply-text" placeholder="Write a reply…" rows="3"></textarea><p id="reply-error" role="alert" hidden></p>
 <div class="reply-actions"><button id="reply-send" title="Send reply and referenced code (Ctrl/Cmd+Enter)">Send</button>
 <button id="reply-cancel" title="Cancel and retain draft">Esc</button></div><small id="reply-context"></small></section></section></main>
-<footer>↑/↓ preview · Enter keep · r reply · d dismiss · Esc clear</footer>
+<footer>↑/↓ preview · Enter keep · r reply · c check · d dismiss · Esc close</footer>
 <script nonce="${nonce}" src="${script}"></script></body></html>`;
 		created.onDidDispose(() => { clearTimeout(deadline); rejectReady(new Error("Locations were closed while opening.")); if (panel === created) { panel = undefined; navigatorGroup = undefined; composer?.input.hide(); } });
 		created.onDidChangeViewState(() => { if (panel === created && created.visible) render(); });
@@ -198,8 +198,9 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 		id ??= state.selected;
 		if (!id || !state.notes.has(id)) return;
 		if (action === "reply") { await reply(session!, id); return; }
+		if (action === "check") { await noteAction(session!, id, "check"); render(); return; }
 		if (action === "dismiss") {
-			await store.methods.clear({ ids: [id] }, state.owner);
+			await noteAction(session!, id, "dismiss");
 			if (state.selected) await store.select(session!, state.selected);
 			render(); return;
 		}

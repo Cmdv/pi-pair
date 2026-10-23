@@ -52,6 +52,25 @@ test("when the editor or the baseline cannot be verified the check says so inste
 	assert.equal(((await checkFeedback(["a.ts"], {}, unreadable)) as { reason: string }).reason, "unverified");
 });
 
+test("feedback snapshots preserve exact UTF-8, including a BOM, and refuse binary or invalid text", async () => {
+	const io: FileAccess = { modified: async () => ({ "a.ts": false }), read: async () => Buffer.from("\ufeffcode\r\n") };
+	const verdict = await checkFeedback(["a.ts"], {}, io);
+	assert.ok(verdict.ok); assert.equal(verdict.snapshot["a.ts"].text, "\ufeffcode\r\n");
+	assert.equal(verdict.snapshot["a.ts"].digest, sha256(Buffer.from("\ufeffcode\r\n")));
+	for (const bytes of [Buffer.from([0xff]), Buffer.from("binary\0text")]) {
+		const result = await checkFeedback(["a.ts"], {}, { ...io, read: async () => bytes });
+		assert.equal(result.ok, false); assert.equal((result as { reason: string }).reason, "unverified");
+	}
+});
+
+test("valid source filenames cannot disappear into a snapshot's object prototype", async () => {
+	for (const path of ["__proto__", "constructor", "toJSON"]) {
+		const verdict = await checkFeedback([path], {}, { modified: async () => Object.fromEntries([[path, false]]), read: async () => Buffer.from("source") });
+		assert.ok(verdict.ok); assert.equal(Object.hasOwn(verdict.snapshot, path), true);
+		assert.deepEqual(JSON.parse(JSON.stringify(verdict.snapshot))[path], { digest: sha256("source"), text: "source" });
+	}
+});
+
 test("the baseline advances to the version assessed, not to edits made while the model was responding", async () => {
 	const { io, files } = fake({ "a.ts": "assessed" });
 	const verdict = await checkFeedback(["a.ts"], {}, io);

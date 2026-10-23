@@ -39,7 +39,7 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
 	// choices: what the user picks in each menu, in order (no match, or none left, closes it). inputs: what the user types into each input.
 	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, annotations: [] as any[], contracts: [] as string[], tools: [] as string[][],
-		choices: [] as (string | RegExp)[], inputs: [] as string[], menus: [] as { title: string; options: string[] }[], views: [] as [string, any][] };
+		results: new Map<string, any>(), removed: [] as any[], noteCounter: 0, choices: [] as (string | RegExp)[], inputs: [] as string[], menus: [] as { title: string; options: string[] }[], views: [] as [string, any][] };
 	const notices: string[] = [], statuses: (string | undefined)[] = [], errors: unknown[] = [];
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 	const agentDir = join(cwd, "agent");
@@ -67,11 +67,14 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 			return choice === undefined ? undefined : options.find((option) => typeof choice === "string" ? option === choice : choice.test(option));
 		},
 		input: async (title: string, body?: string) => {
-			if (title === "pi-pair:v1:handshake") return JSON.stringify({ version: 1, editor: "fixture", capabilities: ["buffer_state", "annotate", "diff", "diff_close"] });
-			if (title === "pi-pair:v1:diff" || title === "pi-pair:v1:diff_close") { state.views.push([title.slice(11), JSON.parse(body!)]); return JSON.stringify({ ok: true }); }
-			if (title === "pi-pair:v1:buffer_state") return JSON.stringify({ ok: true, buffers: JSON.parse(body!).paths.map((path: string) => ({ path, open: true, modified: state.dirty })) });
-			if (title === "pi-pair:v1:annotate") { state.annotations.push(JSON.parse(body!)); return JSON.stringify({ ok: true }); }
-			return title.startsWith("pi-pair:v1:") ? undefined : state.inputs.shift();
+			if (title === "pi-pair:v2:handshake") return JSON.stringify({ version: 2, editor: "fixture", capabilities: ["buffer_state", "note_upsert", "note_status", "note_remove", "notes_show", "diff", "diff_close"] });
+			if (title === "pi-pair:v2:diff" || title === "pi-pair:v2:diff_close") { state.views.push([title.slice(11), JSON.parse(body!)]); return JSON.stringify({ ok: true }); }
+			if (title === "pi-pair:v2:buffer_state") return JSON.stringify({ ok: true, buffers: JSON.parse(body!).paths.map((path: string) => ({ path, open: true, modified: state.dirty })) });
+			if (title === "pi-pair:v2:note_upsert") { const value = JSON.parse(body!); state.annotations.push({ ...value.note, note: value.note.text, plan: value.plan }); return JSON.stringify({ ok: true }); }
+			if (title === "pi-pair:v2:note_remove") { state.removed.push(JSON.parse(body!)); return JSON.stringify({ ok: true }); }
+			if (title === "pi-pair:v2:note_result") { const value = JSON.parse(body!); state.results.set(value.id, value.result); return JSON.stringify({ ok: true }); }
+			if (title === "pi-pair:v2:notes_show" || title === "pi-pair:v2:note_status") return JSON.stringify({ ok: true });
+			return title.startsWith("pi-pair:v2:") ? undefined : state.inputs.shift();
 		},
 	} as unknown as ExtensionUIContext });
 	writeFileSync(join(cwd, "a.txt"), "before\n");
@@ -98,6 +101,11 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 				return then;
 			};
 			return { step, entered: waiting, release: () => release() };
+		},
+		async noteAction(args: object) {
+			const id = String(++state.noteCounter);
+			await session.prompt(`/pair --control note ${JSON.stringify({ id, args })}`);
+			return state.results.get(id);
 		},
 		revision: () => readPlan(plan).plan.revision,
 		/** The title line of each menu shown, in order. */

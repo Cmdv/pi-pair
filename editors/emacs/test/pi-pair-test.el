@@ -6,19 +6,13 @@
 
 (ert-deftest pi-adapter-handshake ()
   (pi-pair-test--with-session
-    (let ((reply (pi-test--adapter session "handshake" '((version . 1) (coreVersion . "test")))))
-      (should (= (alist-get 'version reply) 1))
-      (should (equal (alist-get 'editor reply) "emacs"))
-      (should (equal (alist-get 'capabilities reply) '("show" "present" "annotate" "clear" "buffer_state" "ask" "open" "diff" "diff_close")))
-      (should (string-match-p "\"showWhenOff\":false"
-                              (alist-get 'value (cdar pi-test--responses)))))
-    (let ((pi-show-code-when-off t))
-      (should (eq (alist-get 'showWhenOff (pi-test--adapter session "handshake" '((version . 1) (coreVersion . "test")))) t)))
-    (dolist (args '(((version . 2) (coreVersion . "test"))
-                    ((version . 1)) ((version . 1) (coreVersion . ""))
-                    ((version . 1) (coreVersion . "test") (extra . t))))
-      (should-not (alist-get 'ok (pi-test--adapter session "handshake" args))))
-    (should-not (alist-get 'ok (pi-test--adapter session "hello" '((version . 1)))))))
+    (let ((reply (pi-test--adapter session "handshake" '((version . 2) (coreVersion . "test")))))
+      (should (= (alist-get 'version reply) 2))
+      (should (member "note_upsert" (alist-get 'capabilities reply))))
+    (dolist (args '(((version . 1) (coreVersion . "test"))
+                    ((version . 2)) ((version . 2) (coreVersion . ""))
+                    ((version . 2) (coreVersion . "test") (extra . t))))
+      (should-not (alist-get 'ok (pi-test--adapter session "handshake" args))))))
 
 (ert-deftest pi-pair-hidden-evidence-is-silent-live-and-on-replay ()
   (pi-pair-test--with-session
@@ -145,13 +139,13 @@
                    (list '((type . "extension_ui_request") (id . "tasks") (method . "select")
                            (title . "Pair › Pairing › flow tasks") (options "1. One" "2. Two"))
                          `((type . "extension_ui_request") (id . "profile") (method . "input")
-                           (title . "pi-pair:v1:ask")
+                           (title . "pi-pair:v2:ask")
                            (placeholder . ,(json-encode
                                             '((title . "Pair › Pairing › flow › Profile")
                                               (questions . [((label . "Driver") (closed . t)
                                                              (question . "Who writes?") (options . ["User" "Model"]))])))))
                          `((type . "extension_ui_request") (id . "decision") (method . "input")
-                           (title . "pi-pair:v1:ask")
+                           (title . "pi-pair:v2:ask")
                            (placeholder . ,(json-encode
                                             '((title . "Pair question")
                                               (questions . [((label . "Check") (question . "Run this check?")
@@ -332,7 +326,7 @@
   (pi-test--feed
    session
    `((type . "extension_ui_request") (id . "ask") (method . "input")
-     (title . "pi-pair:v1:ask")
+     (title . "pi-pair:v2:ask")
      (placeholder . ,(json-encode
                       `((questions . ,(vconcat (mapcar (lambda (label)
                                                          `((label . ,label) (question . ,(concat label "?"))

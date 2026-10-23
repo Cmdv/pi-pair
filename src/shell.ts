@@ -2,7 +2,11 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { ask as askEditor } from "./adapter.ts";
+import { ask as askEditor, upsertNote, removeNotes, showNotes, noteStatus } from "./adapter.ts";
+import { publicNote } from "../protocol/notes.ts";
+import { projectFiles } from "./core/fs.ts";
+import { advanceBaselines, relevantFiles } from "./core/notes.ts";
+import { checkFeedback, shouldAdvance, warning } from "./core/precheck.ts";
 import { askEach, askTabs, type Answers, type Question } from "./ask.ts";
 import { newPlan, startable, viewOf, type Plan } from "./core/plan.ts";
 import { planFile, readPlan, workFile, writePlan } from "./core/plan-store.ts";
@@ -36,6 +40,10 @@ export class Shell {
 	/** Bumped when Pair turns off or the session changes: open menus belong to the old one and close. */
 	generation = 0;
 	readonly pages = new MenuPages();
+	checking = false;
+	/** Note replies still enter through Pi's ordinary user-input route, with their own note/task context. */
+	readonly replies = new Map<string, Scope>();
+	receiveNote?: (value: unknown, signal: AbortSignal) => Promise<import("../protocol/replies.ts").ReplyResult>;
 	private readonly pi: ExtensionAPI;
 	constructor(pi: ExtensionAPI) { this.pi = pi; }
 
@@ -87,6 +95,7 @@ export class Shell {
 	}
 	restore(ctx: ExtensionContext) {
 		this.runs.clear();
+		this.replies.clear();
 		this.closeMenus();
 		const entry = ctx.sessionManager.getBranch().findLast((item) => item.type === "custom" && item.customType === ENTRY) as { data?: Omit<Saved, "view"> & { view?: string; spec?: string; noSpec?: unknown } } | undefined;
 		const data = entry?.data ?? {};
@@ -122,6 +131,10 @@ export class Shell {
 		const settings = this.settings(cwd);
 		const task = purpose === "ordinary" || purpose === "plan" ? this.selection : this.selectedTask(cwd, true)?.id;
 		scope ??= { ...(this.planName ? { planName: this.planName } : {}), ...(task ? { task } : {}), ...(purpose === "plan" ? { step: "discuss" as const } : {}) };
+		if (scope.note && this.planName && purpose === "work") {
+			try { if (!this.load(cwd).view.tasks.some((task) => task.id === scope?.task && startable(task))) purpose = "guide"; }
+			catch { purpose = "guide"; }
+		}
 		return this.runs.create(purpose, text, scope, settings, this.planName && purpose === "plan" ? this.load(cwd).plan.revision : undefined);
 	}
 	/** A message Pair did not start, such as one queued before Pair turned on: it may only be answered from reading. */
@@ -131,15 +144,19 @@ export class Shell {
 	}
 	/** What the model needs to know about the plan for RUN: the goal, the task in hand with its brief and decisions, and a line for each other task. */
 	contextFor(cwd: string, run: Run): Context {
-		if (!this.planName) return {};
+		const selected = run.scope.note && !run.feedback ? this.work(cwd).notes[run.scope.note] : undefined;
+		const note = run.feedback ? { id: run.feedback.notes.map((note) => note.id).join(", "), text: run.feedback.notes.map((note) => `${note.id}: ${note.text} (location may have moved: ${note.path}:${note.start_line}–${note.end_line})`).join("\n"),
+			code: JSON.stringify(run.feedback.snapshot) }
+			: selected ? { id: selected.id, text: selected.text, code: "Current code is explicitly attached to the user's reply; the old note location is context only." } : undefined;
+		if (!this.planName) return { note };
 		try {
 			const { plan, view } = this.load(cwd);
 			const task = run.scope.task ? findTask(parsePlan(plan.content), run.scope.task) : undefined;
 			const text = task ? plan.content.split("\n").slice(task.start, task.end).join("\n").trim() : undefined;
-			return { goal: view.goal, ...(task && text ? { task: { id: task.id, name: task.name, text } } : {}),
+			return { note, goal: view.goal, ...(task && text ? { task: { id: task.id, name: task.name, text } } : {}),
 				...(!view.tasks.length || view.tasks.some((item) => !item.outlined) ? { outline: true } : {}),
 				others: view.tasks.filter((item) => item.id !== task?.id).map((item) => `${item.id}: ${item.name} (${item.stage}${item.changedSinceApproval ? ", changed since approval" : ""})`) };
-		} catch (error) { return { facts: [`The plan could not be read: ${(error as Error).message.split("\n")[0]}`] }; }
+		} catch (error) { return { note, facts: [`The plan could not be read: ${(error as Error).message.split("\n")[0]}`] }; }
 	}
 	/** A request Pair starts itself: one message, delivered by id, never typed text. */
 	dispatch(ctx: ExtensionContext, text: string, purpose?: Purpose, scope?: Scope): Run {
@@ -147,6 +164,57 @@ export class Shell {
 		const run = this.newRun(ctx.cwd, text, purpose, scope);
 		this.pi.sendMessage({ customType: ENTRY, content: text, display: true, details: { run: run.id } }, { triggerTurn: true });
 		return run;
+	}
+
+	// --- notes and saved-code feedback ---
+	async showNotes(ctx: ExtensionContext) {
+		const connected = await this.editor.require("note_upsert");
+		const plan = this.planName, notes = Object.values(this.work(ctx.cwd).notes);
+		if (!notes.length) throw new Error("No notes are recorded for this plan.");
+		for (const note of notes) {
+			if (plan !== this.planName) throw new Error("The current plan changed; reopen its notes.");
+			await upsertNote(connected.send, publicNote(plan, note), connected.signal);
+		}
+		await showNotes(connected.send, connected.signal);
+	}
+	/** Clear only the previous plan's display; its stored notes stay available through Show notes. */
+	private clearNotes(ctx: ExtensionContext) {
+		const plan = this.planName, ids = Object.keys(this.work(ctx.cwd).notes);
+		if (!ids.length) return;
+		void this.editor.connection.then(async (connected) => {
+			if (connected?.capabilities.has("note_remove")) await removeNotes(connected.send, { plan: plan ?? null, ids }, connected.signal);
+		}).catch((error) => ctx.ui.notify(`Could not clear the previous plan's notes: ${(error as Error).message}`, "warning"));
+	}
+	async dismissNote(ctx: ExtensionContext, id: string, signal: AbortSignal) {
+		signal.throwIfAborted();
+		const plan = this.planName, work = this.work(ctx.cwd);
+		const { [id]: _note, ...notes } = work.notes;
+		if (work.notes[id]) this.saveWork(ctx.cwd, { ...work, notes });
+		const connected = await this.editor.connection;
+		if (connected?.capabilities.has("note_remove")) await removeNotes(connected.send, { plan: plan ?? null, ids: [id] }, connected.signal);
+	}
+	/** Prechecks are local. Snapshots are trusted code-owned reads, never an extra permission/approval workflow. */
+	async checkNotes(ctx: ExtensionContext, ids?: string[], signal = new AbortController().signal) {
+		if (this.checking || !ctx.isIdle() || ctx.hasPendingMessages()) throw new Error("Pi is busy. Retry when it is idle; nothing was queued.");
+		if (!this.on) throw new Error("Pair is off. Open the plan before checking its changes.");
+		const plan = this.planName, generation = this.generation, session = ctx.sessionManager.getSessionId();
+		const work = this.work(ctx.cwd), notes = (ids ?? Object.values(work.notes).filter((note) => note.kind === "guidance" && (!this.selection || note.task === this.selection)).map((note) => note.id))
+			.map((id) => { const note = work.notes[id]; if (!note || note.kind !== "guidance") throw new Error("There is no guidance note to check."); return note; });
+		this.checking = true;
+		try {
+			await this.editor.require("buffer_state");
+			const paths = [...new Set(notes.flatMap(relevantFiles))];
+			const verdict = await checkFeedback(paths, {}, { modified: (paths) => this.editor.modified(paths), read: projectFiles(ctx.cwd).read });
+			if (!verdict.ok) throw new Error(warning(verdict));
+			signal.throwIfAborted();
+			if (!this.on || plan !== this.planName || generation !== this.generation || session !== ctx.sessionManager.getSessionId() || !ctx.isIdle() || ctx.hasPendingMessages()
+				|| notes.some((note) => JSON.stringify(this.work(ctx.cwd).notes[note.id]) !== JSON.stringify(note))) throw new Error("The note, plan or session changed during the check. Retry; nothing was sent.");
+			const changed = notes.filter((note) => relevantFiles(note).some((path) => !Object.hasOwn(note.baselines ?? {}, path) || note.baselines![path] !== verdict.snapshot[path].digest));
+			if (!changed.length) throw new Error(`No changes found in ${paths.join(", ")}.`);
+			const run = this.dispatch(ctx, "Check my changes against the guidance notes below, using only the identified saved snapshots.", "feedback",
+				{ ...(plan ? { planName: plan } : {}), ...(changed[0].task ? { task: changed[0].task } : {}), ...(changed.length === 1 ? { note: changed[0].id } : {}) });
+			run.feedback = { notes: changed, snapshot: verdict.snapshot };
+		} finally { this.checking = false; }
 	}
 
 	// --- progress, recorded from events code observes ---
@@ -164,6 +232,20 @@ export class Shell {
 	settled(ctx: ExtensionContext, aborted: boolean): { run: Run; end: End } | undefined {
 		const run = this.runs.settle(ctx.hasPendingMessages());
 		if (!run) { this.show(ctx); return undefined; }
+		if (run.feedback && run.scope.planName === this.planName) {
+			let work = this.work(ctx.cwd);
+			for (const note of run.feedback.notes) {
+				const warning = aborted ? "Check stopped; the previous comparison baseline was kept." : !run.notesUpdated.has(note.id) ? "The assessment did not record a note update; the previous comparison baseline was kept." : "";
+				void this.editor.connection.then(async (connected) => {
+					if (connected?.capabilities.has("note_status")) await noteStatus(connected.send, { plan: run.scope.planName ?? null, id: note.id, warning }, connected.signal);
+				}).catch((error) => ctx.ui.notify((error as Error).message, "warning"));
+				if (work.notes[note.id] && shouldAdvance({ aborted, noteUpdated: run.notesUpdated.has(note.id) })) {
+					const snapshot = Object.fromEntries(relevantFiles(note).map((path) => [path, run.feedback!.snapshot[path]]));
+					work = { ...work, notes: advanceBaselines(work.notes, note.id, snapshot) };
+				}
+			}
+			this.saveWork(ctx.cwd, work);
+		}
 		const changes = !!run.slice?.after.size;
 		const end = classifyEnd({ aborted, report: run.report?.status, changes });
 		if (changes) {
@@ -207,7 +289,7 @@ export class Shell {
 		this.canSwitch(ctx, id);
 		if (!existsSync(file)) writePlan(file, newPlan(name.replace(/\s+/g, " ").trim()), "new");
 		const tasks = viewOf(readPlan(file).plan).tasks, next = tasks.find(startable);
-		if (id !== this.planName) this.selection = next?.id;
+		if (id !== this.planName) { this.clearNotes(ctx); this.selection = next?.id; }
 		this.planName = id;
 		this.on = true;
 		this.view = view ?? (tasks.some((task) => task.approved || task.completed) ? "work" : "plan");
@@ -217,6 +299,7 @@ export class Shell {
 	/** Work without a plan: settings and notes are the session's. */
 	leave(ctx: ExtensionContext) {
 		this.canSwitch(ctx, undefined);
+		if (this.planName) this.clearNotes(ctx);
 		this.planName = this.selection = undefined;
 		this.on = true;
 		this.view = "work";

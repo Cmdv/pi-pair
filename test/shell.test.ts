@@ -5,6 +5,7 @@ import { completeTask, newPlan, setArchived, viewOf, writeTask } from "../src/co
 import { readPlan, writePlan } from "../src/core/plan-store.ts";
 import { emptyWork, readWork } from "../src/core/work.ts";
 import { call, harness } from "./fixtures/shell.ts";
+import { sha256 } from "../src/core/hash.ts";
 
 test("the model drives an approved task: edits land, the report hands back, and the run's progress is recorded without touching the plan", async (t) => {
 	const h = await harness(t);
@@ -108,7 +109,7 @@ test("a typed prompt takes its purpose from the view: Plan cannot edit, user-wri
 
 	const guiding = await harness(t, { editor: true });
 	guiding.setSettings({ driver: "user" });
-	await guiding.say("Where do I start?", [call("w", "write", { path: "x.txt", content: "no" })],
+	await guiding.say("Where do I start?", [call("read", "read", { path: "a.txt" })], [call("w", "write", { path: "x.txt", content: "no" })],
 		[call("n", "pair_note", { path: "a.txt", start_line: 1, note: "Start here." })]);
 	assert.match(guiding.state.contracts[0], /^Pair request 1: The user writes the code/);
 	assert.equal(guiding.result("w").isError, true);
@@ -122,7 +123,7 @@ test("a typed prompt takes its purpose from the view: Plan cannot edit, user-wri
 test("revising a note by id keeps its identity and its baselines, and shows it in place", async (t) => {
 	const h = await harness(t, { editor: true });
 	h.setSettings({ driver: "user" });
-	await h.say("Guide me.", [call("a", "pair_note", { path: "a.txt", start_line: 1, note: "First version." })]);
+	await h.say("Guide me.", [call("read", "read", { path: "a.txt" })], [call("a", "pair_note", { path: "a.txt", start_line: 1, note: "First version." })]);
 	const [first] = Object.values(readWork(h.work).notes);
 	h.write("a.txt", "changed\n"); // The user edits; the note's baseline must not move because the note was revised.
 	await h.say("Explain differently.", [call("b", "pair_note", { id: first.id, path: "a.txt", start_line: 1, end_line: 2, note: "Second version." })]);
@@ -130,6 +131,149 @@ test("revising a note by id keeps its identity and its baselines, and shows it i
 	assert.equal(notes.length, 1);
 	assert.deepEqual([notes[0].id, notes[0].text, notes[0].end_line, notes[0].baselines], [first.id, "Second version.", 2, first.baselines]);
 	assert.deepEqual(h.state.annotations.map((annotation) => [annotation.id, annotation.note]), [[first.id, "First version."], [first.id, "Second version."]]);
+});
+
+test("Check my changes stays local for unsaved/unchanged files, then assesses trusted saved snapshots and updates only its note", async (t) => {
+	const h = await harness(t, { editor: true }); h.setSettings({ driver: "user" });
+	h.write("helper.txt", "helper before\n");
+	await h.say("Guide me.", [call("r1", "read", { path: "a.txt" }), call("r2", "read", { path: "helper.txt" })],
+		[call("a", "pair_note", { path: "a.txt", start_line: 1, note: "A" }), call("b", "pair_note", { path: "a.txt", start_line: 1, note: "B" })]);
+	const [a, b] = Object.values(readWork(h.work).notes), revision = h.revision(), requests = h.state.tools.length;
+	const args = { phase: "check", plan: "flow", note: b.id };
+	h.state.dirty = true;
+	assert.match((await h.noteAction(args)).error, /Save this file|Save these files/);
+	h.state.dirty = false;
+	assert.match((await h.noteAction(args)).error, /No changes found/);
+	assert.equal(h.state.tools.length, requests);
+	assert.deepEqual(readWork(h.work).notes[b.id].baselines, b.baselines);
+	// A helper read for the guidance matters even when the anchor itself did not change.
+	h.write("helper.txt", "helper assessed\n");
+	h.state.gate = async (name) => { if (name === "read") throw new Error("Read permission denied"); };
+	h.state.script = [[call("denied-read", "read", { path: "helper.txt" })],
+		[call("wrong", "pair_note", { id: a.id, path: "a.txt", start_line: 1, note: "Wrong" }),
+			call("duplicate", "pair_note", { path: "a.txt", start_line: 1, note: "Duplicate" }), call("edit", "write", { path: "a.txt", content: "Wrong" })],
+		[call("feedback", "pair_note", { id: b.id, path: "a.txt", start_line: 1, note: "Feedback B" })]];
+	assert.deepEqual(await h.noteAction(args), { ok: true }); await h.turn();
+	for (const id of ["denied-read", "wrong", "duplicate", "edit"]) assert.equal(h.result(id).isError, true);
+	assert.equal(h.result("feedback").isError, false);
+	assert.ok(h.state.contracts.some((text) => text.includes("helper assessed\\n")));
+	assert.deepEqual(readWork(h.work).notes[a.id], a);
+	assert.equal(readWork(h.work).notes[b.id].baselines!["helper.txt"], sha256("helper assessed\n"));
+	assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.revision(), revision);
+	assert.equal(viewOf(readPlan(h.plan).plan).tasks[0].completed, false);
+	assert.match((await h.noteAction(args)).error, /No changes found/);
+});
+
+test("replying to a completed task's note cannot borrow the selected approved task's source-edit authority", async (t) => {
+	const h = await harness(t, { editor: true, selection: "2" }); h.setSettings({ driver: "user" });
+	await h.say("Guide task 2.", [call("n", "pair_note", { path: "a.txt", start_line: 1, note: "Task 2 guidance" })]);
+	const [note] = Object.values(readWork(h.work).notes);
+	h.state.choices = [/^2\./, "Mark task complete"]; await h.settle("/pair --control menu");
+	h.state.choices = [/^1\./, "Start task"]; await h.settle("/pair --control menu"); await h.turn();
+	h.setSettings({ driver: "model" });
+	const prepared = await h.noteAction({ phase: "prepare", plan: "flow", note: note.id });
+	h.state.script = [[call("bypass", "write", { path: "bypass.txt", content: "Do not write this" })],
+		[call("clarify", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Clarified without reopening the task" })]];
+	assert.deepEqual(await h.noteAction({ phase: "submit", plan: "flow", note: note.id, token: prepared.token, text: "Clarify this note", context: { path: "a.txt", start_line: 1, end_line: 1, text: "before", unsaved: false } }), { ok: true });
+	await h.turn();
+	assert.equal(h.result("bypass").isError, true); assert.throws(() => h.read("bypass.txt"));
+	assert.equal(h.result("clarify").isError, false);
+	assert.equal(viewOf(readPlan(h.plan).plan).tasks.find((task) => task.id === "2")!.completed, true);
+});
+
+test("without-plan notes use session storage and the same saved-feedback safeguards without inheriting a plan's notes", async (t) => {
+	const h = await harness(t, { editor: true });
+	h.state.choices = ["Work", "Without a plan"]; await h.settle("/pair");
+	await h.settle("/pair --control set driver user");
+	await h.say("Guide without a plan.", [call("r", "read", { path: "a.txt" })], [call("n", "pair_note", { path: "a.txt", start_line: 1, note: "Session guidance" })]);
+	const note = h.state.annotations.at(-1), args = { phase: "check", plan: null, note: note.id };
+	assert.equal(note.plan, null); assert.equal(note.task, undefined);
+	h.state.dirty = true; assert.match((await h.noteAction(args)).error, /Save this file/);
+	h.state.dirty = false; assert.match((await h.noteAction(args)).error, /No changes found/);
+	h.write("a.txt", "session assessed\n");
+	h.state.script = [[call("update", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Session feedback" })]];
+	assert.deepEqual(await h.noteAction(args), { ok: true }); await h.turn();
+	const entry = h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as any;
+	assert.equal(entry.data.withoutPlan.notes[note.id].baselines["a.txt"], sha256("session assessed\n"));
+	assert.deepEqual(readWork(h.work).notes, {});
+	await h.settle("/pair flow");
+	assert.deepEqual(h.state.removed.at(-1), { plan: null, ids: [note.id] });
+});
+
+test("a declared guidance dependency without a baseline counts as changed, even if its saved bytes did not change", async (t) => {
+	const h = await harness(t, { editor: true }); h.setSettings({ driver: "user" }); h.write("helper.txt", "not read for guidance\n");
+	await h.say("Guide.", [call("r", "read", { path: "a.txt" })], [call("n", "pair_note", { path: "a.txt", start_line: 1, note: "Guide", files: ["helper.txt"] })]);
+	const [note] = Object.values(readWork(h.work).notes);
+	assert.equal(Object.hasOwn(note.baselines!, "helper.txt"), false);
+	h.state.script = [[call("update", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Assessed" })]];
+	assert.deepEqual(await h.noteAction({ phase: "check", plan: "flow", note: note.id }), { ok: true }); await h.turn();
+	assert.equal(readWork(h.work).notes[note.id].baselines!["helper.txt"], sha256("not read for guidance\n"));
+});
+
+test("feedback advances to the dispatched snapshot, not a later save; aborted or unrecorded assessments retain the baseline", async (t) => {
+	const h = await harness(t, { editor: true }); h.setSettings({ driver: "user" });
+	await h.say("Guide.", [call("read", "read", { path: "a.txt" })], [call("note", "pair_note", { path: "a.txt", start_line: 1, note: "Guide" })]);
+	const [note] = Object.values(readWork(h.work).notes), args = { phase: "check", plan: "flow", note: note.id };
+	h.write("a.txt", "assessed\n");
+	const held = h.block("release", [call("update", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Needs another change" })]);
+	h.state.script = [held.step];
+	assert.deepEqual(await h.noteAction(args), { ok: true }); await held.entered;
+	assert.match((await h.noteAction(args)).error, /busy/);
+	h.write("a.txt", "later save\n"); held.release(); await h.turn();
+	assert.equal(readWork(h.work).notes[note.id].baselines!["a.txt"], sha256("assessed\n"));
+	const stopped = h.block("abort");
+	h.state.script = [[call("partial", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Not finished" })], stopped.step];
+	assert.deepEqual(await h.noteAction(args), { ok: true }); await stopped.entered;
+	await h.session.abort(); await h.turn();
+	assert.equal(readWork(h.work).notes[note.id].baselines!["a.txt"], sha256("assessed\n"));
+	h.state.script = [[{ type: "text", text: "No recorded assessment." }]];
+	assert.deepEqual(await h.noteAction(args), { ok: true }); await h.turn();
+	assert.equal(readWork(h.work).notes[note.id].baselines!["a.txt"], sha256("assessed\n"));
+	assert.deepEqual(h.errors, []);
+});
+
+test("plan switching clears overlays but retains notes; stale-plan actions refuse locally and Dismiss persists only its id", async (t) => {
+	const h = await harness(t, { editor: true }); h.setSettings({ driver: "user" });
+	await h.say("Guide.", [call("a", "pair_note", { path: "a.txt", start_line: 1, note: "A" }), call("b", "pair_note", { path: "a.txt", start_line: 1, note: "B" })]);
+	const [a, b] = Object.values(readWork(h.work).notes), requests = h.state.tools.length;
+	await h.settle("/pair other");
+	assert.deepEqual(h.state.removed.at(-1), { plan: "flow", ids: [a.id, b.id] });
+	assert.deepEqual(Object.keys(readWork(h.work).notes), [a.id, b.id]);
+	for (const phase of ["check", "dismiss", "prepare"]) assert.match((await h.noteAction({ phase, plan: "flow", note: b.id })).error, /another plan/);
+	await h.settle("/pair flow");
+	await h.settle("/pair --control show-notes");
+	assert.equal(h.state.tools.length, requests);
+	assert.deepEqual(h.state.annotations.slice(-2).map((note) => note.id), [a.id, b.id]);
+	assert.deepEqual(await h.noteAction({ phase: "dismiss", plan: "flow", note: b.id }), { ok: true });
+	assert.deepEqual(readWork(h.work).notes, { [a.id]: a });
+	assert.deepEqual(h.state.removed.at(-1), { plan: "flow", ids: [b.id] });
+});
+
+test("broader feedback assesses changed notes only, and a reply revises its existing id without advancing baselines", async (t) => {
+	const h = await harness(t, { editor: true }); h.setSettings({ driver: "user" });
+	await h.say("Guide.", [call("r", "read", { path: "a.txt" })], [call("a", "pair_note", { path: "a.txt", start_line: 1, note: "A" }), call("b", "pair_note", { path: "a.txt", start_line: 1, note: "B" })]);
+	const [a, b] = Object.values(readWork(h.work).notes);
+	h.write("c.txt", "unchanged C\n");
+	await h.say("Separate guidance.", [call("read-c", "read", { path: "c.txt" })], [call("c", "pair_note", { path: "c.txt", start_line: 1, note: "C" })]);
+	const c = Object.values(readWork(h.work).notes).find((note) => note.id !== a.id && note.id !== b.id)!;
+	h.state.choices = ["Plan", "Existing plans", /flow$/];
+	await h.settle("/pair");
+	const prepared = await h.noteAction({ phase: "prepare", plan: "flow", note: b.id });
+	h.write("reply-helper.txt", "read for the revised guidance\n");
+	h.state.script = [[call("reply-read", "read", { path: "reply-helper.txt" })], [call("reply", "pair_note", { id: b.id, path: "a.txt", start_line: 1, note: "B clarified" })]];
+	assert.deepEqual(await h.noteAction({ phase: "submit", plan: "flow", note: b.id, token: prepared.token, text: "Explain B", context: { path: "a.txt", start_line: 1, end_line: 1, text: "unsaved current text", unsaved: true } }), { ok: true });
+	await h.turn();
+	assert.deepEqual(readWork(h.work).notes[b.id].baselines, b.baselines);
+	assert.ok(readWork(h.work).notes[b.id].files!.includes("reply-helper.txt"));
+	assert.deepEqual(readWork(h.work).notes[a.id], a);
+	h.write("a.txt", "saved change\n");
+	h.state.script = [[call("unassessed", "pair_note", { id: c.id, path: "c.txt", start_line: 1, note: "Wrong" })],
+		[call("first", "pair_note", { id: a.id, path: "a.txt", start_line: 1, note: "A checked" })]];
+	await h.settle("/pair --control check-changes"); await h.turn();
+	assert.equal(readWork(h.work).notes[a.id].baselines!["a.txt"], sha256("saved change\n"));
+	assert.deepEqual(readWork(h.work).notes[b.id].baselines, b.baselines, "a note without a recorded assessment keeps its baseline");
+	assert.equal(h.result("unassessed").isError, true); assert.deepEqual(readWork(h.work).notes[c.id], c);
+	assert.deepEqual(h.errors, []);
 });
 
 test("plan writes stay in the task the request covers, protect recorded answers, and refuse when the plan moved", async (t) => {

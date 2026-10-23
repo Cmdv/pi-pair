@@ -3,6 +3,8 @@
  * call affects only that call. Nothing here persists. */
 import type { Settings } from "./core/settings.ts";
 import type { Slice } from "./effects.ts";
+import type { Note } from "./core/notes.ts";
+import type { Snapshot } from "./core/precheck.ts";
 
 /** plan: shape the plan, no source edits. work: the model writes. guide: the user writes and the model guides. feedback: assess saved changes.
  * progress: inspect only. ordinary: a message Pair did not start; reading only. */
@@ -18,8 +20,9 @@ export class Run {
 	report?: Report;
 	/** Where the user goes back to when this request ends normally: the page it was started from, or the plan it changed. */
 	returnTo?: Place;
-	/** The note a feedback run updated: the proof its assessment completed. */
-	noteUpdated?: string;
+	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
+	feedback?: { notes: Note[]; snapshot: Snapshot };
+	readonly notesUpdated = new Set<string>();
 	slice?: Slice;
 	/** Real path to the digest of what the model last read or wrote there: the only version it may replace. */
 	readonly reads = new Map<string, string>();
@@ -42,7 +45,7 @@ export const READ_TOOLS = ["read", "grep", "find", "ls"];
 const EDIT_TOOLS = ["edit", "write"];
 const BY_PURPOSE: Record<Purpose, string[]> = {
 	plan: ["pair_plan_write", "pair_read_task", "pair_ask"],
-	work: [...EDIT_TOOLS, "pair_report", "pair_read_task", "pair_ask"],
+	work: [...EDIT_TOOLS, "pair_report", "pair_read_task", "pair_ask", "pair_note"],
 	guide: ["pair_note", "pair_read_task", "pair_ask"],
 	feedback: ["pair_note", "pair_read_task", "pair_ask"],
 	progress: ["pair_read_task"],
@@ -57,7 +60,7 @@ export function refusal(run: Run | undefined, tool: string, driver: Settings["dr
 			? "This step uses saved task data only; use Discuss task for source research." : undefined;
 	}
 	if (!run) return "This tool call does not belong to a Pair request, so only reading is available.";
-	if (!BY_PURPOSE[run.purpose].includes(tool)) {
+	if (!BY_PURPOSE[run.purpose].includes(tool) && !(tool === "pair_note" && run.scope.note)) {
 		return EDIT_TOOLS.includes(tool) ? "The model cannot edit files for this request; explain or suggest the change instead." : `${tool} is not available for this kind of request.`;
 	}
 	if (tool === "pair_read_task") return undefined;

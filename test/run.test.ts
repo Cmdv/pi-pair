@@ -48,7 +48,7 @@ test("settling ends the served request and drops queued ones only when Pi no lon
 test("one refused call is only a refusal: the same request's other tools keep working", () => {
 	const runs = new Runs();
 	const run = make(runs);
-	assert.match(refusal(run, "pair_note", "model")!, /not available for this kind of request/);
+	assert.match(refusal(run, "pair_plan_write", "model")!, /not available for this kind of request/);
 	assert.equal(refusal(run, "edit", "model"), undefined);
 	assert.equal(refusal(run, "pair_report", "model"), undefined);
 	assert.equal(refusal(run, "read", "model"), undefined);

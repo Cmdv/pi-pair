@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "pi-pair v1 payloads (select a $defs entry for the method and direction)",
+  "title": "pi-pair v2 payloads (select a $defs entry for the method and direction)",
   "$defs": {
     "handshakeRequest": {
       "type": "object",
       "properties": {
         "version": {
-          "const": 1
+          "const": 2
         },
         "coreVersion": {
           "type": "string",
@@ -23,7 +23,7 @@
       "type": "object",
       "properties": {
         "version": {
-          "const": 1
+          "const": 2
         },
         "editor": {
           "type": "string",
@@ -377,6 +377,40 @@
       "properties": { "id": { "type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$" } },
       "required": ["id"],
       "additionalProperties": false
+    },
+    "noteUpsert": {
+      "type": "object", "additionalProperties": false, "required": ["plan", "note"],
+      "properties": {
+        "plan": { "type": ["string", "null"], "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "note": {
+          "type": "object", "additionalProperties": false,
+          "required": ["id", "kind", "path", "start_line", "end_line", "text"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "kind": { "enum": ["guidance", "change"] },
+            "task": { "type": "string", "pattern": "^[0-9]+$" },
+            "path": { "$ref": "#/$defs/annotateRequest/properties/path" },
+            "start_line": { "$ref": "#/$defs/annotateRequest/properties/start_line" },
+            "end_line": { "$ref": "#/$defs/annotateRequest/properties/end_line" },
+            "text": { "type": "string", "pattern": "\\S" }
+          }
+        }
+      }
+    },
+    "noteStatus": {
+      "type": "object", "additionalProperties": false, "required": ["plan", "id", "warning"],
+      "properties": {
+        "plan": { "$ref": "#/$defs/noteUpsert/properties/plan" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "warning": { "type": "string", "maxLength": 4096 }
+      }
+    },
+    "noteRemove": {
+      "type": "object", "additionalProperties": false, "required": ["plan", "ids"],
+      "properties": {
+        "plan": { "$ref": "#/$defs/noteUpsert/properties/plan" },
+        "ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
+      }
     },
     "reply": {
       "oneOf": [
