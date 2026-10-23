@@ -37,7 +37,7 @@ test("hand-back: completion only after a finished report on a saved task, never 
 
 test("a changed brief or goal is said, and a completed task's changed brief points to Reopen", () => {
 	assert.deepEqual(notices(task()), []);
-	assert.match(notices(task({ approved: false, changedSinceApproval: true })).join(), /approve the brief again/);
+	assert.match(notices(task({ approved: false, changedSinceApproval: true })).join(), /settle the brief again/);
 	assert.match(notices(task({ completed: true, changedSinceApproval: true })).join(), /Reopen/);
 	assert.match(notices(task({ goalChanged: true })).join(), /goal changed/);
 });

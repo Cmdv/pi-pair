@@ -393,9 +393,9 @@ test("planning receives its tools even when another extension edits the old tool
 	assert.deepEqual(h.errors, []);
 });
 
-test("approving a brief returns to the plan's task list, with approval saved without a model call", async (t) => {
+test("settling a brief returns to the plan's task list, saved without a model call", async (t) => {
 	const h = await harness(t, { view: "plan", approved: ["1"] });
-	h.state.choices = [HERE, /^2\. Second/, "Approve task brief"];
+	h.state.choices = [HERE, /^2\. Second/, "Settle task brief"];
 	await h.settle("/pair --control menu");
 	const last = h.state.menus.at(-1)!;
 	assert.equal(last.title.split("\n")[0], "Pair › Plan — flow");

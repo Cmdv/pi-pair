@@ -25,7 +25,7 @@ import { findTask, optionsOf, parsePlan, slug, summaryOf, type Item } from "./ta
 const LABEL: Record<Action, string> = {
 	start: "Start task", continue: "Continue task", prompt: "Additional prompt", check: "Check progress", view: "View changes", review: "Review changes",
 	complete: "Mark task complete", reopen: "Reopen task", plan: "Edit task plan",
-	discuss: "Discuss task", answer: "Answer open questions", decisions: "Review decisions", prepare: "Generate task brief", approve: "Approve task brief",
+	discuss: "Discuss task", answer: "Answer open questions", decisions: "Review decisions", prepare: "Generate task brief", approve: "Settle task brief",
 	close: "Close",
 };
 const VIEW: Record<View, string> = { plan: "Plan", work: "Work" };
@@ -38,7 +38,7 @@ const STYLE: { [K in keyof Settings]: { label: string; about: string; values: Re
 	help: { label: "Help level", about: "How much the model shows while the user writes the code.", values: { hints: "Hints", examples: "Examples", solution: "Solution" } },
 	pauses: { label: "Model pauses", about: "When the model stops for the user to look while it writes the code. A pause never marks the task complete.",
 		values: { small: "After each small change", task: "After finishing the task" } },
-	create: { label: "Create tests", about: "An approved brief that names tests counts as asking.", values: { asked: "Only when asked", with: "With changes", tdd: "Before implementation (TDD)" } },
+	create: { label: "Create tests", about: "A settled brief that names tests counts as asking.", values: { asked: "Only when asked", with: "With changes", tdd: "Before implementation (TDD)" } },
 	run: { label: "Run tests", about: "The model cannot run commands yet: when a check is due, it asks the user to run it and report.",
 		values: { asked: "Only when asked", handback: "Before task hand-back", each: "After each change" } },
 };
@@ -144,7 +144,7 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	}
 	const withPlan = (ctx: Ctx, to?: Destination) => via(to?.planName ? () => planPage(ctx, "work", to.task) : undefined,
 		() => planList(ctx, ["Pair", "Work", "With a plan"], (plan) => !plan.archived && plan.workable,
-			"No plan has an approved task yet: approve a task brief under Plan › Existing plans.", (name) => enter(ctx, name, "work")));
+			"No plan has a settled task yet: settle a task brief under Plan › Existing plans.", (name) => enter(ctx, name, "work")));
 	const existingPlans = (ctx: Ctx, to?: Destination) => via(to?.planName ? () => planPage(ctx, "plan", to.task) : undefined,
 		() => planList(ctx, ["Pair", "Plan", "Existing plans"], (plan) => !plan.archived, "No open plans: use New plan.", (name) => enter(ctx, name, "plan")));
 	const archivedPlans = (ctx: Ctx) => planList(ctx, ["Pair", "Plan", "Archived plans"], (plan) => plan.archived, "No archived plans.",
@@ -196,7 +196,7 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 			const { view: plan } = shell.load(ctx.cwd);
 			const next = view === "plan" ? !plan.tasks.length && "Set the goal to draft tasks, or add a task."
 				: plan.tasks.some((item) => item.approved && !item.completed) ? "Choose a task to start or continue."
-				: plan.tasks.length && plan.tasks.every((item) => item.completed) ? "All tasks are complete." : "Approve a task brief in Plan before starting work.";
+				: plan.tasks.length && plan.tasks.every((item) => item.completed) ? "All tasks are complete." : "Settle a task brief in Plan before starting work.";
 			return [plan.goal ? `Goal: ${plan.goal.split("\n")[0].slice(0, 200)}` : "",
 				...plan.problems.map((problem) => `${problem.line ? `Line ${problem.line}: ` : ""}${problem.message}`), next].filter(Boolean).join("\n");
 		}));
@@ -205,7 +205,7 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	function status(ctx: Ctx, view: View, task: TaskView) {
 		if (view === "plan") return [task.openQuestions && `${task.openQuestions} open question${task.openQuestions === 1 ? "" : "s"}`, // What waits on the user, first.
 			task.completed ? "Complete" : task.approved ? "Settled" : task.ready ? "Brief ready" : task.outlined ? "Draft" : "Empty",
-			task.changedSinceApproval && "changed since approval", task.goalChanged && "goal changed"].filter(Boolean).join(" · ");
+			task.changedSinceApproval && "changed since settled", task.goalChanged && "goal changed"].filter(Boolean).join(" · ");
 		return shell.label(ctx.cwd, task) ?? (task.approved ? "Not started" : "Brief not settled");
 	}
 	function taskPage(ctx: Ctx, view: View, id: string) {
@@ -250,7 +250,7 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	function workable(ctx: Ctx, task: TaskView | undefined) {
 		idle(ctx);
 		if (task && !shell.load(ctx.cwd).view.tasks.some((item) => item.id === task.id && startable(item))) {
-			throw new Error(`Task ${task.id} cannot be worked on: its brief is not approved, or it is complete.`);
+			throw new Error(`Task ${task.id} cannot be worked on: its brief is not settled, or it is complete.`);
 		}
 	}
 	/** Work on TASK (or, without a plan, on what was asked): the model writes or guides, by who writes. Its hand-back follows. */

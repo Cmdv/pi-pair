@@ -167,7 +167,7 @@ export class Shell {
 			const text = task ? plan.content.split("\n").slice(task.start, task.end).join("\n").trim() : undefined;
 			return { note, facts, goal: view.goal, ...(task && text ? { task: { id: task.id, name: task.name, text } } : {}),
 				...(!view.tasks.length || view.tasks.some((item) => !item.outlined) ? { outline: true } : {}),
-				others: view.tasks.filter((item) => item.id !== task?.id).map((item) => `${item.id}: ${item.name} (${item.stage}${item.changedSinceApproval ? ", changed since approval" : ""})`) };
+				others: view.tasks.filter((item) => item.id !== task?.id).map((item) => `${item.id}: ${item.name} (${item.stage}${item.changedSinceApproval ? ", changed since settled" : ""})`) };
 		} catch (error) { return { note, facts: [...facts ?? [], `The plan could not be read: ${(error as Error).message.split("\n")[0]}`] }; }
 	}
 	/** A request Pair starts itself: one message, delivered by id, never typed text. */

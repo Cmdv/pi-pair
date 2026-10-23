@@ -183,14 +183,14 @@ export function setTaskOrder(plan: Plan, ids: string[]): Plan {
 export function approveTask(plan: Plan, id: string): Plan {
 	const parsed = parsedOf(plan), task = findTask(parsed, id);
 	if (!task) throw new Error(`The plan has no task ${id}.`);
-	if (!viewOfTask(plan, id).ready) throw new Error(`Generate the brief for task ${id} and settle its open questions before approving it.`);
+	if (!viewOfTask(plan, id).ready) throw new Error(`Generate the brief for task ${id} and answer its open questions before settling it.`);
 	return record(plan, id, { ...plan.tasks[id], approved: { brief: briefHash(task), goal: goalHash(parsed) } });
 }
 export function completeTask(plan: Plan, id: string): Plan {
 	const task = viewOfTask(plan, id);
 	if (!task) throw new Error(`The plan has no task ${id}.`);
 	if (task.completed) throw new Error(`Task ${id} is already complete.`);
-	if (!task.approved) throw new Error(`Approve the brief for task ${id} before marking it complete.`);
+	if (!task.approved) throw new Error(`Settle the brief for task ${id} before marking it complete.`);
 	return record(plan, id, { ...plan.tasks[id], completed: true });
 }
 /** Undo completion only. The brief's approval, decisions, notes and code are untouched, and a changed brief is not approved by reopening. */

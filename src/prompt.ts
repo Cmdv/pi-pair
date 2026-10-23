@@ -33,7 +33,7 @@ const PLAN_JOB = {
 	prepare: "Compile the settled discussion into one concise Task brief: outcome, settled decisions and constraints, observable verification and useful file pointers. "
 		+ "Include exceptional cases only when material. Do not repeat the questionnaire, add a research diary or design every implementation step. Work from the saved task: source reading is not available in this step. "
 		+ "If a decision is missing, save Questions only, without a speculative brief. If a brief exists, patch only what the decisions changed. "
-		+ "Name tests only where the user asked for them: an approved brief that names tests counts as asking for them.",
+		+ "Name tests only where the user asked for them: a settled brief that names tests counts as asking for them.",
 };
 const JOB: Record<Exclude<Purpose, "plan">, string> = {
 	work: "The model writes the code for the selected task. When the task's work is finished, report it with pair_report.",
@@ -51,12 +51,12 @@ const HELP = {
 /** Create tests, by who writes: the model writes tests within the choice; with the user writing, it guides them within it. */
 const CREATE = {
 	model: {
-		asked: "Tests: write no new tests unless the user asks; an approved brief that names tests counts as asking.",
+		asked: "Tests: write no new tests unless the user asks; a settled brief that names tests counts as asking.",
 		with: "Tests: add or update tests for the requested change, nothing broader.",
 		tdd: "Test first: write one failing test for the next behaviour and run it, then make the smallest change that passes and run it again. Pause after the failing test and after each change.",
 	},
 	user: {
-		asked: "Tests: suggest tests only when the user asks; an approved brief that names tests counts as asking. The user writes the test files.",
+		asked: "Tests: suggest tests only when the user asks; a settled brief that names tests counts as asking. The user writes the test files.",
 		with: "Tests: with each change, say which test would cover it and where it goes; the user writes the test files.",
 		tdd: "Test first: guide the user to write one failing test for the next behaviour and run it, then the smallest change that passes.",
 	},

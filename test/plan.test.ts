@@ -35,7 +35,7 @@ test("completion survives a changed brief; reopening undoes completion only and 
 	assert.deepEqual([task(plan, "1").completed, task(plan, "1").approved, task(plan, "1").changedSinceApproval], [true, false, true]);
 	plan = reopenTask(plan, "1");
 	assert.deepEqual([task(plan, "1").completed, task(plan, "1").approved, startable(task(plan, "1"))], [false, false, false]);
-	assert.throws(() => completeTask(plan, "1"), /Approve the brief/);
+	assert.throws(() => completeTask(plan, "1"), /Settle the brief/);
 	assert.equal(startable(task(approveTask(plan, "1"), "1")), true);
 });
 

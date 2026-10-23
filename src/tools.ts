@@ -139,7 +139,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		async execute(id, params, _signal, _update, ctx): Promise<Text> {
 			const run = allowed(ctx, id, "pair_report");
 			if (run.report) throw new Error("This request has already been reported.");
-			if (shell.planName && !run.scope.task) throw new Error("There is no approved task selected to report on.");
+			if (shell.planName && !run.scope.task) throw new Error("There is no settled task selected to report on.");
 			const changes = params.changes ?? [];
 			if (changes.some((change) => !isProjectPath(change.path))) throw new Error("Report changed files by project-relative path.");
 			run.report = { status: params.status, summary: params.summary, checks: params.checks, changes };

@@ -41,7 +41,7 @@ export const viewerActions = (kind: "review" | "view", { task }: { task: boolean
 export function notices(task: TaskView): string[] {
 	const said: string[] = [];
 	if (task.changedSinceApproval) said.push(task.completed ? "The brief or its decisions changed after this task was completed. Reopen it to work on it again."
-		: "The brief or its decisions changed since you approved them: approve the brief again before working on it.");
-	if (task.goalChanged) said.push("The goal changed since this brief was approved: check it still fits.");
+		: "The brief or its decisions changed since you settled them: settle the brief again before working on it.");
+	if (task.goalChanged) said.push("The goal changed since this brief was settled: check it still fits.");
 	return said;
 }
