@@ -412,11 +412,7 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 			...controlsFor(settings).flatMap((key) => [...(key === "create" ? [{ label: SEPARATOR }] : []),
 				{ label: `${STYLE[key].label}: ${valueOf(settings, key)}`, action: () => styleChoice(ctx, [...crumbs, STYLE[key].label], key) }]),
 		];
-	}, () => [
-		accept && `Choose how to pair ${shell.planName ? `on ${shell.planName}; Pair remembers it for this plan` : "without a plan; Pair remembers it for this session"}. Change it any time in Options.`,
-		"Changing a setting starts nothing: switching to User stops model edits at once, and other changes apply from the model's next response.",
-		shell.settings(ctx.cwd).create === "tdd" && TDD_RUN,
-	].filter(Boolean).join("\n"), false);
+	}, undefined, false); // The rows say it all; the fixed Run tests row explains itself when chosen.
 	function styleChoice(ctx: Ctx, crumbs: string[], key: keyof Settings) {
 		if (key === "run" && shell.settings(ctx.cwd).create === "tdd") return ctx.ui.notify(TDD_RUN, "info"); // Fixed by TDD: said, not offered.
 		return page(ctx, crumbs, () => {
