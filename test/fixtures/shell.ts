@@ -7,14 +7,16 @@ import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsMana
 import pair from "../../src/index.ts";
 import { addTasks, answerQuestions, approveTask, newPlan, writeTask } from "../../src/core/plan.ts";
 import { planFile, readPlan, workFile, writePlan } from "../../src/core/plan-store.ts";
-import { readWork, writeWork } from "../../src/core/work.ts";
+import { emptyWork, readWork, writeWork } from "../../src/core/work.ts";
 import { contractModel } from "./contract-model.ts";
+import { OPTIONS } from "../../src/menu.ts";
 
 export const call = (id: string, name: string, args: object = {}) => ({ type: "toolCall", id, name, arguments: args });
 export const textOf = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((part: any) => part.text ?? "").join("\n");
 
-/** A plan whose tasks 1 and 2 have a settled decision and an approved brief; the rest of its tasks are not approved. */
-export function seedPlan(cwd: string, { approved = ["1", "2"], extra = [] as string[] } = {}) {
+/** A plan whose tasks 1 and 2 have a settled decision and an approved brief; the rest of its tasks are not approved.
+ * STYLE: its pairing style was already chosen, so work requests are not asked for it first. */
+export function seedPlan(cwd: string, { approved = ["1", "2"], extra = [] as string[], style = true } = {}) {
 	let plan = addTasks(newPlan("Flow"), { goal: "Do the flow.", names: ["First", "Second", ...extra] });
 	for (const id of ["1", "2"]) {
 		plan = writeTask(plan, id, { sections: { Summary: `Summary ${id}.`, Questions: "- [ ] Q1: Which way?\n  - Options: a | b" } }).plan;
@@ -22,16 +24,18 @@ export function seedPlan(cwd: string, { approved = ["1", "2"], extra = [] as str
 		plan = writeTask(plan, id, { sections: { Task: `Brief ${id}.` } }, { createBrief: true }).plan;
 		if (approved.includes(id)) plan = approveTask(plan, id);
 	}
-	writePlan(planFile(join(cwd, ".pi", "pi-pair", "specs"), "flow"), plan, "new");
+	const file = planFile(join(cwd, ".pi", "pi-pair", "specs"), "flow");
+	writePlan(file, plan, "new");
+	if (style) writeWork(workFile(file), { ...emptyWork(), styleChosen: true });
 }
 
-export async function harness(t: TestContext, { editor = false, pairOn = true, view = "work" as "work" | "plan", selection = "1", approved = ["1", "2"], extensions = [] as ExtensionFactory[] } = {}) {
+export async function harness(t: TestContext, { editor = false, pairOn = true, view = "work" as "work" | "plan", selection = "1", approved = ["1", "2"], style = true, extensions = [] as ExtensionFactory[] } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
 	const env = process.env.PI_PAIR_EDITOR;
 	if (editor) process.env.PI_PAIR_EDITOR = "fixture editor"; else delete process.env.PI_PAIR_EDITOR;
 	t.after(() => { if (env === undefined) delete process.env.PI_PAIR_EDITOR; else process.env.PI_PAIR_EDITOR = env; rmSync(cwd, { recursive: true, force: true }); });
 	mkdirSync(join(cwd, ".pi", "pi-pair", "specs"), { recursive: true });
-	seedPlan(cwd, { approved });
+	seedPlan(cwd, { approved, style });
 	const plan = join(cwd, ".pi", "pi-pair", "specs", "flow.state.json"), work = workFile(plan);
 	const manager = SessionManager.inMemory(cwd);
 	if (pairOn) manager.appendCustomEntry("pi-pair", { on: true, planName: "flow", selection, view });
@@ -39,7 +43,7 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
 	// choices: what the user picks in each menu, in order (no match, or none left, closes it). inputs: what the user types into each input.
 	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, annotations: [] as any[], contracts: [] as string[], tools: [] as string[][],
-		results: new Map<string, any>(), removed: [] as any[], noteCounter: 0, choices: [] as (string | RegExp)[], inputs: [] as string[], menus: [] as { title: string; options: string[] }[], views: [] as [string, any][] };
+		results: new Map<string, any>(), removed: [] as any[], noteCounter: 0, editorText: undefined as string | undefined, choices: [] as (string | RegExp)[], inputs: [] as string[], menus: [] as { title: string; options: string[] }[], views: [] as [string, any][] };
 	const notices: string[] = [], statuses: (string | undefined)[] = [], errors: unknown[] = [];
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 	const agentDir = join(cwd, "agent");
@@ -61,9 +65,11 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
 	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
 		setStatus(_key: string, value?: string) { statuses.push(value); }, setWidget() {}, notify(message: string) { notices.push(message); },
+		setEditorText(text: string) { state.editorText = text; },
 		select: async (title: string, options: string[]) => {
 			state.menus.push({ title, options });
 			const choice = state.choices.shift();
+			if (choice === OPTIONS) return choice; // As the Emacs add-on asks for Options over the open menu.
 			return choice === undefined ? undefined : options.find((option) => typeof choice === "string" ? option === choice : choice.test(option));
 		},
 		input: async (title: string, body?: string) => {

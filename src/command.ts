@@ -1,8 +1,6 @@
 /** The /pair command: `/pair` opens Home, `/pair <name>` opens a plan, and the controls the editors bind keys to. Work starts from the menus. */
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
-import { Value } from "typebox/value";
-import { settingsSchema } from "./core/settings.ts";
 import { menus } from "./menus.ts";
 import type { Shell } from "./shell.ts";
 
@@ -26,20 +24,11 @@ export function registerCommand(pi: ExtensionAPI, shell: Shell, sync: (ctx: Exte
 		},
 		"show-notes": (_rest, ctx) => shell.showNotes(ctx),
 		"check-changes": (_rest, ctx) => shell.checkNotes(ctx),
-		// shortcut: settings are text until stage 5 gives them their menu.
-		set(rest, ctx) {
-			const [key, value] = rest.split(/\s+/);
-			if (!Object.hasOwn(settingsSchema.properties, key ?? "")) throw new Error(`Settings: ${Object.keys(settingsSchema.properties).join(", ")}.`);
-			const work = shell.work(ctx.cwd), next = { ...work.settings, [key]: value };
-			if (!Value.Check(settingsSchema, next)) throw new Error(`${value} is not a choice for ${key}.`);
-			shell.saveWork(ctx.cwd, { ...work, settings: next });
-			sync(ctx); shell.show(ctx);
-		},
 	};
 
 	pi.registerShortcut?.(Key.ctrlAlt("o"), { description: "Open Pair options", handler: (ctx) => { void options(ctx).catch((error) => ctx.ui.notify((error as Error).message, "error")); } });
 	pi.registerCommand("pair:options", {
-		description: "Open Pair options: the current plan's view, or Home",
+		description: "Open Pair options: the pairing style, the current plan's view, Home",
 		handler: async (_args, ctx) => { await options(ctx); },
 	});
 	pi.registerCommand("pair", {
@@ -57,7 +46,7 @@ export function registerCommand(pi: ExtensionAPI, shell: Shell, sync: (ctx: Exte
 				else { shell.on = true; shell.persist(); shell.show(ctx); }
 				sync(ctx);
 				if (!ctx.hasUI) ctx.ui.notify(shell.status(ctx.cwd)!, "info");
-				else if (await (input ? menu.options(ctx) : menu.home(ctx)) === undefined) ctx.ui.notify("A Pair menu is already open.", "info");
+				else if (await (input ? menu.here(ctx) : menu.home(ctx)) === undefined) ctx.ui.notify("A Pair menu is already open.", "info");
 			} catch (error) { ctx.ui.notify((error as Error).message, "error"); }
 		},
 	});

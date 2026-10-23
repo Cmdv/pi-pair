@@ -6,30 +6,32 @@ export type MenuAction = MenuResult | "stay" | "parent" | void;
 export type MenuRow = { label: string; action?: () => MenuAction | Promise<MenuAction>; save?: boolean };
 /** A row that starts [ ] or [x] can be ticked: Enter and Space do the same, and the cursor stays on it. */
 export const isTick = (label: string | undefined) => !!label && /^\[[ x]\] /.test(label);
+/** The answer that asks for Options over the page: Ctrl+Alt+O in the terminal, or C-c C-o from the Emacs add-on. */
+export const OPTIONS = "\x0f";
 const BACK = "← Back";
 
 type PageComponent = Component & { focused?: boolean; dispose?(): void };
 type MenuFactory<T> = (tui: TUI, theme: Theme, keys: KeybindingsManager, done: (value: T) => void) => PageComponent;
 type MenuContext = Pick<ExtensionContext, "ui"> & Partial<Pick<ExtensionContext, "isIdle">>;
-export type PagePresentation = { ctx: MenuContext; pages: MenuPages; live: () => boolean; openOptions?: () => void };
+export type PagePresentation = { ctx: MenuContext; pages: MenuPages; live: () => boolean };
 
 /** One Pi mount: Options swaps its page, not the editor underneath an unresolved dialog. */
 export class MenuPages {
-	private push?: <T>(factory: MenuFactory<T>, live: () => boolean, cancel: T, signal?: AbortSignal, openOptions?: () => void) => Promise<T>;
+	private push?: <T>(factory: MenuFactory<T>, live: () => boolean, cancel: T, signal?: AbortSignal) => Promise<T>;
 	private dismiss?: () => void;
 	private overlay = false;
 
 	close() { this.dismiss?.(); }
 
-	custom<T>(ctx: MenuContext, factory: MenuFactory<T>, live: () => boolean, cancel: T, signal?: AbortSignal, openOptions?: () => void): Promise<T> {
-		if (this.push) return this.push(factory, live, cancel, signal, openOptions);
+	custom<T>(ctx: MenuContext, factory: MenuFactory<T>, live: () => boolean, cancel: T, signal?: AbortSignal): Promise<T> {
+		if (this.push) return this.push(factory, live, cancel, signal);
 		const overlay = this.overlay = ctx.isIdle?.() === false;
 		return ctx.ui.custom<T>((tui, theme, keys, done) => {
-			type Page = { component: PageComponent; live: () => boolean; cancel: () => void; openOptions?: () => void };
+			type Page = { component: PageComponent; live: () => boolean; cancel: () => void };
 			const pages: Page[] = [];
 			let focused = false;
 			const focus = (component: PageComponent | undefined, value: boolean) => { if (component && "focused" in component) component.focused = value; };
-			const push = <U>(build: MenuFactory<U>, valid: () => boolean, resolve: (value: U) => void, blank: U, abort?: AbortSignal, options?: () => void) => {
+			const push = <U>(build: MenuFactory<U>, valid: () => boolean, resolve: (value: U) => void, blank: U, abort?: AbortSignal) => {
 				let closed = false;
 				const finish = (value: U) => {
 					if (closed) return;
@@ -45,7 +47,7 @@ export class MenuPages {
 					finally { resolve(value); tui.requestRender(); }
 				};
 				const cancel = () => finish(blank);
-				const page: Page = { component: build(tui, theme, keys, finish), live: valid, cancel, openOptions: options };
+				const page: Page = { component: build(tui, theme, keys, finish), live: valid, cancel };
 				focus(pages.at(-1)?.component, false);
 				pages.push(page);
 				focus(page.component, focused);
@@ -54,8 +56,8 @@ export class MenuPages {
 				tui.requestRender();
 				return page;
 			};
-			const root = push(factory, live, done, cancel, signal, openOptions);
-			this.push = (build, valid, blank, abort, options) => new Promise((resolve) => { push(build, valid, resolve, blank, abort, options); });
+			const root = push(factory, live, done, cancel, signal);
+			this.push = (build, valid, blank, abort) => new Promise((resolve) => { push(build, valid, resolve, blank, abort); });
 			this.dismiss = root.cancel;
 			const current = () => {
 				while (pages.length && !pages.at(-1)!.live()) pages.at(-1)!.cancel();
@@ -65,11 +67,7 @@ export class MenuPages {
 				get focused() { return focused; },
 				set focused(value) { focused = value; focus(current()?.component, value); },
 				invalidate() { for (const page of pages) page.component.invalidate(); },
-				handleInput(data) {
-					const page = current();
-					if (page?.openOptions && matchesKey(data, Key.ctrlAlt("o"))) page.openOptions();
-					else page?.component.handleInput?.(data);
-				},
+				handleInput(data) { current()?.component.handleInput?.(data); },
 				handleMouse(event) { return current()?.component.handleMouse?.(event); },
 				render(width) {
 					const component = current()?.component;
@@ -104,7 +102,7 @@ export function pageFrame(width: number, height: number, theme: Theme, heading: 
 
 /** Terminal menus own their navigation; plain selects remain the RPC contract. */
 function terminalMenu(ctx: MenuContext, title: string, options: string[], selection: { row: number }, live: () => boolean,
-	pages: MenuPages, openOptions?: () => void, signal?: AbortSignal) {
+	pages: MenuPages, withOptions: boolean, signal?: AbortSignal) {
 	return pages.custom<string | undefined>(ctx, (tui, theme, keys, done) => {
 		const selectable = options.map((label, index) => ({ label, index })).filter(({ label }) => label !== BACK && !/^─+$/.test(label));
 		selection.row = Math.min(selection.row, selectable.length - 1);
@@ -113,6 +111,7 @@ function terminalMenu(ctx: MenuContext, title: string, options: string[], select
 			invalidate() {},
 			handleInput(data: string) {
 				if (keys.matches(data, "tui.select.cancel")) done(undefined);
+				else if (withOptions && matchesKey(data, Key.ctrlAlt("o"))) done(OPTIONS);
 				else if (matchesKey(data, Key.left) && options.includes(BACK)) done(BACK);
 				else if (keys.matches(data, "tui.select.up") || data === "k") move(-1);
 				else if (keys.matches(data, "tui.select.down") || data === "j") move(1);
@@ -145,14 +144,14 @@ function terminalMenu(ctx: MenuContext, title: string, options: string[], select
 				return pageFrame(width, tui.terminal.rows, theme, heading, body, selected, hint);
 			},
 		};
-	}, live, undefined, signal, openOptions);
+	}, live, undefined, signal);
 }
 
 /** Menus nest on the call stack: Back resumes the parent, cancellation closes every caller.
  * Rows are rebuilt after actions. Only a model request returns done; its action records the return menu in next.
  * LIVE captures the caller's revision; actions with their own awaits must check it before doing anything. */
 export async function menu(ctx: Pick<ExtensionContext, "ui"> & Partial<Pick<ExtensionContext, "mode" | "isIdle">>, crumbs: string[], rows: () => MenuRow[], live: () => boolean,
-	detail?: () => string, openOptions?: () => void, pages = new MenuPages()): Promise<MenuResult> {
+	detail?: () => string, openOptions?: () => MenuAction | Promise<MenuAction>, pages = new MenuPages()): Promise<MenuResult> {
 	const parent = crumbs.length > 1;
 	const selection = { row: 0 };
 	while (live()) {
@@ -161,13 +160,14 @@ export async function menu(ctx: Pick<ExtensionContext, "ui"> & Partial<Pick<Exte
 		const body = detail?.();
 		const title = crumbs.join(" › ") + (body ? `\n${body}` : "");
 		const options = [...offered.map((row) => row.label), ...(parent ? [BACK] : [])];
-		const choice = await (ctx.mode === "tui" && typeof ctx.ui.custom === "function" ? terminalMenu(ctx, title, options, selection, live, pages, openOptions) : ctx.ui.select(title, options));
+		const choice = await (ctx.mode === "tui" && typeof ctx.ui.custom === "function" ? terminalMenu(ctx, title, options, selection, live, pages, !!openOptions) : ctx.ui.select(title, options));
 		if (!live() || choice === undefined) return "closed";
 		if (parent && choice === BACK) return "back";
 		if (/^─+$/.test(choice)) continue; // Plain-select frontends can choose a separator; it does nothing.
 		// Emacs answers a tick with the row's label behind U+001E, and C-c C-c with U+0006 for the row that saves.
-		const row = choice === "\x06" ? offered.find((row) => row.save) : offered.find((row) => row.label === choice.replace(/^\x1e/, ""));
-		if (!row && choice === "\x06") continue;
+		// Options over this page is a child like any other: Back comes back here.
+		const row = choice === OPTIONS ? openOptions && { label: "", action: openOptions } : choice === "\x06" ? offered.find((row) => row.save) : offered.find((row) => row.label === choice.replace(/^\x1e/, ""));
+		if (!row && (choice === "\x06" || choice === OPTIONS)) continue;
 		if (!row) return "closed";
 		const result = await row.action?.();
 		if (!live()) return "closed";

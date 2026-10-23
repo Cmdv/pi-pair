@@ -452,18 +452,28 @@ The core decides whether the control applies now."
       (user-error "This Pi backend does not offer /pair"))
     (pi--request session "prompt" '((message . "/pair")))))
 
+(defun pi-pair--menu-page-p (buffer)
+  "Non-nil when BUFFER's pending Pair control is a menu page, not a question or text input."
+  (with-current-buffer buffer
+    (and (not pi-dialog--questions)
+         (not (string-prefix-p "Pair question" (or pi-dialog--heading pi-dialog--title ""))))))
+
 (defun pi-pair-options ()
-  "Open Pair's options: the open Pair menu, or else the core's current view.
-An open menu takes the composer's place again; the draft it covers is kept.
+  "Open Pair's Options.
+Over an open Pair menu page, the core opens Options and Back returns to that
+page; an open question or text input takes the composer's place again instead.
+Otherwise Options opens in the composer's place; the draft it covers is kept.
 With Pair off, keep native transcript focus."
   (interactive)
   (let ((session (pi--current-session)))
     (cond
      ((not (pi--pair-active-p session)) (pi-focus-transcript))
      ((when-let ((buffer (pi-pair--pending-control session)))
-        (if (eq buffer (pi-session-transcript session))
-            (with-current-buffer buffer (pi-focus-dialog))
-          (when-let ((window (get-buffer-window buffer))) (select-window window)))
+        (cond
+         ;; U+000F asks the core for Options over this page; it is never a row's label.
+         ((pi-pair--menu-page-p buffer) (with-current-buffer buffer (pi-dialog--finish (string #x0f))))
+         ((eq buffer (pi-session-transcript session)) (with-current-buffer buffer (pi-focus-dialog)))
+         (t (when-let ((window (get-buffer-window buffer))) (select-window window))))
         t))
      (t (pi--request session "prompt" '((message . "/pair --control menu")))))))
 

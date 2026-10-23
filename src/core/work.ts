@@ -14,6 +14,8 @@ const progress = Type.Object({
 export const workSchema = Type.Object({
 	version: Type.Literal(1),
 	settings: settingsSchema,
+	/** The user confirmed or changed the pairing style, so the first work request does not ask for it. */
+	styleChosen: Type.Optional(Type.Literal(true)),
 	selection: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
 	progress: Type.Record(Type.String({ pattern: "^[0-9]+$" }), progress),
 	notes: Type.Record(Type.String(), noteSchema),
@@ -22,6 +24,9 @@ export const workSchema = Type.Object({
 export type Work = Static<typeof workSchema>;
 
 export const emptyWork = (settings: Settings = defaultSettings()): Work => ({ version: 1, settings, progress: {}, notes: {}, tracked: {} });
+
+/** Asked once before the first work request: a plan that already has started work was worked on in a style it kept. */
+export const styleChosen = (work: Work) => work.styleChosen === true || Object.values(work.progress).some((task) => task.started);
 
 export function checkWork(value: unknown): Work {
 	if (!Value.Check(workSchema, value)) {

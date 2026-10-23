@@ -575,3 +575,24 @@ another id leaves it alone; its own id closes only the preview panes."
         (should-not pi--question-start)
         (should (equal (pi-session-history session) '("earlier prompt")))))))
 ;;; pi-pair-test.el ends here
+
+(ert-deftest pi-pair-options-opens-over-a-menu-page-but-returns-to-a-question ()
+  "C-c C-o over a Pair menu page asks the core for Options over it (U+000F);
+over a Pair question it only returns to the question, never answering it."
+  (pi-pair-test--with-session
+    (with-current-buffer (pi-session-transcript session)
+      (insert "unfinished draft"))
+    (cl-letf (((symbol-function 'pi--pair-active-p) (lambda (_session) "Pair · flow · Work"))
+              ((symbol-function 'pi--request) (lambda (&rest _) (error "Options must answer the open page, not send a control"))))
+      (pi-test--feed session '((type . "extension_ui_request") (id . "page") (method . "select")
+                              (title . "Pair › Work — flow › Task 1") (options "Start task" "← Back")))
+      (with-current-buffer (pi-session-transcript session) (pi-pair-options))
+      (should (equal (cdr (assoc "page" pi-test--responses)) `((value . ,(string #x0f)))))
+      (should-not (pi-dialog-buffers session))
+      (with-current-buffer (pi-session-transcript session)
+        (should (equal (pi--input-text session) "unfinished draft")))
+      (pi-test--feed session '((type . "extension_ui_request") (id . "question") (method . "select")
+                              (title . "Pair question\nWhich way?") (options "a" "b")))
+      (with-current-buffer (pi-session-transcript session) (pi-pair-options))
+      (should-not (assoc "question" pi-test--responses))
+      (should (pi-dialog-buffers session)))))

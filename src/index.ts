@@ -9,6 +9,7 @@ import { landing, within } from "./effects.ts";
 import { contract } from "./prompt.ts";
 import { READ_TOOLS, refusal } from "./run.ts";
 import { CONTRACT, ENTRY, Shell } from "./shell.ts";
+import { styleChosen } from "./core/work.ts";
 import { registerTools } from "./tools.ts";
 import pkg from "../package.json" with { type: "json" };
 
@@ -80,16 +81,32 @@ export default function (pi: ExtensionAPI) {
 		if (shell.on) event.systemPromptOptions.selectedTools = pi.getActiveTools();
 	});
 
-	/** A message typed (or sent by another extension): note it with the purpose its view gives it. Queuing it ends nothing; Pi delivers it later. */
-	pi.on("input", (event, ctx) => {
+	/** A message typed (or sent by another extension): note it with the purpose its view gives it. Queuing it ends nothing; Pi delivers it later.
+	 * The first typed work request asks for the pairing style; backing out sends nothing and puts the words back in the composer. */
+	pi.on("input", async (event, ctx) => {
 		if (!shell.on) return;
+		// After Pi has answered the prompt, which takes the text from an editor's composer.
+		const giveBack = () => setTimeout(() => {
+			try { ctx.ui.setEditorText(event.text); shell.show(ctx); } // The status update redraws the terminal; setting the text alone does not.
+			catch { /* The session was replaced meanwhile. */ }
+		}, 0);
 		try {
 			const scope = shell.replies.get(event.text);
 			shell.replies.delete(event.text);
+			// shortcut: only asked while idle, since a busy Emacs shows the page apart from a composer the user may be typing in; and images are not put back.
+			if (!scope && event.source !== "extension" && ctx.hasUI && ctx.isIdle() && ["work", "guide"].includes(shell.purposeFor(ctx.cwd)) && !styleChosen(shell.work(ctx.cwd))) {
+				const accepted = await menus.typedStyle(ctx);
+				if (!accepted) {
+					if (accepted === undefined) ctx.ui.notify("A Pair menu is open: finish with it first. Nothing was sent.", "info");
+					giveBack();
+					return { action: "handled" as const };
+				}
+			}
 			shell.newRun(ctx.cwd, event.text, undefined, scope);
 		}
 		catch (error) {
 			ctx.ui.notify(`${(error as Error).message.split("\n")[0]} Nothing was sent to the model.`, "error");
+			if (event.source !== "extension") giveBack();
 			return { action: "handled" as const };
 		}
 	});
@@ -111,13 +128,16 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("tool_execution_end", (event) => { shell.runs.done(event.toolCallId); });
 
-	/** Every model call of a request carries the same contract. */
+	/** Every model call of a request carries the contract, with the style as it is now: changes apply from the next response. */
 	pi.on("context", (event, ctx) => {
 		const messages = event.messages.filter((message) => message.role !== "custom" || message.customType !== CONTRACT);
 		const run = shell.runs.serving;
 		if (!shell.on || !run) return { messages };
 		let settings = run.settings;
-		try { settings = { ...settings, driver: shell.settings(ctx.cwd).driver === "user" ? "user" : settings.driver }; } catch { /* Keep the request's own. */ }
+		try {
+			const now = shell.settings(ctx.cwd);
+			settings = { ...now, driver: now.driver === "user" ? "user" : settings.driver }; // Switching to Model never revives a run the user was writing.
+		} catch { /* Keep the request's own. */ }
 		messages.push({ role: "custom", customType: CONTRACT, display: false, content: contract(run, settings, shell.contextFor(ctx.cwd, run)), timestamp: Date.now() });
 		return { messages };
 	});

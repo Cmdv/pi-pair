@@ -1,6 +1,7 @@
 /** Pair's menus: the same navigation tree, with Plan and Work as its two purposes.
  *   Home → Work → With a plan → a plan's Work page → a task
  *   Home → Plan → Existing plans → a plan's Plan page → a task
+ * Options opens from the composer or over any page (Back returns there): the pairing style, the current plan's page, Home, notes.
  * Back walks up that tree, also when the menus come back after a model request ends: a request remembers the page it was started from.
  * Each choice is local code or one Shell.dispatch; none asks the model to operate Pair. What is offered, in what order, is core/menu.ts. */
 import type { ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -10,6 +11,8 @@ import type { Question } from "./ask.ts";
 import { handBack, notices, taskActions, viewerActions, type Action } from "./core/menu.ts";
 import { addTasks, answerQuestions, approveTask, completeTask, reopenTask, setArchived, setTaskOrder, startable, type TaskView } from "./core/plan.ts";
 import { deletePlan } from "./core/plan-store.ts";
+import { controlsFor, type Settings } from "./core/settings.ts";
+import { styleChosen } from "./core/work.ts";
 import { reopened, type End } from "./core/status.ts";
 import { reviewDiff } from "./diff.ts";
 import type { Connected } from "./editor.ts";
@@ -28,6 +31,21 @@ const LABEL: Record<Action, string> = {
 const VIEW: Record<View, string> = { plan: "Plan", work: "Work" };
 const SEPARATOR = "────────";
 const OPENING = "What should this plan solve?";
+/** The pairing style as the user reads it: each control, what it means, and its choices. */
+const STYLE: { [K in keyof Settings]: { label: string; about: string; values: Record<Settings[K], string> } } = {
+	driver: { label: "Who writes", about: "Switching to User stops model edits at once. Changing who writes starts nothing.", values: { model: "Model", user: "User" } },
+	learning: { label: "Learning explanations", about: "On: the model explains the concepts behind each step, whoever writes the code.", values: { off: "Off", on: "On" } },
+	help: { label: "Help level", about: "How much the model shows while the user writes the code.", values: { hints: "Hints", examples: "Examples", solution: "Solution" } },
+	pauses: { label: "Model pauses", about: "When the model stops for the user to look while it writes the code. A pause never marks the task complete.",
+		values: { small: "After each small change", task: "After finishing the task" } },
+	create: { label: "Create tests", about: "An approved brief that names tests counts as asking.", values: { asked: "Only when asked", with: "With changes", tdd: "Before implementation (TDD)" } },
+	run: { label: "Run tests", about: "The model cannot run commands yet: when a check is due, it asks the user to run it and report.",
+		values: { asked: "Only when asked", handback: "Before task hand-back", each: "After each change" } },
+};
+const TDD_RUN = "Before implementation (TDD) runs tests after each change; choose another Create tests option to change Run tests.";
+const valueOf = (settings: Settings, key: keyof Settings) =>
+	key === "run" && settings.create === "tdd" ? `${STYLE.run.values.each} (set by TDD)` : (STYLE[key].values as Record<string, string>)[settings[key]];
+const styleSummary = (settings: Settings) => controlsFor(settings).map((key) => `${STYLE[key].label}: ${valueOf(settings, key)}`).join(" · ");
 type Ctx = ExtensionContext & Partial<Pick<ExtensionCommandContext, "waitForIdle">>;
 /** Where a menu opens: a view's plan list, or further down to a plan and one of its tasks. */
 type Destination = { view: View; planName?: string; task?: string };
@@ -48,8 +66,9 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 		return result;
 	}
 
-	/** One page. An action's error is shown on the page it came from, which stays open. */
-	async function page(ctx: Ctx, crumbs: string[], rows: () => MenuRow[], detail?: () => string | undefined): Promise<MenuResult> {
+	/** One page. An action's error is shown on the page it came from, which stays open. Options can open over it (unless OPTIONS is false),
+	 * and Back from Options comes back to it. */
+	async function page(ctx: Ctx, crumbs: string[], rows: () => MenuRow[], detail?: () => string | undefined, options = true): Promise<MenuResult> {
 		const generation = shell.generation;
 		let problem = "";
 		const guard = <T>(fn: () => T, fallback: T): T => {
@@ -64,7 +83,7 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 			}) })), () => shell.generation === generation, () => {
 				const body = guard(() => detail?.(), undefined);
 				return [problem, body].filter(Boolean).join("\n\n");
-			}, undefined, shell.pages);
+			}, options ? () => optionsPage(ctx) : undefined, shell.pages);
 		} finally { open--; }
 	}
 	/** A page opened on the way to a destination: the child first, and this page when Back leaves the child. */
@@ -78,7 +97,9 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	const bold = (ctx: Ctx, text: string) => ctx.mode === "rpc" ? `**${text}**` : text; // Emacs renders a page's text as Markdown.
 
 	const noteRows = (ctx: Ctx, task?: string): MenuRow[] => {
-		const notes = Object.values(shell.work(ctx.cwd).notes).filter((note) => !task || note.task === task);
+		let notes;
+		try { notes = Object.values(shell.work(ctx.cwd).notes).filter((note) => !task || note.task === task); }
+		catch { return []; } // The page says why the work file cannot be read; its other rows stay usable.
 		return notes.length ? [
 			{ label: "Show notes", action: () => shell.showNotes(ctx) },
 			...(notes.some((note) => note.kind === "guidance") ? [{ label: "Check my changes", action: async (): Promise<MenuAction> => {
@@ -98,8 +119,10 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 		]));
 	const workSection = (ctx: Ctx, to?: Destination) => via(to && (() => withPlan(ctx, to)), () => page(ctx, ["Pair", "Work"], () => [
 		{ label: "With a plan", action: () => withPlan(ctx) },
-		{ label: "Without a plan", action: (): MenuAction => {
+		{ label: "Without a plan", action: async (): Promise<MenuAction> => {
 			shell.leave(ctx);
+			const style = await chosenStyle(ctx);
+			if (style !== true) return style;
 			ctx.ui.notify("Work without a plan: type what to work on.", "info");
 			return "closed";
 		} },
@@ -246,10 +269,16 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	async function perform(ctx: Ctx, action: Action, task?: TaskView): Promise<MenuAction> {
 		const id = task?.id ?? "", planName = shell.planName!;
 		switch (action) {
-			case "start": case "continue":
+			case "start": case "continue": {
+				workable(ctx, task);
+				const style = await chosenStyle(ctx);
+				if (style !== true) return style;
 				return work(ctx, task, task ? `${action === "start" ? "Start" : "Continue"} task ${id}: ${task.name}.` : "Continue.");
+			}
 			case "prompt": {
 				workable(ctx, task);
+				const style = await chosenStyle(ctx);
+				if (style !== true) return style;
 				const text = await input(ctx, `Pair › ${task ? `Task ${id}: ${task.name}` : "Without a plan"} › Additional prompt`, "What should the model do next?");
 				return text ? work(ctx, task, text) : undefined;
 			}
@@ -353,6 +382,54 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 		}
 	}
 
+	// --- Options and the pairing style ---
+	/** Options: the pairing style first, then where to go. From the composer, Back returns to the draft; over a page, to that page. */
+	const optionsPage = (ctx: Ctx) => page(ctx, ["Pair", "Options"], () => [
+		{ label: "Pairing style", action: () => stylePage(ctx, ["Pair", "Options", "Pairing style"]) },
+		...(shell.planName ? [{ label: `${VIEW[shell.view]} — ${shell.planName}`, action: () => go(() => here(ctx)) }] : []),
+		{ label: "Home", action: () => go(() => home(ctx)) },
+		...noteRows(ctx),
+		{ label: "Exit Pair", action: () => exit(ctx) },
+	], () => `${shell.status(ctx.cwd)}\nPairing style: ${styleSummary(shell.settings(ctx.cwd))}`, false);
+	/** A row for each control that applies now, each opening its choices. A choice is saved at once and starts nothing.
+	 * ACCEPT (before the first work request) keeps the style shown. */
+	const stylePage = (ctx: Ctx, crumbs: string[], accept?: () => MenuAction) => page(ctx, crumbs, () => {
+		const settings = shell.settings(ctx.cwd);
+		return [
+			...(accept ? [{ label: "Use this style", action: accept }, { label: SEPARATOR }] : []),
+			...controlsFor(settings).flatMap((key) => [...(key === "create" ? [{ label: SEPARATOR }] : []),
+				{ label: `${STYLE[key].label}: ${valueOf(settings, key)}`, action: () => styleChoice(ctx, [...crumbs, STYLE[key].label], key) }]),
+		];
+	}, () => [
+		accept && `Choose how to pair ${shell.planName ? `on ${shell.planName}; Pair remembers it for this plan` : "without a plan; Pair remembers it for this session"}. Change it any time in Options.`,
+		"Changing a setting starts nothing: switching to User stops model edits at once, and other changes apply from the model's next response.",
+		shell.settings(ctx.cwd).create === "tdd" && TDD_RUN,
+	].filter(Boolean).join("\n"), false);
+	function styleChoice(ctx: Ctx, crumbs: string[], key: keyof Settings) {
+		if (key === "run" && shell.settings(ctx.cwd).create === "tdd") return ctx.ui.notify(TDD_RUN, "info"); // Fixed by TDD: said, not offered.
+		return page(ctx, crumbs, () => {
+			const current = shell.settings(ctx.cwd)[key];
+			return Object.entries(STYLE[key].values).map(([value, text]) => ({ label: `${text}${value === current ? " (current)" : ""}`,
+				action: (): MenuAction => { saveStyle(ctx, { [key]: value } as Partial<Settings>); return "parent"; } }));
+		}, () => STYLE[key].about, false);
+	}
+	/** Saving is the user's choice of style, so the first work request will not ask again. */
+	function saveStyle(ctx: Ctx, change: Partial<Settings> = {}) {
+		const work = shell.work(ctx.cwd);
+		shell.saveWork(ctx.cwd, { ...work, settings: { ...work.settings, ...change }, styleChosen: true });
+		sync(ctx); // Who writes decides the model's tools.
+		shell.show(ctx);
+	}
+	/** Before the first work request for a plan (or, without one, in this session): the style, kept or changed. True to go on; otherwise where
+	 * the menus go instead (Back returns to the page asked from; Esc closes them). */
+	async function chosenStyle(ctx: Ctx): Promise<MenuAction | true> {
+		if (styleChosen(shell.work(ctx.cwd))) return true;
+		let accepted = false;
+		const result = await stylePage(ctx, ["Pair", shell.planName ? `Work — ${shell.planName}` : "Without a plan", "Pairing style"],
+			() => { saveStyle(ctx); accepted = true; return "parent"; });
+		return accepted || (result === "closed" ? "closed" : undefined);
+	}
+
 	/** Open the plan's Markdown view in the editor, or say where it is. */
 	async function showPlan(ctx: Ctx, name: string): Promise<MenuAction> {
 		const path = `.pi/pi-pair/specs/${name}.md`;
@@ -396,7 +473,14 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	return {
 		exit,
 		home: (ctx: Ctx) => top(() => home(ctx)),
-		options: (ctx: Ctx) => top(() => here(ctx)),
+		here: (ctx: Ctx) => top(() => here(ctx)),
+		options: (ctx: Ctx) => top(() => shell.on ? optionsPage(ctx) : home(ctx)),
+		/** A typed work request before any style was chosen: true once accepted, false when the user backs out, undefined while a menu is open. */
+		async typedStyle(ctx: Ctx) {
+			let accepted = false;
+			const result = await top(async () => { accepted = await chosenStyle(ctx) === true; return "closed"; });
+			return result && accepted;
+		},
 		/** A request started from a page (or one that changed the plan) has ended normally: that page again, with its parents behind it. */
 		returnTo(ctx: Ctx, place: Place) {
 			if (place.planName !== shell.planName || !shell.on) return undefined;

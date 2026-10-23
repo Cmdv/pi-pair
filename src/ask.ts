@@ -2,7 +2,7 @@
 import { Type, type Static } from "typebox";
 import type { ExtensionUIContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type TUI } from "@earendil-works/pi-tui";
-import { pageFrame, type PagePresentation } from "./menu.ts";
+import { OPTIONS, pageFrame, type PagePresentation } from "./menu.ts";
 
 export const QUESTION_TITLE = "Pair question";
 export const QUESTION_GUIDANCE = "Use pair_ask for real user decisions or explicit authorization while Pair's interactive question UI is available, including authorization needed under the testing style. "
@@ -48,6 +48,7 @@ export async function askEach(ui: Pick<ExtensionUIContext, "select" | "input">, 
 		const heading = title ? `${title}\n${question}` : question;
 		const choice = options.length ? await ui.select(heading, [...labelled(options), ...(closed ? [] : [OTHER])], { signal }) : OTHER;
 		if (signal?.aborted) return questions.map(() => null);
+		if (choice === OPTIONS) break; // An editor asking for Options over a menu is not an answer.
 		const typed = !closed && choice === OTHER;
 		const answer = typed ? (await ui.input(heading, "User answer", { signal }))?.trim() : choice && chosen(choice);
 		if (signal?.aborted) return questions.map(() => null);
@@ -140,7 +141,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 			},
 		};
 	};
-	return page ? page.pages.custom(page.ctx, build, page.live, questions.map(() => null), signal, page.openOptions)
+	return page ? page.pages.custom(page.ctx, build, page.live, questions.map(() => null), signal)
 		: ui.custom<Answers>(build, { overlay: true });
 }
 
