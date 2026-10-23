@@ -1,4 +1,4 @@
-/** What Pair is doing in this Pi session, and the only place that reads and writes a spec's files. Event wiring is index.ts. */
+/** What Pair is doing in this Pi session, and the only place that reads and writes a plan's files. Event wiring is index.ts. */
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -13,22 +13,22 @@ import type { ReviewSlice } from "./effects.ts";
 import { Editor } from "./editor.ts";
 import { MenuPages } from "./menu.ts";
 import { Runs, type Purpose, type Run, type Scope } from "./run.ts";
-import { findTask, parseSpec, slug } from "./tasks.ts";
+import { findTask, parsePlan, slug } from "./tasks.ts";
 import type { Context } from "./prompt.ts";
 
 export const ENTRY = "pi-pair";
 export const CONTRACT = "pi-pair-contract";
-export type View = "planning" | "progress";
-/** What a session remembers about Pair. Per-spec facts live in the spec's files, not here. */
-type Saved = { on?: boolean; spec?: string; selection?: string; view?: View; noSpec?: unknown };
+export type View = "plan" | "work";
+/** What a session remembers about Pair. Per-plan facts live in the plan's files, not here. */
+type Saved = { on?: boolean; planName?: string; selection?: string; view?: View; withoutPlan?: unknown };
 
 export class Shell {
 	on = false;
-	spec?: string;
+	planName?: string;
 	selection?: string;
-	view: View = "progress";
-	/** Without a spec, settings and notes belong to the session. */
-	noSpec: Work = emptyWork();
+	view: View = "work";
+	/** Without a plan, settings and notes belong to the session. */
+	withoutPlan: Work = emptyWork();
 	readonly runs = new Runs();
 	readonly editor = new Editor();
 	/** Model changes by task for this session only, so they can be viewed. */
@@ -39,28 +39,28 @@ export class Shell {
 	private readonly pi: ExtensionAPI;
 	constructor(pi: ExtensionAPI) { this.pi = pi; }
 
-	// --- the spec's files ---
+	// --- the plan's files ---
+	// Keep the existing directory: renaming the UI and code must not move saved plans.
 	dir = (cwd: string) => join(cwd, ".pi", "pi-pair", "specs");
-	file = (cwd: string, name = this.spec) => planFile(this.dir(cwd), name!);
-	/** The spec's plan, or throws with the file named. */
+	file = (cwd: string, name = this.planName) => planFile(this.dir(cwd), name!);
+	/** The plan, or throws with the file named. */
 	load(cwd: string) {
 		const { plan } = readPlan(this.file(cwd));
 		return { plan, view: viewOf(plan) };
 	}
 	work(cwd: string): Work {
-		if (!this.spec) return this.noSpec;
+		if (!this.planName) return this.withoutPlan;
 		const file = this.file(cwd), work = workFile(file);
 		return existsSync(work) ? readWork(work) : readWork(work, readPlan(file).settings);
 	}
 	saveWork(cwd: string, work: Work) {
-		if (!this.spec) { this.noSpec = checkWork(structuredClone(work)); this.persist(); }
+		if (!this.planName) { this.withoutPlan = checkWork(structuredClone(work)); this.persist(); }
 		else writeWork(workFile(this.file(cwd)), work);
 	}
 	settings = (cwd: string): Settings => this.work(cwd).settings;
-	taskKey = (task?: string) => `${this.spec ?? ""}:${task ?? ""}`;
-	/** Every spec in the project, most recently changed first (its plan or its work file), with whether it is archived and whether any task
-	 * is approved or complete (something for Task progress). One that cannot be read says why and stays listed, so it can be deleted. */
-	specs(cwd: string): { name: string; changed: number; archived: boolean; progress: boolean; problem?: string }[] {
+	taskKey = (task?: string) => `${this.planName ?? ""}:${task ?? ""}`;
+	/** Plans, latest change first. Approved tasks admit Work; completed tasks keep review/reopen reachable. Unreadable plans stay listed. */
+	plans(cwd: string): { name: string; changed: number; archived: boolean; workable: boolean; problem?: string }[] {
 		if (!existsSync(this.dir(cwd))) return [];
 		return readdirSync(this.dir(cwd)).filter((file) => file.endsWith(".state.json")).map((file) => file.slice(0, -".state.json".length))
 			.filter((name) => slug(name) === name).map((name) => {
@@ -68,13 +68,13 @@ export class Shell {
 				const changed = Math.max(...[file, workFile(file)].map((path) => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0));
 				try {
 					const { plan } = readPlan(file);
-					return { name, changed, archived: plan.archived === true, progress: viewOf(plan).tasks.some((task) => task.approved || task.completed) };
-				} catch (error) { return { name, changed, archived: false, progress: false, problem: (error as Error).message.split("\n")[0] }; }
+					return { name, changed, archived: plan.archived === true, workable: viewOf(plan).tasks.some((task) => task.approved || task.completed) };
+				} catch (error) { return { name, changed, archived: false, workable: false, problem: (error as Error).message.split("\n")[0] }; }
 			}).sort((a, b) => b.changed - a.changed || a.name.localeCompare(b.name));
 	}
-	/** Change NAME's plan: the revision just read, the editor's unsaved spec files respected. */
-	async changePlan(ctx: ExtensionContext, edit: (plan: Plan) => Plan, name = this.spec!) {
-		await this.requireSavedSpec(name);
+	/** Change NAME's plan: the revision just read, the editor's unsaved plan files respected. */
+	async changePlan(ctx: ExtensionContext, edit: (plan: Plan) => Plan, name = this.planName!) {
+		await this.requireSavedPlan(name);
 		const file = this.file(ctx.cwd, name), { plan } = readPlan(file);
 		const saved = writePlan(file, edit(plan), plan.revision);
 		if (saved.viewError) ctx.ui.notify(saved.viewError, "warning");
@@ -82,34 +82,36 @@ export class Shell {
 
 	// --- session memory ---
 	persist() {
-		const saved: Saved = { on: this.on, spec: this.spec, selection: this.selection, view: this.view, noSpec: this.noSpec };
+		const saved: Saved = { on: this.on, planName: this.planName, selection: this.selection, view: this.view, withoutPlan: this.withoutPlan };
 		this.pi.appendEntry(ENTRY, saved);
 	}
 	restore(ctx: ExtensionContext) {
 		this.runs.clear();
 		this.closeMenus();
-		const entry = ctx.sessionManager.getBranch().findLast((item) => item.type === "custom" && item.customType === ENTRY) as { data?: Saved } | undefined;
+		const entry = ctx.sessionManager.getBranch().findLast((item) => item.type === "custom" && item.customType === ENTRY) as { data?: Omit<Saved, "view"> & { view?: string; spec?: string; noSpec?: unknown } } | undefined;
 		const data = entry?.data ?? {};
 		this.on = data.on === true;
-		this.spec = typeof data.spec === "string" && data.spec && slug(data.spec) === data.spec ? data.spec : undefined;
+		// Older sessions called the plan "spec" and its views "planning" / "progress".
+		const name = data.planName ?? data.spec;
+		this.planName = typeof name === "string" && name && slug(name) === name ? name : undefined;
 		this.selection = typeof data.selection === "string" ? data.selection : undefined;
-		this.view = data.view === "planning" ? "planning" : "progress";
-		try { this.noSpec = checkWork(data.noSpec); } catch { this.noSpec = emptyWork(); }
-		if (this.spec && !existsSync(this.file(ctx.cwd))) this.spec = this.selection = undefined;
+		this.view = data.view === "plan" || data.view === "planning" ? "plan" : "work";
+		try { this.withoutPlan = checkWork(data.withoutPlan ?? data.noSpec); } catch { this.withoutPlan = emptyWork(); }
+		if (this.planName && !existsSync(this.file(ctx.cwd))) this.planName = this.selection = undefined;
 	}
 
 	closeMenus() { this.generation++; this.pages.close(); }
 
 	// --- requests ---
-	/** Who a typed message is for is decided by the view: Spec planning shapes the plan; Task progress is work or guidance by who writes. */
+	/** Typed messages follow the view: Plan shapes the plan; Work writes or guides, by who writes. */
 	purposeFor(cwd: string): Purpose {
-		if (this.spec && this.view === "planning") return "plan";
-		if (this.spec && !this.selectedTask(cwd, true)) return "ordinary"; // Nothing approved is selected: reading only.
+		if (this.planName && this.view === "plan") return "plan";
+		if (this.planName && !this.selectedTask(cwd, true)) return "ordinary"; // Nothing approved is selected: reading only.
 		return this.settings(cwd).driver === "model" ? "work" : "guide";
 	}
 	/** The selected task, if it exists (and, with STARTABLE, is approved and not complete). */
 	selectedTask(cwd: string, onlyStartable = false) {
-		if (!this.spec || !this.selection) return undefined;
+		if (!this.planName || !this.selection) return undefined;
 		try {
 			const task = this.load(cwd).view.tasks.find((item) => item.id === this.selection);
 			return task && (!onlyStartable || startable(task)) ? task : undefined;
@@ -119,25 +121,25 @@ export class Shell {
 	newRun(cwd: string, text: string, purpose = this.purposeFor(cwd), scope?: Scope): Run {
 		const settings = this.settings(cwd);
 		const task = purpose === "ordinary" || purpose === "plan" ? this.selection : this.selectedTask(cwd, true)?.id;
-		scope ??= { ...(this.spec ? { spec: this.spec } : {}), ...(task ? { task } : {}), ...(purpose === "plan" ? { plan: "discuss" as const } : {}) };
-		return this.runs.create(purpose, text, scope, settings, this.spec && purpose === "plan" ? this.load(cwd).plan.revision : undefined);
+		scope ??= { ...(this.planName ? { planName: this.planName } : {}), ...(task ? { task } : {}), ...(purpose === "plan" ? { step: "discuss" as const } : {}) };
+		return this.runs.create(purpose, text, scope, settings, this.planName && purpose === "plan" ? this.load(cwd).plan.revision : undefined);
 	}
 	/** A message Pair did not start, such as one queued before Pair turned on: it may only be answered from reading. */
 	unmatched(cwd: string, text: string): Run {
-		const run = this.runs.create("ordinary", text, this.spec ? { spec: this.spec } : {}, this.settings(cwd));
+		const run = this.runs.create("ordinary", text, this.planName ? { planName: this.planName } : {}, this.settings(cwd));
 		return this.runs.deliver({ id: run.id, text })!;
 	}
 	/** What the model needs to know about the plan for RUN: the goal, the task in hand with its brief and decisions, and a line for each other task. */
 	contextFor(cwd: string, run: Run): Context {
-		if (!this.spec) return {};
+		if (!this.planName) return {};
 		try {
 			const { plan, view } = this.load(cwd);
-			const task = run.scope.task ? findTask(parseSpec(plan.content), run.scope.task) : undefined;
+			const task = run.scope.task ? findTask(parsePlan(plan.content), run.scope.task) : undefined;
 			const text = task ? plan.content.split("\n").slice(task.start, task.end).join("\n").trim() : undefined;
 			return { goal: view.goal, ...(task && text ? { task: { id: task.id, name: task.name, text } } : {}),
 				...(!view.tasks.length || view.tasks.some((item) => !item.outlined) ? { outline: true } : {}),
 				others: view.tasks.filter((item) => item.id !== task?.id).map((item) => `${item.id}: ${item.name} (${item.stage}${item.changedSinceApproval ? ", changed since approval" : ""})`) };
-		} catch (error) { return { facts: [`The spec could not be read: ${(error as Error).message.split("\n")[0]}`] }; }
+		} catch (error) { return { facts: [`The plan could not be read: ${(error as Error).message.split("\n")[0]}`] }; }
 	}
 	/** A request Pair starts itself: one message, delivered by id, never typed text. */
 	dispatch(ctx: ExtensionContext, text: string, purpose?: Purpose, scope?: Scope): Run {
@@ -149,7 +151,7 @@ export class Shell {
 
 	// --- progress, recorded from events code observes ---
 	progress(cwd: string, task: string | undefined, change: (current: Work["progress"][string]) => Work["progress"][string]) {
-		if (!this.spec || !task) return;
+		if (!this.planName || !task) return;
 		const work = this.work(cwd);
 		this.saveWork(cwd, { ...work, progress: { ...work.progress, [task]: change(work.progress[task] ?? {}) } });
 	}
@@ -186,38 +188,38 @@ export class Shell {
 		return signal.aborted ? questions.map(() => null) : answers;
 	}
 
-	/** The developer's own edits win: nothing is written while the spec's files are modified in the editor. */
-	requireSavedSpec(name = this.spec!) {
+	/** The developer's own edits win: nothing is written while the plan's files are modified in the editor. */
+	requireSavedPlan(name = this.planName!) {
 		const base = join(".pi", "pi-pair", "specs", name).split("\\").join("/");
-		return this.editor.requireSaved([`${base}.md`, `${base}.state.json`], "The spec");
+		return this.editor.requireSaved([`${base}.md`, `${base}.state.json`], "The plan");
 	}
 
-	// --- opening a spec ---
-	/** Make NAME (or no spec) the current one. The request being served belongs to the current spec, so it cannot change underneath it. */
+	// --- opening a plan ---
+	/** Make NAME current. The request being served belongs to the current plan, so it cannot change underneath it. */
 	canSwitch(ctx: ExtensionContext, name: string | undefined) {
-		if (name !== this.spec && !ctx.isIdle()) throw new Error("Pi is still working on the current spec. Wait for it to finish, or stop it, before switching.");
+		if (name !== this.planName && !ctx.isIdle()) throw new Error("Pi is still working on the current plan. Wait for it to finish, or stop it, before switching.");
 	}
-	/** Open SPEC, creating it when it does not exist yet, in VIEW or else in Task progress when it has an approved task. Pair turns on; nothing starts. */
+	/** Open NAME, creating it if needed, in VIEW or Work when it has an approved task. Nothing starts. */
 	open(ctx: ExtensionContext, name: string, view?: View) {
 		const id = slug(name);
-		if (!id) throw new Error(`"${name}" has no letters or digits to name a spec file.`);
+		if (!id) throw new Error(`"${name}" has no letters or digits to name a plan file.`);
 		const file = this.file(ctx.cwd, id);
 		this.canSwitch(ctx, id);
 		if (!existsSync(file)) writePlan(file, newPlan(name.replace(/\s+/g, " ").trim()), "new");
-		const next = viewOf(readPlan(file).plan).tasks.find(startable);
-		if (id !== this.spec) this.selection = next?.id;
-		this.spec = id;
+		const tasks = viewOf(readPlan(file).plan).tasks, next = tasks.find(startable);
+		if (id !== this.planName) this.selection = next?.id;
+		this.planName = id;
 		this.on = true;
-		this.view = view ?? (next ? "progress" : "planning");
+		this.view = view ?? (tasks.some((task) => task.approved || task.completed) ? "work" : "plan");
 		this.persist();
 		this.show(ctx);
 	}
-	/** Pair without a spec: settings and notes are the session's. */
+	/** Work without a plan: settings and notes are the session's. */
 	leave(ctx: ExtensionContext) {
 		this.canSwitch(ctx, undefined);
-		this.spec = this.selection = undefined;
+		this.planName = this.selection = undefined;
 		this.on = true;
-		this.view = "progress";
+		this.view = "work";
 		this.persist();
 		this.show(ctx);
 	}
@@ -228,14 +230,14 @@ export class Shell {
 		if (!task) return undefined;
 		const serving = this.runs.serving;
 		return labelOf({ progress: this.work(cwd).progress[task.id] ?? {}, completed: task.completed,
-			running: !!serving?.open && serving.scope.spec === this.spec && serving.scope.task === task.id });
+			running: !!serving?.open && serving.scope.planName === this.planName && serving.scope.task === task.id });
 	}
 	status(cwd: string): string | undefined {
 		if (!this.on) return undefined;
 		const parts = ["Pair"];
 		try {
-			if (this.spec) {
-				parts.push(this.spec, this.view === "planning" ? "Spec planning" : "Task progress");
+			if (this.planName) {
+				parts.push(this.planName, this.view === "plan" ? "Plan" : "Work");
 				const task = this.selectedTask(cwd);
 				if (task) parts.push(`Task ${task.id}: ${task.name}${this.label(cwd) ? ` · ${this.label(cwd)}` : ""}`);
 			}

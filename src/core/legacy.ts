@@ -1,7 +1,7 @@
 /** One-way import of the earlier state files: stages become derived approval hashes, profiles become settings. */
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
-import { findTask, parseSpec } from "../tasks.ts";
+import { findTask, parsePlan } from "../tasks.ts";
 import { briefHash, goalHash, type Plan } from "./plan.ts";
 import { defaultSettings, type Settings } from "./settings.ts";
 
@@ -27,7 +27,7 @@ const legacy = Type.Object({
 	content: Type.String(),
 	revision: Type.Integer({ minimum: 0 }),
 	tasks: Type.Record(Type.String({ pattern: "^[0-9]+$" }), stage),
-	orderChosen: Type.Boolean(), // Ignored: no whole-spec gates any more.
+	orderChosen: Type.Boolean(), // Ignored: no whole-plan gates any more.
 	specAgreed: Type.Boolean(),
 	profile: Type.Optional(Type.Unknown()),
 	created: Type.String(),
@@ -49,13 +49,13 @@ export function importLegacy(raw: unknown): { plan: Plan; settings?: Settings } 
 		const [first] = Value.Errors(legacy, raw);
 		throw new Error(`State ${first?.instancePath || "/"} ${first?.message ?? "is invalid"}.`);
 	}
-	const spec = parseSpec(raw.content);
+	const parsed = parsePlan(raw.content);
 	const tasks: Plan["tasks"] = {};
 	for (const [id, old] of Object.entries(raw.tasks)) {
-		const task = findTask(spec, id);
+		const task = findTask(parsed, id);
 		if (!task) continue; // Records for tasks that are no longer in the content have nothing to approve.
 		tasks[id] = {
-			...(old === "agreed" || old === "done" ? { approved: { brief: briefHash(task), goal: goalHash(spec) } } : {}),
+			...(old === "agreed" || old === "done" ? { approved: { brief: briefHash(task), goal: goalHash(parsed) } } : {}),
 			...(old === "done" ? { completed: true as const } : {}),
 		};
 	}

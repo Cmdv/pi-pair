@@ -1,4 +1,4 @@
-/** The per-spec work file `<name>.work.json`: settings, selection, progress, notes, baselines and tracked-file facts.
+/** The per-plan work file `<name>.work.json`: settings, selection, progress, notes, baselines and tracked-file facts.
  * Deliberately separate from the plan: saving it never changes a plan revision, so open dialogs and drafts stay valid. */
 import { existsSync, readFileSync } from "node:fs";
 import { Type, type Static } from "typebox";

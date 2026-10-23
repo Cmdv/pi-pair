@@ -18,7 +18,7 @@ import { readPlan, writePlan } from "./core/plan-store.ts";
 import { checkWrite, landing, openSlice, recordWrite, targetParent, within } from "./effects.ts";
 import { refusal, type Run } from "./run.ts";
 import type { Shell } from "./shell.ts";
-import { findTask, parseSpec } from "./tasks.ts";
+import { findTask, parsePlan } from "./tasks.ts";
 
 type Text = { content: { type: "text"; text: string }[]; details: Record<string, unknown>; terminate?: boolean };
 const text = (value: string, extra: Partial<Text> = {}): Text => ({ content: [{ type: "text", text: value }], details: {}, ...extra });
@@ -140,7 +140,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		async execute(id, params, _signal, _update, ctx): Promise<Text> {
 			const run = allowed(ctx, id, "pair_report");
 			if (run.report) throw new Error("This request has already been reported.");
-			if (shell.spec && !run.scope.task) throw new Error("There is no approved task selected to report on.");
+			if (shell.planName && !run.scope.task) throw new Error("There is no approved task selected to report on.");
 			const changes = params.changes ?? [];
 			if (changes.some((change) => !isProjectPath(change.path))) throw new Error("Report changed files by project-relative path.");
 			run.report = { status: params.status, summary: params.summary, ...(params.checks ? { checks: params.checks } : {}), changes };
@@ -204,7 +204,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 	// --- the plan ---
 	const taskText = (cwd: string, id: string) => {
 		const { plan } = readPlan(shell.file(cwd));
-		const task = findTask(parseSpec(plan.content), id);
+		const task = findTask(parsePlan(plan.content), id);
 		if (!task) throw new Error(`The plan has no task ${id}.`);
 		return plan.content.split("\n").slice(task.start, task.end).join("\n").trim();
 	};
@@ -215,7 +215,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		parameters: Type.Object({ id: Type.String({ pattern: "^[0-9]+$" }) }, { additionalProperties: false }),
 		async execute(id, params, _signal, _update, ctx): Promise<Text> {
 			allowed(ctx, id, "pair_read_task");
-			if (!shell.spec) throw new Error("There is no spec open.");
+			if (!shell.planName) throw new Error("There is no plan open.");
 			return text(taskText(ctx.cwd, params.id));
 		},
 	});
@@ -238,11 +238,11 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = allowed(ctx, id, "pair_plan_write");
-			const { task: focus, plan: step } = run.scope;
+			const { task: focus, step } = run.scope;
 			if (params.kind === "tasks" && focus) throw new Error(`This request covers task ${focus} only; ask the user to open the plan to add tasks.`);
 			if (params.kind === "task" && focus && params.id !== focus) throw new Error(`This request covers task ${focus} only; ask the user to open task ${params.id} to change it.`);
 			const file = shell.file(ctx.cwd);
-			await shell.requireSavedSpec();
+			await shell.requireSavedPlan();
 			signal?.throwIfAborted();
 			return withFileMutationQueue(file, async () => {
 				const { plan } = readPlan(file);
@@ -260,7 +260,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				const saved = writePlan(file, next, plan.revision);
 				run.revision = saved.plan.revision;
 				// A typed planning request that changed the plan returns to the result, as one started from the menus does.
-				run.returnTo ??= { view: "planning", spec: run.scope.spec!, ...(focus ? { task: focus } : {}) };
+				run.returnTo ??= { view: "plan", planName: run.scope.planName!, ...(focus ? { task: focus } : {}) };
 				if (step === "prepare") run.close(); // Compile-only: it ends once saved.
 				return text(said + (saved.viewError ? ` ${saved.viewError}` : ""), { terminate: step === "prepare" });
 			});

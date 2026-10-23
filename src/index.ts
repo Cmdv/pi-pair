@@ -34,10 +34,10 @@ export default function (pi: ExtensionAPI) {
 		loadout ??= pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name));
 		const wanted = [...READ_TOOLS, "pair_ask"];
 		try {
-			if (shell.spec) wanted.push("pair_read_task");
-			if (shell.spec && shell.view === "planning") wanted.push("pair_plan_write");
+			if (shell.planName) wanted.push("pair_read_task");
+			if (shell.planName && shell.view === "plan") wanted.push("pair_plan_write");
 			else wanted.push("pair_note", ...(shell.settings(ctx.cwd).driver === "model" ? ["edit", "write", "pair_report"] : []));
-		} catch { /* An unreadable spec leaves reading only. */ }
+		} catch { /* An unreadable plan leaves reading only. */ }
 		pi.setActiveTools(wanted.filter(supported));
 	}
 	const menus = registerCommand(pi, shell, sync);
@@ -45,7 +45,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (event, ctx) => {
 		shell.restore(ctx);
 		const receiveReply = noteReplies({
-			scope: () => JSON.stringify([ctx.sessionManager.getSessionId(), shell.spec ?? "", shell.selection ?? ""]),
+			scope: () => JSON.stringify([ctx.sessionManager.getSessionId(), shell.planName ?? "", shell.selection ?? ""]),
 			busy: () => !ctx.isIdle() || ctx.hasPendingMessages(),
 			annotation: (id) => {
 				const note = shell.work(ctx.cwd).notes[id];
@@ -117,7 +117,7 @@ export default function (pi: ExtensionAPI) {
 		if (!shell.on && !run) return; // Ordinary Pi.
 		if (!supported(event.toolName)) return { block: true, reason: `${event.toolName} is not available while pairing: only reading, the model's guarded edits and Pair's own tools are.` };
 		let driver: "user" | "model" = "model";
-		try { driver = shell.settings(ctx.cwd).driver; } catch { /* The call's own check reports an unreadable spec. */ }
+		try { driver = shell.settings(ctx.cwd).driver; } catch { /* The call's own check reports an unreadable plan. */ }
 		const why = refusal(run, event.toolName, driver);
 		if (why) return { block: true, reason: why };
 	});

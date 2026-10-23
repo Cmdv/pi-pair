@@ -1,4 +1,4 @@
-;;; pi-pair-test.el --- Pairing adapter and Pair/Spec control tests -*- lexical-binding: t; -*-
+;;; pi-pair-test.el --- Pairing adapter and Plan/Work control tests -*- lexical-binding: t; -*-
 
 (require 'ert)
 (require 'pi)
@@ -48,7 +48,7 @@
         (cl-letf (((symbol-function 'pi--request)
                    (lambda (_session type fields &rest _)
                      (push (cons type fields) sent)))
-                  ((symbol-function 'pi--check-unsaved-specs)
+                  ((symbol-function 'pi--check-unsaved-plans)
                    (lambda (_) (ert-fail "Controls must not save source buffers"))))
           (should-error (pi-pair-exit) :type 'user-error)
           (pi-test--feed session
@@ -254,7 +254,7 @@
 
 (ert-deftest pi-pair-typed-controls-do-not-open-unsaved-buffer-dialogs ()
   (pi-pair-test--with-session
-    (cl-letf (((symbol-function 'pi--check-unsaved-specs)
+    (cl-letf (((symbol-function 'pi--check-unsaved-plans)
                (lambda (_) (ert-fail "Pair controls must use backend validation")))
               ((symbol-function 'pi--process) (lambda (_) 'test-process))
               ((symbol-function 'pi--request) #'ignore))
@@ -503,28 +503,28 @@ another id leaves it alone; its own id closes only the preview panes."
           (kill-buffer buffer))
         (delete-file outside)))))
 
-(ert-deftest pi-send-checks-unsaved-specs-first ()
+(ert-deftest pi-send-checks-unsaved-plans-first ()
   (pi-pair-test--with-session
-    (let ((spec (expand-file-name ".pi/pi-pair/specs/plan.md" directory))
+    (let ((plan (expand-file-name ".pi/pi-pair/specs/plan.md" directory))
           (other (expand-file-name "notes.md" directory))
           choice (asked 0) sent)
-      (make-directory (file-name-directory spec) t)
-      (with-temp-file spec (insert "# Plan\n"))
+      (make-directory (file-name-directory plan) t)
+      (with-temp-file plan (insert "# Plan\n"))
       (with-temp-file other (insert "notes\n"))
       (cl-letf (((symbol-function 'read-multiple-choice)
                  (lambda (_prompt choices &rest _) (cl-incf asked) (assq choice choices)))
                 ((symbol-function 'pi--process) #'ignore)
                 ((symbol-function 'pi--request)
                  (lambda (_session _method args &rest _) (push (alist-get 'message args) sent))))
-        (let ((spec-buffer (find-file-noselect spec))
+        (let ((plan-buffer (find-file-noselect plan))
               (other-buffer (find-file-noselect other)))
           (unwind-protect
               (progn
-                ;; Saved specs and unsaved non-spec files don't ask.
+                ;; Saved plans and unsaved non-plan files don't ask.
                 (with-current-buffer other-buffer (insert "unsaved"))
                 (pi-test--send-text session "one")
                 (should (equal (list asked sent) '(0 ("one"))))
-                (with-current-buffer spec-buffer (insert "Unsaved goal\n"))
+                (with-current-buffer plan-buffer (insert "Unsaved goal\n"))
                 ;; Cancel sends nothing and keeps the draft.
                 (setq choice ?c)
                 (should-error (pi-test--send-text session "two") :type 'user-error)
@@ -534,19 +534,19 @@ another id leaves it alone; its own id closes only the preview panes."
                 (setq choice ?a)
                 (pi-test--send-text session "three")
                 (should (equal (car sent) "three"))
-                (should (buffer-modified-p spec-buffer))
-                ;; Save and send writes the spec first; then there's nothing to ask.
+                (should (buffer-modified-p plan-buffer))
+                ;; Save and send writes the plan first; then there's nothing to ask.
                 (setq choice ?s)
                 (pi-test--send-text session "four")
                 (should (equal (car sent) "four"))
-                (should (equal (pi-test--file-string spec) "Unsaved goal\n# Plan\n"))
+                (should (equal (pi-test--file-string plan) "Unsaved goal\n# Plan\n"))
                 (pi-test--send-text session "five")
                 (should (equal (list asked (car sent)) '(3 "five"))))
-            (dolist (buffer (list spec-buffer other-buffer))
+            (dolist (buffer (list plan-buffer other-buffer))
               (with-current-buffer buffer (set-buffer-modified-p nil))
               (kill-buffer buffer))))))))
 
-(ert-deftest pi-pair-new-spec-input-preserves-draft-and-selection ()
+(ert-deftest pi-pair-new-plan-input-preserves-draft-and-selection ()
   (pi-pair-test--with-session
     (setf (pi-session-history session) '("earlier prompt"))
     (dolist (finish '(submit cancel timeout))
@@ -555,14 +555,14 @@ another id leaves it alone; its own id closes only the preview panes."
         (goto-char (+ pi--prompt-start 3))
         (set-mark (+ pi--prompt-start 8))
         (setq mark-active t))
-      (pi--ui-input session '((id . "new-spec") (title . "Pair › Spec › New spec") (timeout . 10000)))
+      (pi--ui-input session '((id . "new-plan") (title . "Pair › Plan › New plan") (timeout . 10000)))
       (with-current-buffer (pi-session-transcript session)
         (should (equal (pi--input-text session) ""))
         (should (get-text-property pi--question-start 'read-only))
         (should-not (pi--pair-active-p session))
         (should-error (pi-pair-exit) :type 'user-error)
         (pi--notice session "Output while the question is open")
-        (should (string-search "Pair › Spec › New spec"
+        (should (string-search "Pair › Plan › New plan"
                                (buffer-substring-no-properties pi--question-start pi--prompt-start)))
         (insert "!name-not-a-shell-command")
         (pcase finish
@@ -572,8 +572,8 @@ another id leaves it alone; its own id closes only the preview panes."
                       (apply (timer--function timer) (timer--args timer)))))
         (should (equal (car pi-test--responses)
                        (if (eq finish 'submit)
-                           '("new-spec" (value . "!name-not-a-shell-command"))
-                         '("new-spec" (cancelled . t)))))
+                           '("new-plan" (value . "!name-not-a-shell-command"))
+                         '("new-plan" (cancelled . t)))))
         (should (equal (pi--input-text session) "my unfinished draft"))
         (should (= (- (point) pi--prompt-start) 3))
         (should (= (- (mark) pi--prompt-start) 8))

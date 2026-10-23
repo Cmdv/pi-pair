@@ -4,7 +4,7 @@ import { defaultSettings } from "../src/core/settings.ts";
 import { refusal, Runs } from "../src/run.ts";
 
 const settings = defaultSettings(); // The model writes.
-const make = (runs: Runs, purpose: Parameters<Runs["create"]>[0] = "work", text = "do it") => runs.create(purpose, text, { spec: "s", task: "1" }, settings);
+const make = (runs: Runs, purpose: Parameters<Runs["create"]>[0] = "work", text = "do it") => runs.create(purpose, text, { planName: "s", task: "1" }, settings);
 
 test("a delivered message becomes the served request: matched by id, else by text in arrival order; unknown messages match nothing", () => {
 	const runs = new Runs();
@@ -58,7 +58,7 @@ test("what each kind of request may do, and who writes decides editing live", ()
 	const runs = new Runs();
 	const user = { ...settings, driver: "user" as const };
 	const allowed = (purpose: Parameters<Runs["create"]>[0], tool: string, driver: "user" | "model" = "model", own = settings) =>
-		refusal(runs.create(purpose, "x", { spec: "s" }, own), tool, driver) === undefined;
+		refusal(runs.create(purpose, "x", { planName: "s" }, own), tool, driver) === undefined;
 	for (const purpose of ["plan", "guide", "feedback", "progress", "ordinary"] as const) assert.equal(allowed(purpose, "edit"), false, `${purpose} cannot edit`);
 	assert.deepEqual(["pair_plan_write", "pair_note", "pair_report"].map((tool) => allowed("plan", tool)), [true, false, false]);
 	assert.deepEqual(["pair_note", "pair_plan_write"].map((tool) => allowed("guide", tool, "user", user)), [true, false]);
@@ -72,7 +72,7 @@ test("what each kind of request may do, and who writes decides editing live", ()
 
 test("compile-only plan steps read saved task data only; discussion may read source", () => {
 	const runs = new Runs();
-	const plan = (scope: "discuss" | "prepare") => runs.create("plan", "x", { spec: "s", plan: scope }, settings);
+	const plan = (step: "discuss" | "prepare") => runs.create("plan", "x", { planName: "s", step }, settings);
 	assert.equal(refusal(plan("discuss"), "read", "model"), undefined);
 	assert.match(refusal(plan("prepare"), "read", "model")!, /saved task data only/);
 	assert.equal(refusal(plan("prepare"), "pair_plan_write", "model"), undefined);

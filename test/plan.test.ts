@@ -4,7 +4,7 @@ import {
 	addTasks, answerQuestions, approveTask, completeTask, newPlan, reopenTask, setTaskOrder, startable, viewOf, writeTask, type Plan,
 } from "../src/core/plan.ts";
 import { importLegacy } from "../src/core/legacy.ts";
-import { parseSpec } from "../src/tasks.ts";
+import { parsePlan } from "../src/tasks.ts";
 
 const outline = () => addTasks(newPlan("Retry"), { goal: "Retry failed requests.", names: ["Backoff", "Jitter"] });
 /** A task with a settled decision and a brief: ready to approve. */
@@ -14,7 +14,7 @@ function prepared(plan: Plan, id: string): Plan {
 	return writeTask(next, id, { sections: { Task: `Brief for task ${id}.` } }, { createBrief: true }).plan;
 }
 const task = (plan: Plan, id: string) => viewOf(plan).tasks.find((item) => item.id === id)!;
-const questions = (plan: Plan, id: string) => parseSpec(plan.content).tasks.find((item) => item.id === id)!.questions;
+const questions = (plan: Plan, id: string) => parsePlan(plan.content).tasks.find((item) => item.id === id)!.questions;
 
 test("approval is derived: it lasts until the brief or decisions change, and only for that task", () => {
 	let plan = approveTask(approveTask(prepared(prepared(outline(), "1"), "2"), "1"), "2");
@@ -86,7 +86,7 @@ test("content that smuggles structure into a section, and multi-line answers, ar
 	assert.throws(() => answerQuestions(open, "1", { Q7: "x" }), /no question Q7/);
 });
 
-test("earlier state files import with approval derived from their stage and whole-spec gates ignored", () => {
+test("earlier state files import with approval derived from their stage and whole-plan gates ignored", () => {
 	const content = prepared(prepared(outline(), "1"), "2").content;
 	const imported = importLegacy({ content, revision: 7, tasks: { 1: "agreed", 2: "done", 9: "agreed" }, orderChosen: true, specAgreed: true, created: "then", done: true,
 		profile: { driver: "human", assistance: "examples", checkpoint: "after_slice", learning: "on", testing: "test_first" } });

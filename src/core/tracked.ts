@@ -1,4 +1,4 @@
-/** Advisory facts for returning to a spec: has a tracked file moved on since Pair last looked? Metadata only (mtime and size),
+/** Advisory facts for returning to a plan: has a tracked file moved on since Pair last looked? Metadata only (mtime and size),
  * so it can miss a change or flag a harmless one, and it never says who changed what. */
 export type Seen = { mtimeMs: number; size: number };
 export type FileReport = { changed: string[]; missing: string[]; unsaved: string[]; unverified: string[]; unsavedUnknown?: true };

@@ -1,4 +1,4 @@
-/** The six collaboration/testing controls. Stored per spec (work store) or with the session when there is no spec. */
+/** The six collaboration/testing controls. Stored per plan (work store) or with the session when there is no plan. */
 import { Type, type Static } from "typebox";
 
 export const settingsSchema = Type.Object({

@@ -1,11 +1,11 @@
-/** The plan: spec content plus code-owned approval and completion. Pure functions; saving is plan-store.ts.
+/** The plan: task content plus code-owned approval and completion. Pure functions; saving is plan-store.ts.
  * Approval is derived: a task is approved while its brief and recorded decisions still hash to what the user approved.
  * Completion is separate, so a changed brief never silently undoes it. Every operation touches one task at most. */
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import {
-	answeredQuestions, appendTasks, AUTHORING, findTask, parseSpec, questionItems, reorderTasks, REQUIRED, setGoal, setOrder, summaryOf, template, updateTask,
-	type Item, type Problem, type Section, type Spec, type Task,
+	answeredQuestions, appendTasks, AUTHORING, findTask, parsePlan, questionItems, reorderTasks, REQUIRED, setGoal, setOrder, summaryOf, template, updateTask,
+	type Item, type Problem, type Section, type ParsedPlan, type Task,
 } from "../tasks.ts";
 import { sha256 } from "./hash.ts";
 
@@ -36,7 +36,7 @@ const norm = (text = "") => text.replace(/\r\n/g, "\n").trim();
 /** The task's name, brief and recorded decisions: what an approval covers. The Summary and the task's position are not part of it. */
 export const briefHash = (task: Task) => sha256(JSON.stringify([task.name, norm(task.sections.Task?.text),
 	task.questions.map((q) => [q.id, q.checked, q.text, Object.entries(q.fields).sort()])]));
-export const goalHash = (spec: Spec) => sha256(norm(spec.goal));
+export const goalHash = (plan: ParsedPlan) => sha256(norm(plan.goal));
 
 export type TaskView = {
 	id: string; name: string; outlined: boolean; hasBrief: boolean; openQuestions: number; answered: number;
@@ -50,10 +50,10 @@ export type TaskView = {
 export type PlanView = { title: string; goal: string; order: string; archived: boolean; tasks: TaskView[]; problems: Problem[] };
 
 export function viewOf(plan: Plan): PlanView {
-	const spec = parseSpec(plan.content), goal = goalHash(spec);
-	const problems = [...spec.problems];
-	for (const id of Object.keys(plan.tasks)) if (!findTask(spec, id)) problems.push({ message: `The plan records task ${id}, which is not in its content.` });
-	const tasks = spec.tasks.map((task): TaskView => {
+	const parsed = parsePlan(plan.content), goal = goalHash(parsed);
+	const problems = [...parsed.problems];
+	for (const id of Object.keys(plan.tasks)) if (!findTask(parsed, id)) problems.push({ message: `The plan records task ${id}, which is not in its content.` });
+	const tasks = parsed.tasks.map((task): TaskView => {
 		const record = plan.tasks[task.id] ?? {}, hash = briefHash(task);
 		const hasBrief = REQUIRED.every((section) => !!task.sections[section]?.text);
 		const openQuestions = task.questions.filter((q) => !q.checked).length;
@@ -64,19 +64,19 @@ export function viewOf(plan: Plan): PlanView {
 			changedSinceApproval: !!record.approved && record.approved.brief !== hash, goalChanged: !!record.approved && record.approved.goal !== goal,
 			completed, stage: completed ? "done" : approved ? "approved" : ready ? "prepared" : "draft" };
 	});
-	return { title: spec.title, goal: spec.goal, order: spec.order, archived: !!plan.archived, tasks, problems };
+	return { title: parsed.title, goal: parsed.goal, order: parsed.order, archived: !!plan.archived, tasks, problems };
 }
 
 /** A task can be worked on once its brief is approved and until the user completes it. */
 export const startable = (task: TaskView) => task.approved && !task.completed;
 
-function specOf(plan: Plan): Spec {
-	const spec = parseSpec(plan.content);
-	if (spec.problems.length) throw new Error(spec.problems.map((p) => `${p.line ? `Line ${p.line}: ` : ""}${p.message}`).join("\n"));
-	return spec;
+function parsedOf(plan: Plan): ParsedPlan {
+	const parsed = parsePlan(plan.content);
+	if (parsed.problems.length) throw new Error(parsed.problems.map((p) => `${p.line ? `Line ${p.line}: ` : ""}${p.message}`).join("\n"));
+	return parsed;
 }
 function taskOf(plan: Plan, id: string): Task {
-	const task = findTask(specOf(plan), id);
+	const task = findTask(parsedOf(plan), id);
 	if (!task) throw new Error(`The plan has no task ${id}.`);
 	return task;
 }
@@ -84,12 +84,12 @@ const viewOfTask = (plan: Plan, id: string) => viewOf(plan).tasks.find((task) =>
 const record = (plan: Plan, id: string, next: Plan["tasks"][string]): Plan => ({ ...plan, tasks: { ...plan.tasks, [id]: next } });
 /** CONTENT must still parse, and each given section must read back as written: no structural headings smuggled in. */
 function checked(plan: Plan, content: string, id: string, expected: Partial<Record<Section, string>>, name?: string): Plan {
-	const spec = parseSpec(content);
-	if (spec.problems.length) throw new Error(spec.problems.map((p) => p.message).join("\n"));
-	const task = findTask(spec, id);
-	if (!task || (name !== undefined && task.name !== name.trim()) || spec.tasks.length !== specOf(plan).tasks.length
+	const parsed = parsePlan(content);
+	if (parsed.problems.length) throw new Error(parsed.problems.map((p) => p.message).join("\n"));
+	const task = findTask(parsed, id);
+	if (!task || (name !== undefined && task.name !== name.trim()) || parsed.tasks.length !== parsedOf(plan).tasks.length
 		|| Object.entries(expected).some(([section, value]) => norm(task.sections[section as Section]?.text) !== norm(value))) {
-		throw new Error("A section cannot contain structural spec headings; use fenced examples instead.");
+		throw new Error("A section cannot contain structural plan headings; use fenced examples instead.");
 	}
 	return { ...plan, content };
 }
@@ -98,9 +98,9 @@ function checked(plan: Plan, content: string, id: string, expected: Partial<Reco
 const renderQuestions = (items: Item[]) => items.flatMap((item) => [`- [${item.checked ? "x" : " "}] ${item.id}: ${item.text}`,
 	...Object.entries(item.fields).map(([field, value]) => `  - ${field}: ${value}`)]).join("\n");
 const questionsIn = (text: string): Item[] => {
-	const spec = parseSpec(`## 1: x\n### Questions\n${text}\n`);
-	if (spec.problems.length) throw new Error(spec.problems.map((p) => p.message).join("\n"));
-	return spec.tasks[0].questions;
+	const plan = parsePlan(`## 1: x\n### Questions\n${text}\n`);
+	if (plan.problems.length) throw new Error(plan.problems.map((p) => p.message).join("\n"));
+	return plan.tasks[0].questions;
 };
 const sameItem = (a: Item, b: Item) => a.checked === b.checked && a.text === b.text && JSON.stringify(Object.entries(a.fields).sort()) === JSON.stringify(Object.entries(b.fields).sort());
 
@@ -153,12 +153,12 @@ export function writeTask(plan: Plan, id: string, input: TaskWrite, { createBrie
 /** Add the goal and/or task outlines. A goal change flags impact (see TaskView.goalChanged); it resets nothing. */
 export function addTasks(plan: Plan, input: { goal?: string; names?: string[] }): Plan {
 	if (input.goal === undefined && !input.names?.length) throw new Error("Send a goal, task names, or both.");
-	if (!(input.goal ?? specOf(plan).goal).trim()) throw new Error("Record the goal with the task list.");
+	if (!(input.goal ?? parsedOf(plan).goal).trim()) throw new Error("Record the goal with the task list.");
 	let content = plan.content;
 	if (input.goal !== undefined) content = setGoal(content, input.goal);
 	if (input.names?.length) content = appendTasks(content, input.names, Object.keys(plan.tasks)).text;
-	const spec = parseSpec(content);
-	if (spec.problems.length || (input.goal !== undefined && norm(spec.goal) !== norm(input.goal))) throw new Error("A goal or task name cannot contain structural spec headings.");
+	const parsed = parsePlan(content);
+	if (parsed.problems.length || (input.goal !== undefined && norm(parsed.goal) !== norm(input.goal))) throw new Error("A goal or task name cannot contain structural plan headings.");
 	return { ...plan, content };
 }
 
@@ -176,15 +176,15 @@ export function answerQuestions(plan: Plan, id: string, answers: Record<string, 
 /** Suggested order. Advice only: it changes no approval and gates nothing. */
 export function setTaskOrder(plan: Plan, ids: string[]): Plan {
 	const content = reorderTasks(plan.content, ids);
-	const spec = parseSpec(content);
-	return { ...plan, content: setOrder(content, ids.map((id, i) => `${i + 1}. Task ${id}: ${findTask(spec, id)!.name}`).join("\n")) };
+	const parsed = parsePlan(content);
+	return { ...plan, content: setOrder(content, ids.map((id, i) => `${i + 1}. Task ${id}: ${findTask(parsed, id)!.name}`).join("\n")) };
 }
 
 export function approveTask(plan: Plan, id: string): Plan {
-	const spec = specOf(plan), task = findTask(spec, id);
+	const parsed = parsedOf(plan), task = findTask(parsed, id);
 	if (!task) throw new Error(`The plan has no task ${id}.`);
 	if (!viewOfTask(plan, id).ready) throw new Error(`Prepare the brief for task ${id} and settle its open questions before approving it.`);
-	return record(plan, id, { ...plan.tasks[id], approved: { brief: briefHash(task), goal: goalHash(spec) } });
+	return record(plan, id, { ...plan.tasks[id], approved: { brief: briefHash(task), goal: goalHash(parsed) } });
 }
 export function completeTask(plan: Plan, id: string): Plan {
 	const task = viewOfTask(plan, id);

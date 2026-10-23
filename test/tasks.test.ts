@@ -1,7 +1,7 @@
 import { setOrder } from "../src/tasks.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendTasks, nextTaskId, parseSpec, questionItems, reorderTasks, setGoal, slug, template, updateTask } from "../src/tasks.ts";
+import { appendTasks, nextTaskId, parsePlan, questionItems, reorderTasks, setGoal, slug, template, updateTask } from "../src/tasks.ts";
 
 test("reports malformed structure instead of guessing", () => {
 	const text = [
@@ -11,9 +11,9 @@ test("reports malformed structure instead of guessing", () => {
 		"### Research", "- [ ] Q9: ignored here", "### Done when", "- [x] not a marker either",
 		"## 1: Again", "## 3 Missing colon", "## 4:", "",
 	].join("\n");
-	const spec = parseSpec(text);
-	assert.deepEqual(spec.tasks.map((task) => task.id), ["1", "1", "4"]);
-	const problems = spec.problems.toSorted((a, b) => a.line! - b.line!).map(({ line, message }) => [line, message]);
+	const plan = parsePlan(text);
+	assert.deepEqual(plan.tasks.map((task) => task.id), ["1", "1", "4"]);
+	const problems = plan.problems.toSorted((a, b) => a.line! - b.line!).map(({ line, message }) => [line, message]);
 	assert.deepEqual(problems.map(([line]) => line), [5, 6, 7, 8, 9, 10, 12, 14, 20, 21, 22]);
 	const messages = problems.map(([, message]) => message as string);
 	assert.match(messages[0], /1\.Q1 is ticked without an Answer or an Out of scope reason/);
@@ -28,7 +28,7 @@ test("reports malformed structure instead of guessing", () => {
 	assert.match(messages[9], /"3 Missing colon" looks like a task heading/);
 	assert.match(messages[10], /4 has no name/);
 	// Fields attach to the item above them and may continue on indented lines.
-	const [edge] = parseSpec("## 1: A\n### Edge cases\n- [x] E1: Long\n  - Expected: One\n    and two.\n  - Check: Run\n    it.\n").tasks[0].edges;
+	const [edge] = parsePlan("## 1: A\n### Edge cases\n- [x] E1: Long\n  - Expected: One\n    and two.\n  - Check: Run\n    it.\n").tasks[0].edges;
 	assert.deepEqual(edge.fields, { Expected: "One and two.", Check: "Run it." });
 });
 
@@ -37,25 +37,25 @@ test("ignores fenced examples and markers outside Questions and Edge cases", () 
 		"# F", "", "## 1: One", "### Task", "```markdown", "## 9: Not a task", "### Questions", "- [ ] Q1: Not a question", "```", "Real task text.",
 		"### Questions", "- [ ] Q1: Real", "~~~", "- [x] Q2: fenced", "~~~", "### Done when", "- [ ] A checklist, not a marker", "",
 	].join("\n");
-	const spec = parseSpec(text);
-	assert.deepEqual(spec.problems, []);
-	assert.deepEqual(spec.tasks.map((task) => task.id), ["1"]);
-	assert.deepEqual(spec.tasks[0].questions.map((question) => question.id), ["Q1"]);
-	assert.match(spec.tasks[0].sections.Task!.text, /Real task text/);
-	assert.equal(spec.tasks[0].sections["Done when"]!.text, "- [ ] A checklist, not a marker");
-	const fenced = parseSpec("## 1: A\n### Questions\n````markdown\n````js\n- [ ] Q1: example only\n````\n");
+	const plan = parsePlan(text);
+	assert.deepEqual(plan.problems, []);
+	assert.deepEqual(plan.tasks.map((task) => task.id), ["1"]);
+	assert.deepEqual(plan.tasks[0].questions.map((question) => question.id), ["Q1"]);
+	assert.match(plan.tasks[0].sections.Task!.text, /Real task text/);
+	assert.equal(plan.tasks[0].sections["Done when"]!.text, "- [ ] A checklist, not a marker");
+	const fenced = parsePlan("## 1: A\n### Questions\n````markdown\n````js\n- [ ] Q1: example only\n````\n");
 	assert.deepEqual(fenced.tasks[0].questions, []);
 	assert.deepEqual(fenced.problems, []);
 });
 
 test("moves whole task blocks while keeping stable IDs and content", () => {
 	const text = "# S\n\n## Goal\nG.\n\n## 1: A\n### Summary\nDo A.\n\n## 2: B\n### Summary\nDo B.\n";
-	const reordered = parseSpec(reorderTasks(text, ["2", "1"]));
+	const reordered = parsePlan(reorderTasks(text, ["2", "1"]));
 	assert.deepEqual(reordered.tasks.map((task) => [task.id, task.sections.Summary?.text]), [["2", "Do B."], ["1", "Do A."]]);
 	assert.equal(reordered.goal, "G.");
 	for (const ids of [["1"], ["1", "1"], ["1", "9"]]) assert.throws(() => reorderTasks(text, ids), /every task exactly once/);
-	assert.match(parseSpec("## Goal\nOne\n## Goal\nTwo\n").problems[0].message, /Goal is defined twice/);
-	assert.match(parseSpec("## 1: One\n### Task\nA\n### Task\nB\n").problems[0].message, /Task section is defined twice/);
+	assert.match(parsePlan("## Goal\nOne\n## Goal\nTwo\n").problems[0].message, /Goal is defined twice/);
+	assert.match(parsePlan("## 1: One\n### Task\nA\n### Task\nB\n").problems[0].message, /Task section is defined twice/);
 });
 
 test("updates one task's sections and name, keeping the rest of the file", () => {
@@ -67,9 +67,9 @@ test("updates one task's sections and name, keeping the rest of the file", () =>
 		"### Questions", "- [ ] Q1: Open?", "", "### Done when", "It works.", "",
 		"## 2: Two", "", "### Task", "Keep me.", "",
 	].join("\n"));
-	const spec = parseSpec(updated);
-	assert.deepEqual(spec.problems, []);
-	assert.equal(spec.tasks[1].sections.Task?.text, parseSpec(text).tasks[1].sections.Task?.text);
+	const plan = parsePlan(updated);
+	assert.deepEqual(plan.problems, []);
+	assert.equal(plan.tasks[1].sections.Task?.text, parsePlan(text).tasks[1].sections.Task?.text);
 	assert.throws(() => updateTask(text, "9", { name: "x" }), /no task 9/);
 	assert.throws(() => updateTask(text, "1", { name: " " }), /needs a name/);
 	// An emptied section keeps its heading; two missing sections land in canonical order.
@@ -90,7 +90,7 @@ test("questions become checkable items however the model writes them", () => {
 	assert.equal(questionItems(mixed), [
 		"- [x] Q2: Settled?", "  - Answer: Yes.", "- [ ] Q3: Cap it?", "- [ ] Q4: Anything else?",
 	].join("\n"));
-	assert.deepEqual(parseSpec(`## 1: One\n\n### Questions\n${questionItems(prose)}\n`).tasks[0].questions
+	assert.deepEqual(parsePlan(`## 1: One\n\n### Questions\n${questionItems(prose)}\n`).tasks[0].questions
 		.map((item) => [item.id, item.checked, item.text]),
 		[["Q1", false, "Should it retry?"], ["Q2", false, "Fixed or exponential, with a cap?"], ["Q3", false, "Log every attempt?"]]);
 	// A section saying there is nothing to ask leaves no question behind.
@@ -108,29 +108,29 @@ test("edits preserve untouched suffix bytes and EOF, including CRLF and no final
 	}
 });
 
-test("creates specs, sets the goal and appends tasks with fresh IDs", () => {
+test("creates plans, sets the goal and appends tasks with fresh IDs", () => {
 	assert.equal(slug("  Reconnect after Sleep! "), "reconnect-after-sleep");
 	assert.equal(slug("!!"), "");
 	const fresh = template("Reconnect");
 	assert.equal(fresh, "# Reconnect\n\n## Goal\n");
-	assert.deepEqual(parseSpec(fresh).tasks, []);
-	assert.equal(nextTaskId(parseSpec(fresh)), "1");
+	assert.deepEqual(parsePlan(fresh).tasks, []);
+	assert.equal(nextTaskId(parsePlan(fresh)), "1");
 	const withGoal = setGoal(fresh, "Stay connected.\nAcross sleep.");
 	assert.equal(withGoal, "# Reconnect\n\n## Goal\nStay connected.\nAcross sleep.\n");
-	assert.equal(parseSpec(withGoal).goal, "Stay connected.\nAcross sleep.");
+	assert.equal(parsePlan(withGoal).goal, "Stay connected.\nAcross sleep.");
 	const { text, ids } = appendTasks(withGoal, ["Detect sleep", "Back off"]);
 	assert.deepEqual(ids, ["1", "2"]);
 	const sections = "### Summary\n\n### Questions\n";
 	assert.equal(text, `${withGoal}\n## 1: Detect sleep\n\n${sections}\n## 2: Back off\n\n${sections}`);
-	const spec = parseSpec(text);
-	assert.deepEqual(spec.problems, []);
-	assert.deepEqual(spec.tasks.map((task) => [task.id, task.name, Object.keys(task.sections).length]), [["1", "Detect sleep", 2], ["2", "Back off", 2]]);
-	assert.equal(nextTaskId(spec), "3");
-	assert.equal(nextTaskId(spec, ["7", "other"]), "8"); // IDs the state still knows are not reused.
+	const plan = parsePlan(text);
+	assert.deepEqual(plan.problems, []);
+	assert.deepEqual(plan.tasks.map((task) => [task.id, task.name, Object.keys(task.sections).length]), [["1", "Detect sleep", 2], ["2", "Back off", 2]]);
+	assert.equal(nextTaskId(plan), "3");
+	assert.equal(nextTaskId(plan, ["7", "other"]), "8"); // IDs the state still knows are not reused.
 	assert.deepEqual(appendTasks(text, ["Third"], ["5"]).ids, ["6"]);
 	assert.deepEqual(appendTasks(text, []), { text, ids: [] });
 	assert.throws(() => appendTasks(text, [" "]), /needs a name/);
-	// A spec without a Goal section gets one after the title; filling an appended task replaces only its blank body.
+	// A plan without a Goal section gets one after the title; filling an appended task replaces only its blank body.
 	assert.equal(setGoal("# Bare\n\n## 1: One\n", "G."), "# Bare\n\n## Goal\nG.\n\n## 1: One\n");
 	assert.equal(setGoal("## 1: One\n", "G."), "## Goal\nG.\n\n## 1: One\n");
 	assert.match(updateTask(text, "2", { sections: { Task: "Wait longer." } }), /## 2: Back off\n\n### Summary\n\n### Task\nWait longer\.\n\n### Questions\n/);
@@ -140,9 +140,9 @@ test("the order is a top-level section after the goal: advice on the sequence, w
 	const text = "# S\n\n## Goal\nG.\n\n## 1: One\n### Task\nA.\n";
 	const withOrder = setOrder(text, "1 first.");
 	assert.equal(withOrder, "# S\n\n## Goal\nG.\n\n## Order\n1 first.\n\n## 1: One\n### Task\nA.\n");
-	assert.equal(parseSpec(withOrder).order, "1 first.");
+	assert.equal(parsePlan(withOrder).order, "1 first.");
 	assert.equal(setOrder(withOrder, "Still 1 first."), withOrder.replace("1 first.", "Still 1 first."));
 	assert.equal(setOrder(withOrder, ""), text);
-	assert.equal(parseSpec(withOrder).tasks[0].sections.Task?.text, parseSpec(text).tasks[0].sections.Task?.text);
-	assert.match(parseSpec("## Order\nA\n## Order\nB\n").problems[0].message, /Order is defined twice/);
+	assert.equal(parsePlan(withOrder).tasks[0].sections.Task?.text, parsePlan(text).tasks[0].sections.Task?.text);
+	assert.match(parsePlan("## Order\nA\n## Order\nB\n").problems[0].message, /Order is defined twice/);
 });

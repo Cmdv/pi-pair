@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseSpec } from "../src/tasks.ts";
-import { viewOf, writeTask } from "../src/core/plan.ts";
+import { parsePlan } from "../src/tasks.ts";
+import { completeTask, newPlan, setArchived, viewOf, writeTask } from "../src/core/plan.ts";
 import { readPlan, writePlan } from "../src/core/plan-store.ts";
-import { readWork } from "../src/core/work.ts";
+import { emptyWork, readWork } from "../src/core/work.ts";
 import { call, harness } from "./fixtures/shell.ts";
 
 test("the model drives an approved task: edits land, the report hands back, and the run's progress is recorded without touching the plan", async (t) => {
@@ -99,12 +99,12 @@ test("switching to User stops model edits at once without blocking anything late
 	assert.equal(h.read("third.txt"), "3");
 });
 
-test("a typed prompt takes its purpose from the view: planning cannot edit, user-writes guides with notes", async (t) => {
-	const planning = await harness(t, { view: "planning" });
-	await planning.say("Tighten the plan.", [call("w", "write", { path: "x.txt", content: "no" })]);
-	assert.match(planning.state.contracts[0], /^Pair request 1: Iterate on the selected task/);
-	assert.equal(planning.result("w").isError, true);
-	assert.throws(() => planning.read("x.txt"));
+test("a typed prompt takes its purpose from the view: Plan cannot edit, user-writes guides with notes", async (t) => {
+	const plan = await harness(t, { view: "plan" });
+	await plan.say("Tighten the plan.", [call("w", "write", { path: "x.txt", content: "no" })]);
+	assert.match(plan.state.contracts[0], /^Pair request 1: Iterate on the selected task/);
+	assert.equal(plan.result("w").isError, true);
+	assert.throws(() => plan.read("x.txt"));
 
 	const guiding = await harness(t, { editor: true });
 	guiding.setSettings({ driver: "user" });
@@ -133,7 +133,7 @@ test("revising a note by id keeps its identity and its baselines, and shows it i
 });
 
 test("plan writes stay in the task the request covers, protect recorded answers, and refuse when the plan moved", async (t) => {
-	const h = await harness(t, { view: "planning" });
+	const h = await harness(t, { view: "plan" });
 	await h.say("Rework task 1's questions.",
 		[call("other", "pair_plan_write", { kind: "task", id: "2", sections: { Summary: "Changed." } })],
 		[call("mine", "pair_plan_write", { kind: "task", id: "1", sections: { Questions: "- [ ] Q1: A rewritten question?" } })]);
@@ -141,14 +141,14 @@ test("plan writes stay in the task the request covers, protect recorded answers,
 	assert.match(h.result("mine").content[0].text, /Recorded answers Q1 were kept/);
 	const task = viewOf(readPlan(h.plan).plan).tasks.find((item) => item.id === "1")!;
 	assert.deepEqual([task.openQuestions, task.approved, task.changedSinceApproval], [1, false, true]); // A new open question needs approval again.
-	assert.match(parseSpec(readPlan(h.plan).plan.content).tasks[0].questions[0].fields.Answer ?? "", /^a$/);
+	assert.match(parsePlan(readPlan(h.plan).plan.content).tasks[0].questions[0].fields.Answer ?? "", /^a$/);
 	// The plan moves while a request is running: its write is stale and saves nothing.
 	h.state.gate = async () => { const { plan } = readPlan(h.plan); writePlan(h.plan, plan, plan.revision); };
 	await h.say("Again.", [call("stale", "pair_plan_write", { kind: "task", id: "1", sections: { Summary: "Late." } })]);
 	assert.match(h.result("stale").content[0].text, /plan changed since this request began/);
 });
 
-test("Pair off is ordinary Pi; opening a spec starts nothing, and Check progress leaves the task's progress as it was", async (t) => {
+test("Pair off is ordinary Pi; opening a plan starts nothing, and Check progress leaves the task's progress as it was", async (t) => {
 	const h = await harness(t, { pairOn: false });
 	await h.say("Write freely.", [call("free", "write", { path: "free.txt", content: "ordinary" })]);
 	assert.equal(h.read("free.txt"), "ordinary");
@@ -156,7 +156,7 @@ test("Pair off is ordinary Pi; opening a spec starts nothing, and Check progress
 	h.state.choices = [/^1\. First/, "Start task"];
 	await h.say("/pair flow", [call("report", "pair_report", { status: "implemented", summary: "Done." })]);
 	await h.turn();
-	assert.equal(h.state.contracts.length, 1); // Opening the spec asked nothing; Start task did.
+	assert.equal(h.state.contracts.length, 1); // Opening the plan asked nothing; Start task did.
 	assert.deepEqual(h.progress(), { started: true, outcome: "ready" });
 	h.state.choices = [/^1\. First/, "Check progress"];
 	await h.say("/pair --control menu");
@@ -202,13 +202,13 @@ test("at an interim checkpoint, Continue task starts the next chunk of the same 
 });
 
 test("a planning step comes back to the page it started from when the model finishes, and Back walks up the tree from there", async (t) => {
-	const h = await harness(t, { view: "planning" });
-	h.state.choices = [/^1\. First/, "Discuss task…", "← Back", "← Back"];
+	const h = await harness(t, { view: "plan" });
+	h.state.choices = [/^1\. First/, "Discuss task", "← Back", "← Back"];
 	h.state.inputs = ["Tighten it."];
 	await h.say("/pair --control menu", [call("w", "pair_plan_write", { kind: "task", id: "1", sections: { Summary: "Tighter." } })]);
 	await h.turn();
-	assert.deepEqual(h.titles(), ["Pair › Specs › Spec planning — flow", "Pair › Specs › Spec planning — flow › Task 1", // Where the user started the discussion.
-		"Pair › Specs › Spec planning — flow › Task 1", "Pair › Specs › Spec planning — flow", "Pair › Specs › Edit spec"]); // Back again, and up.
+	assert.deepEqual(h.titles(), ["Pair › Plan — flow", "Pair › Plan — flow › Task 1", // Where the user started the discussion.
+		"Pair › Plan — flow › Task 1", "Pair › Plan — flow", "Pair › Plan › Existing plans"]); // Back again, and up.
 });
 
 test("planning receives its tools even when another extension edits the old tool selection before the request", async (t) => {
@@ -218,7 +218,7 @@ test("planning receives its tools even when another extension edits the old tool
 	}] });
 	const { plan } = readPlan(h.plan);
 	writePlan(h.plan, writeTask(plan, "2", { sections: { Task: "" } }).plan, plan.revision);
-	h.state.choices = ["Specs", "Edit spec", / flow$/, /^2\. Second/, "Prepare task brief"];
+	h.state.choices = ["Plan", "Existing plans", / flow$/, /^2\. Second/, "Prepare task brief"];
 	await h.say("/pair", [call("brief", "pair_plan_write", { kind: "task", id: "2", sections: { Task: "The prepared brief." } })]);
 	await h.turn();
 	assert.ok(h.state.tools[0].includes("pair_plan_write")); // Check declarations received by the model, not just executable tools.
@@ -228,7 +228,7 @@ test("planning receives its tools even when another extension edits the old tool
 	assert.equal(viewOf(readPlan(h.plan).plan).tasks[1].ready, true);
 	assert.equal(viewOf(readPlan(h.plan).plan).tasks[0].approved, true);
 
-	h.state.choices = ["Task progress — flow", /^1\. First/, "Start task"];
+	h.state.choices = ["Work on this plan", /^1\. First/, "Start task"];
 	await h.say("/pair --control menu", [call("work", "write", { path: "new.txt", content: "work" })]);
 	await h.turn();
 	assert.ok(h.state.tools[1].includes("write"));
@@ -240,25 +240,25 @@ test("planning receives its tools even when another extension edits the old tool
 	assert.deepEqual(h.errors, []);
 });
 
-test("approving a brief returns to the spec's task list, where the task now reads approved", async (t) => {
-	const h = await harness(t, { view: "planning", approved: ["1"] });
+test("approving a brief returns to the plan's task list, with approval saved without a model call", async (t) => {
+	const h = await harness(t, { view: "plan", approved: ["1"] });
 	h.state.choices = [/^2\. Second/, "Approve task brief"];
 	await h.settle("/pair --control menu");
 	const last = h.state.menus.at(-1)!;
-	assert.equal(last.title.split("\n")[0], "Pair › Specs › Spec planning — flow");
-	assert.ok(last.options.some((option) => /^2\. Second · approved/.test(option)));
+	assert.equal(last.title.split("\n")[0], "Pair › Plan — flow");
+	assert.equal(viewOf(readPlan(h.plan).plan).tasks[1].approved, true);
 	assert.equal(h.state.contracts.length, 0);
 });
 
-test("the other view opens in its own tree: Back from Task progress goes to its spec list, not Home", async (t) => {
-	const h = await harness(t, { view: "planning" });
-	h.state.choices = ["Task progress — flow", "← Back"];
+test("the other view opens in its own tree: Back from Work goes to its plan list, not Home", async (t) => {
+	const h = await harness(t, { view: "plan" });
+	h.state.choices = ["Work on this plan", "← Back"];
 	await h.settle("/pair --control menu");
-	assert.deepEqual(h.titles(), ["Pair › Specs › Spec planning — flow", "Pair › Pair › Task progress — flow", "Pair › Pair › With a spec"]);
+	assert.deepEqual(h.titles(), ["Pair › Plan — flow", "Pair › Work — flow", "Pair › Work › With a plan"]);
 });
 
 test("Review decisions saves the user's answers by code: keeping one keeps the approval, changing one withdraws only that task's", async (t) => {
-	const h = await harness(t, { view: "planning" });
+	const h = await harness(t, { view: "plan" });
 	const approved = () => viewOf(readPlan(h.plan).plan).tasks.map((task) => task.approved);
 	h.state.choices = [/^1\. First/, "Review decisions", "a (current)"];
 	await h.settle("/pair --control menu");
@@ -266,18 +266,78 @@ test("Review decisions saves the user's answers by code: keeping one keeps the a
 	h.state.choices = [/^1\. First/, "Review decisions", "b"];
 	await h.settle("/pair --control menu");
 	assert.deepEqual(approved(), [false, true]);
-	assert.equal(parseSpec(readPlan(h.plan).plan.content).tasks[0].questions[0].fields.Answer, "b");
+	assert.equal(parsePlan(readPlan(h.plan).plan.content).tasks[0].questions[0].fields.Answer, "b");
 	assert.equal(h.state.contracts.length, 0);
 });
 
-test("the current spec cannot change while Pi works on it: opening another is refused and the request keeps its spec", async (t) => {
+test("Work admits one approved task and keeps completed work reachable, but excludes draft and archived plans; browsing starts nothing", async (t) => {
+	const h = await harness(t, { approved: ["1"] });
+	h.write(".pi/pi-pair/specs/draft.state.json", JSON.stringify(newPlan("Draft")));
+	h.write(".pi/pi-pair/specs/archived.state.json", JSON.stringify(setArchived(readPlan(h.plan).plan, true)));
+	const completed = completeTask(readPlan(h.plan).plan, "1");
+	h.write(".pi/pi-pair/specs/completed.state.json", JSON.stringify(writeTask(completed, "1", { sections: { Task: "Changed after completion." } }).plan));
+	const revision = h.revision();
+	h.state.choices = ["Work", "With a plan", / flow$/];
+	await h.settle("/pair");
+	assert.equal(h.state.menus[2].options.filter((option) => option !== "← Back").length, 2);
+	assert.equal(h.titles().at(-1), "Pair › Work — flow");
+	assert.equal(h.state.contracts.length, 0);
+	assert.equal(h.progress(), undefined);
+	assert.equal(h.revision(), revision);
+	assert.deepEqual(viewOf(readPlan(h.plan).plan).tasks.map((task) => task.approved), [true, false]);
+});
+
+test("editing a task from Work moves to Plan without starting anything, and subsequent requests cannot edit source", async (t) => {
+	const h = await harness(t);
+	const revision = h.revision();
+	h.state.choices = [/^1\. First/, "Edit task plan"];
+	await h.settle("/pair --control menu");
+	assert.equal(h.state.contracts.length, 0);
+	assert.equal(h.revision(), revision);
+	await h.say("Revise its brief.", [call("source", "write", { path: "x.txt", content: "no" })],
+		[call("brief", "pair_plan_write", { kind: "task", id: "1", sections: { Task: "A revised brief." } })]);
+	assert.equal(h.result("source").isError, true);
+	assert.throws(() => h.read("x.txt"));
+	assert.equal(h.result("brief").isError, false);
+	assert.deepEqual(viewOf(readPlan(h.plan).plan).tasks.map((task) => task.approved), [false, true]);
+	assert.equal(h.progress(), undefined);
+});
+
+test("older session names restore the same plan, task, view and without-plan settings", async (t) => {
+	for (const view of ["planning", "progress"] as const) {
+		const withoutPlan = emptyWork();
+		withoutPlan.settings.driver = "user";
+		const h = await harness(t, { editor: true, extensions: [(pi) => {
+			pi.on("session_start", () => { pi.appendEntry("pi-pair", { on: true, spec: "flow", selection: "2", view, noSpec: withoutPlan }); });
+		}] });
+		if (view === "planning") {
+			await h.say("Tighten it.", [call("brief", "pair_plan_write", { kind: "task", id: "2", sections: { Summary: "Tighter." } })]);
+			assert.equal(h.result("brief").isError, false);
+			assert.equal(h.progress("2"), undefined);
+		} else {
+			await h.say("Work on it.", [call("source", "write", { path: "x.txt", content: "yes" })]);
+			assert.equal(h.read("x.txt"), "yes");
+			assert.equal(h.progress("2").started, true);
+			assert.equal(h.progress("1"), undefined);
+		}
+		h.state.choices = ["Work", "Without a plan"];
+		await h.settle("/pair");
+		await h.say("Guide me.", [call("source2", "write", { path: "y.txt", content: "no" })],
+			[call("note", "pair_note", { path: "a.txt", start_line: 1, note: "A hint." })]);
+		assert.equal(h.result("source2").isError, true);
+		assert.equal(h.result("note").isError, false);
+		assert.throws(() => h.read("y.txt"));
+	}
+});
+
+test("the current plan cannot change while Pi works on it: opening another is refused and the request keeps its plan", async (t) => {
 	const h = await harness(t);
 	const hold = h.block("release");
 	h.state.script = [hold.step];
 	const running = h.session.prompt("Work on it.");
 	await hold.entered;
 	await h.session.prompt("/pair other");
-	assert.ok(h.notices.some((notice) => /still working on the current spec/.test(notice)));
+	assert.ok(h.notices.some((notice) => /still working on the current plan/.test(notice)));
 	assert.match(h.statuses.at(-1) ?? "", /Pair · flow ·/);
 	assert.throws(() => h.read(".pi/pi-pair/specs/other.state.json"));
 	hold.release();

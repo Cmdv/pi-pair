@@ -1,4 +1,4 @@
-/** A real Pi session with Pair loaded, a scripted model, and a fake editor, in a temporary project that has an approved spec. */
+/** A real Pi session with Pair loaded, a scripted model, and a fake editor, in a temporary project that has an approved plan. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,7 +25,7 @@ export function seedPlan(cwd: string, { approved = ["1", "2"], extra = [] as str
 	writePlan(planFile(join(cwd, ".pi", "pi-pair", "specs"), "flow"), plan, "new");
 }
 
-export async function harness(t: TestContext, { editor = false, pairOn = true, view = "progress" as "progress" | "planning", selection = "1", approved = ["1", "2"], extensions = [] as ExtensionFactory[] } = {}) {
+export async function harness(t: TestContext, { editor = false, pairOn = true, view = "work" as "work" | "plan", selection = "1", approved = ["1", "2"], extensions = [] as ExtensionFactory[] } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
 	const env = process.env.PI_PAIR_EDITOR;
 	if (editor) process.env.PI_PAIR_EDITOR = "fixture editor"; else delete process.env.PI_PAIR_EDITOR;
@@ -34,7 +34,7 @@ export async function harness(t: TestContext, { editor = false, pairOn = true, v
 	seedPlan(cwd, { approved });
 	const plan = join(cwd, ".pi", "pi-pair", "specs", "flow.state.json"), work = workFile(plan);
 	const manager = SessionManager.inMemory(cwd);
-	if (pairOn) manager.appendCustomEntry("pi-pair", { on: true, spec: "flow", selection, view });
+	if (pairOn) manager.appendCustomEntry("pi-pair", { on: true, planName: "flow", selection, view });
 	// script: one entry per model call. hang: block the next model call until Stop. gate: runs before each tool call.
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
 	// choices: what the user picks in each menu, in order (no match, or none left, closes it). inputs: what the user types into each input.

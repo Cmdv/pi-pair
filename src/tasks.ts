@@ -1,4 +1,4 @@
-/** Pure helpers for the code-owned spec content and its generated Markdown view. */
+/** Pure helpers for the code-owned plan content and its generated Markdown view. */
 
 /** Summary comes first: the few lines a developer reads before deciding whether to read the rest. */
 export const SECTIONS = ["Summary", "Task", "Research", "Proposed solution", "Questions", "Edge cases", "Done when"] as const;
@@ -24,14 +24,14 @@ export type Task = Range & {
 	edges: Item[];
 };
 /** Tasks appear in work order; their IDs remain stable when reordered. */
-export type Spec = { title: string; titleLine?: number; goal: string; goalRange?: Range; order: string; orderRange?: Range; tasks: Task[]; problems: Problem[] };
+export type ParsedPlan = { title: string; titleLine?: number; goal: string; goalRange?: Range; order: string; orderRange?: Range; tasks: Task[]; problems: Problem[] };
 
-/** File name for a spec called NAME, under .pi/pi-pair/specs/. */
+/** File name for a plan called NAME, under .pi/pi-pair/specs/. */
 export function slug(name: string): string {
 	return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-/** A new spec: the title and an empty goal; tasks are added as outlines. */
+/** A new plan: the title and an empty goal; tasks are added as outlines. */
 export function template(title: string): string {
 	return `# ${title}\n\n## Goal\n`;
 }
@@ -50,10 +50,10 @@ const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const isSection = (name: string): name is Section => (SECTIONS as readonly string[]).includes(name);
 const number = (id: string) => Number(id);
 
-export function parseSpec(text: string): Spec {
+export function parsePlan(text: string): ParsedPlan {
 	const lines = text.split("\n");
-	const spec: Spec = { title: "", goal: "", order: "", tasks: [], problems: [] };
-	const problem = (index: number, message: string) => spec.problems.push({ line: index + 1, message });
+	const plan: ParsedPlan = { title: "", goal: "", order: "", tasks: [], problems: [] };
+	const problem = (index: number, message: string) => plan.problems.push({ line: index + 1, message });
 	let open: "task" | "goal" | "order" | "other" | undefined;
 	let task: Task | undefined;
 	let section: { name: string; start: number } | undefined;
@@ -69,18 +69,18 @@ export function parseSpec(text: string): Spec {
 	};
 	const endTop = (end: number) => {
 		endSection(end);
-		if (open === "goal" && spec.goalRange) {
-			spec.goalRange.end = end;
-			spec.goal = lines.slice(spec.goalRange.start + 1, end).join("\n").trim();
+		if (open === "goal" && plan.goalRange) {
+			plan.goalRange.end = end;
+			plan.goal = lines.slice(plan.goalRange.start + 1, end).join("\n").trim();
 		}
-		if (open === "order" && spec.orderRange) {
-			spec.orderRange.end = end;
-			spec.order = lines.slice(spec.orderRange.start + 1, end).join("\n").trim();
+		if (open === "order" && plan.orderRange) {
+			plan.orderRange.end = end;
+			plan.order = lines.slice(plan.orderRange.start + 1, end).join("\n").trim();
 		}
 		if (open === "task" && task) {
 			task.end = end;
 			checkItems(task, problem);
-			spec.tasks.push(task);
+			plan.tasks.push(task);
 		}
 		open = task = undefined;
 	};
@@ -100,7 +100,7 @@ export function parseSpec(text: string): Spec {
 			const match = TASK.exec(heading[1]);
 			if (match) {
 				const [, id, name] = match;
-				if (spec.tasks.some((other) => other.id === id)) problem(i, `${id} is defined twice.`);
+				if (plan.tasks.some((other) => other.id === id)) problem(i, `${id} is defined twice.`);
 				if (!name) problem(i, `${id} has no name.`);
 				task = { id, name, line: i + 1, start: i, end: i, sections: {}, questions: [], edges: [] };
 				open = "task";
@@ -108,23 +108,23 @@ export function parseSpec(text: string): Spec {
 				problem(i, `"${heading[1]}" looks like a task heading; write it as "## 1: Name".`);
 				open = "other";
 			} else if (heading[1] === "Goal") {
-				if (spec.goalRange) problem(i, "Goal is defined twice.");
-				spec.goalRange = { start: i, end: i };
+				if (plan.goalRange) problem(i, "Goal is defined twice.");
+				plan.goalRange = { start: i, end: i };
 				open = "goal";
 			} else if (heading[1] === "Order") {
-				if (spec.orderRange) problem(i, "Order is defined twice.");
-				spec.orderRange = { start: i, end: i };
+				if (plan.orderRange) problem(i, "Order is defined twice.");
+				plan.orderRange = { start: i, end: i };
 				open = "order";
 			} else {
 				open = "other";
 			}
 			continue;
 		}
-		if (spec.titleLine === undefined) {
+		if (plan.titleLine === undefined) {
 			const title = TITLE.exec(line);
 			if (title) {
-				spec.title = title[1];
-				spec.titleLine = i;
+				plan.title = title[1];
+				plan.titleLine = i;
 				continue;
 			}
 		}
@@ -169,7 +169,7 @@ export function parseSpec(text: string): Spec {
 		if (line.trim() && !/^\s/.test(line)) item = field = undefined;
 	}
 	endTop(lines.length);
-	return spec;
+	return plan;
 }
 
 /** Duplicate IDs and ticked items without what settles them are errors, never silently satisfied. */
@@ -191,7 +191,7 @@ function checkItems(task: Task, problem: (index: number, message: string) => voi
 	}
 }
 
-export const findTask = (spec: Spec, id: string) => spec.tasks.find((task) => task.id === id);
+export const findTask = (plan: ParsedPlan, id: string) => plan.tasks.find((task) => task.id === id);
 
 /** The answers a question offers, as the model wrote them; none means the developer types one. */
 export const optionsOf = (item: Item) => item.fields.Options?.split("|").map((option) => option.trim()).filter(Boolean) ?? [];
@@ -200,8 +200,8 @@ export const optionsOf = (item: Item) => item.fields.Options?.split("|").map((op
 export const summaryOf = (task: Task) => task.sections.Summary?.text || task.sections.Task?.text.split(/\n\s*\n/)[0] || "";
 
 /** IDs are never reused or changed by ordering. */
-export function nextTaskId(spec: Spec, used: Iterable<string> = []): string {
-	const known = [...spec.tasks.map((task) => task.id), ...used].filter((id) => /^\d+$/.test(id)).map(number);
+export function nextTaskId(plan: ParsedPlan, used: Iterable<string> = []): string {
+	const known = [...plan.tasks.map((task) => task.id), ...used].filter((id) => /^\d+$/.test(id)).map(number);
 	return `${Math.max(0, ...known) + 1}`;
 }
 
@@ -234,8 +234,8 @@ export type TaskChanges = { name?: string; sections?: Partial<Record<Section, st
  * Everything outside those sections is kept byte for byte. */
 export function updateTask(text: string, id: string, changes: TaskChanges): string {
 	const lines = text.split("\n");
-	const task = findTask(parseSpec(text), id);
-	if (!task) throw new Error(`The spec has no task ${id}.`);
+	const task = findTask(parsePlan(text), id);
+	if (!task) throw new Error(`The plan has no task ${id}.`);
 	const edits: Edit[] = [];
 	const inserts = new Map<number, string[]>();
 	for (const [i, name] of SECTIONS.entries()) {
@@ -294,7 +294,7 @@ export function appendTasks(text: string, names: string[], used: Iterable<string
 	if (names.some((name) => !name.trim())) throw new Error("A task needs a name.");
 	if (!names.length) return { text, ids: [] };
 	const lines = text.split("\n");
-	let next = number(nextTaskId(parseSpec(text), used));
+	let next = number(nextTaskId(parsePlan(text), used));
 	const ids = names.map(() => `${next++}`);
 	const content = ids.flatMap((id, i) => [`## ${id}: ${names[i].trim()}`, "", ...OUTLINE.flatMap((name) => [`### ${name}`, ""])]);
 	return { text: splice(lines, [block(lines, lines.length, content)]), ids };
@@ -302,36 +302,36 @@ export function appendTasks(text: string, names: string[], used: Iterable<string
 
 /** Move task blocks without renumbering their stable IDs. */
 export function reorderTasks(text: string, ids: string[]): string {
-	const spec = parseSpec(text);
-	if (spec.problems.length || ids.length !== spec.tasks.length || new Set(ids).size !== ids.length || ids.some((id) => !findTask(spec, id))) {
+	const plan = parsePlan(text);
+	if (plan.problems.length || ids.length !== plan.tasks.length || new Set(ids).size !== ids.length || ids.some((id) => !findTask(plan, id))) {
 		throw new Error("Choose every task exactly once.");
 	}
 	if (!ids.length) return text;
 	const lines = text.split("\n");
 	const blocks = ids.map((id) => {
-		const task = findTask(spec, id)!;
+		const task = findTask(plan, id)!;
 		return lines.slice(task.start, task.end).join("\n").trimEnd();
 	});
-	const prefix = lines.slice(0, spec.tasks[0].start);
+	const prefix = lines.slice(0, plan.tasks[0].start);
 	return (prefix.length ? prefix.join("\n") + "\n" : "") + blocks.join("\n\n") + "\n";
 }
 
 /** TEXT with its Order section's content replaced, or added after the Goal, before the first task. */
 export function setOrder(text: string, order: string): string {
 	const lines = text.split("\n");
-	const spec = parseSpec(text);
-	if (!order.trim()) return spec.orderRange ? splice(lines, [{ ...spec.orderRange, lines: [] }]) : text;
-	if (spec.orderRange) return splice(lines, [{ start: spec.orderRange.start + 1, end: spec.orderRange.end, lines: body(order) }]);
-	const at = spec.goalRange?.end ?? spec.tasks[0]?.start ?? lines.length;
+	const plan = parsePlan(text);
+	if (!order.trim()) return plan.orderRange ? splice(lines, [{ ...plan.orderRange, lines: [] }]) : text;
+	if (plan.orderRange) return splice(lines, [{ start: plan.orderRange.start + 1, end: plan.orderRange.end, lines: body(order) }]);
+	const at = plan.goalRange?.end ?? plan.tasks[0]?.start ?? lines.length;
 	return splice(lines, [block(lines, at, ["## Order", ...body(order)])]);
 }
 
 /** TEXT with its Goal section's content replaced, or added after the title. */
 export function setGoal(text: string, goal: string): string {
 	const lines = text.split("\n");
-	const spec = parseSpec(text);
-	if (spec.goalRange) return splice(lines, [{ start: spec.goalRange.start + 1, end: spec.goalRange.end, lines: body(goal) }]);
-	let at = spec.titleLine === undefined ? 0 : spec.titleLine + 1;
+	const plan = parsePlan(text);
+	if (plan.goalRange) return splice(lines, [{ start: plan.goalRange.start + 1, end: plan.goalRange.end, lines: body(goal) }]);
+	let at = plan.titleLine === undefined ? 0 : plan.titleLine + 1;
 	if (at < lines.length && !lines[at].trim()) at++;
 	return splice(lines, [block(lines, at, ["## Goal", ...body(goal)])]);
 }

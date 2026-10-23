@@ -1,4 +1,4 @@
-;;; pi-pair.el --- Pair and Spec controls and the pairing adapter for pi -*- lexical-binding: t; -*-
+;;; pi-pair.el --- Plan and Work controls and the pairing adapter for pi -*- lexical-binding: t; -*-
 
 ;; Author: Vincent Orr <vincent@cmdv.me>
 ;; URL: https://github.com/Cmdv/pi-pair/tree/main/editors/emacs
@@ -10,8 +10,8 @@
 ;;; Commentary:
 ;; The pi-pair adapter: the handshake and the requests the core sends to the
 ;; editor (show, annotate, present, clear, open, buffer_state, ask), and the
-;; Pair/Spec composer: its heading, contextual shortcuts and controls, and
-;; the check for unsaved spec buffers.
+;; Plan/Work composer: its heading, contextual shortcuts and controls, and
+;; the check for unsaved plan buffers.
 ;; Install the Pi backend separately.  Call `pi-pair-setup' before starting
 ;; chats; loading this library alone neither opts in nor restarts a process.
 
@@ -291,7 +291,7 @@ Its preview panes go; developer windows and buffers stay."
           (_ (user-error "Unknown pi adapter method"))))
     (error (funcall reply `((ok . :json-false) (error . ,(error-message-string err))))))))
 
-;; ── Pair and Spec controls ──────────────────────────────────────────────
+;; ── Plan and Work controls ──────────────────────────────────────────────
 
 (defun pi--pair-active-p (session)
   "Return non-nil when SESSION has the core's active Pair status."
@@ -301,8 +301,8 @@ Its preview panes go; developer windows and buffers stay."
   "Decorate OPTIONS with task status and discoverable control shortcuts."
   (mapcar (lambda (option)
             (let* ((label (if (and (stringp option)
-                                   (or (string-search " · approved" option) (string-search " · done" option)))
-                              (propertize option 'face 'pi-pair-agreed)
+                                   (string-match-p " · Complete\\(?: ·\\|$\\)" option))
+                              (propertize option 'face 'pi-pair-complete)
                             option))
                    (command (pcase option
                               ("Home" #'pi-pair-menu)
@@ -332,7 +332,7 @@ This is presentation only; controls still require the core's active status."
 (defun pi--pair-fit (heading width)
   "Fit the core's HEADING into WIDTH.
 When it is too wide, the task comes first with its status label, then who
-writes, then the rest: Pair, the spec and the view."
+writes, then the rest: Pair, the plan and the view."
   (if (<= (string-width heading) width) heading
     (let* ((parts (split-string heading " · " t))
            (critical (append (seq-filter (lambda (part) (string-match-p "\\`Task [0-9]+:" part)) parts)
@@ -405,25 +405,25 @@ With Pair off, keep native transcript focus."
   (interactive)
   (pi--pair-control "/pair --control exit"))
 
-(defconst pi--spec-directory ".pi/pi-pair/specs/"
-  "Where pi keeps specs, relative to the project.")
+(defconst pi--plan-directory ".pi/pi-pair/specs/"
+  "Where Pi keeps plans; retain the existing directory for saved-plan compatibility.")
 
-(defun pi--unsaved-specs (session)
-  "Return modified buffers visiting specs in SESSION's project."
-  (let ((specs (expand-file-name pi--spec-directory (pi-session-directory session))))
+(defun pi--unsaved-plans (session)
+  "Return modified buffers visiting plans in SESSION's project."
+  (let ((plans (expand-file-name pi--plan-directory (pi-session-directory session))))
     (seq-filter (lambda (buffer)
                   (let ((file (buffer-file-name buffer)))
-                    (and file (buffer-modified-p buffer) (file-in-directory-p file specs))))
+                    (and file (buffer-modified-p buffer) (file-in-directory-p file plans))))
                 (buffer-list))))
 
-(defun pi--check-unsaved-specs (session)
-  "Ask what to do about SESSION's unsaved specs before sending.
+(defun pi--check-unsaved-plans (session)
+  "Ask what to do about SESSION's unsaved plans before sending.
 Save them, send anyway, or signal a `user-error' so nothing is sent."
-  (when-let ((buffers (pi--unsaved-specs session)))
+  (when-let ((buffers (pi--unsaved-plans session)))
     (pcase (car (read-multiple-choice
-                 (format "Unsaved spec %s; the model reads the saved file"
+                 (format "Unsaved plan %s; the model reads the saved file"
                          (mapconcat #'buffer-name buffers ", "))
-                 '((?s "save and send" "Save the spec, then send")
+                 '((?s "save and send" "Save the plan, then send")
                    (?a "send anyway" "Send; the model won't see the unsaved changes")
                    (?c "cancel" "Send nothing and keep the draft"))))
       (?s (dolist (buffer buffers) (with-current-buffer buffer (save-buffer))))
@@ -438,8 +438,8 @@ Save them, send anyway, or signal a `user-error' so nothing is sent."
   "Pair messages, tinted apart from the developer's own." :group 'pi)
 (defface pi-pair-border '((t :inherit font-lock-keyword-face))
   "Pair composer borders; bash borders still take precedence." :group 'pi)
-(defface pi-pair-agreed '((t :inherit success))
-  "Tasks the developer has approved, in Pair's lists." :group 'pi)
+(defface pi-pair-complete '((t :inherit success))
+  "Tasks the developer has completed, in Pair's lists." :group 'pi)
 
 (defun pi-pair--refresh-tints ()
   "Refresh the Pair-owned message and source highlight faces."
@@ -560,10 +560,10 @@ OLD is the previous status.  Backend Pair exit does not clear annotations."
          (string-match-p "\\`/pair[ \t\n]+--control[ \t\n]+exit[ \t\n]*\\'" text))))
 
 (defun pi-pair--validate-prompt (session text)
-  "Check SESSION's unsaved specs before ordinary TEXT, not backend controls."
+  "Check SESSION's unsaved plans before ordinary TEXT, not backend controls."
   (unless (or (equal (string-trim text) "/pair")
               (string-match-p "\\`/pair[ \t\n]+--control\\(?:[ \t\n]\\|\\'\\)" (string-trim text)))
-    (pi--check-unsaved-specs session)))
+    (pi--check-unsaved-plans session)))
 
 (defun pi-pair--request (session type fields send fail)
   "Clear SESSION's queues before an exit prompt TYPE/FIELDS.

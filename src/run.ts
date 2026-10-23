@@ -7,9 +7,9 @@ import type { Slice } from "./effects.ts";
 /** plan: shape the plan, no source edits. work: the model writes. guide: the user writes and the model guides. feedback: assess saved changes.
  * progress: inspect only. ordinary: a message Pair did not start; reading only. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
-export type Scope = { spec?: string; task?: string; plan?: "discuss" | "prepare"; note?: string };
-/** A menu page: a spec in one of its views, and optionally one of its tasks. */
-export type Place = { view: "planning" | "progress"; spec: string; task?: string };
+export type Scope = { planName?: string; task?: string; step?: "discuss" | "prepare"; note?: string };
+/** A menu page: a plan in one of its views, and optionally one of its tasks. */
+export type Place = { view: "plan" | "work"; planName: string; task?: string };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; changes: { path: string; why: string }[] };
 
 export class Run {
@@ -53,7 +53,7 @@ const BY_PURPOSE: Record<Purpose, string[]> = {
  * while switching to Model never revives a run that began with the user writing. */
 export function refusal(run: Run | undefined, tool: string, driver: Settings["driver"]): string | undefined {
 	if (READ_TOOLS.includes(tool)) {
-		return run?.purpose === "plan" && run.scope.plan && run.scope.plan !== "discuss"
+		return run?.purpose === "plan" && run.scope.step && run.scope.step !== "discuss"
 			? "This step uses saved task data only; use Discuss task for source research." : undefined;
 	}
 	if (!run) return "This tool call does not belong to a Pair request, so only reading is available.";

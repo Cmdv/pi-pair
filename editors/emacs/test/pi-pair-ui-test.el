@@ -110,7 +110,7 @@
 
 (ert-deftest pi-pair-compact-strip-keeps-context-and-controls-apart-from-metrics ()
   (pi-pair-test--with-session
-    (puthash "pair" "Pair · flow · Task progress · Task 11: Retry failures · Ready for review · model writes"
+    (puthash "pair" "Pair · flow · Work · Task 11: Retry failures · Ready for review · model writes"
              (pi-session-statuses session))
     (puthash "permission" "yolo 100%" (pi-session-statuses session))
     (setf (pi-session-state session) '((model (id . "fixture")))
@@ -122,7 +122,7 @@
                (rows (split-string panel "\n"))
                (footer (pi--footer)))
           (should (= (length rows) 1))
-          (should (equal panel " Pair · flow · Task progress · Task 11: Retry failures · Ready for review · model writes | C-c C-o Options"))
+          (should (equal panel " Pair · flow · Work · Task 11: Retry failures · Ready for review · model writes | C-c C-o Options"))
           (should (= (cl-count ?| panel) 1))
           (should-not (pi--footer-keys session))
           (should-not (string-match-p "C-c\\|Pair\\|writes" footer))
@@ -134,7 +134,7 @@
 
 (ert-deftest pi-pair-two-row-strip-omits-divider-and-uses-the-extra-space ()
   (pi-pair-test--with-session
-    (puthash "pair" "Pair · shimmer · Task progress · Task 1: Backoff · Paused · user writes"
+    (puthash "pair" "Pair · shimmer · Work · Task 1: Backoff · Paused · user writes"
              (pi-session-statuses session))
     (let* ((controls " C-c C-o Options")
            (rows (split-string (pi--prompt-panel session (string-width controls)) "\n")))
@@ -143,7 +143,7 @@
 
 (ert-deftest pi-pair-strip-never-exceeds-two-rows-and-retains-full-help ()
   (pi-pair-test--with-session
-    (let ((heading "Pair · 非常に長い名前-100%-界界界界界界界界界界界界 · Task progress · Task 11: Retry failures · Ready for review · model writes"))
+    (let ((heading "Pair · 非常に長い名前-100%-界界界界界界界界界界界界 · Work · Task 11: Retry failures · Ready for review · model writes"))
       (puthash "pair" heading (pi-session-statuses session))
       (dolist (width '(1 6 12 24 32 50 80 200))
         (let* ((panel (pi--prompt-panel session width))
@@ -178,7 +178,7 @@
         (pi-test--feed session
                        '((type . "extension_ui_request") (method . "setStatus")
                          (statusKey . "pair")
-                         (statusText . "Pair · flow · Task progress · Task 1: First · Working · user writes")))
+                         (statusText . "Pair · flow · Work · Task 1: First · Working · user writes")))
         (pi-test--composer-output
          session (lambda ()
                    (should (equal (pi--input-text session) "unfinished\nselected draft"))
@@ -207,7 +207,7 @@
   (pi-pair-test--with-session
     (let ((pi-side nil)) (pi--select-input session))
     (company-mode 1)
-    (puthash "pair" "Pair · flow · Task progress · Task 1: First · Working · model writes"
+    (puthash "pair" "Pair · flow · Work · Task 1: First · Working · model writes"
              (pi-session-statuses session))
     (pi--set-input session "/")
     (let ((window (selected-window)))

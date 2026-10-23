@@ -35,7 +35,7 @@ export function landing(root: string, path: string): string | undefined {
 	}
 }
 
-/** Another project's .pi/pi-pair is its developer's spec and state: never a target either. */
+/** Another project's .pi/pi-pair is its developer's plan and state: never a target either. */
 const pairFiles = (path: string) => path.split(sep).some((part, i, parts) => part === ".pi" && parts[i + 1] === "pi-pair");
 
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");

@@ -6,24 +6,24 @@ import type { Progress } from "../src/core/status.ts";
 
 const task = (over: Partial<TaskView> = {}): TaskView => ({ id: "1", name: "First", outlined: true, hasBrief: true, openQuestions: 0, answered: 1, ready: true,
 	approved: true, changedSinceApproval: false, goalChanged: false, completed: false, stage: "approved", ...over });
-const progress = (view: TaskView, state: Progress = {}, changes = false) => taskActions("progress", view, { progress: state, changes });
-const planning = (view: TaskView) => taskActions("planning", view, { progress: {}, changes: false });
+const work = (view: TaskView, state: Progress = {}, changes = false) => taskActions("work", view, { progress: state, changes });
+const plan = (view: TaskView) => taskActions("plan", view, { progress: {}, changes: false });
 
-test("Task progress puts the next step first, offers work only on an approved, unfinished task, and inspection once it is started", () => {
-	assert.deepEqual(progress(task()), ["start", "prompt", "complete"]); // Completion needs no report, but checking needs a start.
-	assert.deepEqual(progress(task(), { started: true, outcome: "paused" }, true), ["continue", "prompt", "view", "check", "complete"]);
-	assert.deepEqual(progress(task(), { started: true, outcome: "ready" }, true), ["review", "complete", "continue", "prompt", "check"]);
-	// A brief changed since approval cannot be worked on; it is approved again in Spec planning. Checking and viewing stay.
-	assert.deepEqual(progress(task({ approved: false, changedSinceApproval: true }), { started: true }, true), ["planning", "check", "view"]);
-	assert.deepEqual(progress(task({ completed: true }), { started: true, outcome: "ready" }), ["reopen"]);
+test("Work puts the next step first, offers work only on an approved, unfinished task, and inspection once it is started", () => {
+	assert.deepEqual(work(task()), ["start", "prompt", "complete", "plan"]); // Completion needs no report, but checking needs a start.
+	assert.deepEqual(work(task(), { started: true, outcome: "paused" }, true), ["continue", "prompt", "view", "check", "complete", "plan"]);
+	assert.deepEqual(work(task(), { started: true, outcome: "ready" }, true), ["review", "complete", "continue", "prompt", "check", "plan"]);
+	// A brief changed since approval cannot be worked on; it is approved again in Plan. Checking and viewing stay.
+	assert.deepEqual(work(task({ approved: false, changedSinceApproval: true }), { started: true }, true), ["plan", "check", "view"]);
+	assert.deepEqual(work(task({ completed: true }), { started: true, outcome: "ready" }), ["reopen", "plan"]);
 });
 
-test("Spec planning goes one task at a time, the next step first: answer, prepare, approve; discussing is always explicit", () => {
-	assert.deepEqual(planning(task({ outlined: false, hasBrief: false, ready: false, approved: false, answered: 0 })), ["discuss"]); // An empty task is passive.
-	assert.deepEqual(planning(task({ hasBrief: false, ready: false, approved: false, openQuestions: 1, answered: 0 })), ["answer", "discuss"]);
-	assert.deepEqual(planning(task({ hasBrief: false, ready: false, approved: false })), ["prepare", "discuss", "decisions"]);
-	assert.deepEqual(planning(task({ approved: false })), ["approve", "discuss", "decisions"]);
-	assert.deepEqual(planning(task()), ["discuss", "decisions"]);
+test("Plan goes one task at a time, the next step first: answer, prepare, approve; discussing is always explicit", () => {
+	assert.deepEqual(plan(task({ outlined: false, hasBrief: false, ready: false, approved: false, answered: 0 })), ["discuss"]); // An empty task is passive.
+	assert.deepEqual(plan(task({ hasBrief: false, ready: false, approved: false, openQuestions: 1, answered: 0 })), ["answer", "discuss"]);
+	assert.deepEqual(plan(task({ hasBrief: false, ready: false, approved: false })), ["prepare", "discuss", "decisions"]);
+	assert.deepEqual(plan(task({ approved: false })), ["approve", "discuss", "decisions"]);
+	assert.deepEqual(plan(task()), ["discuss", "decisions"]);
 });
 
 test("hand-back: completion only after a finished report on a saved task, never at an interim checkpoint", () => {

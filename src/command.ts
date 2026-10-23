@@ -1,4 +1,4 @@
-/** The /pair command: `/pair` opens Home, `/pair <name>` opens a spec, and the controls the editors bind keys to. Work starts from the menus. */
+/** The /pair command: `/pair` opens Home, `/pair <name>` opens a plan, and the controls the editors bind keys to. Work starts from the menus. */
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Key } from "@earendil-works/pi-tui";
 import { Value } from "typebox/value";
@@ -17,7 +17,7 @@ export function registerCommand(pi: ExtensionAPI, shell: Shell, sync: (ctx: Exte
 	const controls: Record<string, (rest: string, ctx: ExtensionCommandContext) => Promise<unknown> | void> = {
 		menu: (_rest, ctx) => options(ctx),
 		exit: (_rest, ctx) => menu.exit(ctx),
-		/** Dismiss every note: in the editor, and from the spec's work file. */
+		/** Dismiss every note: in the editor, and from the plan's work file. */
 		async clear(rest, ctx) {
 			if (rest !== "all") throw new Error("Use: /pair --control clear all");
 			const connected = await shell.editor.connection;
@@ -37,11 +37,11 @@ export function registerCommand(pi: ExtensionAPI, shell: Shell, sync: (ctx: Exte
 
 	pi.registerShortcut?.(Key.ctrlAlt("o"), { description: "Open Pair options", handler: (ctx) => { void options(ctx).catch((error) => ctx.ui.notify((error as Error).message, "error")); } });
 	pi.registerCommand("pair:options", {
-		description: "Open Pair options: the current spec's view, or Home",
+		description: "Open Pair options: the current plan's view, or Home",
 		handler: async (_args, ctx) => { await options(ctx); },
 	});
 	pi.registerCommand("pair", {
-		description: "Pair: /pair opens Home, /pair <name> opens or creates a spec",
+		description: "Pair: /pair opens Home, /pair <name> opens or creates a plan",
 		handler: async (args, ctx) => {
 			try {
 				const input = args.trim();

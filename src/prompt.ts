@@ -14,7 +14,7 @@ export type Context = {
 	note?: { id: string; text: string; code: string };
 	/** Plain facts code observed that the model should know, such as files that changed since Pair last looked. */
 	facts?: string[];
-	/** The plan has no tasks yet, or a task without an outline: a spec-wide planning request drafts the outline. */
+	/** The plan has no tasks yet, or a task without an outline: a plan-wide request drafts the outline. */
 	outline?: boolean;
 };
 
@@ -25,7 +25,7 @@ const QUESTIONS = "Summary is two or three lines describing the intended outcome
 const PLAN_JOB = {
 	outline: "Propose the smallest useful task breakdown, in the order the tasks should be done. Save the goal and task names, then only Summary and Questions for each task. "
 		+ "Do not write implementation detail. Read only enough code to ground the outline. " + QUESTIONS,
-	spec: "Discuss the task list. Save requested goal or outline changes, or patch an existing brief; use pair_read_task if another task's detail is needed. "
+	plan: "Discuss the task list. Save requested goal or outline changes, or patch an existing brief; use pair_read_task if another task's detail is needed. "
 		+ "Explain direct cross-task impacts, not a fresh review of the whole plan. " + QUESTIONS,
 	discuss: "Iterate on the selected task, not the whole plan. Save only what changed in its Summary, Questions or existing Task brief. Investigate only facts needed for the current decision; reuse prior findings. "
 		+ QUESTIONS + " Other tasks are an impact map: flag direct knock-on effects, but do not re-evaluate unrelated tasks.",
@@ -62,8 +62,8 @@ const PAUSE = {
 export function contract(run: Run, settings: Settings, context: Context = {}): string {
 	const { purpose } = run;
 	const user = purpose === "guide" || purpose === "feedback";
-	const plan = run.scope.plan === "prepare" ? "prepare" : run.scope.task ? "discuss" : context.outline ? "outline" : "spec";
-	const lines = [`Pair request ${run.id}: ${purpose === "plan" ? PLAN_JOB[plan] : JOB[purpose]}`];
+	const step = run.scope.step === "prepare" ? "prepare" : run.scope.task ? "discuss" : context.outline ? "outline" : "plan";
+	const lines = [`Pair request ${run.id}: ${purpose === "plan" ? PLAN_JOB[step] : JOB[purpose]}`];
 	if (context.goal) lines.push(`Goal: ${context.goal}`);
 	if (context.task) lines.push(`Selected task ${context.task.id}: ${context.task.name}\n${context.task.text}`);
 	if (context.others?.length) lines.push(`Other tasks:\n${context.others.join("\n")}`);

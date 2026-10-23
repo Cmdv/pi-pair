@@ -4,27 +4,27 @@ import type { TaskView } from "./plan.ts";
 import type { End, Progress } from "./status.ts";
 
 export type Action =
-	| "start" | "continue" | "prompt" | "check" | "view" | "review" | "complete" | "reopen" | "planning" // Task progress
-	| "discuss" | "answer" | "decisions" | "prepare" | "approve" // Spec planning
+	| "start" | "continue" | "prompt" | "check" | "view" | "review" | "complete" | "reopen" | "plan" // Work
+	| "discuss" | "answer" | "decisions" | "prepare" | "approve" // Plan
 	| "close"; // Beside recorded changes
 
 const offer = (rules: [Action, boolean][]) => rules.filter(([, when]) => when).map(([action]) => action);
 
 /** A task's actions in VIEW. CHANGES: this session recorded model changes for it. */
-export function taskActions(view: "planning" | "progress", task: TaskView, { progress, changes }: { progress: Progress; changes: boolean }): Action[] {
+export function taskActions(view: "plan" | "work", task: TaskView, { progress, changes }: { progress: Progress; changes: boolean }): Action[] {
 	// Planning goes one task at a time: answer its questions, prepare its brief, approve it. Discussing is always there, never automatic.
-	if (view === "planning") return offer([
+	if (view === "plan") return offer([
 		["answer", task.openQuestions > 0],
 		["prepare", task.outlined && !task.hasBrief && task.openQuestions === 0], // A brief that exists is revised by discussing the task.
 		["approve", task.ready && !task.approved],
 		["discuss", true],
 		["decisions", task.answered > 0],
 	]);
-	if (task.completed) return offer([["reopen", true], ["review", changes]]);
-	if (!task.approved) return offer([["planning", true], ["check", !!progress.started], ["view", changes]]); // Approved again in Spec planning.
-	if (progress.outcome === "ready") return offer([["review", changes], ["complete", true], ["continue", true], ["prompt", true], ["check", true]]);
-	if (progress.started) return offer([["continue", true], ["prompt", true], ["view", changes], ["check", true], ["complete", true]]);
-	return offer([["start", true], ["prompt", true], ["complete", true]]); // Completion needs no report.
+	if (task.completed) return offer([["reopen", true], ["review", changes], ["plan", true]]);
+	if (!task.approved) return offer([["plan", true], ["check", !!progress.started], ["view", changes]]); // Approved again in Plan.
+	if (progress.outcome === "ready") return offer([["review", changes], ["complete", true], ["continue", true], ["prompt", true], ["check", true], ["plan", true]]);
+	if (progress.started) return offer([["continue", true], ["prompt", true], ["view", changes], ["check", true], ["complete", true], ["plan", true]]);
+	return offer([["start", true], ["prompt", true], ["complete", true], ["plan", true]]); // Completion needs no report.
 }
 
 /** The menu after a work run. Finished (an explicit report) offers completion only for a saved task; an interim checkpoint never does. */

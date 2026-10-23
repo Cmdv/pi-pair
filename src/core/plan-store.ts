@@ -35,6 +35,6 @@ export function writePlan(file: string, plan: Plan, expected: number | "new"): {
 /** Remove the plan, its work file and its view. Never touches project source. */
 export function deletePlan(file: string): void {
 	const files = [file, workFile(file), viewFile(file)];
-	for (const path of files) if (existsSync(path) && statSync(path).isDirectory()) throw new Error(`${path} is not a spec file; nothing was deleted.`);
+	for (const path of files) if (existsSync(path) && statSync(path).isDirectory()) throw new Error(`${path} is not a plan file; nothing was deleted.`);
 	for (const path of files) rmSync(path, { force: true });
 }
