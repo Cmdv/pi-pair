@@ -5,7 +5,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { ask as askEditor, upsertNote, removeNotes, showNotes, noteStatus } from "./adapter.ts";
 import { publicNote } from "../protocol/notes.ts";
 import { projectFiles } from "./core/fs.ts";
-import { advanceBaselines, relevantFiles } from "./core/notes.ts";
+import { advanceBaselines, openGuidance, relevantFiles, setDone } from "./core/notes.ts";
 import { checkFeedback, shouldAdvance, warning } from "./core/precheck.ts";
 import { askEach, askTabs, type Answers, type Question } from "./ask.ts";
 import { newPlan, startable, viewOf, type Plan } from "./core/plan.ts";
@@ -199,6 +199,13 @@ export class Shell {
 			if (connected?.capabilities.has("note_remove")) await removeNotes(connected.send, { plan: plan ?? null, ids }, connected.signal);
 		}).catch((error) => ctx.ui.notify(`Could not clear the previous plan's notes: ${(error as Error).message}`, "warning"));
 	}
+	async markDone(ctx: ExtensionContext, id: string, done: boolean, signal: AbortSignal) {
+		signal.throwIfAborted();
+		const work = this.work(ctx.cwd), notes = setDone(work.notes, id, done);
+		this.saveWork(ctx.cwd, { ...work, notes });
+		const connected = await this.editor.connection;
+		if (connected?.capabilities.has("note_upsert")) await upsertNote(connected.send, publicNote(this.planName, notes[id]), connected.signal);
+	}
 	async dismissNote(ctx: ExtensionContext, id: string, signal: AbortSignal) {
 		signal.throwIfAborted();
 		const plan = this.planName, work = this.work(ctx.cwd);
@@ -212,8 +219,9 @@ export class Shell {
 		if (this.checking || !ctx.isIdle() || ctx.hasPendingMessages()) throw new Error("Pi is busy. Retry when it is idle; nothing was queued.");
 		if (!this.on) throw new Error("Pair is off. Open the plan before checking its changes.");
 		const plan = this.planName, generation = this.generation, session = ctx.sessionManager.getSessionId();
-		const work = this.work(ctx.cwd), notes = (ids ?? Object.values(work.notes).filter((note) => note.kind === "guidance" && (!this.selection || note.task === this.selection)).map((note) => note.id))
+		const work = this.work(ctx.cwd), notes = (ids ?? openGuidance(Object.values(work.notes).filter((note) => !this.selection || note.task === this.selection)).map((note) => note.id))
 			.map((id) => { const note = work.notes[id]; if (!note || note.kind !== "guidance") throw new Error("There is no guidance note to check."); return note; });
+		if (!notes.length) throw new Error("There is no open guidance to check.");
 		this.checking = true;
 		try {
 			await this.editor.require("buffer_state");
@@ -321,7 +329,9 @@ export class Shell {
 		if (run.purpose === "work" || run.purpose === "guide") this.progress(ctx.cwd, run.scope.task, (current) => settle(current, end));
 		// Guidance asked for in the chat is shown with its code; a reply or a check updates its note in place and moves nobody's focus.
 		if (run.purpose === "guide" && !run.scope.note && run.noted && !aborted && run.scope.planName === this.planName) {
-			void this.editor.connection.then((connected) => connected?.capabilities.has("notes_show") ? showNotes(connected.send, connected.signal) : undefined)
+			// New notes open on their request's list; a note revised from the chat opens on itself.
+			const revised = run.group ? undefined : [...run.notesUpdated][0];
+			void this.editor.connection.then((connected) => connected?.capabilities.has("notes_show") ? showNotes(connected.send, connected.signal, revised) : undefined)
 				.catch((error) => tell(ctx, `The editor could not show the new notes: ${(error as Error).message}`, "warning"));
 		}
 		if (run.scope.planName && ["work", "guide", "feedback"].includes(run.purpose)) {

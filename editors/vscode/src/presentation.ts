@@ -17,7 +17,11 @@ export type Location = {
 	stale?: string;
 	unavailable?: string;
 	plan?: string | null;
-	kind?: "guidance" | "change";
+	kind?: "guidance" | "explain" | "change";
+	/** The request that left the note (0: none recorded) and what it was called. */
+	group?: number;
+	prompt?: string;
+	done?: boolean;
 	warning?: string;
 };
 export type Presentation = {
@@ -27,12 +31,19 @@ export type Presentation = {
 	notes: Map<string, Location>;
 	shown: Location[];
 	selected?: string;
+	/** The note whose comment is open in the code: the one last shown, never one that merely arrived. */
+	expanded?: string;
+	threads: Map<string, VSCode.CommentThread>;
 	column?: VSCode.ViewColumn;
 	previews: Set<VSCode.Tab>;
 };
 export type PresentationHooks = { present?: (owner: string) => Promise<void>; source?: () => Promise<VSCode.ViewColumn | undefined> };
 
-/** Native source highlights and the notes pane share ownership, anchors and selection. */
+const KIND = { guidance: "Guidance", explain: "Explanation", change: "Change" } as const;
+const sameRange = (a: VSCode.Range, b: VSCode.Range) => a.start.line === b.start.line && a.start.character === b.start.character
+	&& a.end.line === b.end.line && a.end.character === b.end.character;
+
+/** Native source highlights, comments and the notes pane share ownership, anchors and selection. */
 export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHooks = {}) {
 	const states = new Map<string, Presentation>();
 	const changed = new vscode.EventEmitter<void>();
@@ -42,8 +53,15 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 		rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
 	});
 	const noteStyle = decoration(), selectedStyle = decoration(true), showStyle = decoration();
+	// Each note is a native comment on its code; only the note being looked at is open.
+	const controller = vscode.comments.createCommentController("piPair.notes", "Pi Pair notes");
+	const threadNote = new WeakMap<VSCode.CommentThread, { owner: string; id: string }>();
+	const shownAs = new WeakMap<VSCode.CommentThread, string>(), openAs = new WeakMap<VSCode.CommentThread, boolean>();
 	let disposed = false;
 	const key = (uri: VSCode.Uri) => uri.toString();
+	/** VALUE's notes by request, oldest first, then file and line: the notes pane's order. */
+	const ordered = (value: Presentation) => [...value.notes].sort(([, a], [, b]) => (a.group ?? 0) - (b.group ?? 0)
+		|| a.source.path.localeCompare(b.source.path) || a.source.start_line - b.source.start_line || a.source.end_line - b.source.end_line);
 	const context = (doc: VSCode.TextDocument, range: VSCode.Range) => doc.getText(new vscode.Range(
 		Math.max(0, range.start.line - 1), 0, Math.min(doc.lineCount - 1, range.end.line + 1),
 		doc.lineAt(Math.min(doc.lineCount - 1, range.end.line + 1)).text.length,
@@ -58,7 +76,7 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 		let value = states.get(owner.id);
 		if (!value) {
 			const lifetime = new AbortController();
-			value = { owner: { ...owner, signal: lifetime.signal }, lifetime, revision: 0, notes: new Map(), shown: [], previews: new Set() };
+			value = { owner: { ...owner, signal: lifetime.signal }, lifetime, revision: 0, notes: new Map(), shown: [], threads: new Map(), previews: new Set() };
 			states.set(owner.id, value);
 		}
 		if (value.owner.root !== owner.root) throw new Error("The presentation owner changed project.");
@@ -70,7 +88,7 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 			const matches = (entry: Location) => key(entry.uri) === key(editor.document.uri) && !entry.stale && !entry.unavailable;
 			const notes: VSCode.Range[] = [], selected: VSCode.Range[] = [], shown: VSCode.Range[] = [];
 			for (const value of states.values()) {
-				for (const [id, entry] of value.notes) if (matches(entry)) {
+				for (const [id, entry] of value.notes) if (matches(entry) && !entry.done) { // Done notes stay listed, unhighlighted.
 					notes.push(entry.range);
 					if (value.selected === id) selected.push(entry.range);
 				}
@@ -78,10 +96,43 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 			}
 			editor.setDecorations(noteStyle, notes); editor.setDecorations(selectedStyle, selected); editor.setDecorations(showStyle, shown);
 		}
+		for (const value of states.values()) comments(value);
 		const active = vscode.window.activeTextEditor;
 		void vscode.commands.executeCommand("setContext", "piPair.hasShow", !!active && [...states.values()].some((value) =>
 			value.shown.some((entry) => key(entry.uri) === key(active.document.uri))));
 		changed.fire();
+	}
+	/** Keep VALUE's comments in step with its verified notes. VS Code does not report the user opening or closing a comment,
+	 * so only a change of the open note opens or closes one. */
+	function comments(value: Presentation) {
+		for (const [id, thread] of value.threads) {
+			const entry = value.notes.get(id);
+			if (!entry || entry.stale || entry.unavailable || key(thread.uri) !== key(entry.uri)) { thread.dispose(); value.threads.delete(id); }
+		}
+		for (const [id, entry] of value.notes) {
+			if (entry.stale || entry.unavailable || !("note" in entry.source)) continue;
+			let thread = value.threads.get(id);
+			if (!thread) {
+				thread = controller.createCommentThread(entry.uri, entry.range, []);
+				thread.canReply = false;
+				threadNote.set(thread, { owner: value.owner.id, id });
+				value.threads.set(id, thread);
+			}
+			if (!sameRange(thread.range!, entry.range)) thread.range = entry.range;
+			const open = value.expanded === id;
+			if (openAs.get(thread) !== open) {
+				openAs.set(thread, open);
+				thread.collapsibleState = open ? vscode.CommentThreadCollapsibleState.Expanded : vscode.CommentThreadCollapsibleState.Collapsed;
+			}
+			const kind = entry.kind ?? "note", shown = JSON.stringify([entry.source.note, kind, entry.done, entry.prompt]);
+			if (shownAs.get(thread) === shown) continue;
+			shownAs.set(thread, shown);
+			// Plain text: a note is inert, never Markdown, links or commands.
+			thread.comments = [{ body: entry.source.note, mode: vscode.CommentMode.Preview, author: { name: "Pi" }, ...(entry.kind ? { label: KIND[entry.kind] } : {}) }];
+			thread.label = entry.prompt;
+			thread.contextValue = `${kind} ${entry.done ? "done" : "open"}`;
+			if (entry.kind) thread.state = entry.done ? vscode.CommentThreadState.Resolved : vscode.CommentThreadState.Unresolved;
+		}
 	}
 	async function prepare(owner: Owner, source: Range | Annotation, approximate = false): Promise<Location> {
 		const doc = await projectDocument(vscode, owner, source.path);
@@ -142,6 +193,7 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 				// Repeated ids are upserts, just as they are in single-note annotate.
 				for (const entry of entries) value.notes.set((entry.source as Annotation).id, entry);
 				if (mode === "present" || !value.selected || !value.notes.has(value.selected)) value.selected = (entries[0].source as Annotation).id;
+				if (mode === "present") value.expanded = value.selected;
 			}
 			if (mode === "present") await hooks.present?.(owner.id);
 			live(); paint();
@@ -164,7 +216,7 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 			check(owner);
 			if (states.get(owner.id) !== value || value.revision !== revision) throw new Error("This note update was superseded.");
 			const old = value.notes.get(note.id);
-			entry.plan = plan; entry.kind = note.kind;
+			entry.plan = plan; entry.kind = note.kind; entry.group = note.group; entry.prompt = note.prompt; entry.done = note.done;
 			if (old && old.plan === plan) { Object.assign(old, entry, { stale: entry.stale, unavailable: undefined, warning: undefined }); value.notes.set(note.id, old); }
 			else value.notes.set(note.id, entry);
 			value.selected ??= note.id;
@@ -181,11 +233,17 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 			if (value.selected && !value.notes.has(value.selected)) value.selected = value.notes.keys().next().value;
 			paint();
 		}),
+		/** On the note named, or the latest request's first note. */
 		notes_show: method(async (args, owner) => {
-			if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).length) throw new Error("Invalid Show notes request.");
-			const value = state(owner), entry = value.notes.get(value.selected ?? "") ?? value.notes.values().next().value;
-			if (!entry) throw new Error("There are no notes to show.");
+			const named = args && typeof args === "object" && !Array.isArray(args) && Object.keys(args).length === 1 ? (args as { note?: unknown }).note : undefined;
+			if (!args || typeof args !== "object" || Array.isArray(args) || (Object.keys(args).length && (typeof named !== "string" || !named))) throw new Error("Invalid Show notes request.");
+			const value = state(owner), latest = Math.max(0, ...[...value.notes.values()].map((entry) => entry.group ?? 0));
+			const id = typeof named === "string" && value.notes.has(named) ? named : ordered(value).find(([, entry]) => (entry.group ?? 0) === latest)?.[0];
+			const entry = id ? value.notes.get(id) : undefined;
+			if (!id || !entry) throw new Error("There are no notes to show.");
+			value.selected = value.expanded = id;
 			await reveal(value, entry, owner);
+			paint();
 			await hooks.present?.(owner.id);
 		}),
 		show: method((args, owner) => install(args, owner, "show")),
@@ -193,6 +251,7 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 		present: method((args, owner) => install(args, owner, "present")),
 		clear: method(async (args, owner) => {
 			const selection = checkClear(args), value = state(owner); ++value.revision;
+			if ("all" in selection) value.expanded = undefined;
 			for (const id of value.notes.keys()) if ("all" in selection || selection.ids.includes(id)) value.notes.delete(id);
 			if (value.selected && !value.notes.has(value.selected)) value.selected = value.notes.keys().next().value;
 			paint();
@@ -247,12 +306,14 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 	};
 	subscriptions.push(watcher, watcher.onDidChange(fileChanged), watcher.onDidDelete(fileChanged), watcher.onDidCreate(fileChanged));
 	return {
-		methods, states: states as ReadonlyMap<string, Presentation>, onDidChange: changed.event,
+		methods, states: states as ReadonlyMap<string, Presentation>, onDidChange: changed.event, ordered,
+		/** The note a comment belongs to, for its title actions. */
+		noteOf: (thread: VSCode.CommentThread) => threadNote.get(thread),
 		warn(owner: string, id: string, warning: string) { const entry = states.get(owner)?.notes.get(id); if (entry) entry.warning = warning; paint(); },
 		async select(ownerId: string, id: string, preserveFocus = true) {
 			const value = states.get(ownerId), entry = value?.notes.get(id);
 			if (!value || !entry) throw new Error("This Pair note is no longer available.");
-			value.selected = id;
+			value.selected = value.expanded = id;
 			try {
 				await reveal(value, entry, value.owner, preserveFocus);
 				if (value.notes.get(id) !== entry) throw new Error("This Pair note was replaced while opening.");
@@ -297,6 +358,7 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 			const value = states.get(owner.id);
 			if (!value) return;
 			value.lifetime.abort();
+			for (const thread of value.threads.values()) thread.dispose();
 			states.delete(owner.id); paint();
 		},
 		dispose() {
@@ -304,7 +366,7 @@ export function presentationMethods(vscode: typeof VSCode, hooks: PresentationHo
 			for (const value of states.values()) value.lifetime.abort();
 			states.clear();
 			for (const item of subscriptions) item.dispose();
-			noteStyle.dispose(); selectedStyle.dispose(); showStyle.dispose(); changed.dispose();
+			noteStyle.dispose(); selectedStyle.dispose(); showStyle.dispose(); controller.dispose(); changed.dispose();
 			void vscode.commands.executeCommand("setContext", "piPair.hasShow", false);
 		},
 	};

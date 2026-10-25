@@ -5,7 +5,8 @@ import type { Note } from "./core/notes.ts";
 /** A reply is ordinary user input; Check and Dismiss are explicit, plan-scoped actions. None uses Pi's busy queue. */
 export function noteReplies(callbacks: {
 	scope: () => string; plan: () => string | null; busy: () => boolean; note: (id: string) => Note | undefined;
-	send: (text: string, note: Note) => void; check: (id: string, signal: AbortSignal) => Promise<void>; dismiss: (id: string, signal: AbortSignal) => Promise<void>;
+	send: (text: string, note: Note) => void; check: (id: string, prompt: boolean, signal: AbortSignal) => Promise<void>;
+	done: (id: string, done: boolean, signal: AbortSignal) => Promise<void>; dismiss: (id: string, signal: AbortSignal) => Promise<void>;
 }) {
 	const tokens = new Map<string, { note: string; path: string; scope: string; expires: number; submitted?: string }>();
 	return async (value: unknown, signal: AbortSignal): Promise<ReplyResult> => {
@@ -23,7 +24,8 @@ export function noteReplies(callbacks: {
 			if (args.phase === "dismiss") { await callbacks.dismiss(args.note, signal); return { ok: true }; }
 			const note = callbacks.note(args.note);
 			if (!note) throw new Error("This note is no longer in the current plan. Reply text retained.");
-			if (args.phase === "check") { await callbacks.check(note.id, signal); return { ok: true }; }
+			if (args.phase === "check" || args.phase === "check_prompt") { await callbacks.check(note.id, args.phase === "check_prompt", signal); return { ok: true }; }
+			if (args.phase === "done" || args.phase === "undone") { await callbacks.done(note.id, args.phase === "done", signal); return { ok: true }; }
 			const scope = callbacks.scope();
 			if (args.phase === "prepare") {
 				if (tokens.size >= 32) throw new Error("Too many reply drafts. Wait for earlier drafts to expire (five minutes).");

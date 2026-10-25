@@ -4,25 +4,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { noteReplies } from "../src/note-replies.ts";
+import type { Note } from "../src/core/notes.ts";
 import { checkNoteReply } from "../protocol/replies.ts";
 import { connectBridge, listenBridge } from "../protocol/bridge.ts";
 import { sizeSourcePair, sizeTerminalSplit } from "../editors/vscode/src/layout.ts";
 import { navigationAction } from "../editors/vscode/src/navigator.ts";
 
-const note = { id: "note", path: "a.ts", start_line: 1, end_line: 1, text: "Explain", kind: "guidance" as const };
+const note: Note = { id: "note", path: "a.ts", start_line: 1, end_line: 1, text: "Explain", kind: "guidance" };
 const context = { path: "a.ts", start_line: 2, end_line: 2, text: "unsaved code", unsaved: true };
 
 test("note actions bind the plan and id; busy actions send nothing, replies attach current text and retry only once", async () => {
 	let scope = "session-one:flow", plan = "flow", busy = false, active = true, current = note;
-	const sent: string[] = [], checked: string[] = [], dismissed: string[] = [], signal = new AbortController().signal;
+	const sent: string[] = [], checked: string[] = [], dismissed: string[] = [], done: string[] = [], signal = new AbortController().signal;
 	const receive = noteReplies({ scope: () => scope, plan: () => plan, busy: () => busy, note: () => active ? current : undefined,
-		send: (text) => { sent.push(text); }, check: async (id) => { checked.push(id); }, dismiss: async (id) => { dismissed.push(id); } });
+		send: (text) => { sent.push(text); }, check: async (id, prompt) => { checked.push(prompt ? `prompt:${id}` : id); },
+		done: async (id, value) => { done.push(`${value}:${id}`); }, dismiss: async (id) => { dismissed.push(id); } });
 	const token = await receive({ phase: "prepare", plan, note: "note" }, signal);
 	assert.ok(token.ok && token.token);
 	const submit = { phase: "submit", plan, token: token.token, note: "note", text: "/pair --control approve", context };
 	busy = true;
-	for (const args of [submit, { phase: "check", plan, note: "note" }, { phase: "dismiss", plan, note: "note" }]) assert.equal((await receive(args, signal)).ok, false);
-	assert.deepEqual([sent, checked, dismissed], [[], [], []]);
+	for (const args of [submit, { phase: "check", plan, note: "note" }, { phase: "done", plan, note: "note" }, { phase: "dismiss", plan, note: "note" }]) assert.equal((await receive(args, signal)).ok, false);
+	assert.deepEqual([sent, checked, done, dismissed], [[], [], [], []]);
 	busy = false; plan = "another";
 	for (const args of [submit, { phase: "check", plan: "flow", note: "note" }, { phase: "dismiss", plan: "flow", note: "note" }]) assert.equal((await receive(args, signal)).ok, false);
 	plan = "flow"; scope = "session-two:flow"; assert.equal((await receive(submit, signal)).ok, false);
@@ -35,9 +37,8 @@ test("note actions bind the plan and id; busy actions send nothing, replies atta
 	assert.deepEqual(await receive(submit, signal), { ok: true }); assert.equal(sent.length, 1);
 	assert.match(sent[0], /UNSAVED/); assert.match(sent[0], /"unsaved code"/); assert.match(sent[0], /Explain/);
 	assert.equal((await receive({ ...submit, text: "different" }, signal)).ok, false);
-	assert.deepEqual(await receive({ phase: "check", plan, note: "note" }, signal), { ok: true });
-	assert.deepEqual(await receive({ phase: "dismiss", plan, note: "note" }, signal), { ok: true });
-	assert.deepEqual([checked, dismissed], [["note"], ["note"]]);
+	for (const phase of ["check", "check_prompt", "done", "undone", "dismiss"]) assert.deepEqual(await receive({ phase, plan, note: "note" }, signal), { ok: true });
+	assert.deepEqual([checked, done, dismissed], [["note", "prompt:note"], ["true:note", "false:note"], ["note"]]);
 	active = false; assert.equal((await receive({ phase: "prepare", plan, note: "note" }, signal)).ok, false);
 	const cancelled = new AbortController(); cancelled.abort(); assert.equal((await receive(submit, cancelled.signal)).ok, false);
 });

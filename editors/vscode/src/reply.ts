@@ -16,14 +16,14 @@ export function replyInputs(vscode: typeof VSCode, store: Store, createInput?: (
 			routes.delete(owner.id);
 			if (current?.owner === owner.id) current.input.validationMessage = "This Pi session disconnected. Copy or cancel this retained reply; it will not be redirected.";
 		},
-		async action(owner: string, id: string, phase: "check" | "dismiss") {
+		async action(owner: string, id: string, phase: "check" | "check_prompt" | "done" | "undone" | "dismiss") {
 			const route = routes.get(owner), entry = store.states.get(owner)?.notes.get(id);
 			if (!route || !entry) throw new Error("The note's Pi session is unavailable.");
 			try {
 				const result = checkReplyResult(await route({ phase, plan: entry.plan ?? null, note: id }));
 				if (!result.ok) throw new Error(result.error);
-				store.warn(owner, id, "");
-			} catch (error) { store.warn(owner, id, (error as Error).message); throw error; }
+				if (phase !== "check_prompt") store.warn(owner, id, "");
+			} catch (error) { if (phase !== "check_prompt") store.warn(owner, id, (error as Error).message); throw error; } // A request's check is not this note's.
 		},
 		async compose(owner: string, id: string) {
 			if (current) { current.input.show(); throw new Error("Finish or cancel the existing note reply before opening another."); }

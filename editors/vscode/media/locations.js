@@ -6,6 +6,8 @@
 	const reply = get('reply'), text = get('reply-text'), sendButton = get('reply-send'), cancelButton = get('reply-cancel');
 	let state, rendering = false, frame, timer, restored = false;
 	const send = (action, id, owner = state?.owner) => { if (owner) api.postMessage({ action, owner, ...(id ? { id } : {}) }); };
+	const open = group => { if (state?.owner) api.postMessage({ action: 'open', owner: state.owner, group }); };
+	const listed = () => state?.screen === 'requests';
 	const sendReply = action => { if (state?.reply) api.postMessage({ action, draft: state.reply.token, text: text.value }); };
 	const label = (tag, value, parent) => { const node = document.createElement(tag); node.textContent = value; parent.append(node); return node; };
 	const setText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
@@ -24,8 +26,21 @@
 		get('session-picker').hidden = state.owners.length < 2;
 		owners.disabled = !!state.reply;
 		list.replaceChildren(); list.removeAttribute('aria-activedescendant');
+		document.body.classList.toggle('requests', listed());
+		list.setAttribute('aria-label', listed() ? 'Requests that left notes' : 'Annotated code locations');
+		if (listed()) for (const [index, request] of state.requests.entries()) {
+			const item = document.createElement('div'); item.className = 'location request'; item.setAttribute('role', 'option'); item.id = `request-${index}`;
+			const counts = `${request.notes} note${request.notes === 1 ? '' : 's'}${!request.done ? '' : request.done === request.notes ? ' · done' : ` · ${request.done} done`}`;
+			item.setAttribute('aria-selected', String(request.selected)); item.setAttribute('aria-label', `${request.prompt}, ${counts}`);
+			if (request.selected) list.setAttribute('aria-activedescendant', item.id);
+			if (request.done === request.notes) item.classList.add('done');
+			label('span', `"${request.prompt}"`, item).className = 'preview';
+			label('span', counts, item).className = 'counts';
+			item.addEventListener('click', () => { if (!state.reply) open(request.group); });
+			list.append(item);
+		}
 		const groups = new Map();
-		for (const row of state.rows) {
+		for (const row of listed() ? [] : state.rows) {
 			let group = groups.get(row.path);
 			if (!group) {
 				group = document.createElement('section'); group.setAttribute('role', 'group'); group.setAttribute('aria-label', row.path);
@@ -39,16 +54,22 @@
 			label('span', range(row), item).className = 'range';
 			label('span', row.preview, item).className = 'preview';
 			if (row.error) item.classList.add('unavailable');
+			if (row.done) { item.classList.add('done'); item.setAttribute('aria-label', `Done: ${item.getAttribute('aria-label')}`); }
 			item.addEventListener('click', () => { if (!state.reply) { list.focus(); send('select', row.id); } });
 			item.addEventListener('dblclick', () => { if (!state.reply) send('keep', row.id); });
 			group.append(item);
 		}
 		const selected = state.rows.find(row => row.id === state.selected);
-		position.textContent = state.rows.length ? `${selected?.position ?? 0} / ${state.rows.length}` : 'Reply draft';
-		position.title = `${state.rows.length} notes in ${groups.size} files`;
+		const request = listed() ? state.requests.find(item => item.selected) : state.request;
+		position.textContent = listed() ? `${state.requests.length} request${state.requests.length === 1 ? '' : 's'}`
+			: state.rows.length ? `"${state.request?.prompt ?? 'Notes'}" · ${selected?.position ?? 0} / ${state.rows.length}` : 'Reply draft';
+		position.title = listed() ? 'Requests that left notes, oldest first' : `${state.rows.length} notes in ${groups.size} files`;
 		for (const button of document.querySelectorAll('header button')) {
-			button.disabled = !!state.reply || !selected || (button.dataset.action === 'reply' && selected.unavailable) || (button.dataset.action === 'check' && !selected.guidance);
+			const action = button.dataset.action;
+			button.disabled = !!state.reply || (listed() ? !request || (action === 'checkRequest' && !request.checkable)
+				: !selected || (action === 'reply' && selected.unavailable) || (action === 'check' && !selected.guidance) || (action === 'checkRequest' && !request?.checkable));
 		}
+		setText(document.querySelector('[data-action="done"]'), selected?.done ? 'Not done' : 'Done');
 		status.textContent = ''; status.hidden = true;
 		setText(get('note-location'), state.note ? `${state.note.path}:${range(state.note)}` : 'Select a location');
 		setText(noteText, state.note?.text ?? '');
@@ -88,10 +109,12 @@
 		else if (data.type === 'error') { status.textContent = data.text; status.hidden = false; }
 	});
 	owners.addEventListener('change', () => send('owner', undefined, owners.value));
-	for (const button of document.querySelectorAll('header button')) button.addEventListener('click', () => {
-		const action = button.dataset.action;
-		send(action, ['reply', 'dismiss', 'check'].includes(action) ? state?.selected : undefined);
-	});
+	const forNote = ['keep', 'dismiss', 'reply', 'check', 'done'];
+	const act = action => {
+		if (action === 'open') open(state?.requests.find(item => item.selected)?.group);
+		else send(action, forNote.includes(action) ? state?.selected : undefined);
+	};
+	for (const button of document.querySelectorAll('header button')) button.addEventListener('click', () => act(button.dataset.action));
 	// Entering the panel aims keys at the list; presenting notes never steals focus from the editor or terminal.
 	window.addEventListener('focus', () => { if (!state?.reply && document.activeElement === document.body) list.focus({ preventScroll: true }); });
 	// One handler for the whole panel: navigation works from the list and the note reader alike, never from form controls.
@@ -106,9 +129,10 @@
 		}
 		const tag = event.target instanceof Element ? event.target.tagName : '';
 		if (state?.reply || event.altKey || event.ctrlKey || event.metaKey || ['TEXTAREA', 'SELECT', 'INPUT', 'BUTTON'].includes(tag)) return;
-		const action = ({ ArrowDown: 'next', n: 'next', ArrowUp: 'previous', p: 'previous', Enter: 'keep', d: 'dismiss', r: 'reply', c: 'check' })[event.key];
+		const action = (listed() ? { ArrowDown: 'next', n: 'next', ArrowUp: 'previous', p: 'previous', Enter: 'open', ArrowRight: 'open', c: 'checkRequest' }
+			: { ArrowDown: 'next', n: 'next', ArrowUp: 'previous', p: 'previous', Enter: 'keep', d: 'dismiss', r: 'reply', c: 'check', C: 'checkRequest', x: 'done', ArrowLeft: 'requests', Backspace: 'requests' })[event.key];
 		if (!action) return;
-		event.preventDefault(); send(action, ['keep', 'dismiss', 'reply', 'check'].includes(action) ? state?.selected : undefined);
+		event.preventDefault(); act(action);
 	});
 	text.addEventListener('input', () => { updateSend(); sendReply('replyChange'); });
 	text.addEventListener('keydown', event => {

@@ -12,7 +12,7 @@ import { upsertNote } from "./adapter.ts";
 import { publicNote } from "../protocol/notes.ts";
 import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
 import { sha256 } from "./core/hash.ts";
-import { addNote, updateNote, type Note } from "./core/notes.ts";
+import { addNote, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
 import { addTasks, writeTask } from "./core/plan.ts";
 import { readPlan, writePlan } from "./core/plan-store.ts";
 import { checkWrite, landing, openSlice, recordWrite, targetParent, within } from "./effects.ts";
@@ -161,7 +161,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 	pi.registerTool({
 		name: "pair_note",
 		label: "Note",
-		description: "Leave a note on code for the user, with its complete explanation, or revise one of your notes by its id. Notes stay until the user dismisses them. Line numbers locate context and may move. "
+		description: "Leave a note on code for the user, with its complete explanation, or revise one of your notes by its id. Write it to the user: \"you\" for them, \"I\" for yourself. Notes stay until the user dismisses them. Line numbers locate context and may move. "
 			+ "Give files the guidance depends on besides the note's own file so a later check knows what to compare.",
 		parameters: Type.Object({
 			id: Type.Optional(Type.String({ description: "An existing note's id, to revise it in place." })),
@@ -169,6 +169,8 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 			start_line: Type.Integer({ minimum: 1 }),
 			end_line: Type.Optional(Type.Integer({ minimum: 1, description: "Inclusive; defaults to start_line." })),
 			note: Type.String({ minLength: 1, description: "Plain text, complete." }),
+			kind: Type.Optional(Type.Union([Type.Literal("guidance"), Type.Literal("explain"), Type.Literal("change")], {
+				description: "New notes only. guidance: asks the user to change code; explain: says what code does; change: says what you changed. Default: change if you may edit files in this request, else guidance." })),
 			files: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "Other project files this guidance depends on." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
@@ -185,8 +187,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				notes = updateNote(notes, params.id, { text: params.note, path: params.path, start_line: params.start_line, end_line: end });
 				note = notes[params.id] = { ...notes[params.id], files: [...new Set([...(notes[params.id].files ?? []), ...files])] };
 			} else {
-				({ notes, note } = addNote(notes, { kind: "guidance", ...(run.scope.task ? { task: run.scope.task } : {}), path: params.path, start_line: params.start_line,
-					end_line: end, text: params.note, files, baselines: baselines(ctx.cwd, run, files) }));
+				const kind = params.kind ?? (run.purpose === "work" ? "change" : "guidance");
+				run.group ??= nextGroup(notes);
+				({ notes, note } = addNote(notes, { kind, ...(run.scope.task ? { task: run.scope.task } : {}), group: run.group, prompt: promptLabel(run.text), path: params.path,
+					start_line: params.start_line, end_line: end, text: params.note, files, ...(kind === "guidance" ? { baselines: baselines(ctx.cwd, run, files) } : {}) }));
 			}
 			shell.saveWork(ctx.cwd, { ...work, notes });
 			run.notesUpdated.add(note.id);
@@ -226,7 +230,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		label: "Write plan",
 		description: "Save plan content: kind tasks (goal and/or new task names, in the order they should be done), or kind task (id, optional name, sections Summary / Task / Questions). "
 			+ "Section text is plain Markdown without # headings; use **bold** labels or lists. Questions are `- [ ] Q1: text` with optional `  - Options: a | b | c`. "
-			+ "A ticked question is the user's decision and cannot be changed here. The first brief is written only when the user chose Generate task brief.",
+			+ "A ticked question is the user's decision and cannot be changed here.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
 			goal: Type.Optional(Type.String()),
@@ -251,10 +255,9 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				if (params.kind === "tasks") { next = addTasks(plan, { goal: params.goal, names: params.names }); said = "Saved the goal and task list."; }
 				else {
 					if (!params.id || !params.sections && params.name === undefined) throw new Error("kind task needs an id and a name or sections.");
-					const written = writeTask(plan, params.id, { name: params.name, sections: params.sections ?? {} }, { createBrief: step === "prepare" && params.id === focus });
+					const written = writeTask(plan, params.id, { name: params.name, sections: params.sections ?? {} });
 					next = written.plan;
 					said = `Saved task ${params.id}.`
-						+ (written.deferredBrief ? " The brief was not saved because questions are still open; settle them first." : "")
 						+ (written.kept.length ? ` Recorded answers ${written.kept.join(", ")} were kept; your differing version was added as a new question or ignored.` : "");
 				}
 				const saved = writePlan(file, next, plan.revision);

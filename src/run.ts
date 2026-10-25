@@ -25,6 +25,8 @@ export class Run {
 	readonly notesUpdated = new Set<string>();
 	/** This request left or revised a note. */
 	noted?: true;
+	/** The group of the notes this request left, once it left one. */
+	group?: number;
 	/** A planning request saved to the plan. */
 	saved?: true;
 	/** What moved on since Pair last looked at the plan's files, told to the model with this request. */

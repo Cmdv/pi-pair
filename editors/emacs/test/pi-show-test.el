@@ -207,7 +207,7 @@
       (should-not (find-buffer-visiting b-file))
       (should (= 3 (hash-table-count (pi-pair-annotations session))))
       ;; Ordinary cursor movement follows the row too; n/p is not required.
-      (forward-line 2)
+      (forward-line 1)
       (pi--locations-follow)
       (should-not (buffer-live-p first-a))
       (should (find-buffer-visiting b-file))
@@ -428,11 +428,8 @@
       (should-not pi--note-active)
       (pi-test--note-tick)
       (should (eq pi--note-active inner))
-      (should (string-prefix-p "Pi note\n\ninner\n" pi--note-echo))
-      (should (string-match-p "C-g close/open" pi--note-echo))
+      (should (equal (substring-no-properties pi--note-echo) "Pi note\n\ninner")) ; The note only: its keys are in the list.
       (should (equal (get-text-property 0 'face pi--note-echo) '(bold pi-note-popup)))
-      (should (equal (get-text-property (string-match "r reply" pi--note-echo) 'face pi--note-echo)
-                     '(pi-footer-dim pi-note-popup)))
       (should (eq (key-binding "r") #'pi-note-reply))
       (should (eq (key-binding "d") #'pi-note-dismiss))
       (forward-line 2)
@@ -485,7 +482,7 @@
       (set-window-buffer other (pi-session-transcript session))
       (select-window other)
       ;; A key elsewhere lapses the note's keys but keeps the note shown.
-      (execute-kbd-macro "x")
+      (execute-kbd-macro "z")
       (should (eq pi--note-active note))
       (should-not (eq (key-binding "r") #'pi-note-reply))
       ;; Back on the note in the source, the controls revive.
@@ -573,10 +570,10 @@
       (let ((pane (selected-window))
             (final (car (last (pi--notes-sorted session)))))
         (should (eq (window-in-direction 'above pane) origin))
-        ;; Grouped by file, the file name as divider, code beside each range.
+        ;; One request's notes: each row its file, range and the note's first line.
         ;; File order follows absolute names, which differ by truename here.
-        (should (string-match-p "code\\.txt\n  1  one\n  1–3  one\n" (buffer-string)))
-        (should (string-match-p "other\\.txt\n  1  other\n" (buffer-string)))
+        (should (string-match-p "  code\\.txt 1  inner\n  code\\.txt 1–3  outer\n" (buffer-string)))
+        (should (string-match-p "  other\\.txt 1  other\n" (buffer-string)))
         ;; Opens on the note that was current in the source.
         (should (eq (pi--note-current) inner))
         (pi-locations-next)
@@ -707,7 +704,7 @@
     (should (eq (key-binding (kbd "<escape>")) #'pi-note-close))
     (should-not (eq (key-binding (kbd "q")) #'pi-note-close))
     (should (eq (lookup-key pi-note-view-mode-map (kbd "q")) (lookup-key special-mode-map (kbd "q"))))
-    (should (string-search "Esc close" pi--context-controls))))
+    (should (equal pi--context-controls ""))))
 
 (ert-deftest pi-note-close-open-toggles-and-restores-keys-on-leaving ()
   (pi-test--with-notes
@@ -773,7 +770,7 @@
         (should buffer-read-only)
         (should truncate-lines)
         (should (equal (window-margins pane) '(1 . 1)))
-        (should (string-match-p "Pi notes · 2 notes in 1 file" (pi--context-border)))
+        (should (string-match-p "Pi notes · \"Notes\" · 2 notes" (pi--context-border)))
         (should (equal (get-text-property 0 'face (pi--context-border))
                        '(pi-border-high default)))
         (should (string-match-p "n/p preview" (pi--context-border t)))
@@ -782,10 +779,9 @@
         (should (memq pi--locations-selection (overlays-at (line-beginning-position))))
         (should (eq (overlay-get pi--locations-selection 'face) 'pi-code-highlight))
         (should (= (overlay-end pi--locations-selection) (1+ (line-end-position))))
-        ;; Rows carry the range and the first line of the highlighted code.
-        (should (string-match-p "^code\\.txt$" (buffer-string)))
-        (should (string-match-p "  1  one" (buffer-string)))
-        (should (string-match-p "  3–4  three" (buffer-string)))
+        ;; Rows carry the file, the range and the first line of the note.
+        (should (string-match-p "  code\\.txt 1  note" (buffer-string)))
+        (should (string-match-p "  code\\.txt 3–4  late" (buffer-string)))
         ;; Escape dismisses notes but leaves pre-existing source buffers open.
         (call-interactively (key-binding (kbd "<escape>")))
         (should-not (window-live-p pane))
@@ -845,7 +841,7 @@
                 (should (alist-get 'ok reply))
                 (should-not (pi--locations-buffer session))
                 (should (eq pi--note-active (gethash "p" (pi-pair-annotations session))))
-                (should (string-match-p "Pi note\n\nn\n" pi--note-echo)))))
+                (should (equal (substring-no-properties pi--note-echo) "Pi note\n\nn")))))
         (pi--note-hide)
         (when-let ((buffer (find-buffer-visiting file)))
           (kill-buffer buffer))))))
@@ -1052,7 +1048,7 @@
   (pi-test--with-notes
     (dolist (id '("a" "b" "c"))
       (pi-pair--upsert-note session `((plan . "flow") (note . ((id . ,id) (kind . "guidance") (path . "code.txt")
-                                                              (start_line . 1) (end_line . 1) (text . ,id))))))
+                                                              (start_line . 1) (end_line . 1) (text . ,id) (group . 1) (prompt . "Guide me") (done . :json-false))))))
     (let* ((table (pi-pair-annotations session)) (a (gethash "a" table)) (b (gethash "b" table)) (c (gethash "c" table)))
       (pi-note-list)
       (pi--locations-select b)
@@ -1060,7 +1056,7 @@
       (insert "retained reply")
       (let ((composer (current-buffer)) (window (selected-window)))
         (pi-pair--upsert-note session '((plan . "flow") (note . ((id . "b") (kind . "guidance") (path . "code.txt")
-                                                                (start_line . 2) (end_line . 2) (text . "Updated B")))))
+                                                                (start_line . 2) (end_line . 2) (text . "Updated B") (group . 1) (prompt . "Guide me") (done . :json-false)))))
         (should (eq (gethash "b" table) b))
         (should (eq (gethash "a" table) a)) (should (eq (gethash "c" table) c))
         (should (eq (selected-window) window)) (should (eq (current-buffer) composer))
@@ -1083,7 +1079,7 @@
     (let ((file (buffer-file-name source)) sent)
       (make-symbolic-link file (expand-file-name "alias.txt" directory))
       (pi-pair--upsert-note session '((plan . "flow") (note . ((id . "alias") (kind . "guidance") (path . "alias.txt")
-                                                              (start_line . 1) (end_line . 1) (text . "Alias guidance")))))
+                                                              (start_line . 1) (end_line . 1) (text . "Alias guidance") (group . 1) (prompt . "Guide me") (done . :json-false)))))
       (let ((note (gethash "alias" (pi-pair-annotations session))))
         (pi--reply-to-note note) (insert "Explain the alias")
         (cl-letf (((symbol-function 'pi-pair--note-action)
@@ -1119,20 +1115,118 @@
 
 ;;; pi-show-test.el ends here
 
-(ert-deftest pi-v2-show-notes-opens-the-note-touched-last ()
-  "Show notes opens the most recently created or revised note's code, with the
-note list on it."
+(ert-deftest pi-v2-show-notes-opens-the-latest-request-or-the-note-named ()
+  "Show notes opens the latest request's notes on its first note, or the note it names."
   (pi-test--with-notes
-    (dolist (spec '(("a" 1) ("b" 3)))
-      (pi-pair--upsert-note session `((plan . "flow") (note . ((id . ,(car spec)) (kind . "guidance") (path . "code.txt")
-                                                              (start_line . ,(cadr spec)) (end_line . ,(cadr spec)) (text . ,(car spec)))))))
-    (pi-pair--upsert-note session '((plan . "flow") (note . ((id . "b") (kind . "guidance") (path . "code.txt")
-                                                            (start_line . 3) (end_line . 3) (text . "Revised B")))))
-    (pi-pair--upsert-note session '((plan . "flow") (note . ((id . "a") (kind . "guidance") (path . "code.txt")
-                                                            (start_line . 1) (end_line . 1) (text . "Revised A")))))
-    (pi-pair--upsert-note session '((plan . "flow") (note . ((id . "b") (kind . "guidance") (path . "code.txt")
-                                                            (start_line . 3) (end_line . 3) (text . "B again")))))
-    (let ((b (gethash "b" (pi-pair-annotations session))))
+    (pcase-dolist (`(,id ,line ,group) '(("a" 1 1) ("b" 3 2) ("c" 2 2)))
+      (pi-pair--upsert-note session `((plan . "flow") (note . ((id . ,id) (kind . "guidance") (path . "code.txt")
+                                                              (start_line . ,line) (end_line . ,line) (text . ,id)
+                                                              (group . ,group) (prompt . "Guide me") (done . :json-false))))))
+    (let ((table (pi-pair-annotations session)))
       (pi--select-input session) ; The code opens beside a visible chat.
       (should (eq (alist-get 'ok (pi-test--adapter session "notes_show" (make-hash-table))) t))
-      (should (eq b (with-current-buffer (pi--locations-buffer session) (get-text-property (point) 'pi-location)))))))
+      (with-current-buffer (pi--locations-buffer session)
+        (should (eql pi--locations-group 2))
+        (should (eq (gethash "c" table) (get-text-property (point) 'pi-location))))
+      (should (eq (alist-get 'ok (pi-test--adapter session "notes_show" '((note . "a")))) t))
+      (with-current-buffer (pi--locations-buffer session)
+        (should (eql pi--locations-group 1))
+        (should (eq (gethash "a" table) (get-text-property (point) 'pi-location)))))))
+
+(ert-deftest pi-locations-lists-requests-then-their-notes ()
+  "Two screens: the requests that left notes, oldest first, and one request's notes.
+Done notes stay listed but lose their highlight; c checks a request or a note."
+  (pi-test--with-notes
+    (pcase-dolist (`(,id ,line ,group ,prompt ,done) '(("a" 1 1 "can you look at issue 16" t)
+                                                       ("b" 2 2 "ok can we investigate" nil)
+                                                       ("c" 3 2 "ok can we investigate" t)))
+      (pi-pair--upsert-note session `((plan . "flow") (note . ((id . ,id) (kind . "guidance") (path . "code.txt")
+                                                              (start_line . ,line) (end_line . ,line) (text . ,id)
+                                                              (group . ,group) (prompt . ,prompt) (done . ,(if done t :json-false)))))))
+    (let ((table (pi-pair-annotations session)) sent)
+      (should-not (overlay-get (gethash "c" table) 'face))
+      (should (eq (overlay-get (gethash "b" table) 'face) 'pi-note-highlight))
+      (pi--select-input session)
+      (pi-test--adapter session "notes_show" (make-hash-table))
+      (with-current-buffer (pi--locations-buffer session)
+        (should (equal pi--context-label "\"ok can we investigate\" · 2 notes"))
+        (should (equal (buffer-string) "  code.txt 2  b\n✓ code.txt 3  c\n"))
+        (pi-locations-back)
+        (should (equal (buffer-string) "  \"can you look at issue 16\"  1 note · done\n  \"ok can we investigate\"  2 notes · 1 done\n"))
+        (should (equal pi--context-label "2 requests"))
+        (should (equal pi--context-controls pi--locations-requests-controls))
+        (should (eql (get-text-property (point) 'pi-row) 2))
+        (cl-letf (((symbol-function 'pi-pair--note-action) (lambda (_session args) (push args sent) '((ok . t)))))
+          (pi-locations-check)          ; The request's open guidance.
+          (pi-locations-visit)
+          (should (eq (pi--note-current) (gethash "b" table)))
+          (should (eq pi--note-active (gethash "b" table)))
+          (pi-locations-toggle-done)
+          (pi--locations-step 1 t)
+          (pi-locations-toggle-done)
+          (pi-locations-check))         ; Just this note, done or not.
+        (should (equal (mapcar (lambda (args) (cons (alist-get 'phase args) (alist-get 'note args))) (reverse sent))
+                       '(("check_prompt" . "b") ("done" . "b") ("undone" . "c") ("check" . "c"))))
+        (pi-locations-back)
+        (pi--locations-step -1 t)
+        (pi-locations-visit)
+        (should (eql pi--locations-group 1))
+        ;; A request whose last note goes returns the pane to the requests.
+        (pi-test--adapter session "note_remove" '((plan . "flow") (ids . ["a"])))
+        (should-not pi--locations-group)
+        (should (equal (buffer-string) "  \"ok can we investigate\"  2 notes · 1 done\n"))))))
+
+(ert-deftest pi-note-keys-hint-colours-a-key-in-its-word-or-before-it ()
+  (let ((hint (pi--keys-hint '(("r" . "reply") ("x" . "done") ("C" . "Check request") ("Esc" . "close")))))
+    (should (equal (substring-no-properties hint) "reply · x done · Check request · Esc close"))
+    (dolist (position '(0 8 17 33))
+      (should (eq (get-text-property position 'face hint) 'pi-note-key)))
+    (should-not (get-text-property 1 'face hint))
+    (should (equal (substring-no-properties pi--locations-controls)
+                   "n/p preview · RET keep/open · reply · check · Check request · x done · dismiss · ← requests · Esc close"))
+    (should (equal (substring-no-properties pi--locations-requests-controls) "n/p move · RET open · check · Esc close"))
+    ;; The footer the pane draws keeps the key colour over its dim text.
+    (with-temp-buffer
+      (pi-locations-mode)
+      (cl-letf (((symbol-function 'window-width) (lambda (&rest _) 200)))
+        (let ((line (pi--context-border t)))
+          (should (memq 'pi-note-key (ensure-list (get-text-property (string-match "reply" line) 'face line))))
+          (should (memq 'pi-footer-dim (ensure-list (get-text-property (1+ (string-match "reply" line)) 'face line)))))))))
+
+(ert-deftest pi-note-text-hides-fence-lines-and-the-popup-carries-no-keys ()
+  (should (equal (pi--note-plain "Look:\n```rust\nlet x = 1;\n```\nDone.") "Look:\nlet x = 1;\nDone."))
+  (with-temp-buffer
+    (insert (mapconcat (lambda (n) (format "line %d" n)) (number-sequence 1 40) "\n"))
+    (set-window-buffer (selected-window) (current-buffer))
+    (goto-char (point-min))
+    (forward-line 30)
+    (let* ((text (mapconcat (lambda (n) (format "L%d" n)) (number-sequence 1 30) "\n"))
+           (overlays (pi--note-inline text (point)))
+           (shown (mapconcat (lambda (overlay) (format "%s%s" (or (overlay-get overlay 'display) "") (or (overlay-get overlay 'before-string) "")))
+                             overlays "\n")))
+      (unwind-protect
+          (progn
+            (should (string-search "L14" shown))
+            (should (string-search "\u2026" shown)) ; Clipped at 15 rows, with an ellipsis ...
+            (should-not (string-search "L15" shown))
+            (should-not (string-match-p "reply\\|check\\|dismiss\\|C-g" shown))) ; ... and no key line.
+        (mapc #'delete-overlay overlays)))))
+
+(ert-deftest pi-notes-toggle-closes-an-open-list-and-reopens-it-from-pair-or-empty ()
+  (pi-pair-test--with-session
+    (let ((sent nil))
+      (with-current-buffer (pi-session-transcript session)
+        (cl-letf (((symbol-function 'pi--pair-control) (lambda (command) (push command sent))))
+          ;; Pair active, nothing shown in Emacs: it asks Pair to show the notes again.
+          (puthash "pair" "Pair · flow" (pi-session-statuses session))
+          (pi-notes-toggle)
+          (should (equal sent '("/pair --control show-notes")))
+          ;; Pair not active: an empty list, which the next press closes.
+          (remhash "pair" (pi-session-statuses session))
+          (setq sent nil)
+          (pi-notes-toggle)
+          (should-not sent)
+          (should (pi--locations-buffer session))
+          (should (get-buffer-window (pi--locations-buffer session) t))
+          (pi-notes-toggle)
+          (should-not (pi--locations-buffer session)))))))

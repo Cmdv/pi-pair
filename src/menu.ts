@@ -4,6 +4,15 @@ import { Key, matchesKey, visibleWidth, wrapTextWithAnsi, type Component, type T
 export type MenuResult = "back" | "closed" | "done";
 export type MenuAction = MenuResult | "stay" | "parent" | void;
 export type MenuRow = { label: string; action?: () => MenuAction | Promise<MenuAction>; save?: boolean };
+/** A row that starts with INDENT is text set under the row above it: shown, never chosen (the terminal skips it; Emacs does too). */
+export const INDENT = "    ";
+export const isText = (label: string | undefined) => !!label && label.startsWith(INDENT);
+/** A row that ends with TOGGLE is one Tab changes in place: the frontends say "toggle" for it, and Emacs keeps the page on screen while it is reissued. A zero-width space, hidden by Emacs. */
+export const TOGGLE = "\u200b";
+export const isToggle = (label: string | undefined) => !!label && label.endsWith(TOGGLE);
+/** A row that starts with OFF is shown dim and cannot be chosen where the frontend supports it (the Emacs add-on dims it; choosing it anywhere is refused by its action). */
+export const OFF = "⊘ ";
+export const isOff = (label: string | undefined) => !!label && label.startsWith(OFF);
 /** A row that starts [ ] or [x] can be ticked: Enter and Space do the same, and the cursor stays on it. */
 export const isTick = (label: string | undefined) => !!label && /^\[[ x]\] /.test(label);
 /** The answer that asks for Options over the page: Ctrl+Alt+O in the terminal, or C-c C-o from the Emacs add-on. */
@@ -100,11 +109,19 @@ export function pageFrame(width: number, height: number, theme: Theme, heading: 
 	return [rule, ...top, ...body.slice(first, first + available), ...footer, rule];
 }
 
+/** A text row, quieter than the options, wrapping under its own indent. */
+function indented(theme: Theme, label: string, width: number): string[] {
+	const pad = `  ${/^ */.exec(label)![0]}`;
+	const heading = /^\*\*(.+)\*\*$/.exec(label.trim()); // A bold-only line is a heading, as in a brief's Done when.
+	const wrapped = wrapTextWithAnsi(heading ? theme.fg("accent", theme.bold(heading[1])) : theme.fg("muted", label.trimStart()), Math.max(1, width - pad.length));
+	return wrapped.length ? wrapped.map((line) => pad + line) : [pad];
+}
+
 /** Terminal menus own their navigation; plain selects remain the RPC contract. */
 function terminalMenu(ctx: MenuContext, title: string, options: string[], selection: { row: number }, live: () => boolean,
 	pages: MenuPages, withOptions: boolean, signal?: AbortSignal) {
 	return pages.custom<string | undefined>(ctx, (tui, theme, keys, done) => {
-		const selectable = options.map((label, index) => ({ label, index })).filter(({ label }) => label !== BACK && !/^─+$/.test(label));
+		const selectable = options.map((label, index) => ({ label, index })).filter(({ label }) => label !== BACK && !/^─+$/.test(label) && !isOff(label) && !isText(label));
 		selection.row = Math.min(selection.row, selectable.length - 1);
 		const move = (delta: number) => { selection.row = (selection.row + delta + selectable.length) % selectable.length; tui.requestRender(); };
 		return {
@@ -115,6 +132,7 @@ function terminalMenu(ctx: MenuContext, title: string, options: string[], select
 				else if (matchesKey(data, Key.left) && options.includes(BACK)) done(BACK);
 				else if (keys.matches(data, "tui.select.up") || data === "k") move(-1);
 				else if (keys.matches(data, "tui.select.down") || data === "j") move(1);
+				else if (isToggle(selectable[selection.row]?.label)) { if (matchesKey(data, Key.tab)) done(selectable[selection.row].label); } // Tab changes it; Enter does not.
 				else if (keys.matches(data, "tui.select.confirm") || (data === " " && isTick(selectable[selection.row]?.label))) {
 					done(selectable[selection.row]?.label);
 				}
@@ -131,16 +149,17 @@ function terminalMenu(ctx: MenuContext, title: string, options: string[], select
 				const body = options.flatMap((label, index) => {
 					if (label === BACK) return [];
 					const here = index === selectable[selection.row]?.index;
-					const text = /^─+$/.test(label) ? theme.fg("dim", `  ${label}`)
-						: `${here ? theme.fg("accent", "→ ") : "  "}${theme.fg(/ · (Complete|Settled)(?: ·|$)/.test(label) ? "success" : "text", label)}`;
-					const lines = wrapTextWithAnsi(text, width);
+					label = label.replaceAll(TOGGLE, "");
+					const text = /^─+$/.test(label) || isOff(label) ? theme.fg("dim", `  ${label}`)
+						: `${here ? theme.fg("accent", "→ ") : "  "}${theme.fg(/ · (Complete|✓)(?: ·|$)/.test(label) ? "success" : "text", label)}`;
+					const lines = isText(label) ? indented(theme, label, width) : wrapTextWithAnsi(text, width);
 					if (here) selected = bodyOffset;
 					bodyOffset += lines.length;
 					return lines;
 				});
 				const cancelLabel = options.includes(BACK) ? "close" : "cancel";
 				const cancel = keys.getKeys("tui.select.cancel").includes("escape") ? rawKeyHint("escape", cancelLabel) : keyHint("tui.select.cancel", cancelLabel);
-				const hint = `↑/↓ move · ${keyHint("tui.select.confirm", "confirm")}${options.includes(BACK) ? " · ← back" : ""} · ${cancel}`;
+				const hint = `↑/↓ move · ${isToggle(selectable[selection.row]?.label) ? rawKeyHint("tab", "toggle") : keyHint("tui.select.confirm", "confirm")}${options.includes(BACK) ? " · ← back" : ""} · ${cancel}`;
 				return pageFrame(width, tui.terminal.rows, theme, heading, body, selected, hint);
 			},
 		};

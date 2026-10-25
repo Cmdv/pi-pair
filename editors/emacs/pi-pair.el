@@ -294,9 +294,12 @@ Its preview panes go; developer windows and buffers stay."
                  (when (equal (overlay-get note 'pi-plan) (alist-get 'plan args)) (pi--note-delete note)))))
            (funcall reply '((ok . t))))
           ("notes_show"
-           (pi--adapter-fields args nil)
-           (let ((note (or (gethash (gethash session pi-pair--latest) (pi-pair-annotations session))
-                           (car (pi--notes-sorted session)) (user-error "No notes to show"))))
+           ;; NOTE, when given, opens on itself; otherwise the latest request's notes open.
+           (pi--adapter-fields args (when args '(note)))
+           (when (and args (not (and (stringp (alist-get 'note args)) (< 0 (length (alist-get 'note args)) 257))))
+             (user-error "Invalid note id"))
+           (let ((note (or (and args (gethash (alist-get 'note args) (pi-pair-annotations session)))
+                           (pi--notes-latest session) (user-error "No notes to show"))))
              (pi--note-open note)
              (pi--open-code session (overlay-buffer note) (overlay-start note) t)
              ;; The list opens on this note, so its explanation shows and n/p walks the rest.
@@ -369,10 +372,15 @@ Its preview panes go; developer windows and buffers stay."
 (defun pi--pair-labels (options)
   "Decorate OPTIONS with task status and discoverable control shortcuts."
   (mapcar (lambda (option)
-            (let* ((label (if (and (stringp option)
-                                   (string-match-p " · \\(?:Complete\\|Settled\\)\\(?: ·\\|$\\)" option))
-                              (propertize option 'face 'pi-pair-complete)
-                            option))
+            (let* ((label (cond
+                           ;; Complete or settled (✓) tasks are green; a row the core marks ⊘ is not available yet.
+                           ((and (stringp option) (string-match-p " · \\(?:Complete\\|✓\\)\\(?: ·\\|$\\)" option))
+                            (propertize option 'face 'pi-pair-complete))
+                           ((and (stringp option) (string-prefix-p "⊘ " option)) (propertize option 'face 'pi-footer-dim))
+                           ;; A bold-only line under a fold row, such as a brief's Done when, is a heading, in the face the page's bold title gets.
+                           ((and (stringp option) (string-match "\\` \\{4,\\}\\(\\*\\*\\)\\([^*]+\\)\\*\\*\\'" option))
+                            (concat (substring option 0 (match-beginning 1)) (propertize (match-string 2 option) 'face (if (and (require 'markdown-mode nil t) (facep 'markdown-bold-face)) 'markdown-bold-face 'bold))))
+                           (t option)))
                    (command (pcase option
                               ("Home" #'pi-pair-menu)
                               ("Exit Pair" #'pi-pair-exit)))
@@ -747,6 +755,7 @@ Pair is independent of this mode and retains its editor safety connection."
 Call before M-x pi.  Existing processes need an explicit restart to negotiate."
   (interactive)
   (add-hook 'pi-chat-created-hook #'pi-pair--enable)
+  (keymap-set pi-command-map "l" #'pi-notes-toggle)
   (dolist (buffer (buffer-list))
     (with-current-buffer buffer
       (when (and pi--session (eq buffer (pi-session-transcript pi--session)))

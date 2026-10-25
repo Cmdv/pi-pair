@@ -4,6 +4,7 @@ import { relative } from "node:path";
 import type { ExtensionAPI, ExtensionContext, MessageStartEvent, SourceInfo } from "@earendil-works/pi-coding-agent";
 import { withLineCount } from "./lines.ts";
 import { noteReplies } from "./note-replies.ts";
+import { openGuidance } from "./core/notes.ts";
 import { registerCommand } from "./command.ts";
 import { landing, within } from "./effects.ts";
 import { contract } from "./prompt.ts";
@@ -64,7 +65,11 @@ export default function (pi: ExtensionAPI) {
 				shell.replies.set(reply, { ...(shell.planName ? { planName: shell.planName } : {}), ...(note.task ? { task: note.task } : {}), note: note.id });
 				pi.sendUserMessage(reply, { expandPromptTemplates: false });
 			},
-			check: (id, signal) => shell.checkNotes(ctx, [id], signal),
+			check: (id, prompt, signal) => {
+				const notes = Object.values(shell.work(ctx.cwd).notes);
+				return shell.checkNotes(ctx, prompt ? openGuidance(notes, notes.find((note) => note.id === id)?.group ?? 0).map((note) => note.id) : [id], signal);
+			},
+			done: (id, done, signal) => shell.markDone(ctx, id, done, signal),
 			dismiss: (id, signal) => shell.dismissNote(ctx, id, signal),
 		});
 		shell.editor.connect(ctx, { version: pkg.version, receiveReply, disconnected: () => {
@@ -188,8 +193,10 @@ export default function (pi: ExtensionAPI) {
 		if (!done) return;
 		const { run, end } = done, task = run.scope.task ? `Task ${run.scope.task}` : "The work";
 		// A planning step comes back to its page only with something saved; otherwise the composer stays free for the reply it may be waiting for.
-		const back = end !== "aborted" && !!run.returnTo && (run.purpose !== "plan" || run.saved);
-		if (run.purpose === "plan" && run.returnTo && !run.saved && end !== "aborted") ctx.ui.notify("Nothing was saved to the plan: reply here, or use Options to go back to it.", "info");
+		// The brief step may rightly change nothing (the answers fit the draft), so it returns to its page whatever it saved.
+		const brief = run.scope.step === "prepare";
+		const back = end !== "aborted" && !!run.returnTo && (run.purpose !== "plan" || run.saved || brief);
+		if (run.purpose === "plan" && run.returnTo && !run.saved && end !== "aborted") ctx.ui.notify(brief ? "The brief was not changed." : "Nothing was saved to the plan: reply here, or use Options to go back to it.", "info");
 		// Once Pi has settled, and only if nothing is queued (a queued prompt is the user's next step): work hands back; a request started from a
 		// page, or one that changed the plan, returns to that page unless the user stopped it to say something else.
 		if (ctx.hasUI) setTimeout(() => {

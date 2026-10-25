@@ -7,7 +7,7 @@
       "oneOf": [
         {
           "type": "object", "additionalProperties": false,
-          "properties": { "phase": { "enum": ["prepare", "check", "dismiss"] }, "plan": { "$ref": "v2.schema.json#/$defs/noteUpsert/properties/plan" }, "note": { "type": "string", "minLength": 1, "maxLength": 256 } },
+          "properties": { "phase": { "enum": ["prepare", "check", "check_prompt", "done", "undone", "dismiss"] }, "plan": { "$ref": "v2.schema.json#/$defs/noteUpsert/properties/plan" }, "note": { "type": "string", "minLength": 1, "maxLength": 256 } },
           "required": ["phase", "plan", "note"]
         },
         {

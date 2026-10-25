@@ -74,8 +74,9 @@ export async function noteStatus(send: Send, value: NoteStatus, signal?: AbortSi
 export async function removeNotes(send: Send, value: NoteRemove, signal?: AbortSignal): Promise<void> {
 	checked(replySchema, await call(send, "note_remove", checkRemove(value), signal), "Invalid editor note removal acknowledgement.");
 }
-export async function showNotes(send: Send, signal?: AbortSignal): Promise<void> {
-	checked(replySchema, await call(send, "notes_show", {}, signal), "Invalid editor Show notes acknowledgement.");
+/** Open the notes list on NOTE, or on the latest request's notes. */
+export async function showNotes(send: Send, signal?: AbortSignal, note?: string): Promise<void> {
+	checked(replySchema, await call(send, "notes_show", note ? { note } : {}, signal), "Invalid editor Show notes acknowledgement.");
 }
 
 export async function annotate(send: Send, annotation: Annotation, signal?: AbortSignal): Promise<void> {

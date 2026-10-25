@@ -40,7 +40,7 @@ export function presentationHost() {
 		...base.host, EventEmitter, Range, Position,
 		ThemeColor: class { id: string; constructor(id: string) { this.id = id; } },
 		MarkdownString: class { value = ""; isTrusted = false; supportHtml = false; appendText(text: string) { this.value += text.replace(/[\\`*_{}[\]()<>#+.!]/g, "\\$&"); return this; } },
-		CommentMode: { Preview: 0 }, CommentThreadCollapsibleState: { Expanded: 1, Collapsed: 0 },
+		CommentMode: { Preview: 0 }, CommentThreadCollapsibleState: { Expanded: 1, Collapsed: 0 }, CommentThreadState: { Unresolved: 0, Resolved: 1 },
 		DecorationRangeBehavior: { ClosedClosed: 1 }, TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
 		Uri: { ...base.host.Uri, file: uri },
 		comments: {

@@ -71,9 +71,11 @@ In `config.el`, after updating packages with `doom sync` and restarting Emacs:
 ;; Optional source/project command prefix; the native Pi menu stays native.
 (map! :leader :prefix ("π P" . "Pair")
       :desc "Menu" "p" #'pi-pair-menu
-      :desc "Notes" "l" #'pi-note-list
       :desc "Clear highlights" "h" #'pi-clear-highlight)
 ```
+
+`pi-pair-setup` also adds `l` to the Pi menu (`SPC π l`): it opens the notes list,
+or closes it while it is open.
 
 The setup functions may run in either order. Pair's chat-local keys need no
 Doom bindings. Native Doom classification/workspace membership and view-aware
@@ -221,7 +223,7 @@ is the explicit later action. Task navigation and model turns do not reopen
 the file automatically. Modified visiting buffers are never reverted.
 
 The Emacs layout uses a muted compact strip **below the input and completion
-results, directly above Pi's unchanged metrics footer**, without tinting the prompt:
+results, directly above Pi's metrics row** (the activity and badges are in the bottom row), without tinting the prompt:
 
 ```text
 Pair | C-c C-o Options
@@ -356,17 +358,28 @@ last known line numbers and row text, not live markers; external edits can make
 those locations stale. Reopening rechecks the path and range and reports errors
 without discarding the list.
 
-In a source note: `r` opens a reply composer, `d` dismisses the note, `l` opens
-locations, and `C-g` toggles the note closed/open. Escape also closes a note
+A note's box shows the note and nothing else; its keys are named once, in the footer
+of the notes list below it (each key coloured, as the first letter of its word where it
+is one). In a source note: `r` opens a reply composer, `c` checks your saved changes
+against it, `x` marks it done (or not done), `d` dismisses the note, `l` opens
+locations, and `C-g` toggles the note closed/open. Done notes stay listed but
+lose their highlight, and no longer open as you move through the code. Escape also closes a note
 when focused in its read-only pane; `q` keeps its normal buffer/window binding. While closed, only `C-g`
 remains intercepted. Insert/replace state restores ordinary source keys.
-In locations: `n`/`p` or arrows preview, ordinary cursor/mouse selection follows
-the selected row, `RET` keeps/opens the file, `r` replies and `d` dismisses one
-note. **Esc clears/closes**: it dismisses all of this session’s local notes and
+Locations has two screens, like Pair's menus. The first lists the requests
+that left notes, oldest first, each with its note and done counts; `RET` (or
+`→`) opens one and `c` checks your changes against its open guidance. The second
+lists that request's notes: `n`/`p` or arrows preview, ordinary cursor/mouse
+selection follows the selected row, `RET` keeps/opens the file, `r` replies,
+`c` checks that note, `C` checks the request's open guidance, `x` toggles done,
+`d` dismisses one note, and `←` goes back to the requests. New notes open on
+their request's notes, and a note revised from the chat on itself. **Esc clears/closes**: it dismisses all of this session’s local notes and
 plain highlights across files, and closes its remaining temporary preview.
 Kept/pre-existing/edited files and other sessions’ notes remain untouched.
-`M-x pi-note-list` opens the current owner’s remaining notes; after Escape there
-are none to reopen. The core’s annotation history is not deleted.
+`SPC π l` (`M-x pi-notes-toggle`) opens the list, or closes it while it is open: after
+Escape it asks Pair to show the notes again, and without Pair it opens an empty list.
+`M-x pi-note-list` opens the current owner’s remaining notes without asking. The core’s
+annotation history is not deleted.
 
 Reply replaces the Pi notes list in the same pane; sending or cancelling returns
 to that list and selection. **Enter sends**, **Esc cancels**, and `C-j` inserts a

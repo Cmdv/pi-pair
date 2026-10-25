@@ -52,7 +52,13 @@
                 (should-not (pi-session-process session))))
             (should (= 1 (cl-count #'pi-pair--enable pi-chat-created-hook)))
             (should (= 1 (cl-count #'pi-doom--mark-real pi-chat-created-hook)))
-            (should-not (lookup-key pi-command-map (kbd "h"))))
+            ;; The leader menu is only p, a and Pair's notes list: no key per command of a chat, as there can be several.
+            (should-not (lookup-key pi-command-map (kbd "h")))
+            (should (eq (lookup-key pi-command-map (kbd "l")) #'pi-notes-toggle))
+            (should (eq (lookup-key pi-command-map (kbd "p")) #'pi))
+            (should (eq (lookup-key pi-command-map (kbd "a")) #'pi-add-context))
+            (dolist (key '("t" "n" "r" "k" "m" "q" "e"))
+              (should-not (lookup-key pi-command-map (kbd key)))))
         (pi-doom-mode -1)))))
 
 ;;; pi-pair-package-test.el ends here

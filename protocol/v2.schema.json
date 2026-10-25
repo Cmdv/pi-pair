@@ -384,15 +384,18 @@
         "plan": { "type": ["string", "null"], "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
         "note": {
           "type": "object", "additionalProperties": false,
-          "required": ["id", "kind", "path", "start_line", "end_line", "text"],
+          "required": ["id", "kind", "path", "start_line", "end_line", "text", "group", "prompt", "done"],
           "properties": {
             "id": { "type": "string", "minLength": 1, "maxLength": 256 },
-            "kind": { "enum": ["guidance", "change"] },
+            "kind": { "enum": ["guidance", "explain", "change"] },
             "task": { "type": "string", "pattern": "^[0-9]+$" },
             "path": { "$ref": "#/$defs/annotateRequest/properties/path" },
             "start_line": { "$ref": "#/$defs/annotateRequest/properties/start_line" },
             "end_line": { "$ref": "#/$defs/annotateRequest/properties/end_line" },
-            "text": { "type": "string", "pattern": "\\S" }
+            "text": { "type": "string", "pattern": "\\S" },
+            "group": { "$comment": "Orders the requests that left notes; 0: notes saved before groups.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+            "prompt": { "$comment": "What the request that left the note was called.", "type": "string", "pattern": "\\S", "maxLength": 256 },
+            "done": { "type": "boolean" }
           }
         }
       }

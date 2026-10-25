@@ -24,6 +24,12 @@ h2 { font-size: 1em; font-weight: 600; margin: 0; }
 .range { color: var(--vscode-descriptionForeground); flex: 0 0 6ch; text-align: right; white-space: nowrap; }
 .preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .unavailable .range { color: var(--vscode-errorForeground); }
+.done { opacity: 0.6; }
+.location.done:not(.request) .range::before { content: '✓ '; }
+.counts { color: var(--vscode-descriptionForeground); margin-left: auto; white-space: nowrap; }
+body.requests [data-screen="notes"], body:not(.requests) [data-screen="requests"] { display: none; }
+body.requests #detail { display: none; }
+body.requests main { grid-template-columns: minmax(0, 1fr); }
 .unavailable .range::before { content: '! '; }
 #detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; }
 #note-reader { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; }

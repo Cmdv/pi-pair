@@ -27,6 +27,13 @@ export function activate(context: vscode.ExtensionContext) {
 		vscode.commands.registerCommand("piPair.checkChanges", () => run(() => navigator.act("check"))),
 		vscode.commands.registerCommand("piPair.dismissNote", () => run(() => navigator.act("dismiss"))),
 		vscode.commands.registerCommand("piPair.dismissShow", () => presentation.dismissShow()),
+		// A note's comment acts on its own note, wherever the notes pane is.
+		...([["commentReply", "reply"], ["commentCheck", "check"], ["commentDone", "done"], ["commentUndone", "done"], ["commentDismiss", "dismiss"]] as const).map(([name, action]) =>
+			vscode.commands.registerCommand(`piPair.${name}`, (thread: vscode.CommentThread) => run(async () => {
+				const note = presentation.noteOf(thread);
+				if (!note) throw new Error("This comment is not a current Pair note.");
+				await navigator.act(action, note.owner, note.id);
+			}))),
 		vscode.commands.registerCommand("piPair.start", async () => {
 			// Non-blocking: the offer must never delay or abort the actual launch.
 			void promptOptionAsMeta(vscode, context.globalState).catch((error) => void vscode.window.showErrorMessage(`Pi Pair: ${(error as Error).message}`));

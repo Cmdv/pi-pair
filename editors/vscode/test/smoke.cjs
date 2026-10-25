@@ -165,7 +165,8 @@ exports.run = async () => {
 			if (cards.some((card) => card.text.includes("Full note alpha"))) break;
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
-		assert.ok(cards.every((card) => !card.text.includes("Full note alpha")), "Pair must not create native comment cards");
+		// The shown note is a native comment: its text literal, never Markdown, links or commands.
+		assert.ok(cards.some((card) => card.text.includes("Full note alpha") && card.text.includes("[run](command:evil.command) <script>") && !card.links.length), JSON.stringify(cards));
 		assert.equal(vscode.workspace.getConfiguration('comments').get('openView'), 'firstFile', "presentation does not override Comments settings");
 		await assertTerminalFocus("native source highlights preserve terminal input");
 		const original = owner.notes;

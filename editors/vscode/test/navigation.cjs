@@ -82,7 +82,7 @@ exports.run = async () => {
 		assert.equal(requests.length, 0, 'navigation never prepares or submits a reply automatically');
 		const state = store.states.get(owner.id);
 		const upsert = annotation => store.methods.note_upsert({ plan: 'flow', note: { id: annotation.id, kind: 'guidance', path: annotation.path,
-			start_line: annotation.start_line, end_line: annotation.end_line, text: annotation.note } }, owner);
+			start_line: annotation.start_line, end_line: annotation.end_line, text: annotation.note, group: 1, prompt: 'Guide me', done: false } }, owner);
 		for (const annotation of annotations) assert.deepEqual(await upsert(annotation), { ok: true });
 		const send = async action => {
 			panels.at(-1).receive({ owner: owner.id, ...action });
@@ -151,6 +151,26 @@ exports.run = async () => {
 		assert.ok(vscode.window.tabGroups.all.flatMap(group => group.tabs).includes(kept));
 		await navigator.act('clear', other.id);
 		await wait(() => panels.at(-1).disposed);
-		writeFileSync(process.env.PI_PAIR_SMOKE_RESULT, JSON.stringify({ vscode: vscode.version, platform: process.platform, threeAreaLayout: true, localScriptReady: true, terminalFocusPreserved: true, crossFileNotes: true, v2NoteIdentity: true, editedNoteReply: true, inlineCheckWarning: true, wrappedInertNote: true, oneLineLocations: true, replyDraftRetained: true, replyControlsVisible: true, emptyPaneClosed: true, noSplitAccumulation: true, pinnedDirtyPreexistingTabsPreserved: true, hideReopenSelectionAndScroll: true, previewDisabledRespected: true, ownerOnlyClear: true, narrowRejected }));
+		// Two screens and native comments: only the note being looked at has its comment open.
+		for (const [id, line, group, done] of [['one', 1, 1, false], ['two', 3, 2, false], ['three', 2, 2, true]]) {
+			assert.deepEqual(await store.methods.note_upsert({ plan: 'flow', note: { id, kind: 'guidance', path: 'a.ts', start_line: line, end_line: line, text: `Note ${id}`, group, prompt: `Request ${group}`, done } }, owner), { ok: true });
+		}
+		assert.deepEqual(await store.methods.notes_show({}, owner), { ok: true });
+		await wait(() => panels.at(-1)?.ready && !panels.at(-1).disposed);
+		const latest = store.states.get(owner.id);
+		assert.equal(latest.selected, 'three', "the latest request's first note");
+		await wait(() => dom(`document.querySelectorAll('.location').length === 2 && document.querySelectorAll('.location.done').length === 1`));
+		const openComments = () => renderer(`Array.from(document.querySelectorAll('.review-widget')).filter(node => node.getBoundingClientRect().height > 0).map(node => node.innerText).join('\\n')`);
+		await wait(async () => { const text = await openComments(); return text.includes('Note three') && !text.includes('Note two') && !text.includes('Note one'); });
+		await send({ action: 'next' }); await wait(() => latest.selected === 'two');
+		await wait(async () => { const text = await openComments(); return text.includes('Note two') && !text.includes('Note three'); });
+		await send({ action: 'requests' });
+		await wait(() => dom(`document.body.classList.contains('requests') && document.querySelectorAll('.request').length === 2 && document.querySelectorAll('.request.done').length === 0`));
+		await send({ action: 'previous' }); await send({ action: 'open', group: 1 }); await wait(() => latest.selected === 'one');
+		await wait(() => dom(`!document.body.classList.contains('requests') && document.querySelectorAll('.location').length === 1`));
+		await wait(async () => { const text = await openComments(); return text.includes('Note one') && !text.includes('Note two'); });
+		await navigator.act('clear', owner.id);
+		await wait(async () => !(await openComments()).includes('Note'));
+		writeFileSync(process.env.PI_PAIR_SMOKE_RESULT, JSON.stringify({ requestScreens: true, nativeComments: true, vscode: vscode.version, platform: process.platform, threeAreaLayout: true, localScriptReady: true, terminalFocusPreserved: true, crossFileNotes: true, v2NoteIdentity: true, editedNoteReply: true, inlineCheckWarning: true, wrappedInertNote: true, oneLineLocations: true, replyDraftRetained: true, replyControlsVisible: true, emptyPaneClosed: true, noSplitAccumulation: true, pinnedDirtyPreexistingTabsPreserved: true, hideReopenSelectionAndScroll: true, previewDisabledRespected: true, ownerOnlyClear: true, narrowRejected }));
 	} finally { replies.dispose(); navigator.dispose(); store.dispose(); terminal.dispose(); }
 };

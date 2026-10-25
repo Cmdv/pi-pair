@@ -11,16 +11,17 @@ import type { Question } from "./ask.ts";
 import { handBack, notices, taskActions, viewerActions, type Action } from "./core/menu.ts";
 import { addTasks, answerQuestions, approveTask, completeTask, reopenTask, setArchived, setTaskOrder, startable, type TaskView } from "./core/plan.ts";
 import { deletePlan } from "./core/plan-store.ts";
+import { openGuidance, promptLabel } from "./core/notes.ts";
 import { controlsFor, type Settings } from "./core/settings.ts";
 import { styleChosen } from "./core/work.ts";
 import { reopened, type End } from "./core/status.ts";
 import { reviewDiff } from "./diff.ts";
 import type { Connected } from "./editor.ts";
 import { reviewChanges } from "./effects.ts";
-import { menu, type MenuAction, type MenuResult, type MenuRow } from "./menu.ts";
+import { INDENT, menu, OFF, TOGGLE, type MenuAction, type MenuResult, type MenuRow } from "./menu.ts";
 import type { Place, Purpose, Run, Scope } from "./run.ts";
 import type { Shell, View } from "./shell.ts";
-import { findTask, optionsOf, parsePlan, slug, summaryOf, type Item } from "./tasks.ts";
+import { findTask, optionsOf, parsePlan, SECTIONS, slug, summaryOf, type Item, type Task } from "./tasks.ts";
 
 const LABEL: Record<Action, string> = {
 	start: "Start task", continue: "Continue task", prompt: "Additional prompt", check: "Check progress", view: "View changes", review: "Review changes",
@@ -30,22 +31,26 @@ const LABEL: Record<Action, string> = {
 };
 const VIEW: Record<View, string> = { plan: "Plan", work: "Work" };
 const SEPARATOR = "────────";
+/** A saved line as a menu row's text: a line that is only bold stays `**Heading**`, for the clients to colour; other Markdown bold is dropped. */
+const plainRow = (line: string) => {
+	const heading = /^\s*\*\*([^*]+?):?\*\*:?\s*$/.exec(line);
+	return heading ? `**${heading[1]}**` : line.trimEnd().replace(/\*\*(.+?)\*\*/g, "$1");
+};
 const OPENING = "What should this plan solve?";
-/** The pairing style as the user reads it: each control, what it means, and its choices. */
-const STYLE: { [K in keyof Settings]: { label: string; about: string; values: Record<Settings[K], string> } } = {
-	driver: { label: "Who writes", about: "Switching to User stops model edits at once. Changing who writes starts nothing.", values: { model: "Model", user: "User" } },
-	learning: { label: "Learning explanations", about: "On: the model explains the concepts behind each step, whoever writes the code.", values: { off: "Off", on: "On" } },
-	help: { label: "Help level", about: "How much the model shows while the user writes the code.", values: { hints: "Hints", examples: "Examples", solution: "Solution" } },
-	pauses: { label: "Model pauses", about: "When the model stops for the user to look while it writes the code. A pause never marks the task complete.",
+/** The pairing style as the user reads it: each control and its choices, in the order Tab cycles through them. */
+const STYLE: { [K in keyof Settings]: { label: string; values: Record<Settings[K], string> } } = {
+	driver: { label: "Who writes", values: { model: "Model", user: "User" } },
+	learning: { label: "Learning explanations", values: { off: "Off", on: "On" } },
+	help: { label: "Help level", values: { hints: "Hints", examples: "Examples", solution: "Solution" } },
+	pauses: { label: "Model pauses",
 		values: { small: "After each small change", task: "After finishing the task" } },
-	create: { label: "Create tests", about: "A settled brief that names tests counts as asking.", values: { asked: "Only when asked", with: "With changes", tdd: "Before implementation (TDD)" } },
-	run: { label: "Run tests", about: "The model cannot run commands yet: when a check is due, it asks the user to run it and report.",
+	create: { label: "Create tests", values: { asked: "Only when asked", with: "With changes", tdd: "Before implementation (TDD)" } },
+	run: { label: "Run tests",
 		values: { asked: "Only when asked", handback: "Before task hand-back", each: "After each change" } },
 };
 const TDD_RUN = "Before implementation (TDD) runs tests after each change; choose another Create tests option to change Run tests.";
 const valueOf = (settings: Settings, key: keyof Settings) =>
 	key === "run" && settings.create === "tdd" ? `${STYLE.run.values.each} (set by TDD)` : (STYLE[key].values as Record<string, string>)[settings[key]];
-const styleSummary = (settings: Settings) => controlsFor(settings).map((key) => `${STYLE[key].label}: ${valueOf(settings, key)}`).join(" · ");
 type Ctx = ExtensionContext & Partial<Pick<ExtensionCommandContext, "waitForIdle">>;
 /** Where a menu opens: a view's plan list, or further down to a plan and one of its tasks. */
 type Destination = { view: View; planName?: string; task?: string };
@@ -109,10 +114,11 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 		let notes;
 		try { notes = Object.values(shell.work(ctx.cwd).notes).filter((note) => !task || note.task === task); }
 		catch { return []; } // The page says why the work file cannot be read; its other rows stay usable.
+		const check = openGuidance(notes); // The guidance being followed now: the latest request's.
 		return notes.length ? [
 			{ label: "Show notes", action: () => shell.showNotes(ctx) },
-			...(notes.some((note) => note.kind === "guidance") ? [{ label: "Check my changes", action: async (): Promise<MenuAction> => {
-				await shell.checkNotes(ctx, notes.filter((note) => note.kind === "guidance").map((note) => note.id)); return "done";
+			...(check.length ? [{ label: `Check my changes · "${promptLabel(check[0].prompt ?? "Earlier notes", 40)}"`, action: async (): Promise<MenuAction> => {
+				await shell.checkNotes(ctx, check.map((note) => note.id)); return "done";
 			} }] : []),
 		] : [];
 	};
@@ -189,7 +195,8 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 			let plan;
 			try { plan = shell.load(ctx.cwd).view; } catch { /* The page says why; deleting stays possible. */ }
 			if (plan) {
-				if (view === "plan" && plan.tasks.some((item) => item.approved || item.completed)) rows.push({ label: "Work on this plan", action: () => switchView(ctx, "work") }, { label: SEPARATOR });
+				if (view === "plan" && plan.tasks.length) rows.push(settled(plan.tasks) ? { label: "Work on this plan", action: () => switchView(ctx, "work") }
+					: { label: `${OFF}Work on this plan`, action: () => { throw new Error("Settle every task before working on the plan."); } }, { label: SEPARATOR });
 				if (view === "plan" && !plan.tasks.length) rows.push({ label: "Set the goal", action: () => discuss(ctx, undefined, OPENING) });
 				rows.push(...plan.tasks.map((item) => ({ label: `${item.id}. ${item.name} · ${status(ctx, view, item)}`, action: () => taskPage(ctx, view, item.id) })));
 				rows.push({ label: SEPARATOR });
@@ -203,41 +210,52 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 			return rows;
 		}, () => {
 			const { view: plan } = shell.load(ctx.cwd);
-			const next = view === "plan" ? !plan.tasks.length && "Set the goal to draft tasks, or add a task."
+			const next = view === "plan" ? (!plan.tasks.length ? "Set the goal to draft tasks, or add a task." : !settled(plan.tasks) && "Settle every task to start work.")
 				: plan.tasks.some((item) => item.approved && !item.completed) ? "Choose a task to start or continue."
 				: plan.tasks.length && plan.tasks.every((item) => item.completed) ? "All tasks are complete." : "Settle a task brief in Plan before starting work.";
 			return [plan.goal ? `Goal: ${plan.goal.split("\n")[0].slice(0, 200)}` : "",
 				...plan.problems.map((problem) => `${problem.line ? `Line ${problem.line}: ` : ""}${problem.message}`), next].filter(Boolean).join("\n");
 		}));
 	}
+	/** Every task is settled (or already complete): the plan can be worked on. */
+	const settled = (tasks: TaskView[]) => tasks.length > 0 && tasks.every((item) => item.approved || item.completed);
 	/** A task's standing, as its row and its own page both say it. */
 	function status(ctx: Ctx, view: View, task: TaskView) {
 		if (view === "plan") return [task.openQuestions && `${task.openQuestions} open question${task.openQuestions === 1 ? "" : "s"}`, // What waits on the user, first.
-			task.completed ? "Complete" : task.approved ? "Settled" : task.ready ? "Brief ready" : task.outlined ? "Draft" : "Empty",
+			task.completed ? "Complete" : task.approved ? "✓" : task.ready ? "Brief ready" : task.outlined ? "Draft" : "Empty",
 			task.changedSinceApproval && "changed since settled", task.goalChanged && "goal changed"].filter(Boolean).join(" · ");
 		return shell.label(ctx.cwd, task) ?? (task.approved ? "Not started" : "Brief not settled");
 	}
 	function taskPage(ctx: Ctx, view: View, id: string) {
+		const opened = new Set<string>(); // The parts opened on this page: the page itself shows the Summary only.
 		const find = () => {
 			const { plan, view: planView } = shell.load(ctx.cwd);
 			const task = planView.tasks.find((item) => item.id === id);
 			if (!task) throw new Error(`The plan has no task ${id}.`);
-			const detail = findTask(parsePlan(plan.content), id)!;
-			return { task, detail, text: plan.content.split("\n").slice(detail.start, detail.end).join("\n").trim() };
+			return { task, detail: findTask(parsePlan(plan.content), id)! };
 		};
+		/** Every saved part after the Summary that has content (Questions only if there are questions), as the lines shown under its row. The task section is the brief. */
+		const parts = (detail: Task) => SECTIONS.filter((name) => name !== "Summary" && detail.sections[name]?.text && (name !== "Questions" || detail.questions.length)).map((name) => ({
+			name, label: name === "Task" ? "Brief" : name,
+			lines: (name === "Questions" ? detail.questions.flatMap((item) => [`${item.id}: ${item.text}`, ...(item.checked ? [`  Answer: ${answerOf(item)}`] : [])]).join("\n")
+				: detail.sections[name]!.text).split("\n").map(plainRow)
+				.filter((line, i, all) => line || (i && all[i - 1])), // Plain rows: no other Markdown, and no run of blank lines.
+		}));
 		return page(ctx, [...crumbsFor(view), `Task ${id}`], () => {
-			const { task } = find();
-			return [...taskActions(view, task, { progress: shell.work(ctx.cwd).progress[id] ?? {}, changes: shell.ledger.has(shell.taskKey(id)) }).map((action) => row(ctx, action, task)),
+			const { task, detail } = find();
+			const list = parts(detail);
+			// An open part's lines sit under its row, indented. The parts come first: reading before deciding, and above any action such as Settle.
+			const folds: MenuRow[] = task.hasBrief && list.length ? [...list.flatMap((part): MenuRow[] => [{ label: `${opened.has(part.name) ? "▾" : "▸"} ${part.label}${TOGGLE}`,
+				action: () => { if (!opened.delete(part.name)) opened.add(part.name); } }, ...(opened.has(part.name) ? part.lines.map((line) => ({ label: INDENT + line })) : [])]),
+				{ label: SEPARATOR }] : [];
+			return [...folds, ...taskActions(view, task, { progress: shell.work(ctx.cwd).progress[id] ?? {}, changes: shell.ledger.has(shell.taskKey(id)) }).map((action) => row(ctx, action, task)),
 				...(view === "work" ? noteRows(ctx, id) : [])];
 		}, () => {
-			const { task, detail, text } = find();
-			const questions = view === "plan" ? detail.questions.map((item) => `- ${item.id}: ${item.text}${item.checked ? ` — ${answerOf(item)}` : ""}`).join("\n") : "";
+			const { task, detail } = find();
 			// Recorded changes last only for the session they were made in.
 			const earlier = view === "work" && !task.completed && shell.work(ctx.cwd).progress[id]?.outcome === "ready" && !shell.ledger.has(shell.taskKey(id))
 				? "It was handed back in an earlier session, so its changes cannot be reviewed here: Check progress inspects the current code." : "";
-			// Emacs folds what follows --- behind [more]: the whole task as saved.
-			return [[`${bold(ctx, task.name)} · ${status(ctx, view, task)}`, ...notices(task), earlier].filter(Boolean).join("\n"), summaryOf(detail), questions].filter(Boolean).join("\n\n")
-				+ (ctx.mode === "rpc" ? `\n---\n${text}` : "");
+			return [[`${bold(ctx, task.name)} · ${status(ctx, view, task)}`, ...notices(task), earlier].filter(Boolean).join("\n"), summaryOf(detail)].filter(Boolean).join("\n\n");
 		});
 	}
 
@@ -309,8 +327,7 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 			case "plan": return switchView(ctx, "plan", id);
 			case "discuss": return discuss(ctx, task);
 			case "answer": case "decisions": return decide(ctx, id, action === "answer");
-			case "prepare": return request(ctx, { task: id, view: "plan", purpose: "plan", scope: { planName, task: id, step: "prepare" }, returnTo: { view: "plan", planName, task: id } },
-				`Generate the brief for task ${id}: ${task!.name}.`);
+			case "prepare": return prepare(ctx, task!, `Generate the brief for task ${id}: ${task!.name}.`);
 			case "approve":
 				await shell.changePlan(ctx, (plan) => approveTask(plan, id));
 				shell.show(ctx);
@@ -319,7 +336,11 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 		}
 	}
 
-	/** Answer open questions, or Review decisions: the question UI with each current answer first. Code saves what changed; no model call. */
+	/** The model brings TASK's brief in line with its answers (writing it if missing), then the page opens again. */
+	const prepare = (ctx: Ctx, task: TaskView, text: string) => request(ctx, { task: task.id, view: "plan", purpose: "plan", scope: { planName: shell.planName!, task: task.id, step: "prepare" },
+		returnTo: { view: "plan", planName: shell.planName!, task: task.id } }, text);
+	/** Answer open questions, or Review decisions: the question UI with each current answer first. Code saves what changed. The brief is drafted before
+	 * its questions are answered, so once none is open the model brings it in line with what changed. */
 	async function decide(ctx: Ctx, id: string, unanswered: boolean): Promise<MenuAction> {
 		const items = findTask(parsePlan(shell.load(ctx.cwd).plan.content), id)!.questions.filter((item) => item.checked !== unanswered);
 		const changed: Record<string, string> = {};
@@ -338,7 +359,12 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 				if (text && text !== answerOf(batch[i])) changed[batch[i].id] = text;
 			});
 		}
-		if (Object.keys(changed).length) await shell.changePlan(ctx, (plan) => answerQuestions(plan, id, changed));
+		if (!Object.keys(changed).length) return;
+		await shell.changePlan(ctx, (plan) => answerQuestions(plan, id, changed));
+		const task = shell.load(ctx.cwd).view.tasks.find((item) => item.id === id)!;
+		if (task.openQuestions) return;
+		if (!ctx.isIdle()) { ctx.ui.notify("Answers saved. Pi is busy, so the brief was not updated: discuss the task to update it.", "warning"); return; }
+		return prepare(ctx, task, `Update the brief for task ${id}: ${task.name} to match its answers.`);
 	}
 
 	/** Add a task by name, without the model; an empty plan asks for its goal first. Opens the new task. */
@@ -395,33 +421,33 @@ export function menus(shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	}
 
 	// --- Options and the pairing style ---
-	/** Options: the pairing style first, then where to go. From the composer, Back returns to the draft; over a page, to that page. */
+	/** Options: where the user is, with what the current state offers, then Home, the pairing style and Exit. From the composer, Back returns to the
+	 * draft; over a page, to that page. The breadcrumb says the rest, so there is no text. */
 	const optionsPage = (ctx: Ctx) => page(ctx, ["Pair", "Options"], () => {
-		const now = noteRows(ctx); // What the current state offers comes first, apart from what is always there.
+		const place = shell.planName ? [{ label: `${VIEW[shell.view]} — ${shell.planName}`, action: () => go(() => here(ctx)) }] : [];
+		const now = [...place, ...noteRows(ctx)];
 		return [...now, ...(now.length ? [{ label: SEPARATOR }] : []),
-			{ label: "Pairing style", action: () => stylePage(ctx, ["Pair", "Options", "Pairing style"]) },
-			...(shell.planName ? [{ label: `${VIEW[shell.view]} — ${shell.planName}`, action: () => go(() => here(ctx)) }] : []),
 			{ label: "Home", action: () => go(() => home(ctx)) },
+			{ label: "Pairing style", action: () => stylePage(ctx, ["Pair", "Options", "Pairing style"]) },
 			{ label: "Exit Pair", action: () => exit(ctx) },
 		];
-	}, () => `${shell.status(ctx.cwd)}\nPairing style: ${styleSummary(shell.settings(ctx.cwd))}`, false);
-	/** A row for each control that applies now, each opening its choices. A choice is saved at once and starts nothing.
+	}, undefined, false);
+	/** A row for each control that applies now. Tab moves it to its next choice, saved at once, and starts nothing; the page stays.
 	 * ACCEPT (before the first work request) keeps the style shown. */
 	const stylePage = (ctx: Ctx, crumbs: string[], accept?: () => MenuAction) => page(ctx, crumbs, () => {
 		const settings = shell.settings(ctx.cwd);
 		return [
 			...(accept ? [{ label: "Use this style", action: accept }, { label: SEPARATOR }] : []),
-			...controlsFor(settings).flatMap((key) => [...(key === "create" ? [{ label: SEPARATOR }] : []),
-				{ label: `${STYLE[key].label}: ${valueOf(settings, key)}`, action: () => styleChoice(ctx, [...crumbs, STYLE[key].label], key) }]),
+			...controlsFor(settings).flatMap((key) => [...(key === "create" ? [{ label: SEPARATOR }] : []), styleRow(ctx, key, settings)]),
 		];
-	}, undefined, false); // The rows say it all; the fixed Run tests row explains itself when chosen.
-	function styleChoice(ctx: Ctx, crumbs: string[], key: keyof Settings) {
-		if (key === "run" && shell.settings(ctx.cwd).create === "tdd") return ctx.ui.notify(TDD_RUN, "info"); // Fixed by TDD: said, not offered.
-		return page(ctx, crumbs, () => {
-			const current = shell.settings(ctx.cwd)[key];
-			return Object.entries(STYLE[key].values).map(([value, text]) => ({ label: `${text}${value === current ? " (current)" : ""}`,
-				action: (): MenuAction => { saveStyle(ctx, { [key]: value } as Partial<Settings>); return "parent"; } }));
-		}, () => STYLE[key].about, false);
+	}, undefined, false);
+	/** Tab cycles a row (marked TOGGLE); Run tests is fixed while TDD is chosen, so it is said, not offered. */
+	function styleRow(ctx: Ctx, key: keyof Settings, settings: Settings): MenuRow {
+		if (key === "run" && settings.create === "tdd") return { label: `${STYLE.run.label}: ${valueOf(settings, key)}`, action: () => ctx.ui.notify(TDD_RUN, "info") };
+		return { label: `${STYLE[key].label}: ${valueOf(settings, key)}${TOGGLE}`, action: () => {
+			const values = Object.keys(STYLE[key].values), current = shell.settings(ctx.cwd)[key];
+			saveStyle(ctx, { [key]: values[(values.indexOf(current) + 1) % values.length] } as Partial<Settings>);
+		} };
 	}
 	/** Saving is the user's choice of style, so the first work request will not ask again. */
 	function saveStyle(ctx: Ctx, change: Partial<Settings> = {}) {

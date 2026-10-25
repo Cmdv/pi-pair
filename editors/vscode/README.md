@@ -140,11 +140,23 @@ A bad later file/range retains the previous presentation. The protocol's
 single-note `annotate` upserts only that owner's matching ID without opening a
 source view; batch `present` replaces its notes. The source, not a copied code
 renderer, retains syntax colouring and native theme/accessibility controls.
-Pair does not create native comment cards or add notes to language-tooling
-hovers. No `comments.openView` override is needed.
+Each note is also a native comment on its code, as plain text (never Markdown,
+links or commands) and never added to language-tooling hovers. Only the note
+you are looking at has its comment open; moving through the notes opens the
+next one and closes the last. Comment title buttons reply, check your changes,
+mark the note done (resolved) or not, and dismiss it. VS Code opens its
+Comments panel the first time a file with comments opens in a session; set
+`comments.openView` to `never` to keep it closed. Requires VS Code 1.140 or
+later.
 
-In the lower pane, click a location or use **Previous/Next** (also ↑/↓ or n/p).
-**Enter** keeps the source tab open. **Dismiss** removes the selected note;
+The lower pane has two screens, like Pair's menus. **← Requests** lists the
+requests that left notes, oldest first, with their note and done counts:
+**Enter** opens one and **Check request** checks your saved changes against its
+open guidance. A request's notes open on their own list; a note revised from
+the chat opens on itself. There, click a location or use **Previous/Next** (also
+↑/↓ or n/p). **Enter** keeps the source tab open. **Check** (c) checks one note,
+**Done** (x) marks it done, greyed and unhighlighted but still listed, and ←
+goes back to the requests. **Dismiss** removes the selected note;
 **Clear** clears that session's notes and temporary highlights and releases only
 its clean, unpinned preview tabs. Clearing the last session closes the empty pane;
 other sessions' notes, kept tabs and dirty files are preserved. Hiding the pane

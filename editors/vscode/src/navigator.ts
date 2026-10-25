@@ -8,28 +8,50 @@ type Store = ReturnType<typeof presentationMethods>;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 
 /** Only known owner/note ids cross the webview boundary; never paths, commands, prompts or source writes. */
-export function navigationAction(value: unknown, store: Store): { action: string; owner: string; id?: string; scroll?: number } {
+export type NavigationAction = { action: string; owner: string; id?: string; scroll?: number; group?: number };
+export function navigationAction(value: unknown, store: Store): NavigationAction {
 	if (!object(value) || typeof value.owner !== "string" || typeof value.action !== "string"
-		|| Object.keys(value).some((key) => !["owner", "action", "id", "scroll"].includes(key))) throw new Error("Invalid locations action.");
+		|| Object.keys(value).some((key) => !["owner", "action", "id", "scroll", "group"].includes(key))) throw new Error("Invalid locations action.");
 	const state = store.states.get(value.owner);
 	if (!state) throw new Error("This Pair session is no longer connected.");
-	if (["select", "keep", "dismiss", "reply", "check"].includes(value.action)) {
+	if (value.action === "open") {
+		if (value.id !== undefined || value.scroll !== undefined || ![...state.notes.values()].some((entry) => (entry.group ?? 0) === value.group)) throw new Error("This request has no notes now.");
+	} else if (value.group !== undefined) throw new Error("Invalid locations action.");
+	else if (["select", "keep", "dismiss", "reply", "check", "done"].includes(value.action)) {
 		if (typeof value.id !== "string" || !state.notes.has(value.id) || value.scroll !== undefined) throw new Error("This note is no longer available.");
-	} else if (value.id !== undefined || !["owner", "next", "previous", "clear", "scroll"].includes(value.action)) throw new Error("Invalid locations action.");
+	} else if (value.id !== undefined || !["owner", "next", "previous", "clear", "scroll", "requests", "checkRequest"].includes(value.action)) throw new Error("Invalid locations action.");
 	if (value.action === "scroll" ? !Number.isFinite(value.scroll) || Number(value.scroll) < 0 : value.scroll !== undefined) throw new Error("Invalid locations scroll position.");
-	return value as { action: string; owner: string; id?: string; scroll?: number };
+	return value as NavigationAction;
+}
+const groupOf = (entry?: Location) => entry?.group ?? 0;
+/** STATE's requests that left notes, oldest first. */
+function requestsOf(store: Store, state: Presentation) {
+	const groups = new Map<number, { group: number; prompt: string; notes: number; done: number; checkable: boolean; first: string }>();
+	for (const [id, entry] of store.ordered(state)) {
+		const group = groups.get(groupOf(entry)) ?? { group: groupOf(entry), prompt: entry.prompt ?? "Notes", notes: 0, done: 0, checkable: false, first: id };
+		group.notes++; if (entry.done) group.done++;
+		if (entry.kind === "guidance" && !entry.done) group.checkable = true;
+		groups.set(group.group, group);
+	}
+	return [...groups.values()];
 }
 
-export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri, store: Store, reply: (owner: string, id: string) => Promise<void>, noteAction: (owner: string, id: string, action: "check" | "dismiss") => Promise<void>) {
+export type NoteAction = "check" | "check_prompt" | "done" | "undone" | "dismiss";
+/** Two screens, like Pair's menus: the requests that left notes, and one request's notes. */
+export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri, store: Store, reply: (owner: string, id: string) => Promise<void>, noteAction: (owner: string, id: string, action: NoteAction) => Promise<void>) {
 	let panel: VSCode.WebviewPanel | undefined, sourceGroup: VSCode.TabGroup | undefined, navigatorGroup: VSCode.TabGroup | undefined;
 	let owner: string | undefined, disposed = false, opening: Promise<void> | undefined, queue = Promise.resolve();
 	let composer: { token: string; owner: string; id: string; entry: Location; input: ReplyInput; change: VSCode.EventEmitter<string>; accept: VSCode.EventEmitter<void> } | undefined;
 	const scroll = new Map<string, number>();
+	/** Set while the requests list shows, with the request selected there. */
+	let listing: { owner: string; group: number } | undefined;
 	const report = (error: unknown) => void vscode.window.showErrorMessage(`Pi Pair locations: ${(error as Error).message}`);
 	const liveGroup = (group?: VSCode.TabGroup) => !!group && vscode.window.tabGroups.all.includes(group);
+	/** The selected note's request's notes, in order. */
 	function locations(state?: Presentation) {
-		return state ? [...state.notes].sort(([, a], [, b]) => a.source.path.localeCompare(b.source.path)
-			|| a.source.start_line - b.source.start_line || a.source.end_line - b.source.end_line) : [];
+		if (!state) return [];
+		const group = groupOf(state.notes.get(state.selected ?? "") ?? store.ordered(state)[0]?.[1]);
+		return store.ordered(state).filter(([, entry]) => groupOf(entry) === group);
 	}
 	function render() {
 		if (!panel || disposed) return;
@@ -37,14 +59,19 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 		else if (!owner || !store.states.get(owner)?.notes.size) owner = [...store.states.values()].find((value) => value.notes.size)?.owner.id;
 		if (!owner) { panel.dispose(); return; }
 		const state = store.states.get(owner), entries = locations(state);
+		const requests = state ? requestsOf(store, state) : [], current = requests.find((item) => item.group === groupOf(state?.notes.get(state.selected ?? "") ?? entries[0]?.[1]));
+		if (listing && (listing.owner !== owner || composer)) listing = undefined;
+		if (listing && !requests.some((item) => item.group === listing!.group)) listing.group = requests.at(-1)?.group ?? 0;
 		const selected = composer?.id ?? state?.selected ?? entries[0]?.[0];
 		const entry = composer?.entry ?? (selected ? state?.notes.get(selected) : undefined);
 		const replaced = !!composer && state?.notes.get(composer.id) !== composer.entry;
 		const owners = [...store.states.values()].filter((value) => value.notes.size).map((value, index) => ({ id: value.owner.id, label: `Session ${index + 1}` }));
 		if (composer && !owners.some((value) => value.id === owner)) owners.push({ id: owner, label: "Disconnected / cleared session" });
 		void panel.webview.postMessage({ type: "locations", owner, selected, scroll: scroll.get(owner) ?? 0, owners,
+			screen: listing ? "requests" : "notes", request: current ?? null,
+			requests: requests.map(({ first: _first, ...item }) => ({ ...item, selected: item.group === listing?.group })),
 			rows: entries.map(([id, entry], index) => ({ id, path: entry.source.path, start: entry.source.start_line, end: entry.source.end_line,
-				position: index + 1, preview: entry.text.replace(/\s+/g, " ").slice(0, 160), error: entry.warning || entry.unavailable || entry.stale, unavailable: !!entry.unavailable, guidance: entry.kind === "guidance" })),
+				position: index + 1, preview: entry.text.replace(/\s+/g, " ").slice(0, 160), error: entry.warning || entry.unavailable || entry.stale, unavailable: !!entry.unavailable, guidance: entry.kind === "guidance", done: !!entry.done })),
 			note: entry && "note" in entry.source ? { path: entry.source.path, start: entry.source.start_line, end: entry.source.end_line,
 				text: entry.source.note, error: entry.warning || entry.unavailable || entry.stale } : null,
 			reply: composer ? { token: composer.token, value: composer.input.value, busy: composer.input.busy, enabled: composer.input.enabled,
@@ -116,9 +143,13 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${created.webview.cspSource}; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${style}"></head><body>
 <header><label id="session-picker" hidden><select id="owners" aria-label="Pi session"></select></label>
+<button data-action="requests" data-screen="notes" title="Back to the requests (←)">← Requests</button>
 <span id="position" aria-live="polite"></span><nav aria-label="Locations">
-<button data-action="previous" title="Previous note (↑)">Previous</button><button data-action="next" title="Next note (↓)">Next</button>
-<button data-action="reply">Reply</button><button data-action="check">Check my changes</button><button data-action="dismiss">Dismiss</button><button data-action="clear">Close</button></nav></header>
+<button data-action="previous" title="Previous (↑)">Previous</button><button data-action="next" title="Next (↓)">Next</button>
+<button data-action="open" data-screen="requests" title="Open this request's notes (Enter)">Open</button>
+<button data-action="reply" data-screen="notes">Reply</button><button data-action="check" data-screen="notes" title="Check my changes against this note (c)">Check</button>
+<button data-action="checkRequest" title="Check my changes against this request's open guidance">Check request</button>
+<button data-action="done" data-screen="notes" title="Mark done or not done (x)">Done</button><button data-action="dismiss" data-screen="notes">Dismiss</button><button data-action="clear">Close</button></nav></header>
 <p id="status" role="status" hidden></p>
 <main><div id="locations" role="listbox" aria-label="Annotated code locations" tabindex="0"></div>
 <section id="detail" aria-label="Selected note"><div id="note-reader" tabindex="0" role="document" aria-label="Note explanation">
@@ -127,7 +158,7 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 <textarea id="reply-text" placeholder="Write a reply…" rows="3"></textarea><p id="reply-error" role="alert" hidden></p>
 <div class="reply-actions"><button id="reply-send" title="Send reply and referenced code (Ctrl/Cmd+Enter)">Send</button>
 <button id="reply-cancel" title="Cancel and retain draft">Esc</button></div><small id="reply-context"></small></section></section></main>
-<footer>↑/↓ preview · Enter keep · r reply · c check · d dismiss · Esc close</footer>
+<footer><span data-screen="notes">↑/↓ preview · Enter keep · r reply · c check · C check request · x done · d dismiss · ← requests · Esc close</span><span data-screen="requests">↑/↓ move · Enter open · c check my changes · Esc close</span></footer>
 <script nonce="${nonce}" src="${script}"></script></body></html>`;
 		created.onDidDispose(() => { clearTimeout(deadline); rejectReady(new Error("Locations were closed while opening.")); if (panel === created) { panel = undefined; navigatorGroup = undefined; composer?.input.hide(); } });
 		created.onDidChangeViewState(() => { if (panel === created && created.visible) render(); });
@@ -147,7 +178,7 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 				}
 				const action = navigationAction(message, store);
 				if (action.action === "scroll") { scroll.set(action.owner, action.scroll!); return; }
-				await act(action.action, action.owner, action.id);
+				await act(action.action, action.owner, action.id, action.group);
 			}).catch((error) => { void created.webview.postMessage({ type: "error", text: (error as Error).message }); });
 		});
 		try {
@@ -175,15 +206,35 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 	async function reveal(id?: string, focus = true) {
 		const chosen = id ?? owner ?? [...store.states.values()].find((state) => state.notes.size)?.owner.id;
 		if (!chosen) throw new Error("There are no annotated locations to reopen.");
+		listing = undefined; // Shown notes open on their own request's list.
 		if (opening) await opening;
 		opening = setup(chosen, focus);
 		try { await opening; } finally { opening = undefined; }
 	}
-	async function act(action: string, session = owner, id?: string) {
+	async function act(action: string, session = owner, id?: string, group?: number) {
 		if (composer) throw new Error("Finish or cancel the current reply before changing notes.");
 		const state = session ? store.states.get(session) : undefined;
 		if (!state) throw new Error("Choose a connected session with notes.");
 		owner = session;
+		const requests = requestsOf(store, state), here = groupOf(state.notes.get(state.selected ?? ""));
+		if (action === "requests") { listing = { owner: session!, group: here }; render(); return; }
+		const list = listing?.owner === session ? listing : undefined;
+		if (list && (action === "next" || action === "previous")) {
+			const index = requests.findIndex((item) => item.group === list.group);
+			list.group = requests[Math.max(0, Math.min(requests.length - 1, index + (action === "next" ? 1 : -1)))]?.group ?? list.group;
+			render(); return;
+		}
+		if (action === "checkRequest") {
+			const request = requests.find((item) => item.group === (list ? list.group : here));
+			if (!request) throw new Error("This request has no notes now.");
+			await noteAction(session!, request.first, "check_prompt"); render(); return;
+		}
+		if (action === "open") {
+			listing = undefined;
+			id = requests.find((item) => item.group === group)?.first;
+			if (!id) throw new Error("This request has no notes now.");
+			action = "select";
+		}
 		if (action === "owner") {
 			if (state.selected) await store.select(session!, state.selected);
 			render(); return;
@@ -199,9 +250,13 @@ export function createNavigator(vscode: typeof VSCode, extensionUri: VSCode.Uri,
 		if (!id || !state.notes.has(id)) return;
 		if (action === "reply") { await reply(session!, id); return; }
 		if (action === "check") { await noteAction(session!, id, "check"); render(); return; }
+		if (action === "done") { await noteAction(session!, id, state.notes.get(id)!.done ? "undone" : "done"); render(); return; }
 		if (action === "dismiss") {
+			const ids = locations(state).map(([key]) => key), next = ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1];
 			await noteAction(session!, id, "dismiss");
-			if (state.selected) await store.select(session!, state.selected);
+			// The request's next note; with none left, back to the requests.
+			if (next && state.notes.has(next)) await store.select(session!, next);
+			else if (state.notes.size) listing = { owner: session!, group: here };
 			render(); return;
 		}
 		if (!liveGroup(sourceGroup)) throw new Error("The source group is unavailable; reopen locations.");

@@ -27,6 +27,7 @@
 (defvar evil-state)
 ;; Defined in modules that load after this one, or in pi.el, which loads them all.
 (declare-function pi--display-rows "pi" (window))
+(declare-function pi-pair--note-action "pi-pair" (session args))
 (defvar pi-side)
 
 ;; ── Faces ───────────────────────────────────────────────────────────────
@@ -41,6 +42,28 @@
 (defface pi-note-popup '((t :inherit (pi-tool-pending default)))
   "Note body tint, including the last-resort echo-area note."
   :group 'pi)
+
+(defface pi-note-key '((t :inherit error))
+  "A key named in the notes list's footer, such as the r of reply."
+  :group 'pi)
+
+(face-spec-set 'pi-note-key '((t :inherit error)) 'face-defface-spec)
+
+(defun pi--keys-hint (keys)
+  "Return KEYS, a list of (KEY . LABEL), as footer text with each key coloured.
+A one-letter key that is its label's first letter is coloured in the word."
+  (mapconcat (lambda (entry)
+               (let ((key (car entry)) (label (cdr entry)))
+                 (if (and (= (length key) 1) (eq (aref key 0) (aref label 0)))
+                     (concat (propertize key 'face 'pi-note-key) (substring label 1))
+                   (concat (propertize key 'face 'pi-note-key) " " label))))
+             keys " · "))
+
+(defun pi--note-plain (text)
+  "Return TEXT without Markdown fence lines, which a note box shows literally."
+  (string-join (seq-remove (lambda (line) (string-match-p "\\`[ \t]*```[[:alnum:]_+-]*[ \t]*\\'" line))
+                           (split-string text "\n"))
+               "\n"))
 
 ;; ── Showing code ────────────────────────────────────────────────────────
 
@@ -355,6 +378,7 @@ CREATED means this source window was split solely for the preview."
   :doc "Temporary controls while an annotation note is visible."
   "r" #'pi-note-reply
   "c" #'pi-note-check
+  "x" #'pi-note-toggle-done
   "d" #'pi-note-dismiss
   "l" #'pi-note-list
   "C-g" #'pi-note-close)
@@ -380,6 +404,8 @@ CREATED means this source window was split solely for the preview."
     (let ((notes (seq-filter
                   (lambda (o)
                     (and (overlay-buffer o)
+                         ;; Done notes open only from the list, not by moving through the code.
+                         (or (not (overlay-get o 'pi-done)) (eq o pi--note-active))
                          (<= (point-min) (overlay-start o) (point) (overlay-end o) (point-max))
                          ;; Include zero-width notes and EOF on a non-newline last line.
                          (or (< (point) (overlay-end o))
@@ -450,12 +476,10 @@ floating frame is gone."
   (add-hook 'window-selection-change-functions #'pi--note-leave)
   (add-hook 'window-buffer-change-functions #'pi--note-leave))
 
-(defconst pi--note-controls "r reply · c check my changes · d dismiss · l list · C-g close/open")
-
 (define-derived-mode pi-note-view-mode special-mode "Pi note"
-  "Read a note in a source-local pane, with the usual note controls."
+  "Read a note in a source-local pane.  Its keys are named in the notes list."
   (setq pi--context-title "Pi note · "
-        pi--context-controls (concat pi--note-controls " · Esc close"))
+        pi--context-controls "")
   (add-hook 'window-size-change-functions #'pi--fit-context nil t))
 
 (define-key pi-note-view-mode-map (kbd "<escape>") #'pi-note-close)
@@ -602,9 +626,8 @@ the session's border colour, as above and below the prompt."
          ;; wrap without fringes, as in `pi--border-width'.
          (usable (max 20 (- (window-body-width) gutter 1)))
          (lines (pi--note-wrap text (min 72 (- usable 2))))
-         ;; ponytail: clipped at 15 rows, keeping the last (the keys); r opens a composer with the range.
-         (keys (length (pi--note-wrap pi--note-controls (min 72 (- usable 2)))))
-         (lines (if (nthcdr 15 lines) (append (seq-take lines (- 13 keys)) '("\u2026" "") (last lines keys)) lines))
+         ;; ponytail: clipped at 15 rows with an ellipsis; the whole note is in the notes list's pane.
+         (lines (if (nthcdr 15 lines) (append (seq-take lines 14) '("\u2026")) lines))
          ;; A box as wide as its content, not a band across the window.
          (width (min usable (+ 2 (apply #'max (mapcar #'string-width lines)))))
          (rows (mapcar (lambda (line)
@@ -641,9 +664,10 @@ echo area is the last resort when the code is not visible."
   (pi--note-hide)
   (setq pi--note-active overlay pi--note-window (selected-window)
         pi--note-explicit explicit)
-  (let* ((text (concat (when-let ((warning (overlay-get overlay 'pi-warning)))
-                         (unless (string-empty-p warning) (concat warning "\n\n")))
-                       (overlay-get overlay 'pi-note)))
+  (let* ((text (pi--note-plain
+                (concat (when-let ((warning (overlay-get overlay 'pi-warning)))
+                          (unless (string-empty-p warning) (concat warning "\n\n")))
+                        (overlay-get overlay 'pi-note))))
          (buffer (overlay-buffer overlay))
          (source (if (eq (window-buffer) buffer) (selected-window)
                    (get-buffer-window buffer)))
@@ -653,15 +677,13 @@ echo area is the last resort when the code is not visible."
     (setq pi--note-popup
           (when (window-live-p source)
             (with-selected-window source
-              ;; The keys end every popup, so answering a note (r) is as visible as the note.
-              (let ((shown (concat text "\n\n" pi--note-controls)))
-                (or (condition-case nil (pi--note-tip shown anchor) (error nil))
-                    (condition-case nil (pi--note-inline shown anchor) (error nil)))))))
+              ;; Only the note: its keys are named once, in the notes list below.
+              (or (condition-case nil (pi--note-tip text anchor) (error nil))
+                  (condition-case nil (pi--note-inline text anchor) (error nil))))))
     (unless pi--note-popup
       (setq pi--note-echo
             (concat (propertize "Pi note" 'face '(bold pi-note-popup))
-                    "\n\n" text "\n\n"
-                    (propertize pi--note-controls 'face '(pi-footer-dim pi-note-popup))))
+                    "\n\n" text))
       (let ((message-log-max nil)) (message "%s" pi--note-echo))))
   (if (eq (window-buffer pi--note-window) (overlay-buffer overlay))
       (pi--note-bind-keys overlay pi-note-map)
@@ -757,19 +779,40 @@ the list.  Otherwise dismiss the note entirely."
             pi--note-explicit explicit pi--note-closed t)
       (pi--note-bind-keys overlay pi-note-closed-map))))
 
-(defun pi--notes-sorted (session)
-  "Return SESSION's notes in file/line order, including closed preview files."
+(defun pi--note-group (note)
+  "Return the number of the request that left NOTE; 0 for notes without one."
+  (or (overlay-get note 'pi-group) 0))
+
+(defun pi--notes-sorted (session &optional group)
+  "Return SESSION's notes by request, then file and line.
+Notes in closed preview files count.  GROUP limits them to one request's."
   (let ((notes (hash-table-values (pi-pair-annotations session))))
     (mapc #'pi--note-save-location notes)
-    (sort notes
+    (sort (if group (seq-filter (lambda (note) (= (pi--note-group note) group)) notes) notes)
           (lambda (a b)
-            (let* ((a (overlay-get a 'pi-location)) (b (overlay-get b 'pi-location))
+            (let* ((ga (pi--note-group a)) (gb (pi--note-group b))
+                   (a (overlay-get a 'pi-location)) (b (overlay-get b 'pi-location))
                    (fa (alist-get 'path a)) (fb (alist-get 'path b)))
-              (if (equal fa fb)
-                  (if (= (alist-get 'start_line a) (alist-get 'start_line b))
-                      (< (alist-get 'end_line a) (alist-get 'end_line b))
-                    (< (alist-get 'start_line a) (alist-get 'start_line b)))
-                (string< fa fb)))))))
+              (cond ((/= ga gb) (< ga gb))
+                    ((equal fa fb)
+                     (if (= (alist-get 'start_line a) (alist-get 'start_line b))
+                         (< (alist-get 'end_line a) (alist-get 'end_line b))
+                       (< (alist-get 'start_line a) (alist-get 'start_line b))))
+                    (t (string< fa fb))))))))
+
+(defun pi--notes-groups (session)
+  "Return SESSION's requests as (GROUP PROMPT NOTES), oldest first."
+  (let (groups)
+    (dolist (note (pi--notes-sorted session))
+      (if (eql (pi--note-group note) (caar groups))
+          (push note (nth 2 (car groups)))
+        (push (list (pi--note-group note) (or (overlay-get note 'pi-prompt) "Notes") (list note)) groups)))
+    (nreverse (mapcar (lambda (group) (list (nth 0 group) (nth 1 group) (nreverse (nth 2 group)))) groups))))
+
+(defun pi--notes-latest (session)
+  "Return the first note of SESSION's latest request, or nil."
+  (when-let ((notes (pi--notes-sorted session)))
+    (car (pi--notes-sorted session (apply #'max (mapcar #'pi--note-group notes))))))
 
 (defun pi--note-visit (note)
   "Show NOTE's buffer in the selected window, point at its start, then its note."
@@ -801,8 +844,15 @@ the list.  Otherwise dismiss the note entirely."
     (unless (eq next current) (pi--note-visit next))))
 
 ;; ── Locations pane ───────────────────────────────────────
+;; Two screens, like Pair's menus: the requests that left notes, oldest first,
+;; and one request's notes.  RET goes into a request, ← back to the list.
 
-(defconst pi--locations-controls "n/p preview · RET keep/open · r reply · c check my changes · d dismiss · Esc close")
+(defconst pi--locations-controls
+  (pi--keys-hint '(("n/p" . "preview") ("RET" . "keep/open") ("r" . "reply") ("c" . "check") ("C" . "Check request")
+                   ("x" . "done") ("d" . "dismiss") ("←" . "requests") ("Esc" . "close"))))
+
+(defconst pi--locations-requests-controls
+  (pi--keys-hint '(("n/p" . "move") ("RET" . "open") ("c" . "check") ("Esc" . "close"))))
 
 (defvar-keymap pi-locations-mode-map
   :doc "Keys for the annotation locations pane."
@@ -815,13 +865,20 @@ the list.  Otherwise dismiss the note entirely."
   "C-p" #'pi-locations-previous
   "<up>" #'pi-locations-previous
   "RET" #'pi-locations-visit
+  "<right>" #'pi-locations-visit
+  "l" #'pi-locations-visit
+  "<left>" #'pi-locations-back
+  "h" #'pi-locations-back
   "r" #'pi-locations-reply
-  "c" #'pi-note-check
+  "c" #'pi-locations-check
+  "C" #'pi-locations-check-request
+  "x" #'pi-locations-toggle-done
   "d" #'pi-locations-dismiss
   "<escape>" #'pi-locations-quit)
 
 (define-derived-mode pi-locations-mode special-mode "Pi locations"
-  "Pi's annotations grouped by file; the window above follows the selection.
+  "Pi's notes: the requests that left them, or one request's notes.
+The window above follows the selected note.
 \\{pi-locations-mode-map}"
   (setq-local truncate-lines t
               pi--context-title "Pi notes · "
@@ -840,6 +897,9 @@ the list.  Otherwise dismiss the note entirely."
 
 (defvar-local pi--locations-selection nil
   "Overlay painting the selected row with the code-highlight colour.")
+
+(defvar-local pi--locations-group nil
+  "The request whose notes this pane lists, or nil for the list of requests.")
 
 (defun pi--locations-mark ()
   "Keep the selected row painted with the same blue as highlighted code."
@@ -871,47 +931,65 @@ the list.  Otherwise dismiss the note entirely."
             (buffer-list)))
 
 (defun pi--locations-row (note)
-  "Return NOTE's saved range and code row without opening its file."
+  "Return NOTE's row: done mark, file, saved range and its note's first line."
   (let* ((location (overlay-get note 'pi-location))
-         (start (alist-get 'start_line location)) (end (alist-get 'end_line location)))
-    (concat "  "
-            (propertize (if (> end start) (format "%d–%d" start end)
-                          (number-to-string start)) 'face 'pi-hint)
-            "  " (overlay-get note 'pi-code) "\n")))
+         (start (alist-get 'start_line location)) (end (alist-get 'end_line location))
+         (row (concat (if (overlay-get note 'pi-done) "✓ " "  ")
+                      (file-name-nondirectory (alist-get 'path location)) " "
+                      (propertize (if (> end start) (format "%d–%d" start end)
+                                    (number-to-string start)) 'face 'pi-hint)
+                      "  " (car (split-string (overlay-get note 'pi-note) "\n")) "\n")))
+    (when (overlay-get note 'pi-done) (add-face-text-property 0 (length row) 'shadow t row))
+    (propertize row 'pi-row note 'pi-location note 'help-echo (alist-get 'path location))))
+
+(defun pi--locations-request-row (group prompt notes)
+  "Return the row for request GROUP called PROMPT, which left NOTES."
+  (let* ((done (seq-count (lambda (note) (overlay-get note 'pi-done)) notes))
+         (row (concat "  " (format "\"%s\"" prompt) "  "
+                      (propertize (format "%d note%s%s" (length notes) (if (cdr notes) "s" "")
+                                          (cond ((zerop done) "")
+                                                ((= done (length notes)) " · done")
+                                                (t (format " · %d done" done))))
+                                  'face 'pi-hint)
+                      "\n")))
+    (when (= done (length notes)) (add-face-text-property 0 (length row) 'shadow t row))
+    (propertize row 'pi-row group 'pi-group group)))
 
 (defun pi--locations-render (session)
-  "Fill the current pane buffer with SESSION's annotations grouped by file."
-  (let ((inhibit-read-only t)
-        (notes (pi--notes-sorted session))
-        (files 0)
-        file)
+  "Fill the current pane buffer with SESSION's requests, or one request's notes."
+  (let ((inhibit-read-only t))
     (erase-buffer)
-    (dolist (note notes)
-      (let ((name (alist-get 'path (overlay-get note 'pi-location))))
-        (unless (equal name file)
-          (setq file name files (1+ files))
-          (insert (propertize name 'face 'pi-tool-title) "\n"))
-        (insert (propertize (pi--locations-row note) 'pi-location note))))
-    (setq pi--context-label
-          (format "%d note%s in %d file%s" (length notes) (if (= (length notes) 1) "" "s")
-                  files (if (= files 1) "" "s")))
+    (if-let ((group pi--locations-group))
+        (let ((notes (pi--notes-sorted session group)))
+          (mapc (lambda (note) (insert (pi--locations-row note))) notes)
+          (setq pi--context-controls pi--locations-controls
+                pi--context-label (format "\"%s\" · %d note%s"
+                                          (or (and notes (overlay-get (car notes) 'pi-prompt)) "Notes")
+                                          (length notes) (if (cdr notes) "s" ""))))
+      (let ((groups (pi--notes-groups session)))
+        (pcase-dolist (`(,group ,prompt ,notes) groups)
+          (insert (pi--locations-request-row group prompt notes)))
+        (setq pi--context-controls pi--locations-requests-controls
+              pi--context-label (format "%d request%s" (length groups) (if (cdr groups) "s" "")))))
     (set-buffer-modified-p nil)
     (goto-char (point-min))))
 
-(defun pi--locations-select (&optional note)
-  "Put point on NOTE's row, or the first row; return the row's annotation."
-  (goto-char (or (and note (text-property-any (point-min) (point-max) 'pi-location note))
-                 (next-single-property-change (point-min) 'pi-location)
+(defun pi--locations-select (&optional row)
+  "Put point on ROW (a note, or a request's group), or the first row; return it."
+  (goto-char (or (and row (text-property-any (point-min) (point-max) 'pi-row row))
+                 (text-property-not-all (point-min) (point-max) 'pi-row nil)
                  (point-min)))
   (when-let ((window (get-buffer-window (current-buffer))))
     (set-window-point window (point)))
   (pi--locations-mark)
-  (get-text-property (point) 'pi-location))
+  (get-text-property (point) 'pi-row))
 
 (defun pi--locations-open (session &optional note)
-  "Show SESSION's locations below the selected window; return the pane's window.
-NOTE, when given, starts selected.  The pane never takes focus itself."
-  (let* ((existing (pi--locations-buffer session))
+  "Show SESSION's notes below the selected window; return the pane's window.
+The pane lists NOTE's request with NOTE selected, by default the latest
+request's first note.  The pane never takes focus itself."
+  (let* ((note (or note (pi--notes-latest session)))
+         (existing (pi--locations-buffer session))
          (buffer (or existing
                      (with-current-buffer (generate-new-buffer "*pi locations*")
                        (pi-locations-mode)
@@ -920,6 +998,7 @@ NOTE, when given, starts selected.  The pane never takes focus itself."
     (condition-case err
         (progn
           (with-current-buffer buffer
+            (setq pi--locations-group (and note (pi--note-group note)))
             (pi--locations-render session)
             (pi--locations-select note))
           (let ((window (or (get-buffer-window buffer)
@@ -937,7 +1016,8 @@ NOTE, when given, starts selected.  The pane never takes focus itself."
        (signal (car err) (cdr err))))))
 
 (defun pi--locations-refresh (session)
-  "Redraw SESSION's locations, releasing its previews once no notes remain."
+  "Redraw SESSION's locations, releasing its previews once no notes remain.
+A request whose notes are all gone leaves its list for the list of requests."
   (let ((buffer (pi--locations-buffer session)))
     (if (null (pi--notes-sorted session))
         (progn
@@ -949,22 +1029,25 @@ NOTE, when given, starts selected.  The pane never takes focus itself."
           (pi--preview-prune session))
       (when buffer
         (with-current-buffer buffer
-          (let ((line (line-number-at-pos)) (selected (get-text-property (point) 'pi-location)))
+          (let ((line (line-number-at-pos)) (selected (get-text-property (point) 'pi-row)) back)
+            (when (and pi--locations-group (null (pi--notes-sorted session pi--locations-group)))
+              (setq selected pi--locations-group pi--locations-group nil back t))
             (pi--locations-render session)
-            (if-let ((row (and selected (text-property-any (point-min) (point-max) 'pi-location selected))))
+            (if-let ((row (and selected (text-property-any (point-min) (point-max) 'pi-row selected))))
                 (goto-char row)
               (forward-line (1- line)))
-            (pi--locations-select (or (get-text-property (point) 'pi-location)
-                                      (save-excursion (pi--locations-step -1 t))))))))))
+            (pi--locations-select (or (get-text-property (point) 'pi-row)
+                                      (save-excursion (pi--locations-step -1 t))))
+            (when back (pi--fit-context))))))))
 
 (defun pi--locations-step (step &optional quiet)
-  "Move to the adjacent location row; show it above unless QUIET.
-Return the row's annotation, or nil at the list's edge."
+  "Move to the adjacent row; show its note above unless QUIET.
+Return the row's note or request, or nil at the list's edge."
   (let ((row (save-excursion
                (beginning-of-line)
                (let (found)
                  (while (and (not found) (zerop (forward-line step)))
-                   (when (get-text-property (point) 'pi-location)
+                   (when (get-text-property (point) 'pi-row)
                      (setq found (point))))
                  found))))
     (when row
@@ -973,7 +1056,7 @@ Return the row's annotation, or nil at the list's edge."
         (set-window-point window row))
       (pi--locations-mark)
       (unless quiet (pi--locations-sync))
-      (get-text-property row 'pi-location))))
+      (get-text-property row 'pi-row))))
 
 (defun pi--locations-sync ()
   "Show the selected location in the window above, with its note."
@@ -990,6 +1073,16 @@ Return the row's annotation, or nil at the list's edge."
       (redisplay t)
       (pi--note-show note t))))
 
+(defun pi--locations-screen (group &optional row)
+  "List GROUP's notes, or the requests when GROUP is nil.
+Select ROW and preview its note."
+  (pi--note-hide)
+  (setq pi--locations-group group)
+  (pi--locations-render pi--session)
+  (pi--locations-select row)
+  (pi--fit-context)
+  (pi--locations-sync))
+
 (defun pi-locations-next ()
   "Select the next location; the window above follows."
   (interactive)
@@ -1001,15 +1094,24 @@ Return the row's annotation, or nil at the list's edge."
   (pi--locations-step -1))
 
 (defun pi-locations-visit ()
-  "Keep the selected file open and go to it in the source window."
+  "Open the selected request's notes, or keep the selected note's file.
+On a note, go to its code in the window above."
   (interactive)
-  (let* ((note (or (pi--note-current) (user-error "No location here")))
-         (session (overlay-get note 'pi-session)))
-    (pi--locations-sync)
-    (when-let ((preview (pi--in-transcript session pi--pair-preview)))
-      (with-current-buffer (overlay-buffer note) (pi--preview-keep))
-      (pi--preview-remember preview)
-      (select-window (pi--note-preview-window preview)))))
+  (if-let ((group (get-text-property (point) 'pi-group)))
+      (pi--locations-screen group)
+    (let* ((note (or (pi--note-current) (user-error "No location here")))
+           (session (overlay-get note 'pi-session)))
+      (pi--locations-sync)
+      (when-let ((preview (pi--in-transcript session pi--pair-preview)))
+        (with-current-buffer (overlay-buffer note) (pi--preview-keep))
+        (pi--preview-remember preview)
+        (select-window (pi--note-preview-window preview))))))
+
+(defun pi-locations-back ()
+  "From a request's notes, go back to the list of requests."
+  (interactive)
+  (when-let ((group pi--locations-group))
+    (pi--locations-screen nil group)))
 
 (defun pi-locations-quit ()
   "Close this session's note display and highlights, keeping its stored notes."
@@ -1026,6 +1128,32 @@ Return the row's annotation, or nil at the list's edge."
     (pi--note-hide)
     (pi--reply-to-note note)))
 
+(defun pi-locations-check-request (&optional group)
+  "Check saved changes against the open guidance of request GROUP.
+GROUP defaults to this pane's request."
+  (interactive)
+  (let* ((group (or group pi--locations-group (get-text-property (point) 'pi-group)
+                    (user-error "No request here")))
+         (note (or (car (pi--notes-sorted pi--session group)) (user-error "This request has no notes"))))
+    (pi-pair--note-action pi--session `((phase . "check_prompt") (plan . ,(or (overlay-get note 'pi-plan) :json-null))
+                                        (note . ,(overlay-get note 'pi-id))))))
+
+(defun pi-locations-check ()
+  "Check saved changes: the selected request's open guidance, or the selected note."
+  (interactive)
+  (if-let ((group (get-text-property (point) 'pi-group)))
+      (pi-locations-check-request group)
+    (pi-note-check)))
+
+(defun pi-locations-toggle-done ()
+  "Mark the selected note done, or not done; the list keeps it."
+  (interactive)
+  (let ((buffer (current-buffer)))
+    (pi-note-toggle-done)
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (when (pi--note-current) (pi--locations-sync))))))
+
 (defun pi-locations-dismiss ()
   "Dismiss the selected annotation; keep the list while others remain."
   (interactive)
@@ -1038,8 +1166,10 @@ Return the row's annotation, or nil at the list's edge."
         (when (pi--note-current) (pi--locations-sync))))))
 
 (defun pi-note-list ()
-  "List this connection's annotations below the window, grouped by file.
-Moving the selection shows each location, and its note, in the window above."
+  "List this connection's notes below the window.
+The list is this note's request, or the latest request.  Moving the
+selection shows each location, and its note, in the window above; ← goes
+back to every request that left notes."
   (interactive)
   (let* ((current (pi--note-current))
          (session (if current (overlay-get current 'pi-session) (pi--current-session))))
@@ -1048,6 +1178,23 @@ Moving the selection shows each location, and its note, in the window above."
     (pi--note-hide)
     (select-window (pi--locations-open session current))
     (pi--locations-sync)))
+
+(declare-function pi--pair-control "pi-pair" (command))
+(declare-function pi--pair-active-p "pi-pair" (session))
+
+(defun pi-notes-toggle ()
+  "Open the notes list, or close it while it is open.
+Closing keeps the stored notes.  Opening brings them back from Pair when Emacs
+no longer shows them, and is an empty list when Pair is not active."
+  (interactive)
+  (let* ((session (pi--read-session))
+         (window (when-let ((buffer (pi--locations-buffer session))) (get-buffer-window buffer t))))
+    (cond
+     (window (pi-clear-highlight session) (pi--clear-annotations session '((all . t))))
+     ((pi--notes-sorted session) (select-window (pi--locations-open session)) (pi--locations-sync))
+     ((pi--pair-active-p session)
+      (with-current-buffer (pi-session-transcript session) (pi--pair-control "/pair --control show-notes")))
+     (t (select-window (pi--locations-open session))))))
 
 (defun pi-note-reply ()
   "Open a composer for this note and its moving range; do not send anything."
@@ -1118,18 +1265,18 @@ Recapture the live source at send."
   (or (eq plan :json-null)
       (and (stringp plan) (string-match-p "\\`[a-z0-9]+\\(?:-[a-z0-9]+\\)*\\'" plan))))
 
-(defvar pi-pair--latest (make-hash-table :test #'eq :weakness 'key)
-  "Each session's most recently created or revised note id: Show notes opens it first.")
-
 (defun pi-pair--upsert-note (session args)
   "Validate v2 note ARGS and update its overlay in SESSION without moving focus."
   (pi--adapter-fields args '(plan note))
   (let* ((plan (alist-get 'plan args)) (note (alist-get 'note args))
          (id (alist-get 'id note)) (kind (alist-get 'kind note)))
-    (pi--adapter-fields note (if (assq 'task note) '(id kind path start_line end_line text task)
-                              '(id kind path start_line end_line text)))
+    (pi--adapter-fields note (if (assq 'task note) '(id kind path start_line end_line text group prompt done task)
+                              '(id kind path start_line end_line text group prompt done)))
     (unless (and (pi-pair--note-plan-p plan) (stringp id) (< 0 (length id) 257)
-                 (member kind '("guidance" "change"))
+                 (member kind '("guidance" "explain" "change"))
+                 (natnump (alist-get 'group note))
+                 (stringp (alist-get 'prompt note)) (< 0 (length (string-trim (alist-get 'prompt note)))) (<= (length (alist-get 'prompt note)) 256)
+                 (memq (alist-get 'done note) '(t :json-false))
                  (or (not (assq 'task note)) (and (stringp (alist-get 'task note))
                                                 (string-match-p "\\`[0-9]+\\'" (alist-get 'task note)))))
       (user-error "Invalid note identity"))
@@ -1142,11 +1289,17 @@ Recapture the live source at send."
         (pi--annotate session `((id . ,id) (kind . "note") (path . ,(alist-get 'path note))
                                (start_line . ,(min start last)) (end_line . ,(min end last))
                                (note . ,(alist-get 'text note))))
-        (puthash session id pi-pair--latest)
-        (let ((overlay (gethash id (pi-pair-annotations session))))
+        (let ((overlay (gethash id (pi-pair-annotations session)))
+              (done (eq (alist-get 'done note) t)))
           (overlay-put overlay 'pi-plan plan)
           (overlay-put overlay 'pi-kind kind)
-          (overlay-put overlay 'pi-warning (when (> end last) "This note's location may have moved.")))))))
+          (overlay-put overlay 'pi-group (alist-get 'group note))
+          (overlay-put overlay 'pi-prompt (alist-get 'prompt note))
+          (overlay-put overlay 'pi-done done)
+          ;; Dealt with: no longer highlighted in the code, still listed.
+          (overlay-put overlay 'face (unless done 'pi-note-highlight))
+          (overlay-put overlay 'pi-warning (when (> end last) "This note's location may have moved."))
+          (pi--locations-refresh session))))))
 
 (defun pi-pair--note-warning (note text)
   "Show TEXT on NOTE, without changing its explanation or any draft."
@@ -1163,6 +1316,12 @@ Recapture the live source at send."
                               (note . ,(overlay-get note 'pi-id))))
     (error (pi-pair--note-warning note (error-message-string err))
            (signal (car err) (cdr err)))))
+
+(defun pi-note-toggle-done ()
+  "Mark this note done, or not done: done notes stay listed, unhighlighted."
+  (interactive)
+  (let ((note (or (pi--note-current) (user-error "No note here"))))
+    (pi-pair--act-on-note note (if (overlay-get note 'pi-done) "undone" "done"))))
 
 (defun pi-note-check ()
   "Check saved changes for this guidance note; never save or queue a request."

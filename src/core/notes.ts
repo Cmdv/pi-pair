@@ -1,4 +1,5 @@
-/** Guidance and change notes. A note's id is its identity: updates keep it, other notes and the comparison baselines.
+/** Notes on code: guidance (asks the user to change code; Check my changes compares against it), explanations, and the model's changes.
+ * A note's id is its identity: updates keep it, other notes and the comparison baselines.
  * Notes locate context; their lines are not authoritative current positions. */
 import { randomUUID } from "node:crypto";
 import { Type, type Static } from "typebox";
@@ -7,8 +8,13 @@ import type { Snapshot } from "./precheck.ts";
 
 export const noteSchema = Type.Object({
 	id: Type.String({ minLength: 1, maxLength: 256 }),
-	kind: Type.Union([Type.Literal("guidance"), Type.Literal("change")]),
+	kind: Type.Union([Type.Literal("guidance"), Type.Literal("explain"), Type.Literal("change")]),
 	task: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
+	/** The request that left the note: its place in the order of requests, and what the user asked. Absent on notes saved before groups. */
+	group: Type.Optional(Type.Integer({ minimum: 1 })),
+	prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+	/** The user has dealt with it. Done notes stay listed and out of the default Check. */
+	done: Type.Optional(Type.Literal(true)),
 	path: Type.String(),
 	start_line: Type.Integer({ minimum: 1 }),
 	end_line: Type.Integer({ minimum: 1 }),
@@ -24,7 +30,7 @@ export function checkNote(note: Note, key = note.id): Note {
 	if (key !== note.id) throw new Error(`Note ${key} is stored under another id.`);
 	if (!isProjectPath(note.path) || note.end_line < note.start_line) throw new Error("A note needs a project path and positive inclusive lines.");
 	if (!note.text.trim()) throw new Error("A note needs text.");
-	if (note.kind === "change" && note.baselines) throw new Error("Only guidance notes carry comparison baselines.");
+	if (note.kind !== "guidance" && note.baselines) throw new Error("Only guidance notes carry comparison baselines.");
 	if (note.files && !note.files.every(isProjectPath)) throw new Error("Guidance files must use project paths.");
 	if (note.baselines && !Object.keys(note.baselines).every((path) => isProjectPath(path))) throw new Error("Baselines must use project paths.");
 	return note;
@@ -40,6 +46,24 @@ export function updateNote(notes: Notes, id: string, changes: Partial<Pick<Note,
 	const note = notes[id];
 	if (!note) throw new Error(`There is no note ${id}.`);
 	return { ...notes, [id]: checkNote({ ...note, ...changes }) };
+}
+export function setDone(notes: Notes, id: string, done: boolean): Notes {
+	const note = notes[id];
+	if (!note) throw new Error(`There is no note ${id}.`);
+	const { done: _done, ...rest } = note;
+	return { ...notes, [id]: done ? { ...rest, done: true } : rest };
+}
+/** What a request is called in the notes list: the start of its first line. */
+export function promptLabel(text: string, max = 80) {
+	const line = text.trim().split("\n")[0].replace(/\s+/g, " ") || "Request";
+	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+export const nextGroup = (notes: Notes) => Math.max(0, ...Object.values(notes).map((note) => note.group ?? 0)) + 1;
+/** Guidance a Check covers: not done, in GROUP, or by default in the latest request that left any. */
+export function openGuidance(notes: Note[], group?: number): Note[] {
+	const open = notes.filter((note) => note.kind === "guidance" && !note.done);
+	const chosen = group ?? Math.max(0, ...open.map((note) => note.group ?? 0));
+	return open.filter((note) => (note.group ?? 0) === chosen);
 }
 export function removeNote(notes: Notes, id: string): Notes {
 	const { [id]: _removed, ...rest } = notes;

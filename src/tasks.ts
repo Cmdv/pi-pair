@@ -289,7 +289,7 @@ export function questionItems(text: string): string {
 	return items.join("\n");
 }
 
-/** Append task outlines only; detail is added after the user chooses Generate task brief. */
+/** Append task outlines only: a name with an empty Summary and Questions, which the model then fills in. */
 export function appendTasks(text: string, names: string[], used: Iterable<string> = []): { text: string; ids: string[] } {
 	if (names.some((name) => !name.trim())) throw new Error("A task needs a name.");
 	if (!names.length) return { text, ids: [] };

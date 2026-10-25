@@ -11,7 +11,7 @@ const outline = () => addTasks(newPlan("Retry"), { goal: "Retry failed requests.
 function prepared(plan: Plan, id: string): Plan {
 	let next = writeTask(plan, id, { sections: { Summary: "Summary.", Questions: "- [ ] Q1: Which delay?\n  - Options: fixed | exponential" } }).plan;
 	next = answerQuestions(next, id, { Q1: "exponential" });
-	return writeTask(next, id, { sections: { Task: `Brief for task ${id}.` } }, { createBrief: true }).plan;
+	return writeTask(next, id, { sections: { Task: `Brief for task ${id}.` } }).plan;
 }
 const task = (plan: Plan, id: string) => viewOf(plan).tasks.find((item) => item.id === id)!;
 const questions = (plan: Plan, id: string) => parsePlan(plan.content).tasks.find((item) => item.id === id)!.questions;
@@ -65,13 +65,11 @@ test("a model rewrite cannot replace, drop or renumber a recorded answer", () =>
 	assert.equal(questions(changed, "1")[0].fields.Answer, "fixed");
 });
 
-test("the first brief needs Generate task brief and waits while questions are open", () => {
-	const plan = outline();
-	assert.throws(() => writeTask(plan, "1", { sections: { Task: "Too early." } }), /Generate task brief/);
-	const open = writeTask(plan, "1", { sections: { Task: "Brief.", Questions: "- [ ] Q1: Which delay?" } }, { createBrief: true });
-	assert.equal(open.deferredBrief, true);
-	assert.equal(task(open.plan, "1").hasBrief, false);
-	assert.equal(task(open.plan, "1").openQuestions, 1);
+test("a brief can be drafted with its questions still open, but the task is not ready to settle until they are answered", () => {
+	const open = writeTask(outline(), "1", { sections: { Summary: "Retry.", Task: "Brief.", Questions: "- [ ] Q1: Which delay?" } }).plan;
+	assert.deepEqual([task(open, "1").hasBrief, task(open, "1").openQuestions, task(open, "1").ready], [true, 1, false]);
+	assert.throws(() => approveTask(open, "1"), /open questions/);
+	assert.equal(task(approveTask(answerQuestions(open, "1", { Q1: "fixed" }), "1"), "1").approved, true);
 });
 
 test("content that smuggles structure into a section, and multi-line answers, are neutralised", () => {

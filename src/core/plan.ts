@@ -128,26 +128,20 @@ function mergeQuestions(existing: Item[], raw: string): { items: Item[]; kept: s
 }
 
 export type TaskWrite = { name?: string; sections: Partial<Record<"Summary" | "Task" | "Questions", string>> };
-/** A model write to one task. The first brief needs CREATEBRIEF (the user chose Generate task brief); with open questions the brief waits. */
-export function writeTask(plan: Plan, id: string, input: TaskWrite, { createBrief = false } = {}): { plan: Plan; kept: string[]; deferredBrief: boolean } {
+/** A model write to one task. The brief may come before its questions are answered: it is a draft until they are, and answers bring it in line. */
+export function writeTask(plan: Plan, id: string, input: TaskWrite): { plan: Plan; kept: string[] } {
 	const task = taskOf(plan, id);
 	if (Object.keys(input.sections).some((section) => !(AUTHORING as readonly string[]).includes(section))) throw new Error("Only Summary, Task and Questions can be written.");
 	if (input.name === undefined && !Object.keys(input.sections).length) throw new Error("Send a name or at least one section.");
 	const sections: Partial<Record<Section, string>> = { ...input.sections };
-	let kept: string[] = [], openAfter = task.questions.some((item) => !item.checked);
+	let kept: string[] = [];
 	if (sections.Questions !== undefined) {
 		const merged = mergeQuestions(task.questions, sections.Questions);
 		sections.Questions = renderQuestions(merged.items);
 		kept = merged.kept;
-		openAfter = merged.items.some((item) => !item.checked);
-	}
-	let deferredBrief = false;
-	if (sections.Task !== undefined) {
-		if (!task.sections.Task?.text && !createBrief) throw new Error("The user must choose Generate task brief before the first brief is written. Until then only Summary and Questions can be saved.");
-		if (openAfter) { delete sections.Task; deferredBrief = true; }
 	}
 	const content = updateTask(plan.content, id, { name: input.name, sections });
-	return { plan: content === plan.content ? plan : checked(plan, content, id, sections, input.name), kept, deferredBrief };
+	return { plan: content === plan.content ? plan : checked(plan, content, id, sections, input.name), kept };
 }
 
 /** Add the goal and/or task outlines. A goal change flags impact (see TaskView.goalChanged); it resets nothing. */

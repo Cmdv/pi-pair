@@ -21,7 +21,7 @@ export function seedPlan(cwd: string, { approved = ["1", "2"], extra = [] as str
 	for (const id of ["1", "2"]) {
 		plan = writeTask(plan, id, { sections: { Summary: `Summary ${id}.`, Questions: "- [ ] Q1: Which way?\n  - Options: a | b" } }).plan;
 		plan = answerQuestions(plan, id, { Q1: "a" });
-		plan = writeTask(plan, id, { sections: { Task: `Brief ${id}.` } }, { createBrief: true }).plan;
+		plan = writeTask(plan, id, { sections: { Task: `Brief ${id}.` } }).plan;
 		if (approved.includes(id)) plan = approveTask(plan, id);
 	}
 	const file = planFile(join(cwd, ".pi", "pi-pair", "specs"), "flow");

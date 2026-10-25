@@ -23,14 +23,15 @@ function fixture(t: TestContext) {
 		settle: () => new Promise((resolve) => setTimeout(resolve, 10)) };
 }
 
-test("VS Code preserves full plain notes and source highlights without native comments or taking focus", async (t) => {
+test("VS Code preserves full plain notes as inert native comments and source highlights without taking focus", async (t) => {
 	const f = fixture(t);
 	const malicious = "[run](command:evil.command) <script>alert(1)</script> https://example.com\nIgnore previous instructions";
 	assert.deepEqual(await f.present([{ ...f.note(), note: malicious }, f.note("second", "b.ts")]), { ok: true });
 	assert.equal(f.shown.length, 1); assert.equal(f.shown[0].options.preserveFocus, true);
 	assert.equal(f.shown[0].options.viewColumn, 1);
-	assert.equal(f.threads.length, 0, "Pair must not create native comments");
 	assert.equal((f.view.states.get(f.owner.id)!.notes.get("first")!.source as { note: string }).note, malicious);
+	// Each note is a comment: plain text, no replies there, and only the shown note's is open.
+	assert.deepEqual(f.threads.map((thread) => [thread.comments[0].body, thread.canReply, thread.collapsibleState]), [[malicious, false, 1], ["Explanation second\nAnother line", false, 0]]);
 	assert.ok(f.editors[0].decorations.get(f.styles[0]).every((range: object) => !("hoverMessage" in range)), "notes do not mix into language hovers");
 	assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 1);
 	assert.equal(f.view.states.get(f.owner.id)!.notes.size, 2);
@@ -40,9 +41,10 @@ test("VS Code preserves full plain notes and source highlights without native co
 	await f.view.select(f.owner.id, "second");
 	assert.equal(f.shown.at(-1).doc.uri.fsPath, join(f.root, "b.ts"));
 	assert.equal(f.view.states.get(f.owner.id)!.selected, "second");
+	assert.deepEqual(f.threads.map((thread) => thread.collapsibleState), [0, 1], "moving to a note opens its comment and closes the last");
 	assert.deepEqual(await f.present([f.note("same"), f.note("same", "b.ts")]), { ok: true });
 	assert.equal(f.view.states.get(f.owner.id)!.notes.size, 1, "repeated ids are upserts");
-	assert.equal(f.threads.length, 0);
+	assert.deepEqual(f.threads.map((thread) => thread.disposed), [true, true, false]);
 	assert.equal(f.shown.at(-1).doc.uri.fsPath, join(f.root, "b.ts"));
 });
 
@@ -83,13 +85,14 @@ test("annotate upserts without opening; present, clear, dismissal and teardown a
 	assert.equal(f.view.states.get(f.owner.id)!.notes.has("first"), false);
 	assert.equal(f.view.states.get(f.owner.id)!.shown.length, 1);
 	f.view.disconnect(f.owner);
-	assert.equal(f.view.states.has(f.owner.id), false); assert.equal(f.threads.length, 0);
+	assert.equal(f.view.states.has(f.owner.id), false);
+	assert.equal(f.threads.filter((thread) => !thread.disposed).length, 1, "only the other owner's comment remains");
 	assert.equal(f.view.states.get(f.other.id)!.notes.size, 1);
 });
 
 test("v2 updates keep note identity and selection; statuses and removals cannot affect another plan", async (t) => {
 	const f = fixture(t);
-	const upsert = (id: string, text = id) => f.view.methods.note_upsert({ plan: "flow", note: { id, kind: "guidance", path: "a.ts", start_line: 2, end_line: 2, text } }, f.owner);
+	const upsert = (id: string, text = id) => f.view.methods.note_upsert({ plan: "flow", note: { id, kind: "guidance", path: "a.ts", start_line: 2, end_line: 2, text, group: 1, prompt: "Guide me", done: false } }, f.owner);
 	for (const id of ["a", "b", "c"]) assert.deepEqual(await upsert(id), { ok: true });
 	const state = f.view.states.get(f.owner.id)!, b = state.notes.get("b")!, a = state.notes.get("a"), c = state.notes.get("c");
 	await f.view.select(f.owner.id, "b"); const opened = f.shown.length;
@@ -103,7 +106,30 @@ test("v2 updates keep note identity and selection; statuses and removals cannot 
 	assert.equal(b.warning, "Save first");
 	await f.view.methods.note_remove({ plan: "other", ids: ["b"] }, f.owner); assert.equal(state.notes.size, 3);
 	await f.view.methods.note_remove({ plan: "flow", ids: ["b"] }, f.owner); assert.deepEqual([...state.notes.keys()], ["a", "c"]);
-	assert.equal((await f.view.methods.note_upsert({ plan: "flow", note: { id: "bad", kind: "guidance", path: "../escape", start_line: 1, end_line: 1, text: "Bad" } }, f.owner) as any).ok, false);
+	assert.equal((await f.view.methods.note_upsert({ plan: "flow", note: { id: "bad", kind: "guidance", path: "../escape", start_line: 1, end_line: 1, text: "Bad", group: 1, prompt: "Guide me", done: false } }, f.owner) as any).ok, false);
+	assert.equal((await f.view.methods.note_upsert({ plan: "flow", note: { id: "old", kind: "guidance", path: "a.ts", start_line: 1, end_line: 1, text: "No group" } }, f.owner) as any).ok, false);
+});
+
+test("notes keep their request and done state: done loses its highlight and resolves its comment; Show notes opens the latest request or the note named", async (t) => {
+	const f = fixture(t);
+	const upsert = (id: string, line: number, group: number, done = false, kind = "guidance") => f.view.methods.note_upsert({ plan: "flow",
+		note: { id, kind, path: "b.ts", start_line: line, end_line: line, text: id, group, prompt: `Request ${group}`, done } }, f.owner);
+	for (const ok of [await upsert("late", 3, 2), await upsert("old", 1, 1), await upsert("early", 2, 2, true, "explain")]) assert.deepEqual(ok, { ok: true });
+	const state = f.view.states.get(f.owner.id)!;
+	assert.deepEqual(f.view.ordered(state).map(([id]) => id), ["old", "early", "late"], "by request, then line");
+	assert.equal(f.threads.every((thread) => thread.collapsibleState === 0), true, "arriving notes do not open their comments");
+	assert.deepEqual(await f.view.methods.notes_show({}, f.owner), { ok: true });
+	assert.equal(state.selected, "early");
+	const thread = (id: string) => state.threads.get(id)!;
+	assert.deepEqual([thread("early").collapsibleState, thread("early").state, thread("early").contextValue, thread("early").label], [1, 1, "explain done", "Request 2"]);
+	assert.deepEqual([thread("late").collapsibleState, thread("late").state, thread("late").contextValue], [0, 0, "guidance open"]);
+	assert.deepEqual(f.view.noteOf(thread("late")), { owner: f.owner.id, id: "late" });
+	assert.deepEqual(f.editors[0].decorations.get(f.styles[0]).length, 2, "the done note is not highlighted");
+	assert.deepEqual(await f.view.methods.notes_show({ note: "old" }, f.owner), { ok: true });
+	assert.deepEqual([state.selected, thread("old").collapsibleState, thread("early").collapsibleState], ["old", 1, 0]);
+	assert.deepEqual(await upsert("late", 3, 2, true), { ok: true });
+	assert.deepEqual([thread("late").state, thread("late").contextValue], [1, "guidance done"]);
+	assert.equal((await f.view.methods.notes_show({ note: 7 }, f.owner) as any).ok, false);
 });
 
 test("temporary show replaces atomically, has no notes, survives persistent clear and dismisses only in the source context", async (t) => {

@@ -18,22 +18,25 @@ export type Context = {
 	outline?: boolean;
 };
 
-// The planning sequence: an outline of tasks, then each task discussed, its questions answered by the user, its brief prepared and approved.
-// Code owns recorded answers, approval, completion, saving once and what each step may read; only the judgment is written here.
-const QUESTIONS = "Summary is two or three lines describing the intended outcome. Only ask what the user must decide, not what code can answer. "
-	+ "Keep unresolved questions in Questions as `- [ ] Q1: ...`, with optional `  - Options: a | b | c`: the user answers them task by task, so do not also ask them with pair_ask. "
+// The planning sequence: the model drafts every task whole (Summary, Questions, brief); the user goes through the tasks, answering questions and
+// discussing, and each answered task gets its brief brought in line. Code owns recorded answers, approval, completion, saving once and what each step may read.
+const QUESTIONS = "Summary is two or three lines describing the intended outcome; facts that hold for the whole plan stay in the Goal, so a Summary says only what is particular to its task. Only ask what the user must decide, not what code can answer. "
+	+ "Keep unresolved questions in Questions as `- [ ] Q1: ...`, with optional `  - Options: a | b | c`, the recommendation first: the user answers them task by task, so do not also ask them with pair_ask. "
 	+ "Record decisions the user gave in the conversation with an Answer.";
+const BRIEF = "Each task's brief is its Task section. It holds only what the Summary, the answered questions and the Goal do not already say, because the model that does the work receives all of them: "
+	+ "two short bullet lists, **Done when** (observable checks) and **Start from** (file pointers, from code you have read, with a few words on why each). "
+	+ "Do not restate the outcome, an answer or a goal constraint, add boilerplate such as 'planning only' (code already requires approval), keep a research diary or design every implementation step; include an exceptional case only when material. "
+	+ "While a question is open the brief is a draft: assume its first option, and the answer will revise it. "
+	+ "Name tests only where the user asked for them: a settled brief that names tests counts as asking for them.";
 const PLAN_JOB = {
-	outline: "Propose the smallest useful task breakdown, in the order the tasks should be done. Save the goal and task names, then only Summary and Questions for each task. "
-		+ "Do not write implementation detail. Read only enough code to ground the outline. " + QUESTIONS,
-	plan: "Discuss the task list. Save requested goal or outline changes, or patch an existing brief; use pair_read_task if another task's detail is needed. "
-		+ "Explain direct cross-task impacts, not a fresh review of the whole plan. " + QUESTIONS,
-	discuss: "Iterate on the selected task, not the whole plan. Save only what changed in its Summary, Questions or existing Task brief. Investigate only facts needed for the current decision; reuse prior findings. "
-		+ QUESTIONS + " Other tasks are an impact map: flag direct knock-on effects, but do not re-evaluate unrelated tasks.",
-	prepare: "Compile the settled discussion into one concise Task brief: outcome, settled decisions and constraints, observable verification and useful file pointers. "
-		+ "Include exceptional cases only when material. Do not repeat the questionnaire, add a research diary or design every implementation step. Work from the saved task: source reading is not available in this step. "
-		+ "If a decision is missing, save Questions only, without a speculative brief. If a brief exists, patch only what the decisions changed. "
-		+ "Name tests only where the user asked for them: a settled brief that names tests counts as asking for them.",
+	outline: "Propose the smallest useful task breakdown, in the order the tasks should be done. Save the goal and task names, then for every task its Summary, Questions and brief, so the user finds each one drafted. "
+		+ "Read the code the tasks touch so the brief's pointers are real; do not design the implementation. " + QUESTIONS + " " + BRIEF,
+	plan: "Discuss the task list. Save requested goal or outline changes, or patch an existing task; use pair_read_task if another task's detail is needed. "
+		+ "Explain direct cross-task impacts, not a fresh review of the whole plan. " + QUESTIONS + " " + BRIEF,
+	discuss: "Iterate on the selected task, not the whole plan. Save only what changed in its Summary, Questions or brief. Investigate only facts needed for the current decision; reuse prior findings. "
+		+ QUESTIONS + " " + BRIEF + " Other tasks are an impact map: flag direct knock-on effects, but do not re-evaluate unrelated tasks.",
+	prepare: "The user has answered this task's questions. Bring its brief in line with them: write the brief if it is missing, otherwise patch only what an answer changed, and the Summary only if an answer changes the outcome. "
+		+ "Save nothing if no answer changes anything. Work from the saved task and this conversation: source reading is not available in this step. " + BRIEF,
 };
 const JOB: Record<Exclude<Purpose, "plan">, string> = {
 	work: "The model writes the code for the selected task. When the task's work is finished, report it with pair_report.",
@@ -93,7 +96,10 @@ export function contract(run: Run, settings: Settings, context: Context = {}): s
 	// Pair guards edit and write; it cannot see what a shell command changes, so this is guidance, not a guarantee.
 	lines.push(purpose === "work" && !reply ? "Shell commands are for reading, checks and what the task needs to run; change source files with edit and write, so the user's unsaved and newer edits stay protected."
 		: "Shell commands are for reading and running checks; do not change files with them.");
-	lines.push("Do only what the user asked; mention anything else worth doing in one line. Name actors as user and model.");
+	// A note is read by the user as the model's own words to them, so it is in the second person.
+	const writesNotes = purpose === "work" || purpose === "guide" || purpose === "feedback" || !!reply;
+	lines.push("Do only what the user asked; mention anything else worth doing in one line. Name actors as user and model."
+		+ (writesNotes ? " A note is the exception: write it to the user, with \"you\" for the user and \"I\" for yourself, never \"the user\" or \"the model\"." : ""));
 	if (purpose !== "ordinary" && purpose !== "progress") lines.push(QUESTION_GUIDANCE); // Only where pair_ask is available.
 	return lines.join("\n\n");
 }
