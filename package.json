@@ -16,18 +16,13 @@
     "check": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*",
-    "@gotgenes/pi-permission-system": "^41.0.0",
+    "@earendil-works/pi-coding-agent": "1.3.0",
+    "@earendil-works/pi-tui": "1.3.0",
     "typebox": "*"
-  },
-  "peerDependenciesMeta": {
-    "@gotgenes/pi-permission-system": { "optional": true }
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.3.0",
     "@earendil-works/pi-tui": "1.3.0",
-    "@gotgenes/pi-permission-system": "41.0.0",
     "@types/node": "22.19.19",
     "@types/vscode": "1.140.0",
     "typebox": "1.3.27",

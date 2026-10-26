@@ -1,0 +1,45 @@
+/** Where a message goes, as PAIR-IN-PI.md's Agreed 30 sets it out: its home (fixed when it is sent, from where Pair is), what the
+ * label above the prompt says, the queue of requests waiting for the model, and the places with a reply not yet seen. Pure. */
+export type Place = "home" | "plan" | "task" | "work" | "notes" | "learn" | "talk" | "options";
+/** A message's home: where its reply shows. KEY is talk, plan, work, learn or task:<id>. */
+export type Home = { key: string; label: string; place: Place };
+export const TALK: Home = { key: "talk", label: "Talk", place: "talk" };
+
+/** Where Pair is: the page, the task on a task's page, what the session is on, and whether the place shows its list instead. */
+export type At = { place: Place; task?: { id: string; name: string }; subject?: { title: string; kind: "plan" | "work" | "lesson"; onPlan: boolean; open?: boolean }; listing?: boolean };
+
+/** A task's page sends to the task; Work or Notes to the work; Learn to the lesson; the plan's page to the plan. Anywhere else
+ * (Home, the lists, Options, Talk) it is Talk. */
+export function homeOf(at: At): Home {
+	if (at.subject?.open === false) return TALK;
+	if (at.place === "task" && at.task) return { key: `task:${at.task.id}`, label: `Task ${at.task.id} · ${at.task.name}`, place: "task" };
+	const subject = at.subject;
+	if (!subject || at.listing) return TALK;
+	if ((at.place === "work" || at.place === "notes") && subject.kind === "work") return { key: "work", label: `Work · ${subject.title}`, place: "work" };
+	if (at.place === "learn" && subject.kind === "lesson") return { key: "learn", label: `Lesson · ${subject.title}`, place: "learn" };
+	if (at.place === "plan" && subject.onPlan) return { key: "plan", label: `Plan · ${subject.title}`, place: "plan" };
+	return TALK;
+}
+/** What the label above the prompt says sending TEXT from here does. PENDING: text a page asked for goes there. */
+export function sendsTo(at: At, text: string, pending?: string): string {
+	if (text.trimStart().startsWith("/")) return "Pi (a command)";
+	if (pending) return pending;
+	const home = homeOf(at);
+	return home !== TALK ? home.label : at.place === "talk" ? "Talk" : "Talk (opens it)";
+}
+/** The page on screen, as a home's key. */
+export const pageKey = (place: Place, task?: string) => place === "task" ? `task:${task}` : place === "notes" ? "work" : place;
+/** A place in the header is underlined while one of its homes has a reply not yet seen (Plan for its tasks too). */
+export const unreadPlace = (unread: ReadonlySet<string>, place: Place) => [...unread].some((key) => key === place || (place === "plan" && key.startsWith("task:")));
+
+/** Requests waiting for the model while it works: each keeps its own home, and they run in turn. */
+export type Waiting = { label: string; home: Home; run: () => void };
+export class Queue {
+	readonly items: Waiting[] = [];
+	push(item: Waiting) { this.items.push(item); }
+	/** The next one, taken off the queue. */
+	next() { return this.items.shift(); }
+	for(key: string) { return this.items.filter((item) => item.home.key === key); }
+	clear() { this.items.length = 0; }
+	get length() { return this.items.length; }
+}

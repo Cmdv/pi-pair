@@ -57,8 +57,6 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 							const event = JSON.parse(buffer.slice(0, end));
 							buffer = buffer.slice(end + 1);
 							events.push(event);
-							// /pair opens Home; closing it ends the command.
-							if (event.type === "extension_ui_request" && event.method === "select") send({ type: "extension_ui_response", id: event.id, cancelled: true });
 							if (event.type === "extension_ui_request" && event.title === "pi-pair:v2:handshake") {
 								assert.equal(event.method, "input");
 								assert.deepEqual(JSON.parse(event.placeholder), { version: 2, coreVersion: pkg.version });
@@ -74,7 +72,7 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 							if (event.type === "response") {
 								assert.equal(event.success, true, event.error);
 								if (event.id === "commands") {
-									assert.deepEqual(event.data.commands.filter((command: any) => command.name.startsWith("pair")).map((command: any) => command.name).sort(), ["pair", "pair:options"]);
+									assert.deepEqual(event.data.commands.filter((command: any) => command.name.startsWith("pair")).map((command: any) => command.name).sort(), ["pair"]);
 									send({ id: "mode", type: "prompt", message: "/pair" });
 								}
 								if (event.id === "mode") modeDone = true;
@@ -93,9 +91,9 @@ test("real Pi RPC starts and falls back without any model calls", async (t) => {
 			const warnings = events.filter((event) => event.notifyType === "warning");
 			assert.equal(warnings.length, expectsWarning ? 1 : 0);
 			if (expectsWarning) assert.match(warnings[0].message, /Editor connection failed/);
-			assert.ok(events.some((event) => event.statusKey === "pair" && /^Pair · model writes$/.test(event.statusText ?? "")), "opening Pair shows its status");
-			// Opening Pair shows Home and asks nothing else: no setup dialog, and the defaults apply.
-			assert.deepEqual(events.filter((event) => event.method === "select" || event.method === "input" && !event.title.startsWith("pi-pair:v2:")).map((event) => event.title), ["Pair"]);
+			assert.ok(events.some((event) => event.method === "notify" && /terminal UI/.test(event.message ?? "")), "RPC explains that the view lives in Pi's terminal UI");
+			// Without Pi's terminal UI there is no Pair view: opening Pair asks nothing, and the defaults apply.
+			assert.deepEqual(events.filter((event) => event.method === "select" || event.method === "input" && !event.title.startsWith("pi-pair:v2:")).map((event) => event.title), []);
 			assert.equal(events.some((event) => event.type === "agent_start" || event.type === "extension_error"), false);
 		});
 	}

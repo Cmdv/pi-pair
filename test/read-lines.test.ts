@@ -3,11 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createReadToolDefinition, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import pair from "../src/index.ts";
+import { createReadToolDefinition } from "@earendil-works/pi-coding-agent";
 import { lineCount, withLineCount } from "../src/lines.ts";
-
-process.env.PI_PAIR_EDITOR = "test";
 
 const numbered = (count: number, width = 0) => Array.from({ length: count }, (_, i) => `line ${i + 1}`.padEnd(width, "x")).join("\n");
 const dir = (t: { after: (fn: () => void) => void }) => {
@@ -94,41 +91,4 @@ test("images, binary and unreadable files are left alone", async (t) => {
 	assert.equal(await withLineCount(join(cwd, "pic.bin"), note), undefined); // An image Pi could not attach.
 	assert.equal(await withLineCount(join(cwd, "missing.txt"), note), undefined);
 	assert.equal(await withLineCount(cwd, note), undefined);
-});
-
-/** Pair loaded as Pi loads it, in RPC mode with an editor that reports CAPABILITIES; PAIR is whether Pair is on. */
-async function extension(t: { after: (fn: () => void) => void }, capabilities: string[], on = true) {
-	const cwd = dir(t);
-	const handlers = new Map<string, any>();
-	pair({
-		// As in Pi, handlers of one event compose: each sees the content the one before it returned.
-		on: (name: string, handler: any) => { const first = handlers.get(name); handlers.set(name, !first ? handler : async (event: any, ctx: any) => {
-			const before = await first(event, ctx);
-			return (await handler(before?.content ? { ...event, content: before.content } : event, ctx)) ?? before;
-		}); },
-		events: { on: () => () => {} },
-		registerCommand() {}, registerTool() {}, registerMessageRenderer() {}, getActiveTools: () => [], setActiveTools() {}, getAllTools: () => [],
-	} as unknown as ExtensionAPI);
-	const entries = on ? [{ type: "custom", customType: "pi-pair", data: { on: true } }] : [];
-	const ctx = { cwd, mode: "rpc", hasUI: true,
-		ui: { setStatus() {}, setWidget() {}, notify() {},
-			input: async (title: string) => title === "pi-pair:v2:handshake" ? JSON.stringify({ version: 2, editor: "test", capabilities }) : undefined },
-		sessionManager: { getBranch: () => entries, getLeafId: () => null, getSessionId: () => "test", getSessionFile: () => "/sessions/s.jsonl" } };
-	handlers.get("session_start")({}, ctx);
-	await new Promise((resolve) => setTimeout(resolve, 10)); // The handshake settles.
-	return { cwd, result: (event: object) => handlers.get("tool_result")({ toolName: "read", toolCallId: "call", isError: false, ...event }, ctx) };
-}
-
-test("Pair adds the count to a read exactly when pair_note could be given a range", async (t) => {
-	const content = [{ type: "text", text: "a\nb\n" }];
-	const open = await extension(t, ["annotate"]);
-	writeFileSync(join(open.cwd, "f.txt"), "a\nb\n");
-	assert.deepEqual(await open.result({ input: { path: "f.txt" }, content }), { content: [...content, { type: "text", text: "[2 lines total]" }] });
-	assert.equal(await open.result({ input: { path: "f.txt" }, content, isError: true }), undefined);
-	assert.equal(await open.result({ input: { path: "missing.txt" }, content }), undefined);
-	assert.equal(await open.result({ toolName: "grep", input: { path: "f.txt" }, content }), undefined); // Only read output is a file's text.
-	for (const [name, editor] of [["no annotate or present", await extension(t, ["buffer_state"])], ["Pair off", await extension(t, ["annotate"], false)]] as const) {
-		writeFileSync(join(editor.cwd, "f.txt"), "a\nb\n");
-		assert.equal(await editor.result({ input: { path: "f.txt" }, content }), undefined, name);
-	}
 });

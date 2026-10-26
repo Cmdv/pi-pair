@@ -1,9 +1,7 @@
-/** The per-plan work file `<name>.work.json`: settings, selection, progress, notes, baselines and tracked-file facts.
- * Deliberately separate from the plan: saving it never changes a plan revision, so open dialogs and drafts stay valid. */
-import { existsSync, readFileSync } from "node:fs";
+/** A plan's or a work's work.json: settings, the task left off, progress, notes, baselines and tracked-file facts.
+ * Deliberately separate from plan.json: saving it never changes a plan revision, so a request's plan writes stay valid. */
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
-import { writeAtomic } from "./atomic.ts";
 import { checkNote, noteSchema } from "./notes.ts";
 import { defaultSettings, settingsSchema, type Settings } from "./settings.ts";
 
@@ -35,15 +33,4 @@ export function checkWork(value: unknown): Work {
 	}
 	for (const [key, note] of Object.entries(value.notes)) checkNote(note, key);
 	return value;
-}
-
-/** The saved work, or a fresh one (seeded with SEED, such as settings imported from an earlier profile) when none exists. */
-export function readWork(file: string, seed?: Settings): Work {
-	if (!existsSync(file)) return emptyWork(seed);
-	try { return checkWork(JSON.parse(readFileSync(file, "utf8"))); }
-	catch (error) { throw new Error(`${file}: ${error instanceof SyntaxError ? `not valid JSON: ${error.message}` : (error as Error).message}`); }
-}
-/** shortcut: last write wins between processes; there is no revision here by design. */
-export function writeWork(file: string, work: Work): void {
-	writeAtomic(file, `${JSON.stringify(checkWork(structuredClone(work)), null, 2)}\n`);
 }

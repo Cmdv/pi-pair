@@ -1,199 +1,163 @@
-/** The plan: task content plus code-owned approval and completion. Pure functions; saving is plan-store.ts.
- * Approval is derived: a task is approved while its brief and recorded decisions still hash to what the user approved.
- * Completion is separate, so a changed brief never silently undoes it. Every operation touches one task at most. */
+/** A plan: its goal and its tasks, as plan.json holds them. Pure functions; saving is store.ts.
+ * A task is one text the model refines with you, the questions still open, your answers, and once approved what the model
+ * needs to do it (its brief). Approval is derived: a task stays approved while its name, text, answers and brief hash to what
+ * you approved. Your answers are yours: a model write can refresh or withdraw an open question, never change an answered one. */
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
-import {
-	answeredQuestions, appendTasks, AUTHORING, findTask, parsePlan, questionItems, reorderTasks, REQUIRED, setGoal, setOrder, summaryOf, template, updateTask,
-	type Item, type Problem, type Section, type ParsedPlan, type Task,
-} from "../tasks.ts";
 import { sha256 } from "./hash.ts";
 
-const approval = Type.Object({ brief: Type.String(), goal: Type.String() }, { additionalProperties: false });
+const question = Type.Object({
+	id: Type.String({ pattern: "^Q[0-9]+$" }),
+	q: Type.String({ minLength: 1 }),
+	options: Type.Array(Type.String({ minLength: 1 })),
+	answer: Type.Optional(Type.String({ minLength: 1 })),
+}, { additionalProperties: false });
+const taskSchema = Type.Object({
+	id: Type.String({ pattern: "^[0-9]+$" }),
+	name: Type.String({ minLength: 1 }),
+	/** Paragraphs, separated by a blank line. */
+	text: Type.String(),
+	/** The paragraphs the model's last change added: the task's page marks them. */
+	added: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
+	questions: Type.Array(question),
+	/** What the model needs to do the task (Done when, Start from, Checks), written when you approve it. */
+	brief: Type.Optional(Type.String()),
+	approved: Type.Optional(Type.String()),
+	done: Type.Optional(Type.Literal(true)),
+}, { additionalProperties: false });
 export const planSchema = Type.Object({
-	version: Type.Literal(2),
-	content: Type.String(),
+	version: Type.Literal(1),
+	title: Type.String({ minLength: 1 }),
+	goal: Type.String(),
 	revision: Type.Integer({ minimum: 0 }),
 	created: Type.String(),
-	archived: Type.Optional(Type.Literal(true)),
-	tasks: Type.Record(Type.String({ pattern: "^[0-9]+$" }), Type.Object({
-		approved: Type.Optional(approval), // What the user approved: the brief and decisions, and the goal at the time.
-		completed: Type.Optional(Type.Literal(true)),
-	}, { additionalProperties: false })),
+	closed: Type.Optional(Type.Literal(true)),
+	tasks: Type.Array(taskSchema),
 }, { additionalProperties: false });
 export type Plan = Static<typeof planSchema>;
+export type Task = Static<typeof taskSchema>;
+export type Question = Static<typeof question>;
 
 export function checkPlan(value: unknown): Plan {
 	if (!Value.Check(planSchema, value)) {
 		const [first] = Value.Errors(planSchema, value);
 		throw new Error(`Plan ${first?.instancePath || "/"} ${first?.message ?? "is invalid"}.`);
 	}
+	if (new Set(value.tasks.map((task) => task.id)).size !== value.tasks.length) throw new Error("Plan has two tasks with the same id.");
 	return value;
 }
-export const newPlan = (title: string, created = new Date().toISOString()): Plan => ({ version: 2, content: template(title), revision: 0, created, tasks: {} });
+export const newPlan = (title: string, goal: string, created = new Date().toISOString()): Plan =>
+	({ version: 1, title: title.replace(/\s+/g, " ").trim(), goal: goal.trim(), revision: 0, created, tasks: [] });
 
-const norm = (text = "") => text.replace(/\r\n/g, "\n").trim();
-/** The task's name, brief and recorded decisions: what an approval covers. The Summary and the task's position are not part of it. */
-export const briefHash = (task: Task) => sha256(JSON.stringify([task.name, norm(task.sections.Task?.text),
-	task.questions.map((q) => [q.id, q.checked, q.text, Object.entries(q.fields).sort()])]));
-export const goalHash = (plan: ParsedPlan) => sha256(norm(plan.goal));
+const clean = (text: string) => text.replace(/\r\n/g, "\n").replace(/[ \t]+$/gm, "").trim();
+export const paragraphs = (text: string) => clean(text).split(/\n\s*\n/).map((para) => para.trim()).filter(Boolean);
+const hashOf = (task: Task) => sha256(JSON.stringify([task.name, paragraphs(task.text), task.questions.map((q) => [q.id, q.q, q.answer ?? null]), clean(task.brief ?? "")]));
 
-export type TaskView = {
-	id: string; name: string; outlined: boolean; hasBrief: boolean; openQuestions: number; answered: number;
-	ready: boolean; // A brief exists and no question is open: it can be approved.
-	approved: boolean;
-	changedSinceApproval: boolean; // Approved once, but the brief or decisions differ now.
-	goalChanged: boolean; // The goal differs from when this task was approved. A flag only; approval stands.
-	completed: boolean;
-	stage: "draft" | "prepared" | "approved" | "done";
-};
-export type PlanView = { title: string; goal: string; order: string; archived: boolean; tasks: TaskView[]; problems: Problem[] };
-
-export function viewOf(plan: Plan): PlanView {
-	const parsed = parsePlan(plan.content), goal = goalHash(parsed);
-	const problems = [...parsed.problems];
-	for (const id of Object.keys(plan.tasks)) if (!findTask(parsed, id)) problems.push({ message: `The plan records task ${id}, which is not in its content.` });
-	const tasks = parsed.tasks.map((task): TaskView => {
-		const record = plan.tasks[task.id] ?? {}, hash = briefHash(task);
-		const hasBrief = REQUIRED.every((section) => !!task.sections[section]?.text);
-		const openQuestions = task.questions.filter((q) => !q.checked).length;
-		const ready = hasBrief && openQuestions === 0;
-		const approved = ready && record.approved?.brief === hash;
-		const completed = !!record.completed;
-		return { id: task.id, name: task.name, outlined: !!summaryOf(task), hasBrief, openQuestions, answered: task.questions.length - openQuestions, ready, approved,
-			changedSinceApproval: !!record.approved && record.approved.brief !== hash, goalChanged: !!record.approved && record.approved.goal !== goal,
-			completed, stage: completed ? "done" : approved ? "approved" : ready ? "prepared" : "draft" };
-	});
-	return { title: parsed.title, goal: parsed.goal, order: parsed.order, archived: !!plan.archived, tasks, problems };
-}
-
-/** A task can be worked on once its brief is approved and until the user completes it. */
-export const startable = (task: TaskView) => task.approved && !task.completed;
-
-function parsedOf(plan: Plan): ParsedPlan {
-	const parsed = parsePlan(plan.content);
-	if (parsed.problems.length) throw new Error(parsed.problems.map((p) => `${p.line ? `Line ${p.line}: ` : ""}${p.message}`).join("\n"));
-	return parsed;
-}
-function taskOf(plan: Plan, id: string): Task {
-	const task = findTask(parsedOf(plan), id);
+export const openQuestions = (task: Task) => task.questions.filter((q) => q.answer === undefined);
+export const approved = (task: Task) => !!task.approved && task.approved === hashOf(task);
+/** Approved once, but its text, answers or brief differ now: it needs approving again before work. */
+export const changedSinceApproval = (task: Task) => !!task.approved && task.approved !== hashOf(task);
+export type TaskState = "drafting" | "approved" | "done";
+export const stateOf = (task: Task): TaskState => task.done ? "done" : approved(task) ? "approved" : "drafting";
+/** Every task is approved (or done): the plan can be worked on. */
+export const workable = (plan: Plan) => plan.tasks.length > 0 && plan.tasks.every((task) => task.done || approved(task));
+/** The task work goes on next: approved and not done. */
+export const nextTask = (plan: Plan) => plan.tasks.find((task) => !task.done && approved(task));
+export const findTask = (plan: Plan, id: string) => plan.tasks.find((task) => task.id === id);
+function taskOf(plan: Plan, id: string) {
+	const task = findTask(plan, id);
 	if (!task) throw new Error(`The plan has no task ${id}.`);
 	return task;
 }
-const viewOfTask = (plan: Plan, id: string) => viewOf(plan).tasks.find((task) => task.id === id)!;
-const record = (plan: Plan, id: string, next: Plan["tasks"][string]): Plan => ({ ...plan, tasks: { ...plan.tasks, [id]: next } });
-/** CONTENT must still parse, and each given section must read back as written: no structural headings smuggled in. */
-function checked(plan: Plan, content: string, id: string, expected: Partial<Record<Section, string>>, name?: string): Plan {
-	const parsed = parsePlan(content);
-	if (parsed.problems.length) throw new Error(parsed.problems.map((p) => p.message).join("\n"));
-	const task = findTask(parsed, id);
-	if (!task || (name !== undefined && task.name !== name.trim()) || parsed.tasks.length !== parsedOf(plan).tasks.length
-		|| Object.entries(expected).some(([section, value]) => norm(task.sections[section as Section]?.text) !== norm(value))) {
-		throw new Error("A section cannot contain structural plan headings; use fenced examples instead.");
-	}
-	return { ...plan, content };
+const withTask = (plan: Plan, id: string, change: (task: Task) => Task): Plan => ({ ...plan, tasks: plan.tasks.map((task) => task.id === id ? change(task) : task) });
+
+/** New tasks by name, in the order they should be done; with GOAL, the goal too. Ids are never reused. */
+export function addTasks(plan: Plan, names: string[], goal?: string): Plan {
+	if (goal === undefined && !names.length) throw new Error("Send a goal, task names, or both.");
+	if (names.some((name) => !name.trim())) throw new Error("A task needs a name.");
+	let next = Math.max(0, ...plan.tasks.map((task) => Number(task.id))) + 1;
+	const added = names.map((name): Task => ({ id: String(next++), name: name.replace(/\s+/g, " ").trim(), text: "", questions: [] }));
+	return { ...plan, ...(goal !== undefined ? { goal: goal.trim() } : {}), tasks: [...plan.tasks, ...added] };
 }
 
-/** Questions as they appear in the Questions section. */
-const renderQuestions = (items: Item[]) => items.flatMap((item) => [`- [${item.checked ? "x" : " "}] ${item.id}: ${item.text}`,
-	...Object.entries(item.fields).map(([field, value]) => `  - ${field}: ${value}`)]).join("\n");
-const questionsIn = (text: string): Item[] => {
-	const plan = parsePlan(`## 1: x\n### Questions\n${text}\n`);
-	if (plan.problems.length) throw new Error(plan.problems.map((p) => p.message).join("\n"));
-	return plan.tasks[0].questions;
-};
-const sameItem = (a: Item, b: Item) => a.checked === b.checked && a.text === b.text && JSON.stringify(Object.entries(a.fields).sort()) === JSON.stringify(Object.entries(b.fields).sort());
-
-/** The model's Questions text merged into the recorded ones. A ticked question is the user's decision and is never replaced, dropped
- * or renumbered: a model version that differs is kept as a new open question (unless it only restates an answered one) and reported in KEPT. */
-function mergeQuestions(existing: Item[], raw: string): { items: Item[]; kept: string[] } {
-	const incoming = questionsIn(questionItems(raw));
-	const answered = existing.filter((item) => item.checked);
-	const kept = incoming.filter((item) => answered.some((a) => a.id === item.id && !sameItem(a, item))).map((item) => item.id);
-	let last = Math.max(0, ...[...existing, ...incoming].map((item) => Number(item.id.slice(1))));
-	const items: Item[] = [], used = new Set<Item>();
-	for (const item of existing) {
-		if (item.checked) { items.push(item); continue; }
-		const refreshed = incoming.find((next) => next.id === item.id);
-		if (refreshed) { items.push(refreshed); used.add(refreshed); } // An open question the model no longer lists is withdrawn.
-	}
-	for (const item of incoming) {
-		if (used.has(item)) continue;
-		const clash = answered.find((a) => a.id === item.id);
-		if (clash && sameItem(clash, item)) continue;
-		if (answered.some((a) => norm(a.text).toLowerCase() === norm(item.text).toLowerCase())) continue;
-		items.push(clash ? { ...item, id: `Q${++last}` } : item);
-	}
-	return { items, kept };
-}
-
-export type TaskWrite = { name?: string; sections: Partial<Record<"Summary" | "Task" | "Questions", string>> };
-/** A model write to one task. The brief may come before its questions are answered: it is a draft until they are, and answers bring it in line. */
-export function writeTask(plan: Plan, id: string, input: TaskWrite): { plan: Plan; kept: string[] } {
+export type TaskWrite = { name?: string; text?: string; questions?: { q: string; options?: string[] }[]; brief?: string };
+/** A model write to one task. QUESTIONS are the ones still open, as the model sees them now: an open question it no longer lists is
+ * withdrawn, one it repeats keeps its id, one that restates an answer is dropped. Answered questions are never touched. */
+export function writeTask(plan: Plan, id: string, input: TaskWrite): Plan {
 	const task = taskOf(plan, id);
-	if (Object.keys(input.sections).some((section) => !(AUTHORING as readonly string[]).includes(section))) throw new Error("Only Summary, Task and Questions can be written.");
-	if (input.name === undefined && !Object.keys(input.sections).length) throw new Error("Send a name or at least one section.");
-	const sections: Partial<Record<Section, string>> = { ...input.sections };
-	let kept: string[] = [];
-	if (sections.Questions !== undefined) {
-		const merged = mergeQuestions(task.questions, sections.Questions);
-		sections.Questions = renderQuestions(merged.items);
-		kept = merged.kept;
+	if (input.name === undefined && input.text === undefined && input.questions === undefined && input.brief === undefined) throw new Error("Send a name, text, questions or a brief.");
+	if (input.name !== undefined && !input.name.trim()) throw new Error("A task needs a name.");
+	let next: Task = { ...task };
+	if (input.name !== undefined) next.name = input.name.replace(/\s+/g, " ").trim();
+	if (input.text !== undefined) {
+		const before = new Set(paragraphs(task.text)), after = paragraphs(input.text);
+		next.text = after.join("\n\n");
+		next.added = after.flatMap((para, i) => before.has(para) ? [] : [i]);
 	}
-	const content = updateTask(plan.content, id, { name: input.name, sections });
-	return { plan: content === plan.content ? plan : checked(plan, content, id, sections, input.name), kept };
+	if (input.questions !== undefined) {
+		const same = (a: string, b: string) => clean(a).toLowerCase() === clean(b).toLowerCase();
+		const answered = task.questions.filter((q) => q.answer !== undefined);
+		let last = Math.max(0, ...task.questions.map((q) => Number(q.id.slice(1))));
+		const open: Question[] = [];
+		for (const item of input.questions) {
+			if (!item.q?.trim() || answered.some((q) => same(q.q, item.q)) || open.some((q) => same(q.q, item.q))) continue;
+			const kept = task.questions.find((q) => q.answer === undefined && same(q.q, item.q));
+			open.push({ id: kept?.id ?? `Q${++last}`, q: clean(item.q), options: (item.options ?? []).map(clean).filter(Boolean) });
+		}
+		next.questions = [...answered, ...open];
+	}
+	if (input.brief !== undefined) next.brief = clean(input.brief);
+	if (!next.brief) delete next.brief;
+	if (!next.added?.length) delete next.added;
+	return withTask(plan, id, () => next);
 }
 
-/** Add the goal and/or task outlines. A goal change flags impact (see TaskView.goalChanged); it resets nothing. */
-export function addTasks(plan: Plan, input: { goal?: string; names?: string[] }): Plan {
-	if (input.goal === undefined && !input.names?.length) throw new Error("Send a goal, task names, or both.");
-	if (!(input.goal ?? parsedOf(plan).goal).trim()) throw new Error("Record the goal with the task list.");
-	let content = plan.content;
-	if (input.goal !== undefined) content = setGoal(content, input.goal);
-	if (input.names?.length) content = appendTasks(content, input.names, Object.keys(plan.tasks)).text;
-	const parsed = parsePlan(content);
-	if (parsed.problems.length || (input.goal !== undefined && norm(parsed.goal) !== norm(input.goal))) throw new Error("A goal or task name cannot contain structural plan headings.");
-	return { ...plan, content };
-}
-
-/** Review decisions and answering open questions: the user's own words, saved by code without a model. */
+/** Your answers, saved by code: the model folds them into the text afterwards. */
 export function answerQuestions(plan: Plan, id: string, answers: Record<string, string>): Plan {
 	const task = taskOf(plan, id);
-	const unknown = Object.keys(answers).filter((question) => !task.questions.some((item) => item.id === question));
+	const unknown = Object.keys(answers).filter((qid) => !task.questions.some((q) => q.id === qid));
 	if (unknown.length) throw new Error(`Task ${id} has no question ${unknown.join(", ")}.`);
-	const clean = Object.fromEntries(Object.entries(answers).map(([question, answer]) => [question, answer.replace(/\s+/g, " ").trim()]));
-	if (Object.values(clean).some((answer) => !answer)) throw new Error("An answer cannot be blank.");
-	const Questions = answeredQuestions(task, clean);
-	return checked(plan, updateTask(plan.content, id, { sections: { Questions } }), id, { Questions });
-}
-
-/** Suggested order. Advice only: it changes no approval and gates nothing. */
-export function setTaskOrder(plan: Plan, ids: string[]): Plan {
-	const content = reorderTasks(plan.content, ids);
-	const parsed = parsePlan(content);
-	return { ...plan, content: setOrder(content, ids.map((id, i) => `${i + 1}. Task ${id}: ${findTask(parsed, id)!.name}`).join("\n")) };
+	if (Object.values(answers).some((answer) => !answer.trim())) throw new Error("An answer cannot be blank.");
+	return withTask(plan, id, (t) => ({ ...t, questions: t.questions.map((q) => answers[q.id] === undefined ? q : { ...q, answer: answers[q.id].replace(/\s+/g, " ").trim() }) }));
 }
 
 export function approveTask(plan: Plan, id: string): Plan {
-	const parsed = parsedOf(plan), task = findTask(parsed, id);
-	if (!task) throw new Error(`The plan has no task ${id}.`);
-	if (!viewOfTask(plan, id).ready) throw new Error(`Generate the brief for task ${id} and answer its open questions before settling it.`);
-	return record(plan, id, { ...plan.tasks[id], approved: { brief: briefHash(task), goal: goalHash(parsed) } });
+	const task = taskOf(plan, id);
+	if (openQuestions(task).length) throw new Error(`Task ${id} still has open questions: answer them before approving it.`);
+	if (!task.brief) throw new Error(`Task ${id} has no brief yet: the model writes it when you approve the task.`);
+	return withTask(plan, id, (t) => ({ ...t, approved: hashOf(t) }));
 }
+/** Done by your hand. The plan closes when every task is done. */
 export function completeTask(plan: Plan, id: string): Plan {
-	const task = viewOfTask(plan, id);
-	if (!task) throw new Error(`The plan has no task ${id}.`);
-	if (task.completed) throw new Error(`Task ${id} is already complete.`);
-	if (!task.approved) throw new Error(`Settle the brief for task ${id} before marking it complete.`);
-	return record(plan, id, { ...plan.tasks[id], completed: true });
+	const task = taskOf(plan, id);
+	if (task.done) throw new Error(`Task ${id} is already done.`);
+	if (!approved(task)) throw new Error(`Approve task ${id} before marking it done.`);
+	const next = withTask(plan, id, (t) => ({ ...t, done: true }));
+	return next.tasks.every((t) => t.done) ? { ...next, closed: true } : next;
 }
-/** Undo completion only. The brief's approval, decisions, notes and code are untouched, and a changed brief is not approved by reopening. */
+/** Undo done only: approval, answers and code stay as they are. A closed plan opens again. */
 export function reopenTask(plan: Plan, id: string): Plan {
-	if (!plan.tasks[id]?.completed) throw new Error(`Task ${id} is not complete.`);
-	const { completed: _completed, ...rest } = plan.tasks[id];
-	return record(plan, id, rest);
+	if (!taskOf(plan, id).done) throw new Error(`Task ${id} is not done.`);
+	const { closed: _closed, ...open } = withTask(plan, id, ({ done: _done, ...rest }) => rest);
+	return open;
 }
-export function setArchived(plan: Plan, archived: boolean): Plan {
-	const { archived: _archived, ...rest } = plan;
-	return archived ? { ...rest, archived: true } : rest;
+export function setClosed(plan: Plan, closed: boolean): Plan {
+	const { closed: _closed, ...rest } = plan;
+	return closed ? { ...rest, closed: true } : rest;
+}
+
+/** The task as the model reads it (pair_read_task, and its request's context). */
+export function taskText(task: Task): string {
+	const answered = task.questions.filter((q) => q.answer !== undefined), open = openQuestions(task);
+	return [`Task ${task.id}: ${task.name}`, task.text || "(no text yet)",
+		...(answered.length ? [`Answered:\n${answered.map((q) => `- ${q.id}: ${q.q} → ${q.answer}`).join("\n")}`] : []),
+		...(open.length ? [`Open questions:\n${open.map((q) => `- ${q.id}: ${q.q}${q.options.length ? ` (options: ${q.options.join(" | ")})` : ""}`).join("\n")}`] : []),
+		...(task.brief ? [`For the model:\n${task.brief}`] : [])].join("\n\n");
+}
+/** plan.md: the plan to read in an editor. Generated on every save, never read back. */
+export function markdown(plan: Plan): string {
+	const tasks = plan.tasks.map((task) => [`## ${task.id}. ${task.name} (${stateOf(task)})`, "", task.text || "_No text yet._",
+		...task.questions.map((q) => `- ${q.answer === undefined ? "[ ]" : "[x]"} ${q.id}: ${q.q}${q.answer === undefined ? "" : ` → ${q.answer}`}`),
+		...(task.brief ? ["", "**For the model**", "", task.brief] : [])].join("\n"));
+	return [`<!-- Generated by pi-pair from plan.json; edits here are not read. -->`, "", `# ${plan.title}${plan.closed ? " (closed)" : ""}`, "", plan.goal, "", ...tasks.map((t) => `${t}\n`)].join("\n");
 }

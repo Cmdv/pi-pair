@@ -35,10 +35,10 @@ test("ask waits for the developer and validates one answer or null per question"
 	const calls: unknown[][] = [];
 	let reply: unknown = { ok: true, answers: [{ answer: "Yes (recommended)", typed: false }, null] };
 	const send: Send = async (...args) => { calls.push(args); return reply; };
-	const questions = ["A", "B"].map((label) => ({ label, question: `${label}?`, options: ["Yes", "No"] }));
+	const questions = ["A", "B"].map((label) => ({ label, question: `${label}?`, options: ["Yes", "No"], recommended: 0 }));
 	// The editor is told which option is recommended; answers read back as the model wrote them.
 	assert.deepEqual(await ask(send, questions), [{ answer: "Yes", typed: false }, null]);
-	const shown = questions.map((question) => ({ ...question, options: ["Yes (recommended)", "No"] }));
+	const shown = questions.map(({ recommended: _recommended, ...question }) => ({ ...question, options: ["Yes (recommended)", "No"] }));
 	assert.deepEqual(calls, [["ask", { questions: shown }, undefined, 0]]);
 	await ask(send, questions.map((q) => ({ ...q, closed: true })), undefined, "Pair › Pairing › Profile");
 	assert.deepEqual(calls.at(-1), ["ask", { title: "Pair › Pairing › Profile", questions: shown.map((q) => ({ ...q, closed: true })) }, undefined, 0]);
@@ -66,8 +66,8 @@ test("Pair editor answers preserve typed text, treat blank input as skipped and 
 
 test("open validates project paths and adapter acknowledgement", async () => {
 	let calls = 0;
-	const send: Send = async (method, args) => { calls++; assert.equal(method, "open"); assert.deepEqual(args, { path: ".pi/pi-pair/specs/test.md" }); return { ok: true }; };
-	await open(send, ".pi/pi-pair/specs/test.md");
+	const send: Send = async (method, args) => { calls++; assert.equal(method, "open"); assert.deepEqual(args, { path: ".pi/pi-pair/plans/test/plan.md" }); return { ok: true }; };
+	await open(send, ".pi/pi-pair/plans/test/plan.md");
 	for (const path of ["/etc/passwd", "../x", "a/../x", "./x", "a\\\\b", "x\n"]) await assert.rejects(open(send, path), /Invalid open path/);
 	assert.equal(calls, 1);
 	await assert.rejects(open(async () => ({ ok: false, error: "Unavailable" }), "spec.md"), /Unavailable/);

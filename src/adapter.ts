@@ -132,7 +132,7 @@ export async function bufferState(send: Send, paths: string[], signal?: AbortSig
 
 /** Ask QUESTIONS in the editor's tabbed dialog, waiting for the developer's answers. */
 export async function ask(send: Send, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
-	const shown = questions.map((question) => ({ ...question, options: labelled(question.options) }));
+	const shown = questions.map(({ recommended, ...question }) => ({ ...question, options: labelled(question.options, recommended) }));
 	const { answers } = checked(askReplySchema, await call(send, "ask", { questions: shown, ...(title ? { title } : {}) }, signal, 0), "Invalid editor ask reply.");
 	if (answers.length !== questions.length) throw new Error("The editor's answers do not match the questions. No answer was accepted.");
 	return answers.map((answer, i) => {

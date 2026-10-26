@@ -1,121 +1,137 @@
-/** A real Pi session with Pair loaded, a scripted model, and a fake editor, in a temporary project that has an approved plan. */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+/** A real Pi lifecycle with a deterministic model, the real Pair view, and an optional bridge editor. No tmux or network. */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionFactory, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices, initTheme, SessionManager, SettingsManager, type CreateAgentSessionRuntimeFactory, type ExtensionFactory, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
+import { theme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import pair from "../../src/index.ts";
-import { addTasks, answerQuestions, approveTask, newPlan, writeTask } from "../../src/core/plan.ts";
-import { planFile, readPlan, workFile, writePlan } from "../../src/core/plan-store.ts";
-import { emptyWork, readWork, writeWork } from "../../src/core/work.ts";
+import { listenBridge } from "../../protocol/bridge.ts";
+import { addTasks, answerQuestions, approveTask, writeTask } from "../../src/core/plan.ts";
+import * as store from "../../src/core/store.ts";
 import { contractModel } from "./contract-model.ts";
-import { OPTIONS } from "../../src/menu.ts";
+import { stripVTControlCharacters } from "node:util";
 
+initTheme("dark");
 export const call = (id: string, name: string, args: object = {}) => ({ type: "toolCall", id, name, arguments: args });
 export const textOf = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((part: any) => part.text ?? "").join("\n");
+export const KEY = { up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[C", enter: "\r", tab: "\t", focus: "\x1b[47;5u", toggle: "\x1b[47;7u", esc: "\x1b" };
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 
-/** A plan whose tasks 1 and 2 have a settled decision and an approved brief; the rest of its tasks are not approved.
- * STYLE: its pairing style was already chosen, so work requests are not asked for it first. */
-export function seedPlan(cwd: string, { approved = ["1", "2"], extra = [] as string[], style = true } = {}) {
-	let plan = addTasks(newPlan("Flow"), { goal: "Do the flow.", names: ["First", "Second", ...extra] });
+export function seedPlan(cwd: string, { approved = ["1", "2"], style = true } = {}) {
+	const entry = store.createPlan(cwd, "Flow", "Do the flow.");
+	let plan = addTasks(store.loadPlan(cwd, entry.id), ["First", "Second"]);
 	for (const id of ["1", "2"]) {
-		plan = writeTask(plan, id, { sections: { Summary: `Summary ${id}.`, Questions: "- [ ] Q1: Which way?\n  - Options: a | b" } }).plan;
-		plan = answerQuestions(plan, id, { Q1: "a" });
-		plan = writeTask(plan, id, { sections: { Task: `Brief ${id}.` } }).plan;
+		plan = writeTask(plan, id, { text: `Text ${id}.`, questions: [{ q: "Which way?", options: ["a", "b"] }] });
+		plan = answerQuestions(plan, id, { Q1: "a" }); plan = writeTask(plan, id, { brief: `Brief ${id}.` });
 		if (approved.includes(id)) plan = approveTask(plan, id);
 	}
-	const file = planFile(join(cwd, ".pi", "pi-pair", "specs"), "flow");
-	writePlan(file, plan, "new");
-	if (style) writeWork(workFile(file), { ...emptyWork(), styleChosen: true });
+	store.savePlan(cwd, entry.id, plan, 0);
+	store.updateEntry(cwd, entry.id, { kind: "work" });
+	if (style) store.saveWork(cwd, entry.id, { ...store.loadWork(cwd, entry.id), styleChosen: true });
+	return entry;
 }
-
-export async function harness(t: TestContext, { editor = false, pairOn = true, view = "work" as "work" | "plan", selection = "1", approved = ["1", "2"], style = true, extensions = [] as ExtensionFactory[] } = {}) {
+export async function harness(t: TestContext, { editor = false, bufferState = true, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", selection = "1", approved = ["1", "2"], style = true, seed = true, extensions = [] as ExtensionFactory[] } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
-	const env = process.env.PI_PAIR_EDITOR;
-	if (editor) process.env.PI_PAIR_EDITOR = "fixture editor"; else delete process.env.PI_PAIR_EDITOR;
-	t.after(() => { if (env === undefined) delete process.env.PI_PAIR_EDITOR; else process.env.PI_PAIR_EDITOR = env; rmSync(cwd, { recursive: true, force: true }); });
-	mkdirSync(join(cwd, ".pi", "pi-pair", "specs"), { recursive: true });
-	seedPlan(cwd, { approved, style });
-	const plan = join(cwd, ".pi", "pi-pair", "specs", "flow.state.json"), work = workFile(plan);
-	const manager = SessionManager.inMemory(cwd);
-	if (pairOn) manager.appendCustomEntry("pi-pair", { on: true, planName: "flow", selection, view });
-	// script: one entry per model call. hang: block the next model call until Stop. gate: runs before each tool call.
+	const env = ["PI_PAIR_BRIDGE_ENDPOINT", "PI_PAIR_BRIDGE_TOKEN", "PI_PAIR_EDITOR"];
+	const previous = env.map((key) => process.env[key]);
+	for (const key of env) delete process.env[key];
+	t.after(() => { env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; }); rmSync(cwd, { recursive: true, force: true }); });
+	if (seed) seedPlan(cwd, { approved, style });
+	const manager = SessionManager.create(cwd, join(cwd, "sessions"));
+	manager.appendCustomEntry("pi-pair", { on: pairOn, ...(seed ? { subject: "plan:flow", selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
-	// choices: what the user picks in each menu, in order (no match, or none left, closes it). inputs: what the user types into each input.
-	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, annotations: [] as any[], contracts: [] as string[], tools: [] as string[][],
-		results: new Map<string, any>(), removed: [] as any[], noteCounter: 0, editorText: undefined as string | undefined, choices: [] as (string | RegExp)[], inputs: [] as string[], menus: [] as { title: string; options: string[] }[], views: [] as [string, any][] };
-	const notices: string[] = [], statuses: (string | undefined)[] = [], errors: unknown[] = [];
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], editorText: "" };
+	const notices: string[] = [], errors: unknown[] = [];
+	const ok = { ok: true };
+	let owner = "", ready = () => {};
+	const repliesReady = editor ? new Promise<void>((resolve) => { ready = resolve; }) : Promise.resolve();
+	const bridge = editor ? await listenBridge({ root: cwd, editor: "fixture", noteReplies: true, onConnect: (connected) => { owner = connected.id; }, onRepliesReady: () => ready(), methods: {
+		...(bufferState ? { buffer_state: async (args: any) => ({ ok: true, buffers: args.paths.map((path: string) => ({ path, open: true, modified: state.dirty })) }) } : {}),
+		show: async (args: any) => { state.views.push(["show", args]); return ok; },
+		clear: async (args: any) => { state.views.push(["clear", args]); return ok; },
+		open: async (args: any) => { state.views.push(["open", args]); return ok; },
+		diff: async (args: any) => { state.views.push(["diff", args]); return ok; },
+		diff_close: async (args: any) => { state.views.push(["diff_close", args]); return ok; },
+		note_status: async () => ok, note_remove: async () => ok,
+	} }) : undefined;
+	if (bridge) { t.after(() => bridge.dispose()); process.env.PI_PAIR_BRIDGE_ENDPOINT = bridge.endpoint; process.env.PI_PAIR_BRIDGE_TOKEN = bridge.token; }
+	let comp: Component | undefined, hidden = true, host: { dispose?(): void } | undefined, finishDialog: (() => void) | undefined;
+	let viewport = 48, layout: string[] = [];
+	const listeners = new Set<(data: string) => { consume?: boolean } | undefined>();
+	const screen: any = { mode: "fullscreen", terminal: { rows: 56, columns: 130 }, requestRender() {}, getShowHardwareCursor: () => false,
+		getPrimaryScrollView: () => ({ viewportHeight: viewport }), get currentLayout() { return { lines: layout }; }, dispatchMouseToLayout() {},
+		showOverlay(component: Component) { comp = component; let removed = false; hidden = false; return { hide() { removed = true; hidden = true; }, setHidden(value: boolean) { hidden = removed || value; }, isHidden: () => hidden, isFocused: () => false, getBounds: () => undefined, focus() {}, unfocus() {} }; } };
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 	const agentDir = join(cwd, "agent");
-	const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
-		agentsFilesOverride: () => ({ agentsFiles: [] }), extensionFactories: [...extensions, (pi) => {
-			pair(pi);
-			contractModel(pi, async (messages, signal, tools) => {
-				state.tools.push(tools);
-				const contract = messages.map(textOf).filter((text: string) => text.startsWith("Pair request ")).at(-1);
-				if (contract) state.contracts.push(contract);
-				const next = state.script.shift();
-				return typeof next === "function" ? next(signal) : next ?? [{ type: "text", text: "Finished." }];
-			});
-			pi.on("tool_call", async (event) => { await state.gate(event.toolName, event.input); });
-		}] });
-	await loader.reload();
-	const { session } = await createAgentSession({ cwd, agentDir, resourceLoader: loader, settingsManager, sessionManager: manager, thinkingLevel: "off" });
-	t.after(() => session.dispose());
-	await session.setModel(session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
-	await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error), uiContext: {
-		setStatus(_key: string, value?: string) { statuses.push(value); }, setWidget() {}, notify(message: string) { notices.push(message); },
-		setEditorText(text: string) { state.editorText = text; },
-		select: async (title: string, options: string[]) => {
-			state.menus.push({ title, options });
-			const choice = state.choices.shift();
-			if (choice === OPTIONS) return choice; // As the Emacs add-on asks for Options over the open menu.
-			return choice === undefined ? undefined : options.find((option) => typeof choice === "string" ? option === choice : choice.test(option));
-		},
-		input: async (title: string, body?: string) => {
-			if (title === "pi-pair:v2:handshake") return JSON.stringify({ version: 2, editor: "fixture", capabilities: ["buffer_state", "note_upsert", "note_status", "note_remove", "notes_show", "diff", "diff_close"] });
-			if (title === "pi-pair:v2:diff" || title === "pi-pair:v2:diff_close") { state.views.push([title.slice(11), JSON.parse(body!)]); return JSON.stringify({ ok: true }); }
-			if (title === "pi-pair:v2:buffer_state") return JSON.stringify({ ok: true, buffers: JSON.parse(body!).paths.map((path: string) => ({ path, open: true, modified: state.dirty })) });
-			if (title === "pi-pair:v2:note_upsert") { const value = JSON.parse(body!); state.annotations.push({ ...value.note, note: value.note.text, plan: value.plan }); return JSON.stringify({ ok: true }); }
-			if (title === "pi-pair:v2:note_remove") { state.removed.push(JSON.parse(body!)); return JSON.stringify({ ok: true }); }
-			if (title === "pi-pair:v2:note_result") { const value = JSON.parse(body!); state.results.set(value.id, value.result); return JSON.stringify({ ok: true }); }
-			if (title === "pi-pair:v2:notes_show") { state.views.push(["notes_show", JSON.parse(body!)]); return JSON.stringify({ ok: true }); }
-			if (title === "pi-pair:v2:note_status") return JSON.stringify({ ok: true });
-			return title.startsWith("pi-pair:v2:") ? undefined : state.inputs.shift();
-		},
-	} as unknown as ExtensionUIContext });
+	const createRuntime: CreateAgentSessionRuntimeFactory = async ({ sessionManager, sessionStartEvent }) => {
+		const services = await createAgentSessionServices({ cwd, agentDir, settingsManager, resourceLoaderOptions: {
+			noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, agentsFilesOverride: () => ({ agentsFiles: [] }),
+			extensionFactories: [...extensions, (pi) => {
+				pair(pi);
+				contractModel(pi, async (messages, signal, tools) => {
+					state.tools.push(tools); const contract = messages.map(textOf).filter((text: string) => text.startsWith("Pair request ")).at(-1); if (contract) state.contracts.push(contract);
+					const next = state.script.shift(); return typeof next === "function" ? next(signal) : next ?? [{ type: "text", text: "Finished." }];
+				});
+				pi.on("tool_call", async (event) => state.gate(event.toolName, event.input));
+			}],
+		} });
+		const result = await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent, thinkingLevel: "off" });
+		await result.session.setModel(result.session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
+		return { ...result, services, diagnostics: services.diagnostics };
+	};
+	const runtime = await createAgentSessionRuntime(createRuntime, { cwd, agentDir, sessionManager: manager });
+	t.after(() => runtime.dispose());
+	let session = runtime.session;
+	const bindSession = async () => {
+		session = runtime.session;
+		await session.bindExtensions({ mode, onError: (error) => errors.push(error),
+			commandContextActions: { waitForIdle: () => session.waitForIdle(), newSession: (options) => runtime.newSession(options), switchSession: (path, options) => runtime.switchSession(path, options), fork: (id, options) => runtime.fork(id, options), navigateTree: (id, options) => session.navigateTree(id, options), reload: () => session.reload() },
+			uiContext: {
+				theme, setStatus() {}, notify(message: string) { notices.push(message); },
+				setWidget(_key: string, factory: any) { host?.dispose?.(); host = typeof factory === "function" ? factory(screen, theme) : undefined; },
+				onTerminalInput(listener: any) { listeners.add(listener); return () => listeners.delete(listener); },
+				getEditorText: () => state.editorText, setEditorText(text: string) { state.editorText = text; },
+				select: async () => undefined, input: async () => undefined,
+				custom: (factory: any) => new Promise((resolve) => { finishDialog = () => resolve(undefined); factory(screen, theme, undefined, resolve); }),
+			} as unknown as ExtensionUIContext,
+		});
+	};
+	runtime.setRebindSession(bindSession);
+	await bindSession(); await repliesReady;
 	writeFileSync(join(cwd, "a.txt"), "before\n");
-	return {
-		cwd, session, state, notices, statuses, errors, plan, work,
-		/** One model call per entry: what the model does next. */
-		say: async (text: string, ...script: Step[]) => { state.script = script; await session.prompt(text); await session.waitForIdle(); },
+	const key = (data: string) => { for (const listener of listeners) if (listener(data)?.consume) return true; return false; };
+	const draw = (width = 130) => hidden ? [] : comp?.render(width) ?? [];
+	const text = (width = 130) => draw(width).map(stripVTControlCharacters).join("\n");
+	const h = {
+		cwd, get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
+		draw, text, shown: () => !hidden, mouse: (event: Pick<TuiMouseEvent, "type" | "x" | "y"> & Partial<TuiMouseEvent>) => comp?.handleMouse?.({ button: "none", screenX: event.x, screenY: event.y, width: 130, height: viewport, shift: false, alt: false, ctrl: false, ...event }),
+		read: (path: string) => readFileSync(join(cwd, path), "utf8"), write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
+		plan: () => store.loadPlan(cwd, "plan:flow"), work: () => store.loadWork(cwd, "plan:flow"),
+		setSettings: (change: object) => { const work = store.loadWork(cwd, "plan:flow"); store.saveWork(cwd, "plan:flow", { ...work, settings: { ...work.settings, ...change } }); },
 		result: (id: string) => session.messages.find((message: any) => message.role === "toolResult" && message.toolCallId === id) as any,
-		read: (path: string) => readFileSync(join(cwd, path), "utf8"),
-		write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
-		progress: (id = "1") => readWork(work).progress[id],
-		settle: async (command: string) => { await session.prompt(command); await session.waitForIdle(); },
-		/** Let a menu that opens after Pi settles (the hand-back) run, and any request it starts finish. */
-		turn: async () => { for (let i = 0; i < 3; i++) { await new Promise((resolve) => setTimeout(resolve, 5)); await session.waitForIdle(); } },
-		setSettings: (change: object) => { const current = readWork(work, undefined); writeWork(work, { ...current, settings: { ...current.settings, ...change } }); },
-		/** A script step that holds its model call: until RELEASE (a queued message can arrive meanwhile) or until Stop. THEN is what it returns afterwards. */
+		turn: async () => { for (let i = 0; i < 4; i++) { await tick(); await session.waitForIdle(); } },
+		async say(message: string, ...script: Step[]) { state.script = script; await session.prompt(message); await h.turn(); },
+		click(label: string, last = false) {
+			const lines = draw().map(stripVTControlCharacters), hits = lines.flatMap((line, y) => y >= 2 && line.includes(label) ? [{ y, x: line.indexOf(label) + Math.max(0, Math.min(2, label.length - 1)) }] : []), at = last ? hits.at(-1) : hits[0];
+			if (!at) throw new Error(`No visible ${label}:\n${lines.join("\n")}`);
+			comp?.handleMouse?.({ type: "click", button: "left", ...at } as TuiMouseEvent);
+		},
+		async pick(label: string, last = false) { h.click(label, last); await h.turn(); },
+		async command(message: string) { await session.prompt(message); await h.turn(); },
+		resize(rows: number, below: string[] = []) { viewport = rows; layout = below; },
 		block(until: "release" | "abort", then: any[] = []) {
 			let entered!: () => void, release!: () => void;
-			const waiting = new Promise<void>((resolve) => { entered = resolve; });
-			const released = new Promise<void>((resolve) => { release = resolve; });
-			const step: Step = async (signal) => {
-				entered();
-				await (until === "abort" ? new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true })) : released);
-				return then;
-			};
+			const waiting = new Promise<void>((resolve) => { entered = resolve; }), released = new Promise<void>((resolve) => { release = resolve; });
+			const step: Step = async (signal) => { entered(); await (until === "abort" ? new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true })) : released); return then; };
 			return { step, entered: waiting, release: () => release() };
 		},
-		async noteAction(args: object) {
-			const id = String(++state.noteCounter);
-			await session.prompt(`/pair --control note ${JSON.stringify({ id, args })}`);
-			return state.results.get(id);
-		},
-		revision: () => readPlan(plan).plan.revision,
-		/** The title line of each menu shown, in order. */
-		titles: () => state.menus.map((menu) => menu.title.split("\n")[0]),
+		noteAction: async (args: object): Promise<any> => bridge!.noteReply(owner, args as any),
+		disconnect: () => bridge?.dispose(),
+		finishDialog: () => { finishDialog?.(); finishDialog = undefined; },
 	};
+	if (pairOn && seed) key(place === "plan" ? "p" : "w");
+	return h;
 }

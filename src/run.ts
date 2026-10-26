@@ -5,30 +5,26 @@ import type { Settings } from "./core/settings.ts";
 import type { Slice } from "./effects.ts";
 import type { Note } from "./core/notes.ts";
 import type { Snapshot } from "./core/precheck.ts";
+import { TALK, type Home } from "./view/routing.ts";
 
 /** plan: shape the plan, no source edits. work: the model writes. guide: the user writes and the model guides. feedback: assess saved changes.
  * progress: inspect only. ordinary: a message Pair did not start; reading only. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
-export type Scope = { planName?: string; task?: string; step?: "discuss" | "prepare"; note?: string };
-/** A menu page: a plan in one of its views, and optionally one of its tasks. */
-export type Place = { view: "plan" | "work"; planName: string; task?: string };
+export type Scope = { subject?: string; task?: string; step?: "discuss" | "approve"; note?: string; approvalRevision?: number };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; changes: { path: string; why: string }[] };
 
 export class Run {
 	readonly controller = new AbortController();
 	open = true;
 	report?: Report;
-	/** Where the user goes back to when this request ends normally: the page it was started from, or the plan it changed. */
-	returnTo?: Place;
+	/** Fixed when sent: browsing elsewhere never redirects this run's reply. */
+	home: Home = TALK;
+	custom = false;
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
 	feedback?: { notes: Note[]; snapshot: Snapshot };
 	readonly notesUpdated = new Set<string>();
-	/** This request left or revised a note. */
-	noted?: true;
 	/** The group of the notes this request left, once it left one. */
 	group?: number;
-	/** A planning request saved to the plan. */
-	saved?: true;
 	/** What moved on since Pair last looked at the plan's files, told to the model with this request. */
 	facts?: string[];
 	slice?: Slice;
@@ -57,7 +53,7 @@ const BY_PURPOSE: Record<Purpose, string[]> = {
 	guide: ["pair_note", "pair_read_task", "pair_ask"],
 	feedback: ["pair_note", "pair_read_task", "pair_ask"],
 	progress: ["pair_read_task"],
-	ordinary: [],
+	ordinary: ["pair_ask"],
 };
 
 /** Why TOOL may not run for RUN now, or undefined. DRIVER is who writes now, so switching to User stops model edits at once,
@@ -94,7 +90,7 @@ export class Runs {
 	}
 	/** The request this message is: removed from the queue, or undefined when Pair never saw it. */
 	deliver({ id, text }: { id?: number; text: string }): Run | undefined {
-		const i = this.pending.findIndex((run) => id === undefined ? run.text === text : run.id === id);
+		const i = this.pending.findIndex((run) => id === undefined ? !run.custom && run.text === text : run.id === id);
 		return i === -1 ? undefined : this.pending.splice(i, 1)[0];
 	}
 	/** A delivered message ends the one before it. Its calls stay bound to it, so they cannot adopt the new request. */

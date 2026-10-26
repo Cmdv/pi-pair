@@ -1,0 +1,92 @@
+/** Shared modal layer: choices, lists, New plan, keys and the model's questions. All text outside a form/filter is typed in Pi's prompt. */
+import { Key, matchesKey } from "@earendil-works/pi-tui";
+import { labelled } from "../ask.ts";
+import { wrap, W, safeText } from "./paint.ts";
+import { Sheet, chip, diff } from "./shared.ts";
+import { matching, itemRow } from "./library.ts";
+import { scrolling, scrollTop } from "./navigation.ts";
+import type { Ctx, Modal, Nav, State } from "./state.ts";
+
+export const modalOptions = (m: Modal): string[] => m.kind === "choice" ? m.options.map(([label]) => label) : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan"]
+	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.tab === m.questions.length ? ["Send answers"]
+	: [...labelled(m.questions[m.tab].options, m.questions[m.tab].recommended), ...(m.questions[m.tab].closed ? [] : ["Other…"])];
+export function modalCard(c: Ctx, width: number, maxH: number): Sheet {
+	const { p, s } = c, m = s.modal!, sheet = new Sheet(), tw = Math.max(1, width - 4);
+	if (m.kind === "list") {
+		const items = matching(m.items, m.filter.query), rows = Math.max(1, Math.min(Math.max(items.length, 1), maxH - 5));
+		s.modalSel = Math.max(0, Math.min(s.modalSel, items.length - 1));
+		m.top = scrollTop(m.top, s.modalSel, rows, items.length); m.rows = rows;
+		const lines = items.map((item, i) => itemRow(c, item, width - 3, 1, i === s.modalSel));
+		const body = scrolling(lines, m.top, rows, width - 2, (text) => p.fg("accent", text), (text) => p.fg("borderMuted", text));
+		const filter = m.filter, right = filter.typing ? ` ${p.fg("accent", "filter:")} ${p.fg("text", filter.query)}${p.fg("accent", "█")} ` : filter.query ? ` ${p.fg("accent", `filter: ${filter.query}`)} ` : ` ${p.hot("filter", "muted")} `;
+		sheet.add(p.box([...body, "", ` ${p.fg("dim", items.length ? `${m.top + 1}–${Math.min(m.top + rows, items.length)} of ${items.length}` : "Nothing matches.")}`], width, rows + 4, { title: ` ${p.bold(p.fg("accent", safeText(m.title)))} `, right, tone: "accent" }));
+		items.slice(m.top, m.top + rows).forEach((_, i) => sheet.place(`opt:${m.top + i}`, 1 + i, 1, width - 3, 1));
+		if (items.length > rows) sheet.place("bar", 1, width - 2, 1, rows);
+		return sheet;
+	}
+	if (m.kind === "form") {
+		m.name.focused = m.field === 0; m.goal.focused = m.field === 1;
+		const label = (text: string, field: number) => ` ${p.fg(m.field === field ? "accent" : "muted", p.bold(text))}`;
+		const name = m.field === 0 ? m.name.render(tw)[0] : p.fg("text", m.name.getValue()) || p.fg("dim", "a short name");
+		const goal = m.field === 1 ? m.goal.render(tw) : [p.fg("borderMuted", "─".repeat(tw)), ...wrap(p.fg("text", m.goal.getText() || "what the plan is for"), tw), p.fg("borderMuted", "─".repeat(tw))];
+		const lines = [label("Name", 0), ` ${name}`, "", label("What do you want to work on?", 1), ...goal.map((line) => ` ${line}`), ""];
+		sheet.place("field:0", 1, 1, width - 2, 2); sheet.place("field:1", 4, 1, width - 2, goal.length + 1);
+		sheet.place("opt:0", 1 + lines.length, 1, W(chip(c, "Create plan", false)) + 1, 1);
+		lines.push(` ${chip(c, "Create plan", m.field === 2)}`, ...(m.error ? ["", ` ${p.fg("warning", m.error)}`] : []), "", ...wrap(p.fg("dim", "⇥ next field · ⏎ next, or create · ⇧⏎ new line · esc cancels"), tw).map((line) => ` ${line}`));
+		sheet.add(p.box(lines, width, lines.length + 2, { title: ` ${p.bold(p.fg("accent", "New plan"))} `, tone: "accent" }));
+		return sheet;
+	}
+	let inner: string[];
+	if (m.kind === "keys") {
+		const row = ([key, value]: [string, string]) => `   ${p.bold(p.fg("accent", key.padEnd(12)))} ${p.fg("muted", value)}`;
+		inner = [` ${p.bold(p.fg("text", "Keys"))}`, "", ` ${p.fg("accent", "Here")}`, ...m.here.map(row), "", ` ${p.fg("accent", "Everywhere")}`,
+			...([ ["h p w l t o", "Home, Plan, Work, Learn, Talk, Options"], ["←↑↓→", "move by position; wrap at the edges"], ["⏎ / ⇥", "open / expand"], ["f", "filter a list"], ["esc", "back/close; on a list it is Pi's"], ["/", "to the prompt; type nothing"], ["Ctrl+/", "the keys to the prompt and back"], ["Ctrl+Alt+/", "Pair or Pi's chat"], ["?", "the model's waiting questions"], ["k", "this list"] ] as [string, string][]).map(row), ""];
+	} else if (m.kind === "choice") inner = [` ${p.bold(p.fg("text", safeText(m.title)))}`, "", ...safeText(m.text).split("\n").flatMap((line) => wrap(p.fg("muted", line), tw).map((text) => ` ${text}`)), ...(m.diff ? ["", ...diff(c, safeText(m.diff), tw).map((line) => ` ${line}`)] : []), ""];
+	else {
+		inner = [` ${p.fg("warning", p.bold(safeText(m.title)))}`, "", ` ${[...m.questions.map((q, i) => `${m.answers[i] ? "☒" : "☐"} ${safeText(q.label)}`), "Send"].map((label, i) => i === m.tab ? p.bg("selectedBg", p.fg("accent", ` ${label} `)) : p.fg("muted", ` ${label} `)).join(" ")}`, ""];
+		if (m.tab === m.questions.length) m.questions.forEach((q, i) => inner.push(...wrap(p.fg("muted", safeText(q.question)), tw).map((line) => ` ${line}`), `   ${m.answers[i] ? p.fg("text", `→ ${safeText(m.answers[i]!.answer)}`) : p.fg("warning", "not answered")}`, ""));
+		else inner.push(...wrap(p.fg("text", p.bold(safeText(m.questions[m.tab].question))), tw).map((line) => ` ${line}`), "");
+	}
+	const options = modalOptions(m);
+	options.forEach((_, i) => sheet.place(`opt:${i}`, 1 + inner.length + i, 1, width - 2, 1));
+	const lines = [...inner, ...options.map((label, i) => ` ${chip(c, label, s.modalSel === i)}`), "", ...wrap(p.fg("dim", m.kind === "ask" ? "↑↓ choose · ←→ question · Enter answers · Other… types in the prompt · Esc cancels" : "↑↓ choose · ←→ page · Enter opens · Esc closes"), tw).map((line) => ` ${line}`)];
+	sheet.add(p.box(lines, width, lines.length + 2, { tone: "accent" }));
+	return sheet;
+}
+/** Enter on a row. A choice runs; questions keep each answer and send the whole set only from Send. */
+export function choose(s: State, nav: Nav, i: number) {
+	const m = s.modal;
+	if (!m) return;
+	if (m.kind === "choice") { const option = m.options[i]; if (option) { nav.close(); option[1](); } return; }
+	if (m.kind === "keys") return nav.close();
+	if (m.kind === "list") { const item = matching(m.items, m.filter.query)[i]; if (item) { nav.close(); nav.pick(item, m.from); } return; }
+	if (m.kind === "form") {
+		const name = m.name.getValue().trim(), goal = m.goal.getText().trim();
+		if (!name) { m.error = "Give the plan a name."; m.field = 0; return; }
+		if (!goal) { m.error = "Say what you want to work on: the model outlines tasks from it."; m.field = 1; return; }
+		try { m.done(name, goal); } catch (error) { m.error = (error as Error).message; }
+		return;
+	}
+	if (m.tab === m.questions.length) {
+		if (m.answers.some((answer) => !answer)) return nav.say("Answer every question first (←→).");
+		s.modal = undefined; return m.done(m.answers);
+	}
+	const question = m.questions[m.tab];
+	if (i >= question.options.length && !question.closed) {
+		const tab = m.tab;
+		return nav.type(`Answer · ${question.question}`, (text) => { if (!text.trim()) return; m.answers[tab] = { answer: text.trim(), typed: true }; m.tab = tab + 1; s.modalSel = 0; });
+	}
+	if (!question.options[i]) return;
+	m.answers[m.tab] = { answer: question.options[i], typed: false }; m.tab++; s.modalSel = 0;
+}
+export function formKey(s: State, nav: Nav, data: string) {
+	const m = s.modal;
+	if (m?.kind !== "form") return;
+	if (matchesKey(data, Key.escape)) return nav.close();
+	if (matchesKey(data, Key.tab)) { m.field = ((m.field + 1) % 3) as typeof m.field; return; }
+	if (matchesKey(data, "shift+tab")) { m.field = ((m.field + 2) % 3) as typeof m.field; return; }
+	if (m.field === 0 && !matchesKey(data, Key.enter)) return m.name.handleInput(data);
+	if (m.field === 1 && !matchesKey(data, Key.enter)) return m.goal.handleInput(data);
+	if (m.field === 0) { m.field = 1; return; }
+	if (matchesKey(data, Key.enter)) choose(s, nav, 0);
+}

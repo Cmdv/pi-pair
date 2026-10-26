@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { homeOf, pageKey, Queue, sendsTo, TALK, unreadPlace, type At } from "../src/view/routing.ts";
+import { Conversation, ROUTE } from "../src/core/conversation.ts";
+
+const at: At = { place: "task", task: { id: "4", name: "Check questions" }, subject: { title: "Learning", onPlan: true, kind: "work" } };
+test("a message's home is fixed from its page; lists, Options and Chat belong to Talk, not the selected task", () => {
+	assert.deepEqual(homeOf(at), { key: "task:4", label: "Task 4 · Check questions", place: "task" });
+	for (const place of ["home", "options", "talk"] as const) assert.equal(homeOf({ ...at, place }), TALK);
+	for (const place of ["plan", "work", "learn"] as const) assert.equal(homeOf({ ...at, place, listing: true }), TALK);
+	assert.equal(homeOf({ ...at, place: "notes" }).key, "work");
+	assert.equal(homeOf({ ...at, place: "plan" }).key, "plan");
+	assert.equal(homeOf({ ...at, place: "learn", subject: { ...at.subject!, kind: "lesson" } }).key, "learn");
+	assert.equal(sendsTo(at, "/model"), "Pi (a command)");
+	assert.equal(sendsTo(at, "a reply", "Answer Q1"), "Answer Q1");
+	assert.equal(sendsTo({ place: "home" }, "hello"), "Talk (opens it)");
+	assert.equal(homeOf({ ...at, subject: { ...at.subject!, open: false } }), TALK);
+	assert.equal(homeOf({ ...at, place: "plan", subject: { ...at.subject!, open: false } }), TALK);
+	assert.equal(pageKey("notes"), "work");
+	assert.equal(unreadPlace(new Set(["task:4"]), "plan"), true);
+	assert.equal(unreadPlace(new Set(["task:4"]), "work"), false);
+});
+
+test("queued actions keep their own home and run in order, including two messages with the same words", () => {
+	const queue = new Queue(), done: string[] = [], task = homeOf(at);
+	queue.push({ home: task, label: "same", run: () => done.push("task") });
+	queue.push({ home: TALK, label: "same", run: () => done.push("talk") });
+	at.place = "home";
+	assert.equal(queue.for("task:4").length, 1);
+	assert.equal(queue.length, 2);
+	queue.next()!.run(); queue.next()!.run();
+	assert.deepEqual(done, ["task", "talk"]);
+	assert.equal(queue.length, 0);
+});
+
+test("the transcript preserves all tools/thinking/output in Talk and words-only homes, including after a branch restore", () => {
+	const home = { key: "task:4", label: "Task 4 · Check", place: "task" as const };
+	const messages: any[] = [
+		{ type: "custom", id: "r", customType: ROUTE, data: home },
+		{ type: "message", id: "u", message: { role: "user", content: [{ type: "text", text: "why?" }, { type: "image" }], timestamp: 1 } },
+		{ type: "message", id: "a", message: { role: "assistant", content: [{ type: "thinking", thinking: "the whole thought" }, { type: "toolCall", id: "read", name: "read", arguments: { path: "src/ask.ts" } }, { type: "text", text: "Because." }], timestamp: 2 } },
+		{ type: "message", id: "t", message: { role: "toolResult", toolCallId: "read", toolName: "read", content: [{ type: "text", text: "The full output" }], timestamp: 3 } },
+		{ type: "custom", id: "chat", customType: ROUTE, data: TALK },
+		{ type: "message", id: "u2", message: { role: "user", content: "plain Pi", timestamp: 4 } },
+	];
+	const log = new Conversation(); log.restore(messages);
+	assert.deepEqual(log.words("task:4").map((item) => item.text), ["why?\n[image]", "Because."]);
+	assert.equal(log.all().find((item) => item.kind === "thinking")!.detail, "the whole thought");
+	assert.match(log.all().find((item) => item.kind === "tool")!.detail!, /src\/ask.ts[\s\S]*The full output/);
+	assert.equal(log.words("talk")[0].text, "plain Pi");
+	log.restore(messages.slice(0, 3)); // Abandoned branches must not leak into the page.
+	assert.equal(log.words("talk").length, 0);
+	assert.doesNotMatch(log.all().find((item) => item.kind === "tool")!.detail!, /The full output/);
+});

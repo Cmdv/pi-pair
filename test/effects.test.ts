@@ -10,7 +10,7 @@ function project(t: { after: (fn: () => void) => void }) {
 	const outside = mkdtempSync(join(tmpdir(), "pair-outside-"));
 	t.after(() => { rmSync(root, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }); });
 	mkdirSync(join(root, "src"));
-	mkdirSync(join(root, ".pi/pi-pair/specs"), { recursive: true });
+	mkdirSync(join(root, ".pi/pi-pair/plans/flow"), { recursive: true });
 	writeFileSync(join(root, "src/client.ts"), "let retries = 0;\n");
 	writeFileSync(join(root, "src/other.ts"), "other\n");
 	writeFileSync(join(outside, "secret.txt"), "secret\n");
@@ -30,7 +30,7 @@ test("a write resolves symlinks but refuses links leaving the project, its root 
 	assert.equal(landing(root, "src/../src/new/deep.ts"), join(real, "src/new/deep.ts")); // New files and parents resolve too.
 	assert.equal(landing(root, "src/alias.ts"), join(real, "src/other.ts")); // An alias is the file it points at.
 	for (const path of ["src/escape/secret.txt", "src/escape/new.ts", "src/leak.ts", "src/dangling.ts", "src/dangling.ts/child", "src/loop/x.ts",
-		".pi/pi-pair/specs/flow.md", ".pi/pi-pair", "docs/specs/flow.md", ".", ""]) {
+		".pi/pi-pair/plans/flow/plan.json", ".pi/pi-pair", "docs/plans/flow/plan.json", ".", ""]) {
 		assert.equal(landing(root, path), undefined, path);
 		assert.equal(landing(root, join(root, path)), undefined, path);
 	}
@@ -121,14 +121,14 @@ test("paths typed outside the project resolve, but Pair files and links leaving 
 	assert.equal(landing(root, "../elsewhere.ts"), join(real, "../elsewhere.ts"));
 	assert.equal(landing(root, root), undefined);
 	assert.equal(landing(root, "src/escape/secret.txt"), undefined);
-	assert.equal(landing(root, ".pi/pi-pair/specs/x.md"), undefined);
+	assert.equal(landing(root, ".pi/pi-pair/plans/x/plan.json"), undefined);
 	const slice = openSlice(root, [join(outside, "lib/mod.ts")]);
 	assert.equal(checkWrite(slice, join(outside, "lib/mod.ts")), join(realOutside, "lib/mod.ts"));
 	assert.ok(targetParent(slice, join(outside, "lib")));
 	assert.throws(() => checkWrite(slice, join(outside, "secret.txt")), /was not checked for this edit/);
-	mkdirSync(join(outside, ".pi/pi-pair/specs"), { recursive: true });
-	writeFileSync(join(outside, ".pi/pi-pair/specs/theirs.md"), "# Theirs\n");
-	assert.equal(landing(root, join(outside, ".pi/pi-pair/specs/theirs.md")), undefined);
+	mkdirSync(join(outside, ".pi/pi-pair/plans/theirs"), { recursive: true });
+	writeFileSync(join(outside, ".pi/pi-pair/plans/theirs/plan.md"), "# Theirs\n");
+	assert.equal(landing(root, join(outside, ".pi/pi-pair/plans/theirs/plan.md")), undefined);
 	assert.equal(landing(root, join(outside, ".pi/pi-pair/new.md")), undefined);
 	// More files join a slice with their own baseline; one already in it keeps the one it had.
 	writeFileSync(join(outside, "lib/mod.ts"), "export const changed = 1;\n");

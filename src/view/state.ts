@@ -1,0 +1,42 @@
+/** The view's state, separate from plans and work. No plan content is kept here. */
+import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { Editor, Input } from "@earendil-works/pi-tui";
+import type { Answers, Question } from "../ask.ts";
+import type { Shell } from "../shell.ts";
+import type { Entry } from "../core/store.ts";
+import type { Home, Place } from "./routing.ts";
+import type { Paint } from "./paint.ts";
+
+export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string };
+export type Filter = { query: string; typing: boolean };
+export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void };
+export type Modal = Ask
+	| { kind: "choice"; title: string; text: string; diff?: string; options: [string, () => unknown][]; close?: () => void }
+	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
+	| { kind: "form"; name: Input; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
+	| { kind: "keys"; here: [string, string][] };
+export type State = {
+	place: Place; task?: string; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number; said: string;
+	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; filters: Partial<Record<Place, Filter>>;
+	/** Bring the cursor into view after navigation, not while the user scrolls to read. */
+	reveal?: boolean;
+	modal?: Modal; modalSel: number; pending?: { label: string; submit: (text: string) => unknown };
+	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>; legend: [string, string][];
+	ask?: Ask; style?: { back: Place; then: () => unknown; cancel?: () => void };
+};
+export type Ctx = { p: Paint; t: Theme; s: State; w: number; shell: Shell; ctx: ExtensionContext };
+export type Nav = {
+	go(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
+	say(text: string): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
+	pick(item: Entry, from?: Place): void; newPlan(): void; newWork(): void;
+	answer(ids?: string[]): void; approve(): void; work(action: string): void; note(action: string, id?: string): void;
+	settings(change: Partial<import("../core/settings.ts").Settings>): void;
+};
+export const PLACES: [Place, string][] = [["home", "Home"], ["plan", "Plan"], ["work", "Work"], ["learn", "Learn"], ["talk", "Talk"], ["options", "Options"]];
+export const PARENT: Partial<Record<Place, Place>> = { task: "plan", notes: "work" };
+export const filterOf = (s: State) => s.filters[s.place] ??= { query: "", typing: false };
+export const isOn = (c: Ctx, id: string) => !c.s.modal && c.s.sel[c.s.place] === id;
+export const subjectOf = (c: Ctx) => c.shell.entry(c.ctx.cwd);
+export const fits = (place: Place, item: Entry) => place === "plan" ? item.onPlan : place === "work" ? item.kind === "work" : place === "learn" ? item.kind === "lesson" : false;
+export const showsItem = (c: Ctx, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(place, item) && !c.s.listing[place]; };
+export const listy = (c: Ctx) => c.s.place === "home" || ["plan", "work", "learn"].includes(c.s.place) && !showsItem(c);

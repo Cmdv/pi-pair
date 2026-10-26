@@ -67,8 +67,8 @@ export class Editor {
 	/** Whether each of PATHS has unsaved changes in the editor. Throws when an editor is expected but cannot say (no connection, no
 	 * buffer_state, a timeout or a malformed reply). With no editor configured every file counts as saved. */
 	async modified(paths: string[]): Promise<Record<string, boolean>> {
-		const connected = await this.connection;
-		if (!connected) {
+		const pending = this.connection, connected = await pending;
+		if (pending !== this.connection || !connected || connected.signal.aborted) {
 			if (this.expected) throw new Error("The editor connection is unavailable, so unsaved file changes cannot be checked. Reconnect the editor before retrying.");
 			return Object.fromEntries(paths.map((path) => [path, false]));
 		}

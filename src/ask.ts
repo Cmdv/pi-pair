@@ -1,8 +1,7 @@
 /** Pair questions, each with likely answers and a typed Other. */
 import { Type, type Static } from "typebox";
 import type { ExtensionUIContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import { Input, Key, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type TUI } from "@earendil-works/pi-tui";
-import { OPTIONS, pageFrame, type PagePresentation } from "./menu.ts";
+import { Input, Key, matchesKey, wrapTextWithAnsi, type TUI } from "@earendil-works/pi-tui";
 
 export const QUESTION_TITLE = "Pair question";
 /** When to ask; the tool's own description says how, and a skipped answer says what follows. */
@@ -11,9 +10,9 @@ export const QUESTION_GUIDANCE = "Use pair_ask only for real decisions the user 
 export const OTHER = "Other…";
 const RECOMMENDED = " (recommended)";
 
-/** Options as the developer sees them: the first is the model's recommendation, so it says so. */
-export const labelled = (options: string[]) =>
-	options.map((text, i) => i === 0 && !/recommend|\((current|proposed)\)$/i.test(text) ? text + RECOMMENDED : text);
+/** A recommendation is explicit: a question without one marks no option. */
+export const labelled = (options: string[], recommended?: number) =>
+	options.map((text, i) => i === recommended && !/recommend|\((current|proposed)\)$/i.test(text) ? text + RECOMMENDED : text);
 /** The option behind a label, so an answer reads back as the model wrote it. */
 export const chosen = (text: string) => text.endsWith(RECOMMENDED) ? text.slice(0, -RECOMMENDED.length) : text;
 
@@ -22,8 +21,9 @@ export const askParameters = Type.Object({
 		Type.Object({
 			label: Type.String({ minLength: 1, maxLength: 16, description: "A word or two naming the question, shown on its tab" }),
 			question: Type.String({ minLength: 1, description: "One short question" }),
+			recommended: Type.Optional(Type.Integer({ minimum: 0, maximum: 4, description: "Index of the recommended option, if there is one. Omit to mark none." })),
 			// Short enough to read on one line in a dialog, where each option is one row.
-			options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 2, maxItems: 5, description: "Real, distinct answers (no filler) of a few words each, the model's recommendation first; the user can also type an answer" }),
+			options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 2, maxItems: 5, description: "Real, distinct answers (no filler) of a few words each; the user can also type an answer" }),
 		}, { additionalProperties: false }),
 		{ minItems: 1, maxItems: 5 },
 	),
@@ -37,13 +37,12 @@ export type Answers = (Answer | null)[];
 /** Ask each question in turn, stopping at the first one the developer dismisses: for frontends without tabs. */
 export async function askEach(ui: Pick<ExtensionUIContext, "select" | "input">, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
 	const answers: Answers = questions.map(() => null);
-	for (const [i, { question, options, closed }] of questions.entries()) {
+	for (const [i, { question, options, closed, recommended }] of questions.entries()) {
 		if (signal?.aborted) return questions.map(() => null);
 		if (closed && !options.length) continue;
 		const heading = title ? `${title}\n${question}` : question;
-		const choice = options.length ? await ui.select(heading, [...labelled(options), ...(closed ? [] : [OTHER])], { signal }) : OTHER;
+		const choice = options.length ? await ui.select(heading, [...labelled(options, recommended), ...(closed ? [] : [OTHER])], { signal }) : OTHER;
 		if (signal?.aborted) return questions.map(() => null);
-		if (choice === OPTIONS) break; // An editor asking for Options over a menu is not an answer.
 		const typed = !closed && choice === OTHER;
 		const answer = typed ? (await ui.input(heading, "User answer", { signal }))?.trim() : choice && chosen(choice);
 		if (signal?.aborted) return questions.map(() => null);
@@ -56,7 +55,7 @@ export async function askEach(ui: Pick<ExtensionUIContext, "select" | "input">, 
 const SUBMIT = ["Submit answers", "Cancel"];
 
 /** Ask in Pi's terminal UI: a tab per question, then a Submit tab; Esc or SIGNAL skips them all. */
-export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Question[], signal?: AbortSignal, title?: string, page?: PagePresentation): Promise<Answers> {
+export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
 	const build = (tui: TUI, theme: Theme, _keybindings: KeybindingsManager, done: (answers: Answers) => void) => {
 		// A choice-only tab opens on its first option, so Submit keeps what is shown rather than skipping it.
 		const answers: Answers = questions.map(({ closed, options }) => closed && options.length ? { answer: options[0], typed: false } : null);
@@ -68,7 +67,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 		const cancel = () => finish(questions.map(() => null));
 		signal?.addEventListener("abort", cancel, { once: true });
 		if (signal?.aborted) queueMicrotask(cancel);
-		const rows = () => tab < questions.length ? [...labelled(questions[tab].options), ...(questions[tab].closed ? [] : [OTHER])] : SUBMIT;
+		const rows = () => tab < questions.length ? [...labelled(questions[tab].options, questions[tab].recommended), ...(questions[tab].closed ? [] : [OTHER])] : SUBMIT;
 		const go = (next: number) => {
 			tab = (next + questions.length + 1) % (questions.length + 1);
 			const answer = answers[tab];
@@ -120,15 +119,6 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					return i === row ? theme.fg("accent", `❯ ${i + 1}. ${text}${typed}`) : `  ${i + 1}. ${text}${typed}`;
 				});
 				const hint = typing ? "Enter to answer · Esc to go back" : `Enter to select · ${tabbed ? "Tab/←→ to navigate · " : ""}Esc to cancel`;
-				if (page) {
-					const tabLine = `← ${tabs.join(" ")} →`;
-					const heading = [...(title ? [theme.bold(truncateToWidth(title.replace(/^Pair(?= ›|$)/, "Home"), width))] : []),
-						...(tabbed ? [visibleWidth(tabLine) <= width ? tabLine : `← ${tabs[tab]} →`] : []),
-						theme.bold(question?.question ?? "Check user answers"), ""].flatMap((line) => wrapTextWithAnsi(line, width));
-					const body = [...review, ...options, "", ...(typing?.render(width) ?? [])].flatMap((line) => wrapTextWithAnsi(line, width));
-					const selected = typing ? body.length - 1 : [...review, ...options.slice(0, row)].flatMap((line) => wrapTextWithAnsi(line, width)).length;
-					return pageFrame(width, tui.terminal.rows, theme, heading, body, selected, theme.fg("dim", hint));
-				}
 				const lines = [...(title ? [theme.bold(title), ""] : []), ...(tabbed ? [`← ${tabs.join(" ")} →`, ""] : []),
 					theme.bold(question?.question ?? "Check user answers"), "", ...review, ...options, ""];
 				return [...lines.flatMap((line) => wrapTextWithAnsi(line, width)), ...(typing?.render(width) ?? []),
@@ -136,8 +126,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 			},
 		};
 	};
-	return page ? page.pages.custom(page.ctx, build, page.live, questions.map(() => null), signal)
-		: ui.custom<Answers>(build, { overlay: true });
+	return ui.custom<Answers>(build, { overlay: true });
 }
 
 /** What Pi reads back: each answer under its question, then the questions the developer skipped. */

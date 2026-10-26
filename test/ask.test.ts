@@ -12,9 +12,9 @@ function ui(...replies: (string | undefined)[]) {
 }
 
 const questions = [
-	{ label: "Visibility", question: "Public or private?", options: ["Public", "Private"] },
-	{ label: "Licence", question: "Which licence?", options: ["GPL-3.0", "MIT"] },
-	{ label: "npm", question: "npm too?", options: ["Yes", "No"] },
+	{ label: "Visibility", question: "Public or private?", options: ["Public", "Private"], recommended: 0 },
+	{ label: "Licence", question: "Which licence?", options: ["GPL-3.0", "MIT"], recommended: 0 },
+	{ label: "npm", question: "npm too?", options: ["Yes", "No"], recommended: 0 },
 ];
 
 test("pair_ask takes 1–5 labelled questions with 2–5 options each", () => {

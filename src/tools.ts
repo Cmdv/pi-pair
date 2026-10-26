@@ -8,17 +8,14 @@ import {
 	type ExtensionAPI, type ExtensionContext, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { isProjectPath } from "../protocol/paths.ts";
-import { upsertNote } from "./adapter.ts";
-import { publicNote } from "../protocol/notes.ts";
 import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
 import { sha256 } from "./core/hash.ts";
 import { addNote, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
-import { addTasks, writeTask } from "./core/plan.ts";
-import { readPlan, writePlan } from "./core/plan-store.ts";
+import { addTasks, approveTask, findTask, taskText, writeTask } from "./core/plan.ts";
+import * as store from "./core/store.ts";
 import { checkWrite, landing, openSlice, recordWrite, targetParent, within } from "./effects.ts";
 import { refusal, type Run } from "./run.ts";
 import type { Shell } from "./shell.ts";
-import { findTask, parsePlan } from "./tasks.ts";
 
 type Text = { content: { type: "text"; text: string }[]; details: Record<string, unknown>; terminate?: boolean };
 const text = (value: string, extra: Partial<Text> = {}): Text => ({ content: [{ type: "text", text: value }], details: {}, ...extra });
@@ -103,12 +100,13 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 	pi.registerTool({
 		name: "pair_ask",
 		label: QUESTION_TITLE,
-		description: "Open an explicit Pair question for a real user decision, not a question hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options, the model's recommendation first; the user can also type an answer or skip. "
+		description: "Open an explicit Pair question for a real user decision, not a question hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options. Set a recommended index only when you recommend an option; otherwise mark none. The user can also type an answer or skip. "
 			+ "Wait for essential answers. On skip or cancel, explain the blocked action and wait; do not reopen it. Never ask what inspecting code can answer or re-ask settled decisions.",
 		parameters: askParameters,
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = allowed(ctx, id, "pair_ask");
+			if (params.questions.some((question) => question.recommended !== undefined && question.recommended >= question.options.length)) throw new Error("A recommendation must name one of the offered options.");
 			if (!ctx.hasUI) throw new Error("No interactive Pair question UI is available. Ask one clearly labelled Pair question in text and wait for the user's reply; do not claim a dialog appeared.");
 			if (questionOpen) throw new Error("A Pair question is already open. Wait for its answer.");
 			questionOpen = true;
@@ -136,15 +134,16 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 			changes: Type.Optional(Type.Array(Type.Object({ path: Type.String(), why: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }), { maxItems: 40, description: "Each changed file, with one line on why." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
-		async execute(id, params, _signal, _update, ctx): Promise<Text> {
+		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = allowed(ctx, id, "pair_report");
+			signal?.throwIfAborted();
 			if (run.report) throw new Error("This request has already been reported.");
-			if (shell.planName && !run.scope.task) throw new Error("There is no settled task selected to report on.");
+			if (run.scope.subject && store.entryOf(ctx.cwd, run.scope.subject)?.onPlan && !run.scope.task) throw new Error("There is no approved task selected to report on.");
 			const changes = params.changes ?? [];
 			if (changes.some((change) => !isProjectPath(change.path))) throw new Error("Report changed files by project-relative path.");
 			run.report = { status: params.status, summary: params.summary, checks: params.checks, changes };
 			run.close(); // Handing work back ends this request's writes, even for calls later in the same batch.
-			return text(params.status === "implemented" ? "Recorded for the user's review." : "Recorded as blocked.", { terminate: true });
+			return text(params.status === "implemented" ? "Recorded for the user's review." : "Recorded as blocked.", { terminate: true, details: { report: run.report } });
 		},
 	});
 
@@ -176,7 +175,9 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = allowed(ctx, id, "pair_note");
-			const work = shell.work(ctx.cwd), end = params.end_line ?? params.start_line;
+			signal?.throwIfAborted();
+			if (!run.scope.subject) throw new Error("Notes belong to an open work or lesson.");
+			const work = shell.work(ctx.cwd, run.scope.subject), end = params.end_line ?? params.start_line;
 			const root = realpathSync.native(ctx.cwd);
 			const files = [...new Set([params.path, ...(params.files ?? []), ...[...run.reads.keys()].filter((path) => within(root, path)).map((path) => relative(root, path).split("\\").join("/"))])];
 			let notes = work.notes, note: Note;
@@ -187,31 +188,19 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				notes = updateNote(notes, params.id, { text: params.note, path: params.path, start_line: params.start_line, end_line: end });
 				note = notes[params.id] = { ...notes[params.id], files: [...new Set([...(notes[params.id].files ?? []), ...files])] };
 			} else {
-				const kind = params.kind ?? (run.purpose === "work" ? "change" : "guidance");
+				const kind = params.kind ?? (refusal(run, "edit", shell.settings(ctx.cwd).driver) ? "guidance" : "change");
 				run.group ??= nextGroup(notes);
 				({ notes, note } = addNote(notes, { kind, ...(run.scope.task ? { task: run.scope.task } : {}), group: run.group, prompt: promptLabel(run.text), path: params.path,
 					start_line: params.start_line, end_line: end, text: params.note, files, ...(kind === "guidance" ? { baselines: baselines(ctx.cwd, run, files) } : {}) }));
 			}
-			shell.saveWork(ctx.cwd, { ...work, notes });
+			shell.saveWork(ctx.cwd, { ...work, notes }, run.scope.subject);
 			run.notesUpdated.add(note.id);
-			run.noted = true;
-			const connected = await shell.editor.connection;
-			if (!connected?.capabilities.has("note_upsert")) return text(`Recorded note ${note.id}. No editor is connected to show it; explain with path:line in text.`);
-			try {
-				await upsertNote(connected.send, publicNote(shell.planName, note),
-					AbortSignal.any([connected.signal, ...(signal ? [signal] : []), run.controller.signal]));
-			} catch (error) { return text(`Recorded note ${note.id}, but the editor could not show it: ${(error as Error).message} Explain with path:line in text; do not claim it appeared.`); }
-			return text(`Note ${note.id} is shown in the editor.`);
+			return text(`Recorded note ${note.id} in Work's Notes.`, { details: { note } });
 		},
 	});
 
 	// --- the plan ---
-	const taskText = (cwd: string, id: string) => {
-		const { plan } = readPlan(shell.file(cwd));
-		const task = findTask(parsePlan(plan.content), id);
-		if (!task) throw new Error(`The plan has no task ${id}.`);
-		return plan.content.split("\n").slice(task.start, task.end).join("\n").trim();
-	};
+
 	pi.registerTool({
 		name: "pair_read_task",
 		label: "Read task",
@@ -219,25 +208,28 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		parameters: Type.Object({ id: Type.String({ pattern: "^[0-9]+$" }) }, { additionalProperties: false }),
 		async execute(id, params, _signal, _update, ctx): Promise<Text> {
 			allowed(ctx, id, "pair_read_task");
-			if (!shell.planName) throw new Error("There is no plan open.");
-			return text(taskText(ctx.cwd, params.id));
+			const run = shell.runs.ownerOf(id)!;
+			if (!run.scope.subject || !store.entryOf(ctx.cwd, run.scope.subject)?.onPlan) throw new Error("There is no plan open.");
+			const task = findTask(shell.load(ctx.cwd, run.scope.subject), params.id);
+			if (!task) throw new Error(`The plan has no task ${params.id}.`);
+			return text(taskText(task));
 		},
 	});
 
-	const section = Type.Optional(Type.String());
+
 	pi.registerTool({
 		name: "pair_plan_write",
 		label: "Write plan",
-		description: "Save plan content: kind tasks (goal and/or new task names, in the order they should be done), or kind task (id, optional name, sections Summary / Task / Questions). "
-			+ "Section text is plain Markdown without # headings; use **bold** labels or lists. Questions are `- [ ] Q1: text` with optional `  - Options: a | b | c`. "
-			+ "A ticked question is the user's decision and cannot be changed here.",
+		description: "Save the goal and/or new task names (kind tasks), or refine one task (kind task, id). A task is one text, paragraphs separated by a blank line, and its open questions. Answers are saved by the user and cannot be changed here. Write a brief only when the user approves the task; that request allows the brief alone.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
 			goal: Type.Optional(Type.String()),
 			names: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })),
 			id: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
 			name: Type.Optional(Type.String({ minLength: 1 })),
-			sections: Type.Optional(Type.Object({ Summary: section, Task: section, Questions: section }, { additionalProperties: false })),
+			text: Type.Optional(Type.String()),
+			questions: Type.Optional(Type.Array(Type.Object({ q: Type.String({ minLength: 1 }), options: Type.Optional(Type.Array(Type.String({ minLength: 1 }))) }, { additionalProperties: false }))),
+			brief: Type.Optional(Type.String()),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
@@ -245,28 +237,28 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 			const { task: focus, step } = run.scope;
 			if (params.kind === "tasks" && focus) throw new Error(`This request covers task ${focus} only; ask the user to open the plan to add tasks.`);
 			if (params.kind === "task" && focus && params.id !== focus) throw new Error(`This request covers task ${focus} only; ask the user to open task ${params.id} to change it.`);
-			const file = shell.file(ctx.cwd);
-			await shell.requireSavedPlan();
+			if (!run.scope.subject || !store.entryOf(ctx.cwd, run.scope.subject)?.onPlan) throw new Error("There is no plan open.");
+			const subject = run.scope.subject, file = shell.file(ctx.cwd, subject);
+			if (step === "approve" && (params.kind !== "task" || params.text !== undefined || params.questions !== undefined || params.name !== undefined || !params.brief?.trim())) throw new Error("Approval writes the brief only; the approved text and answers must stay as they are.");
+			if (step !== "approve" && params.brief !== undefined) throw new Error("The brief is written when the user approves the task.");
+			await shell.requireSavedPlan(subject);
 			signal?.throwIfAborted();
 			return withFileMutationQueue(file, async () => {
-				const { plan } = readPlan(file);
+				const plan = shell.load(ctx.cwd, subject);
 				if (plan.revision !== run.revision) throw new Error("The plan changed since this request began. Nothing was saved; ask the user to send the request again.");
 				let next = plan, said = "";
-				if (params.kind === "tasks") { next = addTasks(plan, { goal: params.goal, names: params.names }); said = "Saved the goal and task list."; }
+				if (params.kind === "tasks") { next = addTasks(plan, params.names ?? [], params.goal); said = "Saved the goal and task list."; }
 				else {
-					if (!params.id || !params.sections && params.name === undefined) throw new Error("kind task needs an id and a name or sections.");
-					const written = writeTask(plan, params.id, { name: params.name, sections: params.sections ?? {} });
-					next = written.plan;
-					said = `Saved task ${params.id}.`
-						+ (written.kept.length ? ` Recorded answers ${written.kept.join(", ")} were kept; your differing version was added as a new question or ignored.` : "");
+					if (!params.id) throw new Error("kind task needs an id.");
+					next = writeTask(plan, params.id, { name: params.name, text: params.text, questions: params.questions, brief: params.brief });
+					if (step === "approve") next = approveTask(next, params.id);
+					said = `Saved task ${params.id}${step === "approve" ? "; approved and ready to work" : ""}.`;
 				}
-				const saved = writePlan(file, next, plan.revision);
+				const saved = store.savePlan(ctx.cwd, subject, next, plan.revision);
 				run.revision = saved.plan.revision;
-				run.saved = true;
-				// A typed planning request that changed the plan returns to the result, as one started from the menus does.
-				run.returnTo ??= { view: "plan", planName: run.scope.planName!, ...(focus ? { task: focus } : {}) };
-				if (step === "prepare") run.close(); // Compile-only: it ends once saved.
-				return text(said + (saved.viewError ? ` ${saved.viewError}` : ""), { terminate: step === "prepare" });
+				shell.changed();
+				if (step === "approve") run.close();
+				return text(said + (saved.warning ? ` ${saved.warning}` : ""), { terminate: step === "approve" });
 			});
 		},
 	});
