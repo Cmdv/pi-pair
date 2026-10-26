@@ -27,7 +27,7 @@ export const section = (c: Ctx, title: string, info = "") => ` ${c.p.bold(c.p.fg
 /** The same unified diff colours serve reviews and, in the permissions commit, edit asks. */
 export const diff = (c: Ctx, text: string, w = c.w) => text.split("\n").flatMap((line) => wrap(c.p.fg(line.startsWith("+") ? "success" : line.startsWith("-") ? "error" : "dim", line), w));
 /** A row of buttons, each a key and a place the arrows and the mouse land on. CHOSEN marks one as a radio (● ○); LEAD labels the row. */
-export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean } = {}) {
+export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; width?: number } = {}) {
 	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !opts.keys?.[l]), [...(opts.reserved ?? []), ...Object.values(opts.keys ?? {})]);
 	const lead = opts.lead ? fitTo(` ${c.p.fg("muted", opts.lead)}`, 12) : " ";
 	let x = W(lead), line = lead;
@@ -35,10 +35,11 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 		const key = opts.keys?.[label], found = key ? label.toLowerCase().indexOf(key) : auto.get(label) ?? -1, id = `${opts.id ?? "a"}:${label}`;
 		const mark = opts.chosen === undefined ? "" : label === opts.chosen ? "● " : "○ ";
 		const text = chip(c, `${mark}${label}`, isOn(c, id), found >= 0 ? found + mark.length : undefined, found < 0 ? key : undefined);
-		if (x > W(lead) && x + W(text) > c.w) { sheet.add([line]); line = " ".repeat(W(lead)); x = W(lead); }
-		sheet.place(id, sheet.lines.length, x, Math.min(W(text), c.w - x), 1, () => act(label));
+		const width = Math.min(opts.width ?? W(text), c.w - W(lead));
+		if (x > W(lead) && x + width > c.w) { sheet.add([line, ""]); line = " ".repeat(W(lead)); x = W(lead); }
+		sheet.place(id, sheet.lines.length, x, Math.min(W(text), width), 1, () => act(label));
 		sheet.rects.at(-1)!.key = key ?? (found >= 0 ? label[found].toLowerCase() : undefined);
-		line += `${text} `; x += W(text) + 1;
+		line += `${fitTo(text, width)} `; x += width + 1;
 	}
 	sheet.add([line]);
 }

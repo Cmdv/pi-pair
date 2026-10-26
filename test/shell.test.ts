@@ -76,9 +76,9 @@ test("browsing while a reply streams never moves the page back; its home is mark
 	h.state.script = [block.step]; const running = h.session.prompt("first"); await block.entered;
 	h.key("h"); block.release(); await running; await h.turn();
 	assert.match(h.text(), /Welcome back/);
-	assert.ok(h.draw()[0].includes("\x1b[4m"));
+	assert.ok(h.draw()[0].includes(h.theme.bold(" Work ")));
 	h.key("w"); assert.match(h.text(), /The answer stayed home/);
-	assert.equal(h.draw()[0].includes("\x1b[4m"), false);
+	assert.equal(h.draw()[0].includes(h.theme.bold(" Work ")), false);
 });
 
 test("typed planning stays inside its task, stale plan writes fail, and approval writes only the brief", async (t) => {
@@ -122,9 +122,9 @@ test("notes select real editor highlights; done notes reopen and review/check ac
 	assert.equal(h.state.views.some(([method]) => method === "show"), false, "new notes do not steal editor focus");
 	h.key("n"); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected note highlight");
 	assert.deepEqual(h.state.views.find(([method]) => method === "show")![1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
-	await h.pick("Check my changes"); assert.match(h.text(), /No changes found/);
+	await h.pick("Check my changes"); assert.match(h.text(), /No changes found/); h.key(KEY.esc);
 	h.write("a.txt", "after\n"); h.state.dirty = true;
-	await h.pick("Check my changes"); assert.match(h.text(), /Save this file/);
+	await h.pick("Check my changes"); assert.match(h.text(), /Save this file/); h.key(KEY.esc);
 	h.state.dirty = false;
 	h.state.script = [[call("assess", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "The change now matches." })]];
 	await h.pick("Check my changes"); assert.equal(h.result("assess").isError, false);
@@ -165,7 +165,7 @@ test("Chat retains ordinary Pi writes and its tool loadout after returning from 
 	await h.say("Ordinary Pi", [call("plain", "write", { path: "a.txt", content: "plain chat\n" })]);
 	assert.equal(h.result("plain").isError, false); assert.equal(h.state.contracts.length, 0);
 	assert.ok(h.state.tools.at(-1)!.includes("write")); assert.ok(!h.state.tools.at(-1)!.includes("pair_ask"));
-	h.key(KEY.toggle); h.key("w"); await h.say("A Pair request", [said("Pair answered.")]); h.key(KEY.toggle);
+	await h.command("/pair"); h.key("w"); await h.say("A Pair request", [said("Pair answered.")]); h.key(KEY.toggle);
 	const file = h.session.sessionFile!; await h.runtime.switchSession(file);
 	assert.equal(h.shown(), false);
 	await h.say("Ordinary Pi again", [call("resumed-plain", "write", { path: "a.txt", content: "ordinary after resume\n" })]);
@@ -179,6 +179,7 @@ test("queued Work text keeps its task and authority when the user selects anothe
 	h.state.script = [block.step, [call("queued-note", "pair_note", { path: "a.txt", start_line: 1, note: "Still the first task." })]];
 	const running = h.session.prompt("First request"); await block.entered;
 	await h.session.prompt("Queued for the first task", { streamingBehavior: "steer" });
+	h.key("p"); assert.match(h.text(), /⏳ 1 queued/, "Work queue metadata also reaches the task list"); h.key("w");
 	h.click("Choose task"); h.click("2 · Second"); h.key(KEY.toggle);
 	block.release(); await running; await h.turn();
 	assert.equal(h.result("queued-note").isError, false);
@@ -199,7 +200,9 @@ test("missing editor capabilities or authentication never turn a guarded write i
 		if (fault !== "no-buffer-state") {
 			await h.say("Persist this session");
 			if (fault === "bad-token") process.env.PI_PAIR_BRIDGE_TOKEN = "0".repeat(64); else delete process.env.PI_PAIR_BRIDGE_TOKEN;
-			await h.runtime.switchSession(h.session.sessionFile!); h.key("w");
+			await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair");
+			if (h.text().includes("Pair error")) h.key(KEY.esc);
+			h.key("w");
 		}
 		await h.say("Attempt a write", [call("unsafe", "write", { path: "unsafe.txt", content: "must not appear" })]);
 		assert.equal(h.result("unsafe").isError, true); assert.match(textOf(h.result("unsafe")), /connection|unsaved file changes/i);
@@ -217,7 +220,7 @@ test("a hand-back ends later writes in the same batch, but only the user complet
 test("session selection wins over shared work selection; a new session picks up where the work left off", async (t) => {
 	const h = await harness(t); await h.say("Persist Task 1"); const first = h.session.sessionFile!;
 	store.saveWork(h.cwd, "plan:flow", { ...h.work(), selection: "2" });
-	await h.runtime.switchSession(first); h.key("h"); h.click("Flow"); h.key("w");
+	await h.runtime.switchSession(first); await h.command("/pair"); h.key("h"); h.click("Flow"); h.key("w");
 	await h.say("Keep this session's task", [call("session-note", "pair_note", { path: "a.txt", start_line: 1, note: "Session task" })]);
 	assert.equal(h.result("session-note").details.note.task, "1");
 	await h.command('/pair --session {"id":"plan:flow"}'); h.key("w");

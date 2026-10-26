@@ -1,17 +1,18 @@
 /** Plan's list, task cards, and the task's text beside its conversation. */
-import { approved, changedSinceApproval, findTask, openQuestions, paragraphs, type Task } from "../core/plan.ts";
-import { SPIN, spread, wrap, safeText, type Status } from "./paint.ts";
+import { approved, changedSinceApproval, findTask, modelText, openQuestions, paragraphs, type Task } from "../core/plan.ts";
+import { SPIN, spread, wrap, safeText, W, type Status } from "./paint.ts";
 import { Sheet, back, cards, chips, section, statusText } from "./shared.ts";
 import { isOn, showsItem, type Ctx, type Nav } from "./state.ts";
 import { placeList, redKey } from "./library.ts";
 import { pane } from "./conversation.ts";
 
 export function taskStatus(c: Ctx, task: Task): Status {
-	const run = c.shell.runs.serving;
-	if (run?.open && run.scope.task === task.id) return { glyph: SPIN[c.s.frame % 10], word: run.scope.step === "approve" ? "writing the brief" : "the model is on it", tone: "warning" };
+	const run = c.shell.runs.serving ?? c.shell.runs.pending[0], queued = c.shell.queue.items.filter((item) => item.task === task.id || item.home.key === `task:${task.id}`).length;
+	if (run?.open && run.scope.task === task.id) return { glyph: SPIN[c.s.frame % 10], word: `${run.scope.step === "approve" ? "building task" : "working"}${queued ? ` · ⏳ ${queued} queued` : ""}`, tone: "warning" };
+	if (queued) return { glyph: "⏳", word: `${queued} queued`, tone: "warning" };
 	if (c.s.unread.has(`task:${task.id}`)) return { glyph: "●", word: "new reply", tone: "accent" };
 	if (task.done) return { glyph: "✓", word: "done", tone: "success" };
-	if (approved(task)) return { glyph: "◆", word: "approved · ready to work", tone: "accent" };
+	if (approved(task)) return { glyph: "◆", word: "approved · ready to work", tone: "success" };
 	const count = openQuestions(task).length;
 	return { glyph: "○", word: changedSinceApproval(task) ? "changed · approve again" : count ? `drafting · ${count} question${count === 1 ? "" : "s"}` : "drafting · nothing to answer", tone: "muted" };
 }
@@ -25,11 +26,13 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	cards(c, sheet, plan.tasks.map((task) => ({ id: `task:${task.id}`, title: `${task.id}  ${task.name}`, status: taskStatus(c, task), text: task.text,
 		act: () => { s.task = task.id; nav.go("task"); } })), lw - 1);
 	sheet.add([""]);
-	if (!plan.closed) chips(left, sheet, ["Add task", "Work on this plan"], (label) => label === "Work on this plan" ? nav.work("Start work") : nav.type("Add task", (text) => {
+	const primary = plan.closed ? [] : ["Add task", "Work on this plan"], other = [plan.closed ? "Reopen plan" : "Close plan", "Delete plan", "Show plan file"];
+	const buttons = { width: Math.max(...[...primary, ...other].map((label) => W(label) + 2)) };
+	if (!plan.closed) chips(left, sheet, primary, (label) => label === "Work on this plan" ? nav.work("Start work") : nav.type("Add task", (text) => {
 		shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
-	}));
+	}), buttons);
 	sheet.add([""]);
-	chips(left, sheet, [plan.closed ? "Reopen plan" : "Close plan", "Delete plan", "Show plan file"], (label) => nav.work(label));
+	chips(left, sheet, other, (label) => nav.work(label), buttons);
 	sheet.side = pane(c, nav, "plan", rw, "Conversation · about the plan"); sheet.split = lw;
 	return sheet;
 }
@@ -46,8 +49,19 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	sheet.add([spread(` ${p.fg("muted", `${safeText(plan.title)} ›`)} ${p.grad(`${task.id}  ${task.name}`, "text", "accent")}`, `${statusText(c, taskStatus(c, task))} `, lw), "",
 		...paragraphs(task.text).flatMap((para, i) => [...wrap(p.fg("text", safeText(para)), lw - 3).map((line) => `${task.added?.includes(i) ? p.fg("success", " ▌") : "  "}${line}`), ""])]);
 	if (!task.text) sheet.add([` ${p.fg("dim", "No text yet: talk about the task in the prompt.")}`, ""]);
-	if (task.brief) sheet.add([section(c, "For the model", "written when you approved it"), ...wrap(p.fg("muted", safeText(task.brief)), lw - 4).map((line) => `   ${line}`), ""]);
-	const labels = plan.closed ? ["Next task"] : [...(approved(task) ? [] : open.length ? ["Answer"] : ["Approve"]), "Ask", "Next task"];
+	const preparing = [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.task === task.id && run.scope.step === "approve");
+	const queuedApproval = shell.queue.items.some((item) => item.task === task.id && item.approval);
+	if (preparing || queuedApproval) {
+		const pos = s.frame % 14, at = pos < 7 ? pos : 14 - pos;
+		sheet.add([section(c, "For the model", `${preparing ? SPIN[s.frame % 10] : "⏳"} ${preparing ? "building" : "queued"}`),
+			...wrap(p.fg("muted", "Building the rest of this task from your answers, research and conversation."), lw - 4).map((line) => `   ${line}`),
+			...(preparing ? [`   ${p.fg("borderMuted", "─".repeat(at))}${p.grad("━━━", "accent", "success")}${p.fg("borderMuted", "─".repeat(7 - at))}`] : []), ""]);
+	} else if (modelText(task)) {
+		const id = `brief:${task.id}`, expanded = s.open.has(id);
+		sheet.add([` ${p.fg(isOn(c, id) ? "accent" : "muted", expanded ? "▾" : "▸")} ${p.bold(p.fg("accent", "For the model"))} ${p.fg("dim", "⇥ research & implementation")}`,
+			...(expanded ? wrap(p.fg("muted", safeText(modelText(task))), lw - 4).map((line) => `   ${line}`) : []), ""], id, undefined, () => nav.toggle(id));
+	}
+	const labels = plan.closed ? ["Next task"] : [...(approved(task) || preparing || queuedApproval ? [] : open.length ? ["Answer"] : ["Approve"]), "Ask", "Next task"];
 	back({ ...c, w: lw }, sheet, nav, labels, (label) => label === "Answer" ? nav.answer() : label === "Approve" ? nav.approve() : label === "Ask" ? nav.type(`Task ${task.id} · ${task.name}`, (text) => shell.dispatch(ctx, text, { key: `task:${task.id}`, label: `Task ${task.id} · ${task.name}`, place: "task" }, "plan", { subject: shell.subject, task: task.id, step: "discuss" }))
 		: (() => { const next = plan.tasks[(plan.tasks.indexOf(task) + 1) % plan.tasks.length]; s.task = next.id; s.sel.task = undefined; delete s.scroll["task:main"]; delete s.scroll["task:side"]; })());
 	const side = pane(c, nav, `task:${task.id}`, rw);

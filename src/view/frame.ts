@@ -1,6 +1,6 @@
 /** The view's bands, aligned page lanes, scrolling and modal compositing. No page owns its own frame. */
 import { compositeTuiLine } from "@earendil-works/pi-tui";
-import { LOGO, painter, spread, fitTo, height, W, SPIN, safeText } from "./paint.ts";
+import { LOGO, painter, spread, fitTo, height, W, safeText } from "./paint.ts";
 import { Sheet } from "./shared.ts";
 import { PLACES, PARENT, filterOf, showsItem, listy, type Ctx, type Nav, type Rect } from "./state.ts";
 import { pageKey, unreadPlace, sendsTo, type At } from "./routing.ts";
@@ -20,16 +20,20 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 const page = (c: Ctx, nav: Nav) => c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
 	: c.s.place === "work" ? workPage(c, nav) : c.s.place === "notes" ? notesPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c, nav) : optionsPage(c, nav);
 export function frame(c: Ctx, nav: Nav, h: number): string[] {
+	const actual = c.s;
+	if (actual.error) c = { ...c, s: { ...actual, modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...actual.scroll, modal: actual.error.top, modalChoice: 0, modalTab: -1 } } };
 	const { s, t, shell, ctx, w } = c, p = painter(t, !s.prompt && !s.modal), pc = { ...c, p, w: Math.max(1, w - 3) }, rects: Rect[] = [];
-	if (h < 12 || w < 38) { s.rects = []; s.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
-	if (s.place === "talk" || s.place === "task" || s.place === "notes" || showsItem(pc)) s.unread.delete(pageKey(s.place, s.task));
-	const parts = PLACES.map(([place, label], i) => ({ place, text: s.place === place || PARENT[s.place] === place ? p.bold(p.fg("text", `[${label}]`))
-		: ` ${unreadPlace(s.unread, place) && p.active ? `\x1b[4m${p.hot(label, "success")}\x1b[24m` : p.hot(label, "muted")}${i < PLACES.length - 1 ? " " : ""}` }));
+	if (h < 12 || w < 38) { actual.rects = []; actual.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
+	if (!s.modal && (s.place === "talk" || s.place === "task" || s.place === "notes" || showsItem(pc))) s.unread.delete(pageKey(s.place, s.task));
+	const parts = PLACES.map(([place, label], i) => {
+		const selected = s.place === place || PARENT[s.place] === place;
+		return { place, text: unreadPlace(s.unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${p.hot(label, "muted")}${i < PLACES.length - 1 ? " " : ""}` };
+	});
 	const tabs = parts.map((part) => part.text).join(" ");
 	let x = w - 2 - W(tabs);
 	for (const part of parts) { rects.push({ id: `tab:${part.place}`, x, y: 0, w: W(part.text), h: 1, region: "place", act: () => nav.go(part.place) }); x += W(part.text) + 1; }
 	const subject = shell.entry(ctx.cwd), run = shell.runs.serving, busy = run?.open || shell.runs.pending.length > 0;
-	const context = [p.fg("text", safeText(subject?.title ?? "fresh session")), ...(s.ask ? [p.fg("warning", `? questions · ${safeText(s.ask.home.label)}`)] : busy ? [p.fg("warning", `${SPIN[s.frame % 10]} replying · ${safeText(run?.home.label ?? shell.runs.pending[0]?.home.label ?? "Talk")}`)]
+	const context = [p.fg("text", safeText(subject?.title ?? "fresh session")), ...(s.ask ? [p.fg("warning", `? questions · ${safeText(s.ask.home.label)}`)] : busy ? [p.fg("warning", `working · ${safeText(run?.home.label ?? shell.runs.pending[0]?.home.label ?? "Talk")}`)]
 		: [p.fg("muted", subject ? safeText(subject.note) : "nothing chosen yet")]), ...(shell.queue.length ? [p.fg("warning", `${shell.queue.length} queued`)] : [])].join(p.fg("borderMuted", " · "));
 	const head = [p.band(spread(`  ${p.grad(LOGO[0], "accent", "success")}`, `${tabs}  `, w), w, "customMessageBg", "selectedBg"), p.band(spread(`  ${p.grad(LOGO[1], "accent", "success")}`, `${context}  `, w), w, "customMessageBg", "selectedBg")];
 	const bodyH = h - 3;
@@ -88,7 +92,8 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 		for (const r of card.rects) if (r.y >= top && r.y < top + ch) rects.push({ ...r, x: r.x + col, y: r.y - top + row, region: "modal" });
 		if (last) rects.push({ id: "modal-scroll", x: col + mw, y: row, w: 1, h: ch, region: "modal" });
 	}
-	s.rects = rects; s.navRects = navRects; s.reveal = false;
+	actual.rects = rects; actual.navRects = navRects; actual.reveal = false;
+	if (actual.error) { actual.error.top = s.scroll.modal ?? 0; actual.error.end = s.scroll["modal:end"] ?? 0; }
 	const to = safeText(sendsTo(atPage(c), ctx.ui.getEditorText(), s.pending?.label)), verb = busy || shell.queue.length ? "queues for" : "sends to", tone = busy ? "warning" : "accent";
 	const label = s.prompt ? `${t.bg("selectedBg", t.fg(tone, t.bold(` ⏎ ${verb} `)))}${t.bg("selectedBg", t.fg("text", `${to} `))}` : ` ${t.fg(tone, `⏎ ${verb}`)} ${t.fg("text", to)}`;
 	const hint = s.prompt ? "" : s.modal && s.modal.kind !== "keys" || filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : `${t.bold(t.fg("error", "k"))}${t.fg("muted", "eys")}`;

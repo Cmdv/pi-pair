@@ -20,6 +20,7 @@ export type State = {
 	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; filters: Partial<Record<Place, Filter>>;
 	/** Bring the cursor into view after navigation, not while the user scrolls to read. */
 	reveal?: boolean;
+	error?: { text: string; prompt: boolean; top: number; end: number };
 	modal?: Modal; modalSel: number; pending?: { label: string; submit: (text: string) => unknown };
 	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>; legend: [string, string][];
 	ask?: Ask; style?: { back: Place; then: () => unknown; cancel?: () => void };
@@ -27,7 +28,7 @@ export type State = {
 export type Ctx = { p: Paint; t: Theme; s: State; w: number; shell: Shell; ctx: ExtensionContext };
 export type Nav = {
 	go(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
-	say(text: string): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
+	say(text: string): void; error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; newPlan(): void; newWork(): void;
 	answer(ids?: string[]): void; approve(): void; work(action: string): void; note(action: string, id?: string): void;
 	settings(change: Partial<import("../core/settings.ts").Settings>): void;

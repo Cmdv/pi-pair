@@ -8,7 +8,7 @@ export function registerCommand(pi: ExtensionAPI, view: PairView) {
 			try {
 				if (ctx.mode !== "tui") { ctx.ui.notify("Pair's view needs Pi's terminal UI. The editor connects through the bridge.", "info"); return; }
 				await view.command(ctx, args.trim());
-			} catch (error) { ctx.ui.notify((error as Error).message, "error"); }
+			} catch (error) { view.error(error); }
 		},
 	});
 }

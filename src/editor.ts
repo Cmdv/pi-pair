@@ -23,7 +23,7 @@ export class Editor {
 	}
 
 	/** Start connecting; never blocks Pi's startup. DISCONNECTED fires once if a working connection is lost. */
-	connect(ctx: ExtensionContext, hooks: { version: string; receiveReply: (args: NoteReply, signal: AbortSignal) => Promise<ReplyResult>; disconnected: () => void }) {
+	connect(ctx: ExtensionContext, hooks: { version: string; receiveReply: (args: NoteReply, signal: AbortSignal) => Promise<ReplyResult>; disconnected: () => void; problem: (message: string) => void }) {
 		this.reset();
 		this.expected = expectedEditor(ctx);
 		if (!this.expected) return;
@@ -45,11 +45,11 @@ export class Editor {
 				try {
 					const enabled = checkReplyResult(await send("reply_enable", { version: 2 }, controller.signal));
 					if (!enabled.ok) throw new Error(enabled.error);
-				} catch (error) { if (!controller.signal.aborted) ctx.ui.notify(`Editor note replies unavailable: ${(error as Error).message}`, "warning"); }
+				} catch (error) { if (!controller.signal.aborted) hooks.problem(`Editor note replies unavailable: ${(error as Error).message}`); }
 			}
 			return controller.signal.aborted ? undefined : { send, capabilities: this.capabilities, signal: controller.signal };
 		}).catch((error) => {
-			if (!controller.signal.aborted) ctx.ui.notify(`Editor connection failed. Pair cannot safely edit files until the connection works. ${(error as Error).message}`, "warning");
+			if (!controller.signal.aborted) hooks.problem(`Editor connection failed. Pair cannot safely edit files until the connection works. ${(error as Error).message}`);
 			return undefined;
 		});
 	}

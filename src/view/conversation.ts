@@ -22,8 +22,8 @@ export function conversation(c: Ctx, nav: Nav, key: string | undefined, w: numbe
 		if (open && item.detail && !key) lines.push(...safeText(item.detail).split("\n").flatMap((text) => wrap(p.fg("dim", text), w - 6).map((line) => `   ${p.fg("borderMuted", "┊")} ${line}`)));
 		sheet.add([...lines.map((line) => toggle ? bar(c, id) + line.slice(1) : line), ...(words(item) ? [""] : [])], toggle ? id : undefined, toggle, toggle);
 	}
-	const running = shell.runs.serving;
-	if (running?.open && (!key || running.home.key === key)) sheet.add([` ${p.fg("warning", `${SPIN[s.frame % 10]} replying${key ? "…" : ` · ${safeText(running.home.label)}`}`)}`]);
+	const running = shell.runs.serving ?? shell.runs.pending[0];
+	if (running?.open && (!key || running.home.key === key)) sheet.add(wrap(p.fg("warning", `${SPIN[s.frame % 10]} working${running.purpose === "plan" && running.scope.task ? " · building the task from your answers and conversation" : key ? "…" : ` · ${safeText(running.home.label)}`}`), w - 2).map((line) => ` ${line}`));
 	for (const item of (key ? shell.queue.for(key) : shell.queue.items)) sheet.add([` ${p.fg("warning", "⏳ queued")} ${p.fg("muted", `${safeText(item.label)}${key ? "" : ` · ${safeText(item.home.label)}`}`)}`]);
 	sheet.bottom = true;
 	return sheet;

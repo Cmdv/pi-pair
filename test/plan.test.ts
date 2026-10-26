@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addTasks, answerQuestions, approved, approveTask, checkPlan, completeTask, findTask, newPlan, openQuestions, reopenTask, workable, writeTask } from "../src/core/plan.ts";
+import { addTasks, answerQuestions, approved, approveTask, checkPlan, completeTask, findTask, markdown, modelText, newPlan, openQuestions, taskText, reopenTask, workable, writeTask } from "../src/core/plan.ts";
 
 const outline = () => addTasks(newPlan("Flow", "Do the flow"), ["First", "Second"]);
 const drafted = () => writeTask(outline(), "1", { text: "One outcome.\n\nOne constraint.", questions: [{ q: "Which way?", options: ["a", "b"] }, { q: "Which size?", options: ["small", "large"] }] });
@@ -55,4 +55,19 @@ test("malformed saved plans are rejected instead of conferring task authority", 
 	assert.throws(() => checkPlan({ ...ready(), tasks: [...ready().tasks, ready().tasks[0]] }), /same id/);
 	assert.throws(() => writeTask(outline(), "missing", { text: "x" }), /no task/);
 	assert.equal(openQuestions(findTask(drafted(), "1")!).length, 2);
+});
+
+test("task research survives rewrites and persistence, reaches implementation context, and is covered by approval", () => {
+	const notes = "src/flow.ts owns the flow. The adapter already handles retries. npm test passed while investigating.";
+	let plan = writeTask(ready(), "1", { research: notes });
+	assert.equal(approved(findTask(plan, "1")!), false);
+	plan = approveTask(plan, "1");
+	plan = writeTask(plan, "1", { text: findTask(plan, "1")!.text });
+	plan = checkPlan(JSON.parse(JSON.stringify(plan)));
+	const task = findTask(plan, "1")!;
+	assert.equal(task.research, notes); assert.equal(approved(task), true);
+	assert.ok(modelText(task).includes(notes)); assert.ok(taskText(task).includes(notes)); assert.ok(markdown(plan).includes(notes));
+	assert.equal(approved(findTask(writeTask(plan, "1", { research: "New findings" }), "1")!), false);
+	assert.equal(approved(findTask(writeTask(plan, "1", { research: "" }), "1")!), false);
+	assert.equal(approved(findTask(ready(), "1")!), true, "tasks without research keep their approval");
 });

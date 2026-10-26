@@ -54,7 +54,7 @@ export default function (pi: ExtensionAPI) {
 			check: (id, group, signal) => { const notes = Object.values(shell.work(ctx.cwd).notes); return shell.checkNotes(ctx, group ? openGuidance(notes, notes.find((note) => note.id === id)?.group ?? 0).map((note) => note.id) : [id], signal); },
 			done: (id, done, signal) => shell.markDone(ctx, id, done, signal), dismiss: (id, signal) => shell.dismissNote(ctx, id, signal),
 		});
-		shell.editor.connect(ctx, { version: pkg.version, receiveReply, disconnected: () => ctx.ui.notify("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.", "warning") });
+		shell.editor.connect(ctx, { version: pkg.version, receiveReply, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
 		sync(ctx); void shell.returnCheck(ctx);
 	});
 	pi.on("session_tree", (_event, ctx) => { loadout = undefined; startingUser = undefined; shell.restore(ctx); view.attach(ctx); sync(ctx); });
@@ -97,8 +97,6 @@ export default function (pi: ExtensionAPI) {
 		shell.conversation.end(event.message);
 		if (event.message.role === "assistant") {
 			for (const part of event.message.content) if (part.type === "toolCall") shell.runs.bind(part.id);
-			const run = shell.runs.serving;
-			if (run && event.message.content.some((part) => part.type === "text" && part.text)) view.replied(run.home);
 		}
 		shell.changed();
 	});
@@ -125,7 +123,7 @@ export default function (pi: ExtensionAPI) {
 		const content = state === false ? event.content : [{ type: "text" as const, text: `Pair: ${state ? `${path} has unsaved changes in the editor` : `could not check the editor for unsaved changes to ${path}`}; this is the saved file.` }, ...event.content];
 		return { content: await withLineCount(target, content) ?? content };
 	});
-	pi.on("agent_settled", (event, ctx) => { const done = shell.settled(ctx, event.aborted); if (done) view.replied(done.run.home); sync(ctx); shell.next(ctx); });
+	pi.on("agent_settled", (event, ctx) => { const done = shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run.home); sync(ctx); shell.next(ctx); });
 	pi.on("model_select", (event) => { if (event.source !== "restore") shell.conversation.event(`Model · ${event.model.provider}/${event.model.id}`); });
 	pi.on("session_compact", () => shell.conversation.event("Context compacted"));
 }

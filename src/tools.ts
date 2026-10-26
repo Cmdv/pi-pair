@@ -220,7 +220,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 	pi.registerTool({
 		name: "pair_plan_write",
 		label: "Write plan",
-		description: "Save the goal and/or new task names (kind tasks), or refine one task (kind task, id). A task is one text, paragraphs separated by a blank line, and its open questions. Answers are saved by the user and cannot be changed here. Write a brief only when the user approves the task; that request allows the brief alone.",
+		description: "Save the goal and/or new task names (kind tasks), or refine one task (kind task, id). A task is one text, paragraphs separated by a blank line, and its open questions. Save useful research separately: confirmed findings, file pointers and checks already done, so implementation reuses them. Answers are saved by the user and cannot be changed here. Write a brief only when the user approves the task; that request allows the brief alone.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
 			goal: Type.Optional(Type.String()),
@@ -229,6 +229,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 			name: Type.Optional(Type.String({ minLength: 1 })),
 			text: Type.Optional(Type.String()),
 			questions: Type.Optional(Type.Array(Type.Object({ q: Type.String({ minLength: 1 }), options: Type.Optional(Type.Array(Type.String({ minLength: 1 }))) }, { additionalProperties: false }))),
+			research: Type.Optional(Type.String()),
 			brief: Type.Optional(Type.String()),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
@@ -239,7 +240,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 			if (params.kind === "task" && focus && params.id !== focus) throw new Error(`This request covers task ${focus} only; ask the user to open task ${params.id} to change it.`);
 			if (!run.scope.subject || !store.entryOf(ctx.cwd, run.scope.subject)?.onPlan) throw new Error("There is no plan open.");
 			const subject = run.scope.subject, file = shell.file(ctx.cwd, subject);
-			if (step === "approve" && (params.kind !== "task" || params.text !== undefined || params.questions !== undefined || params.name !== undefined || !params.brief?.trim())) throw new Error("Approval writes the brief only; the approved text and answers must stay as they are.");
+			if (step === "approve" && (params.kind !== "task" || params.text !== undefined || params.questions !== undefined || params.name !== undefined || params.research !== undefined || !params.brief?.trim())) throw new Error("Approval writes the brief only; the approved text and answers must stay as they are.");
 			if (step !== "approve" && params.brief !== undefined) throw new Error("The brief is written when the user approves the task.");
 			await shell.requireSavedPlan(subject);
 			signal?.throwIfAborted();
@@ -250,7 +251,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				if (params.kind === "tasks") { next = addTasks(plan, params.names ?? [], params.goal); said = "Saved the goal and task list."; }
 				else {
 					if (!params.id) throw new Error("kind task needs an id.");
-					next = writeTask(plan, params.id, { name: params.name, text: params.text, questions: params.questions, brief: params.brief });
+					next = writeTask(plan, params.id, { name: params.name, text: params.text, questions: params.questions, research: params.research, brief: params.brief });
 					if (step === "approve") next = approveTask(next, params.id);
 					said = `Saved task ${params.id}${step === "approve" ? "; approved and ready to work" : ""}.`;
 				}

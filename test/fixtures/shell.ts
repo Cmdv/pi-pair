@@ -43,7 +43,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const manager = SessionManager.create(cwd, join(cwd, "sessions"));
 	manager.appendCustomEntry("pi-pair", { on: pairOn, ...(seed ? { subject: "plan:flow", selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
-	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], editorText: "" };
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], editorText: "", renders: 0 };
 	const notices: string[] = [], errors: unknown[] = [];
 	const ok = { ok: true };
 	let owner = "", ready = () => {};
@@ -61,7 +61,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	let comp: Component | undefined, hidden = true, host: { dispose?(): void } | undefined, finishDialog: (() => void) | undefined;
 	let viewport = 48, layout: string[] = [];
 	const listeners = new Set<(data: string) => { consume?: boolean } | undefined>();
-	const screen: any = { mode: "fullscreen", terminal: { rows: 56, columns: 130 }, requestRender() {}, getShowHardwareCursor: () => false,
+	const screen: any = { mode: "fullscreen", terminal: { rows: 56, columns: 130 }, requestRender() { state.renders++; }, getShowHardwareCursor: () => false,
 		getPrimaryScrollView: () => ({ viewportHeight: viewport }), get currentLayout() { return { lines: layout }; }, dispatchMouseToLayout() {},
 		showOverlay(component: Component) { comp = component; let removed = false; hidden = false; return { hide() { removed = true; hidden = true; }, setHidden(value: boolean) { hidden = removed || value; }, isHidden: () => hidden, isFocused: () => false, getBounds: () => undefined, focus() {}, unfocus() {} }; } };
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
@@ -106,7 +106,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const draw = (width = 130) => hidden ? [] : comp?.render(width) ?? [];
 	const text = (width = 130) => draw(width).map(stripVTControlCharacters).join("\n");
 	const h = {
-		cwd, get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
+		cwd, theme, get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
 		draw, text, shown: () => !hidden, mouse: (event: Pick<TuiMouseEvent, "type" | "x" | "y"> & Partial<TuiMouseEvent>) => comp?.handleMouse?.({ button: "none", screenX: event.x, screenY: event.y, width: 130, height: viewport, shift: false, alt: false, ctrl: false, ...event }),
 		read: (path: string) => readFileSync(join(cwd, path), "utf8"), write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
 		plan: () => store.loadPlan(cwd, "plan:flow"), work: () => store.loadWork(cwd, "plan:flow"),
@@ -132,6 +132,6 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		disconnect: () => bridge?.dispose(),
 		finishDialog: () => { finishDialog?.(); finishDialog = undefined; },
 	};
-	if (pairOn && seed) key(place === "plan" ? "p" : "w");
+	if (pairOn && mode === "tui") { await h.command("/pair"); if (seed) key(place === "plan" ? "p" : "w"); }
 	return h;
 }

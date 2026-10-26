@@ -1,7 +1,7 @@
 /** Shared drawing primitives from the design prototype. Theme colours stay live; every width is terminal columns. */
 import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { foregroundAnsi, backgroundAnsi, mixColors, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { foregroundAnsi, backgroundAnsi, mixColors, rgbColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 export type Tone = "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text";
 export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
@@ -21,6 +21,7 @@ export function painter(theme: Theme, active: boolean) {
 		to: typeof from, amount: number) => mixColors(theme.colors[from], theme.colors[to], amount);
 	return {
 		active, fg, bold: (text: string) => theme.bold(text),
+		notice: (text: string) => foregroundAnsi(rgbColor(24, 24, 24), mode) + backgroundAnsi(rgbColor(232, 151, 64), mode) + theme.bold(text) + "\x1b[39;49m",
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,
 		/** btop's trick: the key that goes there is the word's first letter, in its own colour. */
 		hot: (word: string, base: Tone = "text") => active ? theme.bold(theme.fg("error", word[0])) + theme.fg(base, word.slice(1)) : theme.fg("dim", word),
@@ -35,11 +36,20 @@ export function painter(theme: Theme, active: boolean) {
 		band: (text: string, width: number, from: Parameters<typeof mix>[0], to: Parameters<typeof mix>[0]) => {
 			const cut = fitTo(text, width);
 			if (!active) return cut;
-			let out = "", column = 0;
+			let out = "", column = 0, childBg = false;
 			// Walk the visible characters, keeping escape sequences where they are.
 			for (const part of cut.split(/(\x1b\[[0-9;]*m)/)) {
-				if (part.startsWith("\x1b[")) { out += part; continue; }
-				for (const ch of part) { out += backgroundAnsi(mix(from, to, column / Math.max(1, width - 1)), mode) + ch; column++; }
+				if (part.startsWith("\x1b[")) {
+					const codes = part.slice(2, -1).split(";").map(Number);
+					for (let i = 0; i < codes.length; i++) {
+						const code = codes[i];
+						if (code === 48 || code === 38) { if (code === 48) childBg = true; i += codes[i + 1] === 2 ? 4 : 2; }
+						else if (code === 0 || code === 49) childBg = false;
+						else if (code >= 40 && code <= 47 || code >= 100 && code <= 107) childBg = true;
+					}
+					out += part; continue;
+				}
+				for (const ch of part) { out += (childBg ? "" : backgroundAnsi(mix(from, to, column / Math.max(1, width - 1)), mode)) + ch; column += W(ch); }
 			}
 			return out + "\x1b[49m";
 		},

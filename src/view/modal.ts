@@ -57,7 +57,7 @@ export function modalCard(c: Ctx, width: number, maxH: number): Sheet {
 export function choose(s: State, nav: Nav, i: number) {
 	const m = s.modal;
 	if (!m) return;
-	if (m.kind === "choice") { const option = m.options[i]; if (option) { nav.close(); option[1](); } return; }
+	if (m.kind === "choice") { const option = m.options[i]; if (option) { nav.close(); return option[1](); } return; }
 	if (m.kind === "keys") return nav.close();
 	if (m.kind === "list") { const item = matching(m.items, m.filter.query)[i]; if (item) { nav.close(); nav.pick(item, m.from); } return; }
 	if (m.kind === "form") {
@@ -68,7 +68,7 @@ export function choose(s: State, nav: Nav, i: number) {
 		return;
 	}
 	if (m.tab === m.questions.length) {
-		if (m.answers.some((answer) => !answer)) return nav.say("Answer every question first (←→).");
+		if (m.answers.some((answer) => !answer)) return nav.error("Answer every question first (←→).");
 		s.modal = undefined; return m.done(m.answers);
 	}
 	const question = m.questions[m.tab];

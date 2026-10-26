@@ -25,7 +25,7 @@ type Saved = { on: boolean; subject?: string; selection?: string; named?: string
 const tell = (ctx: ExtensionContext, message: string, level: "info" | "warning" = "warning") => { try { ctx.ui.notify(message, level); } catch { /* Retired session. */ } };
 
 export class Shell {
-	on = true;
+	on = false;
 	subject?: string;
 	selection?: string;
 	named?: string;
@@ -42,6 +42,7 @@ export class Shell {
 	/** The view supplies questions when open; with Pair closed Pi supplies its normal dialog. */
 	askInView?: (questions: Question[], signal: AbortSignal, title: string, home: Home) => Promise<Answers>;
 	changed = () => {};
+	problem = (_error: unknown) => {};
 	returned?: { subject: string; facts: string[]; seen: Record<string, Seen>; missing: string[] };
 	readonly pi: ExtensionAPI;
 	constructor(pi: ExtensionAPI) { this.pi = pi; }
@@ -62,7 +63,7 @@ export class Shell {
 		await this.requireSavedPlan(subject);
 		const plan = this.load(ctx.cwd, subject);
 		const saved = store.savePlan(ctx.cwd, subject, edit(plan), plan.revision);
-		if (saved.warning) tell(ctx, saved.warning);
+		if (saved.warning) this.problem(saved.warning);
 		this.changed();
 	}
 	persist() { this.pi.appendEntry(ENTRY, { on: this.on, subject: this.subject, selection: this.selection, named: this.named, tools: this.tools } satisfies Saved); }
@@ -70,7 +71,7 @@ export class Shell {
 		this.runs.clear(); this.queue.clear(); this.replies.clear(); this.ledger.clear(); this.returned = undefined; this.nextInput = undefined; this.checking = false; this.generation++;
 		const branch = ctx.sessionManager.getBranch();
 		const data = (branch.findLast((entry) => entry.type === "custom" && entry.customType === ENTRY) as { data?: Saved } | undefined)?.data;
-		this.on = ctx.mode === "tui" && data?.on !== false;
+		this.on = false;
 		this.subject = data?.subject && store.entryOf(ctx.cwd, data.subject) ? data.subject : undefined;
 		this.selection = typeof data?.selection === "string" ? data.selection : this.subject ? this.work(ctx.cwd).selection : undefined;
 		this.named = typeof data?.named === "string" ? data.named : undefined;
@@ -134,14 +135,14 @@ export class Shell {
 			this.pi.sendMessage({ customType: ENTRY, content: text, display: true, details: { run: run.id, home, label } }, { triggerTurn: true });
 			this.changed();
 		};
-		if (!ctx.isIdle() || this.runs.pending.length || this.queue.length) this.queue.push({ label, home, run: send });
+		if (!ctx.isIdle() || this.runs.pending.length || this.queue.length) this.queue.push({ label, home, task: target.task, approval: target.step === "approve", run: send });
 		else send();
 		this.changed();
 	}
 	/** Typed messages waiting on a busy model retain images, expansion and their home; Pi receives them one at a time. */
 	queueInput(text: string, target: Pick<Run, "home" | "purpose" | "scope">, images?: import("@earendil-works/pi-ai").ImageContent[]) {
 		const generation = this.generation;
-		this.queue.push({ label: text, home: target.home, run: () => {
+		this.queue.push({ label: text, home: target.home, task: target.scope.task, run: () => {
 			if (generation !== this.generation) return;
 			this.nextInput = target;
 			this.pi.sendUserMessage(images?.length ? [{ type: "text", text }, ...images] : text, { expandPromptTemplates: true });
@@ -214,7 +215,7 @@ export class Shell {
 				const cwd = ctx.cwd, work = this.work(cwd, subject), root = realpathSync.native(cwd);
 				const changed = [...run.slice?.after.keys() ?? []].filter((path) => within(root, path)).map((path) => relative(root, path).split("\\").join("/"));
 				const paths = [...new Set([...changed, ...[...run.notesUpdated].flatMap((id) => work.notes[id] ? relevantFiles(work.notes[id]) : [])])];
-				void record(paths, projectFiles(cwd)).then((seen) => { const latest = this.work(cwd, subject); this.saveWork(cwd, { ...latest, tracked: { ...latest.tracked, ...seen } }, subject); }).catch((error) => tell(ctx, `Could not record worked-on files: ${(error as Error).message}`));
+				void record(paths, projectFiles(cwd)).then((seen) => { const latest = this.work(cwd, subject); this.saveWork(cwd, { ...latest, tracked: { ...latest.tracked, ...seen } }, subject); }).catch((error) => this.problem(`Could not record worked-on files: ${(error as Error).message}`));
 			}
 			this.changed();
 			return { run, end };
@@ -224,7 +225,7 @@ export class Shell {
 	}
 	next(ctx: ExtensionContext) {
 		const generation = this.generation;
-		setTimeout(() => { try { if (generation === this.generation && ctx.isIdle()) this.queue.next()?.run(); } catch (error) { tell(ctx, (error as Error).message); } }, 0);
+		setTimeout(() => { try { if (generation === this.generation && ctx.isIdle()) this.queue.next()?.run(); } catch (error) { this.problem(error); } }, 0);
 	}
 	async returnCheck(ctx: ExtensionContext) {
 		const subject = this.subject, generation = this.generation;
@@ -237,7 +238,7 @@ export class Shell {
 			if (!facts.length || generation !== this.generation) return;
 			this.returned = { subject, facts, seen, missing: report.missing };
 			tell(ctx, `Since Pair last worked here: ${facts.join("; ")}. The next request carries this.`, "info");
-		} catch (error) { tell(ctx, `Pair could not check its worked-on files: ${(error as Error).message}`); }
+		} catch (error) { if (generation === this.generation) this.problem(`Pair could not check its worked-on files: ${(error as Error).message}`); }
 	}
 	async ask(ctx: ExtensionContext, questions: Question[], signal: AbortSignal, title: string): Promise<Answers> {
 		if (this.askInView && this.on && ctx.mode === "tui") return this.askInView(questions, signal, title, this.runs.serving?.home ?? TALK);

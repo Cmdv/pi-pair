@@ -1,6 +1,6 @@
 /** A plan: its goal and its tasks, as plan.json holds them. Pure functions; saving is store.ts.
  * A task is one text the model refines with you, the questions still open, your answers, and once approved what the model
- * needs to do it (its brief). Approval is derived: a task stays approved while its name, text, answers and brief hash to what
+ * needs to do it (its brief), with research retained from drafting. Approval is derived: its name, text, answers, research and brief hash to what
  * you approved. Your answers are yours: a model write can refresh or withdraw an open question, never change an answered one. */
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
@@ -20,6 +20,8 @@ const taskSchema = Type.Object({
 	/** The paragraphs the model's last change added: the task's page marks them. */
 	added: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
 	questions: Type.Array(question),
+	/** Findings worth reusing, saved while drafting rather than rediscovered at implementation. */
+	research: Type.Optional(Type.String()),
 	/** What the model needs to do the task (Done when, Start from, Checks), written when you approve it. */
 	brief: Type.Optional(Type.String()),
 	approved: Type.Optional(Type.String()),
@@ -51,11 +53,11 @@ export const newPlan = (title: string, goal: string, created = new Date().toISOS
 
 const clean = (text: string) => text.replace(/\r\n/g, "\n").replace(/[ \t]+$/gm, "").trim();
 export const paragraphs = (text: string) => clean(text).split(/\n\s*\n/).map((para) => para.trim()).filter(Boolean);
-const hashOf = (task: Task) => sha256(JSON.stringify([task.name, paragraphs(task.text), task.questions.map((q) => [q.id, q.q, q.answer ?? null]), clean(task.brief ?? "")]));
+const hashOf = (task: Task) => sha256(JSON.stringify([task.name, paragraphs(task.text), task.questions.map((q) => [q.id, q.q, q.answer ?? null]), clean(task.brief ?? ""), ...(task.research ? [clean(task.research)] : [])]));
 
 export const openQuestions = (task: Task) => task.questions.filter((q) => q.answer === undefined);
 export const approved = (task: Task) => !!task.approved && task.approved === hashOf(task);
-/** Approved once, but its text, answers or brief differ now: it needs approving again before work. */
+/** Approved once, but its text, answers, research or brief differ now: it needs approving again before work. */
 export const changedSinceApproval = (task: Task) => !!task.approved && task.approved !== hashOf(task);
 export type TaskState = "drafting" | "approved" | "done";
 export const stateOf = (task: Task): TaskState => task.done ? "done" : approved(task) ? "approved" : "drafting";
@@ -80,12 +82,12 @@ export function addTasks(plan: Plan, names: string[], goal?: string): Plan {
 	return { ...plan, ...(goal !== undefined ? { goal: goal.trim() } : {}), tasks: [...plan.tasks, ...added] };
 }
 
-export type TaskWrite = { name?: string; text?: string; questions?: { q: string; options?: string[] }[]; brief?: string };
+export type TaskWrite = { name?: string; text?: string; questions?: { q: string; options?: string[] }[]; research?: string; brief?: string };
 /** A model write to one task. QUESTIONS are the ones still open, as the model sees them now: an open question it no longer lists is
  * withdrawn, one it repeats keeps its id, one that restates an answer is dropped. Answered questions are never touched. */
 export function writeTask(plan: Plan, id: string, input: TaskWrite): Plan {
 	const task = taskOf(plan, id);
-	if (input.name === undefined && input.text === undefined && input.questions === undefined && input.brief === undefined) throw new Error("Send a name, text, questions or a brief.");
+	if (input.name === undefined && input.text === undefined && input.questions === undefined && input.research === undefined && input.brief === undefined) throw new Error("Send a name, text, questions, research or a brief.");
 	if (input.name !== undefined && !input.name.trim()) throw new Error("A task needs a name.");
 	let next: Task = { ...task };
 	if (input.name !== undefined) next.name = input.name.replace(/\s+/g, " ").trim();
@@ -106,6 +108,8 @@ export function writeTask(plan: Plan, id: string, input: TaskWrite): Plan {
 		}
 		next.questions = [...answered, ...open];
 	}
+	if (input.research !== undefined) next.research = clean(input.research);
+	if (!next.research) delete next.research;
 	if (input.brief !== undefined) next.brief = clean(input.brief);
 	if (!next.brief) delete next.brief;
 	if (!next.added?.length) delete next.added;
@@ -146,18 +150,20 @@ export function setClosed(plan: Plan, closed: boolean): Plan {
 	return closed ? { ...rest, closed: true } : rest;
 }
 
+export const modelText = (task: Task): string => [task.research ? `Research already done:\n${task.research}` : "", task.brief ? `Implementation brief:\n${task.brief}` : ""].filter(Boolean).join("\n\n");
+
 /** The task as the model reads it (pair_read_task, and its request's context). */
 export function taskText(task: Task): string {
 	const answered = task.questions.filter((q) => q.answer !== undefined), open = openQuestions(task);
 	return [`Task ${task.id}: ${task.name}`, task.text || "(no text yet)",
 		...(answered.length ? [`Answered:\n${answered.map((q) => `- ${q.id}: ${q.q} → ${q.answer}`).join("\n")}`] : []),
 		...(open.length ? [`Open questions:\n${open.map((q) => `- ${q.id}: ${q.q}${q.options.length ? ` (options: ${q.options.join(" | ")})` : ""}`).join("\n")}`] : []),
-		...(task.brief ? [`For the model:\n${task.brief}`] : [])].join("\n\n");
+		...(modelText(task) ? [`For the model:\n${modelText(task)}`] : [])].join("\n\n");
 }
 /** plan.md: the plan to read in an editor. Generated on every save, never read back. */
 export function markdown(plan: Plan): string {
 	const tasks = plan.tasks.map((task) => [`## ${task.id}. ${task.name} (${stateOf(task)})`, "", task.text || "_No text yet._",
 		...task.questions.map((q) => `- ${q.answer === undefined ? "[ ]" : "[x]"} ${q.id}: ${q.q}${q.answer === undefined ? "" : ` → ${q.answer}`}`),
-		...(task.brief ? ["", "**For the model**", "", task.brief] : [])].join("\n"));
+		...(modelText(task) ? ["", "**For the model**", "", modelText(task)] : [])].join("\n"));
 	return [`<!-- Generated by pi-pair from plan.json; edits here are not read. -->`, "", `# ${plan.title}${plan.closed ? " (closed)" : ""}`, "", plan.goal, "", ...tasks.map((t) => `${t}\n`)].join("\n");
 }

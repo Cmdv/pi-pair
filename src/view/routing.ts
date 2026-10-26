@@ -29,11 +29,11 @@ export function sendsTo(at: At, text: string, pending?: string): string {
 }
 /** The page on screen, as a home's key. */
 export const pageKey = (place: Place, task?: string) => place === "task" ? `task:${task}` : place === "notes" ? "work" : place;
-/** A place in the header is underlined while one of its homes has a reply not yet seen (Plan for its tasks too). */
+/** A place in the header is highlighted while one of its homes has a reply not yet seen (Plan for its tasks too). */
 export const unreadPlace = (unread: ReadonlySet<string>, place: Place) => [...unread].some((key) => key === place || (place === "plan" && key.startsWith("task:")));
 
 /** Requests waiting for the model while it works: each keeps its own home, and they run in turn. */
-export type Waiting = { label: string; home: Home; run: () => void };
+export type Waiting = { label: string; home: Home; task?: string; approval?: boolean; run: () => void };
 export class Queue {
 	readonly items: Waiting[] = [];
 	push(item: Waiting) { this.items.push(item); }
