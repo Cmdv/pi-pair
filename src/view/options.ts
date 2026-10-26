@@ -22,7 +22,7 @@ export function optionsPage(c: Ctx, nav: Nav): Sheet {
 	optionBox(c, sheet, 1, "Pairing", scope, pairing, "who:0");
 	const tests = new Sheet(), creates: Settings["create"][] = ["asked", "with", "tdd"], runs: Settings["run"][] = ["asked", "handback", "each"];
 	setting(ic, tests, "Create tests", "create", ["Only when asked", "With changes", "Before implementation (TDD)"], creates.indexOf(settings.create), (i) => nav.settings({ create: creates[i] }));
-	setting(ic, tests, "Run tests", "run", ["Only when asked", "Before task hand-back", "After each change"], runs.indexOf(effectiveRun(settings)), (i) => settings.create === "tdd" ? nav.say("TDD runs tests after each change. Change Create tests first.") : nav.settings({ run: runs[i] }), settings.create === "tdd" ? "Fixed by TDD; your saved choice returns when TDD is off." : undefined);
+	setting(ic, tests, "Run tests", "run", ["Only when asked", "Before task hand-back", "After each change"], runs.indexOf(effectiveRun(settings)), (i) => { if (settings.create !== "tdd") nav.settings({ run: runs[i] }); }, settings.create === "tdd" ? "Fixed by TDD; your saved choice returns when TDD is off." : undefined);
 	optionBox(c, sheet, 2, "Tests", subjectOf(c) ? "this subject's" : "defaults for new plans and work", tests, "create:0");
 	return sheet;
 }

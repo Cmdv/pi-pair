@@ -2,7 +2,7 @@
 import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, backgroundAnsi, mixColors, rgbColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-export type Tone = "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text";
+export type Tone = "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice";
 export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 export const W = visibleWidth;
@@ -12,19 +12,20 @@ export const spread = (left: string, right: string, width: number) => W(left) + 
 export const height = (lines: string[], rows: number) => [...lines.slice(0, rows), ...Array(Math.max(0, rows - lines.length)).fill("")];
 export const wrap = (text: string, width: number) => text ? wrapTextWithAnsi(text, Math.max(1, width)) : [""];
 export const LOGO = ["█▀█ ▄▀█ █ █▀█", "█▀▀ █▀█ █ █▀▄"];
+const ORANGE = rgbColor(232, 151, 64);
 
 export type Paint = ReturnType<typeof painter>;
 export function painter(theme: Theme, active: boolean) {
 	const mode = theme.getColorMode();
-	const fg = (tone: Tone | "border" | "borderAccent" | "borderMuted", text: string) => theme.fg(active ? tone : "dim", text);
+	const fg = (tone: Tone | "border" | "borderAccent" | "borderMuted", text: string) => !active ? theme.fg("dim", text) : tone === "notice" ? foregroundAnsi(ORANGE, mode) + text + "\x1b[39m" : theme.fg(tone, text);
 	const mix = (from: Parameters<Theme["fg"]>[0] | "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg",
 		to: typeof from, amount: number) => mixColors(theme.colors[from], theme.colors[to], amount);
 	return {
 		active, fg, bold: (text: string) => theme.bold(text),
-		notice: (text: string) => foregroundAnsi(rgbColor(24, 24, 24), mode) + backgroundAnsi(rgbColor(232, 151, 64), mode) + theme.bold(text) + "\x1b[39;49m",
+		notice: (text: string) => foregroundAnsi(rgbColor(24, 24, 24), mode) + backgroundAnsi(ORANGE, mode) + theme.bold(text.replace(/[a-z]/i, (letter) => foregroundAnsi(rgbColor(255, 255, 255), mode) + letter + foregroundAnsi(rgbColor(24, 24, 24), mode))) + "\x1b[39;49m",
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,
 		/** btop's trick: the key that goes there is the word's first letter, in its own colour. */
-		hot: (word: string, base: Tone = "text") => active ? theme.bold(theme.fg("error", word[0])) + theme.fg(base, word.slice(1)) : theme.fg("dim", word),
+		hot: (word: string, base: Tone = "text") => active ? theme.bold(theme.fg("error", word[0])) + fg(base, word.slice(1)) : theme.fg("dim", word),
 		/** A word whose letters run from one colour to another. */
 		grad: (text: string, from: Parameters<Theme["fg"]>[0], to: Parameters<Theme["fg"]>[0]) => {
 			text = safeText(text);

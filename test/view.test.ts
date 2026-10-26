@@ -86,7 +86,7 @@ test("first-work style asks once, cancellation restores text, accepting dispatch
 	assert.equal(h.work().settings.create, "tdd"); assert.equal(h.work().settings.run, "handback");
 	h.click("Only when asked", true);
 	assert.equal(h.work().settings.run, "handback", "the fixed row does not change the saved choice");
-	assert.match(h.text(), /TDD runs tests/);
+	assert.match(h.text(), /Fixed by TDD/);
 	assert.deepEqual(h.errors, []);
 });
 

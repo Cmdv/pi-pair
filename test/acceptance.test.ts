@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { backgroundAnsi, foregroundAnsi, rgbColor } from "@earendil-works/pi-tui";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
-import { findTask, writeTask } from "../src/core/plan.ts";
+import { addTasks, findTask, writeTask } from "../src/core/plan.ts";
 import * as store from "../src/core/store.ts";
 import { painter, SPIN } from "../src/view/paint.ts";
 
@@ -25,22 +25,27 @@ test("Pair stays hidden on startup and resume until /pair, without taking Pi's k
 	assert.deepEqual(h.errors, []);
 });
 
-test("task-list actions align across both groups and wrapped rows have room between buttons", async (t) => {
+test("short plan actions flow side by side and wrap onto the next line without gaps", async (t) => {
 	const h = await harness(t, { place: "plan" });
-	for (const width of [64, 80, 130]) {
-		const lines = h.text(width).split("\n");
-		const at = (label: string) => { const y = lines.findIndex((line) => line.includes(label)); assert.ok(y >= 0); return { x: lines[y].indexOf(label), y }; };
-		const add = at("Add task"), work = at("Work on this plan"), close = at("Close plan"), remove = at("Delete plan"), file = at("Show plan file");
-		assert.equal(add.x, close.x); assert.equal(work.x, remove.x);
-		const step = work.x - add.x;
-		assert.ok([add, work, close, remove, file].every(({ x }) => step ? (x - add.x) % step === 0 : x === add.x));
-		if (file.y !== close.y) assert.ok(file.y - remove.y >= 2, "a wrapped button must not touch the row above it");
+	for (const width of [42, 64, 80, 130, 200]) {
+		const lines = h.text(width).split("\n"), labels = ["Add task", "Start work", "Close", "Delete", "Show file"];
+		const positions = labels.map((label) => { const y = lines.findIndex((line) => line.includes(label)); assert.ok(y >= 0); return { x: lines[y].indexOf(label), y }; });
+		for (let i = 1; i < positions.length; i++) {
+			const before = positions[i - 1], now = positions[i];
+			if (now.y === before.y) assert.equal(now.x, before.x + labels[i - 1].length + 3);
+			else { assert.equal(now.y, before.y + 1); assert.equal(now.x, positions[0].x); }
+		}
 	}
+	h.key("i"); await h.turn(); assert.match(h.text(), /Pair error/); h.key(KEY.esc);
+	h.key("c"); await h.turn(); assert.equal(h.plan().closed, true);
+	h.key("r"); await h.turn(); assert.equal(h.plan().closed, undefined);
+	h.key("s"); await h.turn(); assert.equal(h.state.contracts.length, 1); assert.ok(h.state.tools.at(-1)!.includes("write"));
+	assert.deepEqual(h.errors, []);
 });
 
 test("controlled action/command errors are modal, consume keys, and preserve an underlying New plan draft", async (t) => {
 	const h = await harness(t, { place: "plan" });
-	await h.pick("Show plan file");
+	await h.pick("Show file");
 	const lines = h.text().split("\n");
 	assert.ok(lines.slice(2, -1).some((line) => line.includes("does not support open")));
 	assert.match(h.text(), /Pair error/); h.key("h"); assert.match(h.text(), /Pair error/);
@@ -121,20 +126,24 @@ test("interim text does not mark a place unread; queued tasks show on the list a
 	try {
 		await first.entered; h.key("w"); first.release(); await finish.entered;
 		assert.match(h.text(), /working/); assert.equal(notice(), false, "interim assistant text isn't a completed reply");
-		h.key("p"); h.click("2  Second"); await h.session.prompt("Queue this task", { streamingBehavior: "steer" });
-		h.key("p"); const lines = h.text().split("\n"), second = lines.findIndex((line) => line.includes("2  Second"));
+		h.key("p"); h.key(KEY.esc); h.click("2  Second"); await h.session.prompt("Queue this task", { streamingBehavior: "steer" });
+		h.key(KEY.esc); const lines = h.text().split("\n"), second = lines.findIndex((line) => line.includes("2  Second"));
 		assert.ok(lines.slice(second, second + 3).some((line) => line.includes("⏳ 1 queued")));
 		finish.release(); await queued.entered;
 		h.key("w"); assert.equal(notice(), true); assert.doesNotMatch(h.draw()[0], /\x1b\[4m/);
 		h.key("p"); h.click("1  First"); h.key("w"); assert.equal(notice(), false, "visiting the completed reply clears it; the other task is still working");
 	} finally { first.release(); finish.release(); queued.release(); await running; await h.turn(); }
 	assert.equal(notice(), true, "the second task gets its badge only when it too finishes");
+	h.key("p"); h.key(KEY.esc);
+	assert.ok(h.draw().join("\n").includes(painter(h.theme, true).fg("notice", "● new reply")), "task cards use orange too");
+	assert.doesNotMatch(h.text().split("\n").at(-1)!, /The model replied/);
 	assert.deepEqual(h.errors, []);
 });
 
 test("header gradients preserve badge backgrounds and never mistake RGB channels for SGR resets", async (t) => {
 	const h = await harness(t), p = painter(h.theme, true);
-	const badge = p.notice(" Plan ");
+	const badge = p.notice(" Plan "), mode = h.theme.getColorMode();
+	assert.ok(badge.includes(foregroundAnsi(rgbColor(255, 255, 255), mode) + "P" + foregroundAnsi(rgbColor(24, 24, 24), mode)));
 	assert.ok(p.band(`before ${badge} after`, 32, "customMessageBg", "selectedBg").includes(badge));
 	const child = backgroundAnsi(rgbColor(232, 151, 64), "truecolor") + foregroundAnsi(rgbColor(49, 49, 49), "truecolor") + "child" + "\x1b[39;49m";
 	assert.ok(p.band(child, 12, "customMessageBg", "selectedBg").includes(child));
@@ -147,6 +156,54 @@ test("incomplete answers report a modal error without discarding the question or
 	assert.match(h.text(), /Pair error/); h.key(KEY.esc); h.key(KEY.left);
 	assert.match(h.text(), /A decision/); h.click("Yes");
 	assert.match(h.text(), /→ Yes/); assert.deepEqual(h.errors, []);
+});
+
+test("ordinary questions on an approved task say working, not building, and replies add no footer news", async (t) => {
+	const h = await harness(t, { place: "plan" }); h.click("1  First");
+	const block = h.block("release", [said("An answer to the new question.")]);
+	h.state.script = [block.step]; const running = h.session.prompt("Another question about this approved task");
+	try {
+		await block.entered; assert.match(h.text(), /working/); assert.doesNotMatch(h.text(), /building the task|For the model.*building/);
+		h.key("w");
+	} finally { block.release(); await running; await h.turn(); }
+	assert.doesNotMatch(h.text().split("\n").at(-1)!, /The model replied|An answer|Task 1/);
+	assert.deepEqual(h.errors, []);
+});
+
+test("a narrow plan heading wraps the ready count and meter below it on the left", async (t) => {
+	const h = await harness(t, { place: "plan" });
+	for (const width of [42, 64, 80, 130]) {
+		const lines = h.text(width).split("\n"), heading = lines.findIndex((line) => line.includes("Plans ›")), meter = lines.findIndex((line) => /[█░]{10}/.test(line));
+		assert.ok(meter >= heading); assert.match(lines.slice(heading, meter + 1).join(" "), /2 of 2 ready/);
+		if (width <= 64) { assert.ok(meter > heading); assert.equal(lines[heading + 1].indexOf("2 of 2 ready"), 2); if (meter > heading + 1) assert.equal(lines[meter].search(/[█░]{10}/), 2); }
+		assert.match(h.text(width), /Conversation/); assert.doesNotMatch(h.text(width), /Conversation · about the plan/);
+	}
+});
+
+test("switching header sections restores the task, scroll and selected note; Esc still returns to the parent", async (t) => {
+	const h = await harness(t, { editor: true }); h.write("a.txt", "first\nsecond\n");
+	await h.say("Leave two notes", [call("note-1", "pair_note", { path: "a.txt", start_line: 1, note: "First note", kind: "guidance" }), call("note-2", "pair_note", { path: "a.txt", start_line: 2, note: "Second note", kind: "guidance" })]);
+	let plan = h.plan(); plan = addTasks(plan, ["Third", "Fourth"]); plan = writeTask(plan, "4", { text: Array.from({ length: 24 }, (_, i) => `Task four paragraph ${i}.`).join("\n\n") });
+	store.savePlan(h.cwd, "plan:flow", plan, plan.revision);
+	h.key("p"); h.click("4  Fourth"); h.resize(20); h.draw(); h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: 5 }); const taskPage = h.text();
+	h.key("w"); h.key("n"); h.key(KEY.right); h.draw();
+	await until(() => h.state.views.some(([method, args]) => method === "show" && args.ranges[0].start_line === 2), "second note selected");
+	const header = h.text().split("\n")[0]; h.mouse({ type: "click", button: "left", x: header.indexOf("Plan"), y: 0 });
+	assert.equal(h.text(), taskPage, "header clicks return to task four at the same reading position");
+	h.key("w"); h.draw(); await until(() => h.state.views.at(-1)?.[0] === "show" && h.state.views.at(-1)?.[1].ranges[0].start_line === 2, "return to second note");
+	h.key(KEY.esc); assert.match(h.text(), /Choose task/);
+	h.key("p"); assert.equal(h.text(), taskPage); h.key(KEY.esc); assert.match(h.text(), /Tasks.*Enter opens a task/);
+	h.key("w"); assert.match(h.text(), /Choose task/); h.key("p"); assert.match(h.text(), /Tasks.*Enter opens a task/);
+	assert.deepEqual(h.errors, []);
+});
+
+test("switching sections preserves Talk's manual scroll and the Options cursor", async (t) => {
+	const h = await harness(t); h.resize(20);
+	await h.say("A long reply", [said(Array.from({ length: 45 }, (_, i) => `Reply line ${i}`).join("\n"))]);
+	h.key("t"); h.draw(); h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: -6 }); const talk = h.text();
+	h.key("o"); h.key(KEY.right); const options = h.text();
+	h.key("t"); assert.equal(h.text(), talk); h.key("o"); assert.equal(h.text(), options);
+	assert.deepEqual(h.errors, []);
 });
 
 test("stopping a request is not a new completed reply notification", async (t) => {

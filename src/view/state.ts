@@ -16,7 +16,7 @@ export type Modal = Ask
 	| { kind: "form"; name: Input; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
 	| { kind: "keys"; here: [string, string][] };
 export type State = {
-	place: Place; task?: string; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number; said: string;
+	place: Place; task?: string; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
 	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; filters: Partial<Record<Place, Filter>>;
 	/** Bring the cursor into view after navigation, not while the user scrolls to read. */
 	reveal?: boolean;
@@ -27,8 +27,8 @@ export type State = {
 };
 export type Ctx = { p: Paint; t: Theme; s: State; w: number; shell: Shell; ctx: ExtensionContext };
 export type Nav = {
-	go(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
-	say(text: string): void; error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
+	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
+	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; newPlan(): void; newWork(): void;
 	answer(ids?: string[]): void; approve(): void; work(action: string): void; note(action: string, id?: string): void;
 	settings(change: Partial<import("../core/settings.ts").Settings>): void;

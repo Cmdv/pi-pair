@@ -31,7 +31,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	});
 	const tabs = parts.map((part) => part.text).join(" ");
 	let x = w - 2 - W(tabs);
-	for (const part of parts) { rects.push({ id: `tab:${part.place}`, x, y: 0, w: W(part.text), h: 1, region: "place", act: () => nav.go(part.place) }); x += W(part.text) + 1; }
+	for (const part of parts) { rects.push({ id: `tab:${part.place}`, x, y: 0, w: W(part.text), h: 1, region: "place", act: () => nav.visit(part.place) }); x += W(part.text) + 1; }
 	const subject = shell.entry(ctx.cwd), run = shell.runs.serving, busy = run?.open || shell.runs.pending.length > 0;
 	const context = [p.fg("text", safeText(subject?.title ?? "fresh session")), ...(s.ask ? [p.fg("warning", `? questions · ${safeText(s.ask.home.label)}`)] : busy ? [p.fg("warning", `working · ${safeText(run?.home.label ?? shell.runs.pending[0]?.home.label ?? "Talk")}`)]
 		: [p.fg("muted", subject ? safeText(subject.note) : "nothing chosen yet")]), ...(shell.queue.length ? [p.fg("warning", `${shell.queue.length} queued`)] : [])].join(p.fg("borderMuted", " · "));
@@ -96,9 +96,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	if (actual.error) { actual.error.top = s.scroll.modal ?? 0; actual.error.end = s.scroll["modal:end"] ?? 0; }
 	const to = safeText(sendsTo(atPage(c), ctx.ui.getEditorText(), s.pending?.label)), verb = busy || shell.queue.length ? "queues for" : "sends to", tone = busy ? "warning" : "accent";
 	const label = s.prompt ? `${t.bg("selectedBg", t.fg(tone, t.bold(` ⏎ ${verb} `)))}${t.bg("selectedBg", t.fg("text", `${to} `))}` : ` ${t.fg(tone, `⏎ ${verb}`)} ${t.fg("text", to)}`;
-	const hint = s.prompt ? "" : s.modal && s.modal.kind !== "keys" || filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : `${t.bold(t.fg("error", "k"))}${t.fg("muted", "eys")}`;
-	const room = w - W(label) - W(hint) - 6, news = s.prompt ? "Ctrl+/ back to Pair" : s.said;
-	const right = [room >= 12 && news ? fitTo(t.fg("dim", safeText(news)), Math.min(room, W(news))) : "", hint].filter(Boolean).join("   ");
-	out.push(p.band(spread(label, `${right}  `, w), w, "customMessageBg", "selectedBg"));
+	const hint = s.prompt ? t.fg("dim", "Ctrl+/ back to Pair") : s.modal && s.modal.kind !== "keys" || filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : `${t.bold(t.fg("error", "k"))}${t.fg("muted", "eys")}`;
+	out.push(p.band(spread(label, `${hint}  `, w), w, "customMessageBg", "selectedBg"));
 	return out.map((line) => fitTo(line, w));
 }

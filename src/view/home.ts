@@ -20,7 +20,7 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	];
 	let x = 1;
 	const y = sheet.lines.length, boxes = doors.map(({ place, title, body }, i) => {
-		sheet.place(`door:${place}`, y, x, ws[i], 5, () => nav.go(place)); x += ws[i] + 1;
+		sheet.place(`door:${place}`, y, x, ws[i], 5, () => nav.visit(place)); x += ws[i] + 1;
 		return p.box([` ${p.hot(title)}`, ...body.map((line) => ` ${line}`)], ws[i], 5, { tone: isOn(c, `door:${place}`) ? "accent" : "borderMuted" });
 	});
 	sheet.add(Array.from({ length: 5 }, (_, row) => ` ${boxes.map((box) => box[row]).join(" ")}`));

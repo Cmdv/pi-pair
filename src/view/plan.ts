@@ -10,7 +10,7 @@ export function taskStatus(c: Ctx, task: Task): Status {
 	const run = c.shell.runs.serving ?? c.shell.runs.pending[0], queued = c.shell.queue.items.filter((item) => item.task === task.id || item.home.key === `task:${task.id}`).length;
 	if (run?.open && run.scope.task === task.id) return { glyph: SPIN[c.s.frame % 10], word: `${run.scope.step === "approve" ? "building task" : "working"}${queued ? ` · ⏳ ${queued} queued` : ""}`, tone: "warning" };
 	if (queued) return { glyph: "⏳", word: `${queued} queued`, tone: "warning" };
-	if (c.s.unread.has(`task:${task.id}`)) return { glyph: "●", word: "new reply", tone: "accent" };
+	if (c.s.unread.has(`task:${task.id}`)) return { glyph: "●", word: "new reply", tone: "notice" };
 	if (task.done) return { glyph: "✓", word: "done", tone: "success" };
 	if (approved(task)) return { glyph: "◆", word: "approved · ready to work", tone: "success" };
 	const count = openQuestions(task).length;
@@ -20,20 +20,18 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) return placeList(c, nav, "plan");
 	const { p, s, w, shell, ctx } = c, plan = shell.load(ctx.cwd), sheet = new Sheet(), rw = Math.min(Math.max(26, Math.floor(w * 0.36)), w - 18), lw = w - rw - 2, left = { ...c, w: lw };
 	const ready = plan.tasks.filter((task) => task.done || approved(task)).length;
-	sheet.add([spread(` ${p.fg("muted", "Plans ›")} ${p.grad(plan.title, "text", "accent")}`, `${p.fg("muted", `${ready} of ${plan.tasks.length} ready`)} ${p.meter(ready, plan.tasks.length, 10)} `, lw),
+	const heading = ` ${p.fg("muted", "Plans ›")} ${p.grad(plan.title, "text", "accent")}`, progress = `${p.fg("muted", `${ready} of ${plan.tasks.length} ready`)} ${p.meter(ready, plan.tasks.length, 10)}`;
+	sheet.add([...(W(heading) + W(progress) + 2 <= lw ? [spread(heading, `${progress} `, lw)] : [heading, ...wrap(progress, lw - 2).map((line) => ` ${line}`)]),
 		...wrap(p.fg("muted", safeText(plan.goal)), lw - 2).map((line) => ` ${line}`), "", section(c, "Tasks", "Enter opens a task")]);
 	if (!plan.tasks.length) sheet.add([` ${p.fg("warning", shell.runs.serving?.open ? `${SPIN[s.frame % 10]} The model is outlining tasks from what you wrote.` : "No tasks yet. Talk about the plan in the prompt.")}`, ""]);
 	cards(c, sheet, plan.tasks.map((task) => ({ id: `task:${task.id}`, title: `${task.id}  ${task.name}`, status: taskStatus(c, task), text: task.text,
 		act: () => { s.task = task.id; nav.go("task"); } })), lw - 1);
 	sheet.add([""]);
-	const primary = plan.closed ? [] : ["Add task", "Work on this plan"], other = [plan.closed ? "Reopen plan" : "Close plan", "Delete plan", "Show plan file"];
-	const buttons = { width: Math.max(...[...primary, ...other].map((label) => W(label) + 2)) };
-	if (!plan.closed) chips(left, sheet, primary, (label) => label === "Work on this plan" ? nav.work("Start work") : nav.type("Add task", (text) => {
+	const actions: Record<string, string> = { Close: "Close plan", Reopen: "Reopen plan", Delete: "Delete plan", "Show file": "Show plan file" };
+	chips(left, sheet, [...(plan.closed ? [] : ["Add task", "Start work"]), plan.closed ? "Reopen" : "Close", "Delete", "Show file"], (label) => label === "Add task" ? nav.type("Add task", (text) => {
 		shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
-	}), buttons);
-	sheet.add([""]);
-	chips(left, sheet, other, (label) => nav.work(label), buttons);
-	sheet.side = pane(c, nav, "plan", rw, "Conversation · about the plan"); sheet.split = lw;
+	}) : nav.work(actions[label] ?? label));
+	sheet.side = pane(c, nav, "plan", rw); sheet.split = lw;
 	return sheet;
 }
 /** A saved or currently waiting model question is the same box, opened by its red number or a click. */

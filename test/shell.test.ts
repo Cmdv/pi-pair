@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
 import * as store from "../src/core/store.ts";
 import { findTask } from "../src/core/plan.ts";
+import { painter } from "../src/view/paint.ts";
 
 const said = (text: string) => ({ type: "text", text });
 const report = (id = "report") => call(id, "pair_report", { status: "implemented", summary: "Finished the change.", checks: "npm test passed", changes: [{ path: "a.txt", why: "The requested change" }] });
@@ -63,7 +64,7 @@ test("queued prompts retain different homes and run one at a time without cancel
 	await h.session.prompt("third", { streamingBehavior: "steer" });
 	assert.match(h.text(), /2 queued/);
 	block.release(); await running; await h.turn();
-	h.key("p"); h.click("1  First");
+	h.key("p");
 	assert.match(h.text(), /The task reply/); assert.doesNotMatch(h.text(), /The Work reply|The Talk reply/);
 	h.key("w"); assert.match(h.text(), /The Work reply/); assert.doesNotMatch(h.text(), /The task reply/);
 	h.key("t"); assert.match(h.text(), /The Work reply/); assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Talk reply/);
@@ -76,9 +77,9 @@ test("browsing while a reply streams never moves the page back; its home is mark
 	h.state.script = [block.step]; const running = h.session.prompt("first"); await block.entered;
 	h.key("h"); block.release(); await running; await h.turn();
 	assert.match(h.text(), /Welcome back/);
-	assert.ok(h.draw()[0].includes(h.theme.bold(" Work ")));
+	assert.ok(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")));
 	h.key("w"); assert.match(h.text(), /The answer stayed home/);
-	assert.equal(h.draw()[0].includes(h.theme.bold(" Work ")), false);
+	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")), false);
 });
 
 test("typed planning stays inside its task, stale plan writes fail, and approval writes only the brief", async (t) => {

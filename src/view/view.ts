@@ -24,7 +24,7 @@ import { noteAt } from "./work.ts";
 export type PairView = ReturnType<typeof createView>;
 const FOCUS = "\x1b[47;5u", TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
-const fresh = (): State => ({ place: "home", sel: {}, open: new Set(), prompt: false, frame: 0, said: "", rects: [], navRects: [], scroll: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
+const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
 export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
@@ -41,15 +41,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function run(action: () => unknown) { const generation = shell.generation; try { const value = action(); if (value instanceof Promise) void value.then(redraw, (error) => { if (generation === shell.generation) failed(error); }); } catch (error) { failed(error); } redraw(); }
 	function toPrompt(on: boolean) { s.prompt = on; if (!on) s.pending = undefined; redraw(); }
 	function close() { const modal = s.modal; s.modal = undefined; s.modalSel = 0; delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab; if (modal?.kind === "choice") modal.close?.(); }
-	function go(place: Place) {
+	function go(place: Place, resume = false) {
 		if (place === "task" && !s.task) return;
 		close();
-		if (place === "task") { delete s.scroll["task:main"]; delete s.scroll["task:side"]; s.sel.task = undefined; }
+		if (place === "task" && !resume) { delete s.scroll["task:main"]; delete s.scroll["task:side"]; s.sel.task = undefined; }
 		if (s.place === "notes" && place !== "notes") { followed = undefined; void shell.clearHighlight().catch(failed); }
-		s.place = place; s.came = undefined;
-		if (place === "talk") { delete s.scroll["talk:main"]; s.sel.talk = undefined; }
+		s.place = place; s.visited[PARENT[place] ?? place] = place; s.came = undefined;
+		if (place === "talk" && !resume) { delete s.scroll["talk:main"]; s.sel.talk = undefined; }
 		redraw();
 	}
+	function visit(place: Place) { go(s.visited[place] ?? place, true); }
 	function askModal(modal: Modal) { close(); s.modal = modal; s.modalSel = 0; delete s.scroll.modal; redraw(); }
 	const home = () => homeOf(atPage({ s, ctx: ctx!, shell }));
 	function sent(target: Home) {
@@ -66,7 +67,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const back = s.place; go("options"); s.style = { back, then }; s.sel.options = undefined;
 	}
 	function startItem(item: store.Entry, from?: Place) {
-		shell.select(ctx!, item.id); s.listing = {}; s.sel = {}; s.scroll = {};
+		shell.select(ctx!, item.id); s.listing = {}; s.visited = {}; s.sel = {}; s.scroll = {};
 		go(from && fits(from, item) ? from : item.kind === "work" ? "work" : item.kind === "lesson" ? "learn" : "plan"); sync(ctx!);
 	}
 	function session(id: string, last = false, start = false, initial?: string) { pi.sendUserMessage(`/pair --session ${JSON.stringify({ id, last, start, initial })}`, { expandPromptTemplates: true }); }
@@ -100,7 +101,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const changed = Object.fromEntries(questions.flatMap((q, i) => answers[i] ? [[q.id, answers[i]!.answer]] : []));
 			await shell.changePlan(ctx!, (plan) => answerQuestions(plan, task.id, changed), subject);
 			const current = findTask(shell.load(ctx!.cwd, subject), task.id)!;
-			if (openQuestions(current).length) { s.said = "Kept: the answers go to the model together once the rest are in."; return; }
+			if (openQuestions(current).length) return;
 			dispatch("Fold the recorded answers into this task's text. Save only what changed and any remaining questions.", { key: `task:${task.id}`, label: `Task ${task.id} · ${task.name}`, place: "task" }, "plan", { subject, task: task.id, step: "discuss" }, "Answered the task's questions");
 		} });
 	}
@@ -132,7 +133,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (action === "Show plan file") {
 			const connected = await shell.editor.require("open"); return openInEditor(connected.send, relative(ctx!.cwd, store.planMarkdown(ctx!.cwd, entry.id)), connected.signal);
 		}
-		if (action === "Delete plan") return askModal({ kind: "choice", title: `Delete ${entry.title}?`, text: "This deletes its plan, progress and notes, not source files or Pi's conversation.", options: [["Cancel", () => {}], ["Delete plan", () => { store.removeEntry(ctx!.cwd, entry.id); shell.subject = shell.selection = undefined; shell.persist(); go("home"); }]] });
+		if (action === "Delete plan") return askModal({ kind: "choice", title: `Delete ${entry.title}?`, text: "This deletes its plan, progress and notes, not source files or Pi's conversation.", options: [["Cancel", () => {}], ["Delete plan", () => { store.removeEntry(ctx!.cwd, entry.id); shell.subject = shell.selection = s.task = undefined; s.visited = {}; shell.persist(); go("home"); }]] });
 		if (action === "Close plan" || action === "Reopen plan") { if (!ctx!.isIdle()) throw new Error("Finish or stop the model before closing the plan."); return shell.changePlan(ctx!, (plan) => setClosed(plan, action === "Close plan")); }
 		if (action === "Close work" || action === "Reopen work") { store.updateEntry(ctx!.cwd, entry.id, { open: action === "Reopen work" }); return; }
 		if (action === "Edit plan") return go("plan");
@@ -169,7 +170,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		askModal({ kind: "choice", title: noteAt(selected), text: `${selected.text}${code ? `\n\nSaved code now (not a historical snapshot):\n${code}` : ""}`, options: [["Show in editor", () => note("Show in editor", id)], ["Close", () => {}]] });
 	}
 	const nav: Nav = {
-		go, back, type(label, submit) { s.pending = { label, submit }; toPrompt(true); }, filter() { filterOf(s).typing = true; }, error: failed, say(text) { s.said = text; redraw(); },
+		go, visit, back, type(label, submit) { s.pending = { label, submit }; toPrompt(true); }, filter() { filterOf(s).typing = true; }, error: failed,
 		toggle(id) { if (!s.open.delete(id)) s.open.add(id); }, modal: askModal, close, pick, newPlan, newWork,
 		answer(ids) { run(() => answer(ids)); }, approve() { run(approve); }, work(action) { run(() => work(action)); }, note(action, id) { run(() => note(action, id)); },
 		settings(change) { const settings = { ...shell.settings(ctx!.cwd), ...change }; if (shell.subject) shell.saveWork(ctx!.cwd, { ...shell.work(ctx!.cwd), settings, styleChosen: true }); else store.saveDefaults(ctx!.cwd, settings); sync(ctx!); redraw(); },
@@ -179,7 +180,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const filter = filterOf(s);
 		if (filter.typing || filter.query) { filter.query = ""; filter.typing = false; return true; }
 		if (s.style) { const style = s.style; s.style = undefined; go(style.back); style.cancel?.(); return true; }
-		if (s.place === "talk" && s.came) { const from = s.came; go(from); return true; }
+		if (s.place === "talk" && s.came) { const from = s.came; go(from, true); return true; }
 		if (PARENT[s.place]) { go(PARENT[s.place]!); return true; }
 		if (ctx && showsItem(c())) { s.listing[s.place] = true; s.sel[s.place] = shell.subject; return true; }
 		return false;
@@ -227,7 +228,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => activate(s.rects.find((r) => r.region === "page" && r.id === s.sel[s.place]), matchesKey(data, Key.tab)));
 		else if (/^[a-z0-9]$/.test(data)) {
 			const option = s.navRects.find((r) => r.key === data);
-			if (option) run(() => activate(option)); else { const place = PLACES.find(([, label]) => label[0].toLowerCase() === data); if (place) go(place[0]); }
+			if (option) run(() => activate(option)); else { const place = PLACES.find(([, label]) => label[0].toLowerCase() === data); if (place) visit(place[0]); }
 		}
 		followNote(); redraw(); return true;
 	}
@@ -315,7 +316,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const pending = s.pending; s.pending = undefined; toPrompt(false); run(() => pending.submit(text)); return true;
 		},
 		beforeWork(then: () => unknown, cancel: () => void): boolean { if (!shell.subject || styleChosen(shell.work(ctx!.cwd))) return false; run(() => withStyle(then)); if (s.style) s.style.cancel = cancel; return true; },
-		replied(target: Home) { if (!shell.on || s.modal || s.error || pageKey(s.place, s.task) !== target.key || s.listing[s.place]) { s.unread.add(target.key); s.said = `● The model replied · ${target.label}`; } redraw(); },
+		replied(target: Home) { if (!shell.on || s.modal || s.error || pageKey(s.place, s.task) !== target.key || s.listing[s.place]) { s.unread.add(target.key); } redraw(); },
 		async command(command: ExtensionCommandContext, args: string) {
 			if (args.startsWith("--session ")) {
 				if (!command.isIdle()) throw new Error("Finish or stop the model before opening another session.");
