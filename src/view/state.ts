@@ -36,7 +36,7 @@ export type Nav = {
 	settings(change: Partial<import("../core/settings.ts").Settings>): void;
 };
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" }> => modal?.kind === "list" || modal?.kind === "rules";
-export const PLACES: [Place, string][] = [["home", "Home"], ["plan", "Plan"], ["work", "Work"], ["learn", "Learn"], ["talk", "Talk"], ["options", "Options"]];
+export const PLACES: [Place, string][] = [["home", "Home"], ["plan", "Plan"], ["work", "Work"], ["learn", "Learn"], ["talk", "Chat"], ["options", "Options"]];
 export const PARENT: Partial<Record<Place, Place>> = { task: "plan", notes: "work" };
 export const filterOf = (s: State) => s.filters[s.place] ??= { query: "", typing: false };
 export const isOn = (c: Ctx, id: string) => !c.s.modal && c.s.sel[c.s.place] === id;

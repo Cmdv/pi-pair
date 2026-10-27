@@ -145,6 +145,6 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		disconnect: () => bridge?.dispose(),
 		finishDialog: () => { finishDialog?.(); finishDialog = undefined; },
 	};
-	if (pairOn && mode === "tui") { await h.command("/pair"); if (seed) key(place === "plan" ? "p" : "w"); }
+	if (pairOn && mode === "tui") { await h.command("/pair"); key(KEY.focus); if (seed) key(place === "plan" ? "p" : "w"); }
 	return h;
 }

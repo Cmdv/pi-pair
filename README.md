@@ -62,13 +62,20 @@ A prompt is not a sandbox.
 
 ## Keyboard focus
 
-In Pair navigation, **`i`** focuses Pi's prompt. **Shift+Esc** returns to Pair
-without discarding the draft. Sending or queueing a message keeps prompt focus.
+Pair opens ready to type in Pi's prompt. In Pair navigation, **`i`** focuses
+that prompt again. **Shift+Esc** returns to Pair without discarding the draft.
+Sending or queueing a message keeps prompt focus, including when it opens Chat.
 The inactive prompt keeps its size but mutes its text/borders and hides its
-cursor highlight, so switching focus does not move the layout. Plain **Esc**
+cursor highlight, so switching focus does not move the layout. Pair itself stays
+fully coloured and readable while composing. Plain **Esc**
 still stops a running model; use **`b`** to navigate back while it runs. Dialogs,
 forms and filters retain their own input. `/` and Ctrl+/ no longer switch focus.
 **Ctrl+Alt+/** still switches between Pair and native Pi chat.
+
+Chat shows this Pi session with Pi's user-message backgrounds and Markdown
+formatting. Tool details still expand with Tab, with pending/success/error
+backgrounds. Its scrollbar stays visible whenever content overflows, even at the
+bottom while composing. The navigation shortcut remains **`t`** (Cha**t**).
 
 Shift+Esc needs a terminal that reports modified Escape distinctly. The VS Code
 companion supplies that sequence for its own terminals. In Emacs, Pair navigation

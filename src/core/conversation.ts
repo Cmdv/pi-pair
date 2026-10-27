@@ -5,7 +5,7 @@ import { TALK, type Home } from "../view/routing.ts";
 
 export const ROUTE = "pair-home";
 export type Message = MessageStartEvent["message"];
-export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string };
+export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; toolState?: "success" | "error" };
 export const contentText = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.map((part) => part.type === "image" ? "[image]" : part.text ?? "").filter(Boolean).join("\n");
 
 /** Homes saved by Pair are metadata, not authority: unreadable metadata belongs to Talk. */
@@ -72,10 +72,10 @@ export class Conversation {
 		}
 		if (message.role === "toolResult") {
 			const call = this.calls.get(message.toolCallId), output = contentText(message.content);
-			if (call) call.detail = `${call.detail ?? ""}\n\n${message.isError ? "Error: " : ""}${output}`;
+			if (call) { call.detail = `${call.detail ?? ""}\n\n${message.isError ? "Error: " : ""}${output}`; call.toolState = message.isError ? "error" : "success"; }
 			const report = (message.details as { report?: { status: string; summary: string; checks?: string } } | undefined)?.report;
 			if (!message.isError && message.toolName === "pair_report" && report) return [item("said", "Model", `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`)];
-			return call ? [] : [item("tool", "Model", message.toolName, output, message.toolCallId)];
+			return call ? [] : [{ ...item("tool", "Model", message.toolName, output, message.toolCallId), toolState: message.isError ? "error" : "success" }];
 		}
 		if (message.role === "bashExecution") return [{ ...item("event", "You", `$ ${message.command}`, message.output), home: TALK }];
 		if (message.role === "branchSummary" || message.role === "compactionSummary") return [{ ...item("event", "Pi", message.role === "branchSummary" ? "Branch summary" : "Context compacted", message.summary), home: TALK }];

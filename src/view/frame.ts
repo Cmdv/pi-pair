@@ -1,7 +1,7 @@
 /** The view's bands, aligned page lanes, scrolling and modal compositing. No page owns its own frame. */
 import { compositeTuiLine } from "@earendil-works/pi-tui";
 import { LOGO, painter, spread, fitTo, height, W, safeText } from "./paint.ts";
-import { Sheet } from "./shared.ts";
+import { Sheet, hot } from "./shared.ts";
 import { PLACES, PARENT, filterOf, showsItem, listy, isListModal, type Ctx, type Nav, type Rect } from "./state.ts";
 import { pageKey, unreadPlace, sendsTo, type At } from "./routing.ts";
 import { homePage } from "./home.ts";
@@ -22,18 +22,18 @@ const page = (c: Ctx, nav: Nav) => c.s.place === "home" ? homePage(c, nav) : c.s
 export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	const actual = c.s;
 	if (actual.error) c = { ...c, s: { ...actual, modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...actual.scroll, modal: actual.error.top, modalChoice: 0, modalTab: -1 } } };
-	const { s, t, shell, ctx, w } = c, p = painter(t, !s.prompt && !s.modal), pc = { ...c, p, w: Math.max(1, w - 3) }, rects: Rect[] = [];
+	const { s, t, shell, ctx, w } = c, p = painter(t, !s.modal), pc = { ...c, p, w: Math.max(1, w - 3) }, rects: Rect[] = [];
 	if (h < 12 || w < 38) { actual.rects = []; actual.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
 	if (!s.modal && !c.permissions.count && (s.place === "talk" || s.place === "task" || s.place === "notes" || showsItem(pc))) s.unread.delete(pageKey(s.place, s.task));
 	const parts = PLACES.map(([place, label], i) => {
 		const selected = s.place === place || PARENT[s.place] === place;
-		return { place, text: unreadPlace(s.unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${p.hot(label, "muted")}${i < PLACES.length - 1 ? " " : ""}` };
+		return { place, text: unreadPlace(s.unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${hot(pc, label, place === "talk" ? 3 : 0, "muted")}${i < PLACES.length - 1 ? " " : ""}` };
 	});
 	const tabs = parts.map((part) => part.text).join(" ");
 	let x = w - 2 - W(tabs);
 	for (const part of parts) { rects.push({ id: `tab:${part.place}`, x, y: 0, w: W(part.text), h: 1, region: "place", act: () => nav.visit(part.place) }); x += W(part.text) + 1; }
 	const subject = shell.entry(ctx.cwd), run = shell.runs.serving, busy = run?.open || shell.runs.pending.length > 0;
-	const context = [p.fg("text", safeText(subject?.title ?? "fresh session")), ...(c.permissions.count ? [t.fg("warning", `⚠ asking · ${safeText(c.permissions.home ?? "Pi")}${c.permissions.count > 1 ? ` · 1 of ${c.permissions.count}` : ""}`)] : s.ask ? [p.fg("warning", `? questions · ${safeText(s.ask.home.label)}`)] : busy ? [p.fg("warning", `working · ${safeText(run?.home.label ?? shell.runs.pending[0]?.home.label ?? "Talk")}`)]
+	const context = [p.fg("text", safeText(subject?.title ?? "fresh session")), ...(c.permissions.count ? [t.fg("warning", `⚠ asking · ${safeText(c.permissions.home ?? "Pi")}${c.permissions.count > 1 ? ` · 1 of ${c.permissions.count}` : ""}`)] : s.ask ? [p.fg("warning", `? questions · ${safeText(s.ask.home.label)}`)] : busy ? [p.fg("warning", `working · ${safeText(run?.home.label ?? shell.runs.pending[0]?.home.label ?? "Chat")}`)]
 		: [p.fg("muted", subject ? safeText(subject.note) : "nothing chosen yet")]), ...(shell.queue.length ? [p.fg("warning", `${shell.queue.length} queued`)] : [])].join(p.fg("borderMuted", " · "));
 	const head = [p.band(spread(`  ${p.grad(LOGO[0], "accent", "success")}`, `${tabs}  `, w), w, "customMessageBg", "selectedBg"), p.band(spread(`  ${p.grad(LOGO[1], "accent", "success")}`, `${context}  `, w), w, "customMessageBg", "selectedBg")];
 	const bodyH = h - 3;
@@ -63,7 +63,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 		}
 		if (last) {
 			rects.push({ id: `scroll:${name}`, x: left + width, y: 2, w: 1, h: bodyH, region: "page" });
-			return scrolling(part.lines, first, bodyH, width + 1, (text) => p.fg("accent", text), (text) => p.fg("borderMuted", text));
+			return scrolling(part.lines, first, bodyH, width + 1, (text) => t.fg("scrollbarThumb", text), (text) => t.fg("scrollbarTrack", text));
 		}
 		return height(part.lines, bodyH).map((line) => fitTo(line, width) + (sheet.side && name === "main" ? p.fg("borderMuted", "│") : " "));
 	};
@@ -75,7 +75,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 		: filter.typing ? [["type", "to filter"], ["⏎", "keep it"], ["esc", "clear"]] : [["←↑↓→", "move"], ["⏎", "open"], ["⇥", "expand"], ["esc", "back"], ...(listy(pc) ? [["f", "filter"] as [string, string]] : []), ["?", "waiting questions"]];
 	if (s.modal?.kind !== "keys") s.legend = keys;
 	if (s.modal) {
-		const mw = Math.max(20, Math.min(isListModal(s.modal) ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: painter(t, !s.prompt), w }, mw, h - 3);
+		const mw = Math.max(20, Math.min(isListModal(s.modal) ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: painter(t, true), w }, mw, h - 3);
 		const ch = Math.min(card.lines.length, h - 3), selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" ? s.modal.tab : -1;
 		const choice = card.rects.find((r) => r.id === (s.modal!.kind === "form" && selected < 2 ? `field:${selected}` : `opt:${s.modalSel}`)), last = Math.max(0, card.lines.length - ch);
 		if (tab !== s.scroll.modalTab) { s.scroll.modal = 0; delete s.scroll.modalChoice; }
@@ -86,7 +86,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 		}
 		s.scroll.modal = top = Math.max(0, Math.min(top, last)); s.scroll["modal:end"] = last;
 		s.scroll.modalChoice = selected; s.scroll.modalTab = tab;
-		const drawW = mw + (last ? 1 : 0), lines = last ? scrolling(card.lines, top, ch, drawW, (text) => p.fg("accent", text), (text) => p.fg("borderMuted", text)) : card.lines;
+		const drawW = mw + (last ? 1 : 0), lines = last ? scrolling(card.lines, top, ch, drawW, (text) => t.fg("scrollbarThumb", text), (text) => t.fg("scrollbarTrack", text)) : card.lines;
 		const row = Math.max(1, Math.floor((h - 1 - ch) / 2)), col = Math.floor((w - drawW) / 2);
 		out = out.map((line, i) => i >= row && i < row + ch ? compositeTuiLine(line, lines[i - row], col, drawW, w) : line);
 		for (const r of card.rects) if (r.y >= top && r.y < top + ch) rects.push({ ...r, x: r.x + col, y: r.y - top + row, region: "modal" });

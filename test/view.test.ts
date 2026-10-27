@@ -1,10 +1,40 @@
 /** Headless render-and-key paths, using the real view and Pi lifecycle rather than the replaced menu model. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { backgroundAnsi, visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import * as store from "../src/core/store.ts";
 import { findTask, writeTask } from "../src/core/plan.ts";
+
+test("launch and Chat routing keep prompt focus, Pair colour and an overflowing scrollbar", async (t) => {
+	const h = await harness(t, { pairOn: false, startPair: true, editor: true, seed: false });
+	await until(() => h.state.focus.at(-1) === false, "startup composer");
+	assert.match(h.text(), /Shift\+Esc back to Pair/);
+	assert.equal(h.key("a"), false);
+	const blocked = h.block("release"); h.state.script = [blocked.step];
+	const running = h.session.prompt("Open Chat from Home");
+	try {
+		await blocked.entered;
+		assert.match(h.text(), /\[Chat\]/); assert.match(h.text(), /Shift\+Esc back to Pair/);
+		await h.session.prompt("Queued follow-up");
+		assert.equal(h.state.focus.at(-1), false);
+	} finally { blocked.release(); await running; await h.turn(); }
+	const userBg = backgroundAnsi(h.theme.colors.userMessageBg, h.theme.getColorMode());
+	assert.ok(h.draw().slice(2, -1).some((line) => line.includes(userBg)), "native user-message backgrounds");
+	assert.doesNotMatch(h.draw().join("\n"), /\x1b\]133;/, "embedded messages do not emit shell prompt zones");
+	await h.say("Markdown", [{ type: "text", text: "**Bold answer**\n\n```ts\nconst answer = 42;\n```" }]);
+	assert.match(h.text(), /Bold answer/); assert.doesNotMatch(h.text(), /\*\*Bold answer\*\*/);
+	await h.say("Read a missing file", [call("missing", "read", { path: "missing.txt" })]);
+	const errorBg = backgroundAnsi(h.theme.colors.toolErrorBg, h.theme.getColorMode());
+	assert.ok(h.draw().some((line) => line.includes(errorBg)), "failed tools have Pi's error background");
+	await h.say("Long reply", [{ type: "text", text: Array.from({ length: 70 }, (_, i) => `Reply line ${i}`).join("\n\n") }]);
+	const composer = h.draw(), header = composer.slice(0, 2);
+	assert.ok(composer.slice(2, -1).some((line) => line.includes(h.theme.fg("scrollbarThumb", "┃"))), "thumb is visible without scrolling, while composing at the bottom");
+	h.key(KEY.focus);
+	assert.deepEqual(h.draw().slice(0, 2), header, "only the prompt fades, never Pair");
+	assert.ok(h.text().split("\n").slice(2, -1).some((line) => /[┃│]/.test(line.at(-2) ?? "")));
+	assert.deepEqual(h.errors, []);
+});
 
 test("i composes, Shift+Esc returns without toggling, Esc stays Pi's at the root, and Chat leaves keys alone", async (t) => {
 	const h = await harness(t, { seed: false });
@@ -42,7 +72,8 @@ test("focus reports follow composing, filters, modals and hidden Chat; sending n
 	assert.doesNotMatch(h.text(), /back to Pair/, "i remains literal filter input");
 	h.key(KEY.esc); await navigation(true);
 	h.key("k"); await navigation(false); h.key(KEY.esc); await navigation(true);
-	h.key(KEY.toggle); await navigation(false); h.key(KEY.toggle); await navigation(true);
+	h.key(KEY.toggle); await navigation(false); h.key(KEY.toggle); await navigation(false);
+	h.key(KEY.focus); await navigation(true);
 	const blocked = h.block("release");
 	h.key("i"); h.state.script = [blocked.step];
 	const running = h.session.prompt("Discuss the plan");
@@ -169,12 +200,12 @@ test("a different subject uses a real replacement session and its linked last se
 	const other = store.createPlan(h.cwd, "Other", "Only the other plan.");
 	h.key("h"); h.click("Other"); h.click("New session, from where it left off");
 	await until(() => h.session.sessionFile !== first && h.shown(), "new subject session"); await h.turn();
-	h.key("p"); assert.match(h.text(), /Only the other plan/);
+	h.key(KEY.focus); h.key("p"); assert.match(h.text(), /Only the other plan/);
 	await h.say("Discuss the other plan");
 	assert.ok(store.entryOf(h.cwd, other.id)!.sessions.includes(h.session.sessionFile!));
 	h.key("h"); h.click("Flow"); h.click("Its last session");
 	await until(() => h.session.sessionFile === first && h.shown(), "last subject session"); await h.turn();
-	h.key("w"); assert.match(h.text(), /First/); assert.match(h.text(), /Keep the original conversation/);
+	h.key(KEY.focus); h.key("w"); assert.match(h.text(), /First/); assert.match(h.text(), /Keep the original conversation/);
 	assert.deepEqual(store.entryOf(h.cwd, "plan:flow")!.sessions, [first]); assert.deepEqual(h.errors, []);
 });
 

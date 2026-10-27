@@ -3,7 +3,7 @@
 export type Place = "home" | "plan" | "task" | "work" | "notes" | "learn" | "talk" | "options";
 /** A message's home: where its reply shows. KEY is talk, plan, work, learn or task:<id>. */
 export type Home = { key: string; label: string; place: Place };
-export const TALK: Home = { key: "talk", label: "Talk", place: "talk" };
+export const TALK: Home = { key: "talk", label: "Chat", place: "talk" };
 
 /** Where Pair is: the page, the task on a task's page, what the session is on, and whether the place shows its list instead. */
 export type At = { place: Place; task?: { id: string; name: string }; subject?: { title: string; kind: "plan" | "work" | "lesson"; onPlan: boolean; open?: boolean }; listing?: boolean };
@@ -25,7 +25,7 @@ export function sendsTo(at: At, text: string, pending?: string): string {
 	if (text.trimStart().startsWith("/")) return "Pi (a command)";
 	if (pending) return pending;
 	const home = homeOf(at);
-	return home !== TALK ? home.label : at.place === "talk" ? "Talk" : "Talk (opens it)";
+	return home !== TALK ? home.label : at.place === "talk" ? "Chat" : "Chat (opens it)";
 }
 /** The page on screen, as a home's key. */
 export const pageKey = (place: Place, task?: string) => place === "task" ? `task:${task}` : place === "notes" ? "work" : place;

@@ -24,13 +24,13 @@ import { mutePrompt } from "./prompt.ts";
 export type PairView = ReturnType<typeof createView>;
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
-const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
+const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: true, frame: 0, rects: [], navRects: [], scroll: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
 export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../permissions/index.ts").Permissions) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
 	let followed: string | undefined, promptBeforeDialog = false, activated = false, restorePrompt: (() => void) | undefined;
 	let focusConnection: typeof shell.editor.connection | undefined, reportedNavigation: boolean | undefined;
-	const c = (width = last.w): Ctx => ({ p: painter(ctx!.ui.theme, !s.prompt && !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
+	const c = (width = last.w): Ctx => ({ p: painter(ctx!.ui.theme, !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
 	function redraw() {
 		if (!tui) return;
 		const connection = shell.editor.connection, navigation = shell.on && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing;
@@ -76,7 +76,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	/** Before the first work, Options is the real style, not a second settings UI. Esc cancels the action. */
 	function withStyle(then: () => unknown) {
 		if (!shell.subject || styleChosen(shell.work(ctx!.cwd))) return then();
-		const back = s.place; go("options"); s.style = { back, then }; s.sel.options = undefined;
+		const back = s.place; go("options"); s.style = { back, then }; s.sel.options = undefined; toPrompt(false);
 	}
 	function startItem(item: store.Entry, from?: Place) {
 		shell.select(ctx!, item.id); s.listing = {}; s.visited = {}; s.sel = {}; s.scroll = {};
@@ -240,7 +240,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => activate(s.rects.find((r) => r.region === "page" && r.id === s.sel[s.place]), matchesKey(data, Key.tab)));
 		else if (/^[a-z0-9]$/.test(data)) {
 			const option = s.navRects.find((r) => r.key === data);
-			if (option) run(() => activate(option)); else { const place = PLACES.find(([, label]) => label[0].toLowerCase() === data); if (place) visit(place[0]); }
+			if (option) run(() => activate(option)); else { const place = PLACES.find(([place]) => place[0] === data); if (place) visit(place[0]); }
 		}
 		followNote(); redraw(); return true;
 	}
@@ -282,7 +282,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		followNote(); redraw(); return { handled: true };
 	}
 	function render(width: number) { if (!ctx || !tui) return []; last = { w: width, h: chatRows(tui, ctx.ui.getEditorText()) }; const lines = frame(c(width), nav, last.h); queueMicrotask(followNote); return lines; }
-	function show() { activated = true; shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(false); sync(ctx!); redraw(); }
+	function show() { activated = true; shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(true); sync(ctx!); redraw(); }
 	function hide() { shell.on = false; shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
 	function dispose() { s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restorePrompt?.(); restorePrompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;

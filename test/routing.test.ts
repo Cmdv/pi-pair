@@ -13,7 +13,7 @@ test("a message's home is fixed from its page; lists, Options and Chat belong to
 	assert.equal(homeOf({ ...at, place: "learn", subject: { ...at.subject!, kind: "lesson" } }).key, "learn");
 	assert.equal(sendsTo(at, "/model"), "Pi (a command)");
 	assert.equal(sendsTo(at, "a reply", "Answer Q1"), "Answer Q1");
-	assert.equal(sendsTo({ place: "home" }, "hello"), "Talk (opens it)");
+	assert.equal(sendsTo({ place: "home" }, "hello"), "Chat (opens it)");
 	assert.equal(homeOf({ ...at, subject: { ...at.subject!, open: false } }), TALK);
 	assert.equal(homeOf({ ...at, place: "plan", subject: { ...at.subject!, open: false } }), TALK);
 	assert.equal(pageKey("notes"), "work");
@@ -47,8 +47,12 @@ test("the transcript preserves all tools/thinking/output in Talk and words-only 
 	assert.deepEqual(log.words("task:4").map((item) => item.text), ["why?\n[image]", "Because."]);
 	assert.equal(log.all().find((item) => item.kind === "thinking")!.detail, "the whole thought");
 	assert.match(log.all().find((item) => item.kind === "tool")!.detail!, /src\/ask.ts[\s\S]*The full output/);
+	assert.equal(log.all().find((item) => item.kind === "tool")!.toolState, "success");
 	assert.equal(log.words("talk")[0].text, "plain Pi");
 	log.restore(messages.slice(0, 3)); // Abandoned branches must not leak into the page.
 	assert.equal(log.words("talk").length, 0);
 	assert.doesNotMatch(log.all().find((item) => item.kind === "tool")!.detail!, /The full output/);
+	assert.equal(log.all().find((item) => item.kind === "tool")!.toolState, undefined);
+	log.restore([...messages.slice(0, 3), { ...messages[3], message: { ...messages[3].message, isError: true } }]);
+	assert.equal(log.all().find((item) => item.kind === "tool")!.toolState, "error");
 });

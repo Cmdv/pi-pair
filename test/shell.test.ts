@@ -166,7 +166,7 @@ test("Chat retains ordinary Pi writes and its tool loadout after returning from 
 	await h.say("Ordinary Pi", [call("plain", "write", { path: "a.txt", content: "plain chat\n" })]);
 	assert.equal(h.result("plain").isError, false); assert.equal(h.state.contracts.length, 0);
 	assert.ok(h.state.tools.at(-1)!.includes("write")); assert.ok(!h.state.tools.at(-1)!.includes("pair_ask"));
-	await h.command("/pair"); h.key("w"); await h.say("A Pair request", [said("Pair answered.")]); h.key(KEY.toggle);
+	await h.command("/pair"); h.key(KEY.focus); h.key("w"); await h.say("A Pair request", [said("Pair answered.")]); h.key(KEY.toggle);
 	const file = h.session.sessionFile!; await h.runtime.switchSession(file);
 	assert.equal(h.shown(), false);
 	await h.say("Ordinary Pi again", [call("resumed-plain", "write", { path: "a.txt", content: "ordinary after resume\n" })]);
@@ -203,7 +203,7 @@ test("missing editor capabilities or authentication never turn a guarded write i
 			if (fault === "bad-token") process.env.PI_PAIR_BRIDGE_TOKEN = "0".repeat(64); else delete process.env.PI_PAIR_BRIDGE_TOKEN;
 			await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair");
 			if (h.text().includes("Pair error")) h.key(KEY.esc);
-			h.key("w");
+			h.key(KEY.focus); h.key("w");
 		}
 		await h.say("Attempt a write", [call("unsafe", "write", { path: "unsafe.txt", content: "must not appear" })]);
 		assert.equal(h.result("unsafe").isError, true); assert.match(textOf(h.result("unsafe")), /connection|unsaved file changes/i);
@@ -221,10 +221,10 @@ test("a hand-back ends later writes in the same batch, but only the user complet
 test("session selection wins over shared work selection; a new session picks up where the work left off", async (t) => {
 	const h = await harness(t); await h.say("Persist Task 1"); const first = h.session.sessionFile!;
 	store.saveWork(h.cwd, "plan:flow", { ...h.work(), selection: "2" });
-	await h.runtime.switchSession(first); await h.command("/pair"); h.key("h"); h.click("Flow"); h.key("w");
+	await h.runtime.switchSession(first); await h.command("/pair"); h.key(KEY.focus); h.key("h"); h.click("Flow"); h.key("w");
 	await h.say("Keep this session's task", [call("session-note", "pair_note", { path: "a.txt", start_line: 1, note: "Session task" })]);
 	assert.equal(h.result("session-note").details.note.task, "1");
-	await h.command('/pair --session {"id":"plan:flow"}'); h.key("w");
+	await h.command('/pair --session {"id":"plan:flow"}'); h.key(KEY.focus); h.key("w");
 	await h.say("Continue where the work left off", [call("new-session-note", "pair_note", { path: "a.txt", start_line: 1, note: "Work task" })]);
 	assert.equal(h.result("new-session-note").details.note.task, "2"); assert.deepEqual(h.errors, []);
 });

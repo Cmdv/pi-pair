@@ -32,10 +32,11 @@ Install all four libraries together: `pi-pair-terminal.el`, `pi-pair-bridge.el`,
 
 ## Keys and the Emacs leader
 
-**`i`** opens Pi's prompt; **Shift+Esc** returns to Pair navigation, keeping the
-unsent draft. Sending keeps prompt focus until Shift+Esc. The prompt stays the same size,
+Pair terminals open in Pi's prompt, ready to type. **`i`** returns to that prompt
+from navigation; **Shift+Esc** returns to Pair navigation, keeping the unsent draft. Sending keeps prompt focus until Shift+Esc. The prompt stays the same size,
 but its text/borders are muted and its cursor highlight disappears while Pair
-owns the keys. Plain Escape retains Pi's stop/cancel behaviour.
+owns the keys. Pair stays fully coloured while composing. Plain Escape retains
+Pi's stop/cancel behaviour.
 
 In Pair navigation, Emacs intercepts its leader **before** Ghostel forwards input:
 **SPC** by default, or Doom's configured `doom-leader-key`. This reuses Doom's

@@ -62,10 +62,11 @@ itself. Nothing is published automatically.
 
 ## Keyboard focus
 
-In Pair navigation, **`i`** focuses Pi's prompt. **Shift+Esc** returns to Pair
-without losing the draft. Sending keeps prompt focus until Shift+Esc. The
+Pair terminals open in Pi's prompt, ready to type. In navigation, **`i`** returns
+to that prompt. **Shift+Esc** returns to Pair without losing the draft. Sending keeps prompt focus until Shift+Esc. The
 inactive prompt keeps its size but mutes its colours and removes its cursor
-highlight. Plain Escape keeps Pi's stop/cancel behaviour. Shift+Esc is explicitly
+highlight. Pair stays fully coloured while composing. Plain Escape keeps Pi's
+stop/cancel behaviour. Shift+Esc is explicitly
 forwarded as a modified key only for terminals launched by this companion;
 other terminals and source-editor shortcuts are unchanged. Rebuild/reinstall
 the companion after updating to obtain that keybinding.

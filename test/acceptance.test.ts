@@ -31,7 +31,11 @@ test("--pair opens the TUI without sending a prompt, but leaves RPC unchanged", 
 		assert.equal(h.shown(), mode === "tui");
 		assert.equal(h.state.tools.length, 0);
 		assert.equal(h.session.messages.filter((message) => message.role === "user").length, 0);
-		if (mode === "tui") { h.key(KEY.toggle); assert.equal(h.shown(), false); }
+		if (mode === "tui") {
+			assert.match(h.text(), /Shift\+Esc back to Pair/, "editor launches start ready to type");
+			assert.equal(h.key("a"), false, "letters belong to Pi's prompt");
+			h.key(KEY.toggle); assert.equal(h.shown(), false);
+		}
 		assert.deepEqual(h.errors, []);
 	});
 });
@@ -120,7 +124,7 @@ test("draft research reaches implementation after resume, while approval still w
 	await h.pick("Approve");
 	assert.equal(h.result("forbidden").isError, true); assert.equal(h.result("approved").isError, false);
 	assert.equal(findTask(h.plan(), "1")!.research, research);
-	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair"); h.key("w");
+	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair"); h.key(KEY.focus); h.key("w");
 	await h.say("Implement this task", [said("I have the previous findings.")]);
 	assert.ok(h.state.contracts.at(-1)!.includes(research)); assert.ok(h.state.tools.at(-1)!.includes("write"));
 	assert.deepEqual(h.errors, []);
