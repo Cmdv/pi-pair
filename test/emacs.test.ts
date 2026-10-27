@@ -18,11 +18,12 @@ function hasEmacs() {
 	return process.platform !== "win32" && !!match && (+match[1] > 29 || +match[1] === 29 && +match[2] >= 1);
 }
 
-test("Emacs full-file review alignment, scrolling, replacement and multi-file ownership", (t) => {
+test("Emacs review ownership, navigation-only leader and existing-terminal switching", (t) => {
 	if (!hasEmacs()) { t.skip("requires Emacs 29.1+ on macOS/Linux"); return; }
 	const result = spawnSync(emacs, ["-Q", "--batch", "-L", addon,
 		"-l", fileURLToPath(new URL("./emacs-review.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-review-bridge.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-focus.el", import.meta.url)),
 		"-f", "ert-run-tests-batch-and-exit"], { encoding: "utf8", timeout: 15000 });
 	assert.equal(result.status, 0, result.stdout + result.stderr);
 });
@@ -54,8 +55,15 @@ test("standalone Emacs bridge: launch argv, authentication, dirty aliases, sourc
 	let disconnected = false;
 	const first = await connectBridge({ ...config, onDisconnect: () => { disconnected = true; } }); t.after(() => first.dispose());
 	const hello = await first.send("handshake", { version: 2, coreVersion: "test" }) as any;
-	assert.deepEqual(hello.capabilities, ["buffer_state", "open", "show", "clear", "diff", "diff_close"]);
+	assert.deepEqual(hello.capabilities, ["buffer_state", "open", "show", "clear", "diff", "diff_close", "pair_focus"]);
 	assert.equal(hello.editor, "emacs");
+	assert.deepEqual(await first.send("pair_focus", { navigation: true }), { ok: true });
+	await until(() => json("state.json")?.navigation === true);
+	for (const args of [{}, { navigation: "yes" }, { navigation: null }, { navigation: true, extra: 1 }]) {
+		assert.equal((await first.send("pair_focus", args) as any).ok, false);
+	}
+	assert.deepEqual(await first.send("pair_focus", { navigation: false }), { ok: true });
+	await until(() => json("state.json")?.navigation === false);
 	const state = await first.send("buffer_state", { paths: ["code.txt", "alias.txt", join(cwd, "code.txt")] }) as any;
 	assert.deepEqual(state.buffers.map((buffer: any) => [buffer.open, buffer.modified]), [[true, true], [true, true], [true, true]]);
 	assert.deepEqual(await first.send("show", { ranges: [{ path: "code.txt", start_line: 2, end_line: 3 }] }), { ok: true });
@@ -79,8 +87,9 @@ test("standalone Emacs bridge: launch argv, authentication, dirty aliases, sourc
 	await assert.rejects(connectBridge({ ...config, root: outside }));
 	assert.deepEqual(await first.send("diff_close", { id }), { ok: true });
 	await until(() => json("state.json")?.preview === false);
+	await first.send("pair_focus", { navigation: true });
 	const second = await connectBridge(config); t.after(() => second.dispose());
-	await until(() => disconnected && json("state.json")?.overlays === 0);
+	await until(() => disconnected && json("state.json")?.overlays === 0 && json("state.json")?.navigation === false);
 	assert.deepEqual(await second.send("open", { path: "code.txt" }), { ok: false, error: "Handshake required" });
 	await second.send("handshake", { version: 2, coreVersion: "test" });
 	assert.deepEqual(await second.send("open", { path: "code.txt" }), { ok: true });

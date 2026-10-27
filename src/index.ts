@@ -42,6 +42,7 @@ export default function (pi: ExtensionAPI) {
 			done: (id, done, signal) => shell.markDone(ctx, id, done, signal), dismiss: (id, signal) => shell.dismissNote(ctx, id, signal),
 		});
 		shell.editor.connect(ctx, { version: pkg.version, receiveReply, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
+		void shell.editor.connection.then(view.refresh);
 		if (ctx.mode === "tui" && pi.getFlag("pair") === true) view.show();
 		sync(ctx); void shell.returnCheck(ctx);
 	});

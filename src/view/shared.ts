@@ -1,7 +1,7 @@
 /** Shared sheets, item cards, buttons and headings. All page modules use these, not their own copies. */
 import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from "./paint.ts";
 import { isOn, type Ctx, type Nav, type Rect } from "./state.ts";
-const RESERVED = ["h", "p", "w", "l", "o", "t", "f", "b", "x", "j", "k"];
+const RESERVED = ["h", "p", "w", "l", "o", "t", "f", "b", "x", "i", "j", "k"];
 export class Sheet {
 	lines: string[] = []; rects: Rect[] = []; side?: Sheet; split = 0; bottom = false;
 	add(lines: string[], id?: string, act?: () => void, expand?: () => void) { if (id) this.rects.push({ id, x: 0, y: this.lines.length, w: 999, h: lines.length, region: "page", act, expand }); this.lines.push(...lines); }
@@ -43,7 +43,7 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 	}
 	sheet.add([line]);
 }
-export const back = (c: Ctx, sheet: Sheet, nav: Nav, labels: string[], act: (label: string) => void, reserved: string[] = []) => chips(c, sheet, [...labels, "Back"], (l) => l === "Back" ? nav.back() : act(l), { keys: { Back: "esc" }, reserved });
+export const back = (c: Ctx, sheet: Sheet, nav: Nav, labels: string[], act: (label: string) => void, reserved: string[] = []) => chips(c, sheet, [...labels, "Back"], (l) => l === "Back" ? nav.back() : act(l), { keys: { Back: c.ctx.isIdle() ? "esc" : "b" }, reserved });
 /** N widths, one apart, filling TOTAL columns exactly (so a row of boxes ends on the page's right edge). */
 export const widths = (total: number, n: number) => Array.from({ length: n }, (_, i) => Math.floor((total - n + 1) / n) + (i < (total - n + 1) % n ? 1 : 0));
 export const lefts = (ws: number[]) => ws.map((_, j) => 1 + ws.slice(0, j).reduce((a, b) => a + b + 1, 0));

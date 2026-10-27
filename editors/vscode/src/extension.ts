@@ -12,6 +12,8 @@ export function activate(context: vscode.ExtensionContext) {
 		async deserializeWebviewPanel(panel) { panel.dispose(); },
 	}));
 	const launches = new Map<vscode.Terminal, vscode.Disposable>();
+	const activeTerminal = () => vscode.commands.executeCommand("setContext", "piPair.terminal", !!vscode.window.activeTerminal && launches.has(vscode.window.activeTerminal));
+	void activeTerminal();
 	const lifetime = new AbortController(), hooks: PresentationHooks = {}, presentation = presentationMethods(vscode, hooks);
 	const navigator = createNavigator(vscode, context.extensionUri, presentation, (owner, id) => replies.compose(owner, id), (owner, id, action) => replies.action(owner, id, action));
 	const replies = replyInputs(vscode, presentation, (owner, id) => navigator.replyInput(owner, id));
@@ -34,21 +36,25 @@ export function activate(context: vscode.ExtensionContext) {
 				if (!note) throw new Error("This comment is not a current Pair note.");
 				await navigator.act(action, note.owner, note.id);
 			}))),
+		vscode.window.onDidChangeActiveTerminal(() => { void activeTerminal(); }),
 		vscode.commands.registerCommand("piPair.start", async () => {
 			// Non-blocking: the offer must never delay or abort the actual launch.
 			void promptOptionAsMeta(vscode, context.globalState).catch((error) => void vscode.window.showErrorMessage(`Pi Pair: ${(error as Error).message}`));
 			void promptDiffView(vscode, context.globalState).catch((error) => void vscode.window.showErrorMessage(`Pi Pair: ${(error as Error).message}`));
 			try { await startPairTerminal(vscode, launches, lifetime.signal, presentation, replies); }
 			catch (error) { void vscode.window.showErrorMessage(`Pi Pair: ${(error as Error).message}`); }
+			finally { void activeTerminal(); }
 		}),
 		vscode.window.onDidCloseTerminal((terminal) => {
 			launches.get(terminal)?.dispose();
 			launches.delete(terminal);
+			void activeTerminal();
 		}),
 		{ dispose() {
 			lifetime.abort();
 			for (const launch of launches.values()) launch.dispose();
 			launches.clear(); // Leave live terminals/drafts alone; a reload requires deliberate relaunch.
+			void activeTerminal();
 		} },
 	);
 }

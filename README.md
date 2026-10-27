@@ -60,6 +60,21 @@ unavailable during Pair/Spec work: they lack supported request-bound execution
 and refusal integrations. Ordinary Pi outside Pair keeps its original tool set.
 A prompt is not a sandbox.
 
+## Keyboard focus
+
+In Pair navigation, **`i`** focuses Pi's prompt. **Shift+Esc** returns to Pair
+without discarding the draft. Sending or queueing a message keeps prompt focus.
+The inactive prompt keeps its size but mutes its text/borders and hides its
+cursor highlight, so switching focus does not move the layout. Plain **Esc**
+still stops a running model; use **`b`** to navigate back while it runs. Dialogs,
+forms and filters retain their own input. `/` and Ctrl+/ no longer switch focus.
+**Ctrl+Alt+/** still switches between Pair and native Pi chat.
+
+Shift+Esc needs a terminal that reports modified Escape distinctly. The VS Code
+companion supplies that sequence for its own terminals. In Emacs, Pair navigation
+enables the configured host leader (Doom's leader, otherwise SPC); **leader π**
+opens the launcher menu. See [Emacs setup](editors/emacs/README.md).
+
 ## Pair and Specs
 
 `/pair` opens Home. Its two entries are **Pair** and **Specs**:

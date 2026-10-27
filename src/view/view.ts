@@ -1,8 +1,8 @@
 /** Pair's non-capturing overlay. Pi keeps its prompt; raw keys route to Pair only while it owns them and no Pi dialog is up. */
 import { relative } from "node:path";
 import { getSelectListTheme, generateUnifiedPatch, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Editor, Input, Key, matchesKey, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { open as openInEditor, diff as showDiff, closeDiff } from "../adapter.ts";
+import { Editor, Input, Key, matchesKey, parseKey, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { open as openInEditor, diff as showDiff, closeDiff, pairFocus } from "../adapter.ts";
 import { approved, answerQuestions, completeTask, findTask, nextTask, openQuestions, reopenTask, setClosed, workable } from "../core/plan.ts";
 import { projectFiles } from "../core/fs.ts";
 import * as store from "../core/store.ts";
@@ -17,19 +17,32 @@ import { homeOf, pageKey, TALK, type Home, type Place } from "./routing.ts";
 import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
 import { hit, move, scrollKey } from "./navigation.ts";
 import { choose, formKey, modalOptions } from "./modal.ts";
-import { chatRows, watchPromptMouse } from "./pi-layout.ts";
+import { chatRows, watchLayout, watchPromptMouse } from "./pi-layout.ts";
 import { noteAt } from "./work.ts";
+import { mutePrompt } from "./prompt.ts";
 
 export type PairView = ReturnType<typeof createView>;
-const FOCUS = "\x1b[47;5u", TOGGLE = "\x1b[47;7u";
+const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
 const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
 export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../permissions/index.ts").Permissions) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
-	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
-	let followed: string | undefined, promptBeforeDialog = false, activated = false;
+	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
+	let followed: string | undefined, promptBeforeDialog = false, activated = false, restorePrompt: (() => void) | undefined;
+	let focusConnection: typeof shell.editor.connection | undefined, reportedNavigation: boolean | undefined;
 	const c = (width = last.w): Ctx => ({ p: painter(ctx!.ui.theme, !s.prompt && !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
-	function redraw() { tui?.requestRender(); }
+	function redraw() {
+		if (!tui) return;
+		const connection = shell.editor.connection, navigation = shell.on && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing;
+		if (connection !== focusConnection || navigation !== reportedNavigation) {
+			focusConnection = connection; reportedNavigation = navigation;
+			void connection.then(async (connected) => {
+				if (!tui || connection !== focusConnection || navigation !== reportedNavigation || !connected?.capabilities.has("pair_focus") || connected.signal.aborted) return;
+				await pairFocus(connected.send, navigation, connected.signal);
+			}).catch((error) => { if (tui && connection === focusConnection) ctx?.ui.notify(`Emacs leader unavailable: ${safeText(String(error))}`, "warning"); });
+		}
+		tui.requestRender();
+	}
 	function failed(error: unknown) {
 		const text = safeText(error instanceof Error ? error.message : String(error));
 		if (!shell.on) { try { if (ctx?.hasUI && ctx.mode === "tui") void ctx.ui.select(`Pair error\n\n${text}`, ["Close"]).catch(() => {}); else ctx?.ui.notify(text, "warning"); } catch { /* Retired session. */ } return; }
@@ -55,7 +68,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function sent(target: Home) {
 		if (!shell.on) return;
 		if (target.key === "talk" && s.place !== "talk") { const from = s.place; go("talk"); s.came = from; }
-		toPrompt(false);
+		redraw();
 	}
 	function dispatch(text: string, target = home(), purpose?: Parameters<Shell["dispatch"]>[3], scope?: Parameters<Shell["dispatch"]>[4], label?: string) {
 		shell.dispatch(ctx!, text, target, purpose, scope, label); sent(target);
@@ -209,9 +222,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (data === "f") modal.filter.typing = true;
 			else if (dir) { const n = modalOptions(modal).length; if (n) s.modalSel = dir === "up" || dir === "down" ? (s.modalSel + (dir === "up" ? n - 1 : 1)) % n : Math.max(0, Math.min(n - 1, s.modalSel + (dir === "left" ? -1 : 1) * modal.rows)); }
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
-		} else if (matchesKey(data, Key.escape)) { if (!back()) { toPrompt(true); return false; } }
+		} else if (matchesKey(data, Key.escape)) { if (!back()) return false; }
 		else if (filter.typing && !modal) filterKey(filter, data);
-		else if (data === "/" && !modal) toPrompt(true);
+		else if (data === "i" && !modal) toPrompt(true);
 		else if (modal) {
 			const n = modalOptions(modal).length;
 			if (modal.kind === "ask" && (dir === "left" || dir === "right")) { modal.tab = Math.max(0, Math.min(modal.questions.length, modal.tab + (dir === "left" ? -1 : 1))); s.modalSel = 0; }
@@ -271,7 +284,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function render(width: number) { if (!ctx || !tui) return []; last = { w: width, h: chatRows(tui, ctx.ui.getEditorText()) }; const lines = frame(c(width), nav, last.h); queueMicrotask(followNote); return lines; }
 	function show() { activated = true; shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(false); sync(ctx!); redraw(); }
 	function hide() { shell.on = false; shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); }
+	function dispose() { s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restorePrompt?.(); restorePrompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
 	permissions.changed = redraw;
 	shell.problem = failed;
@@ -290,22 +303,27 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				tui = t;
 				handle = t.showOverlay({ invalidate() {}, render, handleMouse: mouse }, { anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
 				handle.setHidden(!shell.on);
+				restoreLayout = watchLayout(t);
 				restoreMouse = watchPromptMouse(t, () => { if (shell.on && !foreign) toPrompt(true); });
 				return { invalidate() { redraw(); }, render: () => [], dispose };
 			});
+			restorePrompt = mutePrompt(next.ui, () => shell.on && !s.prompt && !foreign);
 			unsub = next.ui.onTerminalInput((data) => {
 				if (foreign || data === "\x1f") return undefined;
 				if (s.pending?.cancel && matchesKey(data, Key.escape)) { toPrompt(false); return { consume: true }; }
 				if (data === TOGGLE && activated) { if (shell.on) hide(); else show(); return { consume: true }; }
 				if (!shell.on) return undefined;
 				if (s.error) return input(data) ? { consume: true } : undefined;
-				if (data === FOCUS) { toPrompt(!s.prompt); return { consume: true }; }
+				// Pi 1.3's matcher rejects modified Escape; its parser supports it.
+				if (parseKey(data) === "shift+escape" && !s.modal) { toPrompt(false); return { consume: true }; }
 				if (s.prompt) { setTimeout(redraw, 0); return undefined; }
+				if (matchesKey(data, Key.escape) && !next.isIdle() && !s.modal && !filterOf(s).typing) return undefined;
 				return input(data) ? { consume: true } : undefined;
 			});
 			timer = setInterval(() => { s.frame++; if (shell.on && (shell.runs.serving?.open || shell.runs.pending.length)) redraw(); }, 120); timer.unref();
+			redraw();
 		},
-		dispose, error: failed,
+		dispose, refresh: redraw, error: failed,
 		/** Permission reasons use Pi's real editor, without turning the answer into a model request. */
 		promptInput(next: ExtensionContext, label: string, signal: AbortSignal): Promise<string | undefined> {
 			if (signal.aborted) return Promise.resolve(undefined);

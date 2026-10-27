@@ -17,7 +17,7 @@ import { stripVTControlCharacters } from "node:util";
 initTheme("dark");
 export const call = (id: string, name: string, args: object = {}) => ({ type: "toolCall", id, name, arguments: args });
 export const textOf = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((part: any) => part.text ?? "").join("\n");
-export const KEY = { up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[C", enter: "\r", tab: "\t", focus: "\x1b[47;5u", toggle: "\x1b[47;7u", esc: "\x1b" };
+export const KEY = { up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[C", enter: "\r", tab: "\t", focus: "\x1b[27;2u", toggle: "\x1b[47;7u", esc: "\x1b" };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 
@@ -44,13 +44,14 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const manager = SessionManager.create(cwd, join(cwd, "sessions"));
 	manager.appendCustomEntry("pi-pair", { on: pairOn, ...(seed ? { subject: "plan:flow", selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
-	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], editorText: "", renders: 0 };
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], editorText: "", renders: 0 };
 	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>();
 	const ok = { ok: true };
 	let owner = "", ready = () => {};
 	const repliesReady = editor ? new Promise<void>((resolve) => { ready = resolve; }) : Promise.resolve();
 	const bridge = editor ? await listenBridge({ root: cwd, editor: "fixture", noteReplies: true, onConnect: (connected) => { owner = connected.id; }, onRepliesReady: () => ready(), methods: {
 		...(bufferState ? { buffer_state: async (args: any) => ({ ok: true, buffers: args.paths.map((path: string) => ({ path, open: true, modified: state.dirty })) }) } : {}),
+		pair_focus: async (args: any) => { state.focus.push(args.navigation); return ok; },
 		show: async (args: any) => { state.views.push(["show", args]); return ok; },
 		clear: async (args: any) => { state.views.push(["clear", args]); return ok; },
 		open: async (args: any) => { state.views.push(["open", args]); return ok; },
@@ -61,9 +62,10 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	if (bridge) { t.after(() => bridge.dispose()); process.env.PI_PAIR_BRIDGE_ENDPOINT = bridge.endpoint; process.env.PI_PAIR_BRIDGE_TOKEN = bridge.token; }
 	let comp: Component | undefined, dialog: Component | undefined, hidden = true, host: { dispose?(): void } | undefined, finishDialog: (() => void) | undefined;
 	let viewport = 48, layout: string[] = [];
+	let editorFactory: Parameters<ExtensionUIContext["setEditorComponent"]>[0];
 	const listeners = new Set<(data: string) => { consume?: boolean } | undefined>();
 	const screen: any = { mode: "fullscreen", terminal: { rows: 56, columns: 130 }, requestRender() { state.renders++; }, getShowHardwareCursor: () => false,
-		getPrimaryScrollView: () => ({ viewportHeight: viewport }), get currentLayout() { return { lines: layout }; }, dispatchMouseToLayout() {},
+		getPrimaryScrollView: () => ({ viewportHeight: viewport }), compositeOverlays: (_lines: string[], width: number) => comp?.render(width) ?? [], get currentLayout() { return { lines: layout }; }, dispatchMouseToLayout() {},
 		showOverlay(component: Component) { comp = component; let removed = false; hidden = false; return { hide() { removed = true; hidden = true; }, setHidden(value: boolean) { hidden = removed || value; }, isHidden: () => hidden, isFocused: () => false, getBounds: () => undefined, focus() {}, unfocus() {} }; } };
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 	const agentDir = join(cwd, "agent");
@@ -99,6 +101,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 				setWidget(key: string, factory: any) { if (key !== "pair-host") { if (factory === undefined) widgets.delete(key); else widgets.set(key, factory); return; } host?.dispose?.(); host = typeof factory === "function" ? factory(screen, theme) : undefined; },
 				onTerminalInput(listener: any) { listeners.add(listener); return () => listeners.delete(listener); },
 				getEditorText: () => state.editorText, setEditorText(text: string) { state.editorText = text; },
+				getEditorComponent: () => editorFactory, setEditorComponent(factory: typeof editorFactory) { editorFactory = factory; },
 				select: async () => undefined, input: async () => undefined,
 				custom: (factory: any) => new Promise((resolve) => {
 					let ended = false;
@@ -113,7 +116,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	await bindSession(); await repliesReady;
 	writeFileSync(join(cwd, "a.txt"), "before\n");
 	const key = (data: string) => { for (const listener of listeners) if (listener(data)?.consume) return true; if (dialog?.handleInput) { dialog.handleInput(data); return true; } return false; };
-	const draw = (width = 130) => hidden ? [] : comp?.render(width) ?? [];
+	const draw = (width = 130): string[] => hidden ? [] : screen.compositeOverlays(layout, width);
 	const text = (width = 130) => draw(width).map(stripVTControlCharacters).join("\n");
 	const h = {
 		cwd, agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripVTControlCharacters).join("\n"), get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,

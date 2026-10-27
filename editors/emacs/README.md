@@ -30,6 +30,36 @@ adapter is already loaded, restart Emacs; `/reload` reloads Pi, not Lisp.
 Install all four libraries together: `pi-pair-terminal.el`, `pi-pair-bridge.el`,
 `pi-pair-code.el`, `pi-review.el`.
 
+## Keys and the Emacs leader
+
+**`i`** opens Pi's prompt; **Shift+Esc** returns to Pair navigation, keeping the
+unsent draft. Sending keeps prompt focus until Shift+Esc. The prompt stays the same size,
+but its text/borders are muted and its cursor highlight disappears while Pair
+owns the keys. Plain Escape retains Pi's stop/cancel behaviour.
+
+In Pair navigation, Emacs intercepts its leader **before** Ghostel forwards input:
+**SPC** by default, or Doom's configured `doom-leader-key`. This reuses Doom's
+whole leader map without putting Ghostel into Evil normal state. While composing,
+filtering or answering dialogs, the leader is disabled and spaces go to Pi.
+Disconnecting/replacing a bridge also disables it; no prompt text is inspected.
+
+**Leader π** opens a normal Emacs prefix menu (shown by which-key):
+
+- **`s`** (`pi-pair-switch`): choose an existing terminal, without starting Pi.
+- **`n`** (`pi-pair`): launch a new Pair terminal.
+- **`e`** (`pi-pair-to-editor`): return to that terminal's source buffer, leaving Pi running.
+
+Doom's source buffers get the same menu. Outside Doom, bind `pi-pair-menu-map`
+in your usual leader map. Override the terminal leader in Lisp if needed:
+
+```elisp
+(setq pi-pair-leader-key "SPC") ; nil inherits Doom's leader, otherwise SPC
+```
+
+Only a terminal launched with the current add-on/backend can report its focus.
+After updating, reload the Lisp and launch a fresh terminal; `/reload` alone does
+not update Emacs. Shift+Esc must arrive as a distinct modified key, not plain Esc.
+
 ## What to expect
 
 - Pi owns the prompt, questions, permission approvals and refusals.
@@ -60,4 +90,5 @@ only; remote/TRAMP launches are not supported. Secure randomness currently uses
 without a model or pi.el. It checks authentication/root scope, dirty aliases,
 snapshots, cancellation/close identities, session replacement and launch cleanup.
 The Ghostel launch seam is stubbed in batch; these checks do **not** establish
-actual Doom/graphical rendering, keyboard routing or native-module startup.
+actual Doom/graphical rendering or native-module startup. Batch checks cover
+navigation-only leader keymaps, custom leaders, source return and session switching.

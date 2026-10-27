@@ -47,7 +47,7 @@ test("short plan actions flow side by side and wrap onto the next line without g
 			else { assert.equal(now.y, before.y + 1); assert.equal(now.x, positions[0].x); }
 		}
 	}
-	h.key("i"); await h.turn(); assert.match(h.text(), /Pair error/); h.key(KEY.esc);
+	h.click("Show file"); await h.turn(); assert.match(h.text(), /Pair error/); h.key(KEY.esc);
 	h.key("c"); await h.turn(); assert.equal(h.plan().closed, true);
 	h.key("r"); await h.turn(); assert.equal(h.plan().closed, undefined);
 	h.key("s"); await h.turn(); assert.equal(h.state.contracts.length, 1); assert.ok(h.state.tools.at(-1)!.includes("write"));
@@ -77,7 +77,7 @@ test("a connection error over Other preserves both the question and the unsent a
 	h.click("1  First"); h.key("1"); h.click("Other…"); h.state.editorText = "my unsent answer";
 	h.disconnect(); await until(() => h.text().includes("Pair error"), "disconnect modal");
 	assert.equal(h.state.editorText, "my unsent answer"); h.key(KEY.esc);
-	assert.match(h.text(), /Ctrl\+\/ back to Pair/);
+	assert.match(h.text(), /Shift\+Esc back to Pair/);
 	await h.session.prompt("my custom answer");
 	assert.match(h.text(), /my custom answer/); assert.match(h.text(), /Send answers/);
 	assert.deepEqual(h.errors, []);
@@ -137,8 +137,8 @@ test("interim text does not mark a place unread; queued tasks show on the list a
 	try {
 		await first.entered; h.key("w"); first.release(); await finish.entered;
 		assert.match(h.text(), /working/); assert.equal(notice(), false, "interim assistant text isn't a completed reply");
-		h.key("p"); h.key(KEY.esc); h.click("2  Second"); await h.session.prompt("Queue this task", { streamingBehavior: "steer" });
-		h.key(KEY.esc); const lines = h.text().split("\n"), second = lines.findIndex((line) => line.includes("2  Second"));
+		h.key("p"); h.key("b"); h.click("2  Second"); await h.session.prompt("Queue this task", { streamingBehavior: "steer" });
+		h.key("b"); const lines = h.text().split("\n"), second = lines.findIndex((line) => line.includes("2  Second"));
 		assert.ok(lines.slice(second, second + 3).some((line) => line.includes("⏳ 1 queued")));
 		finish.release(); await queued.entered;
 		h.key("w"); assert.equal(notice(), true); assert.doesNotMatch(h.draw()[0], /\x1b\[4m/);

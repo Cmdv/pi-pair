@@ -60,6 +60,16 @@ This is a locally installable preview, not a Marketplace release. Rebuild and
 reinstall the VSIX after checkout changes; an existing package does not update
 itself. Nothing is published automatically.
 
+## Keyboard focus
+
+In Pair navigation, **`i`** focuses Pi's prompt. **Shift+Esc** returns to Pair
+without losing the draft. Sending keeps prompt focus until Shift+Esc. The
+inactive prompt keeps its size but mutes its colours and removes its cursor
+highlight. Plain Escape keeps Pi's stop/cancel behaviour. Shift+Esc is explicitly
+forwarded as a modified key only for terminals launched by this companion;
+other terminals and source-editor shortcuts are unchanged. Rebuild/reinstall
+the companion after updating to obtain that keybinding.
+
 ## Start Pair
 
 Open/trust the project, then choose **Pi Pair: Start** from the Command Palette.

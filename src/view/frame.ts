@@ -96,7 +96,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	if (actual.error) { actual.error.top = s.scroll.modal ?? 0; actual.error.end = s.scroll["modal:end"] ?? 0; }
 	const to = safeText(sendsTo(atPage(c), ctx.ui.getEditorText(), s.pending?.label)), verb = busy || shell.queue.length ? "queues for" : "sends to", tone = busy ? "warning" : "accent";
 	const label = s.prompt ? `${t.bg("selectedBg", t.fg(tone, t.bold(` ⏎ ${verb} `)))}${t.bg("selectedBg", t.fg("text", `${to} `))}` : ` ${t.fg(tone, `⏎ ${verb}`)} ${t.fg("text", to)}`;
-	const hint = s.prompt ? t.fg("dim", "Ctrl+/ back to Pair") : s.modal && s.modal.kind !== "keys" || filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : `${t.bold(t.fg("error", "k"))}${t.fg("muted", "eys")}`;
+	const hint = s.prompt ? t.fg("dim", "Shift+Esc back to Pair") : s.modal && s.modal.kind !== "keys" || filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : `${t.fg("muted", "i prompt · ")}${t.bold(t.fg("error", "k"))}${t.fg("muted", "eys")}`;
 	out.push(p.band(spread(label, `${hint}  `, w), w, "customMessageBg", "selectedBg"));
 	return out.map((line) => fitTo(line, w));
 }

@@ -3,7 +3,7 @@ import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import {
 	annotationSchema, askReplySchema, bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
-	diffSchema, diffCloseSchema, openSchema, presentSchema, replySchema, showSchema, type Annotation, type BufferState, type Clear, type Range,
+	diffSchema, diffCloseSchema, openSchema, pairFocusSchema, presentSchema, replySchema, showSchema, type Annotation, type BufferState, type Clear, type Range,
 } from "./protocol.ts";
 import { labelled, type Answers, type Question } from "./ask.ts";
 import { connectBridge } from "../protocol/bridge.ts";
@@ -92,6 +92,12 @@ export async function show(send: Send, ranges: Range[], signal?: AbortSignal): P
 export async function open(send: Send, path: string, signal?: AbortSignal): Promise<void> {
 	checked(openSchema, { path }, "Invalid open path: use a project-relative file.");
 	checked(replySchema, await call(send, "open", { path }, signal), "Invalid editor open reply.");
+}
+
+/** Enable the host's leader only while Pair navigation owns the keys; never move editor focus. */
+export async function pairFocus(send: Send, navigation: boolean, signal?: AbortSignal): Promise<void> {
+	const args = checked(pairFocusSchema, { navigation }, "Invalid Pair focus state.");
+	checked(replySchema, await call(send, "pair_focus", args, signal), "Invalid editor Pair focus acknowledgement.");
 }
 
 /** Read-only snapshots; neither method approves, applies or rolls back a source change. */

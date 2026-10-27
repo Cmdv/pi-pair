@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -8,6 +8,15 @@ import { connectBridge } from "../protocol/bridge.ts";
 import { handshake } from "../src/adapter.ts";
 import { piExecutable } from "./fixtures/pi-executable.ts";
 import { presentationHost } from "./fixtures/vscode-presentation.ts";
+
+test("VS Code sends distinct Shift+Esc only to Pair terminals, leaving plain Escape alone", () => {
+	const manifest = JSON.parse(readFileSync(new URL("../editors/vscode/package.json", import.meta.url), "utf8"));
+	const key = manifest.contributes.keybindings.find((binding: any) => binding.key === "shift+escape");
+	assert.equal(key.command, "workbench.action.terminal.sendSequence");
+	assert.equal(key.args.text, "\x1b[27;2u");
+	assert.equal(key.when, "terminalFocus && piPair.terminal && !terminalFindVisible");
+	assert.ok(!manifest.contributes.keybindings.some((binding: any) => binding.key === "escape" && binding.when.includes("terminalFocus") && !binding.when.includes("!terminalFocus")));
+});
 
 function fixture(t: TestContext) {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-vscode-launch-")));

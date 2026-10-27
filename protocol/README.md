@@ -16,8 +16,8 @@ the TypeScript implementation is [`bridge.ts`](bridge.ts). The Emacs server is
 In Emacs, `M-x pi-pair` launches Pi directly through Ghostel's `ghostel-exec`:
 separate argv entries, a fresh loopback listener/token, and environment scoped
 to that terminal. It needs no pi.el. Killing the terminal closes its listener,
-highlights and snapshot. Emacs advertises only `buffer_state`, `open`, `show`,
-`clear`, `diff`, `diff_close`; all questions and decisions stay in Pi.
+highlights and snapshot. Emacs advertises `buffer_state`, `open`, `show`, `clear`, `diff`, `diff_close`
+and `pair_focus`; all questions and decisions stay in Pi.
 
 The VS Code **Pi Pair: Start** requires a trusted, local desktop workspace. The
 workspace extension prompts for a folder in a multi-root window, canonicalizes
@@ -134,7 +134,7 @@ executable probing.
 
 Methods below use authenticated bridge request/response frames. Pi's ordinary
 RPC mode remains available but no longer carries editor requests. Emacs exposes
-the six code-only methods listed above; legacy presentation methods remain in
+the code/focus methods listed above; legacy presentation methods remain in
 the VS Code companion until its separate UI trim.
 
 | Method | Arguments schema | Successful reply schema |
@@ -148,11 +148,22 @@ the VS Code companion until its separate UI trim.
 | `buffer_state` | `bufferStateRequest` | `bufferStateReply` |
 | `diff` | `diffRequest` | `reply`, with `ok: true` |
 | `diff_close` | `diffCloseRequest` | `reply`, with `ok: true` |
+| `pair_focus` (optional) | `pairFocusRequest` | `reply`, with `ok: true` |
 
 Every method may instead return `{"ok":false,"error":"explanation"}` (the
 failure branch of `reply`). Malformed replies are errors, not acknowledgements.
 Timeout/cancellation stops waiting; the editor may already have applied a
 request. There is no automatic retry or assumed rollback.
+
+## Pair keyboard focus
+
+Optional `pair_focus` accepts exactly `{"navigation":true}` or
+`{"navigation":false}`. It reports whether Pair navigation owns terminal input;
+it does not select windows, inject input, execute commands or grant authority.
+Emacs enables its configured leader prefix only for navigation, never for the
+composer, filters, forms or dialogs. Disconnect and replacement clear this state.
+The backend reports changes only to companions advertising this capability;
+VS Code needs no host leader and does not advertise it.
 
 ## Handshake
 

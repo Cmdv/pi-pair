@@ -6,21 +6,57 @@ import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import * as store from "../src/core/store.ts";
 import { findTask, writeTask } from "../src/core/plan.ts";
 
-test("Ctrl+/ is distinct from undo, slash only hands over keys, Esc bubbles at the root, and Chat leaves Pi's keys alone", async (t) => {
+test("i composes, Shift+Esc returns without toggling, Esc stays Pi's at the root, and Chat leaves keys alone", async (t) => {
 	const h = await harness(t, { seed: false });
 	h.state.editorText = "my unsent draft";
 	assert.equal(h.key("\x1f"), false); // Pi's Ctrl+-/undo is never taken as Ctrl+/.
-	assert.equal(h.key("/"), true);
-	assert.match(h.text(), /Ctrl\+\/ back to Pair/); assert.equal(h.state.editorText, "my unsent draft");
+	h.key("/"); assert.doesNotMatch(h.text(), /back to Pair/, "slash no longer opens the prompt");
+	assert.equal(h.key("i"), true);
+	assert.match(h.text(), /Shift\+Esc back to Pair/); assert.equal(h.state.editorText, "my unsent draft");
 	assert.equal(h.key(KEY.focus), true);
 	assert.doesNotMatch(h.text(), /back to Pair/);
 	h.key("k"); assert.match(h.text(), /Everywhere/); h.key(KEY.esc);
 	assert.equal(h.key(KEY.esc), false, "Esc on Home is Pi's");
 	assert.equal(h.key(KEY.esc), false, "a second Esc stays Pi's for its session tree");
-	h.key(KEY.focus); h.key(KEY.toggle);
+	h.key(KEY.focus); assert.doesNotMatch(h.text(), /back to Pair/, "Shift+Esc has a fixed destination");
+	h.key("i"); h.key(KEY.toggle);
 	assert.equal(h.shown(), false); assert.equal(h.key(KEY.focus), false); assert.equal(h.key("h"), false);
 	h.key(KEY.toggle); assert.equal(h.shown(), true);
 	assert.equal(h.state.editorText, "my unsent draft");
+	assert.deepEqual(h.errors, []);
+});
+
+test("focus reports follow composing, filters, modals and hidden Chat; sending never changes focus", async (t) => {
+	const h = await harness(t, { editor: true, place: "plan" });
+	const navigation = async (value: boolean) => until(() => h.state.focus.at(-1) === value, `navigation ${value}`);
+	await navigation(true);
+	h.state.editorText = "retained draft";
+	h.key("i"); await navigation(false);
+	for (const escape of [KEY.focus, "\x1b[27;2;27~", "\x1b[27;2:1u"]) {
+		assert.equal(h.key(escape), true); await navigation(true);
+		assert.equal(h.state.editorText, "retained draft");
+		h.key("i"); await navigation(false);
+	}
+	h.key(KEY.focus); await navigation(true);
+	h.key("b"); h.key("f"); await navigation(false); h.key("i");
+	assert.doesNotMatch(h.text(), /back to Pair/, "i remains literal filter input");
+	h.key(KEY.esc); await navigation(true);
+	h.key("k"); await navigation(false); h.key(KEY.esc); await navigation(true);
+	h.key(KEY.toggle); await navigation(false); h.key(KEY.toggle); await navigation(true);
+	const blocked = h.block("release");
+	h.key("i"); h.state.script = [blocked.step];
+	const running = h.session.prompt("Discuss the plan");
+	try {
+		await blocked.entered; await navigation(false);
+		assert.match(h.text(), /back to Pair/, "sending stays in the composer");
+		await h.session.prompt("Queue another message"); await navigation(false);
+		assert.match(h.text(), /back to Pair/, "queueing also stays in the composer");
+		h.key(KEY.focus); await navigation(true);
+		assert.equal(h.key(KEY.esc), false, "a running model receives Escape, even on a child page");
+		h.key("i"); await navigation(false);
+	} finally { blocked.release(); await running; await h.turn(); }
+	await navigation(false);
+	assert.match(h.text(), /back to Pair/, "finishing does not steal composer focus either");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -61,12 +97,14 @@ test("a fresh project's New plan form makes real indexed tasks; filters belong t
 });
 
 test("foreign extension dialogs receive keys and restore the view's focus without replacing or losing the draft", async (t) => {
-	const h = await harness(t, { extensions: [(pi) => pi.registerCommand("foreign", { description: "A dialog", handler: async (_args, ctx) => { await ctx.ui.custom(() => ({ invalidate() {}, render: () => ["Other extension"] })); } })] });
+	const h = await harness(t, { editor: true, extensions: [(pi) => pi.registerCommand("foreign", { description: "A dialog", handler: async (_args, ctx) => { await ctx.ui.custom(() => ({ invalidate() {}, render: () => ["Other extension"] })); } })] });
 	h.state.editorText = "retained";
 	const dialog = h.session.prompt("/foreign");
-	await until(() => h.text().includes("Ctrl+/ back to Pair"), "foreign prompt event");
+	await until(() => h.text().includes("Shift+Esc back to Pair"), "foreign prompt event");
+	await until(() => h.state.focus.at(-1) === false, "dialog disables Emacs leader");
 	assert.equal(h.key("h"), false); assert.equal(h.key(KEY.focus), false);
 	h.finishDialog(); await dialog; await h.turn();
+	await until(() => h.state.focus.at(-1) === true, "dialog restores Emacs leader");
 	assert.doesNotMatch(h.text(), /back to Pair/);
 	assert.equal(h.key("h"), true); assert.equal(h.state.editorText, "retained");
 });

@@ -1,4 +1,4 @@
-/** The authenticated code-only connection to the developer's editor. Decisions stay in Pi. */
+/** The authenticated code/focus connection to the developer's editor. Decisions stay in Pi. */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { bridgeTransport, bufferState, expectedEditor, handshake, type Send } from "./adapter.ts";
 import { landing } from "./permissions/path/target.ts";

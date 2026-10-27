@@ -48,6 +48,7 @@
       ]
     },
     "keybindings": [
+      { "command": "workbench.action.terminal.sendSequence", "key": "shift+escape", "args": { "text": "\u001b[27;2u" }, "when": "terminalFocus && piPair.terminal && !terminalFindVisible" },
       { "command": "piPair.nextNote", "key": "alt+down", "when": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
       { "command": "piPair.previousNote", "key": "alt+up", "when": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
     {

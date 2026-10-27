@@ -10,7 +10,9 @@
   root token terminal server clients active)
 
 (defconst pi-pair-bridge--limit (* 1024 1024))
-(defconst pi-pair-bridge--capabilities ["buffer_state" "open" "show" "clear" "diff" "diff_close"])
+(defconst pi-pair-bridge--capabilities ["buffer_state" "open" "show" "clear" "diff" "diff_close" "pair_focus"])
+(defvar pi-pair-bridge-focus-functions nil
+  "Functions called in the owning terminal with non-nil for Pair navigation.")
 
 (defalias 'pi-pair-bridge--object-p #'pi-pair-code--keys)
 (defalias 'pi-pair-bridge--get #'pi-pair-code--get)
@@ -32,7 +34,9 @@
 
 (defun pi-pair-bridge--reset-code (bridge)
   (when (buffer-live-p (pi-pair-bridge-terminal bridge))
-    (with-current-buffer (pi-pair-bridge-terminal bridge) (pi-pair-code-reset))))
+    (with-current-buffer (pi-pair-bridge-terminal bridge)
+      (run-hook-with-args 'pi-pair-bridge-focus-functions nil)
+      (pi-pair-code-reset))))
 
 (defun pi-pair-bridge--closed (client _event)
   (unless (process-live-p client)
@@ -108,7 +112,14 @@
                (let ((bridge (process-get client 'bridge)))
                  (unless (buffer-live-p (pi-pair-bridge-terminal bridge)) (error "Terminal closed"))
                  (with-current-buffer (pi-pair-bridge-terminal bridge)
-                   (pi-pair-code-call (process-get client 'root) method args)))))
+                   (if (equal method "pair_focus")
+                       (let ((navigation (pi-pair-bridge--get args 'navigation)))
+                         (unless (and (pi-pair-bridge--object-p args '(navigation))
+                                      (memq navigation '(t :json-false)))
+                           (error "Invalid Pair focus state"))
+                         (run-hook-with-args 'pi-pair-bridge-focus-functions (eq navigation t))
+                         '((ok . t)))
+                     (pi-pair-code-call (process-get client 'root) method args))))))
           (error (pi-pair-bridge--reply client id `((ok . :json-false) (error . ,(error-message-string err))))))))
      (t (error "Invalid bridge message")))))
 

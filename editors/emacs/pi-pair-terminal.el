@@ -6,13 +6,92 @@
 (require 'project)
 (require 'pi-pair-bridge)
 (declare-function ghostel-exec "ghostel" (buffer program &optional args identity))
+(declare-function evil-insert-state "evil-states" (&optional arg))
+(defvar doom-leader-key)
+(defvar doom-leader-map)
 
 (defgroup pi-pair-terminal nil "Terminal Pi with an Emacs code bridge." :group 'tools)
 (defcustom pi-pair-command "pi" "Pi executable, not a shell command." :type 'string :group 'pi-pair-terminal)
 (defcustom pi-pair-arguments nil "Arguments passed directly to the Pi executable." :type '(repeat string) :group 'pi-pair-terminal)
+(defcustom pi-pair-leader-key nil
+  "Leader in Pair navigation, in `kbd' notation.
+Nil uses Doom's `doom-leader-key', or SPC outside Doom.  Never intercepts
+text while composing or answering a Pi dialog."
+  :type '(choice (const :tag "Doom leader or SPC" nil) string) :group 'pi-pair-terminal)
 (defvar-local pi-pair-terminal--bridge nil)
+(defvar-local pi-pair-terminal--source nil)
+(defvar-local pi-pair-terminal--navigation nil)
+(defvar-local pi-pair-terminal--keymaps nil)
+(add-to-list 'emulation-mode-map-alists 'pi-pair-terminal--keymaps)
+
+(defvar pi-pair-menu-map
+  (let ((map (make-sparse-keymap "Pi Pair")))
+    (define-key map (kbd "n") '(menu-item "New Pair" pi-pair))
+    (define-key map (kbd "s") '(menu-item "Switch Pair" pi-pair-switch))
+    (define-key map (kbd "e") '(menu-item "Source editor" pi-pair-to-editor))
+    map)
+  "Pair launcher menu, available under the Emacs leader then π.")
+(defvar pi-pair-terminal--fallback-leader (make-sparse-keymap))
+
+(defun pi-pair-terminal--leader-map ()
+  (let ((map (if (and (boundp 'doom-leader-map) (keymapp doom-leader-map))
+                 doom-leader-map pi-pair-terminal--fallback-leader)))
+    (define-key map (kbd "π") (cons "Pi Pair" pi-pair-menu-map))
+    map))
+
+(defun pi-pair-terminal--cursor (window &optional apply-now)
+  "Hide Pair's window cursor, including on text terminals; release it on exit."
+  (when (window-live-p window)
+    (with-current-buffer (window-buffer window)
+      (let ((hide (and pi-pair-terminal--navigation
+                       (memq (bound-and-true-p ghostel--input-mode) '(semi-char char))
+                       (or (not (bound-and-true-p evil-local-mode))
+                           (memq (bound-and-true-p evil-state) '(insert emacs))))))
+        (when (or (and hide (internal-show-cursor-p window))
+                  (and (not hide) (window-parameter window 'pi-pair-hidden-cursor)))
+          (if apply-now
+              (progn
+                (internal-show-cursor window (not hide))
+                (set-window-parameter window 'pi-pair-hidden-cursor hide))
+            ;; Cursor visibility changes are ignored during redisplay.
+            (run-at-time 0 nil #'pi-pair-terminal--cursor window t)))))))
+(add-hook 'pre-redisplay-functions #'pi-pair-terminal--cursor t)
+
+(defun pi-pair-terminal--focus (navigation)
+  "Apply the host leader and caret visibility for NAVIGATION."
+  (setq pi-pair-terminal--navigation navigation)
+  (if (not navigation) (setq pi-pair-terminal--keymaps nil)
+    (let ((map (make-sparse-keymap))
+          (key (or pi-pair-leader-key (and (boundp 'doom-leader-key) doom-leader-key) "SPC")))
+      (define-key map (kbd key) (pi-pair-terminal--leader-map))
+      (setq pi-pair-terminal--keymaps `((pi-pair-terminal--navigation . ,map)))))
+  (dolist (window (get-buffer-window-list (current-buffer) nil t))
+    (pi-pair-terminal--cursor window t)))
+(add-hook 'pi-pair-bridge-focus-functions #'pi-pair-terminal--focus)
+(pi-pair-terminal--leader-map)
+(add-hook 'after-init-hook #'pi-pair-terminal--leader-map)
+
+;;;###autoload
+(defun pi-pair-switch ()
+  "Choose an existing Pair terminal without starting a new process."
+  (interactive)
+  (let* ((buffers (cl-remove-if-not (lambda (buffer) (buffer-local-value 'pi-pair-terminal--bridge buffer)) (buffer-list)))
+         (source (unless pi-pair-terminal--bridge (current-buffer))))
+    (unless buffers (user-error "No Pair terminals; use the menu's n to start one"))
+    (let ((buffer (get-buffer (completing-read "Pair terminal: " (mapcar #'buffer-name buffers) nil t))))
+      (when source (with-current-buffer buffer (setq pi-pair-terminal--source source)))
+      (pop-to-buffer buffer)
+      (when (and (derived-mode-p 'ghostel-mode) (fboundp 'evil-insert-state)) (evil-insert-state)))))
+
+;;;###autoload
+(defun pi-pair-to-editor ()
+  "Return from a Pair terminal to its source buffer, leaving Pi running."
+  (interactive)
+  (unless (buffer-live-p pi-pair-terminal--source) (user-error "The source buffer is no longer available"))
+  (pop-to-buffer pi-pair-terminal--source))
 
 (defun pi-pair-terminal--stop ()
+  (pi-pair-terminal--focus nil)
   (pi-pair-bridge-stop pi-pair-terminal--bridge)
   (setq pi-pair-terminal--bridge nil))
 
@@ -30,6 +109,7 @@ in Pi; Emacs only displays source, snapshots and unsaved-buffer state."
          (root (file-name-as-directory (file-truename (or directory (and project (project-root project)) default-directory))))
          (program (executable-find (substitute-in-file-name pi-pair-command)))
          (process-environment (copy-sequence process-environment))
+         (source (or pi-pair-terminal--source (current-buffer)))
          (buffer (generate-new-buffer (format "*Pair %s*" (file-name-nondirectory (directory-file-name root)))))
          bridge started)
     (unwind-protect
@@ -44,6 +124,7 @@ in Pi; Emacs only displays source, snapshots and unsaved-buffer state."
           (ghostel-exec buffer program (cons "--pair" pi-pair-arguments) `((kind . pi-pair) (root . ,root)))
           (with-current-buffer buffer
             (setq-local pi-pair-terminal--bridge bridge)
+            (setq-local pi-pair-terminal--source source)
             (setq-local process-environment (copy-sequence process-environment))
             (add-hook 'kill-buffer-hook #'pi-pair-terminal--stop nil t))
           (setq started t)

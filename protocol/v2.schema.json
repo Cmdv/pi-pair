@@ -139,6 +139,12 @@
       ],
       "additionalProperties": false
     },
+    "pairFocusRequest": {
+      "type": "object",
+      "properties": { "navigation": { "type": "boolean" } },
+      "required": ["navigation"],
+      "additionalProperties": false
+    },
     "openRequest": {
       "type": "object",
       "$comment": "Open an actual project file without taking chat focus or reverting a modified buffer.",
