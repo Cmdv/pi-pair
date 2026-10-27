@@ -19,8 +19,8 @@ export function bridgeConfigured(): boolean {
 	return process.env.PI_PAIR_BRIDGE_ENDPOINT !== undefined || process.env.PI_PAIR_BRIDGE_TOKEN !== undefined;
 }
 
-export function expectedEditor(ctx: ExtensionContext): boolean {
-	return bridgeConfigured() || (ctx.mode === "rpc" && !!process.env.PI_PAIR_EDITOR?.trim());
+export function expectedEditor(): boolean {
+	return bridgeConfigured();
 }
 
 /** Launch environment only; a partial/invalid configuration still means an expected editor. */
@@ -30,19 +30,6 @@ export function bridgeTransport(ctx: ExtensionContext, signal: AbortSignal, onDi
 		root: ctx.cwd, signal, onDisconnect, onNoteReply,
 	});
 	return async (method, args, requestSignal, timeout) => (await connection).send(method, args, requestSignal, timeout);
-}
-
-export function rpcTransport(ctx: ExtensionContext): Send {
-	return async (method, args, signal, timeout = 5000) => {
-		if (ctx.mode !== "rpc") throw new Error("Editor RPC transport requires RPC mode.");
-		const reply = await ctx.ui.input(
-			`pi-pair:v2:${method}`,
-			JSON.stringify(args),
-			{ signal, timeout },
-		);
-		if (reply === undefined) throw new Error("The editor request was cancelled or timed out.");
-		return JSON.parse(reply);
-	};
 }
 
 function checked<S extends TSchema>(schema: S, value: unknown, message: string): Static<S> {

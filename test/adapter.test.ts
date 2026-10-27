@@ -1,35 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { annotate, ask, bufferState, clear, handshake, open, present, rpcTransport, show, type Send } from "../src/adapter.ts";
+import { annotate, ask, bufferState, clear, handshake, open, present, show, type Send } from "../src/adapter.ts";
 import { type Annotation, type Clear } from "../src/protocol.ts";
 import { sep } from "node:path";
-
-test("RPC transport sends JSON and handles failed replies", async () => {
-	const calls: unknown[][] = [];
-	let reply: string | undefined = '{"ok":true}';
-	const ctx = {
-		mode: "rpc",
-		ui: {
-			input: async (...args: unknown[]) => {
-				calls.push(args);
-				return reply;
-			},
-		},
-	} as ExtensionContext;
-	const send = rpcTransport(ctx);
-	const signal = new AbortController().signal;
-	assert.deepEqual(await send("clear", { all: true }, signal), { ok: true });
-	assert.deepEqual(await send("ask", {}, signal, 0), { ok: true });
-	assert.deepEqual(calls, [
-		["pi-pair:v2:clear", '{"all":true}', { signal, timeout: 5000 }],
-		["pi-pair:v2:ask", "{}", { signal, timeout: 0 }],
-	]);
-	reply = undefined;
-	await assert.rejects(send("clear", {}), /cancelled or timed out/);
-	reply = "not JSON";
-	await assert.rejects(send("clear", {}), SyntaxError);
-});
 
 test("ask waits for the developer and validates one answer or null per question", async () => {
 	const calls: unknown[][] = [];

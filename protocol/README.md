@@ -1,19 +1,25 @@
-# pi-pair v1 adapter contract
+# pi-pair v2 adapter contract
 
-[`v1.schema.json`](v1.schema.json) is the canonical JSON Schema for payloads.
+[`v2.schema.json`](v2.schema.json) is the canonical JSON Schema for payloads.
 The TypeScript client validates it with TypeBox, the same library Pi uses for
 its tools. Select a `$defs` entry; the document root is a schema collection.
 
-## Terminal bridge envelope (VS Code)
+## Terminal bridge envelope (Emacs and VS Code)
 
-The terminal companion uses the same `Send` methods and v1 payloads below,
-not RPC UI requests or terminal-output parsing. The bridge envelope schema is
-[`bridge.schema.json`](bridge.schema.json); its dependency-free implementation
-is [`bridge.ts`](bridge.ts). Emacs keeps the RPC envelope unchanged.
+Both editors use the same authenticated loopback transport, not RPC UI requests
+or terminal-output parsing. The envelope schema is [`bridge.schema.json`](bridge.schema.json);
+the TypeScript implementation is [`bridge.ts`](bridge.ts). The Emacs server is
+[`pi-pair-bridge.el`](../editors/emacs/pi-pair-bridge.el).
 
 ### Launch and ownership
 
-**Pi Pair: Start** requires a trusted, local desktop workspace. The
+In Emacs, `M-x pi-pair` launches Pi directly through Ghostel's `ghostel-exec`:
+separate argv entries, a fresh loopback listener/token, and environment scoped
+to that terminal. It needs no pi.el. Killing the terminal closes its listener,
+highlights and snapshot. Emacs advertises only `buffer_state`, `open`, `show`,
+`clear`, `diff`, `diff_close`; all questions and decisions stay in Pi.
+
+The VS Code **Pi Pair: Start** requires a trusted, local desktop workspace. The
 workspace extension prompts for a folder in a multi-root window, canonicalizes
 it, then verifies that the selected/discovered external Pi executable can run
 with a five-second `--version` probe before creating a loopback listener and
@@ -30,18 +36,15 @@ agent process is launched directly with the verified executable (Windows npm
 shims use a constrained `cmd.exe` invocation); no startup text is typed. The bridge cannot
 execute shell/VS Code commands, inject chat, write files or grant permission.
 Chat, Pair/profile/question menus, learning choices and approvals remain in Pi's TUI.
-For a fresh TUI startup, the backend opens `/pair` through its existing command
-route only after a successful handshake, provided no newer user action or busy
-request has replaced that startup scope. Restored Pair state and reload/new/
-resume/fork events are not reopened. The launcher passes no initial prompt to
-Pi, so a missing backend cannot send `/pair` text to a model.
+The launcher passes no initial prompt. Open Pair explicitly with `/pair` in Pi;
+a missing backend cannot accidentally send startup text to a model.
 
 Either bridge variable being present, even empty or incomplete, configures an
-expected editor. Bridge configuration takes precedence over RPC discovery.
+expected editor. The retired `PI_PAIR_EDITOR`/RPC editor discovery is ignored.
 The backend captures that expectation at session start: negotiation failure,
 disconnection, missing `buffer_state`, timeout, cancellation or malformed reply
 cannot turn an existing guarded write into editor-free operation. No bridge
-configuration and no RPC editor retains ordinary saved-file-only behaviour.
+configuration retains ordinary saved-file-only behaviour.
 The companion advertises **`open`, `buffer_state`, `diff`, `diff_close`, `show`,
 `annotate`, `present` and `clear`**. Guarded writes require
 clean, checkable buffers and retain the backend's final request/saved-version
@@ -125,12 +128,12 @@ the old session/draft alone; late answers after successful negotiation/disposal
 are ignored. Extension disposal also cancels setup still awaiting user input or
 executable probing.
 
-## RPC envelope
+## Editor methods
 
-Pi sends an `extension_ui_request` with `method: "input"`, a correlation `id`,
-`title: "pi-pair:v1:<method>"`, and JSON arguments in `placeholder`.
-Reply with `{"type":"extension_ui_response","id":"<same id>","value":"<JSON reply>"}`.
-Pi owns correlation, cancellation and the five-second timeout (none for `ask`).
+Methods below use authenticated bridge request/response frames. Pi's ordinary
+RPC mode remains available but no longer carries editor requests. Emacs exposes
+the six code-only methods listed above; legacy presentation methods remain in
+the VS Code companion until its separate UI trim.
 
 | Method | Arguments schema | Successful reply schema |
 |--------|------------------|-------------------------|
@@ -141,7 +144,8 @@ Pi owns correlation, cancellation and the five-second timeout (none for `ask`).
 | `clear` | `clearRequest` | `reply`, with `ok: true` |
 | `open` | `openRequest` | `reply`, with `ok: true` |
 | `buffer_state` | `bufferStateRequest` | `bufferStateReply` |
-| `ask` | `askRequest` | `askReply` |
+| `diff` | `diffRequest` | `reply`, with `ok: true` |
+| `diff_close` | `diffCloseRequest` | `reply`, with `ok: true` |
 
 Every method may instead return `{"ok":false,"error":"explanation"}` (the
 failure branch of `reply`). Malformed replies are errors, not acknowledgements.
@@ -150,10 +154,10 @@ request. There is no automatic retry or assumed rollback.
 
 ## Handshake
 
-Request: `{"version":1,"coreVersion":"0.1.0"}` (the actual package version).
-Reply: `{"version":1,"editor":"example","capabilities":["annotate","clear"]}`.
+Request: `{"version":2,"coreVersion":"0.1.0"}` (the actual package version).
+Reply: `{"version":2,"editor":"example","capabilities":["show","clear"]}`.
 
-Only v1 is accepted. Capabilities are independent; unknown names are ignored.
+Only v2 is accepted. Capabilities are independent; unknown names are ignored.
 The editor label does not select behaviour. With a `show` or `present`
 capability, `pair_show_code` is available whenever Pair is on, including Home
 without a profile, spec or task. The optional `"showWhenOff":true` also keeps
@@ -513,9 +517,8 @@ questions and Learn's response chooser remain code-owned and are not duplicated
 with model calls. These instructions guide model prose; no question-mark parser,
 automatic model retry or new approval engine enforces semantic compliance.
 
-Routing uses editor `ask` in RPC when advertised, otherwise terminal tabs in Pi's
-TUI, otherwise sequential `select`/`input` dialogs. VS Code retains questions in
-the terminal and advertises no `ask`. With no interactive UI, the model states the
+Questions use Pair's view or Pi's own terminal tabs/dialogs, never an editor
+`ask` method. Both editor bridges keep questions and permission decisions in Pi. With no interactive UI, the model states the
 limitation and asks one clearly labelled Pair question in text, without claiming
 a dialog/banner appeared. Keep one coherent question/answer record, not duplicate
 prompts in chat plus a dialog or an extra model request.
