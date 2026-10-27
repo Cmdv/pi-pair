@@ -1,7 +1,9 @@
-/** Options uses the prototype's numbered boxes and choice rows. No permission switches pretend to work before commit B. */
+/** Numbered settings boxes; Pairing/Tests belong to the subject, permissions have their own explicit scope. */
 import { effectiveRun, type Settings } from "../core/settings.ts";
 import { subjectOf, isOn, type Ctx, type Nav } from "./state.ts";
-import { W, wrap, fitTo } from "./paint.ts";
+import { W, wrap, fitTo, safeText } from "./paint.ts";
+import { ruleLabel } from "./modal.ts";
+import type { ConfigScope, PermissionOptions } from "../permissions/config/store.ts";
 import { Sheet, chips, chip } from "./shared.ts";
 
 export function optionsPage(c: Ctx, nav: Nav): Sheet {
@@ -24,7 +26,37 @@ export function optionsPage(c: Ctx, nav: Nav): Sheet {
 	setting(ic, tests, "Create tests", "create", ["Only when asked", "With changes", "Before implementation (TDD)"], creates.indexOf(settings.create), (i) => nav.settings({ create: creates[i] }));
 	setting(ic, tests, "Run tests", "run", ["Only when asked", "Before task hand-back", "After each change"], runs.indexOf(effectiveRun(settings)), (i) => { if (settings.create !== "tdd") nav.settings({ run: runs[i] }); }, settings.create === "tdd" ? "Fixed by TDD; your saved choice returns when TDD is off." : undefined);
 	optionBox(c, sheet, 2, "Tests", subjectOf(c) ? "this subject's" : "defaults for new plans and work", tests, "create:0");
+	const config = c.permissions.config(ctx), scopes: ConfigScope[] = ["session", ...(config.trusted ? ["project" as const] : []), "global"];
+	const permissionScope = s.permissionScope && scopes.includes(s.permissionScope) ? s.permissionScope : config.trusted ? "project" : "session";
+	const policy = config.optionsFor(permissionScope), permissions = new Sheet();
+	setting(ic, permissions, "Save to", "permission-scope", scopes.map(scopeName), scopes.indexOf(permissionScope), (i) => { s.permissionScope = scopes[i]; });
+	const update = (change: Partial<PermissionOptions>) => config.setOptions(permissionScope, change);
+	setting(ic, permissions, "Asks appear", "placement", ["Over the page", "In the prompt's place"], policy.askPlacement === "overlay" ? 0 : 1, (i) => update({ askPlacement: i ? "prompt" : "overlay" }), "Pi's prompt place is always used when Pair is closed.");
+	setting(ic, permissions, "Edit diffs", "review-edits", ["Review first", "Follow rules"], policy.reviewEdits ? 0 : 1, (i) => update({ reviewEdits: i === 0 }));
+	const yolos: PermissionOptions["yolo"][] = ["off", "on", "diffs"];
+	setting(ic, permissions, "Yolo", "yolo", ["Off", "On", "On, with diffs"], yolos.indexOf(policy.yolo), (i) => update({ yolo: yolos[i] }), "On skips asks, not explicit denies. With diffs, only edits/writes ask.");
+	chips(ic, permissions, ["Rules", "Add rule"], (label) => label === "Rules" ? showRules(c, nav, permissionScope) : addRule(c, nav, permissionScope), { noKeys: true });
+	const current = config.options;
+	permissions.add(["", ...wrap(p.fg("dim", `Active now: ${current.askPlacement === "overlay" ? "over page" : "prompt"} · ${current.reviewEdits ? "review edits" : "edits follow rules"} · yolo ${current.yolo}. Global → trusted directory → session.`), ic.w - 2).map((line) => ` ${line}`),
+		...wrap(p.fg("dim", permissionScope === "session" ? "These changes disappear when this Pi session closes." : safeText(config.path(permissionScope))), ic.w - 2).map((line) => ` ${line}`),
+		...config.issues.flatMap((issue) => wrap(p.fg("warning", safeText(issue)), ic.w - 2).map((line) => ` ${line}`)), ""]);
+	optionBox(c, sheet, 3, "Permissions", scopeName(permissionScope), permissions, "permission-scope:0");
 	return sheet;
+}
+const scopeName = (scope: ConfigScope) => scope === "project" ? "This directory" : scope === "global" ? "Global" : "This session";
+function showRules(c: Ctx, nav: Nav, scope: ConfigScope) {
+	const items = c.permissions.listRules(c.ctx, scope);
+	nav.modal({ kind: "rules", title: `Permissions · ${scopeName(scope)} · ${items.length} saved rules`, items, filter: { query: "", typing: false }, top: 0, rows: 0,
+		done: (rule) => nav.modal({ kind: "choice", title: "Permission rule", text: `${scopeName(scope)}\n${ruleLabel(rule)}`,
+			options: [["Remove rule", () => { c.permissions.removeRule(c.ctx, rule); showRules(c, nav, scope); }], ["Back", () => showRules(c, nav, scope)]] }) });
+}
+async function addRule(c: Ctx, nav: Nav, scope: ConfigScope) {
+	const surface = await c.permissions.readInput(c.ctx, `Permission rule · ${scopeName(scope)} · tool/surface (e.g. bash, path_read)`);
+	if (!surface?.trim()) return;
+	const pattern = await c.permissions.readInput(c.ctx, "Permission rule · pattern (* is a wildcard)");
+	if (!pattern?.trim()) return;
+	nav.modal({ kind: "choice", title: "Save permission rule", text: `${scopeName(scope)}\n${surface} · ${pattern}\nAn explicit policy makes unspecified surfaces ask.`,
+		options: (["allow", "ask", "deny"] as const).map((action) => [action, () => { c.permissions.config(c.ctx).saveRule(scope, surface.trim(), pattern, action); showRules(c, nav, scope); }]) });
 }
 function setting(c: Ctx, sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string) {
 	const { p } = c, lead = c.w < 70 ? " " : ` ${p.fg("muted", label.padEnd(15))}`;

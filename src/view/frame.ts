@@ -2,7 +2,7 @@
 import { compositeTuiLine } from "@earendil-works/pi-tui";
 import { LOGO, painter, spread, fitTo, height, W, safeText } from "./paint.ts";
 import { Sheet } from "./shared.ts";
-import { PLACES, PARENT, filterOf, showsItem, listy, type Ctx, type Nav, type Rect } from "./state.ts";
+import { PLACES, PARENT, filterOf, showsItem, listy, isListModal, type Ctx, type Nav, type Rect } from "./state.ts";
 import { pageKey, unreadPlace, sendsTo, type At } from "./routing.ts";
 import { homePage } from "./home.ts";
 import { planPage, taskPage } from "./plan.ts";
@@ -24,7 +24,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	if (actual.error) c = { ...c, s: { ...actual, modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...actual.scroll, modal: actual.error.top, modalChoice: 0, modalTab: -1 } } };
 	const { s, t, shell, ctx, w } = c, p = painter(t, !s.prompt && !s.modal), pc = { ...c, p, w: Math.max(1, w - 3) }, rects: Rect[] = [];
 	if (h < 12 || w < 38) { actual.rects = []; actual.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
-	if (!s.modal && (s.place === "talk" || s.place === "task" || s.place === "notes" || showsItem(pc))) s.unread.delete(pageKey(s.place, s.task));
+	if (!s.modal && !c.permissions.count && (s.place === "talk" || s.place === "task" || s.place === "notes" || showsItem(pc))) s.unread.delete(pageKey(s.place, s.task));
 	const parts = PLACES.map(([place, label], i) => {
 		const selected = s.place === place || PARENT[s.place] === place;
 		return { place, text: unreadPlace(s.unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${p.hot(label, "muted")}${i < PLACES.length - 1 ? " " : ""}` };
@@ -33,7 +33,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	let x = w - 2 - W(tabs);
 	for (const part of parts) { rects.push({ id: `tab:${part.place}`, x, y: 0, w: W(part.text), h: 1, region: "place", act: () => nav.visit(part.place) }); x += W(part.text) + 1; }
 	const subject = shell.entry(ctx.cwd), run = shell.runs.serving, busy = run?.open || shell.runs.pending.length > 0;
-	const context = [p.fg("text", safeText(subject?.title ?? "fresh session")), ...(s.ask ? [p.fg("warning", `? questions · ${safeText(s.ask.home.label)}`)] : busy ? [p.fg("warning", `working · ${safeText(run?.home.label ?? shell.runs.pending[0]?.home.label ?? "Talk")}`)]
+	const context = [p.fg("text", safeText(subject?.title ?? "fresh session")), ...(c.permissions.count ? [t.fg("warning", `⚠ asking · ${safeText(c.permissions.home ?? "Pi")}${c.permissions.count > 1 ? ` · 1 of ${c.permissions.count}` : ""}`)] : s.ask ? [p.fg("warning", `? questions · ${safeText(s.ask.home.label)}`)] : busy ? [p.fg("warning", `working · ${safeText(run?.home.label ?? shell.runs.pending[0]?.home.label ?? "Talk")}`)]
 		: [p.fg("muted", subject ? safeText(subject.note) : "nothing chosen yet")]), ...(shell.queue.length ? [p.fg("warning", `${shell.queue.length} queued`)] : [])].join(p.fg("borderMuted", " · "));
 	const head = [p.band(spread(`  ${p.grad(LOGO[0], "accent", "success")}`, `${tabs}  `, w), w, "customMessageBg", "selectedBg"), p.band(spread(`  ${p.grad(LOGO[1], "accent", "success")}`, `${context}  `, w), w, "customMessageBg", "selectedBg")];
 	const bodyH = h - 3;
@@ -71,11 +71,11 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	if (sheet.side) { const side = lane(sheet.side, "side", sheet.split + 3, pc.w - sheet.split - 2); body = body.map((line, i) => line + " " + side[i]); }
 	let out = [...head, ...body.map((line) => ` ${fitTo(line, pc.w + 1)} `)];
 	const filter = filterOf(s), keys: [string, string][] = s.modal?.kind === "form" ? [["⇥", "next field"], ["⏎", "next, or create"], ["⇧⏎", "new line"], ["esc", "cancel"]]
-		: s.modal?.kind === "list" ? [["↑↓", "move"], ["←→", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal ? [["↑↓", "choose"], ["←→", s.modal.kind === "ask" ? "question" : "page"], ["⏎", "open"], ["esc", "close"]]
+		: isListModal(s.modal) ? [["↑↓", "move"], ["←→", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal ? [["↑↓", "choose"], ["←→", s.modal.kind === "ask" ? "question" : "page"], ["⏎", "open"], ["esc", "close"]]
 		: filter.typing ? [["type", "to filter"], ["⏎", "keep it"], ["esc", "clear"]] : [["←↑↓→", "move"], ["⏎", "open"], ["⇥", "expand"], ["esc", "back"], ...(listy(pc) ? [["f", "filter"] as [string, string]] : []), ["?", "waiting questions"]];
 	if (s.modal?.kind !== "keys") s.legend = keys;
 	if (s.modal) {
-		const mw = Math.max(20, Math.min(s.modal.kind === "list" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: painter(t, !s.prompt), w }, mw, h - 3);
+		const mw = Math.max(20, Math.min(isListModal(s.modal) ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: painter(t, !s.prompt), w }, mw, h - 3);
 		const ch = Math.min(card.lines.length, h - 3), selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" ? s.modal.tab : -1;
 		const choice = card.rects.find((r) => r.id === (s.modal!.kind === "form" && selected < 2 ? `field:${selected}` : `opt:${s.modalSel}`)), last = Math.max(0, card.lines.length - ch);
 		if (tab !== s.scroll.modalTab) { s.scroll.modal = 0; delete s.scroll.modalChoice; }

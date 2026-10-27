@@ -1,6 +1,7 @@
 /** Judgment the code cannot supply, plus the context this request needs. Navigation, approvals and write safeguards are code's. */
 import { effectiveRun, type Settings } from "./core/settings.ts";
 import { QUESTION_GUIDANCE } from "./ask.ts";
+import { PERMISSION_GUIDANCE } from "./permissions/authority.ts";
 import type { Purpose, Run } from "./run.ts";
 
 export type Context = { goal?: string; task?: { id: string; name: string; text: string }; others?: string[]; note?: { id: string; text: string; code: string }; facts?: string[]; outline?: boolean };
@@ -23,7 +24,7 @@ export function contract(run: Run, settings: Settings, context: Context = {}): s
 	const reply = run.scope.note && !run.feedback, user = settings.driver === "user" || run.purpose === "guide" || run.purpose === "feedback";
 	const job = reply ? `Answer the reply about note ${run.scope.note}, using the attached current code. Revise that note if its explanation changes.`
 		: run.purpose === "plan" ? PLAN[run.scope.step === "approve" ? "approve" : run.scope.task ? "discuss" : context.outline ? "outline" : "plan"] : JOB[run.purpose === "work" && user ? "guide" : run.purpose];
-	const lines = [`Pair request ${run.id}: ${job}`];
+	const lines = [`Pair request ${run.id}: ${job}`, PERMISSION_GUIDANCE];
 	if (context.goal) lines.push(`Goal: ${context.goal}`);
 	if (context.task) lines.push(context.task.text);
 	if (context.others?.length && ["plan", "work", "guide"].includes(run.purpose)) lines.push(`Other tasks:\n${context.others.join("\n")}`);

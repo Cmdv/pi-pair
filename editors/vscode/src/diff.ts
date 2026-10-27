@@ -92,7 +92,7 @@ export function diffMethods(vscode: typeof VSCode) {
 					const extension = /^\.[a-z0-9]{1,16}$/i.test(extname(file.path)) ? extname(file.path) : ".txt";
 					const token = randomUUID();
 					const left = vscode.Uri.parse(`${scheme}:/${token}/before${extension}`), right = vscode.Uri.parse(`${scheme}:/${token}/after${extension}`);
-					const label = `REVIEW — request ${diff.request}${diff.task ? ` — ${diff.task}` : ""}`;
+					const label = `${diff.phase === "proposal" ? "PROPOSED — decide in Pi" : "REVIEW"} — request ${diff.request}${diff.task ? ` — ${diff.task}` : ""}`;
 					const flags = [file.before === null && "new file", file.after === "" && "emptied file", file.changedSince && "changed since", dirty.has(file.path) && "source has unsaved changes",
 						diff.partial && "partial", file.requests?.length && `requests ${file.requests.join(", ")}`].filter(Boolean);
 					entry.views.push({ left, right, title: `${file.path}${file.why ? ` — ${file.why}` : ""} — ${label}${flags.length ? ` (${flags.join("; ")})` : ""}` });

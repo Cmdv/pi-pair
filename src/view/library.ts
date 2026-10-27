@@ -6,7 +6,8 @@ import { filterOf, fits, isOn, subjectOf, type Ctx, type Nav } from "./state.ts"
 import type { Place } from "./routing.ts";
 
 export const label = (item: Entry) => item.kind === "plan" ? "plan" : item.onPlan ? `plan·${item.kind}` : item.kind;
-export const matching = (items: Entry[], query: string) => { const words = query.toLowerCase().split(/\s+/).filter(Boolean); return items.filter((item) => words.every((word) => `${item.title} ${label(item)}`.toLowerCase().includes(word))); };
+export const matchesText = (text: string, query: string) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
+export const matching = (items: Entry[], query: string) => items.filter((item) => matchesText(`${item.title} ${label(item)}`, query));
 const TONE: Record<Entry["kind"], Tone> = { plan: "accent", work: "warning", lesson: "success" };
 export const redKey = (c: Ctx, key: string) => c.p.active ? c.p.bold(c.p.fg("error", key)) : c.p.fg("dim", key);
 const date = (iso: string) => { const days = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return days <= 0 ? "today" : days === 1 ? "yesterday" : new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };

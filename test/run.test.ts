@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultSettings } from "../src/core/settings.ts";
-import { refusal, Runs } from "../src/run.ts";
+import { Runs } from "../src/run.ts";
+import { refusal } from "../src/permissions/authority.ts";
 
 const settings = defaultSettings();
 const make = (runs: Runs, text = "do it") => runs.create("work", text, { subject: "plan:flow", task: "1" }, settings);

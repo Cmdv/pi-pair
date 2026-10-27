@@ -13,6 +13,7 @@ export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[
 export type Modal = Ask
 	| { kind: "choice"; title: string; text: string; diff?: string; options: [string, () => unknown][]; close?: () => void }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
+	| { kind: "rules"; title: string; items: import("../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../permissions/config/store.ts").PermissionRule) => unknown }
 	| { kind: "form"; name: Input; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
 	| { kind: "keys"; here: [string, string][] };
 export type State = {
@@ -21,11 +22,12 @@ export type State = {
 	/** Bring the cursor into view after navigation, not while the user scrolls to read. */
 	reveal?: boolean;
 	error?: { text: string; prompt: boolean; top: number; end: number };
-	modal?: Modal; modalSel: number; pending?: { label: string; submit: (text: string) => unknown };
+	modal?: Modal; modalSel: number; pending?: { label: string; submit: (text: string) => unknown; cancel?: () => void };
 	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>; legend: [string, string][];
+	permissionScope?: import("../permissions/config/store.ts").ConfigScope;
 	ask?: Ask; style?: { back: Place; then: () => unknown; cancel?: () => void };
 };
-export type Ctx = { p: Paint; t: Theme; s: State; w: number; shell: Shell; ctx: ExtensionContext };
+export type Ctx = { p: Paint; t: Theme; s: State; w: number; shell: Shell; ctx: ExtensionContext; permissions: import("../permissions/index.ts").Permissions };
 export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
@@ -33,6 +35,7 @@ export type Nav = {
 	answer(ids?: string[]): void; approve(): void; work(action: string): void; note(action: string, id?: string): void;
 	settings(change: Partial<import("../core/settings.ts").Settings>): void;
 };
+export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" }> => modal?.kind === "list" || modal?.kind === "rules";
 export const PLACES: [Place, string][] = [["home", "Home"], ["plan", "Plan"], ["work", "Work"], ["learn", "Learn"], ["talk", "Talk"], ["options", "Options"]];
 export const PARENT: Partial<Record<Place, Place>> = { task: "plan", notes: "work" };
 export const filterOf = (s: State) => s.filters[s.place] ??= { query: "", typing: false };

@@ -3,25 +3,30 @@ import { Key, matchesKey } from "@earendil-works/pi-tui";
 import { labelled } from "../ask.ts";
 import { wrap, W, safeText } from "./paint.ts";
 import { Sheet, chip, diff } from "./shared.ts";
-import { matching, itemRow } from "./library.ts";
+import { matchesText, matching, itemRow } from "./library.ts";
 import { scrolling, scrollTop } from "./navigation.ts";
-import type { Ctx, Modal, Nav, State } from "./state.ts";
+import { isListModal, type Ctx, type Modal, type Nav, type State } from "./state.ts";
+import type { PermissionRule } from "../permissions/config/store.ts";
+
+export const ruleLabel = (rule: PermissionRule) => `${rule.surface} · ${rule.pattern} · ${typeof rule.action === "string" ? rule.action : `deny: ${rule.action.reason ?? "configured rule"}`}${rule.grant?.startsWith("task:") ? ` · task ${rule.grant.slice(rule.grant.lastIndexOf(":") + 1)}` : ""}`;
+const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
 
 export const modalOptions = (m: Modal): string[] => m.kind === "choice" ? m.options.map(([label]) => label) : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan"]
-	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.tab === m.questions.length ? ["Send answers"]
+	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel) : m.tab === m.questions.length ? ["Send answers"]
 	: [...labelled(m.questions[m.tab].options, m.questions[m.tab].recommended), ...(m.questions[m.tab].closed ? [] : ["Other…"])];
 export function modalCard(c: Ctx, width: number, maxH: number): Sheet {
 	const { p, s } = c, m = s.modal!, sheet = new Sheet(), tw = Math.max(1, width - 4);
-	if (m.kind === "list") {
-		const items = matching(m.items, m.filter.query), rows = Math.max(1, Math.min(Math.max(items.length, 1), maxH - 5));
-		s.modalSel = Math.max(0, Math.min(s.modalSel, items.length - 1));
-		m.top = scrollTop(m.top, s.modalSel, rows, items.length); m.rows = rows;
-		const lines = items.map((item, i) => itemRow(c, item, width - 3, 1, i === s.modalSel));
+	if (isListModal(m)) {
+		const count = modalOptions(m).length, rows = Math.max(1, Math.min(Math.max(count, 1), maxH - 5));
+		s.modalSel = Math.max(0, Math.min(s.modalSel, count - 1));
+		m.top = scrollTop(m.top, s.modalSel, rows, count); m.rows = rows;
+		const lines = m.kind === "list" ? matching(m.items, m.filter.query).map((item, i) => itemRow(c, item, width - 3, 1, i === s.modalSel))
+			: matchingRules(m).map((rule, i) => ` ${p.fg(i === s.modalSel ? "accent" : "muted", `${i === s.modalSel ? "▸" : " "} ${safeText(ruleLabel(rule))}`)}`);
 		const body = scrolling(lines, m.top, rows, width - 2, (text) => p.fg("accent", text), (text) => p.fg("borderMuted", text));
 		const filter = m.filter, right = filter.typing ? ` ${p.fg("accent", "filter:")} ${p.fg("text", filter.query)}${p.fg("accent", "█")} ` : filter.query ? ` ${p.fg("accent", `filter: ${filter.query}`)} ` : ` ${p.hot("filter", "muted")} `;
-		sheet.add(p.box([...body, "", ` ${p.fg("dim", items.length ? `${m.top + 1}–${Math.min(m.top + rows, items.length)} of ${items.length}` : "Nothing matches.")}`], width, rows + 4, { title: ` ${p.bold(p.fg("accent", safeText(m.title)))} `, right, tone: "accent" }));
-		items.slice(m.top, m.top + rows).forEach((_, i) => sheet.place(`opt:${m.top + i}`, 1 + i, 1, width - 3, 1));
-		if (items.length > rows) sheet.place("bar", 1, width - 2, 1, rows);
+		sheet.add(p.box([...body, "", ` ${p.fg("dim", count ? `${m.top + 1}–${Math.min(m.top + rows, count)} of ${count}` : "Nothing matches.")}`], width, rows + 4, { title: ` ${p.bold(p.fg("accent", safeText(m.title)))} `, right, tone: "accent" }));
+		Array.from({ length: Math.max(0, Math.min(rows, count - m.top)) }, (_, i) => sheet.place(`opt:${m.top + i}`, 1 + i, 1, width - 3, 1));
+		if (count > rows) sheet.place("bar", 1, width - 2, 1, rows);
 		return sheet;
 	}
 	if (m.kind === "form") {
@@ -60,6 +65,7 @@ export function choose(s: State, nav: Nav, i: number) {
 	if (m.kind === "choice") { const option = m.options[i]; if (option) { nav.close(); return option[1](); } return; }
 	if (m.kind === "keys") return nav.close();
 	if (m.kind === "list") { const item = matching(m.items, m.filter.query)[i]; if (item) { nav.close(); nav.pick(item, m.from); } return; }
+	if (m.kind === "rules") { const rule = matchingRules(m)[i]; if (rule) { nav.close(); return m.done(rule); } return; }
 	if (m.kind === "form") {
 		const name = m.name.getValue().trim(), goal = m.goal.getText().trim();
 		if (!name) { m.error = "Give the plan a name."; m.field = 0; return; }

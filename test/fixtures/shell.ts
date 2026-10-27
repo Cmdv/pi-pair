@@ -1,5 +1,5 @@
 /** A real Pi lifecycle with a deterministic model, the real Pair view, and an optional bridge editor. No tmux or network. */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -7,6 +7,7 @@ import { createAgentSessionFromServices, createAgentSessionRuntime, createAgentS
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { theme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import pair from "../../src/index.ts";
+import type { UnifiedPermissionConfig } from "../../src/permissions/config/config-loader.ts";
 import { listenBridge } from "../../protocol/bridge.ts";
 import { addTasks, answerQuestions, approveTask, writeTask } from "../../src/core/plan.ts";
 import * as store from "../../src/core/store.ts";
@@ -33,9 +34,9 @@ export function seedPlan(cwd: string, { approved = ["1", "2"], style = true } = 
 	if (style) store.saveWork(cwd, entry.id, { ...store.loadWork(cwd, entry.id), styleChosen: true });
 	return entry;
 }
-export async function harness(t: TestContext, { editor = false, bufferState = true, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", selection = "1", approved = ["1", "2"], style = true, seed = true, extensions = [] as ExtensionFactory[] } = {}) {
+export async function harness(t: TestContext, { editor = false, bufferState = true, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", selection = "1", approved = ["1", "2"], style = true, seed = true, extensions = [] as ExtensionFactory[], permissionConfig = { yoloMode: true, reviewEdits: false } as UnifiedPermissionConfig } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
-	const env = ["PI_PAIR_BRIDGE_ENDPOINT", "PI_PAIR_BRIDGE_TOKEN", "PI_PAIR_EDITOR"];
+	const env = ["PI_PAIR_BRIDGE_ENDPOINT", "PI_PAIR_BRIDGE_TOKEN", "PI_PAIR_EDITOR", "PI_CODING_AGENT_DIR"];
 	const previous = env.map((key) => process.env[key]);
 	for (const key of env) delete process.env[key];
 	t.after(() => { env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; }); rmSync(cwd, { recursive: true, force: true }); });
@@ -44,7 +45,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	manager.appendCustomEntry("pi-pair", { on: pairOn, ...(seed ? { subject: "plan:flow", selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
 	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], editorText: "", renders: 0 };
-	const notices: string[] = [], errors: unknown[] = [];
+	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>();
 	const ok = { ok: true };
 	let owner = "", ready = () => {};
 	const repliesReady = editor ? new Promise<void>((resolve) => { ready = resolve; }) : Promise.resolve();
@@ -58,7 +59,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		note_status: async () => ok, note_remove: async () => ok,
 	} }) : undefined;
 	if (bridge) { t.after(() => bridge.dispose()); process.env.PI_PAIR_BRIDGE_ENDPOINT = bridge.endpoint; process.env.PI_PAIR_BRIDGE_TOKEN = bridge.token; }
-	let comp: Component | undefined, hidden = true, host: { dispose?(): void } | undefined, finishDialog: (() => void) | undefined;
+	let comp: Component | undefined, dialog: Component | undefined, hidden = true, host: { dispose?(): void } | undefined, finishDialog: (() => void) | undefined;
 	let viewport = 48, layout: string[] = [];
 	const listeners = new Set<(data: string) => { consume?: boolean } | undefined>();
 	const screen: any = { mode: "fullscreen", terminal: { rows: 56, columns: 130 }, requestRender() { state.renders++; }, getShowHardwareCursor: () => false,
@@ -66,6 +67,9 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		showOverlay(component: Component) { comp = component; let removed = false; hidden = false; return { hide() { removed = true; hidden = true; }, setHidden(value: boolean) { hidden = removed || value; }, isHidden: () => hidden, isFocused: () => false, getBounds: () => undefined, focus() {}, unfocus() {} }; } };
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 	const agentDir = join(cwd, "agent");
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	mkdirSync(join(agentDir, "extensions/pi-pair"), { recursive: true });
+	writeFileSync(join(agentDir, "extensions/pi-pair/config.json"), JSON.stringify(permissionConfig));
 	const createRuntime: CreateAgentSessionRuntimeFactory = async ({ sessionManager, sessionStartEvent }) => {
 		const services = await createAgentSessionServices({ cwd, agentDir, settingsManager, resourceLoaderOptions: {
 			noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, agentsFilesOverride: () => ({ agentsFiles: [] }),
@@ -91,22 +95,27 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 			commandContextActions: { waitForIdle: () => session.waitForIdle(), newSession: (options) => runtime.newSession(options), switchSession: (path, options) => runtime.switchSession(path, options), fork: (id, options) => runtime.fork(id, options), navigateTree: (id, options) => session.navigateTree(id, options), reload: () => session.reload() },
 			uiContext: {
 				theme, setStatus() {}, notify(message: string) { notices.push(message); },
-				setWidget(_key: string, factory: any) { host?.dispose?.(); host = typeof factory === "function" ? factory(screen, theme) : undefined; },
+				setWidget(key: string, factory: any) { if (key !== "pair-host") { if (factory === undefined) widgets.delete(key); else widgets.set(key, factory); return; } host?.dispose?.(); host = typeof factory === "function" ? factory(screen, theme) : undefined; },
 				onTerminalInput(listener: any) { listeners.add(listener); return () => listeners.delete(listener); },
 				getEditorText: () => state.editorText, setEditorText(text: string) { state.editorText = text; },
 				select: async () => undefined, input: async () => undefined,
-				custom: (factory: any) => new Promise((resolve) => { finishDialog = () => resolve(undefined); factory(screen, theme, undefined, resolve); }),
+				custom: (factory: any) => new Promise((resolve) => {
+					let ended = false;
+					const done = (value: unknown) => { ended = true; dialog = undefined; finishDialog = undefined; resolve(value); };
+					finishDialog = () => done(undefined);
+					const component = factory(screen, theme, undefined, done); if (!ended) dialog = component;
+				}),
 			} as unknown as ExtensionUIContext,
 		});
 	};
 	runtime.setRebindSession(bindSession);
 	await bindSession(); await repliesReady;
 	writeFileSync(join(cwd, "a.txt"), "before\n");
-	const key = (data: string) => { for (const listener of listeners) if (listener(data)?.consume) return true; return false; };
+	const key = (data: string) => { for (const listener of listeners) if (listener(data)?.consume) return true; if (dialog?.handleInput) { dialog.handleInput(data); return true; } return false; };
 	const draw = (width = 130) => hidden ? [] : comp?.render(width) ?? [];
 	const text = (width = 130) => draw(width).map(stripVTControlCharacters).join("\n");
 	const h = {
-		cwd, theme, get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
+		cwd, agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripVTControlCharacters).join("\n"), get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
 		draw, text, shown: () => !hidden, mouse: (event: Pick<TuiMouseEvent, "type" | "x" | "y"> & Partial<TuiMouseEvent>) => comp?.handleMouse?.({ button: "none", screenX: event.x, screenY: event.y, width: 130, height: viewport, shift: false, alt: false, ctrl: false, ...event }),
 		read: (path: string) => readFileSync(join(cwd, path), "utf8"), write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
 		plan: () => store.loadPlan(cwd, "plan:flow"), work: () => store.loadWork(cwd, "plan:flow"),

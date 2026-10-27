@@ -1,4 +1,4 @@
-import { isProjectPath } from "./paths.ts";
+import { isBufferPath, isProjectPath } from "./paths.ts";
 
 /** Each side of a file, and a whole payload, stay well inside one 1 MiB bridge frame. */
 export const MAX_SIDE_BYTES = 256 * 1024;
@@ -18,8 +18,8 @@ export type DiffFile = {
 	unavailable?: string;
 	why?: string;
 };
-/** Recorded model changes, shown read-only: a view or review of work already done, never a proposal awaiting approval. PARTIAL: an interim checkpoint. */
-export type Diff = { phase: "review"; id: string; request: number; task: string | null; partial: boolean; files: DiffFile[] };
+/** Read-only snapshots. A proposal has not been applied; its decision lives only in Pi. */
+export type Diff = { phase: "review" | "proposal"; id: string; request: number; task: string | null; partial: boolean; files: DiffFile[] };
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const keys = (value: Record<string, unknown>, allowed: string[], required: string[]) =>
@@ -38,7 +38,7 @@ export function checkDiff(value: unknown): Diff {
 	const fail = (reason: string): never => { throw new Error(`Invalid diff: ${reason}.`); };
 	if (!value || typeof value !== "object" || Array.isArray(value)) return fail("not an object");
 	const diff = value as Record<string, unknown>;
-	if (diff.phase !== "review") return fail("unknown phase");
+	if (diff.phase !== "review" && diff.phase !== "proposal") return fail("unknown phase");
 	const fields = ["phase", "id", "request", "task", "partial", "files"];
 	if (!keys(diff, fields, fields)) return fail("unexpected or missing fields");
 	if (typeof diff.id !== "string" || !UUID.test(diff.id)) return fail("bad id");
@@ -50,7 +50,7 @@ export function checkDiff(value: unknown): Diff {
 	for (const entry of files as unknown[]) {
 		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return fail("bad file");
 		const file = entry as Record<string, unknown>;
-		if (!keys(file, ["path", "before", "after", "requests", "changedSince", "unavailable", "why"], ["path"]) || !isProjectPath(file.path) || file.path.length > 4096) return fail("bad file path");
+		if (!keys(file, ["path", "before", "after", "requests", "changedSince", "unavailable", "why"], ["path"]) || typeof file.path !== "string" || file.path.length > 4096 || !(diff.phase === "proposal" ? isBufferPath(file.path) : isProjectPath(file.path))) return fail("bad file path");
 		if (file.why !== undefined && (typeof file.why !== "string" || !file.why.trim() || file.why.length > MAX_WHY)) return fail("bad why");
 		if (file.requests !== undefined && (!Array.isArray(file.requests) || file.requests.length > 1024 || !file.requests.every((id) => Number.isSafeInteger(id) && id > 0))) return fail("bad request ids");
 		if (file.changedSince !== undefined && typeof file.changedSince !== "boolean") return fail("bad changedSince");

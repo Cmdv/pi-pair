@@ -1,50 +1,35 @@
-/** Pi lifecycle wiring. The view owns navigation, Shell owns requests, and tools.ts owns the write safeguards. */
+/** Pi lifecycle wiring. Permissions owns all authorization; the view owns navigation and Shell owns requests. */
 import { realpathSync } from "node:fs";
 import { relative } from "node:path";
-import type { ExtensionAPI, ExtensionContext, SourceInfo } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { withLineCount } from "./lines.ts";
 import { noteReplies } from "./note-replies.ts";
 import { openGuidance } from "./core/notes.ts";
 import { contentText } from "./core/conversation.ts";
 import { registerCommand } from "./command.ts";
-import { landing, within } from "./effects.ts";
+import { within } from "./effects.ts";
+import { landing } from "./permissions/path/target.ts";
 import { contract } from "./prompt.ts";
-import { READ_TOOLS, refusal } from "./run.ts";
 import { CONTRACT, ENTRY, Shell } from "./shell.ts";
 import { registerTools } from "./tools.ts";
+import { Permissions } from "./permissions/index.ts";
+import { previewProposal } from "./permissions/proposal.ts";
 import { createView } from "./view/view.ts";
 import { TALK } from "./view/routing.ts";
 import pkg from "../package.json" with { type: "json" };
 
-const PAIR_TOOLS = ["pair_ask", "pair_note", "pair_report", "pair_read_task", "pair_plan_write"];
-const kept = (info?: SourceInfo) => !!info && (info.source === "npm:pi-web-access" || info.path.split(/[\\/]/).includes("pi-web-access"));
 export default function (pi: ExtensionAPI) {
-	const shell = new Shell(pi);
-	registerTools(pi, shell);
-	const origin = (name: string) => pi.getAllTools().find((tool) => tool.name === name)?.sourceInfo;
-	const ours = (name: string) => !!origin("pair_ask")?.path && origin(name)?.path === origin("pair_ask")?.path;
-	const supported = (name: string) => ours(name) && (PAIR_TOOLS.includes(name) || ["read", "edit", "write"].includes(name))
-		|| ["grep", "find", "ls", "bash"].includes(name) && origin(name)?.source === "builtin" || kept(origin(name));
-	const outside = (name: string) => name === "bash" || kept(origin(name));
-	let loadout: string[] | undefined, startingUser: number | undefined;
-	function sync(ctx: ExtensionContext) {
-		const run = shell.runs.serving ?? shell.runs.pending[0];
-		if (!shell.on && !run) { pi.setActiveTools(loadout ?? shell.tools ?? pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name))); loadout = undefined; return; }
-		loadout ??= shell.tools ?? pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name));
-		if (!shell.tools) { shell.tools = loadout; shell.persist(); }
-		const wanted = [...READ_TOOLS, "bash", ...[...loadout, ...pi.getActiveTools()].filter((name) => kept(origin(name)))];
-		const purpose = run?.purpose ?? "ordinary";
-		if (purpose !== "progress") wanted.push("pair_ask");
-		if (run?.scope.subject?.startsWith("plan:")) wanted.push("pair_read_task");
-		if (purpose === "plan") wanted.push("pair_plan_write");
-		if (["work", "guide", "feedback"].includes(purpose) || run?.scope.note) wanted.push("pair_note");
-		if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");
-		pi.setActiveTools(wanted.filter(supported));
-	}
-	const view = createView(pi, shell, sync);
+	const shell = new Shell(pi), permissions = new Permissions(pi, shell);
+	registerTools(pi, shell, permissions);
+	let startingUser: number | undefined;
+	const sync = permissions.sync.bind(permissions);
+	const view = createView(pi, shell, sync, permissions);
+	permissions.connect({ input: view.promptInput, preview: (_ctx, proposal, task, signal) => previewProposal(shell.editor, proposal, task, signal) });
 	registerCommand(pi, view);
+	let otherPermissions = false;
+	const unsubscribePermissions = pi.events.on("permissions:ready", () => { otherPermissions = true; });
 	pi.on("session_start", (_event, ctx) => {
-		loadout = undefined; startingUser = undefined;
+		startingUser = undefined; permissions.reset();
 		shell.restore(ctx); view.attach(ctx);
 		const receiveReply = shell.receiveNote = noteReplies({
 			scope: () => JSON.stringify([ctx.sessionManager.getSessionId(), shell.subject ?? ""]), plan: () => shell.subject ?? null,
@@ -57,12 +42,14 @@ export default function (pi: ExtensionAPI) {
 		shell.editor.connect(ctx, { version: pkg.version, receiveReply, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
 		sync(ctx); void shell.returnCheck(ctx);
 	});
-	pi.on("session_tree", (_event, ctx) => { loadout = undefined; startingUser = undefined; shell.restore(ctx); view.attach(ctx); sync(ctx); });
-	pi.on("session_shutdown", () => { view.dispose(); shell.runs.clear(); shell.queue.clear(); shell.editor.reset(); });
+	pi.on("session_tree", (_event, ctx) => { startingUser = undefined; permissions.reset(false); shell.restore(ctx); view.attach(ctx); sync(ctx); });
+	pi.on("session_shutdown", () => { unsubscribePermissions(); permissions.reset(); view.dispose(); shell.runs.clear(); shell.queue.clear(); shell.editor.reset(); });
 	pi.on("ui_prompt_start", () => view.dialog(true));
 	pi.on("ui_prompt_end", () => view.dialog(false));
 	pi.on("before_agent_start", async (event, ctx) => {
-		await shell.editor.connection; sync(ctx);
+		await shell.editor.connection;
+		if (otherPermissions) await permissions.noticeOther(ctx);
+		sync(ctx);
 		// Input precedes Pi's skill/template and image expansion; delivery is bound by id, not by the expanded words.
 		startingUser = event.messageType === "user" ? shell.runs.pending.find((run) => !run.custom)?.id : undefined;
 		if (shell.on || shell.runs.pending.length || shell.runs.serving) event.systemPromptOptions.selectedTools = pi.getActiveTools();
@@ -100,7 +87,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		shell.changed();
 	});
-	pi.on("tool_execution_end", (event) => { shell.runs.done(event.toolCallId); shell.changed(); });
+	pi.on("tool_execution_end", (event) => { permissions.release(event.toolCallId); shell.runs.done(event.toolCallId); shell.changed(); });
 	pi.on("context", (event, ctx) => {
 		const messages = event.messages.filter((message) => message.role !== "custom" || message.customType !== CONTRACT), run = shell.runs.serving;
 		if (!run) return { messages };
@@ -108,13 +95,7 @@ export default function (pi: ExtensionAPI) {
 		messages.push({ role: "custom", customType: CONTRACT, display: false, content: contract(run, settings, shell.contextFor(ctx.cwd, run)), timestamp: Date.now() });
 		return { messages };
 	});
-	pi.on("tool_call", (event, ctx) => {
-		const run = shell.runs.ownerOf(event.toolCallId);
-		if (!run && !shell.on) return; // Pi's normal chat.
-		if (!supported(event.toolName)) return { block: true, reason: `${event.toolName} is not available for this Pair request.` };
-		const why = refusal(run, event.toolName, shell.settings(ctx.cwd).driver, outside(event.toolName));
-		if (why) return { block: true, reason: why };
-	});
+	pi.on("tool_call", (event, ctx) => permissions.authorize(event, ctx));
 	pi.on("tool_result", async (event, ctx) => {
 		if (event.toolName !== "read" || event.isError || !shell.runs.ownerOf(event.toolCallId)) return;
 		const target = landing(ctx.cwd, String(event.input.path ?? "")); if (!target) return;

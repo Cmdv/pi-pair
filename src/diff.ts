@@ -3,7 +3,8 @@ import { realpathSync } from "node:fs";
 import { relative, sep } from "node:path";
 import { checkDiff, diffText, MAX_FILES, MAX_PAYLOAD_BYTES, MAX_WHY, type Diff, type DiffFile } from "../protocol/diff.ts";
 import { isProjectPath } from "../protocol/paths.ts";
-import { landing, within, type reviewChanges } from "./effects.ts";
+import { within, type reviewChanges } from "./effects.ts";
+import { landing } from "./permissions/path/target.ts";
 
 /** Present only recorded model versions; never reread source text or substitute Git/editor contents. WHY: the model's reason per path, from its report. */
 export function reviewDiff(root: string, request: number, task: string | null, partial: boolean, evidence: ReturnType<typeof reviewChanges>, why = new Map<string, string>()): Diff {

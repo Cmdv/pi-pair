@@ -26,6 +26,7 @@ export class Conversation {
 		this.items = []; this.calls.clear(); this.live = undefined; this.home = this.pending = TALK; this.serial = 0;
 		for (const entry of branch) {
 			if (entry.type === "custom" && entry.customType === ROUTE) this.pending = savedHome(entry.data);
+			else if (entry.type === "custom" && entry.customType === "pair-permission" && entry.data && typeof entry.data === "object" && "text" in entry.data && typeof entry.data.text === "string") this.event(entry.data.text, Date.parse(entry.timestamp));
 			else if (entry.type === "message") this.end(entry.message, entry.id);
 			else if (entry.type === "custom_message" && entry.display) this.end({ role: "custom", customType: entry.customType, content: entry.content, display: true, details: entry.details, timestamp: Date.parse(entry.timestamp) }, entry.id);
 			else if (entry.type === "model_change") this.event(`Model · ${entry.provider}/${entry.modelId}`, Date.parse(entry.timestamp));

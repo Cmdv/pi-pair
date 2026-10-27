@@ -1,11 +1,11 @@
 /** Every tool Pair provides or guards. A refused or failed call is that call's error and nothing more: it closes no request and blocks nothing else. */
-import { constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { constants, realpathSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
-import { relative, resolve } from "node:path";
+import { relative } from "node:path";
 import { Type } from "typebox";
 import {
-	createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile, withFileMutationQueue,
-	type ExtensionAPI, type ExtensionContext, type ToolDefinition,
+	createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile, withFileMutationQueue,
+	type ExtensionAPI, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { isProjectPath } from "../protocol/paths.ts";
 import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
@@ -13,86 +13,48 @@ import { sha256 } from "./core/hash.ts";
 import { addNote, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
 import { addTasks, approveTask, findTask, taskText, writeTask } from "./core/plan.ts";
 import * as store from "./core/store.ts";
-import { checkWrite, landing, openSlice, recordWrite, targetParent, within } from "./effects.ts";
-import { refusal, type Run } from "./run.ts";
+import { within } from "./effects.ts";
+import { landing } from "./permissions/path/target.ts";
+import type { Run } from "./run.ts";
 import type { Shell } from "./shell.ts";
 
 type Text = { content: { type: "text"; text: string }[]; details: Record<string, unknown>; terminate?: boolean };
 const text = (value: string, extra: Partial<Text> = {}): Text => ({ content: [{ type: "text", text: value }], details: {}, ...extra });
 
-export function registerTools(pi: ExtensionAPI, shell: Shell) {
-	/** The request this call belongs to, or why the call cannot run. Failing here fails only this call. */
-	function allowed(ctx: ExtensionContext, id: string, tool: string): Run {
-		const run = shell.runs.ownerOf(id);
-		const why = refusal(run, tool, run ? shell.settings(ctx.cwd).driver : "model");
-		if (why || !run) throw new Error(why ?? "This tool call does not belong to a Pair request.");
-		return run;
-	}
+export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: import("./permissions/index.ts").Permissions) {
 
-	// --- Pi's own read, edit and write: unchanged outside Pair, guarded inside it ---
+	// --- Pi's own tools, with final-input permission checks; Pair keeps its additional write safeguards. ---
 	type Build = (cwd: string, options?: { operations?: unknown }) => ToolDefinition<any, any, any>;
 	const readTool = createReadToolDefinition as unknown as Build;
 	pi.registerTool({
 		...readTool(process.cwd()),
 		async execute(id, params, signal, update, ctx) {
+			permissions.assertCall(id, "read", params);
 			const run = shell.runs.ownerOf(id);
-			if (!run) return readTool(ctx.cwd).execute(id, params, signal, update, ctx);
-			const why = refusal(run, "read", shell.settings(ctx.cwd).driver);
-			if (why) throw new Error(why);
-			// The digest is of the exact bytes the model is given, so a later overwrite can tell whether the file moved on.
+						// The digest is of the exact bytes the model is given, so a later overwrite can tell whether the file moved on.
 			return readTool(ctx.cwd, { operations: {
-				readFile: async (path: string) => { const bytes = await readFile(path); run.reads.set(realpathSync.native(path), sha256(bytes)); return bytes; },
-				access: (path: string) => access(path, constants.R_OK),
+				readFile: async (path: string) => { permissions.assertCall(id, "read", params, path); const bytes = await readFile(path); permissions.assertCall(id, "read", params, path); run?.reads.set(realpathSync.native(path), sha256(bytes)); return bytes; },
+				access: (path: string) => { permissions.assertCall(id, "read", params, path); return access(path, constants.R_OK); },
 				detectImageMimeType: detectSupportedImageMimeTypeFromFile,
 			} }).execute(id, params, signal, update, ctx);
 		},
 	});
+
+	const bash = createBashToolDefinition as unknown as Build;
+	pi.registerTool({ ...bash(process.cwd()), async execute(id, params, signal, update, ctx) {
+		const approved = permissions.assertCall(id, "bash", params);
+		return bash(ctx.cwd).execute(id, params, signal ? AbortSignal.any([signal, approved]) : approved, update, ctx);
+	} });
 
 	for (const [name, define] of [["edit", createEditToolDefinition], ["write", createWriteToolDefinition]] as const) {
 		const build = define as unknown as Build;
 		pi.registerTool({
 			...build(process.cwd()),
 			async execute(id, params, signal, update, ctx) {
-				const run = shell.runs.ownerOf(id);
-				if (!run && !shell.on) return build(ctx.cwd).execute(id, params, signal, update, ctx); // Ordinary Pi.
-				const owner = allowed(ctx, id, name);
-				return build(ctx.cwd, { operations: guardedOps(ctx, owner, name, (params as { path: string }).path, signal) }).execute(id, params, signal, update, ctx);
+				permissions.assertCall(id, name, params);
+				return build(ctx.cwd, { operations: permissions.fileOperations(ctx, id, name, params, signal) }).execute(id, params, signal, update, ctx);
 			},
 		});
-	}
-
-	/** File operations for one edit or write call. Pi runs them after any approval, inside its queue for the file. */
-	function guardedOps(ctx: ExtensionContext, run: Run, tool: "edit" | "write", path: string, signal?: AbortSignal) {
-		const live = () => {
-			if (signal?.aborted) throw new Error("Operation aborted.");
-			const why = refusal(run, tool, shell.settings(ctx.cwd).driver);
-			if (why) throw new Error(`${why} This edit was not saved.`);
-			return run.slice ??= openSlice(ctx.cwd, []);
-		};
-		openSlice(ctx.cwd, [path], live()); // The baseline is the file as it is when this call starts.
-		return {
-			readFile: (target: string) => readFile(target),
-			access: (target: string) => access(target, constants.R_OK | constants.W_OK),
-			mkdir: async (dir: string) => {
-				if (!targetParent(live(), dir)) throw new Error(`${relative(ctx.cwd, dir)} is not the target file's parent. This edit was not saved; check the file path.`);
-			},
-			writeFile: async (target: string, content: string) => {
-				const first = checkWrite(live(), target);
-				const root = realpathSync.native(ctx.cwd), name = relative(root, first);
-				// The editor knows unsaved buffers by path: project-relative inside, absolute for a target outside the project.
-				await shell.editor.requireSaved(within(root, first) ? [...new Set([name, live().targets.get(first)!])] : [first], name);
-				const slice = live(); // Stopped, handed back or superseded while the editor answered.
-				const final = checkWrite(slice, target); // Nothing is awaited from here to the write.
-				// Replacing a file needs the version the model last read: a save made since is the user's work and is never overwritten.
-				if (tool === "write" && existsSync(final) && run.reads.get(final) !== sha256(readFileSync(final))) {
-					throw new Error(`${name} was not read in this request, or has changed since the model last read it. Read it again before replacing it. This edit was not saved.`);
-				}
-				if (tool === "write") mkdirSync(resolve(final, ".."), { recursive: true });
-				writeFileSync(final, content, "utf-8");
-				recordWrite(slice, final, content);
-				run.reads.set(final, sha256(Buffer.from(content, "utf-8")));
-			},
-		};
 	}
 
 	// --- questions ---
@@ -105,7 +67,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		parameters: askParameters,
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
-			const run = allowed(ctx, id, "pair_ask");
+			const run = permissions.requireRun(ctx.cwd, id, "pair_ask");
 			if (params.questions.some((question) => question.recommended !== undefined && question.recommended >= question.options.length)) throw new Error("A recommendation must name one of the offered options.");
 			if (!ctx.hasUI) throw new Error("No interactive Pair question UI is available. Ask one clearly labelled Pair question in text and wait for the user's reply; do not claim a dialog appeared.");
 			if (questionOpen) throw new Error("A Pair question is already open. Wait for its answer.");
@@ -135,7 +97,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
-			const run = allowed(ctx, id, "pair_report");
+			const run = permissions.requireRun(ctx.cwd, id, "pair_report");
 			signal?.throwIfAborted();
 			if (run.report) throw new Error("This request has already been reported.");
 			if (run.scope.subject && store.entryOf(ctx.cwd, run.scope.subject)?.onPlan && !run.scope.task) throw new Error("There is no approved task selected to report on.");
@@ -174,7 +136,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
-			const run = allowed(ctx, id, "pair_note");
+			const run = permissions.requireRun(ctx.cwd, id, "pair_note");
 			signal?.throwIfAborted();
 			if (!run.scope.subject) throw new Error("Notes belong to an open work or lesson.");
 			const work = shell.work(ctx.cwd, run.scope.subject), end = params.end_line ?? params.start_line;
@@ -188,7 +150,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 				notes = updateNote(notes, params.id, { text: params.note, path: params.path, start_line: params.start_line, end_line: end });
 				note = notes[params.id] = { ...notes[params.id], files: [...new Set([...(notes[params.id].files ?? []), ...files])] };
 			} else {
-				const kind = params.kind ?? (refusal(run, "edit", shell.settings(ctx.cwd).driver) ? "guidance" : "change");
+				const kind = params.kind ?? (permissions.refusal(ctx.cwd, "edit", run) ? "guidance" : "change");
 				run.group ??= nextGroup(notes);
 				({ notes, note } = addNote(notes, { kind, ...(run.scope.task ? { task: run.scope.task } : {}), group: run.group, prompt: promptLabel(run.text), path: params.path,
 					start_line: params.start_line, end_line: end, text: params.note, files, ...(kind === "guidance" ? { baselines: baselines(ctx.cwd, run, files) } : {}) }));
@@ -207,7 +169,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		description: "Read one task's complete saved content when its summary is not enough. Changes nothing.",
 		parameters: Type.Object({ id: Type.String({ pattern: "^[0-9]+$" }) }, { additionalProperties: false }),
 		async execute(id, params, _signal, _update, ctx): Promise<Text> {
-			allowed(ctx, id, "pair_read_task");
+			permissions.requireRun(ctx.cwd, id, "pair_read_task");
 			const run = shell.runs.ownerOf(id)!;
 			if (!run.scope.subject || !store.entryOf(ctx.cwd, run.scope.subject)?.onPlan) throw new Error("There is no plan open.");
 			const task = findTask(shell.load(ctx.cwd, run.scope.subject), params.id);
@@ -234,7 +196,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell) {
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
-			const run = allowed(ctx, id, "pair_plan_write");
+			const run = permissions.requireRun(ctx.cwd, id, "pair_plan_write");
 			const { task: focus, step } = run.scope;
 			if (params.kind === "tasks" && focus) throw new Error(`This request covers task ${focus} only; ask the user to open the plan to add tasks.`);
 			if (params.kind === "task" && focus && params.id !== focus) throw new Error(`This request covers task ${focus} only; ask the user to open task ${params.id} to change it.`);

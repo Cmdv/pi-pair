@@ -25,7 +25,7 @@ export const chip = (c: Ctx, label: string, on: boolean, at?: number, key?: stri
 export const statusText = (c: Ctx, st: Status) => c.p.fg(st.tone, `${st.glyph ? `${st.glyph} ` : ""}${st.word}`);
 export const section = (c: Ctx, title: string, info = "") => ` ${c.p.bold(c.p.fg("accent", title))}  ${c.p.fg("muted", info)}`;
 /** The same unified diff colours serve reviews and, in the permissions commit, edit asks. */
-export const diff = (c: Ctx, text: string, w = c.w) => text.split("\n").flatMap((line) => wrap(c.p.fg(line.startsWith("+") ? "success" : line.startsWith("-") ? "error" : "dim", line), w));
+export const diff = (c: Pick<Ctx, "p" | "w">, text: string, w = c.w) => text.split("\n").flatMap((line) => wrap(c.p.fg(line.startsWith("+") ? "success" : line.startsWith("-") ? "error" : "dim", line), w));
 /** A row of buttons, each a key and a place the arrows and the mouse land on. CHOSEN marks one as a radio (● ○); LEAD labels the row. */
 export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean } = {}) {
 	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !opts.keys?.[l]), [...(opts.reserved ?? []), ...Object.values(opts.keys ?? {})]);

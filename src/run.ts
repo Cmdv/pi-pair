@@ -45,36 +45,6 @@ export class Run {
 	close() { if (this.open) { this.open = false; this.controller.abort(); } }
 }
 
-export const READ_TOOLS = ["read", "grep", "find", "ls"];
-const EDIT_TOOLS = ["edit", "write"];
-const BY_PURPOSE: Record<Purpose, string[]> = {
-	plan: ["pair_plan_write", "pair_read_task", "pair_ask"],
-	work: [...EDIT_TOOLS, "pair_report", "pair_read_task", "pair_ask", "pair_note"],
-	guide: ["pair_note", "pair_read_task", "pair_ask"],
-	feedback: ["pair_note", "pair_read_task", "pair_ask"],
-	progress: ["pair_read_task"],
-	ordinary: ["pair_ask"],
-};
-
-/** Why TOOL may not run for RUN now, or undefined. DRIVER is who writes now, so switching to User stops model edits at once,
- * while switching to Model never revives a run that began with the user writing. OUTSIDE: shell or web research, which every Pair request
- * may use under the user's own permissions; what a shell command changes is the prompt's to steer, not Pair's to see. */
-export function refusal(run: Run | undefined, tool: string, driver: Settings["driver"], outside = false): string | undefined {
-	if (outside && !run) return "This tool call does not belong to a Pair request, so only reading is available.";
-	if (READ_TOOLS.includes(tool) || outside) {
-		return run?.purpose === "plan" && run.scope.step && run.scope.step !== "discuss"
-			? "This step uses saved task data only; use Discuss task for source research." : undefined;
-	}
-	if (!run) return "This tool call does not belong to a Pair request, so only reading is available.";
-	if (!BY_PURPOSE[run.purpose].includes(tool) && !(tool === "pair_note" && run.scope.note)) {
-		return EDIT_TOOLS.includes(tool) ? "The model cannot edit files for this request; explain or suggest the change instead." : `${tool} is not available for this kind of request.`;
-	}
-	if (tool === "pair_read_task") return undefined;
-	if (!run.open) return "This request has ended or its work was handed back; the user must send another before anything more can change.";
-	if (EDIT_TOOLS.includes(tool) && (run.settings.driver !== "model" || driver !== "model")) return "The user is writing the code; suggest the change instead of making it.";
-	return undefined;
-}
-
 /** Requests Pair has started or seen arrive, matched to the messages Pi delivers. Pi queues steering and follow-up messages,
  * so the request served is the one delivered: matched by id for Pair's own, otherwise by text in arrival order. */
 export class Runs {

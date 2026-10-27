@@ -14,9 +14,8 @@ import { ENTRY, type Shell } from "../shell.ts";
 import { painter, safeText } from "./paint.ts";
 import { frame, atPage } from "./frame.ts";
 import { homeOf, pageKey, TALK, type Home, type Place } from "./routing.ts";
-import { filterOf, fits, PARENT, PLACES, showsItem, listy, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
+import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
 import { hit, move, scrollKey } from "./navigation.ts";
-import { matching } from "./library.ts";
 import { choose, formKey, modalOptions } from "./modal.ts";
 import { chatRows, watchPromptMouse } from "./pi-layout.ts";
 import { noteAt } from "./work.ts";
@@ -25,11 +24,11 @@ export type PairView = ReturnType<typeof createView>;
 const FOCUS = "\x1b[47;5u", TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
 const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
-export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void) {
+export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../permissions/index.ts").Permissions) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
 	let followed: string | undefined, promptBeforeDialog = false, activated = false;
-	const c = (width = last.w): Ctx => ({ p: painter(ctx!.ui.theme, !s.prompt && !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx! });
+	const c = (width = last.w): Ctx => ({ p: painter(ctx!.ui.theme, !s.prompt && !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
 	function redraw() { tui?.requestRender(); }
 	function failed(error: unknown) {
 		const text = safeText(error instanceof Error ? error.message : String(error));
@@ -39,7 +38,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function dismissError() { const error = s.error; s.error = undefined; s.rects = []; s.navRects = []; if (error) s.prompt = error.prompt; redraw(); }
 	function run(action: () => unknown) { const generation = shell.generation; try { const value = action(); if (value instanceof Promise) void value.then(redraw, (error) => { if (generation === shell.generation) failed(error); }); } catch (error) { failed(error); } redraw(); }
-	function toPrompt(on: boolean) { s.prompt = on; if (!on) s.pending = undefined; redraw(); }
+	function toPrompt(on: boolean) { s.prompt = on; if (!on) { const pending = s.pending; s.pending = undefined; pending?.cancel?.(); } redraw(); }
 	function close() { const modal = s.modal; s.modal = undefined; s.modalSel = 0; delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab; if (modal?.kind === "choice") modal.close?.(); }
 	function go(place: Place, resume = false) {
 		if (place === "task" && !s.task) return;
@@ -187,8 +186,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function listScroll(by: number) {
 		const m = s.modal;
-		if (m?.kind !== "list") return;
-		const count = matching(m.items, m.filter.query).length;
+		if (!isListModal(m)) return;
+		const count = modalOptions(m).length;
 		m.top = Math.max(0, Math.min(m.top + by, count - m.rows)); s.modalSel = Math.max(m.top, Math.min(s.modalSel, m.top + m.rows - 1, count - 1));
 	}
 	function activate(rect: Rect | undefined, expand = false) {
@@ -204,11 +203,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const dir = arrow(data), filter = filterOf(s), modal = s.modal;
 		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") s.error.top = Math.max(0, s.error.top + (dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
 		if (modal?.kind === "form") formKey(s, nav, data);
-		else if (modal?.kind === "list") {
+		else if (isListModal(modal)) {
 			if (modal.filter.typing) filterKey(modal.filter, data);
 			else if (matchesKey(data, Key.escape) || data === "b") { if (modal.filter.query) modal.filter.query = ""; else close(); }
 			else if (data === "f") modal.filter.typing = true;
-			else if (dir) { const n = matching(modal.items, modal.filter.query).length; if (n) s.modalSel = dir === "up" || dir === "down" ? (s.modalSel + (dir === "up" ? n - 1 : 1)) % n : Math.max(0, Math.min(n - 1, s.modalSel + (dir === "left" ? -1 : 1) * modal.rows)); }
+			else if (dir) { const n = modalOptions(modal).length; if (n) s.modalSel = dir === "up" || dir === "down" ? (s.modalSel + (dir === "up" ? n - 1 : 1)) % n : Math.max(0, Math.min(n - 1, s.modalSel + (dir === "left" ? -1 : 1) * modal.rows)); }
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
 		} else if (matchesKey(data, Key.escape)) { if (!back()) { toPrompt(true); return false; } }
 		else if (filter.typing && !modal) filterKey(filter, data);
@@ -254,7 +253,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.prompt && event.type === "click") { toPrompt(false); return { handled: true }; }
 		if (event.type === "wheel") {
 			const by = event.wheelDelta ?? 0;
-			if (s.modal?.kind === "list") listScroll(by);
+			if (isListModal(s.modal)) listScroll(by);
 			else if (s.modal) s.scroll.modal = Math.max(0, (s.scroll.modal ?? 0) + by);
 			else if (listy(c()) || s.place === "notes") move(s, by < 0 ? "up" : "down");
 			else { const side = s.scroll[`${scrollKey(c(), "side")}:left`], key = scrollKey(c(), side !== undefined && event.x >= side ? "side" : "main"); s.scroll[key] = Math.max(0, Math.min((s.scroll[key] ?? 0) + by, s.scroll[`${key}:end`] ?? 0)); }
@@ -262,7 +261,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (event.type !== "click" || event.button !== "left") return undefined;
 		const rect = hit(s.rects.filter((r) => !s.modal || r.region === "modal"), event.x, event.y);
-		if (rect?.id === "bar" && s.modal?.kind === "list") listScroll(Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * (matching(s.modal.items, s.modal.filter.query).length - s.modal.rows)) - s.modal.top);
+		if (rect?.id === "bar" && isListModal(s.modal)) listScroll(Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * (modalOptions(s.modal).length - s.modal.rows)) - s.modal.top);
 		else if (rect?.id === "modal-scroll") s.scroll.modal = Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll["modal:end"]);
 		else if (rect?.id.startsWith("scroll:")) { const key = scrollKey(c(), rect.id.slice(7)); s.scroll[key] = Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll[`${key}:end`]); }
 		else if (rect?.id.startsWith("field:") && s.modal?.kind === "form") s.modal.field = Number(rect.id.slice(6)) as 0 | 1;
@@ -271,9 +270,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function render(width: number) { if (!ctx || !tui) return []; last = { w: width, h: chatRows(tui, ctx.ui.getEditorText()) }; const lines = frame(c(width), nav, last.h); queueMicrotask(followNote); return lines; }
 	function show() { activated = true; shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(false); sync(ctx!); redraw(); }
-	function hide() { shell.on = false; shell.persist(); s.pending = undefined; handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); }
+	function hide() { shell.on = false; shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function dispose() { s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); }
 	shell.changed = redraw;
+	permissions.changed = redraw;
 	shell.problem = failed;
 	shell.askInView = (questions, signal, title, target) => new Promise((resolve) => {
 		let finished = false;
@@ -295,6 +295,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			});
 			unsub = next.ui.onTerminalInput((data) => {
 				if (foreign || data === "\x1f") return undefined;
+				if (s.pending?.cancel && matchesKey(data, Key.escape)) { toPrompt(false); return { consume: true }; }
 				if (data === TOGGLE && activated) { if (shell.on) hide(); else show(); return { consume: true }; }
 				if (!shell.on) return undefined;
 				if (s.error) return input(data) ? { consume: true } : undefined;
@@ -305,6 +306,29 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			timer = setInterval(() => { s.frame++; if (shell.on && (shell.runs.serving?.open || shell.runs.pending.length)) redraw(); }, 120); timer.unref();
 		},
 		dispose, error: failed,
+		/** Permission reasons use Pi's real editor, without turning the answer into a model request. */
+		promptInput(next: ExtensionContext, label: string, signal: AbortSignal): Promise<string | undefined> {
+			if (signal.aborted) return Promise.resolve(undefined);
+			if (next.mode !== "tui") return next.ui.input(label, "", { signal });
+			const state = s, generation = shell.generation, before = { pending: s.pending, prompt: s.prompt, text: next.ui.getEditorText() };
+			return new Promise((resolve) => {
+				let finished = false;
+				const finish = (answer?: string) => {
+					if (finished) return; finished = true; signal.removeEventListener("abort", cancel);
+					if (s === state && generation === shell.generation && (!s.pending || s.pending === pending)) {
+						s.pending = before.pending; s.prompt = before.prompt;
+						next.ui.setWidget("pair-permission-input", undefined);
+						setTimeout(() => { if (s === state && generation === shell.generation && s.pending === before.pending) next.ui.setEditorText(before.text); resolve(answer); redraw(); }, 0);
+					} else resolve(answer);
+					redraw();
+				};
+				const cancel = () => finish();
+				const pending = { label, submit: (text: string) => finish(text), cancel };
+				s.pending = pending; s.prompt = true; next.ui.setEditorText("");
+				if (!shell.on) next.ui.setWidget("pair-permission-input", [next.ui.theme.fg("muted", safeText(label))]);
+				signal.addEventListener("abort", cancel, { once: true }); if (signal.aborted) cancel(); redraw();
+			});
+		},
 		dialog(active: boolean) { if (active) { promptBeforeDialog = s.prompt; s.prompt = true; } else s.prompt = promptBeforeDialog; foreign = active; redraw(); },
 		get state() { return s; },
 		home: () => shell.on && ctx ? home() : TALK,

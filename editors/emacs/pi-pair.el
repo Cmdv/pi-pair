@@ -129,10 +129,10 @@ The result is a vector in request order.  Never visit a file."
   "The session whose Pair review this preview buffer belongs to.")
 
 (defun pi-pair--diff-files (args)
-  "Validate diff ARGS, recorded model changes; return their files."
+  "Validate read-only recorded/proposed diff ARGS; return their files."
   (pi--adapter-fields args '(phase id request task partial files))
   (let-alist args
-    (unless (and (equal .phase "review") (stringp .id) (string-match-p pi-pair--uuid .id)
+    (unless (and (member .phase '("review" "proposal")) (stringp .id) (string-match-p pi-pair--uuid .id)
                  (natnump .request) (> .request 0) (memq .partial '(t :json-false))
                  (or (eq .task :json-null) (and (stringp .task) (not (string-empty-p .task))))
                  (vectorp .files) (<= 1 (length .files) 64))
@@ -140,7 +140,10 @@ The result is a vector in request order.  Never visit a file."
     (seq-map (lambda (file)
                (unless (and (consp file)
                             (cl-every (lambda (field) (memq (car-safe field) '(path before after requests changedSince unavailable why))) file)
-                            (pi--safe-relative-path-p (alist-get 'path file))
+                            (or (pi--safe-relative-path-p (alist-get 'path file))
+                                (and (equal .phase "proposal") (stringp (alist-get 'path file))
+                                     (not (string-match-p "[[:cntrl:]]" (alist-get 'path file)))
+                                     (file-name-absolute-p (alist-get 'path file))))
                             (let-alist file
                               (and (or (null .why) (and (stringp .why) (string-match-p "[^ \t\n]" .why) (<= (length .why) 300)))
                                    (if (assq 'unavailable file)

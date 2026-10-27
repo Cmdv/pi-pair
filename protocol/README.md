@@ -285,40 +285,35 @@ is told it read the saved file. That never blocks the read.
 
 ## Permissions, writes and diffs
 
-Permission extensions are optional. Pair does not install, inspect or reconfigure
-one, detect its mode, or decide permission on its behalf. Permission-system 41
-leaves effects unavailable during Pair/Spec work, including YOLO/allow modes:
-its decision events do not identify the originating tool call. Local reads
-remain subject to its policy; Pair does not bypass approvals or classify failures
-from prose. Ordinary Pi outside Pair is unchanged.
+Pair owns an always-loaded tool permission gate, including ordinary Pi before
+`/pair`. Authorization, request authority and final file checks live in
+`src/permissions/`, not competing file and diff permission paths. Rules decide
+which files may be changed, including external targets and Pair-owned files.
 
-Normal `edit` and `write` may replace existing source files, including emptying
-them or rewriting a newly created file. Both use Pi's own tool definitions and
-mutation queue, with Pair's canonical-path, saved-version, editor and final
-request checks. Source tools cannot edit Pair's spec/state files. An unexpected
-saved-file change refuses that operation, not earlier successful changes:
+Config is global `<agentDir>/extensions/pi-pair/config.json`, then trusted
+`<cwd>/.pi/extensions/pi-pair/config.json`, then ephemeral session/task grants.
+Options › Permissions displays the destination of settings and rule changes.
+Importing another permission system's rules requires consent; it does not
+change that extension's mode or unload it. Remove the other extension to avoid
+two independent gates asking.
 
-> `<path>` changed while the model was working. This edit was not saved, to protect
-> the newer changes. The user can check the file and send a new request to continue.
+Edit/write diff review is on by default. It is one decision in Pi, not a file
+approval followed by another diff approval. A connected editor receives a
+read-only `diff` snapshot with `phase: "proposal"`; it cannot approve or apply
+it. The matching `diff_close` is sent after the decision, including cancellation.
+Proposals may name an absolute external path; recorded `phase: "review"`
+snapshots remain project-relative. Neither phase is a write grant.
 
-Rereading does not rebase a conflict. A safety refusal records a blocked outcome
-and revokes all remaining request effects; only local read-only inspection remains.
-Save dirty buffers or restore a failed editor, then use **Options › Start work…**
-with fresh scope (or explicitly start a task). Discussion cannot restart effects.
-Calls keep their originating request across asynchronous waits, and hand-back
-closes authority before sibling calls can act. Unsupported shell/web effect
-paths stay unavailable; Pair does not claim to sandbox arbitrary commands.
+Normal `edit` and `write` retain Pi's tool definitions and mutation queue.
+After permission waits, the backend rechecks the originating request, exact
+input, resolved target, saved file and editor buffers. The displayed proposal
+must still match the actual bytes to write. Pair requests also retain model-read
+versions and slice baselines: rereading does not rebase a newer user save.
+An unsafe operation fails without undoing earlier successful changes or
+revoking unrelated operations. New requests cannot inherit old tool authority.
 
-Permission-linked Pair proposals are unavailable with the unsupported permission
-integration; Pair registers no preview authorizer or substitute approval UI.
-Existing native
-editor previews remain tied to actual supported permission prompts. Package
-presence is not a trigger: allowed-without-prompt/YOLO calls produce no new Pair
-per-edit editor diff. No Pair diff toggle, synthetic approval or automatic
-completed-change diff workflow is added. Existing user-invoked editor/diff actions
-remain available. A diff is display, not permission, a model check or completion.
-No diff capability is implemented by the
-dependency upgrade, and no permission configuration is changed automatically.
+Rules govern tool calls, not arbitrary extension code or an allowed program's
+operating-system access. This is not a filesystem or process sandbox.
 
 ## Pair controls and presentation
 

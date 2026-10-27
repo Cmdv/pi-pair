@@ -1,42 +1,10 @@
 /** Track a model slice's files by real path, and protect them from overwriting changes
  * made since the model first touched them. Pure checks; the caller decides when to run them. */
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
-
-const HOME = join(".pi", "pi-pair");
+import { readFileSync, statSync } from "node:fs";
+import { relative, resolve, sep } from "node:path";
+import { landing } from "./permissions/path/target.ts";
 export const within = (root: string, path: string) => path === root || path.startsWith(root + sep);
-const real = (path: string) => { try { return realpathSync.native(path); } catch { return path; } };
-
-/** Where a write to PATH really lands, resolving symlinks in the file and every existing parent.
- * Refuse the project root, unresolvable links, Pair's own files, and paths typed inside that resolve outside the project. */
-export function landing(root: string, path: string): string | undefined {
-	let project: string;
-	try { project = realpathSync.native(root); } catch { return undefined; }
-	const home = real(join(project, HOME));
-	const typed = resolve(root, path);
-	const inside = within(resolve(root), typed);
-	const rest: string[] = [];
-	for (let at = typed; ;) {
-		try {
-			const found = join(realpathSync.native(at), ...rest);
-			return found !== project && (!inside || within(project, found)) && !within(home, found) && !pairFiles(found) ? found : undefined;
-		} catch (error) {
-			if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
-			// Present but unresolvable is a dangling link: writing through it could land anywhere.
-			try { lstatSync(at); return undefined; } catch (error) {
-				if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
-			}
-			const parent = dirname(at);
-			if (parent === at) return undefined;
-			rest.unshift(basename(at));
-			at = parent;
-		}
-	}
-}
-
-/** Another project's .pi/pi-pair is its developer's plan and state: never a target either. */
-const pairFiles = (path: string) => path.split(sep).some((part, i, parts) => part === ".pi" && parts[i + 1] === "pi-pair");
 
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 /** A file's text and version, or nulls when there is no file. */
@@ -64,7 +32,7 @@ export function openSlice(root: string, files: string[],
 	slice: Slice = { root, targets: new Map(), versions: new Map(), before: new Map(), after: new Map() }): Slice {
 	for (const file of files) {
 		const target = landing(root, file);
-		if (!target) throw new Error(`${file} cannot be written by Pair: it is among Pair's own files, a root, an unresolvable link, or a link that leaves the project.`);
+		if (!target) throw new Error(`${file} cannot be written by Pair: its resolved file location is unavailable.`);
 		if (slice.targets.has(target)) continue; // Already tracked: its baseline stays.
 		if (statSync(target, { throwIfNoEntry: false })?.isFile() === false) throw new Error(`${file} is not a file.`);
 		const { text, version } = snapshot(target);
@@ -94,12 +62,6 @@ export function recordWrite(slice: Slice, target: string, content: string) {
 	slice.versions.set(target, digest(Buffer.from(content, "utf8")));
 	slice.after.set(target, content);
 }
-
-/** May the write tool create DIR for a new file? Only as the parent of a tracked target. */
-export const targetParent = (slice: Slice, dir: string) => {
-	const target = landing(slice.root, join(dir, "x"));
-	return !!target && [...slice.targets.keys()].some((file) => dirname(file) === dirname(target));
-};
 
 export type Span = { start_line: number; end_line: number };
 /** One span enclosing every changed line of AFTER, in its own line numbers; it may include unchanged lines between changes.
