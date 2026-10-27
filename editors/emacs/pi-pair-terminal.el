@@ -41,7 +41,7 @@ in Pi; Emacs only displays source, snapshots and unsaved-buffer state."
           (setenv "PI_PAIR_BRIDGE_TOKEN" (pi-pair-bridge-token bridge))
           (with-current-buffer buffer (setq default-directory root))
           (pop-to-buffer buffer)
-          (ghostel-exec buffer program pi-pair-arguments `((kind . pi-pair) (root . ,root)))
+          (ghostel-exec buffer program (cons "--pair" pi-pair-arguments) `((kind . pi-pair) (root . ,root)))
           (with-current-buffer buffer
             (setq-local pi-pair-terminal--bridge bridge)
             (setq-local process-environment (copy-sequence process-environment))

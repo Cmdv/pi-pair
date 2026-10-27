@@ -70,10 +70,11 @@ to the right of the source editor—not in the bottom terminal panel. The termin
 title shows the resolved Pi version; it does not imply version compatibility.
 No manual terminal setup or `/pair` input is needed.
 
-After the backend connects, its normal Pair home menu opens automatically.
-Restored Pair state, busy work and newer user actions are left alone. Pair can
-still be opened manually with `/pair`. The companion never types into an existing
-draft, parses terminal output or creates a second agent session.
+The launcher passes `--pair` so the Pair view opens on terminal startup. This
+is an extension flag, not a model prompt. Plain `pi` stays unchanged; `pi --pair`
+opts in from an ordinary shell too. You can still open Pair manually with `/pair`.
+The companion never types into an existing draft, parses terminal output or
+creates a second agent session.
 
 ### Pi is missing or cannot run
 

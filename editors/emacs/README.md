@@ -19,7 +19,9 @@ Put this in Doom's `config.el` (adjust the checkout path):
 ```
 
 Load the configuration, then **`M-x pi-pair`** from your project. With a prefix
-argument, choose a directory. In the new terminal, use **`/pair`** to open Pair.
+argument, choose a directory. The launcher passes **`--pair`** so Pair opens
+immediately, without sending a prompt to the model. In an ordinary shell, use
+`pi --pair` to opt in; plain `pi` stays unchanged.
 The executable and optional `pi-pair-arguments` are separate argv entries, never
 a shell command string. Loading the library alone starts nothing.
 

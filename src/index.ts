@@ -19,6 +19,7 @@ import { TALK } from "./view/routing.ts";
 import pkg from "../package.json" with { type: "json" };
 
 export default function (pi: ExtensionAPI) {
+	pi.registerFlag("pair", { description: "Open Pair on terminal startup", type: "boolean", default: false });
 	const shell = new Shell(pi), permissions = new Permissions(pi, shell);
 	registerTools(pi, shell, permissions);
 	let startingUser: number | undefined;
@@ -40,6 +41,7 @@ export default function (pi: ExtensionAPI) {
 			done: (id, done, signal) => shell.markDone(ctx, id, done, signal), dismiss: (id, signal) => shell.dismissNote(ctx, id, signal),
 		});
 		shell.editor.connect(ctx, { version: pkg.version, receiveReply, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
+		if (ctx.mode === "tui" && pi.getFlag("pair") === true) view.show();
 		sync(ctx); void shell.returnCheck(ctx);
 	});
 	pi.on("session_tree", (_event, ctx) => { startingUser = undefined; permissions.reset(false); shell.restore(ctx); view.attach(ctx); sync(ctx); });

@@ -36,7 +36,9 @@ agent process is launched directly with the verified executable (Windows npm
 shims use a constrained `cmd.exe` invocation); no startup text is typed. The bridge cannot
 execute shell/VS Code commands, inject chat, write files or grant permission.
 Chat, Pair/profile/question menus, learning choices and approvals remain in Pi's TUI.
-The launcher passes no initial prompt. Open Pair explicitly with `/pair` in Pi;
+Both editor launchers pass `--pair`, an extension flag that opens Pair in TUI
+mode without sending a model prompt. Plain `pi` remains unchanged; `pi --pair`
+opts in, and `/pair` still opens it manually. The launcher passes no initial prompt;
 a missing backend cannot accidentally send startup text to a model.
 
 Either bridge variable being present, even empty or incomplete, configures an

@@ -16,7 +16,7 @@
           (provide 'ghostel)
           (cl-letf (((symbol-function 'ghostel-exec)
                      (lambda (buffer program args identity)
-                       (unless (and (equal args pi-pair-arguments) (stringp program) identity) (error "Lost argv"))
+                       (unless (and (equal args (cons "--pair" pi-pair-arguments)) (stringp program) identity) (error "Lost argv"))
                        (unless (and (getenv "PI_PAIR_BRIDGE_ENDPOINT") (= (length (getenv "PI_PAIR_BRIDGE_TOKEN")) 64)
                                     (not (getenv "PI_PAIR_EDITOR"))) (error "Missing launch environment"))
                        (with-current-buffer buffer (fundamental-mode)))))

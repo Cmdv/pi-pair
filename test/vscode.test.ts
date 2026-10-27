@@ -86,7 +86,10 @@ test("VS Code launch requires trust/local files, probes Pi and scopes a direct e
 	assert.deepEqual(f.commands, ["workbench.action.newGroupRight", "vscode.getEditorLayout", "vscode.setEditorLayout"]);
 	assert.deepEqual(f.layouts, [{ orientation: 0, groups: [{ size: 100 }, { size: 700 }, { size: 300 }] }], "the fresh terminal column takes 30% of its split");
 	assert.ok(terminal.options.shellPath);
-	if (process.platform !== "win32") assert.equal(terminal.options.shellPath, executable);
+	if (process.platform !== "win32") {
+		assert.equal(terminal.options.shellPath, executable);
+		assert.deepEqual(terminal.options.shellArgs, ["--pair"]);
+	}
 	assert.equal(env.PATH, f.root);
 	assert.equal(env.PI_PAIR_EDITOR, undefined);
 	assert.notEqual(env.PI_PAIR_BRIDGE_TOKEN, "inherited-token");

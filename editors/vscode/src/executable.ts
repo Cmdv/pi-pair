@@ -34,9 +34,9 @@ export function piInvocation(executable: string, env: NodeJS.ProcessEnv, version
 		if (/[%"]/.test(executable)) throw new Error("A Windows Pi shim path cannot contain % or double quotes; choose an installation at another path.");
 		const shell = Object.entries(env).find(([key]) => key.toUpperCase() === "COMSPEC")?.[1];
 		if (!shell || !win32.isAbsolute(shell)) throw new Error("Windows cmd.exe (ComSpec) is unavailable; check the VS Code environment.");
-		return { file: shell, args: ["/d", "/v:off", "/s", "/c", `""${executable}"${version ? " --version" : ""}"`], windowsVerbatimArguments: true };
+		return { file: shell, args: ["/d", "/v:off", "/s", "/c", `""${executable}" ${version ? "--version" : "--pair"}"`], windowsVerbatimArguments: true };
 	}
-	return { file: executable, args: version ? ["--version"] : [], windowsVerbatimArguments: false };
+	return { file: executable, args: [version ? "--version" : "--pair"], windowsVerbatimArguments: false };
 }
 
 export async function probePi(executable: string, cwd: string, env: NodeJS.ProcessEnv): Promise<string> {

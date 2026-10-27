@@ -25,6 +25,17 @@ test("Pair stays hidden on startup and resume until /pair, without taking Pi's k
 	assert.deepEqual(h.errors, []);
 });
 
+test("--pair opens the TUI without sending a prompt, but leaves RPC unchanged", async (t) => {
+	for (const mode of ["tui", "rpc"] as const) await t.test(mode, async (t) => {
+		const h = await harness(t, { pairOn: false, startPair: true, mode });
+		assert.equal(h.shown(), mode === "tui");
+		assert.equal(h.state.tools.length, 0);
+		assert.equal(h.session.messages.filter((message) => message.role === "user").length, 0);
+		if (mode === "tui") { h.key(KEY.toggle); assert.equal(h.shown(), false); }
+		assert.deepEqual(h.errors, []);
+	});
+});
+
 test("short plan actions flow side by side and wrap onto the next line without gaps", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	for (const width of [42, 64, 80, 130, 200]) {
