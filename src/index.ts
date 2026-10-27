@@ -16,6 +16,7 @@ import { Permissions } from "./permissions/index.ts";
 import { previewProposal } from "./permissions/proposal.ts";
 import { createView } from "./view/view.ts";
 import { TALK } from "./view/routing.ts";
+import { nativeChat } from "./permissions/authority.ts";
 import pkg from "../package.json" with { type: "json" };
 
 export default function (pi: ExtensionAPI) {
@@ -92,14 +93,14 @@ export default function (pi: ExtensionAPI) {
 	pi.on("tool_execution_end", (event) => { permissions.release(event.toolCallId); shell.runs.done(event.toolCallId); shell.changed(); });
 	pi.on("context", (event, ctx) => {
 		const messages = event.messages.filter((message) => message.role !== "custom" || message.customType !== CONTRACT), run = shell.runs.serving;
-		if (!run) return { messages };
+		if (!run || nativeChat(run)) return { messages };
 		const live = shell.settings(ctx.cwd), settings = { ...live, driver: live.driver === "user" ? "user" as const : run.settings.driver };
 		messages.push({ role: "custom", customType: CONTRACT, display: false, content: contract(run, settings, shell.contextFor(ctx.cwd, run)), timestamp: Date.now() });
 		return { messages };
 	});
 	pi.on("tool_call", (event, ctx) => permissions.authorize(event, ctx));
 	pi.on("tool_result", async (event, ctx) => {
-		if (event.toolName !== "read" || event.isError || !shell.runs.ownerOf(event.toolCallId)) return;
+		if (event.toolName !== "read" || event.isError || !shell.runs.ownerOf(event.toolCallId) || nativeChat(shell.runs.ownerOf(event.toolCallId))) return;
 		const target = landing(ctx.cwd, String(event.input.path ?? "")); if (!target) return;
 		const root = realpathSync.native(ctx.cwd), path = within(root, target) ? relative(root, target) : target;
 		const state = await shell.editor.modified([path]).then((modified) => modified[path], () => undefined);

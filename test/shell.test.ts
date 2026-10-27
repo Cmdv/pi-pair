@@ -236,12 +236,13 @@ test("loading Pair without its terminal view does not take ordinary Pi's write t
 	assert.equal(h.state.contracts.length, 0); assert.equal(h.shown(), false); assert.deepEqual(h.errors, []);
 });
 
-test("Talk opens from Home, stays read-only, permits inspection with the shell and makes no Library subject", async (t) => {
+test("Talk opens from Home with ordinary Pi tools and makes no Library subject", async (t) => {
 	const h = await harness(t, { seed: false });
-	await h.say("Inspect before planning", [call("inspect", "bash", { command: "printf inspected" })], [call("not-work", "write", { path: "a.txt", content: "not authorized" })], [said("A read-only answer")]);
+	await h.say("Inspect and edit without a task", [call("inspect", "bash", { command: "printf inspected" })], [call("not-work", "write", { path: "a.txt", content: "ordinary Pi" })], [said("An ordinary answer")]);
 	assert.equal(h.result("inspect").isError, false); assert.match(textOf(h.result("inspect")), /inspected/);
-	assert.equal(h.result("not-work").isError, true); assert.equal(h.read("a.txt"), "before\n");
-	assert.match(h.text(), /A read-only answer/); h.key(KEY.esc); assert.match(h.text(), /Welcome to Pair/);
+	assert.equal(h.result("not-work").isError, false); assert.equal(h.read("a.txt"), "ordinary Pi");
+	assert.deepEqual(h.state.contracts, []);
+	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /Welcome to Pair/);
 	assert.deepEqual(store.entries(h.cwd), []); assert.deepEqual(h.errors, []);
 });
 

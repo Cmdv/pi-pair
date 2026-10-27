@@ -27,17 +27,20 @@ a shell command string. Loading the library alone starts nothing.
 
 Remove the old `pi-pair-setup` / `pi-pair-mode` configuration. If that old pi.el
 adapter is already loaded, restart Emacs; `/reload` reloads Pi, not Lisp.
-Install all three libraries together: `pi-pair-terminal.el`, `pi-pair-bridge.el`,
-`pi-pair-code.el`.
+Install all four libraries together: `pi-pair-terminal.el`, `pi-pair-bridge.el`,
+`pi-pair-code.el`, `pi-review.el`.
 
 ## What to expect
 
 - Pi owns the prompt, questions, permission approvals and refusals.
 - Selecting a note highlights its source; opening it shows the file without
   taking focus away from Pi. Unsaved source buffers are never reverted.
-- Proposed edits appear as a **PROPOSED** read-only snapshot. Decide in Pi;
-  answering or cancelling closes that matching snapshot. Emacs never approves
-  or applies it. Recorded reviews are labelled **REVIEW**.
+- Proposed edits show the **complete before/after files side by side**, read-only,
+  with aligned lines, syntax colouring, changed-line highlights and linked scrolling.
+  The standalone reviewer is adapted from `pi.el`, with no frontend dependency.
+  Use `n`/`p` in a preview pane for multi-file reviews; Escape closes both panes.
+  Decide in Pi; answering or cancelling closes that matching preview. Emacs never
+  approves or applies it. Proposals say **PROPOSED**, recorded changes **REVIEW**.
 - Buffer checks recognise symlink aliases and external absolute targets. A
   disconnected/malformed bridge or a dirty buffer blocks the write, not safety.
 - Opening clean source refreshes newer disk content. For clean buffers to refresh

@@ -2,14 +2,16 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (require 'cl-lib)
-(require 'diff)
-(require 'diff-mode)
+(require 'pi-review)
 (require 'json)
 (require 'subr-x)
 
 (defvar-local pi-pair-code--overlays nil)
 (defvar-local pi-pair-code--preview nil)
 (defvar-local pi-pair-code--preview-id nil)
+(defvar-local pi-pair-code--preview-args nil)
+(defvar-local pi-pair-code--preview-index 0)
+(defvar-local pi-pair-code--owner nil)
 
 (defun pi-pair-code--get (object key) (alist-get key object nil nil #'equal))
 (defun pi-pair-code--keys (value keys)
@@ -32,11 +34,10 @@
   (setq pi-pair-code--overlays nil))
 
 (defun pi-pair-code--close ()
-  (let ((buffer pi-pair-code--preview))
-    (setq pi-pair-code--preview nil pi-pair-code--preview-id nil)
-    (when (buffer-live-p buffer)
-      (save-current-buffer
-        (save-selected-window (quit-windows-on buffer) (kill-buffer buffer))))))
+  (let ((session pi-pair-code--preview))
+    (setq pi-pair-code--preview nil pi-pair-code--preview-id nil pi-pair-code--preview-args nil)
+    (when session
+      (save-current-buffer (save-selected-window (pi-review-close session))))))
 
 (defun pi-pair-code-reset ()
   "Clear only the code views owned by the current terminal."
@@ -99,10 +100,35 @@
       (mapc #'delete-overlay overlays)))
   '((ok . t)))
 
-(define-derived-mode pi-pair-preview-mode special-mode "Pair snapshot"
-  "Read-only snapshot; decisions and source writes happen only in Pi."
-  (setq-local font-lock-defaults '((("^+.*" . 'diff-added) ("^-.*" . 'diff-removed) ("^@@.*" . 'diff-hunk-header))))
-  (setq-local buffer-undo-list t))
+(defun pi-pair-code--review-file (args index)
+  "Display a complete before/after pair, retaining this terminal's ownership."
+  (let* ((owner (current-buffer)) (files (pi-pair-code--get args 'files)) (file (aref files index))
+         (unavailable (pi-pair-code--get file 'unavailable))
+         (label (format "%s / %s / %d of %d%s%s -- decide in Pi; n/p files; Esc closes"
+                        (if (equal (pi-pair-code--get args 'phase) "proposal") "PROPOSED" "REVIEW") (pi-pair-code--get file 'path)
+                        (1+ index) (length files)
+                        (if (eq (pi-pair-code--get args 'partial) t) " / partial" "")
+                        (if (eq (pi-pair-code--get file 'changedSince) t) " / saved file changed since" "")))
+         (session (pi-review-show (pi-pair-code--get file 'path)
+                                 (or unavailable (pi-pair-code--get file 'before) "")
+                                 (or unavailable (pi-pair-code--get file 'after))
+                                 (list (concat "BEFORE / " label) (concat "AFTER / " label))
+                                 pi-pair-code--preview)))
+    (dolist (buffer (pi-review--session-buffers session))
+      (with-current-buffer buffer
+        (setq-local pi-pair-code--owner owner)
+        (use-local-map (copy-keymap pi-review-mode-map))
+        (local-set-key (kbd "n") (lambda () (interactive) (pi-pair-code--next-file 1)))
+        (local-set-key (kbd "p") (lambda () (interactive) (pi-pair-code--next-file -1)))))
+    (setq pi-pair-code--preview session pi-pair-code--preview-args args
+          pi-pair-code--preview-id (pi-pair-code--get args 'id) pi-pair-code--preview-index index)))
+
+(defun pi-pair-code--next-file (delta)
+  (when (buffer-live-p pi-pair-code--owner)
+    (with-current-buffer pi-pair-code--owner
+      (when pi-pair-code--preview-args
+        (pi-pair-code--review-file pi-pair-code--preview-args
+          (mod (+ pi-pair-code--preview-index delta) (length (pi-pair-code--get pi-pair-code--preview-args 'files))))))))
 
 (defun pi-pair-code--uuid-p (value)
   (and (stringp value) (string-match-p "\\`[a-f0-9]\\{8\\}-[a-f0-9]\\{4\\}-[a-f0-9]\\{4\\}-[a-f0-9]\\{4\\}-[a-f0-9]\\{12\\}\\'" value)))
@@ -138,32 +164,8 @@
                             (pi-pair-code--text-p after) (not (equal before after)))))
           (error "Invalid diff file"))
         (pi-pair-code--path root (pi-pair-code--get file 'path) (equal phase "proposal"))))
-    (let ((text (with-temp-buffer
-                  (insert (format "%s -- request %d%s\nDecide in Pi; this snapshot cannot save source files.\n\n"
-                                  (if (equal phase "proposal") "PROPOSED" "REVIEW") request (if task (concat " / " task) "")))
-                  (dolist (file (append files nil))
-                    (let ((path (pi-pair-code--get file 'path)))
-                      (insert (format "%s\n%s\n" path (or (pi-pair-code--get file 'why) "")))
-                      (if (assq 'unavailable file) (insert (pi-pair-code--get file 'unavailable) "\n")
-                        ;; shortcut: synchronous diff is bounded to 900 KiB; use async if previews stall.
-                        (let ((before (make-temp-file "pi-pair-before-")) (after (make-temp-file "pi-pair-after-")))
-                          (unwind-protect
-                              (let ((coding-system-for-write 'utf-8-unix))
-                                (write-region (or (pi-pair-code--get file 'before) "") nil before nil 'silent)
-                                (write-region (pi-pair-code--get file 'after) nil after nil 'silent)
-                                (unless (memq (call-process diff-command nil t nil "-u" "-L" (concat "before/" path) "-L" (concat "after/" path) before after) '(0 1))
-                                  (error "Could not render the snapshot diff")))
-                            (delete-file before) (delete-file after))))))
-                  (buffer-string)))
-          (buffer (generate-new-buffer "*Pair snapshot*")))
-      (unwind-protect
-          (progn
-            (with-current-buffer buffer (insert text) (pi-pair-preview-mode) (goto-char (point-min)))
-            (pi-pair-code--close)
-            (setq pi-pair-code--preview buffer pi-pair-code--preview-id id)
-            (pi-pair-code--display buffer)
-            (setq buffer nil))
-        (when (buffer-live-p buffer) (kill-buffer buffer)))))
+    ;; shortcut: synchronous diff is bounded to 256 KiB per side; use async if previews stall.
+    (pi-pair-code--review-file args 0))
   '((ok . t)))
 
 (defun pi-pair-code-call (root method args)

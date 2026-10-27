@@ -38,8 +38,12 @@ test("one refused call does not disable the rest, and live who-writes changes on
 	assert.match(refusal(work, "edit", "user")!, /user is writing/);
 	const user = runs.create("work", "x", {}, { ...settings, driver: "user" });
 	assert.match(refusal(user, "edit", "model")!, /user is writing/);
-	for (const purpose of ["plan", "guide", "feedback", "progress", "ordinary"] as const) assert.match(refusal(runs.create(purpose, "x", {}, settings), "edit", "model")!, /cannot edit/);
-	assert.equal(refusal(runs.create("ordinary", "x", {}, settings), "pair_ask", "model"), undefined);
+	for (const purpose of ["plan", "guide", "feedback", "progress"] as const) assert.match(refusal(runs.create(purpose, "x", {}, settings), "edit", "model")!, /cannot edit/);
+	const chat = runs.create("ordinary", "x", {}, { ...settings, driver: "user" });
+	assert.equal(refusal(chat, "edit", "user"), undefined);
+	assert.equal(refusal(chat, "compress", "user"), undefined);
+	assert.equal(refusal(chat, "pair_ask", "user"), undefined);
+	chat.close(); assert.match(refusal(chat, "edit", "model")!, /ended/);
 });
 
 test("approval compiles the saved brief only; discussion can read source; unapproved external tools stay off", () => {

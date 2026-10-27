@@ -13,11 +13,23 @@ const addon = fileURLToPath(new URL("../editors/emacs/", import.meta.url));
 const fixture = fileURLToPath(new URL("./emacs-bridge.el", import.meta.url));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function hasEmacs() {
+	const match = spawnSync(emacs, ["--version"], { encoding: "utf8" }).stdout?.match(/Emacs (\d+)\.(\d+)/);
+	return process.platform !== "win32" && !!match && (+match[1] > 29 || +match[1] === 29 && +match[2] >= 1);
+}
+
+test("Emacs full-file review alignment, scrolling, replacement and multi-file ownership", (t) => {
+	if (!hasEmacs()) { t.skip("requires Emacs 29.1+ on macOS/Linux"); return; }
+	const result = spawnSync(emacs, ["-Q", "--batch", "-L", addon,
+		"-l", fileURLToPath(new URL("./emacs-review.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-review-bridge.el", import.meta.url)),
+		"-f", "ert-run-tests-batch-and-exit"], { encoding: "utf8", timeout: 15000 });
+	assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 test("standalone Emacs bridge: launch argv, authentication, dirty aliases, source focus and read-only snapshots", { timeout: 20000 }, async (t) => {
-	for (const file of ["pi-pair-terminal.el", "pi-pair-bridge.el", "pi-pair-code.el"]) assert.ok(existsSync(join(addon, file)), file);
-	const version = spawnSync(emacs, ["--version"], { encoding: "utf8" });
-	const match = version.stdout?.match(/Emacs (\d+)\.(\d+)/);
-	if (process.platform === "win32" || !match || +match[1] < 29 || +match[1] === 29 && +match[2] < 1) { t.skip("requires Emacs 29.1+ on macOS/Linux"); return; }
+	for (const file of ["pi-pair-terminal.el", "pi-pair-bridge.el", "pi-pair-code.el", "pi-review.el"]) assert.ok(existsSync(join(addon, file)), file);
+	if (!hasEmacs()) { t.skip("requires Emacs 29.1+ on macOS/Linux"); return; }
 	const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-emacs-")));
 	const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-outside-")));
 	writeFileSync(join(cwd, "clean.txt"), "old\n");
@@ -52,10 +64,13 @@ test("standalone Emacs bridge: launch argv, authentication, dirty aliases, sourc
 	assert.equal((await first.send("clear", { ids: ["duplicate", "duplicate"] }) as any).ok, false);
 	assert.equal((await first.send("show", { ranges: [{ path: "../escape", start_line: 1, end_line: 1 }] }) as any).ok, false);
 	const id = randomUUID(), file = join(outside, "external.txt");
-	const diff = { phase: "proposal", id, request: 1, task: "Task 4", partial: false, files: [{ path: file, before: "before\n", after: "after\n", why: "A proposed change" }] };
+	const diff = { phase: "proposal", id, request: 1, task: "Task 4", partial: false, files: [{ path: file, before: "heading\nbefore\ntail\n", after: "heading\nafter\ntail\n", why: "A proposed change" }] };
 	assert.deepEqual(await first.send("diff", diff), { ok: true });
 	await until(() => json("state.json")?.preview === true);
-	assert.match(json("state.json").snapshot, /PROPOSED[\s\S]*-before[\s\S]*\+after/);
+	assert.match(json("state.json").headers[0], /BEFORE.*PROPOSED/);
+	assert.match(json("state.json").headers[1], /AFTER.*PROPOSED/);
+	assert.deepEqual(json("state.json").sides, ["heading\nbefore\ntail\n", "heading\nafter\ntail\n"]);
+	assert.equal(json("state.json").readonly, true);
 	assert.equal(existsSync(file), false, "snapshot must not create or apply the proposed file");
 	assert.equal((await first.send("diff", { ...diff, phase: "review" }) as any).ok, false);
 	assert.deepEqual(await first.send("diff_close", { id: randomUUID() }), { ok: true });

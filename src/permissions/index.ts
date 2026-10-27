@@ -10,7 +10,7 @@ import { PermissionConfig, type ConfigScope, type PermissionRule } from "./confi
 import { askPermission, type PermissionAnswer, type PermissionRequest } from "./prompt.ts";
 import { fileVersion, inputDigest, propose, verifyProposal, type Proposal } from "./proposal.ts";
 import type { Rule, Ruleset } from "./policy/rule.ts";
-import { READ_TOOLS, PAIR_TOOLS, refusal } from "./authority.ts";
+import { READ_TOOLS, PAIR_TOOLS, refusal, nativeChat } from "./authority.ts";
 import { fileOperations, requireReadVersion } from "./files.ts";
 
 export const PERMISSION_ENTRY = "pair-permission";
@@ -52,7 +52,7 @@ export class Permissions {
   }
   refusal(cwd: string, tool: string, run: Run | undefined) {
     if (!run && !this.shell.on) return undefined;
-    if (!this.supported(tool)) return `${tool} is not available for this Pair request.`;
+    if (!nativeChat(run) && !this.supported(tool)) return `${tool} is not available for this Pair request.`;
     return refusal(run, tool, this.shell.settings(cwd).driver, tool === "bash" || this.kept(this.origin(tool)));
   }
   requireRun(cwd: string, id: string, tool: string): Run {
@@ -70,6 +70,7 @@ export class Permissions {
     if (!shell.on && !run) { pi.setActiveTools(this.loadout ?? shell.tools ?? pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name))); this.loadout = undefined; return; }
     this.loadout ??= shell.tools ?? pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name));
     if (!shell.tools) { shell.tools = this.loadout; shell.persist(); }
+    if (!run || nativeChat(run)) { pi.setActiveTools(this.loadout); return; }
     const wanted = [...READ_TOOLS, "bash", ...[...this.loadout, ...pi.getActiveTools()].filter((name) => this.kept(this.origin(name)))], purpose = run?.purpose ?? "ordinary";
     if (purpose !== "progress") wanted.push("pair_ask");
     if (run?.scope.subject?.startsWith("plan:")) wanted.push("pair_read_task");
@@ -155,7 +156,7 @@ export class Permissions {
       const denied = analysis.checks.find((check) => check.result.state === "deny");
       // Diff-first review is an explicit, one-call user decision, not a standing rule grant.
       if (denied && !review) return { block: true, reason: `Permission denied: ${denied.surface} · ${denied.result.reason ?? denied.result.matchedPattern ?? "configured rule"}.` };
-      if (run && event.toolName === "write" && analysis.target) requireReadVersion(run, analysis.target, String(input.path));
+      if (run && !nativeChat(run) && event.toolName === "write" && analysis.target) requireReadVersion(run, analysis.target, String(input.path));
       const version = file && !review ? fileVersion(ctx.cwd, String(input.path)) : undefined;
       const needsAsk = review || options.yolo === "off" && analysis.checks.some((check) => check.result.state === "ask");
       let proposal: Proposal | undefined;

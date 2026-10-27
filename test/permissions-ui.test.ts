@@ -16,6 +16,24 @@ const commandPolicy = { permission: { "*": "allow" as const, bash: "ask" as cons
 const request = (): PermissionRequest => ({ tool: "bash", what: "printf hello", home: "Task 4", task: true, why: "Check it.", input: { command: "printf hello" }, parts: [], trusted: true, count: () => 1,
 	checks: [{ surface: "bash", value: "printf hello", patterns: ["printf hello"], result: { toolName: "bash", state: "ask", source: "bash", origin: "global", matchedPattern: "*" } }] });
 
+test("Talk keeps ordinary Pi tools and diff approvals without a task contract or read-before-write rule", async (t) => {
+	let executions = 0;
+	const h = await harness(t, { permissionConfig: reviewPolicy, extensions: [(pi) => {
+		pi.registerTool({ name: "compress", label: "compress", description: "External context tool", parameters: Type.Object({}),
+			execute: async () => { executions++; return { content: [{ type: "text", text: "Context managed." }], details: undefined }; } });
+	}] });
+	h.key("t"); h.setSettings({ driver: "user" });
+	h.state.script = [[call("talk-context", "compress"), call("talk-write", "write", { path: "a.txt", content: "Talk edit\n" })], [said("Finished.")]];
+	const pending = h.session.prompt("Make a change from Talk");
+	await until(() => h.dialogText().includes("⚠ asking"));
+	assert.ok(h.state.tools[0].includes("compress")); assert.ok(h.state.tools[0].includes("write"));
+	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
+	assert.equal(executions, 1); assert.equal(h.result("talk-write").isError, false);
+	assert.equal(h.read("a.txt"), "Talk edit\n"); assert.deepEqual(h.state.contracts, []);
+	assert.equal(h.notices.some((text) => text.startsWith("Pair compatibility warning")), false);
+	assert.deepEqual(h.errors, []);
+});
+
 test("permission keys arm for 500ms, never use letters, and editable Always rearms before saving its visible scope", async (t) => {
 	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
 	const prompt = new PermissionPrompt(request(), h.theme, (answer) => answers.push(answer), () => now);

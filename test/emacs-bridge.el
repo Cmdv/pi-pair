@@ -39,9 +39,16 @@
             (let ((state `((modified . ,(with-current-buffer source (if (buffer-modified-p) t :json-false)))
                            (text . ,(with-current-buffer source (buffer-string)))
                            (clean . ,(with-current-buffer clean (buffer-string)))
-                           (preview . ,(with-current-buffer terminal (if (buffer-live-p pi-pair-code--preview) t :json-false)))
-                           (snapshot . ,(with-current-buffer terminal (when (buffer-live-p pi-pair-code--preview)
-                                                                      (with-current-buffer pi-pair-code--preview (buffer-string)))))
+                           (preview . ,(with-current-buffer terminal (if (and pi-pair-code--preview (pi-review--session-buffers pi-pair-code--preview)) t :json-false)))
+                           (sides . ,(with-current-buffer terminal
+                                       (vconcat (mapcar (lambda (buffer) (with-current-buffer buffer (buffer-string)))
+                                                        (and pi-pair-code--preview (pi-review--session-buffers pi-pair-code--preview))))))
+                           (headers . ,(with-current-buffer terminal
+                                         (vconcat (mapcar (lambda (buffer) (buffer-local-value 'header-line-format buffer))
+                                                          (and pi-pair-code--preview (pi-review--session-buffers pi-pair-code--preview))))))
+                           (readonly . ,(with-current-buffer terminal
+                                          (if (and pi-pair-code--preview (cl-every (lambda (buffer) (buffer-local-value 'buffer-read-only buffer))
+                                                                                  (pi-review--session-buffers pi-pair-code--preview))) t :json-false)))
                            (overlays . ,(with-current-buffer terminal (length pi-pair-code--overlays))))))
               (unless (equal last state)
                 (setq last state)

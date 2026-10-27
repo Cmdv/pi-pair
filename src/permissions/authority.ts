@@ -7,6 +7,7 @@ export const PERMISSION_GUIDANCE = "Tool permissions and edit/write diff decisio
 export const READ_TOOLS = ["read", "grep", "find", "ls"];
 export const PAIR_TOOLS = ["pair_ask", "pair_note", "pair_report", "pair_read_task", "pair_plan_write"];
 const EDIT_TOOLS = ["edit", "write"];
+export const nativeChat = (run?: Run) => run?.purpose === "ordinary" && run.home.key === "talk";
 const BY_PURPOSE: Record<Purpose, string[]> = {
 	plan: ["pair_plan_write", "pair_read_task", "pair_ask"],
 	work: [...EDIT_TOOLS, "pair_report", "pair_read_task", "pair_ask", "pair_note"],
@@ -18,6 +19,10 @@ const BY_PURPOSE: Record<Purpose, string[]> = {
 
 /** Rechecked after waiting and immediately before writing. A grant never revives a closed or user-driver request. */
 export function refusal(run: Run | undefined, tool: string, driver: Settings["driver"], outside = false): string | undefined {
+	if (nativeChat(run)) {
+		if (!run!.open) return "This request has ended; send another message before anything more can change.";
+		if (!PAIR_TOOLS.includes(tool)) return undefined;
+	}
 	if (outside && !run) return "This tool call does not belong to a Pair request, so only reading is available.";
 	if (READ_TOOLS.includes(tool) || outside) {
 		return run?.purpose === "plan" && run.scope.step && run.scope.step !== "discuss"

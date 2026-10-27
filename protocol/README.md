@@ -296,6 +296,10 @@ Pair owns an always-loaded tool permission gate, including ordinary Pi before
 `src/permissions/`, not competing file and diff permission paths. Rules decide
 which files may be changed, including external targets and Pair-owned files.
 
+Talk retains ordinary Pi's tool loadout and instructions; task driver, approval
+and read-before-replace rules do not turn Talk into a task. The same permission
+policy, diff approvals and final unsaved-buffer/file-version checks still apply.
+
 Config is global `<agentDir>/extensions/pi-pair/config.json`, then trusted
 `<cwd>/.pi/extensions/pi-pair/config.json`, then ephemeral session/task grants.
 Options › Permissions displays the destination of settings and rule changes.
@@ -313,7 +317,7 @@ snapshots remain project-relative. Neither phase is a write grant.
 Normal `edit` and `write` retain Pi's tool definitions and mutation queue.
 After permission waits, the backend rechecks the originating request, exact
 input, resolved target, saved file and editor buffers. The displayed proposal
-must still match the actual bytes to write. Pair requests also retain model-read
+must still match the actual bytes to write. Task-scoped Pair requests also retain model-read
 versions and slice baselines: rereading does not rebase a newer user save.
 An unsafe operation fails without undoing earlier successful changes or
 revoking unrelated operations. New requests cannot inherit old tool authority.

@@ -8,7 +8,7 @@ import type { Snapshot } from "./core/precheck.ts";
 import { TALK, type Home } from "./view/routing.ts";
 
 /** plan: shape the plan, no source edits. work: the model writes. guide: the user writes and the model guides. feedback: assess saved changes.
- * progress: inspect only. ordinary: a message Pair did not start; reading only. */
+ * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 export type Scope = { subject?: string; task?: string; step?: "discuss" | "approve"; note?: string; approvalRevision?: number };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; changes: { path: string; why: string }[] };

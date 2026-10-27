@@ -8,6 +8,7 @@ import { checkWrite, openSlice, recordWrite, within } from "../effects.ts";
 import type { Run } from "../run.ts";
 import type { Shell } from "../shell.ts";
 import type { Permissions } from "./index.ts";
+import { nativeChat } from "./authority.ts";
 
 export function requireReadVersion(run: Run, target: string, name: string) {
 	if (existsSync(target) && run.reads.get(target) !== sha256(readFileSync(target))) {
@@ -16,7 +17,7 @@ export function requireReadVersion(run: Run, target: string, name: string) {
 }
 
 export function fileOperations(shell: Shell, permissions: Permissions, ctx: ExtensionContext, id: string, tool: "edit" | "write", params: unknown, signal?: AbortSignal, run?: Run) {
-  return run ? guardedOps(ctx, run, tool, (params as { path: string }).path, signal, id, params) : ordinaryOps(id, tool, params, signal);
+  return run && !nativeChat(run) ? guardedOps(ctx, run, tool, (params as { path: string }).path, signal, id, params) : ordinaryOps(id, tool, params, signal);
 function ordinaryOps(id: string, tool: "edit" | "write", params: unknown, signal?: AbortSignal) {
 		return {
 			readFile: async (target: string) => { signal?.throwIfAborted(); permissions.assertCall(id, tool, params, target); return readFile(target); },
