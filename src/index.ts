@@ -54,6 +54,7 @@ export default function (pi: ExtensionAPI) {
 		await shell.editor.connection;
 		if (otherPermissions) await permissions.noticeOther(ctx);
 		sync(ctx);
+		permissions.noticeUnavailable(ctx);
 		// Input precedes Pi's skill/template and image expansion; delivery is bound by id, not by the expanded words.
 		startingUser = event.messageType === "user" ? shell.runs.pending.find((run) => !run.custom)?.id : undefined;
 		if (shell.on || shell.runs.pending.length || shell.runs.serving) event.systemPromptOptions.selectedTools = pi.getActiveTools();

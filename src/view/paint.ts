@@ -7,11 +7,11 @@ export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 export const W = visibleWidth;
 export const safeText = (text: string) => stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
-export const fitTo = (text: string, width: number) => { const cut = truncateToWidth(text, Math.max(0, width)); return cut + " ".repeat(Math.max(0, width - W(cut))); };
+export const fitTo = (text: string, width: number) => { const cut = truncateToWidth(text.replace(/[\t\r\n]+/g, " "), Math.max(0, width)); return cut + " ".repeat(Math.max(0, width - W(cut))); };
 export const spread = (left: string, right: string, width: number) => W(left) + W(right) + 1 <= width ? left + " ".repeat(width - W(left) - W(right)) + right : fitTo(left, width);
 export const height = (lines: string[], rows: number) => [...lines.slice(0, rows), ...Array(Math.max(0, rows - lines.length)).fill("")];
 export const wrap = (text: string, width: number) => text ? wrapTextWithAnsi(text, Math.max(1, width)) : [""];
-export const LOGO = ["█▀█ ▄▀█ █ █▀█", "█▀▀ █▀█ █ █▀▄"];
+export const LOGO = ["█▀█ ▄▀█ █ █▀█", "█▀  █▀█ █ █▀▄"];
 const ORANGE = rgbColor(232, 151, 64);
 
 export type Paint = ReturnType<typeof painter>;

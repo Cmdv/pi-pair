@@ -67,7 +67,7 @@ test("queued prompts retain different homes and run one at a time without cancel
 	h.key("p");
 	assert.match(h.text(), /The task reply/); assert.doesNotMatch(h.text(), /The Work reply|The Talk reply/);
 	h.key("w"); assert.match(h.text(), /The Work reply/); assert.doesNotMatch(h.text(), /The task reply/);
-	h.key("t"); assert.match(h.text(), /The Work reply/); assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Talk reply/);
+	h.key("c"); assert.match(h.text(), /The Work reply/); assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Talk reply/);
 	assert.deepEqual(h.errors, []);
 });
 

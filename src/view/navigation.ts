@@ -7,9 +7,9 @@ export function scrollTop(top: number, chosen: number, rows: number, total: numb
 	return Math.max(0, Math.min(chosen < top ? chosen : chosen >= top + rows ? chosen - rows + 1 : top, total - rows));
 }
 /** A scrolling list, with Pi's track/thumb. Also used by modal lists. */
-export function scrolling(lines: string[], top: number, rows: number, width: number, thumbStyle: (text: string) => string, trackStyle: (text: string) => string) {
+export function scrolling(lines: string[], top: number, rows: number, width: number, thumbStyle: (text: string) => string, trackStyle: (text: string) => string, visible = true) {
 	const thumb = Math.max(1, Math.round(rows * rows / Math.max(1, lines.length))), from = Math.round((rows - thumb) * top / Math.max(1, lines.length - rows));
-	return height(lines.slice(top), rows).map((line, i) => fitTo(line, Math.max(0, width - 1)) + (lines.length <= rows ? " " : i >= from && i < from + thumb ? thumbStyle("┃") : trackStyle("│")));
+	return height(lines.slice(top), rows).map((line, i) => fitTo(line, Math.max(0, width - 1)) + (!visible || lines.length <= rows ? " " : i >= from && i < from + thumb ? thumbStyle("┃") : trackStyle("│")));
 }
 export function move(s: State, dir: "up" | "down" | "left" | "right") {
 	s.reveal = true;

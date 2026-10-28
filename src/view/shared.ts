@@ -1,7 +1,7 @@
 /** Shared sheets, item cards, buttons and headings. All page modules use these, not their own copies. */
 import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from "./paint.ts";
 import { isOn, type Ctx, type Nav, type Rect } from "./state.ts";
-const RESERVED = ["h", "p", "w", "l", "o", "t", "f", "b", "x", "i", "j", "k"];
+const RESERVED = ["h", "p", "w", "l", "o", "c", "f", "b", "x", "i", "j", "k"];
 export class Sheet {
 	lines: string[] = []; rects: Rect[] = []; side?: Sheet; split = 0; bottom = false;
 	add(lines: string[], id?: string, act?: () => void, expand?: () => void) { if (id) this.rects.push({ id, x: 0, y: this.lines.length, w: 999, h: lines.length, region: "page", act, expand }); this.lines.push(...lines); }

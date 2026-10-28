@@ -6,7 +6,7 @@ import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import * as store from "../src/core/store.ts";
 import { findTask, writeTask } from "../src/core/plan.ts";
 
-test("launch and Chat routing keep prompt focus, Pair colour and an overflowing scrollbar", async (t) => {
+test("launch and Chat routing keep prompt focus, Pair colour and an auto-hiding scrollbar", async (t) => {
 	const h = await harness(t, { pairOn: false, startPair: true, editor: true, seed: false });
 	await until(() => h.state.focus.at(-1) === false, "startup composer");
 	assert.match(h.text(), /Shift\+Esc back to Pair/);
@@ -20,19 +20,64 @@ test("launch and Chat routing keep prompt focus, Pair colour and an overflowing 
 		assert.equal(h.state.focus.at(-1), false);
 	} finally { blocked.release(); await running; await h.turn(); }
 	const userBg = backgroundAnsi(h.theme.colors.userMessageBg, h.theme.getColorMode());
-	assert.ok(h.draw().slice(2, -1).some((line) => line.includes(userBg)), "native user-message backgrounds");
+	assert.ok(h.draw().slice(2, -1).some((line) => line.includes(userBg)), "user prompts have a background");
 	assert.doesNotMatch(h.draw().join("\n"), /\x1b\]133;/, "embedded messages do not emit shell prompt zones");
 	await h.say("Markdown", [{ type: "text", text: "**Bold answer**\n\n```ts\nconst answer = 42;\n```" }]);
 	assert.match(h.text(), /Bold answer/); assert.doesNotMatch(h.text(), /\*\*Bold answer\*\*/);
 	await h.say("Read a missing file", [call("missing", "read", { path: "missing.txt" })]);
 	const errorBg = backgroundAnsi(h.theme.colors.toolErrorBg, h.theme.getColorMode());
-	assert.ok(h.draw().some((line) => line.includes(errorBg)), "failed tools have Pi's error background");
+	assert.ok(h.draw().every((line) => !line.includes(errorBg)), "tools stay compact without coloured boxes");
+	assert.match(h.text(), /✗ read missing\.txt/);
+	assert.doesNotMatch(h.text(), /⇥ expand|⇥ collapse/);
 	await h.say("Long reply", [{ type: "text", text: Array.from({ length: 70 }, (_, i) => `Reply line ${i}`).join("\n\n") }]);
 	const composer = h.draw(), header = composer.slice(0, 2);
-	assert.ok(composer.slice(2, -1).some((line) => line.includes(h.theme.fg("scrollbarThumb", "┃"))), "thumb is visible without scrolling, while composing at the bottom");
+	const thumb = () => h.draw().slice(2, -1).some((line) => line.includes(h.theme.fg("scrollbarThumb", "┃")));
+	assert.equal(thumb(), false, "following streamed content does not reveal the scrollbar");
 	h.key(KEY.focus);
 	assert.deepEqual(h.draw().slice(0, 2), header, "only the prompt fades, never Pair");
-	assert.ok(h.text().split("\n").slice(2, -1).some((line) => /[┃│]/.test(line.at(-2) ?? "")));
+	assert.equal(thumb(), false, "leaving the prompt does not reveal the scrollbar");
+	h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: -6 });
+	assert.equal(thumb(), true, "user scrolling reveals the scrollbar");
+	const renders = h.state.renders;
+	await new Promise((resolve) => setTimeout(resolve, 1100));
+	assert.ok(h.state.renders > renders, "idle scrollbar expiry requests a repaint");
+	assert.equal(thumb(), false, "Pi's one-second auto-hide applies even away from the bottom");
+	assert.deepEqual(h.errors, []);
+});
+
+test("Chat's c key takes priority over actions; Close moves to e", async (t) => {
+	const h = await harness(t, { place: "plan" });
+	h.key("c"); assert.match(h.text(), /\[Chat\]/); assert.notEqual(h.plan().closed, true);
+	h.key("p"); h.key("e"); await h.turn(); assert.equal(h.plan().closed, true);
+});
+
+test("a whole tool row expands on the first click from the composer and Tab collapses it", async (t) => {
+	const h = await harness(t, { seed: false });
+	await h.say("Read the file", [call("clickable", "read", { path: "a.txt" })]);
+	assert.doesNotMatch(h.text(), /before/);
+	h.key("i");
+	const y = h.text().split("\n").findIndex((line) => line.includes("✓ read a.txt"));
+	assert.ok(y >= 0);
+	h.mouse({ type: "click", button: "left", x: 120, y }); await h.turn();
+	assert.match(h.text(), /before/);
+	h.key(KEY.tab); assert.doesNotMatch(h.text(), /before/);
+	assert.deepEqual(h.errors, []);
+});
+
+test("multiline tool summaries cannot spill into the footer or prompt while scrolling", async (t) => {
+	const h = await harness(t, { seed: false });
+	await h.say("Run a multiline command", [call("multiline", "bash", { command: "printf\t'first line\\nsecond line\\n'\nprintf 'done\\n'\nfalse" })]);
+	assert.equal(h.result("multiline").isError, true);
+	const validRows = () => {
+		const rows = h.draw();
+		assert.ok(rows.every((line) => !/[\t\r\n]/.test(line)), "every returned row is exactly one physical terminal row");
+		assert.ok(rows.every((line) => visibleWidth(line) <= 130));
+		assert.match(h.text().split("\n").at(-1)!, /sends to Chat/);
+	};
+	validRows(); h.key("i"); validRows(); h.key(KEY.focus); validRows();
+	h.key(KEY.tab); validRows();
+	h.resize(14); h.draw(); h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: -4 }); validRows();
+	h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 20 }); validRows();
 	assert.deepEqual(h.errors, []);
 });
 
@@ -217,7 +262,7 @@ test("a new work carries its whole first request to its own session, once, after
 	await h.pick("Start with this style");
 	const entry = store.entries(h.cwd).find((item) => !item.onPlan)!;
 	assert.equal(entry.title, "Work title"); assert.equal(entry.kind, "work");
-	h.key("t"); assert.match(h.text(), /Keep this second line too/);
+	h.key("c"); assert.match(h.text(), /Keep this second line too/);
 	assert.equal(h.session.messages.filter((message: any) => message.role === "custom" && message.content === "Work title\nKeep this second line too.").length, 1);
 	assert.deepEqual(h.errors, []);
 });

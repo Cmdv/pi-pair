@@ -27,6 +27,38 @@ inspect the model's changes without another chat frontend or permission system.
    installed packages. An [editor integration](#editors) is optional and installed
    separately; match the backend and editor revisions.
 
+### Extension compatibility
+
+Talk keeps ordinary Pi's tools and instructions, including extension tools.
+Task-scoped requests still restrict unsupported tools to preserve their permission
+boundary. Before an affected task request, a non-blocking warning names those
+tools; details appear in Options while that request is active. Newly registered
+unsupported tools trigger another warning. The warning neither enables blocked
+tools nor changes another extension's permission rules.
+
+ACP's `compress`, `decompress`, `search_context` and `acp_status` tools from
+`npm:billion-context` are supported in task-scoped requests. They use the same
+per-tool permission rules as pi-permission-system, not a separate ACP switch or
+Options control. Merge entries into the existing `permission` object in either
+`~/.pi/agent/extensions/pi-pair/config.json` (global) or
+`<project>/.pi/extensions/pi-pair/config.json` (trusted project):
+
+```json
+{
+  "permission": {
+    "compress": "allow",
+    "decompress": "allow",
+    "search_context": "allow",
+    "acp_status": "allow"
+  }
+}
+```
+
+Existing `allow`/`ask`/`deny`, Yolo and scope-override semantics still apply.
+ACP delegation and unrelated unsupported tools remain blocked. Task requests
+must omit `decompress.toFile`: arbitrary file export would bypass Pair's edit
+and diff safeguards; restoring context itself is supported.
+
 ### Optional permission policy
 
 Pair works **without a permission extension**. A user who wants additional tool
@@ -72,10 +104,12 @@ still stops a running model; use **`b`** to navigate back while it runs. Dialogs
 forms and filters retain their own input. `/` and Ctrl+/ no longer switch focus.
 **Ctrl+Alt+/** still switches between Pair and native Pi chat.
 
-Chat shows this Pi session with Pi's user-message backgrounds and Markdown
-formatting. Tool details still expand with Tab, with pending/success/error
-backgrounds. Its scrollbar stays visible whenever content overflows, even at the
-bottom while composing. The navigation shortcut remains **`t`** (Cha**t**).
+Chat highlights user prompts and model replies with separate backgrounds and
+labels Plan, Work and Learn context in each message header. Tool calls stay on
+one unboxed line with status icons. Click the row, or select it and press Tab,
+to expand/collapse its full input and output. Collapsed paths use non-link
+breadcrumbs; expanding restores the original paths and their terminal links. Replies keep Markdown formatting. Its scrollbar appears while scrolling and hides after one second
+of inactivity, matching Pi's auto mode. The Chat navigation shortcut is **`c`**.
 
 Shift+Esc needs a terminal that reports modified Escape distinctly. The VS Code
 companion supplies that sequence for its own terminals. In Emacs, Pair navigation

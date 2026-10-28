@@ -16,13 +16,78 @@ const commandPolicy = { permission: { "*": "allow" as const, bash: "ask" as cons
 const request = (): PermissionRequest => ({ tool: "bash", what: "printf hello", home: "Task 4", task: true, why: "Check it.", input: { command: "printf hello" }, parts: [], trusted: true, count: () => 1,
 	checks: [{ surface: "bash", value: "printf hello", patterns: ["printf hello"], result: { toolName: "bash", state: "ask", source: "bash", origin: "global", matchedPattern: "*" } }] });
 
+test("ACP context tools use normal JSON policy without granting delegation or file-write authority", async (t) => {
+	for (const action of ["allow", "deny"] as const) await t.test(action, async (t) => {
+		const executions: string[] = [];
+		const h = await harness(t, { permissionConfig: { permission: { "*": "allow", compress: action }, yoloMode: true }, extensions: [(pi) => {
+			const register = (name: string) => pi.registerTool({ name, label: name, description: "ACP fixture", parameters: Type.Object({ toFile: Type.Optional(Type.String()) }),
+				execute: async () => { executions.push(name); return { content: [{ type: "text", text: "Context managed." }], details: undefined }; } });
+			for (const name of ["compress", "decompress", "acp_status", "acp_delegate", "unclassified_tool"]) register(name);
+			// The inline fixture stands in for the installed npm package's provenance.
+			const source = () => { for (const tool of pi.getAllTools()) if (["compress", "decompress", "acp_status", "search_context", "acp_delegate", "unclassified_tool"].includes(tool.name))
+				Object.assign(tool.sourceInfo, { source: action === "allow" ? "npm:billion-context" : "npm:billion-context@0.1.208", path: "/node_modules/billion-context/dist/agent/pi-native.js" }); };
+			pi.on("session_start", source);
+			pi.registerCommand("add-acp-context-tool", { description: "Late ACP registration", handler: async () => { register("search_context"); source(); } });
+		}] });
+		h.setSettings({ driver: "user" });
+		await h.say("Manage context while I write", [call("context", "compress"), call("restore", "decompress"), call("status", "acp_status"),
+			call("export", "decompress", { toFile: "a.txt" }), call("delegate", "acp_delegate"), call("unknown", "unclassified_tool"), call("edit", "write", { path: "a.txt", content: "Overwritten" })]);
+		assert.equal(h.result("context").isError, action === "deny");
+		if (action === "deny") assert.match(JSON.stringify(h.result("context")), /Permission denied: compress/);
+		assert.equal(h.result("restore").isError, false); assert.equal(h.result("status").isError, false);
+		for (const id of ["export", "delegate", "unknown", "edit"]) assert.equal(h.result(id).isError, true);
+		assert.match(JSON.stringify(h.result("export")), /omit toFile/);
+		assert.equal(h.read("a.txt"), "before\n");
+		assert.deepEqual(executions, action === "allow" ? ["compress", "decompress", "acp_status"] : ["decompress", "acp_status"]);
+		assert.ok(h.state.tools[0].includes("compress")); assert.ok(h.state.tools[0].includes("decompress"));
+		assert.ok(!h.state.tools[0].includes("acp_delegate"));
+		const warning = h.notices.filter((text) => text.startsWith("Pair compatibility warning")).join("\n");
+		assert.match(warning, /acp_delegate/); assert.doesNotMatch(warning, /compress|acp_status/);
+		await h.command("/add-acp-context-tool");
+		await h.say("Search context", [call("late", "search_context")]);
+		assert.equal(h.result("late").isError, false); assert.ok(h.state.tools.at(-1)!.includes("search_context"));
+		assert.deepEqual(h.errors, []);
+	});
+});
+
+test("unsupported extension tools warn once before Pair runs, stay blocked, and work again outside Pair", async (t) => {
+	let executions = 0;
+	const h = await harness(t, { pairOn: false, extensions: [(pi) => {
+		const register = (name: string) => pi.registerTool({ name, label: name, description: "An external context tool", parameters: Type.Object({}),
+			execute: async () => { executions++; return { content: [{ type: "text", text: "Context managed." }], details: undefined }; } });
+		register("compress"); register("acp_status");
+		pi.on("before_agent_start", (_event, ctx) => { ctx.ui.select = async () => { throw new Error("Compatibility warnings must not block on a dialog."); }; });
+		pi.registerCommand("add-context-tool", { description: "Register a context tool late", handler: async () => { register("search_context"); } });
+	}] });
+	const warnings = () => h.notices.filter((title) => title.startsWith("Pair compatibility warning"));
+	await h.say("Ordinary Pi", [call("ordinary-context", "compress")]);
+	assert.equal(h.result("ordinary-context").isError, false); assert.deepEqual(warnings(), []);
+	await h.command("/pair"); h.key(KEY.focus); h.key("w");
+	await h.say("A Pair request", [call("blocked-context", "compress")]);
+	assert.equal(h.result("blocked-context").isError, true); assert.equal(executions, 1);
+	assert.equal(warnings().length, 1); assert.match(warnings()[0], /compress, acp_status/);
+	assert.match(warnings()[0], /Task-scoped requests/);
+	assert.doesNotMatch(warnings()[0], /Close Pair/);
+	assert.ok(!h.state.tools.at(-1)!.includes("compress"));
+	assert.doesNotMatch(h.text(), /extension tools unavailable/);
+	await h.say("Another Pair request"); assert.equal(warnings().length, 1);
+	await h.command("/add-context-tool");
+	await h.say("A newly registered tool", [call("blocked-search", "search_context")]);
+	assert.equal(h.result("blocked-search").isError, true); assert.equal(executions, 1);
+	assert.equal(warnings().length, 2); assert.match(warnings()[1], /search_context/);
+	h.key(KEY.toggle);
+	await h.say("Ordinary Pi again", [call("restored-context", "compress")]);
+	assert.equal(h.result("restored-context").isError, false); assert.equal(executions, 2);
+	assert.equal(warnings().length, 2); assert.deepEqual(h.errors, []);
+});
+
 test("Talk keeps ordinary Pi tools and diff approvals without a task contract or read-before-write rule", async (t) => {
 	let executions = 0;
 	const h = await harness(t, { permissionConfig: reviewPolicy, extensions: [(pi) => {
 		pi.registerTool({ name: "compress", label: "compress", description: "External context tool", parameters: Type.Object({}),
 			execute: async () => { executions++; return { content: [{ type: "text", text: "Context managed." }], details: undefined }; } });
 	}] });
-	h.key("t"); h.setSettings({ driver: "user" });
+	h.key("c"); h.setSettings({ driver: "user" });
 	h.state.script = [[call("talk-context", "compress"), call("talk-write", "write", { path: "a.txt", content: "Talk edit\n" })], [said("Finished.")]];
 	const pending = h.session.prompt("Make a change from Talk");
 	await until(() => h.dialogText().includes("⚠ asking"));
@@ -31,6 +96,13 @@ test("Talk keeps ordinary Pi tools and diff approvals without a task contract or
 	assert.equal(executions, 1); assert.equal(h.result("talk-write").isError, false);
 	assert.equal(h.read("a.txt"), "Talk edit\n"); assert.deepEqual(h.state.contracts, []);
 	assert.equal(h.notices.some((text) => text.startsWith("Pair compatibility warning")), false);
+	assert.deepEqual(h.errors, []);
+});
+
+test("Pair's own tools and built-ins do not trigger an extension compatibility warning", async (t) => {
+	const h = await harness(t);
+	await h.say("A normal Pair request");
+	assert.equal(h.notices.some((title) => title.startsWith("Pair compatibility warning")), false);
 	assert.deepEqual(h.errors, []);
 });
 

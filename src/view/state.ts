@@ -1,6 +1,6 @@
 /** The view's state, separate from plans and work. No plan content is kept here. */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import type { Editor, Input } from "@earendil-works/pi-tui";
+import type { Editor, Input, ScrollView } from "@earendil-works/pi-tui";
 import type { Answers, Question } from "../ask.ts";
 import type { Shell } from "../shell.ts";
 import type { Entry } from "../core/store.ts";
@@ -18,7 +18,7 @@ export type Modal = Ask
 	| { kind: "keys"; here: [string, string][] };
 export type State = {
 	place: Place; task?: string; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
-	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; filters: Partial<Record<Place, Filter>>;
+	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; chatScrollbar: ScrollView; filters: Partial<Record<Place, Filter>>;
 	/** Bring the cursor into view after navigation, not while the user scrolls to read. */
 	reveal?: boolean;
 	error?: { text: string; prompt: boolean; top: number; end: number };
@@ -27,7 +27,7 @@ export type State = {
 	permissionScope?: import("../permissions/config/store.ts").ConfigScope;
 	ask?: Ask; style?: { back: Place; then: () => unknown; cancel?: () => void };
 };
-export type Ctx = { p: Paint; t: Theme; s: State; w: number; shell: Shell; ctx: ExtensionContext; permissions: import("../permissions/index.ts").Permissions };
+export type Ctx = { redraw(): void; p: Paint; t: Theme; s: State; w: number; shell: Shell; ctx: ExtensionContext; permissions: import("../permissions/index.ts").Permissions };
 export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;

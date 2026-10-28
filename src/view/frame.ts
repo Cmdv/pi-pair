@@ -27,7 +27,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	if (!s.modal && !c.permissions.count && (s.place === "talk" || s.place === "task" || s.place === "notes" || showsItem(pc))) s.unread.delete(pageKey(s.place, s.task));
 	const parts = PLACES.map(([place, label], i) => {
 		const selected = s.place === place || PARENT[s.place] === place;
-		return { place, text: unreadPlace(s.unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${hot(pc, label, place === "talk" ? 3 : 0, "muted")}${i < PLACES.length - 1 ? " " : ""}` };
+		return { place, text: unreadPlace(s.unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${hot(pc, label, 0, "muted")}${i < PLACES.length - 1 ? " " : ""}` };
 	});
 	const tabs = parts.map((part) => part.text).join(" ");
 	let x = w - 2 - W(tabs);
@@ -49,6 +49,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	const navRects: Rect[] = [];
 	const lane = (part: Sheet, name: string, left: number, width: number) => {
 		const key = scrollKey(pc, name), chosen = part.rects.find((r) => r.id === s.sel[s.place]), last = Math.max(0, part.lines.length - bodyH);
+		const initial = s.scroll[key] === undefined;
 		let first = s.scroll[key] ?? (part.bottom ? last : 0);
 		if (part.bottom && first === s.scroll[`${key}:end`]) first = last;
 		if (s.reveal && chosen) {
@@ -61,9 +62,16 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 			navRects.push(hit);
 			if (r.w === 0 || hit.y < 2 + bodyH && hit.y + r.h > 2) rects.push({ ...hit, y: Math.max(2, hit.y), h: Math.min(hit.y + r.h, 2 + bodyH) - Math.max(2, hit.y) });
 		}
+		if (s.place === "talk") {
+			// Pair owns the offsets; Pi's ScrollView supplies its native activity/auto-hide policy.
+			s.chatScrollbar.updateLayout(part.lines.length, bodyH, c.redraw);
+			if (initial) { s.chatScrollbar.setScrollbar("hidden"); s.chatScrollbar.scrollToEnd(); }
+			s.chatScrollbar.setScrollbar("auto");
+			s.chatScrollbar.scrollTo(first);
+		}
 		if (last) {
 			rects.push({ id: `scroll:${name}`, x: left + width, y: 2, w: 1, h: bodyH, region: "page" });
-			return scrolling(part.lines, first, bodyH, width + 1, (text) => t.fg("scrollbarThumb", text), (text) => t.fg("scrollbarTrack", text));
+			return scrolling(part.lines, first, bodyH, width + 1, (text) => t.fg("scrollbarThumb", text), (text) => t.fg("scrollbarTrack", text), s.place !== "talk" || s.chatScrollbar.isScrollbarVisible);
 		}
 		return height(part.lines, bodyH).map((line) => fitTo(line, width) + (sheet.side && name === "main" ? p.fg("borderMuted", "│") : " "));
 	};
@@ -96,7 +104,7 @@ export function frame(c: Ctx, nav: Nav, h: number): string[] {
 	if (actual.error) { actual.error.top = s.scroll.modal ?? 0; actual.error.end = s.scroll["modal:end"] ?? 0; }
 	const to = safeText(sendsTo(atPage(c), ctx.ui.getEditorText(), s.pending?.label)), verb = busy || shell.queue.length ? "queues for" : "sends to", tone = busy ? "warning" : "accent";
 	const label = s.prompt ? `${t.bg("selectedBg", t.fg(tone, t.bold(` ⏎ ${verb} `)))}${t.bg("selectedBg", t.fg("text", `${to} `))}` : ` ${t.fg(tone, `⏎ ${verb}`)} ${t.fg("text", to)}`;
-	const hint = s.prompt ? t.fg("dim", "Shift+Esc back to Pair") : s.modal && s.modal.kind !== "keys" || filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : `${t.fg("muted", "i prompt · ")}${t.bold(t.fg("error", "k"))}${t.fg("muted", "eys")}`;
+	const hint = c.permissions.compatibility && !s.prompt && !s.modal ? t.fg("warning", "⚠ extension tools unavailable · o Options") : s.prompt ? t.fg("dim", "Shift+Esc back to Pair") : s.modal && s.modal.kind !== "keys" || filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : `${t.fg("muted", "i prompt · ")}${t.bold(t.fg("error", "k"))}${t.fg("muted", "eys")}`;
 	out.push(p.band(spread(label, `${hint}  `, w), w, "customMessageBg", "selectedBg"));
 	return out.map((line) => fitTo(line, w));
 }

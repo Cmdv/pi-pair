@@ -1,4 +1,4 @@
-import { getAgentDir, type ExtensionAPI, type ExtensionContext, type SourceInfo, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { PathNormalizer } from "./path/path-normalizer.ts";
 import { contentText } from "../core/conversation.ts";
 import type { Run } from "../run.ts";
@@ -32,10 +32,16 @@ export class Permissions {
   private input?: (ctx: ExtensionContext, label: string, signal: AbortSignal) => Promise<string | undefined>;
   private preview?: (ctx: ExtensionContext, proposal: Proposal, task: string | null, signal: AbortSignal) => Promise<() => Promise<void>>;
   private coexistenceSeen = false;
+  private readonly unavailableSeen = new Set<string>();
   private loadout?: string[];
   changed = () => {};
   get count() { return this.waiting.length; }
   get home() { return this.waiting[0]?.request.home; }
+  get compatibility() {
+    const run = this.shell.runs.serving ?? this.shell.runs.pending[0];
+    if (!run || nativeChat(run)) return undefined;
+    return this.unavailableSeen.size ? `Pair compatibility warning\n\nPair's permission boundary keeps these other extension tools unavailable: ${[...this.unavailableSeen].join(", ")}.\n\nTask-scoped requests cannot use features that depend on these tools. Talk retains ordinary Pi's tools. This warning does not change any permission rules.` : undefined;
+  }
 
   constructor(pi: ExtensionAPI, shell: Shell, agentDir = getAgentDir()) { this.pi = pi; this.shell = shell; this.agentDir = agentDir; }
   connect(ui: { input: NonNullable<Permissions["input"]>; preview: NonNullable<Permissions["preview"]> }) { this.input = ui.input; this.preview = ui.preview; }
@@ -44,16 +50,25 @@ export class Permissions {
     return this.store;
   }
   private origin(name: string) { return this.pi.getAllTools().find((tool) => tool.name === name)?.sourceInfo; }
-  private kept(info?: SourceInfo) { return !!info && (info.source === "npm:pi-web-access" || info.path.split(/[\\/]/).includes("pi-web-access")); }
+  private contextTool(name: string) {
+    const source = this.origin(name)?.source;
+    return ["compress", "decompress", "search_context", "acp_status"].includes(name)
+      && !!source && (source === "npm:billion-context" || source.startsWith("npm:billion-context@"));
+  }
+  private kept(name: string) {
+    const info = this.origin(name);
+    return !!info && (info.source === "npm:pi-web-access" || info.path.split(/[\\/]/).includes("pi-web-access") || this.contextTool(name));
+  }
   private supported(name: string) {
     const origin = this.origin(name), own = this.origin("pair_ask");
     return !!own?.path && origin?.path === own.path && (PAIR_TOOLS.includes(name) || [...READ_TOOLS, "edit", "write", "bash"].includes(name))
-      || ["grep", "find", "ls", "bash"].includes(name) && origin?.source === "builtin" || this.kept(origin);
+      || ["grep", "find", "ls", "bash"].includes(name) && origin?.source === "builtin" || this.kept(name);
   }
   refusal(cwd: string, tool: string, run: Run | undefined) {
     if (!run && !this.shell.on) return undefined;
     if (!nativeChat(run) && !this.supported(tool)) return `${tool} is not available for this Pair request.`;
-    return refusal(run, tool, this.shell.settings(cwd).driver, tool === "bash" || this.kept(this.origin(tool)));
+    if (this.contextTool(tool)) return run && !run.open ? "This request has ended; send another message before managing its context." : undefined;
+    return refusal(run, tool, this.shell.settings(cwd).driver, tool === "bash" || this.kept(tool));
   }
   requireRun(cwd: string, id: string, tool: string): Run {
     const run = this.receipts.get(id)?.run ?? this.shell.runs.ownerOf(id), why = this.refusal(cwd, tool, run);
@@ -71,7 +86,7 @@ export class Permissions {
     this.loadout ??= shell.tools ?? pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name));
     if (!shell.tools) { shell.tools = this.loadout; shell.persist(); }
     if (!run || nativeChat(run)) { pi.setActiveTools(this.loadout); return; }
-    const wanted = [...READ_TOOLS, "bash", ...[...this.loadout, ...pi.getActiveTools()].filter((name) => this.kept(this.origin(name)))], purpose = run?.purpose ?? "ordinary";
+    const wanted = [...READ_TOOLS, "bash", ...[...this.loadout, ...pi.getActiveTools()].filter((name) => this.kept(name))], purpose = run?.purpose ?? "ordinary";
     if (purpose !== "progress") wanted.push("pair_ask");
     if (run?.scope.subject?.startsWith("plan:")) wanted.push("pair_read_task");
     if (purpose === "plan") wanted.push("pair_plan_write");
@@ -90,7 +105,7 @@ export class Permissions {
   reset(clearSession = true) {
     this.generation++; this.lifetime.abort(); this.lifetime = new AbortController();
     for (const item of this.waiting.splice(0)) item.resolve({ kind: "no" });
-    if (clearSession) { this.store = undefined; this.grants.clear(); }
+    if (clearSession) { this.store = undefined; this.grants.clear(); this.unavailableSeen.clear(); }
     this.receipts.clear(); this.loadout = undefined; this.showing = false; this.changed();
   }
   release(id: string) { this.receipts.delete(id); }
@@ -148,6 +163,9 @@ export class Permissions {
       const why = this.refusal(ctx.cwd, event.toolName, run);
       if (why) return { block: true, reason: why };
       const input: Record<string, unknown> = structuredClone(event.input);
+      if ((run || this.shell.on) && !nativeChat(run) && this.contextTool(event.toolName) && event.toolName === "decompress" && typeof input.toFile === "string" && input.toFile.trim()) {
+        return { block: true, reason: "ACP file export is unavailable in Pair task requests; omit toFile to restore into context." };
+      }
       const hash = inputDigest(input), config = this.config(ctx); config.refresh();
       const analysis = await analyze(config, event.toolName, input, this.rules(ctx, run));
       signal.throwIfAborted();
@@ -225,6 +243,15 @@ export class Permissions {
     if (receipt.version !== undefined && path !== undefined && receipt.version !== fileVersion(receipt.cwd, path)) throw new Error("The file changed after permission was checked. Nothing was saved; read it again and ask again.");
     if (receipt.proposal) verifyProposal(receipt.proposal, path, content);
     return receipt.signal;
+  }
+  noticeUnavailable(ctx: ExtensionContext) {
+    const run = this.shell.runs.serving ?? this.shell.runs.pending[0];
+    if (!ctx.hasUI || !run || nativeChat(run)) return;
+    const tools = this.pi.getAllTools().filter(({ name, sourceInfo }) => sourceInfo.source !== "builtin" && !this.supported(name) && !this.unavailableSeen.has(name)).map(({ name }) => name);
+    if (!tools.length) return;
+    for (const name of tools) this.unavailableSeen.add(name);
+    ctx.ui.notify(this.compatibility!, "warning");
+    this.changed();
   }
   async noticeOther(ctx: ExtensionContext) {
     if (this.coexistenceSeen || !ctx.hasUI) return;

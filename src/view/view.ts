@@ -1,7 +1,7 @@
 /** Pair's non-capturing overlay. Pi keeps its prompt; raw keys route to Pair only while it owns them and no Pi dialog is up. */
 import { relative } from "node:path";
 import { getSelectListTheme, generateUnifiedPatch, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Editor, Input, Key, matchesKey, parseKey, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { Editor, Input, ScrollView, Key, matchesKey, parseKey, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { open as openInEditor, diff as showDiff, closeDiff, pairFocus } from "../adapter.ts";
 import { approved, answerQuestions, completeTask, findTask, nextTask, openQuestions, reopenTask, setClosed, workable } from "../core/plan.ts";
 import { projectFiles } from "../core/fs.ts";
@@ -24,13 +24,13 @@ import { mutePrompt } from "./prompt.ts";
 export type PairView = ReturnType<typeof createView>;
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
-const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: true, frame: 0, rects: [], navRects: [], scroll: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
+const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: true, frame: 0, rects: [], navRects: [], scroll: {}, chatScrollbar: new ScrollView({ render: () => [], invalidate() {} }, { follow: "end", scrollbar: "auto" }), filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
 export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../permissions/index.ts").Permissions) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
 	let followed: string | undefined, promptBeforeDialog = false, activated = false, restorePrompt: (() => void) | undefined;
 	let focusConnection: typeof shell.editor.connection | undefined, reportedNavigation: boolean | undefined;
-	const c = (width = last.w): Ctx => ({ p: painter(ctx!.ui.theme, !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
+	const c = (width = last.w): Ctx => ({ redraw, p: painter(ctx!.ui.theme, !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
 	function redraw() {
 		if (!tui) return;
 		const connection = shell.editor.connection, navigation = shell.on && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing;
@@ -239,8 +239,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (dir) move(s, dir);
 		else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => activate(s.rects.find((r) => r.region === "page" && r.id === s.sel[s.place]), matchesKey(data, Key.tab)));
 		else if (/^[a-z0-9]$/.test(data)) {
-			const option = s.navRects.find((r) => r.key === data);
-			if (option) run(() => activate(option)); else { const place = PLACES.find(([place]) => place[0] === data); if (place) visit(place[0]); }
+			const place = PLACES.find(([, label]) => label[0].toLowerCase() === data);
+			if (place) visit(place[0]);
+			else { const option = s.navRects.find((r) => r.key === data); if (option) run(() => activate(option)); }
 		}
 		followNote(); redraw(); return true;
 	}
@@ -263,7 +264,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (event.type === "click" && event.button === "left") { if (rect?.id === "opt:0") dismissError(); else if (rect?.id === "modal-scroll") s.error.top = Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.error.end); }
 			redraw(); return { handled: true };
 		}
-		if (s.prompt && event.type === "click") { toPrompt(false); return { handled: true }; }
+		if (s.prompt && event.type === "click") { toPrompt(false); if (s.place !== "talk") return { handled: true }; }
 		if (event.type === "wheel") {
 			const by = event.wheelDelta ?? 0;
 			if (isListModal(s.modal)) listScroll(by);
@@ -283,8 +284,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function render(width: number) { if (!ctx || !tui) return []; last = { w: width, h: chatRows(tui, ctx.ui.getEditorText()) }; const lines = frame(c(width), nav, last.h); queueMicrotask(followNote); return lines; }
 	function show() { activated = true; shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(true); sync(ctx!); redraw(); }
-	function hide() { shell.on = false; shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restorePrompt?.(); restorePrompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function hide() { shell.on = false; s.chatScrollbar.setScrollbar("hidden"); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function dispose() { s.chatScrollbar.setScrollbar("hidden"); s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restorePrompt?.(); restorePrompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
 	permissions.changed = redraw;
 	shell.problem = failed;

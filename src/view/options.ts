@@ -9,6 +9,7 @@ import { Sheet, chips, chip } from "./shared.ts";
 export function optionsPage(c: Ctx, nav: Nav): Sheet {
 	const { p, w, shell, ctx, s } = c, sheet = new Sheet(), settings = shell.settings(ctx.cwd), ic = { ...c, w: w - 4 };
 	sheet.add([` ${p.grad("Options", "text", "accent")}`, ""]);
+	if (c.permissions.compatibility) sheet.add([...safeText(c.permissions.compatibility).split("\n").flatMap((line) => wrap(p.fg("warning", line), w - 2).map((text) => ` ${text}`)), ""]);
 	if (s.style) { chips(c, sheet, ["Start with this style", "Back"], (label) => nav.work(label)); sheet.add([""]); }
 	const pairing = new Sheet();
 	setting(ic, pairing, "Who writes", "who", ["Model writes", "You write"], settings.driver === "user" ? 1 : 0,

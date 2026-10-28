@@ -1,24 +1,20 @@
 /** Chat uses Pi's message styling; page panes keep their compact words-only slice. */
-import { getMarkdownTheme, UserMessageComponent } from "@earendil-works/pi-coding-agent";
-import { Markdown, stripTerminalSequences, type Component } from "@earendil-works/pi-tui";
+import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Markdown, stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { Said } from "../core/conversation.ts";
 import { fitTo, wrap, SPIN, safeText } from "./paint.ts";
 import { Sheet, bar, section } from "./shared.ts";
-import type { Ctx, Nav } from "./state.ts";
+import { PLACES, PARENT, type Ctx, type Nav } from "./state.ts";
 
 export const words = (item: Said) => item.kind === "said" || item.kind === "request";
-const messages = new WeakMap<Said, { theme: Ctx["t"]; component: Component }>();
+const messages = new WeakMap<Said, { theme: Ctx["t"]; component: Markdown }>();
 function chatLines(c: Ctx, item: Said, width: number): string[] {
 	let cached = messages.get(item);
 	if (!cached || cached.theme !== c.t) {
-		cached = { theme: c.t, component: item.who === "You" ? new UserMessageComponent(safeText(item.text)) : new Markdown(safeText(item.text).trim(), 1, 0, getMarkdownTheme()) };
+		cached = { theme: c.t, component: new Markdown(safeText(item.text).trim(), 1, 0, getMarkdownTheme()) };
 		messages.set(item, cached);
 	}
-	// Pi strips shell zones before overlay composition; our embedded messages must do the same.
-	return cached.component.render(width).map((line) => {
-		const clean = line.replace(/\x1b\]133;[ABC]\x07/g, "");
-		return c.p.active ? clean : c.t.fg("dim", stripTerminalSequences(clean));
-	});
+	return cached.component.render(width).map((line) => c.p.active ? line : c.t.fg("dim", stripTerminalSequences(line)));
 }
 export function talkLines(c: Ctx, item: Said, w: number): string[] {
 	const { p } = c, tone = item.who === "Model" ? "accent" : item.who === "You" ? "success" : "warning", g = ` ${p.fg(tone, "│")}`;
@@ -30,19 +26,34 @@ export function conversation(c: Ctx, nav: Nav, key: string | undefined, w: numbe
 	if (!items.length) sheet.add([` ${p.fg("dim", "Nothing said yet.")}`, ""]);
 	for (const item of items) {
 		const id = `talk:${item.id}`, open = s.open.has(id), toggle = !key && item.detail ? () => nav.toggle(id) : undefined;
-		const more = toggle && !open ? p.fg("dim", `  ⇥ ${item.kind === "tool" ? "input and output" : item.kind === "thinking" ? "all of it" : "what Pair sent"}`) : "";
-		const where = key ? "" : p.fg("dim", `  · ${safeText(item.home.label)}`);
-		const native = !key && words(item);
-		const lines = native ? chatLines(c, item, w) : words(item) ? talkLines(c, item, w) : [` ${p.fg("borderMuted", "│")} ${item.kind === "thinking" ? p.fg("muted", "… thinking") : `${p.fg("muted", item.kind === "tool" ? "⚙" : "·")} ${p.fg("text", safeText(item.text))}`}`];
-		if (!native) lines[0] = fitTo(lines[0] + more + where, w);
-		else if (toggle) lines.unshift(fitTo(` ${more}${where}`, w));
+		const place = PLACES.find(([place]) => place === (PARENT[item.home.place] ?? item.home.place))?.[1] ?? "Chat";
+		const label = safeText(item.home.label).replace(/^Lesson\b/, "Learn");
+		const context = item.home.key === "talk" ? "" : label === place || label.startsWith(`${place} · `) ? label : `${place} · ${label}`;
+		const card = !key && words(item), marker = toggle ? bar(c, id) : " ";
+		let lines: string[];
+		if (card) {
+			const badge = context ? p.bg("selectedBg", p.fg(place === "Work" ? "warning" : place === "Learn" ? "success" : "accent", p.bold(` ${context} `))) : "";
+			const heading = `${marker}${p.bold(p.fg(item.who === "You" ? "success" : "accent", item.who))}${badge ? `  ${badge}` : ""}${item.kind === "request" ? p.fg("dim", " · Pair request") : ""}`;
+			if (sheet.lines.at(-1) !== "") sheet.add([""]);
+			lines = ["", fitTo(heading, w), "", ...chatLines(c, item, w)];
+		} else if (words(item)) lines = talkLines(c, item, w);
+		else {
+			const icon = item.kind === "thinking" ? "…" : item.kind === "tool" ? item.toolState === "error" ? "✗" : item.toolState === "success" ? "✓" : "⚙" : "·";
+			const tone = item.toolState === "error" ? "error" : item.kind === "tool" && !item.toolState ? "warning" : "muted";
+			// Breadcrumbs stop terminal path auto-linking from stealing collapsed-row clicks.
+			const text = toggle && !open ? safeText(item.text).replace(/[\\/]/g, " › ") : safeText(item.text);
+			lines = [fitTo(`${marker} ${p.fg(tone, icon)} ${p.fg("muted", text)}`, w)];
+		}
 		if (open && item.detail && !key) lines.push(...safeText(item.detail).split("\n").flatMap((text) => wrap(p.fg("dim", text), w - 6).map((line) => `   ${p.fg("borderMuted", "┊")} ${line}`)));
-		const drawn = lines.map((line, i) => toggle && (!native || i === 0) ? bar(c, id) + line.slice(1) : line);
-		const background = item.toolState === "error" ? "toolErrorBg" : item.toolState === "success" ? "toolSuccessBg" : "toolPendingBg";
-		sheet.add([...(!key && item.kind === "tool" ? drawn.map((line) => c.t.bg(background, fitTo(line, w))) : drawn), ...(words(item) ? [""] : [])], toggle ? id : undefined, toggle, toggle);
+		const background = item.who === "You" ? "userMessageBg" : "customMessageBg";
+		const drawn = card ? [...lines, ""].map((line) => p.bg(background, fitTo(line, w))) : lines;
+		sheet.add([...drawn, ...(words(item) ? [""] : [])], toggle ? id : undefined, toggle, toggle);
 	}
 	const running = shell.runs.serving ?? shell.runs.pending[0];
-	if (running?.open && (!key || running.home.key === key)) sheet.add(wrap(p.fg("warning", `${SPIN[s.frame % 10]} working${running.purpose === "plan" && running.scope.step === "approve" ? " · building the task from your answers and conversation" : key ? "…" : ` · ${safeText(running.home.label)}`}`), w - 2).map((line) => ` ${line}`));
+	if (running?.open && (!key || running.home.key === key)) {
+		const status = key ? wrap(p.fg("warning", `${SPIN[s.frame % 10]} working${running.purpose === "plan" && running.scope.step === "approve" ? " · building the task from your answers and conversation" : "…"}`), w - 2).map((line) => ` ${line}`) : [""];
+		sheet.add(status);
+	}
 	for (const item of (key ? shell.queue.for(key) : shell.queue.items)) sheet.add([` ${p.fg("warning", "⏳ queued")} ${p.fg("muted", `${safeText(item.label)}${key ? "" : ` · ${safeText(item.home.label)}`}`)}`]);
 	sheet.bottom = true;
 	return sheet;

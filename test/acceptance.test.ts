@@ -52,7 +52,7 @@ test("short plan actions flow side by side and wrap onto the next line without g
 		}
 	}
 	h.click("Show file"); await h.turn(); assert.match(h.text(), /Pair error/); h.key(KEY.esc);
-	h.key("c"); await h.turn(); assert.equal(h.plan().closed, true);
+	h.key("e"); await h.turn(); assert.equal(h.plan().closed, true);
 	h.key("r"); await h.turn(); assert.equal(h.plan().closed, undefined);
 	h.key("s"); await h.turn(); assert.equal(h.state.contracts.length, 1); assert.ok(h.state.tools.at(-1)!.includes("write"));
 	assert.deepEqual(h.errors, []);
@@ -215,9 +215,9 @@ test("switching header sections restores the task, scroll and selected note; Esc
 test("switching sections preserves Talk's manual scroll and the Options cursor", async (t) => {
 	const h = await harness(t); h.resize(20);
 	await h.say("A long reply", [said(Array.from({ length: 45 }, (_, i) => `Reply line ${i}`).join("\n"))]);
-	h.key("t"); h.draw(); h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: -6 }); const talk = h.text();
+	h.key("c"); h.draw(); h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: -6 }); const talk = h.text();
 	h.key("o"); h.key(KEY.right); const options = h.text();
-	h.key("t"); assert.equal(h.text(), talk); h.key("o"); assert.equal(h.text(), options);
+	h.key("c"); assert.equal(h.text(), talk); h.key("o"); assert.equal(h.text(), options);
 	assert.deepEqual(h.errors, []);
 });
 

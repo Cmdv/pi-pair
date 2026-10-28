@@ -41,6 +41,17 @@ test("trusted directory and session policy compose; untrusted files cannot enabl
 	assert.equal(new PermissionConfig(h.agent, h.cwd, true).options.yolo, "on");
 });
 
+test("context tools use ordinary per-tool policy, trusted project overrides and session rules", async (t) => {
+	const h = setup(t, { permission: { "*": "deny", compress: "deny", decompress: "allow" } }, { permission: { compress: "allow", acp_status: "allow" } });
+	assert.equal((await analyze(h.config, "compress", {})).checks[0].result.state, "allow");
+	assert.equal((await analyze(h.config, "acp_status", {})).checks[0].result.state, "allow");
+	const untrusted = new PermissionConfig(h.agent, h.cwd, false);
+	assert.equal((await analyze(untrusted, "compress", {})).checks[0].result.state, "deny");
+	assert.equal((await analyze(untrusted, "decompress", {})).checks[0].result.state, "allow");
+	h.config.saveRule("session", "compress", "*", "deny");
+	assert.equal((await analyze(h.config, "compress", {})).checks[0].result.state, "deny");
+});
+
 test("invalid or unreadable policy fails closed; a valid higher scope cannot silently retain invalid global defaults", async (t) => {
 	const h = setup(t, { permission: { "*": "allow", bash: { "*": "allow", "rm *": "deny" } } }, {});
 	writeFileSync(h.config.path("project"), '{"permission":{"bash":{"*":"alow"}}}'); h.config.refresh();
