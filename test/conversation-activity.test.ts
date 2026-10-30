@@ -14,7 +14,7 @@ test("tool progress stays with its original Work when another home becomes curre
 	log.end({ role: "assistant", content: [{ type: "toolCall", id: "build", name: "bash", arguments: { command: "npm test" } }], timestamp: 1 } as any);
 	user(log, TALK); log.toolStart(tool(), TALK);
 	log.toolUpdate({ ...tool(), type: "tool_execution_update", partialResult: result("first\nsecond\n\n") });
-	const row = log.page("work").find((item) => item.id === "build")!;
+	const row = log.all().find((item) => item.id === "build")!;
 	assert.equal(row.home, work); assert.equal(row.text, "Run npm test"); assert.equal(row.progress, "second"); assert.equal(row.toolState, "running");
 	assert.ok(!log.page("talk").some((item) => item.id === "build"));
 	log.toolEnd({ ...tool(), type: "tool_execution_end", result: result("all passed"), isError: false });
@@ -27,44 +27,46 @@ test("start fallback uses explicit ownership, deduplicates calls, and bounds out
 	const log = new Conversation(); user(log, TALK);
 	log.toolStart(tool(), work); log.toolStart(tool(), TALK);
 	log.toolUpdate({ ...tool(), type: "tool_execution_update", partialResult: result("x".repeat(1000)) });
-	assert.equal(log.page("work").length, 1); assert.equal(log.page("work")[0].progress?.length, 240);
+	assert.equal(log.page("work").length, 0, "bash is omitted from Work"); assert.equal(log.all().find((item) => item.id === "build")!.progress?.length, 240);
 	log.end({ role: "assistant", content: [{ type: "toolCall", id: "build", name: "bash", arguments: { command: "npm test" } }], timestamp: 1 } as any);
-	assert.equal(log.page("work").length, 1); assert.equal(log.items.filter((item) => item.id === "build").length, 1);
+	assert.equal(log.page("work").length, 0); assert.equal(log.items.filter((item) => item.id === "build").length, 1);
 	log.toolEnd({ ...tool(), type: "tool_execution_end", result: result("failed"), isError: true });
-	assert.equal(log.page("work")[0].toolState, "error");
+	assert.equal(log.all().find((item) => item.id === "build")!.toolState, "error");
 	log.toolStart({ ...tool("long"), args: { command: "x".repeat(1000) } }, work);
-	assert.equal(log.page("work").find((item) => item.id === "long")!.text.length, 244);
+	assert.equal(log.all().find((item) => item.id === "long")!.text.length, 244);
 });
 
 test("settling stops unfinished activity, and other pages keep their narrow filters", () => {
 	const log = new Conversation(); user(log, work); log.toolStart(tool());
-	log.settle(); assert.equal(log.page("work").find((item) => item.id === "build")!.toolState, "cancelled");
+	log.settle(); assert.equal(log.all().find((item) => item.id === "build")!.toolState, "cancelled");
 	log.toolUpdate({ ...tool(), type: "tool_execution_update", partialResult: result("stale output") });
-	assert.equal(log.page("work").find((item) => item.id === "build")!.progress, undefined);
+	assert.equal(log.all().find((item) => item.id === "build")!.progress, undefined);
 	const task: Home = { key: "task:1", label: "Task 1", place: "task" }; user(log, task);
 	log.toolStart(tool("task-call"));
 	assert.equal(log.page("task:1").length, 1, "task text remains visible, ordinary tools do not");
 	assert.ok(!log.page("work").some((item) => item.id === "task-call"));
 });
 
-test("thinking is live only while streaming, then settles or stops", () => {
+test("thinking never registers in the conversation, including multiple blocks, completion and abort", () => {
 	const log = new Conversation(); user(log, work);
-	const message = { role: "assistant", content: [{ type: "thinking", thinking: "Private reasoning" }], timestamp: 1 } as any;
-	log.update(message); assert.equal(log.page("work").at(-1)!.toolState, "running");
-	log.end(message); assert.equal(log.page("work").at(-1)!.toolState, "success");
-	log.end({ ...message, stopReason: "aborted" }); assert.equal(log.page("work").at(-1)!.toolState, "cancelled");
+	const message = { role: "assistant", content: Array.from({ length: 6 }, () => ({ type: "thinking", thinking: "Private reasoning" })), timestamp: 1 } as any;
+	log.update(message); assert.equal(log.page("work").length, 1);
+	log.end(message); log.end({ ...message, stopReason: "aborted" });
+	assert.equal(log.items.length, 1); assert.equal(log.all().some((item) => item.kind === "thinking"), false);
 });
 
-test("real Pi tool updates reach Work before completion and its activity opens native Chat", async (t) => {
+test("real Pi keeps execution noise out of Work and expands file writes inline", async (t) => {
 	const h = await harness(t);
 	h.write("progress.sh", "printf 'STREAM_READY\\n'\nwhile [ ! -f progress-release ]; do sleep 0.01; done\nprintf 'STREAM_DONE\\n'\n");
-	const running = h.say("Check the build", [call("live-progress", "bash", { command: "sh progress.sh", timeout: 5 })], [{ type: "text", text: "Finished." }]);
+	const running = h.say("Check the build", [call("live-progress", "bash", { command: "sh progress.sh", timeout: 5 })], [call("file-write", "write", { path: "progress.txt", content: "Visible write content\n" })], [{ type: "text", text: "Finished." }]);
 	try {
-		await until(() => h.text().includes(" · STREAM_READY"), "live Work output");
-		assert.equal(h.result("live-progress"), undefined, "progress appears before the tool result");
-		h.click("STREAM_READY"); assert.match(h.text(), /\[Chat\]/);
-		h.key("w"); assert.match(h.text(), / · STREAM_READY/);
+		await until(() => h.text().includes("working"), "live dock status");
+		assert.equal(h.result("live-progress"), undefined);
+		assert.doesNotMatch(h.text(), /STREAM_READY|Run sh|Thinking/);
 	} finally { h.write("progress-release", ""); await running; }
-	assert.equal(h.result("live-progress").isError, false); assert.match(h.text(), / · STREAM_DONE/);
+	assert.equal(h.result("live-progress").isError, false); assert.doesNotMatch(h.text(), /STREAM_DONE/);
+	assert.match(h.text(), /Write progress.txt/); assert.doesNotMatch(h.text(), /Visible write content/);
+	h.click("Write progress.txt"); assert.match(h.text(), /Visible write content/); assert.doesNotMatch(h.text(), /\[Chat\]/);
+	h.click("Write progress.txt"); assert.doesNotMatch(h.text(), /Visible write content/);
 	assert.deepEqual(h.errors, []);
 });

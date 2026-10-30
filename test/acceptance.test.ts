@@ -126,6 +126,7 @@ test("draft research reaches implementation after resume, while approval still w
 	await h.pick("Approve");
 	assert.equal(h.result("forbidden").isError, true); assert.equal(h.result("approved").isError, false);
 	assert.equal(findTask(h.plan(), "1")!.research, research);
+	h.key(KEY.esc); await h.pick("Start work");
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
 	await h.say("Implement this task", [said("I have the previous findings.")]);
 	assert.ok(h.state.contracts.at(-1)!.includes(research)); assert.ok(h.state.tools.at(-1)!.includes("write"));

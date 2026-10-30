@@ -127,9 +127,23 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			if (run.scope.subject && store.entryOf(ctx.cwd, run.scope.subject)?.onPlan && !run.scope.task) throw new Error("There is no approved task selected to report on.");
 			const changes = params.changes ?? [];
 			if (changes.some((change) => !isProjectPath(change.path))) throw new Error("Report changed files by project-relative path.");
-			run.report = { status: params.status, summary: params.summary, checks: params.checks, changes };
-			run.close(); // Handing work back ends this request's writes, even for calls later in the same batch.
-			return text(params.status === "implemented" ? "Recorded for the user's review." : "Recorded as blocked.", { terminate: true, details: { report: run.report } });
+			const finish = () => {
+				if (permissions.requireRun(ctx.cwd, id, "pair_report") !== run) throw new Error("This report request has ended.");
+				signal?.throwIfAborted();
+				const report = { status: params.status, summary: params.summary, checks: params.checks, changes };
+				const subject = run.scope.subject, channel = run.home.key;
+				if (subject && (channel === "work" || channel === "learn")) {
+					const work = shell.work(ctx.cwd, subject);
+					const next = appendHistory(work, { id: `${run.historyId}:${id}:report`, time: Date.now(), channel, kind: "message", who: "Model",
+						text: `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`, report,
+						...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.note ? { note: run.scope.note } : {}) });
+					if (next !== work) shell.saveWork(ctx.cwd, next, subject);
+				}
+				run.report = report;
+				run.close(); // Save the outcome under its originating scope before ending this request's writes.
+				return text(params.status === "implemented" ? "Recorded for the user's review." : "Recorded as blocked.", { terminate: true, details: { report } });
+			};
+			return run.scope.subject ? withFileMutationQueue(store.workFileOf(ctx.cwd, run.scope.subject), async () => finish()) : finish();
 		},
 	});
 

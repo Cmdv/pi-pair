@@ -3,12 +3,13 @@ import { test } from "node:test";
 import { homeOf, pageKey, Queue, sendsTo, TALK, unreadPlace, type At } from "../src/view/routing.ts";
 import { Conversation, ROUTE } from "../src/core/conversation.ts";
 
-const at: At = { place: "task", task: { id: "4", name: "Check questions" }, subject: { title: "Learning", onPlan: true, kind: "work" } };
+const at: At = { place: "task", task: { id: "4", name: "Check questions" }, subject: { title: "Learning", onPlan: true, kind: "plan" } };
 test("a message's home is fixed from its page; lists, Options and Chat belong to Talk, not the selected task", () => {
 	assert.deepEqual(homeOf(at), { key: "task:4", label: "Task 4 · Check questions", place: "task" });
 	for (const place of ["home", "options", "talk"] as const) assert.equal(homeOf({ ...at, place }), TALK);
 	for (const place of ["plan", "work", "learn"] as const) assert.equal(homeOf({ ...at, place, listing: true }), TALK);
-	assert.equal(homeOf({ ...at, place: "notes" }).key, "work");
+	assert.equal(homeOf({ ...at, place: "notes", subject: { ...at.subject!, kind: "work" } }).key, "work");
+	for (const place of ["plan", "task"] as const) assert.equal(homeOf({ ...at, place, subject: { ...at.subject!, kind: "work" } }), TALK, "attached plans are read only");
 	assert.equal(homeOf({ ...at, place: "plan" }).key, "plan");
 	assert.equal(homeOf({ ...at, place: "learn", subject: { ...at.subject!, kind: "lesson" } }).key, "learn");
 	assert.equal(sendsTo(at, "/model"), "Pi (a command)");
@@ -33,7 +34,7 @@ test("queued actions keep their own home and run in order, including two message
 	assert.equal(queue.length, 0);
 });
 
-test("page metadata preserves tool status and reasoning without leaking across branch restores", () => {
+test("page metadata preserves tool status, drops thinking, and does not leak across branch restores", () => {
 	const home = { key: "task:4", label: "Task 4 · Check", place: "task" as const };
 	const messages: any[] = [
 		{ type: "custom", id: "r", customType: ROUTE, data: home },
@@ -45,7 +46,7 @@ test("page metadata preserves tool status and reasoning without leaking across b
 	];
 	const log = new Conversation(); log.restore(messages);
 	assert.deepEqual(log.words("task:4").map((item) => item.text), ["why?\n[image]", "Because."]);
-	assert.equal(log.all().find((item) => item.kind === "thinking")!.detail, "the whole thought");
+	assert.equal(log.all().some((item) => item.kind === "thinking"), false);
 	assert.match(log.all().find((item) => item.kind === "tool")!.detail!, /src\/ask.ts[\s\S]*The full output/);
 	assert.equal(log.all().find((item) => item.kind === "tool")!.toolState, "success");
 	assert.equal(log.words("talk")[0].text, "plain Pi");

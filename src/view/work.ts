@@ -8,17 +8,22 @@ import { pane } from "./conversation.ts";
 import { placeList } from "./library.ts";
 import { notesOf } from "./notes.ts";
 
+export const workBusy = ({ ctx, shell }: Ctx) => !ctx.isIdle() || [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open) || shell.queue.length > 0;
+
 export function workActions(c: Ctx): string[] {
 	const { shell, ctx } = c, entry = subjectOf(c), task = shell.selectedTask(ctx.cwd);
-	const changes = shell.ledger.has(shell.taskKey(task?.id));
-	if (!entry?.open) return [...(changes ? ["Review changes"] : ["Check progress"]), entry?.onPlan ? task?.done ? "Reopen task" : "Reopen plan" : "Reopen work"];
-	if (task?.done) return [changes ? "Review changes" : "Check progress", "Reopen task"];
-	if (task && !approved(task)) return ["Edit task plan", "Check progress"];
-	const progress = shell.work(ctx.cwd).progress[task?.id ?? WORK_TASK];
-	const first = changes ? progress?.outcome === "ready" ? "Review changes" : "View changes" : progress?.outcome === "ready" ? "Check progress" : progress?.started ? "Continue" : "Write first prompt";
-	return [first,
-		...(notesOf(c).some((note) => note.kind === "guidance" && !note.done) ? ["Check my changes"] : []),
-		...(progress?.started && first !== "Check progress" ? ["Check progress"] : []), ...(task ? ["Mark task complete"] : ["Close work"])];
+	if (!entry) return [];
+	const changes = shell.ledger.has(shell.taskKey(task?.id)), navigation = entry.onPlan ? ["Choose task", "View plan"] : [];
+	if (workBusy(c)) return [...(changes ? ["View changes"] : []), ...navigation];
+	if (!entry.open || task?.done) return [...(changes ? ["Review changes"] : []), task?.done ? "Reopen task" : "Reopen work", ...navigation];
+	if (task && !approved(task)) return ["View task plan", ...navigation];
+	const progress = shell.work(ctx.cwd).progress[task?.id ?? WORK_TASK], model = shell.settings(ctx.cwd).driver === "model";
+	const finish = task ? "Mark task complete" : "Close work";
+	if (!progress?.started) return ["Write first prompt", ...navigation];
+	if (progress.outcome === "ready") return [changes ? "Review changes" : "Check progress", "Continue", finish, ...navigation];
+	if (model) return ["Continue", ...(changes ? ["View changes"] : []), ...navigation];
+	return [notesOf(c).some((note) => note.kind === "guidance" && !note.done) ? "Check my changes" : "Check progress",
+		...(changes ? ["View changes"] : []), "Continue", finish, ...navigation];
 }
 /** The prompt dock owns this status; it must not scroll away with the conversation. */
 export function workStatus(c: Ctx): string | undefined {
@@ -47,7 +52,7 @@ function taskOverview(c: Ctx, nav: Nav): Sheet {
 		return { id: `work-task:${task.id}`, title: `${task.id}  ${task.name}`, status, text: task.text, act: () => nav.workTask(task.id) };
 	}), w - 1);
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["Edit plan", entry.open ? "Close work" : "Reopen work", "Back"], (label) => label === "Back" ? nav.back() : nav.work(label), { plain: true, focusable: true, keys: { Back: ctx.isIdle() ? "esc" : "b" } });
+	chips(c, sheet.fixed, ["View plan", ...(!workBusy(c) ? [entry.open ? "Close work" : "Reopen work"] : []), "Back"], (label) => label === "Back" ? nav.back() : nav.work(label), { plain: true, focusable: true, keys: { Back: ctx.isIdle() ? "esc" : "b" } });
 	return sheet;
 }
 export function workPage(c: Ctx, nav: Nav): Sheet {
@@ -60,7 +65,6 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 	else { const body = pane(c, nav, "work", w), y = sheet.lines.length; sheet.add(body.lines); sheet.take(body, 0, y, w); }
 	const footerCtx = { ...c, w: Math.max(1, w - 2) };
 	chips(footerCtx, footer, workActions(c), (label) => nav.work(label), { reserved: ["n", "a"], plain: true });
-	if (entry.onPlan) chips(footerCtx, footer, ["Choose task", "Edit plan"], (label) => label === "Edit plan" ? nav.go("plan") : nav.work(label), { reserved: ["n", "a"], plain: true });
 	sheet.fixed = footer; sheet.bottom = true; sheet.chat = true;
 	return sheet;
 }

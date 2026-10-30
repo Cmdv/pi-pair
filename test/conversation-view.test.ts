@@ -20,6 +20,8 @@ function fixture() {
 		make("user", work, "Work request", { who: "You", kind: "request" }),
 		make("reply", work, "Work reply"),
 		make("ok", work, `Read ${"long/path/".repeat(20)}`, { kind: "tool", toolName: "read", toolState: "success", detail: "Entire read secret", progress: "Read content secret" }),
+		make("edit", work, "Edit /Users/example/src/main.ts", { kind: "tool", toolName: "edit", toolState: "success", input: { oldText: "const value = 1;", newText: "const value = 2;" }, output: "Successfully replaced text." }),
+		make("write", work, "Write src/new.ts", { kind: "tool", toolName: "write", toolState: "error", input: { content: "export const answer = 42;\n" }, output: "Write refused" }),
 		make("error", work, "Run false", { kind: "tool", toolName: "bash", toolState: "error", progress: "Command failed" }),
 		make("pending", work, "Run build", { kind: "tool", toolName: "bash", toolState: "running", progress: "Building module 3" }),
 		make("thinking", work, "Private reasoning detail", { kind: "thinking", toolState: "running" }));
@@ -27,49 +29,73 @@ function fixture() {
 	const c = { p: painter(theme, true), t: theme, s: { frame: 0, place: "work", open: new Set(), sel: {} }, ctx: { cwd: "." }, shell: {
 		page: (_cwd: string, key: string) => messages.page(key), conversation: messages, runs: { pending: [] }, queue: new Queue(),
 	} } as unknown as Ctx;
-	const nav = { go(place: string) { visits.push(place); } } as unknown as Nav;
+	const nav = { go(place: string) { visits.push(place); }, toggle(id: string) { if (!c.s.open.delete(id)) c.s.open.add(id); } } as unknown as Nav;
 	return { c, visits, render: (width = 127, key = "work") => conversation(c, nav, key, width) };
 }
 const plain = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
 
-test("Work keeps scoped words and one-line activity, not full tool output or reasoning", () => {
+test("Work keeps scoped words and file changes, not reads, commands or thinking", () => {
 	const { render } = fixture();
 	for (const width of [35, 60, 127]) {
 		const sheet = render(width), text = plain(sheet.lines);
-		assert.match(text, /Work request/); assert.match(text, /Work reply/);
-		assert.match(text, /Building module 3|Building modul/); assert.match(text, /Thinking…/);
-		assert.doesNotMatch(text, /Ordinary Chat|Plan reply|secret|Private reasoning/);
-		for (const id of ["ok", "error", "pending", "thinking"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`)?.h, 1);
+		assert.match(text, /Work request/); assert.match(text, /Work reply/); assert.match(text, /Edit/); assert.match(text, /Write/);
+		assert.doesNotMatch(text, /Ordinary Chat|Plan reply|secret|reasoning|Thinking|Run |Read /);
+		for (const id of ["edit", "write"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`)?.h, 1);
+		for (const id of ["ok", "error", "pending", "thinking"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`), undefined);
 		assert.ok(sheet.lines.every((line) => !/[\t\r\n]/.test(line) && visibleWidth(line) <= width));
 	}
 	const planSheet = render(60, "plan");
 	assert.match(plain(planSheet.lines), /Plan reply/); assert.doesNotMatch(plain(planSheet.lines), /Work reply|Read|Run/);
 });
 
-test("activity opens native Chat without a duplicate output expansion or exact-jump promise", () => {
-	const { render, visits, c } = fixture(), sheet = render();
-	assert.match(plain(sheet.lines), /✗ Run false/);
-	sheet.rects.find((rect) => rect.id === "talk:ok")!.act!();
-	assert.deepEqual(visits, ["talk"]); assert.equal(c.s.came, "work");
-	assert.equal(sheet.rects.find((rect) => rect.id === "talk:ok")!.expand, undefined);
-	assert.doesNotMatch(plain(render().lines), /Entire read secret|Read content secret/);
+test("file changes toggle inline on click/Enter or Tab and never navigate to Chat", () => {
+	const { render, visits } = fixture();
+	for (const id of ["edit", "write"]) {
+		const rect = render().rects.find((rect) => rect.id === `talk:${id}`)!;
+		assert.equal(rect.act, rect.expand); rect.act!();
+		const expanded = plain(render().lines);
+		assert.match(expanded, id === "edit" ? /- const value = 1;[\s\S]*\+ const value = 2;/ : /export const answer = 42;[\s\S]*Write refused/);
+		for (const width of [35, 60, 127]) assert.ok(render(width).lines.every((line) => visibleWidth(line) <= width));
+		render().rects.find((rect) => rect.id === `talk:${id}`)!.expand!();
+		assert.equal(render().rects.find((rect) => rect.id === `talk:${id}`)!.h, 1);
+	}
+	assert.deepEqual(visits, []);
 });
 
-test("compact activity paths cannot steal clicks as terminal file links", () => {
-	const { c, render } = fixture();
-	c.shell.conversation.items.find((item) => item.id === "ok")!.text = "Read /Users/example/src/main.ts";
-	const sheet = render(), line = stripTerminalSequences(sheet.lines[sheet.rects.find((rect) => rect.id === "talk:ok")!.y]);
-	assert.doesNotMatch(line, /[\\/]/); assert.match(line, /Users › example › src/);
+test("paths stay intact for terminal file links and only writes/edits get a following blank line", () => {
+	const { render } = fixture(), sheet = render();
+	const edit = sheet.rects.find((rect) => rect.id === "talk:edit")!, user = sheet.rects.find((rect) => rect.id === "talk:user")!, reply = sheet.rects.find((rect) => rect.id === "talk:reply")!;
+	assert.match(stripTerminalSequences(sheet.lines[edit.y]), /\/Users\/example\/src\/main.ts/);
+	assert.equal(sheet.lines[edit.y + edit.h], "");
+	assert.equal(reply.y, user.y + user.h); assert.equal(edit.y, reply.y + reply.h);
 });
 
-test("Work omits duplicate working status but keeps live thinking and tool activity", () => {
+test("Work leaves the single working indicator to the dock, with no historical spinners", () => {
 	for (const pending of [false, true]) {
 		const { c, render } = fixture(), run = { open: true, home: work };
 		Object.assign(c.shell.runs, pending ? { pending: [run] } : { serving: run });
-		const text = plain(render().lines);
-		assert.doesNotMatch(text, /working/i);
-		assert.match(text, /Thinking…/); assert.match(text, /Run build · Building module 3/);
+		assert.doesNotMatch(plain(render().lines), /working|Thinking|Building module/i);
 	}
+});
+
+test("handbacks and blockers have distinct titles, Markdown summary, checks and changed files", () => {
+	for (const status of ["implemented", "blocked"] as const) {
+		const { c, render } = fixture();
+		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Summary**\n\n- First change\n- Second change", checks: "`npm test` passed", changes: [{ path: "src/main.ts", why: "Fix the behaviour" }] } }));
+		for (const width of [35, 60, 127]) {
+			const sheet = render(width), text = plain(sheet.lines);
+			assert.match(text, status === "implemented" ? /✓ Handed back/ : /! Blocked/);
+			assert.match(text, /Summary/); assert.match(text, /Checks\s*\n/); assert.match(text, /npm test/); assert.match(text, /Changes\s*\n/); assert.match(text, /src\/main.ts/);
+			assert.doesNotMatch(text, /flattened fallback|\*\*Summary\*\*|`npm test`/);
+			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
+		}
+	}
+});
+
+test("legacy plain-text handbacks also get the structured presentation", () => {
+	const { c, render } = fixture();
+	c.shell.conversation.items.push(make("legacy", work, "Handed back: Old summary\nChecks: Old checks"));
+	assert.match(plain(render().lines), /✓ Handed back[\s\S]*Old summary[\s\S]*Checks[\s\S]*Old checks/);
 });
 
 test("working status remains scoped to the originating page", () => {

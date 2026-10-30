@@ -91,6 +91,8 @@ export function frame(c: Ctx, nav: Nav, h: number, native?: string[]): string[] 
 	if (selectable.length && !selectable.some((r) => r.id === s.sel[s.place])) {
 		const order = [...selectable].sort((a, b) => a.y - b.y || a.x - b.x);
 		s.sel[s.place] = (sheet.bottom ? order.filter((r) => r.y === order.at(-1)!.y)[0] : order[0]).id;
+		// Paint the initial cursor and its enclosing box in this frame, not on the next keypress.
+		return frame({ ...c, s: actual }, nav, h, native);
 	}
 	const navRects: Rect[] = [];
 	const lane = (part: Sheet, name: "main" | "side", left: number, width: number, rows = bodyH, top = headerH, area: string = name) => {

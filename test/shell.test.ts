@@ -54,8 +54,8 @@ test("an expected editor disconnect fails closed for every subsequent write", as
 });
 
 test("queued prompts retain different homes and run one at a time without cancelling the running request", async (t) => {
-	const h = await harness(t);
-	const block = h.block("release", [said("The Work reply")]);
+	const h = await harness(t, { place: "plan" });
+	const block = h.block("release", [said("The Plan reply")]);
 	h.state.script = [block.step, [said("The task reply")], [said("The Talk reply")]];
 	const running = h.session.prompt("first"); await block.entered;
 	h.key("p"); h.click("1  First");
@@ -65,9 +65,9 @@ test("queued prompts retain different homes and run one at a time without cancel
 	assert.match(h.text(), /2 queued/);
 	block.release(); await running; await h.turn();
 	h.key("p");
-	assert.match(h.text(), /The task reply/); assert.doesNotMatch(h.text(), /The Work reply|The Talk reply/);
-	h.key("w"); assert.match(h.text(), /The Work reply/); assert.doesNotMatch(h.text(), /The task reply/);
-	h.key("c"); assert.match(h.text(), /The Work reply/); assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Talk reply/);
+	assert.match(h.text(), /The task reply/); assert.doesNotMatch(h.text(), /The Plan reply|The Talk reply/);
+	h.key(KEY.esc); assert.match(h.text(), /The Plan reply/); assert.doesNotMatch(h.text(), /The task reply/);
+	h.key("c"); assert.match(h.text(), /The Plan reply/); assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Talk reply/);
 	assert.deepEqual(h.errors, []);
 });
 

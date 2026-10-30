@@ -41,7 +41,11 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const previous = env.map((key) => process.env[key]);
 	for (const key of env) delete process.env[key];
 	t.after(() => { env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; }); rmSync(cwd, { recursive: true, force: true }); });
-	if (seed) seedPlan(cwd, { approved, style });
+	if (seed) {
+		seedPlan(cwd, { approved, style });
+		// Plan authoring fixtures are not work items. Work fixtures exercise the read-only plan browser.
+		if (place === "plan") store.updateEntry(cwd, "plan:flow", { kind: "plan" });
+	}
 	const manager = SessionManager.create(cwd, join(cwd, "sessions"));
 	manager.appendCustomEntry("pi-pair", { on: pairOn, ...(seed ? { subject: "plan:flow", selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);

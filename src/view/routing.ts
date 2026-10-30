@@ -12,12 +12,12 @@ export type At = { place: Place; task?: { id: string; name: string }; subject?: 
  * (Home, the lists, Options, Talk) it is Talk. */
 export function homeOf(at: At): Home {
 	if (at.subject?.open === false) return TALK;
-	if (at.place === "task" && at.task) return { key: `task:${at.task.id}`, label: `Task ${at.task.id} · ${at.task.name}`, place: "task" };
+	if (at.place === "task" && at.task && at.subject?.kind === "plan") return { key: `task:${at.task.id}`, label: `Task ${at.task.id} · ${at.task.name}`, place: "task" };
 	const subject = at.subject;
 	if (!subject || at.listing) return TALK;
 	if ((at.place === "work" || at.place === "notes") && subject.kind === "work") return { key: "work", label: `Work · ${subject.workTitle ?? subject.title}`, place: "work" };
 	if ((at.place === "learn" || at.place === "notes") && subject.kind === "lesson") return { key: "learn", label: `Lesson · ${subject.title}`, place: "learn" };
-	if (at.place === "plan" && subject.onPlan) return { key: "plan", label: `Plan · ${subject.title}`, place: "plan" };
+	if (at.place === "plan" && subject.onPlan && subject.kind === "plan") return { key: "plan", label: `Plan · ${subject.title}`, place: "plan" };
 	return TALK;
 }
 /** What the label above the prompt says sending TEXT from here does. PENDING: text a page asked for goes there. */

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import * as store from "../src/core/store.ts";
 import { emptyWork } from "../src/core/work.ts";
@@ -69,10 +70,50 @@ test("semantic questions, answers and reported outcomes persist, not the tools' 
 	assert.equal(answer.text, "Which direction?\n→ East");
 	assert.ok(history.indexOf(question) < history.indexOf(answer));
 	assert.match(history.at(-1)!.text, /Blocked: Waiting for the external service\nChecks: Local check passed/);
+	assert.deepEqual(history.at(-1)!.report, { status: "blocked", summary: "Waiting for the external service", checks: "Local check passed", changes: [] });
 	assert.equal(new Set(history.map((item) => item.id)).size, history.length);
 	await fresh(h, "plan:flow", "work", "1");
+	assert.match(h.text(), /! Blocked[\s\S]*Waiting for the external service[\s\S]*Checks[\s\S]*Local check passed/);
 	await h.say("Continue that discussion");
 	assert.match(h.state.contracts.at(-1)!, /Which direction\?|East|Waiting for the external service/);
+	assert.deepEqual(h.errors, []);
+});
+
+test("a report is durably recorded before tool completion and is not duplicated by result delivery", async (t) => {
+	let atCompletion: ReturnType<typeof store.loadWork>["history"];
+	const h = await harness(t, { extensions: [(pi) => {
+		pi.on("tool_execution_end", (event, ctx) => {
+			if (event.toolName === "pair_report" && !event.isError) atCompletion = structuredClone(store.loadWork(ctx.cwd, "plan:flow").history);
+		});
+	}] });
+	const report = { status: "implemented", summary: "Saved before handing back", checks: "The local check passed", changes: [{ path: "a.txt", why: "A communicated change" }] };
+	await h.say("Finish this request", [call("durable-report", "pair_report", report)]);
+	assert.equal(h.result("durable-report").isError, false);
+	assert.deepEqual(atCompletion?.at(-1)?.report, report, "the originating report must already be saved when its tool finishes");
+	const outcomes = h.work().history!.filter((item) => item.report);
+	assert.equal(outcomes.length, 1); assert.equal(outcomes[0].task, "1");
+	assert.deepEqual(h.work().history, atCompletion, "message delivery does not append the outcome a second time");
+	assert.deepEqual(h.errors, []);
+});
+
+test("cancelling a report while its history save is queued cannot leave a phantom outcome", async (t) => {
+	let entered!: () => void, release!: () => void, held: Promise<unknown> | undefined;
+	const ready = new Promise<void>((resolve) => { entered = resolve; }), waiting = new Promise<void>((resolve) => { release = resolve; });
+	t.after(() => release());
+	const h = await harness(t, { extensions: [(pi) => {
+		pi.on("tool_execution_start", async (event, ctx) => {
+			if (event.toolName !== "pair_report") return;
+			held = withFileMutationQueue(store.workFileOf(ctx.cwd, "plan:flow"), async () => { entered(); await waiting; });
+			await ready;
+		});
+	}] });
+	h.state.script = [[call("cancelled-report", "pair_report", { status: "implemented", summary: "Must not be saved", checks: "Never handed back" })]];
+	const running = h.session.prompt("Try to hand back");
+	await ready; await new Promise<void>((resolve) => setImmediate(resolve));
+	const aborting = h.session.abort();
+	release(); await held; await aborting; await running; await h.turn();
+	assert.ok(h.work().history!.every((item) => !item.report));
+	assert.doesNotMatch(JSON.stringify(h.work().history), /Must not be saved|Never handed back/);
 	assert.deepEqual(h.errors, []);
 });
 

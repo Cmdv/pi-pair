@@ -80,6 +80,20 @@ test("capture filters operational events, keeps teaching examples, and deduplica
 	assert.doesNotMatch(JSON.stringify(work.history), /PRIVATE REASONING|RAW OPERATIONAL OUTPUT/);
 });
 
+test("late report results cannot attach an old outcome to the currently serving task", async (t) => {
+	const { cwd, shell, run, subject } = fixture(t);
+	run.scope.task = "1";
+	const report = { status: "implemented" as const, summary: "Task one outcome", checks: "Task one check", changes: [] };
+	run.report = report; run.close();
+	const current = shell.newRun(cwd, "New request", { key: "work", place: "work", label: "Work" }, "guide", { subject: subject.id, task: "2" });
+	shell.runs.serve(current);
+	const result: Message = { role: "toolResult", toolName: "pair_report", toolCallId: "old-report", isError: false,
+		content: [{ type: "text", text: "Recorded for the user's review." }], details: { report }, timestamp: 20 };
+	await shell.captureMessage(cwd, result); await shell.captureMessage(cwd, result);
+	assert.equal(store.loadWork(cwd, subject.id).history, undefined, "report results must not create history using a later request's scope");
+	assert.equal(current.open, true); assert.equal(current.report, undefined);
+});
+
 for (const invalidate of ["stop", "session", "delete"] as const) test(`queued history writes do not survive ${invalidate}`, async (t) => {
 	const { cwd, shell, run, subject } = fixture(t);
 	let entered!: () => void, release!: () => void;

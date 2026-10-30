@@ -1,6 +1,7 @@
-/** Scoped Pair conversations. Pi owns full Chat; Work adds compact links to its live activity. */
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
-import type { Said } from "../core/conversation.ts";
+/** Scoped Pair conversations. Work keeps words, notes and expandable file changes; Pi owns full Chat. */
+import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Markdown, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { fileChange, type Said } from "../core/conversation.ts";
 import { fitTo, wrap, SPIN, safeText } from "./paint.ts";
 import { Sheet, section } from "./shared.ts";
 import type { Ctx, Nav } from "./state.ts";
@@ -27,8 +28,43 @@ function messageBlock(c: Ctx, item: Said, lines: string[], width: number): strin
 }
 export function talkLines(c: Ctx, item: Said, w: number): string[] {
 	const time = new Date(item.time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+	// Old work files stored reports as plain messages; keep them readable without a migration.
+	const legacy = item.who === "Model" ? /^(Handed back|Blocked): ([\s\S]*)$/.exec(item.text) : null;
+	const [summary, checks] = legacy?.[2].split("\nChecks: ") ?? [];
+	const report = item.report ?? (legacy ? { status: legacy[1] === "Handed back" ? "implemented" : "blocked", summary, checks, changes: [] } : undefined);
+	const markdown = (text: string) => new Markdown(safeText(text), 0, 0, getMarkdownTheme()).render(Math.max(1, w - 4)).map((line) => ` ${line}`);
+	if (report) {
+		const title = report.status === "implemented" ? "✓ Handed back" : "! Blocked", tone = report.status === "implemented" ? "success" : "warning";
+		return messageBlock(c, item, [` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`, "",
+			...markdown(report.summary),
+			...(report.checks ? ["", ` ${c.p.bold(c.p.fg("accent", "Checks"))}`, ...markdown(report.checks)] : []),
+			...(report.changes.length ? ["", ` ${c.p.bold(c.p.fg("accent", "Changes"))}`,
+				...report.changes.flatMap((change) => wrap(`${safeText(change.path)} · ${safeText(change.why)}`, w - 6).map((line) => `   ${line}`))] : [])], w);
+	}
 	return messageBlock(c, item, [` ${c.p.bold(item.who)} ${time}`, "",
-		...wrap(safeText(item.text), w - 4).map((line) => ` ${line}`), ""], w);
+		...wrap(safeText(item.text), w - 4).map((line) => ` ${line}`)], w);
+}
+/** Render actual write content / edit replacements, never JSON-escaped code. */
+function changeLines(c: Ctx, item: Said, w: number): string[] {
+	const input = item.input, lines: string[] = [];
+	const code = (text: string, prefix: string, tone: "success" | "error" | "text") => {
+		for (const line of safeText(text).replace(/\t/g, "  ").split("\n")) lines.push(...wrap(c.p.fg(tone, `${prefix}${line}`), w - 4).map((part) => `   ${part}`));
+	};
+	if (item.toolName === "write" && typeof input?.content === "string") code(input.content, "", "text");
+	if (item.toolName === "edit" && input) {
+		const edits = Array.isArray(input.edits) ? input.edits : [input];
+		for (const edit of edits) {
+			if (!edit || typeof edit !== "object") continue;
+			if (typeof edit.oldText === "string") code(edit.oldText, "- ", "error");
+			if (typeof edit.newText === "string") code(edit.newText, "+ ", "success");
+		}
+	}
+	const output = item.output ?? (!input ? item.detail : undefined);
+	if (output) {
+		if (lines.length) lines.push("");
+		lines.push(...wrap(c.p.fg(item.toolState === "error" ? "error" : "muted", safeText(output).replace(/\t/g, "  ")), w - 4).map((line) => `   ${line}`));
+	}
+	return lines.length ? lines : [`   ${c.p.fg("dim", "Waiting for file change details…")}`];
 }
 function activityLine(c: Ctx, item: Said, w: number): string {
 	const colors = paletteFor(c.t), running = item.toolState === "running";
@@ -36,14 +72,13 @@ function activityLine(c: Ctx, item: Said, w: number): string {
 	const fg = item.toolState === "error" ? colors.failure.edge : item.toolState === "cancelled" ? colors.warning.edge : running ? colors.focusBorder : colors.you.fg;
 	const icon = running ? SPIN[c.s.frame % 10] : item.toolState === "error" ? "✗" : item.toolState === "cancelled" ? "–" : "✓";
 	const detail = item.progress && !["read", "edit", "write", "pair_note"].includes(item.toolName ?? "") ? ` · ${item.progress}` : "";
-	const title = item.kind === "thinking" ? running ? "Thinking…" : "Thinking" : item.text;
-	// Breadcrumbs keep terminal path links from stealing the row's Open Chat action.
-	const label = safeText(`${title}${item.toolState === "cancelled" ? " · stopped" : detail}`).replace(/\s+/g, " ").replace(/[\\/]/g, " › ");
-	const line = ` ${c.t.style(icon, { fg })} ${c.p.fg("text", label)}`;
+	const label = safeText(`${item.text}${item.toolState === "cancelled" ? " · stopped" : detail}`).replace(/\s+/g, " ");
+	const arrow = c.s.open.has(`talk:${item.id}`) ? "▾" : "▸";
+	const line = ` ${c.t.style(icon, { fg })} ${arrow} ${c.p.fg("text", label)}`;
 	return ` ${c.p.surface(fitTo(line, w - 1), w - 1, bg)}`;
 }
 export function conversation(c: Ctx, nav: Nav, key: string, w: number): Sheet {
-	const { p, s, shell } = c, sheet = new Sheet(), items = shell.page(c.ctx.cwd, key);
+	const { p, s, shell } = c, sheet = new Sheet(), items = shell.page(c.ctx.cwd, key).filter((item) => item.note || words(item) || key === "work" && fileChange(item));
 	if (!items.length) sheet.add([` ${p.fg("dim", "Nothing said yet.")}`, ""]);
 	const seenNotes = new Set<string>();
 	for (const item of items) {
@@ -66,8 +101,12 @@ export function conversation(c: Ctx, nav: Nav, key: string, w: number): Sheet {
 			}
 			continue;
 		}
-		if (words(item)) { sheet.add(talkLines(c, item, w), `talk:${item.id}`); sheet.add([""]); }
-		else sheet.add([activityLine(c, item, w)], `talk:${item.id}`, () => { nav.go("talk"); s.came = "work"; });
+		if (words(item)) sheet.add(talkLines(c, item, w), `talk:${item.id}`);
+		else {
+			const id = `talk:${item.id}`, toggle = () => nav.toggle(id);
+			sheet.add([activityLine(c, item, w), ...(s.open.has(id) ? changeLines(c, item, w) : [])], id, toggle, toggle);
+			sheet.add([""]);
+		}
 		const rect = sheet.rects.at(-1); if (rect) rect.message = true;
 	}
 	const running = shell.runs.serving ?? shell.runs.pending[0];

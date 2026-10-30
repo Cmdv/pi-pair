@@ -1,12 +1,13 @@
 /** Pi's live transcript and compact operational activity. Pair's durable semantic history lives separately in work state.
  * A home changes on a user/request message, never because the user browsed elsewhere while the model was replying. */
 import type { MessageStartEvent, SessionEntry, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExecutionEndEvent } from "@earendil-works/pi-coding-agent";
-import type { Scope } from "../run.ts";
+import type { Report, Scope } from "../run.ts";
 import { TALK, type Home } from "../view/routing.ts";
 
 export const ROUTE = "pair-home";
 export type Message = MessageStartEvent["message"];
-export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; toolState?: "running" | "success" | "error" | "cancelled"; toolName?: string; progress?: string; severity?: "warning" | "error"; note?: string; scope?: Scope };
+export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; input?: Record<string, unknown>; output?: string; report?: Report; toolState?: "running" | "success" | "error" | "cancelled"; toolName?: string; progress?: string; severity?: "warning" | "error"; note?: string; scope?: Scope };
+export const fileChange = (item: Said) => item.kind === "tool" && (item.toolName === "edit" || item.toolName === "write");
 export const contentText = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.map((part) => part.type === "image" ? "[image]" : part.text ?? "").filter(Boolean).join("\n");
 
 /** Homes saved by Pair are metadata, not authority: unreadable metadata belongs to Talk. */
@@ -58,12 +59,12 @@ export class Conversation {
 	}
 	all(): Said[] { return this.live ? [...this.items, ...this.renderMessage(this.live, "stream")] : this.items; }
 	words(key: string) { return this.all().filter((item) => item.home.key === key && (item.kind === "said" || item.kind === "request")); }
-	/** Work includes compact activity; every row still belongs to its originating home. */
-	page(key: string) { return this.all().filter((item) => item.home.key === key && (item.kind === "said" || item.kind === "request" || item.note || key === "work" && (item.kind === "tool" || item.kind === "thinking"))); }
+	/** Work shows file changes, not an execution log. Pi's dock owns the single live indicator. */
+	page(key: string) { return this.all().filter((item) => item.home.key === key && (item.kind === "said" || item.kind === "request" || item.note || key === "work" && fileChange(item))); }
 	toolStart(event: ToolExecutionStartEvent, home?: Home, scope = this.scope) {
 		const call = this.calls.get(event.toolCallId);
 		if (call) return;
-		const item: Said = { id: event.toolCallId, who: "Model", kind: "tool", home: home ?? this.home, time: Date.now(), text: activity(event.toolName, event.args), toolName: event.toolName, toolState: "running", scope };
+		const item: Said = { id: event.toolCallId, who: "Model", kind: "tool", home: home ?? this.home, time: Date.now(), text: activity(event.toolName, event.args), toolName: event.toolName, input: event.args, toolState: "running", scope };
 		this.calls.set(item.id, item); this.items.push(item);
 	}
 	toolUpdate(event: ToolExecutionUpdateEvent) {
@@ -72,7 +73,7 @@ export class Conversation {
 	}
 	toolEnd(event: ToolExecutionEndEvent) {
 		const call = this.calls.get(event.toolCallId);
-		if (call) { call.toolState = event.isError ? "error" : "success"; call.progress = progress(event.result?.content); }
+		if (call) { call.toolState = event.isError ? "error" : "success"; call.progress = progress(event.result?.content); call.output = contentText(event.result?.content ?? []); }
 	}
 	settle() { for (const call of this.calls.values()) if (call.toolState === "running") call.toolState = "cancelled"; }
 	event(text: string, time = Date.now(), detail?: string) { this.items.push({ id: `event:${++this.serial}`, who: "Pi", kind: "event", home: TALK, time, text, detail }); }
@@ -90,10 +91,10 @@ export class Conversation {
 		if (message.role === "assistant") {
 			const items = message.content.flatMap((part, i): Said[] => {
 				if (part.type === "text") return part.text ? [item("said", "Model", part.text, undefined, `${id}:${i}`)] : [];
-				if (part.type === "thinking") return [{ ...item("thinking", "Model", "thinking", part.thinking || "(redacted)", `${id}:${i}`), toolState: this.live === message ? "running" : message.stopReason === "aborted" ? "cancelled" : "success" }];
+				if (part.type === "thinking") return [];
 				if (part.type === "toolCall") {
 					const args = part.arguments;
-					return [{ ...item("tool", "Model", activity(part.name, args), JSON.stringify(args, null, 2), part.id), toolName: part.name, toolState: "running" }];
+					return [{ ...item("tool", "Model", activity(part.name, args), JSON.stringify(args, null, 2), part.id), toolName: part.name, input: args, toolState: "running" }];
 				}
 				return [];
 			});
@@ -103,11 +104,11 @@ export class Conversation {
 		}
 		if (message.role === "toolResult") {
 			const call = this.calls.get(message.toolCallId), output = contentText(message.content);
-			if (call) { call.detail = `${call.detail ?? ""}\n\n${message.isError ? "Error: " : ""}${output}`; call.toolState = message.isError ? "error" : "success"; call.progress = progress(message.content); }
+			if (call) { call.output = output; call.detail = `${call.detail ?? ""}\n\n${message.isError ? "Error: " : ""}${output}`; call.toolState = message.isError ? "error" : "success"; call.progress = progress(message.content); }
 			const note = !message.isError && message.toolName === "pair_note" ? (message.details as { note?: { id?: unknown } } | undefined)?.note : undefined;
 			if (call && typeof note?.id === "string") call.note = note.id;
-			const report = (message.details as { report?: { status: string; summary: string; checks?: string } } | undefined)?.report;
-			if (!message.isError && message.toolName === "pair_report" && report) return [item("said", "Model", `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`)];
+			const report = (message.details as { report?: Report } | undefined)?.report;
+			if (!message.isError && message.toolName === "pair_report" && report) return [{ ...item("said", "Model", `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`), report }];
 			return call ? [] : [{ ...item("tool", "Model", message.toolName, output, message.toolCallId), toolName: message.toolName, toolState: message.isError ? "error" : "success", ...(typeof note?.id === "string" ? { note: note.id } : {}) }];
 		}
 		if (message.role === "bashExecution") return [{ ...item("event", "You", `$ ${message.command}`, message.output), home: TALK }];

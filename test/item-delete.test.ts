@@ -111,6 +111,6 @@ test("the existing Plan Delete action uses the same safe confirmation", async (t
 	const h = await harness(t, { place: "plan" });
 	h.click("Delete"); assert.match(h.text().replace(/[│\s]+/g, " "), /plan and all attached work or learning data/);
 	h.key(KEY.enter); assert.ok(store.entryOf(h.cwd, "plan:flow"));
-	h.click("Delete"); await h.pick("Delete work");
+	h.click("Delete"); await h.pick("Delete plan");
 	assert.equal(store.entryOf(h.cwd, "plan:flow"), undefined); assert.deepEqual(h.errors, []);
 });

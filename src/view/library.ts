@@ -46,8 +46,11 @@ export function openThenClosed(c: Ctx, nav: Nav, all: Entry[], groups: Group[], 
 export function filterBox(c: Ctx, sheet: Sheet, nav: Nav, title: string, inner: Sheet, shown: number, total: number, w: number) {
 	const { p, s } = c, filter = filterOf(s), y = sheet.lines.length;
 	const right = filter.typing ? ` ${p.fg("accent", "filter:")} ${p.fg("text", filter.query)}${p.fg("accent", "█")} ` : filter.query ? ` ${p.fg("accent", "filter:")} ${p.fg("text", filter.query)} ${p.fg("dim", `· ${shown} of ${total} · esc clears`)} ` : ` ${hot(c, "filter", 0, "muted")} `;
-	sheet.add(p.box(inner.lines.map((line) => ` ${line}`), w - 1, inner.lines.length + 2, { title: ` ${p.bold(p.fg("accent", title))} `, right, tone: isOn(c, "filter") || filter.typing ? "focus" : "borderMuted" }).map((line) => ` ${line}`));
+	const on = filter.typing || inner.rects.some((rect) => isOn(c, rect.id));
+	sheet.add(p.box(inner.lines.map((line) => ` ${line}`), w - 1, inner.lines.length + 2, { title: ` ${p.bold(p.fg("accent", title))} `, right, tone: on ? "focus" : "borderMuted" }).map((line) => ` ${line}`));
 	sheet.place("filter", y, 1, w - 1, 1, () => nav.filter());
+	// The header is a mouse/filter shortcut, not an extra stop before the first row.
+	sheet.rects.at(-1)!.mouseOnly = true;
 	sheet.take(inner, 3, y + 1, w - 4);
 }
 export type Scope = "plan" | "work" | "learn";

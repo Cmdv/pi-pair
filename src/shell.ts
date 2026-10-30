@@ -64,7 +64,7 @@ export class Shell {
 			if (next !== work) this.saveWork(cwd, next, subject);
 		});
 	}
-	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { note?: string; time?: number }) {
+	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { note?: string; time?: number; report?: HistoryEntry["report"] }) {
 		const subject = run.scope.subject, channel = run.home.key;
 		if (!subject || channel !== "work" && channel !== "learn") return;
 		await this.changeWork(cwd, subject, (work) => appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel,
@@ -79,10 +79,7 @@ export class Shell {
 		else if (message.role === "custom" && message.customType === ENTRY) {
 			who = "You"; text = (message.details as { label?: string } | undefined)?.label ?? run.text; id = `${run.historyId}:request`;
 		} else if (message.role === "assistant") text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
-		else if (message.role === "toolResult" && message.toolName === "pair_report" && !message.isError) {
-			const report = (message.details as { report?: Run["report"] } | undefined)?.report;
-			if (report) text = `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`;
-		}
+		// Semantic tool outcomes are saved by their guarded operation, not attributed to the current run by later result delivery.
 		if (text.trim()) await this.remember(cwd, run, { id: id ?? `${run.historyId}:message:${sha256(Buffer.from(JSON.stringify(message)))}`, kind: "message", who, text, time: message.timestamp });
 	}
 	/** Durable dialogue plus current, scoped streaming/activity. No raw session replay or cross-task bleed. */
@@ -91,10 +88,16 @@ export class Shell {
 		const work = this.work(cwd), task = this.entry(cwd)?.onPlan ? this.selection : undefined;
 		const home: Home = { key, place: key, label: key === "work" ? "Work" : "Lesson" };
 		const saved: Said[] = historyFor(work, key, task).map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home,
-			kind: "said", ...(item.kind === "note" ? { note: item.note } : {}) }));
+			kind: "said", ...(item.report ? { report: item.report } : {}), ...(item.kind === "note" ? { note: item.note } : {}) }));
 		const live = this.conversation.page(key).filter((item) => item.scope?.subject === this.subject && item.scope?.task === task
 			&& (!item.scope?.note || !!work.notes[item.scope.note]) && !item.note && (item.kind === "tool" || item.kind === "thinking" || item.id.startsWith("stream:")));
-		return [...saved, ...live];
+		// Interleave session file changes with durable messages instead of collecting tools at the bottom.
+		const merged: Said[] = []; let at = 0;
+		for (const item of saved) {
+			while (at < live.length && live[at].time <= item.time) merged.push(live[at++]);
+			merged.push(item);
+		}
+		return [...merged, ...live.slice(at)];
 	}
 	settings = (cwd: string) => this.subject ? this.work(cwd).settings : store.defaults(cwd);
 	taskKey = (task?: string, subject = this.subject) => `${subject ?? ""}:${task ?? ""}`;
@@ -147,7 +150,7 @@ export class Shell {
 
 	purposeFor(cwd: string, home: Home): Purpose {
 		if (!this.entry(cwd)?.open) return "ordinary";
-		if (home.place === "task" || home.place === "plan") return "plan";
+		if (home.place === "task" || home.place === "plan") return this.entry(cwd)?.kind === "plan" ? "plan" : "ordinary";
 		if (home.place !== "work" && home.place !== "notes" && home.place !== "learn") return "ordinary";
 		const task = this.selectedTask(cwd);
 		if (this.entry(cwd)?.onPlan && (!task || !workable(this.load(cwd)) || task.done)) return "ordinary";

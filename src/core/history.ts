@@ -11,6 +11,12 @@ export const historyEntrySchema = Type.Object({
 	kind: Type.Union([Type.Literal("message"), Type.Literal("note"), Type.Literal("question"), Type.Literal("answer")]),
 	who: Type.Union([Type.Literal("You"), Type.Literal("Model")]),
 	text: Type.String(),
+	report: Type.Optional(Type.Object({
+		status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")]),
+		summary: Type.String(),
+		checks: Type.Optional(Type.String()),
+		changes: Type.Array(Type.Object({ path: Type.String(), why: Type.String() }, { additionalProperties: false })),
+	}, { additionalProperties: false })),
 }, { additionalProperties: false });
 export type HistoryEntry = Static<typeof historyEntrySchema>;
 

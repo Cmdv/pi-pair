@@ -2,7 +2,7 @@
 import { approved, changedSinceApproval, findTask, modelText, openQuestions, paragraphs, stateOf, type Task } from "../core/plan.ts";
 import { SPIN, W, wave, spread, wrap, safeText, type Status } from "./paint.ts";
 import { Sheet, back, cards, chips, section, statusText } from "./shared.ts";
-import { isOn, showsItem, type Ctx, type Nav } from "./state.ts";
+import { isOn, readOnlyPlan, showsItem, type Ctx, type Nav } from "./state.ts";
 import { placeList, redKey } from "./library.ts";
 import { pane } from "./conversation.ts";
 
@@ -24,6 +24,8 @@ export function taskStatus(c: Ctx, task: Task): Status {
 export function planPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) return placeList(c, nav, "plan");
 	const { p, s, w, shell, ctx } = c, plan = shell.load(ctx.cwd), sheet = new Sheet(), rw = Math.min(Math.max(26, Math.floor(w * 0.36)), w - 18), lw = w - rw - 2, left = { ...c, w: lw };
+	const readOnly = readOnlyPlan(c);
+	if (readOnly) sheet.add([` ${p.fg("muted", "Read only · plan in use by Work")}`, ""]);
 	const ready = plan.tasks.filter((task) => task.done || approved(task)).length, drafted = plan.tasks.filter((task) => stateOf(task) !== "drafting").length;
 	const count = p.fg("muted", `${ready} of ${plan.tasks.length} approved`), meter = p.meter(ready, plan.tasks.length, 10);
 	const progress = W(count) + 11 <= lw - 2 ? [`${count} ${meter}`] : [...wrap(count, lw - 2), meter];
@@ -35,7 +37,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		act: () => { s.task = task.id; nav.go("task"); } })), lw - 1);
 	sheet.fixed = new Sheet();
 	const actions: Record<string, string> = { Close: "Close plan", Reopen: "Reopen plan", Delete: "Delete plan", "Show file": "Show plan file" };
-	chips(left, sheet.fixed, [...(plan.closed ? [] : ["Add task", "Start work"]), plan.closed ? "Reopen" : "Close", "Delete", "Show file"], (label) => label === "Add task" ? nav.type("Add task", (text) => {
+	chips(left, sheet.fixed, readOnly ? ["Back to work", "Show file"] : [...(plan.closed ? [] : ["Add task", "Start work"]), plan.closed ? "Reopen" : "Close", "Delete", "Show file"], (label) => label === "Back to work" ? nav.go("work") : label === "Add task" ? nav.type("Add task", (text) => {
 		shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
 	}) : nav.work(actions[label] ?? label), { plain: true, focusable: true });
 	sheet.side = pane(c, nav, "plan", w - lw); sheet.split = lw;
@@ -50,10 +52,11 @@ function questionBox(c: Ctx, sheet: Sheet, q: { id: string; q: string }, w: numb
 export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell, ctx } = c, plan = shell.load(ctx.cwd), task = findTask(plan, s.task ?? ""), sheet = new Sheet();
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); back(c, sheet, nav, [], () => {}); return sheet; }
-	const rw = Math.min(Math.max(26, Math.floor(w * 0.42)), w - 18), lw = w - rw - 2, open = openQuestions(task);
+	const rw = Math.min(Math.max(26, Math.floor(w * 0.42)), w - 18), lw = w - rw - 2, open = openQuestions(task), readOnly = readOnlyPlan(c);
+	if (readOnly) sheet.add([` ${p.fg("muted", "Read only · plan in use by Work")}`, ""]);
 	sheet.add([spread(` ${p.fg("text", safeText(task.name))}`, `${statusText(c, taskStatus(c, task))} `, lw), "",
 		...paragraphs(task.text).flatMap((para, i) => [...wrap(p.fg("text", safeText(para)), lw - 3).map((line) => `${task.added?.includes(i) ? p.fg("success", " ▌") : "  "}${line}`), ""])]);
-	if (!task.text) sheet.add([` ${p.fg("dim", "No text yet: talk about the task in the prompt.")}`, ""]);
+	if (!task.text) sheet.add([` ${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""]);
 	const preparing = [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.task === task.id && run.scope.step === "approve");
 	const queuedApproval = shell.queue.items.some((item) => item.task === task.id && item.approval);
 	if (preparing || queuedApproval) {
@@ -64,13 +67,16 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 		sheet.add([` ${p.fg(isOn(c, id) ? "focus" : "muted", expanded ? "▾" : "▸")} ${p.bold(p.fg("accent", "For the model"))} ${p.fg("dim", "⇥ research & implementation")}`,
 			...(expanded ? wrap(p.fg("muted", safeText(modelText(task))), lw - 4).map((line) => `   ${line}`) : []), ""], id, undefined, () => nav.toggle(id));
 	}
-	const labels = plan.closed ? ["Next task"] : [...(approved(task) || preparing || queuedApproval ? [] : open.length ? ["Answer"] : ["Approve"]), "Ask", "Next task"];
+	if (readOnly && task.questions.length) sheet.add([section(c, "Questions & answers"), "",
+		...task.questions.flatMap((q) => [...wrap(p.bold(p.fg("text", safeText(`${q.id} · ${q.q}`))), lw - 4).map((line) => `  ${line}`),
+			...wrap(p.fg("muted", safeText(q.answer ?? "Not answered")), lw - 4).map((line) => `  ${line}`), ""])]);
+	const labels = readOnly || plan.closed ? ["Next task"] : [...(approved(task) || preparing || queuedApproval ? [] : open.length ? ["Answer"] : ["Approve"]), "Ask", "Next task"];
 	sheet.fixed = new Sheet();
 	back({ ...c, w: lw }, sheet.fixed, nav, labels, (label) => label === "Answer" ? nav.answer() : label === "Approve" ? nav.approve() : label === "Ask" ? nav.type(`Task ${task.id} · ${task.name}`, (text) => shell.dispatch(ctx, text, { key: `task:${task.id}`, label: `Task ${task.id} · ${task.name}`, place: "task" }, "plan", { subject: shell.subject, task: task.id, step: "discuss" }))
 		: (() => { const next = plan.tasks[(plan.tasks.indexOf(task) + 1) % plan.tasks.length]; s.task = next.id; s.sel.task = undefined; delete s.scroll["task:main"]; delete s.scroll["task:side"]; delete s.scroll["task:side:fixed"]; })());
 	const chatW = w - lw, side = pane(c, nav, `task:${task.id}`, chatW);
 	const ask = s.ask?.home.key === `task:${task.id}` ? s.ask : undefined;
-	if (open.length || ask) {
+	if (!readOnly && (open.length || ask)) {
 		const questions = side.fixed = new Sheet();
 		questions.add([section(c, "For you", `${open.length + (ask?.questions.length ?? 0)} open`)]);
 		let n = 0;

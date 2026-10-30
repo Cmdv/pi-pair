@@ -138,17 +138,23 @@ leaves native Pi keys alone. `/` and Ctrl+/ no longer switch focus.
 Buttons use a shared Graphite palette, independent of Pi's message colours.
 Keyboard focus on buttons uses the lighter grey shade with bold text and a
 slim marker. Boxed cards keep their normal background and use a vibrant cyan
-border for focus instead of a filled surface. Shortcuts use a soft red. Mouse movement does not change selection; there is no hover handling.
+border for focus instead of a filled surface. Boxed lists select their first item
+directly and keep that cyan border while navigating their rows; the filter header
+is not a separate keyboard stop (use **`f`** or click it to filter).
+Shortcuts use a soft red. Mouse movement does not change selection; there is no hover handling.
 
 Conversation headers distinguish **You** in green from **Model** in blue.
 Bodies use very subdued matching tints and normal readable text. **Pi** warnings are yellow;
 failures are red, while cancellation stays a warning. Note blocks stay grey;
 completed notes stay green. Pair adapts these surfaces to light or dark themes.
-Chat labels Plan, Work and Learn context in each message header. Tool calls stay on
-one unboxed line with status icons. Click a row to expand/collapse its full
-input and output; Tab toggles the focused tool row. Collapsed paths use non-link
-breadcrumbs; expanding restores the original paths and their terminal links.
-Replies keep Markdown formatting. Each message keeps a coloured header and a
+Chat labels Plan, Work and Learn context in each message header. Work shows
+messages, notes and file edits/writes only; reads, commands and helper tools stay
+in native Pi chat. Thinking is live status in the prompt dock, not conversation
+history. File changes use one-line summaries with intact, terminal-linkable paths.
+Click a change to expand/collapse its content or diff inline; Enter/Tab also toggle
+the focused change. Changes have a blank line below them, messages do not.
+Handbacks and blockers have distinct headings, Markdown summaries, checks and
+changed-file sections. Each message keeps a coloured header and a
 quietly tinted body. **↑/↓** move message focus,
 scrolling through a long block before moving beyond it. Cyan marks only the
 focused message's left edge. **Page Up/Down** and the wheel/trackpad scroll
@@ -172,7 +178,17 @@ Chat has no Back button: use **Esc** to leave the prompt without stopping work,
 then **Esc** again to go back. **Ctrl+C** stops the model and returns focus to
 the prompt.
 
-Work uses the full chat width. Fixed footer actions in Work and Notes are plain
+Work uses the full chat width. **View plan** keeps the attached plan and its tasks
+available read-only, including task text, answers and model briefs. **View plan**
+is also in Library/item menus and is the first choice in Plans, separate from
+**Open work**. Viewing the current plan preserves the active Work task; viewing
+another item's plan opens it in its own new or last session without starting work.
+Work footer
+actions depend on the driver and task status: while the model is working, only
+view/navigation actions appear; completion appears at handback, not a checkpoint
+or blocker. See the [mode/status action table](docs/work-ui.md).
+
+Fixed footer actions in Work and Notes are plain
 text links with red shortcut letters on a full-width background matching the
 header, not individual buttons or part of the scrolling conversation. They are
 mouse/shortcut targets, not arrow-navigation stops, so scrolling never highlights

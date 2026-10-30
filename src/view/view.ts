@@ -20,7 +20,7 @@ import { boundChat, chatRows, nativeChatRows, nativeInputFocused, scrollNativeCh
 import { pairTheme } from "./theme.ts";
 import { noteAt, selectedNote, visibleNotes, moveNote, scrollNote } from "./notes.ts";
 import { pairPrompt, type PromptDock } from "./prompt.ts";
-import { workStatus } from "./work.ts";
+import { workActions, workBusy, workStatus } from "./work.ts";
 import { setupKey, type WorkSetup } from "./work-setup.ts";
 
 export type PairView = ReturnType<typeof createView>;
@@ -182,7 +182,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		shell.select(ctx!, item.id); s.workTask = undefined; s.listing = {}; s.visited = {}; s.sel = {}; s.scroll = {};
 		go(from && fits(from, item) ? from : item.kind === "work" ? "work" : item.kind === "lesson" ? "learn" : "plan"); sync(ctx!);
 	}
-	function session(id: string, last = false, start = false, ready = false) { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id, last, start, ready })}`, { expandPromptTemplates: true }); }
+	function session(id: string, last = false, start = false, ready = false, view?: "plan") { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id, last, start, ready, view })}`, { expandPromptTemplates: true }); }
 	function deleteItem(item: store.Entry) {
 		const cwd = ctx!.cwd, generation = shell.generation;
 		const idle = () => {
@@ -212,8 +212,17 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		// Saved progress and notes are shared across sessions; chat history belongs to the linked Pi session.
 		const here = shell.subject === item.id || !shell.subject && !item.sessions.length, title = store.displayTitle(item);
 		const current = shell.entry(ctx!.cwd), history = item.sessions.length ? " Choose its last session to restore the chat history. A new session keeps progress and notes, but starts without that chat history." : "";
-		const options: [string, () => unknown][] = here ? [[`Open ${item.kind}`, () => startItem(item, from)]] : [
-			["New session, from where it left off", () => session(item.id)], ...(item.sessions.length ? [["Its last session", () => session(item.id, true)] as [string, () => void]] : [])];
+		const sessions = (view?: "plan"): [string, () => unknown][] => [
+			["New session, from where it left off", () => session(item.id, false, false, false, view)], ...(item.sessions.length ? [["Its last session", () => session(item.id, true, false, false, view)] as [string, () => void]] : [])];
+		const options: [string, () => unknown][] = here ? [[`Open ${item.kind}`, () => startItem(item)]] : sessions();
+		if (item.onPlan && item.kind !== "plan") {
+			const view: [string, () => unknown] = ["View plan", () => {
+				if (!here) return askModal({ kind: "choice", title: item.title, text: "View this plan in a session of its own, without starting work.", options: [...sessions("plan"), ["Stay here", () => {}]] });
+				if (shell.subject !== item.id) return startItem(item, "plan");
+				s.listing.plan = false; go("plan");
+			}];
+			if (from === "plan") options.unshift(view); else options.push(view);
+		}
 		askModal({ kind: "choice", title, text: here ? "Open it in this session, or delete its saved Pair data." : `${current ? `This session is on ${store.displayTitle(current)}. ` : ""}${title} opens in a session of its own.${history}`,
 			options: [...options, [`Delete ${item.kind}`, () => deleteItem(item)], ["Stay here", () => {}]] });
 	}
@@ -228,7 +237,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function newWork() { setupWork(); }
 	async function answer(ids?: string[]) {
-		if (!s.task || !shell.subject) return;
+		if (!s.task || !shell.subject || shell.entry(ctx!.cwd)?.kind !== "plan") return;
 		const subject = shell.subject, task = findTask(shell.load(ctx!.cwd), s.task)!;
 		const questions = openQuestions(task).filter((q) => !ids || ids.includes(q.id));
 		askModal({ kind: "ask", title: "The model asks", home: home(), questions: questions.map((q) => ({ label: q.id, question: q.q, options: q.options })), tab: 0, answers: questions.map(() => null), done: async (answers) => {
@@ -240,6 +249,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		} });
 	}
 	function approve() {
+		if (shell.entry(ctx!.cwd)?.kind !== "plan") return;
 		const task = findTask(shell.load(ctx!.cwd), s.task ?? "");
 		if (!task || openQuestions(task).length || !task.text.trim()) throw new Error("Draft the task and answer its questions before approving it.");
 		s.open.delete(`brief:${task.id}`);
@@ -253,7 +263,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (connected?.capabilities.has("diff")) await showDiff(connected.send, diff, connected.signal);
 		askModal({ kind: "choice", title: "Review changes", text: diff.files.map((file) => `${file.path}${file.why ? ` · ${file.why}` : ""}${file.changedSince ? " · changed since" : ""}${file.unavailable ? ` · ${file.unavailable}` : ""}`).join("\n"),
 			diff: diff.files.filter((file) => !file.unavailable).map((file) => generateUnifiedPatch(file.path, file.before ?? "", file.after ?? "")).join("\n"),
-			options: [...(task && !task.done ? [["Mark task complete", () => work("Mark task complete")] as [string, () => unknown]] : []), ["Continue", () => work("Continue")], ["Close", () => {}]],
+			options: [...workActions(c()).filter((action) => ["Mark task complete", "Close work", "Continue"].includes(action)).map((action): [string, () => unknown] => [action, () => work(action)]), ["Close", () => {}]],
 			close: () => { if (connected?.capabilities.has("diff")) void closeDiff(connected.send, diff.id, connected.signal).catch((error) => { if (shell.active && !connected.signal.aborted) failed(error); }); } });
 	}
 	async function work(action: string) {
@@ -262,16 +272,17 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (action === "Write first prompt") { go("work"); toPrompt(true); return; }
 		if (action === "Back") return back();
 		if (!entry) throw new Error("Choose a plan or start a work first.");
-		if (["Close work", "Reopen work", "Mark task complete", "Reopen task"].includes(action) && !ctx!.isIdle()) throw new Error("Finish or stop the model before changing the work's state.");
+		if (["Close work", "Reopen work", "Mark task complete", "Reopen task"].includes(action) && workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
 		if (action === "Choose task") return workOverview();
 		if (action === "Show plan file") {
 			const connected = await shell.editor.require("open"); return openInEditor(connected.send, relative(ctx!.cwd, store.planMarkdown(ctx!.cwd, entry.id)), connected.signal);
 		}
+		if (["Delete plan", "Close plan", "Reopen plan", "Start work"].includes(action) && entry.kind !== "plan") return;
 		if (action === "Delete plan") return deleteItem(entry);
 		if (action === "Close plan" || action === "Reopen plan") { if (!ctx!.isIdle()) throw new Error("Finish or stop the model before closing the plan."); return shell.changePlan(ctx!, (plan) => setClosed(plan, action === "Close plan")); }
 		if (action === "Close work" || action === "Reopen work") { store.updateEntry(ctx!.cwd, entry.id, { open: action === "Reopen work" }); return; }
-		if (action === "Edit plan") return go("plan");
-		if (action === "Edit task plan") { s.task = task?.id; return go("task"); }
+		if (action === "View plan") { s.listing.plan = false; return go("plan"); }
+		if (action === "View task plan") { s.listing.plan = false; s.task = task?.id; return go("task"); }
 		if (action === "Mark task complete") { if (!task) return; const id = task.id; await shell.changePlan(ctx!, (plan) => completeTask(plan, id)); workOverview(); return; }
 		if (action === "Reopen task") { if (!task) return; const id = task.id; await shell.changePlan(ctx!, (plan) => reopenTask(plan, id)); shell.progress(ctx!.cwd, entry.id, id, () => reopened()); return; }
 		if (action === "Review changes" || action === "View changes") return review();
@@ -675,12 +686,18 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (!shell.active && !command.isIdle()) throw new Error("Finish or stop the model before starting Pair.");
 			if (args.startsWith("--session ")) {
 				if (!command.isIdle()) throw new Error("Finish or stop the model before opening another session.");
-				const request = JSON.parse(args.slice(10)) as { id: string; last?: boolean; start?: boolean; ready?: boolean }, item = store.entryOf(command.cwd, request.id);
+				const request = JSON.parse(args.slice(10)) as { id: string; last?: boolean; start?: boolean; ready?: boolean; view?: "plan" }, item = store.entryOf(command.cwd, request.id);
 				if (!item) throw new Error("This subject is no longer in the Library.");
-				if (request.last && item.sessions.length) return command.switchSession(item.sessions.at(-1)!, { withSession: async (next) => { await next.sendUserMessage("/pair:start", { expandPromptTemplates: true }); } });
-				return command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(`/pair:start${request.ready ? " --ready" : request.start ? " --start" : ""}`, { expandPromptTemplates: true }); } });
+				if (request.view === "plan" && !item.onPlan) throw new Error("This item has no plan to view.");
+				const open = `/pair:start${request.view === "plan" ? " --view-plan" : request.ready ? " --ready" : request.start ? " --start" : ""}`;
+				if (request.last && item.sessions.length) return command.switchSession(item.sessions.at(-1)!, { withSession: async (next) => { await next.sendUserMessage(request.view === "plan" ? open : "/pair:start", { expandPromptTemplates: true }); } });
+				return command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(open, { expandPromptTemplates: true }); } });
 			}
 			show();
+			if (args === "--view-plan" && shell.subject) {
+				if (!shell.entry(command.cwd)?.onPlan) throw new Error("This item has no plan to view.");
+				s.listing.plan = false; go("plan"); return;
+			}
 			if (args === "--ready" && shell.subject) { startItem(shell.entry(command.cwd)!, "work"); ready(); return; }
 			if (args === "--start" && shell.subject) {
 				const item = shell.entry(command.cwd)!; startItem(item);
