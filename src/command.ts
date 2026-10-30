@@ -1,13 +1,21 @@
-/** /pair opens Home (or an existing named plan); the view's session choices use the same command-only Pi APIs. */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+/** Two discoverable slash commands; named plans and session choices remain arguments to /pair:start. */
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { PairView } from "./view/view.ts";
-export function registerCommand(pi: ExtensionAPI, view: PairView) {
-	pi.registerCommand("pair", {
-		description: "Open Pair; /pair <name> opens an existing plan",
+export function registerCommand(pi: ExtensionAPI, view: PairView, stop: (ctx: ExtensionContext) => void) {
+	pi.registerCommand("pair:start", {
+		description: "Start Pair",
 		handler: async (args, ctx) => {
 			try {
 				if (ctx.mode !== "tui") { ctx.ui.notify("Pair's view needs Pi's terminal UI. The editor connects through the bridge.", "info"); return; }
 				await view.command(ctx, args.trim());
+			} catch (error) { view.error(error); }
+		},
+	});
+	pi.registerCommand("pair:stop", {
+		description: "Stop Pair and return to normal Pi",
+		handler: async (_args, ctx) => {
+			try {
+				stop(ctx); ctx.ui.notify("Pair stopped. Use /pair:start to turn it on again.", "info");
 			} catch (error) { view.error(error); }
 		},
 	});

@@ -1,13 +1,15 @@
-/** Pair's session, requests and durable work. Pi owns conversation history; core/store.ts owns the files. */
+/** Pair's session, scoped requests and durable semantic Work/Learn history. */
 import { realpathSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { withFileMutationQueue, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { askEach, askTabs, type Answers, type Question } from "./ask.ts";
 import { clear, removeNotes, noteStatus } from "./adapter.ts";
-import { Conversation, ROUTE } from "./core/conversation.ts";
+import { Conversation, ROUTE, contentText, type Message, type Said } from "./core/conversation.ts";
+import { appendHistory, continuation, dismissThread, historyFor, type HistoryEntry } from "./core/history.ts";
+import { sha256 } from "./core/hash.ts";
 import { projectFiles } from "./core/fs.ts";
 import { advanceBaselines, openGuidance, relevantFiles, setDone } from "./core/notes.ts";
-import { approved, findTask, nextTask, taskText, workable, type Plan } from "./core/plan.ts";
+import { approved, findTask, nextTask, stateOf, taskText, workable, type Plan } from "./core/plan.ts";
 import { checkFeedback, shouldAdvance, warning } from "./core/precheck.ts";
 import { classifyEnd, labelOf, settle, start, type End } from "./core/status.ts";
 import * as store from "./core/store.ts";
@@ -25,6 +27,8 @@ type Saved = { on: boolean; subject?: string; selection?: string; named?: string
 const tell = (ctx: ExtensionContext, message: string, level: "info" | "warning" = "warning") => { try { ctx.ui.notify(message, level); } catch { /* Retired session. */ } };
 
 export class Shell {
+	/** Explicit session opt-in; hiding the view does not stop Pair. Never restored from disk. */
+	active = false;
 	on = false;
 	subject?: string;
 	selection?: string;
@@ -52,6 +56,46 @@ export class Shell {
 	file = (cwd: string, subject = this.subject!) => store.planFile(cwd, subject);
 	work = (cwd: string, subject = this.subject!) => store.loadWork(cwd, subject);
 	saveWork(cwd: string, work: Work, subject = this.subject!) { store.saveWork(cwd, subject, work); this.changed(); }
+	/** All history/note read-modify-writes share Pi's file queue. Recheck lifecycle inside it, never resurrect a deleted subject. */
+	async changeWork(cwd: string, subject: string, edit: (work: Work) => Work, guard = () => true) {
+		return withFileMutationQueue(store.workFileOf(cwd, subject), async () => {
+			if (!guard() || !store.entryOf(cwd, subject)) return;
+			const work = this.work(cwd, subject), next = edit(work);
+			if (next !== work) this.saveWork(cwd, next, subject);
+		});
+	}
+	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { note?: string; time?: number }) {
+		const subject = run.scope.subject, channel = run.home.key;
+		if (!subject || channel !== "work" && channel !== "learn") return;
+		await this.changeWork(cwd, subject, (work) => appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel,
+			...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.note ? { note: run.scope.note } : {}) }),
+			() => this.active && run.generation === this.generation);
+	}
+	async captureMessage(cwd: string, message: Message) {
+		const run = this.runs.serving;
+		if (!run) return;
+		let text = "", who: HistoryEntry["who"] = "Model", id: string | undefined;
+		if (message.role === "user") { who = "You"; text = contentText(message.content); id = `${run.historyId}:request`; }
+		else if (message.role === "custom" && message.customType === ENTRY) {
+			who = "You"; text = (message.details as { label?: string } | undefined)?.label ?? run.text; id = `${run.historyId}:request`;
+		} else if (message.role === "assistant") text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
+		else if (message.role === "toolResult" && message.toolName === "pair_report" && !message.isError) {
+			const report = (message.details as { report?: Run["report"] } | undefined)?.report;
+			if (report) text = `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`;
+		}
+		if (text.trim()) await this.remember(cwd, run, { id: id ?? `${run.historyId}:message:${sha256(Buffer.from(JSON.stringify(message)))}`, kind: "message", who, text, time: message.timestamp });
+	}
+	/** Durable dialogue plus current, scoped streaming/activity. No raw session replay or cross-task bleed. */
+	page(cwd: string, key: string): Said[] {
+		if (!this.subject || key !== "work" && key !== "learn") return this.conversation.page(key);
+		const work = this.work(cwd), task = this.entry(cwd)?.onPlan ? this.selection : undefined;
+		const home: Home = { key, place: key, label: key === "work" ? "Work" : "Lesson" };
+		const saved: Said[] = historyFor(work, key, task).map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home,
+			kind: "said", ...(item.kind === "note" ? { note: item.note } : {}) }));
+		const live = this.conversation.page(key).filter((item) => item.scope?.subject === this.subject && item.scope?.task === task
+			&& (!item.scope?.note || !!work.notes[item.scope.note]) && !item.note && (item.kind === "tool" || item.kind === "thinking" || item.id.startsWith("stream:")));
+		return [...saved, ...live];
+	}
 	settings = (cwd: string) => this.subject ? this.work(cwd).settings : store.defaults(cwd);
 	taskKey = (task?: string, subject = this.subject) => `${subject ?? ""}:${task ?? ""}`;
 	selectedTask(cwd: string) {
@@ -71,7 +115,7 @@ export class Shell {
 		this.runs.clear(); this.queue.clear(); this.replies.clear(); this.ledger.clear(); this.returned = undefined; this.nextInput = undefined; this.checking = false; this.generation++;
 		const branch = ctx.sessionManager.getBranch();
 		const data = (branch.findLast((entry) => entry.type === "custom" && entry.customType === ENTRY) as { data?: Saved } | undefined)?.data;
-		this.on = false;
+		this.active = this.on = false;
 		this.subject = data?.subject && store.entryOf(ctx.cwd, data.subject) ? data.subject : undefined;
 		this.selection = typeof data?.selection === "string" ? data.selection : this.subject ? this.work(ctx.cwd).selection : undefined;
 		this.named = typeof data?.named === "string" ? data.named : undefined;
@@ -110,7 +154,7 @@ export class Shell {
 		return this.settings(cwd).driver === "model" ? "work" : "guide";
 	}
 	scopeFor(cwd: string, home: Home, purpose: Purpose): Scope {
-		const task = home.key.startsWith("task:") ? home.key.slice(5) : home.place === "work" ? this.selectedTask(cwd)?.id : undefined;
+		const task = home.key.startsWith("task:") ? home.key.slice(5) : ["work", "learn"].includes(home.place) ? this.selectedTask(cwd)?.id : undefined;
 		return { ...(this.subject && home.key !== "talk" ? { subject: this.subject } : {}), ...(task ? { task } : {}), ...(purpose === "plan" ? { step: "discuss" } : {}) };
 	}
 	newRun(cwd: string, text: string, home: Home, purpose = this.purposeFor(cwd, home), scope = this.scopeFor(cwd, home, purpose)): Run {
@@ -118,8 +162,10 @@ export class Shell {
 			const task = findTask(this.load(cwd), scope.task);
 			if (!task || !approved(task) || task.done) purpose = "guide";
 		}
-		const run = this.runs.create(purpose, text, scope, this.settings(cwd), purpose === "plan" && scope.subject ? scope.approvalRevision ?? this.load(cwd, scope.subject).revision : undefined);
-		run.home = home;
+		const plan = purpose === "plan" && scope.subject ? this.load(cwd, scope.subject) : undefined;
+		if (plan && !scope.task && scope.step !== "approve" && !plan.tasks.length) scope = { ...scope, step: "outline" };
+		const run = this.runs.create(purpose, text, scope, this.settings(cwd), plan ? scope.approvalRevision ?? plan.revision : undefined);
+		run.home = home; run.generation = this.generation;
 		return run;
 	}
 	/** Home is recorded before delivery, not when the reply arrives. */
@@ -166,12 +212,14 @@ export class Shell {
 	contextFor(cwd: string, run: Run): Context {
 		const subject = run.scope.subject, entry = subject ? store.entryOf(cwd, subject) : undefined;
 		const note = run.scope.note && subject ? this.work(cwd, subject).notes[run.scope.note] : undefined;
-		const context: Context = { facts: run.facts, ...(run.feedback ? { note: { id: run.feedback.notes.map((note) => note.id).join(", "), text: run.feedback.notes.map((note) => note.text).join("\n"), code: JSON.stringify(run.feedback.snapshot) } }
+		const channel = run.home.key;
+		const history = subject && (channel === "work" || channel === "learn") ? continuation(this.work(cwd, subject), channel, run.scope.task) : undefined;
+		const context: Context = { facts: run.facts, history, ...(run.feedback ? { note: { id: run.feedback.notes.map((note) => note.id).join(", "), text: run.feedback.notes.map((note) => note.text).join("\n"), code: JSON.stringify(run.feedback.snapshot) } }
 			: note ? { note: { id: note.id, text: note.text, code: "The reply carries the current source; the note's old location is context only." } } : {}) };
 		if (!entry?.onPlan || !subject) return context;
 		const plan = this.load(cwd, subject), task = run.scope.task ? findTask(plan, run.scope.task) : undefined;
-		return { ...context, goal: plan.goal, ...(task ? { task: { id: task.id, name: task.name, text: taskText(task) } } : {}), outline: !plan.tasks.length,
-			others: plan.tasks.filter((t) => t !== task).map((t) => `${t.id}: ${t.name} (${t.done ? "done" : approved(t) ? "approved" : "drafting"})`) };
+		return { ...context, goal: plan.goal, ...(task ? { task: { id: task.id, name: task.name, text: taskText(task) } } : {}),
+			others: plan.tasks.filter((t) => t !== task).map((t) => `${t.id}: ${t.name} (${stateOf(t)})`) };
 	}
 	progress(cwd: string, subject: string | undefined, task: string | undefined, change: (current: Work["progress"][string]) => Work["progress"][string]) {
 		if (!subject) return;
@@ -185,7 +233,7 @@ export class Shell {
 			running: !!running?.open && running.scope.subject === this.subject && running.scope.task === task?.id });
 	}
 	private nameSession(ctx: ExtensionContext, subject: string) {
-		const entry = store.entryOf(ctx.cwd, subject), title = entry?.title, current = this.pi.getSessionName();
+		const entry = store.entryOf(ctx.cwd, subject), title = entry ? store.displayTitle(entry) : undefined, current = this.pi.getSessionName();
 		if (!title || current === title || current !== undefined && current !== this.named) return;
 		this.pi.setSessionName(title); this.named = title; this.persist();
 	}
@@ -212,10 +260,13 @@ export class Shell {
 			}
 			if (run.purpose === "work" || run.purpose === "guide") this.progress(ctx.cwd, subject, run.scope.task, (current) => settle(current, end));
 			if (subject && ["work", "guide", "feedback"].includes(run.purpose)) {
-				const cwd = ctx.cwd, work = this.work(cwd, subject), root = realpathSync.native(cwd);
+				const cwd = ctx.cwd, generation = this.generation, work = this.work(cwd, subject), root = realpathSync.native(cwd);
 				const changed = [...run.slice?.after.keys() ?? []].filter((path) => within(root, path)).map((path) => relative(root, path).split("\\").join("/"));
 				const paths = [...new Set([...changed, ...[...run.notesUpdated].flatMap((id) => work.notes[id] ? relevantFiles(work.notes[id]) : [])])];
-				void record(paths, projectFiles(cwd)).then((seen) => { const latest = this.work(cwd, subject); this.saveWork(cwd, { ...latest, tracked: { ...latest.tracked, ...seen } }, subject); }).catch((error) => this.problem(`Could not record worked-on files: ${(error as Error).message}`));
+				void record(paths, projectFiles(cwd)).then((seen) => {
+					if (generation !== this.generation || !store.entryOf(cwd, subject)) return;
+					const latest = this.work(cwd, subject); this.saveWork(cwd, { ...latest, tracked: { ...latest.tracked, ...seen } }, subject);
+				}).catch((error) => { if (generation === this.generation) this.problem(`Could not record worked-on files: ${(error as Error).message}`); });
 			}
 			this.changed();
 			return { run, end };
@@ -261,13 +312,13 @@ export class Shell {
 	}
 	async markDone(ctx: ExtensionContext, id: string, done: boolean, signal: AbortSignal) {
 		signal.throwIfAborted();
-		const work = this.work(ctx.cwd), notes = setDone(work.notes, id, done);
-		this.saveWork(ctx.cwd, { ...work, notes });
+		const generation = this.generation;
+		await this.changeWork(ctx.cwd, this.subject!, (work) => ({ ...work, notes: setDone(work.notes, id, done) }), () => !signal.aborted && generation === this.generation);
 	}
 	async dismissNote(ctx: ExtensionContext, id: string, signal: AbortSignal) {
 		signal.throwIfAborted();
-		const subject = this.subject!, work = this.work(ctx.cwd), { [id]: _note, ...notes } = work.notes;
-		this.saveWork(ctx.cwd, { ...work, notes });
+		const subject = this.subject!, generation = this.generation;
+		await this.changeWork(ctx.cwd, subject, (work) => dismissThread(work, id), () => !signal.aborted && generation === this.generation);
 		const connected = await this.editor.connection;
 		if (connected?.capabilities.has("note_remove")) await removeNotes(connected.send, { plan: subject, ids: [id] }, connected.signal);
 	}
@@ -289,7 +340,8 @@ export class Shell {
 			if (generation !== this.generation || !ctx.isIdle() || notes.some((note) => JSON.stringify(this.work(ctx.cwd).notes[note.id]) !== JSON.stringify(note))) throw new Error("The note or session changed during the check. Retry; nothing was sent.");
 			const changed = notes.filter((note) => relevantFiles(note).some((path) => !Object.hasOwn(note.baselines ?? {}, path) || note.baselines![path] !== verdict.snapshot[path].digest));
 			if (!changed.length) throw new Error(`No changes found in ${paths.join(", ")}.`);
-			const home: Home = { key: "work", label: `Work · ${this.entry(ctx.cwd)!.title}`, place: "work" };
+			const channel = this.entry(ctx.cwd)?.kind === "lesson" ? "learn" : "work";
+			const home: Home = { key: channel, label: `${channel === "work" ? "Work" : "Lesson"} · ${this.entry(ctx.cwd)!.title}`, place: channel };
 			const run = this.newRun(ctx.cwd, "Check my changes against the guidance notes using only the identified saved snapshots.", home, "feedback", { subject, task: changed[0].task, ...(changed.length === 1 ? { note: changed[0].id } : {}) });
 			run.custom = true;
 			run.feedback = { notes: changed, snapshot: verdict.snapshot };

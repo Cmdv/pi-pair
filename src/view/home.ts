@@ -1,6 +1,6 @@
 /** Home: the session's doors, then the indexed Library, open and closed. */
-import { entries } from "../core/store.ts";
-import { approved } from "../core/plan.ts";
+import { displayTitle, entries } from "../core/store.ts";
+import { approved, stateOf } from "../core/plan.ts";
 import { spread, safeText } from "./paint.ts";
 import { Sheet, chips, widths } from "./shared.ts";
 import { filterOf, isOn, subjectOf, type Ctx, type Nav } from "./state.ts";
@@ -12,16 +12,16 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	sheet.add([spread(` ${p.grad(all.length ? "Welcome back" : "Welcome to Pair", "text", "accent")}`, p.fg("muted", counts), w), ""]);
 	const none = (what: string, which: (item: typeof all[number]) => boolean) => [p.fg("muted", `No ${what} in this session`), p.fg("dim", `${all.filter((item) => item.open && which(item)).length} open to choose from`)];
 	let planInfo = "";
-	if (subject?.onPlan) { const plan = shell.load(ctx.cwd); planInfo = `${plan.tasks.filter((task) => task.done || approved(task)).length} of ${plan.tasks.length} ready`; }
+	if (subject?.onPlan) { const plan = shell.load(ctx.cwd); planInfo = `${plan.tasks.filter((task) => stateOf(task) !== "drafting").length}/${plan.tasks.length} drafted · ${plan.tasks.filter((task) => task.done || approved(task)).length} ready to work`; }
 	const doors = [
 		{ place: "plan" as const, title: "Plan", body: subject?.onPlan ? [p.fg("text", safeText(subject.title)), p.fg("muted", planInfo)] : none("plan", (item) => item.onPlan) },
-		{ place: "work" as const, title: "Work", body: subject?.kind === "work" ? [p.fg("text", safeText(subject.title)), p.fg("warning", shell.label(ctx.cwd) ?? "not started")] : none("work", (item) => item.kind === "work") },
+		{ place: "work" as const, title: "Work", body: subject?.kind === "work" ? [p.fg("text", safeText(displayTitle(subject))), p.fg("warning", shell.label(ctx.cwd) ?? "not started")] : none("work", (item) => item.kind === "work") },
 		{ place: "learn" as const, title: "Learn", body: none("lesson", (item) => item.kind === "lesson") },
 	];
 	let x = 1;
 	const y = sheet.lines.length, boxes = doors.map(({ place, title, body }, i) => {
 		sheet.place(`door:${place}`, y, x, ws[i], 5, () => nav.visit(place)); x += ws[i] + 1;
-		return p.box([` ${p.hot(title)}`, ...body.map((line) => ` ${line}`)], ws[i], 5, { tone: isOn(c, `door:${place}`) ? "accent" : "borderMuted" });
+		return p.box([` ${p.hot(title)}`, ...body.map((line) => ` ${line}`)], ws[i], 5, { tone: isOn(c, `door:${place}`) ? "focus" : "borderMuted" });
 	});
 	sheet.add(Array.from({ length: 5 }, (_, row) => ` ${boxes.map((box) => box[row]).join(" ")}`));
 	sheet.add([""]);

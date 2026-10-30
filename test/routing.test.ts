@@ -33,7 +33,7 @@ test("queued actions keep their own home and run in order, including two message
 	assert.equal(queue.length, 0);
 });
 
-test("the transcript preserves all tools/thinking/output in Talk and words-only homes, including after a branch restore", () => {
+test("page metadata preserves tool status and reasoning without leaking across branch restores", () => {
 	const home = { key: "task:4", label: "Task 4 · Check", place: "task" as const };
 	const messages: any[] = [
 		{ type: "custom", id: "r", customType: ROUTE, data: home },
@@ -52,7 +52,7 @@ test("the transcript preserves all tools/thinking/output in Talk and words-only 
 	log.restore(messages.slice(0, 3)); // Abandoned branches must not leak into the page.
 	assert.equal(log.words("talk").length, 0);
 	assert.doesNotMatch(log.all().find((item) => item.kind === "tool")!.detail!, /The full output/);
-	assert.equal(log.all().find((item) => item.kind === "tool")!.toolState, undefined);
+	assert.equal(log.all().find((item) => item.kind === "tool")!.toolState, "cancelled");
 	log.restore([...messages.slice(0, 3), { ...messages[3], message: { ...messages[3].message, isError: true } }]);
 	assert.equal(log.all().find((item) => item.kind === "tool")!.toolState, "error");
 });

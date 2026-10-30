@@ -1,5 +1,5 @@
 /** The same indexed rows, btop filter and open/closed lists for Home, each place and modal lists. */
-import { entries, type Entry } from "../core/store.ts";
+import { displayTitle, entries, type Entry } from "../core/store.ts";
 import { spread, W, safeText, type Tone } from "./paint.ts";
 import { Sheet, bar, chips, hot, section } from "./shared.ts";
 import { filterOf, fits, isOn, subjectOf, type Ctx, type Nav } from "./state.ts";
@@ -7,14 +7,14 @@ import type { Place } from "./routing.ts";
 
 export const label = (item: Entry) => item.kind === "plan" ? "plan" : item.onPlan ? `plan·${item.kind}` : item.kind;
 export const matchesText = (text: string, query: string) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
-export const matching = (items: Entry[], query: string) => items.filter((item) => matchesText(`${item.title} ${label(item)}`, query));
+export const matching = (items: Entry[], query: string) => items.filter((item) => matchesText(`${item.title} ${item.workTitle ?? ""} ${label(item)}`, query));
 const TONE: Record<Entry["kind"], Tone> = { plan: "accent", work: "warning", lesson: "success" };
-export const redKey = (c: Ctx, key: string) => c.p.active ? c.p.bold(c.p.fg("error", key)) : c.p.fg("dim", key);
+export const redKey = (c: Ctx, key: string) => c.p.active ? c.p.bold(c.p.fg("key", key)) : c.p.fg("dim", key);
 const date = (iso: string) => { const days = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return days <= 0 ? "today" : days === 1 ? "yesterday" : new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
 export function itemRow(c: Ctx, item: Entry, w: number, indent = 0, on = isOn(c, item.id)) {
 	const { p, shell } = c, here = item.id === shell.subject ? p.fg("accent", "  ● this session") : "";
-	const left = `${" ".repeat(indent)}${p.fg(item.open ? TONE[item.kind] : "dim", label(item).padEnd(11))} ${p.fg(item.open ? "text" : "muted", safeText(item.title))}  ${p.fg(item.open ? "muted" : "dim", safeText(item.note))}${here}`;
-	return `${on ? p.fg("accent", "▌") : " "}${spread(left, `${p.fg("dim", date(item.changed))} `, w - 1)}`;
+	const left = `${" ".repeat(indent)}${p.fg(item.open ? TONE[item.kind] : "dim", label(item).padEnd(11))} ${p.fg(item.open ? "text" : "muted", safeText(c.s.place === "plan" ? item.title : displayTitle(item)))}  ${p.fg(item.open ? "muted" : "dim", safeText(item.note))}${here}`;
+	return `${on ? p.fg("focus", "▌") : " "}${spread(left, `${p.fg("dim", date(item.changed))} `, w - 1)}`;
 }
 export type Group = [string, (item: Entry) => boolean];
 export const HOME_CLOSED: Group[] = [["Plans", (item) => item.onPlan], ["Work without a plan", (item) => !item.onPlan && item.kind === "work"], ["Lessons without a plan", (item) => !item.onPlan && item.kind === "lesson"]];
@@ -46,7 +46,7 @@ export function openThenClosed(c: Ctx, nav: Nav, all: Entry[], groups: Group[], 
 export function filterBox(c: Ctx, sheet: Sheet, nav: Nav, title: string, inner: Sheet, shown: number, total: number, w: number) {
 	const { p, s } = c, filter = filterOf(s), y = sheet.lines.length;
 	const right = filter.typing ? ` ${p.fg("accent", "filter:")} ${p.fg("text", filter.query)}${p.fg("accent", "█")} ` : filter.query ? ` ${p.fg("accent", "filter:")} ${p.fg("text", filter.query)} ${p.fg("dim", `· ${shown} of ${total} · esc clears`)} ` : ` ${hot(c, "filter", 0, "muted")} `;
-	sheet.add(p.box(inner.lines.map((line) => ` ${line}`), w - 1, inner.lines.length + 2, { title: ` ${p.bold(p.fg("accent", title))} `, right, tone: isOn(c, "filter") || filter.typing ? "accent" : "borderMuted" }).map((line) => ` ${line}`));
+	sheet.add(p.box(inner.lines.map((line) => ` ${line}`), w - 1, inner.lines.length + 2, { title: ` ${p.bold(p.fg("accent", title))} `, right, tone: isOn(c, "filter") || filter.typing ? "focus" : "borderMuted" }).map((line) => ` ${line}`));
 	sheet.place("filter", y, 1, w - 1, 1, () => nav.filter());
 	sheet.take(inner, 3, y + 1, w - 4);
 }
@@ -58,7 +58,7 @@ export const SCOPES: Record<Scope, { title: string; scope: (item: Entry) => bool
 };
 export function placeList(c: Ctx, nav: Nav, place: Scope): Sheet {
 	const { p, s, w } = c, sheet = new Sheet(), sc = SCOPES[place], all = entries(c.ctx.cwd).filter(sc.scope), subject = subjectOf(c);
-	sheet.add([spread(` ${p.grad(sc.title, "text", "accent")}`, p.fg("muted", `${all.filter((item) => item.open).length} open · ${all.filter((item) => !item.open).length} closed`), w),
+	sheet.add([` ${p.fg("muted", `${all.filter((item) => item.open).length} open · ${all.filter((item) => !item.open).length} closed`)}`,
 		` ${p.fg("muted", !subject ? "Nothing is chosen in this session yet: choose one, or start a new one." : fits(place, subject) ? `This session is on ${safeText(subject.title)}; Enter on it goes back to it.` : `This session is on ${safeText(subject.title)}. Another one opens in a session of its own.`)}`, ""]);
 	if (subject?.kind === "plan" && place === "work") { chips(c, sheet, [`Start work on ${subject.title}`], () => nav.work("Start work")); sheet.add([""]); }
 	filterBox(c, sheet, nav, sc.title, openThenClosed(c, nav, all, sc.closed, w - 4, place), matching(all, filterOf(s).query).length, all.length, w);

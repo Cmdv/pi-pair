@@ -2,10 +2,25 @@
  * A note's id is its identity: updates keep it, other notes and the comparison baselines.
  * Notes locate context; their lines are not authoritative current positions. */
 import { randomUUID } from "node:crypto";
+import { isUtf8 } from "node:buffer";
 import { Type, type Static } from "typebox";
+import { sha256 } from "./hash.ts";
 import { isProjectPath } from "../../protocol/paths.ts";
 import type { Snapshot } from "./precheck.ts";
 
+export const chunkSchema = Type.Object({
+	path: Type.String(),
+	start_line: Type.Integer({ minimum: 1 }),
+	end_line: Type.Integer({ minimum: 1 }),
+	text: Type.Optional(Type.String({ maxLength: 65536 })),
+	unavailable: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+}, { additionalProperties: false });
+export type Chunk = Static<typeof chunkSchema>;
+
+const revisionSchema = Type.Object({
+	text: Type.String(), path: Type.String(), start_line: Type.Integer({ minimum: 1 }), end_line: Type.Integer({ minimum: 1 }),
+	time: Type.Number({ minimum: 0 }), code: chunkSchema,
+}, { additionalProperties: false });
 export const noteSchema = Type.Object({
 	id: Type.String({ minLength: 1, maxLength: 256 }),
 	kind: Type.Union([Type.Literal("guidance"), Type.Literal("explain"), Type.Literal("change")]),
@@ -19,6 +34,10 @@ export const noteSchema = Type.Object({
 	start_line: Type.Integer({ minimum: 1 }),
 	end_line: Type.Integer({ minimum: 1 }),
 	text: Type.String(),
+	/** The original saved code, never replaced by later replies or file changes. */
+	code: chunkSchema,
+	/** Explanations and evidence as they were saved; never overwrite the original code. */
+	revisions: Type.Optional(Type.Array(revisionSchema, { minItems: 1 })),
 	files: Type.Optional(Type.Array(Type.String(), { uniqueItems: true })),
 	/** Guidance only: the digest of each relevant file as last given to the model (null: the file did not exist). */
 	baselines: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]))),
@@ -33,6 +52,11 @@ export function checkNote(note: Note, key = note.id): Note {
 	if (note.kind !== "guidance" && note.baselines) throw new Error("Only guidance notes carry comparison baselines.");
 	if (note.files && !note.files.every(isProjectPath)) throw new Error("Guidance files must use project paths.");
 	if (note.baselines && !Object.keys(note.baselines).every((path) => isProjectPath(path))) throw new Error("Baselines must use project paths.");
+	checkChunk(note.code);
+	for (const revision of note.revisions ?? []) {
+		if (!isProjectPath(revision.path) || revision.end_line < revision.start_line || !revision.text.trim()) throw new Error("Invalid note revision.");
+		checkChunk(revision.code);
+	}
 	return note;
 }
 
@@ -42,16 +66,35 @@ export function addNote(notes: Notes, input: Omit<Note, "id"> & { id?: string })
 	return { notes: { ...notes, [note.id]: note }, note };
 }
 /** Revise what the model says and where; identity, kind, task and baselines stay. */
-export function updateNote(notes: Notes, id: string, changes: Partial<Pick<Note, "text" | "path" | "start_line" | "end_line">>): Notes {
+export function updateNote(notes: Notes, id: string, changes: Partial<Pick<Note, "text" | "path" | "start_line" | "end_line">>, evidence?: Chunk): Notes {
 	const note = notes[id];
 	if (!note) throw new Error(`There is no note ${id}.`);
-	return { ...notes, [id]: checkNote({ ...note, ...changes }) };
+	const next = checkNote({ ...note, ...changes });
+	const revision = (value: Note, code: Chunk) => ({ text: value.text, path: value.path, start_line: value.start_line, end_line: value.end_line, code, time: Date.now() });
+	const previous = note.revisions ?? [revision(note, note.code)], latest = previous.at(-1)!;
+	const saved = revision(next, evidence ?? latest.code);
+	const same = latest.text === saved.text && latest.path === saved.path && latest.start_line === saved.start_line && latest.end_line === saved.end_line && JSON.stringify(latest.code) === JSON.stringify(saved.code);
+	return { ...notes, [id]: checkNote({ ...next, revisions: same ? previous : [...previous, saved] }) };
 }
 export function setDone(notes: Notes, id: string, done: boolean): Notes {
 	const note = notes[id];
 	if (!note) throw new Error(`There is no note ${id}.`);
 	const { done: _done, ...rest } = note;
 	return { ...notes, [id]: done ? { ...rest, done: true } : rest };
+}
+export function checkChunk(chunk: Chunk): Chunk {
+	if (!isProjectPath(chunk.path) || chunk.start_line < 1 || chunk.end_line < chunk.start_line || (chunk.text === undefined) === (chunk.unavailable === undefined)) throw new Error("A code chunk needs a project path, inclusive lines and either saved text or an unavailable reason.");
+	return chunk;
+}
+/** Capture only bytes the model already read or wrote, never newer or unapproved source. */
+export function codeChunk({ path, start_line, end_line }: Pick<Note, "path" | "start_line" | "end_line">, bytes: Buffer | null, known?: string): Chunk {
+	const at = { path, start_line, end_line };
+	const unavailable = !known ? "This code was not read or written in this request." : !bytes ? "The file is unavailable." : sha256(bytes) !== known ? "The file changed since the model read or wrote it." : !isUtf8(bytes) || bytes.includes(0) ? "This is not a UTF-8 source text file." : undefined;
+	if (unavailable) return { ...at, unavailable };
+	const lines = bytes!.toString("utf8").split("\n");
+	if (at.end_line > lines.length) return { ...at, unavailable: "The highlighted lines are outside the saved file." };
+	const text = lines.slice(at.start_line - 1, at.end_line).join("\n");
+	return Buffer.byteLength(text, "utf8") > 65536 ? { ...at, unavailable: "This code chunk exceeds 64 KiB." } : { ...at, text };
 }
 /** What a request is called in the notes list: the start of its first line. */
 export function promptLabel(text: string, max = 80) {

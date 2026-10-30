@@ -7,6 +7,7 @@
 (require 'pi-pair-bridge)
 (declare-function ghostel-exec "ghostel" (buffer program &optional args identity))
 (declare-function evil-insert-state "evil-states" (&optional arg))
+(declare-function which-key-add-keymap-based-replacements "which-key" (keymap key replacement &rest more))
 (defvar doom-leader-key)
 (defvar doom-leader-map)
 
@@ -26,11 +27,15 @@ text while composing or answering a Pi dialog."
 
 (defvar pi-pair-menu-map
   (let ((map (make-sparse-keymap "Pi Pair")))
-    (define-key map (kbd "n") '(menu-item "New Pair" pi-pair))
-    (define-key map (kbd "s") '(menu-item "Switch Pair" pi-pair-switch))
+    (define-key map (kbd "n") '(menu-item "pi-pair new" pi-pair))
+    (define-key map (kbd "s") '(menu-item "pi-pair switch" pi-pair-switch))
     (define-key map (kbd "e") '(menu-item "Source editor" pi-pair-to-editor))
     map)
   "Pair launcher menu, available under the Emacs leader then π.")
+(with-eval-after-load 'which-key
+  (which-key-add-keymap-based-replacements pi-pair-menu-map
+    "n" '("pi-pair new" . pi-pair)
+    "s" '("pi-pair switch" . pi-pair-switch)))
 (defvar pi-pair-terminal--fallback-leader (make-sparse-keymap))
 
 (defun pi-pair-terminal--leader-map ()
@@ -73,12 +78,14 @@ text while composing or answering a Pi dialog."
 
 ;;;###autoload
 (defun pi-pair-switch ()
-  "Choose an existing Pair terminal without starting a new process."
+  "Switch to the sole Pair terminal, or choose among several, without starting Pi."
   (interactive)
   (let* ((buffers (cl-remove-if-not (lambda (buffer) (buffer-local-value 'pi-pair-terminal--bridge buffer)) (buffer-list)))
          (source (unless pi-pair-terminal--bridge (current-buffer))))
     (unless buffers (user-error "No Pair terminals; use the menu's n to start one"))
-    (let ((buffer (get-buffer (completing-read "Pair terminal: " (mapcar #'buffer-name buffers) nil t))))
+    (let ((buffer (if (cdr buffers)
+                      (get-buffer (completing-read "Pair terminal: " (mapcar #'buffer-name buffers) nil t))
+                    (car buffers))))
       (when source (with-current-buffer buffer (setq pi-pair-terminal--source source)))
       (pop-to-buffer buffer)
       (when (and (derived-mode-p 'ghostel-mode) (fboundp 'evil-insert-state)) (evil-insert-state)))))

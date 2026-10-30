@@ -10,7 +10,7 @@
   "pi": {
     "extensions": ["./src/index.ts"]
   },
-  "files": ["src/", "protocol/", "editors/", "README.md", "LICENSE"],
+  "files": ["src/", "protocol/", "editors/", "docs/", "README.md", "LICENSE"],
   "scripts": {
     "test": "node --test test/*.test.ts",
     "check": "tsc --noEmit"

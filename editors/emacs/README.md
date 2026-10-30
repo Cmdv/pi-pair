@@ -46,8 +46,10 @@ Disconnecting/replacing a bridge also disables it; no prompt text is inspected.
 
 **Leader π** opens a normal Emacs prefix menu (shown by which-key):
 
-- **`s`** (`pi-pair-switch`): choose an existing terminal, without starting Pi.
-- **`n`** (`pi-pair`): launch a new Pair terminal.
+- **`s`**, shown as **pi-pair switch** (`pi-pair-switch`): switch straight to the
+  only existing Pair terminal; with several, choose one. Never starts Pi.
+- **`n`**, shown as **pi-pair new** (`pi-pair`): launch a new Pair terminal.
+  These are display labels; the command names and keybindings are unchanged.
 - **`e`** (`pi-pair-to-editor`): return to that terminal's source buffer, leaving Pi running.
 
 Doom's source buffers get the same menu. Outside Doom, bind `pi-pair-menu-map`

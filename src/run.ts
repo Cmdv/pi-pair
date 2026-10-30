@@ -1,6 +1,7 @@
 /** A Run is one model request with a purpose. Every tool call belongs to exactly one Run, bound when the call is issued.
  * A Run is never "blocked": it is open until the next message is delivered, Pi settles, or its work is handed back, and a refused
  * call affects only that call. Nothing here persists. */
+import { randomUUID } from "node:crypto";
 import type { Settings } from "./core/settings.ts";
 import type { Slice } from "./effects.ts";
 import type { Note } from "./core/notes.ts";
@@ -10,11 +11,15 @@ import { TALK, type Home } from "./view/routing.ts";
 /** plan: shape the plan, no source edits. work: the model writes. guide: the user writes and the model guides. feedback: assess saved changes.
  * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
-export type Scope = { subject?: string; task?: string; step?: "discuss" | "approve"; note?: string; approvalRevision?: number };
+/** The planning step is fixed when the request starts, not inferred from its later writes. */
+export type Scope = { subject?: string; task?: string; step?: "outline" | "discuss" | "approve"; note?: string; approvalRevision?: number };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; changes: { path: string; why: string }[] };
 
 export class Run {
 	readonly controller = new AbortController();
+	/** Stable delivery keys, not restored requests or execution authority. */
+	readonly historyId = randomUUID();
+	generation?: number;
 	open = true;
 	report?: Report;
 	/** Fixed when sent: browsing elsewhere never redirects this run's reply. */
@@ -23,13 +28,29 @@ export class Run {
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
 	feedback?: { notes: Note[]; snapshot: Snapshot };
 	readonly notesUpdated = new Set<string>();
+	/** Successfully saved tasks can stop their drafting loader before the rest of the model turn finishes. */
+	readonly planWritten = new Set<string>();
 	/** The group of the notes this request left, once it left one. */
 	group?: number;
 	/** What moved on since Pair last looked at the plan's files, told to the model with this request. */
 	facts?: string[];
 	slice?: Slice;
-	/** Real path to the digest of what the model last read or wrote there: the only version it may replace. */
+	/** Version observed by a successful read/write: the only version it may replace. */
 	readonly reads = new Map<string, string>();
+	/** Only delivered source lines (or literal whole-file writes), never failed/truncated-away reads. */
+	readonly source = new Map<string, { digest: string; lines: Set<number> }>();
+	saw(path: string, digest: string, start: number, count: number) {
+		if (count <= 0) return;
+		let seen = this.source.get(path);
+		if (seen?.digest !== digest) { seen = { digest, lines: new Set() }; this.source.set(path, seen); }
+		for (let i = start; i < start + count; i++) seen.lines.add(i);
+	}
+	knownSource(path: string, start: number, end: number): string | undefined {
+		const seen = this.source.get(path);
+		if (!seen || seen.lines.size < end - start + 1) return;
+		for (let i = start; i <= end; i++) if (!seen.lines.has(i)) return;
+		return seen.digest;
+	}
 	readonly id: number;
 	readonly purpose: Purpose;
 	readonly text: string;

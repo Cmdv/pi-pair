@@ -10,7 +10,8 @@ import {
 import { isProjectPath } from "../protocol/paths.ts";
 import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
 import { sha256 } from "./core/hash.ts";
-import { addNote, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
+import { appendHistory } from "./core/history.ts";
+import { addNote, codeChunk, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
 import { addTasks, approveTask, findTask, taskText, writeTask } from "./core/plan.ts";
 import * as store from "./core/store.ts";
 import { within } from "./effects.ts";
@@ -22,26 +23,43 @@ type Text = { content: { type: "text"; text: string }[]; details: Record<string,
 const text = (value: string, extra: Partial<Text> = {}): Text => ({ content: [{ type: "text", text: value }], details: {}, ...extra });
 
 export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: import("./permissions/index.ts").Permissions) {
+	const optional: ToolDefinition<any, any, any>[] = [];
+	const registerPairTool: ExtensionAPI["registerTool"] = (tool) => {
+		optional.push(tool);
+		pi.registerTool({ ...tool, exposure: "hidden" });
+	};
 
 	// --- Pi's own tools, with final-input permission checks; Pair keeps its additional write safeguards. ---
 	type Build = (cwd: string, options?: { operations?: unknown }) => ToolDefinition<any, any, any>;
-	const readTool = createReadToolDefinition as unknown as Build;
+	const readTool = createReadToolDefinition;
 	pi.registerTool({
 		...readTool(process.cwd()),
 		async execute(id, params, signal, update, ctx) {
+			if (!permissions.guards(id)) return readTool(ctx.cwd).execute(id, params, signal, update, ctx);
 			permissions.assertCall(id, "read", params);
 			const run = shell.runs.ownerOf(id);
-						// The digest is of the exact bytes the model is given, so a later overwrite can tell whether the file moved on.
-			return readTool(ctx.cwd, { operations: {
-				readFile: async (path: string) => { permissions.assertCall(id, "read", params, path); const bytes = await readFile(path); permissions.assertCall(id, "read", params, path); run?.reads.set(realpathSync.native(path), sha256(bytes)); return bytes; },
+			let observed: { path: string; bytes: Buffer } | undefined, image = false;
+			const result = await readTool(ctx.cwd, { operations: {
+				readFile: async (path: string) => { permissions.assertCall(id, "read", params, path); const bytes = await readFile(path); permissions.assertCall(id, "read", params, path); observed = { path: realpathSync.native(path), bytes }; return bytes; },
 				access: (path: string) => { permissions.assertCall(id, "read", params, path); return access(path, constants.R_OK); },
-				detectImageMimeType: detectSupportedImageMimeTypeFromFile,
+				detectImageMimeType: async (path: string) => { const mime = await detectSupportedImageMimeTypeFromFile(path); image = !!mime; return mime; },
 			} }).execute(id, params, signal, update, ctx);
+			permissions.assertCall(id, "read", params);
+			if (run && observed) {
+				const { path, bytes } = observed, digest = sha256(bytes), start = params.offset ?? 1;
+				run.reads.set(path, digest);
+				if (!image && Number.isInteger(start) && start >= 1 && (params.limit === undefined || Number.isInteger(params.limit) && params.limit > 0)) {
+					const count = result.details?.truncation?.outputLines ?? Math.min(params.limit ?? Infinity, bytes.toString("utf8").split("\n").length - start + 1);
+					run.saw(path, digest, start, count);
+				}
+			}
+			return result;
 		},
 	});
 
 	const bash = createBashToolDefinition as unknown as Build;
 	pi.registerTool({ ...bash(process.cwd()), async execute(id, params, signal, update, ctx) {
+		if (!permissions.guards(id)) return bash(ctx.cwd).execute(id, params, signal, update, ctx);
 		const approved = permissions.assertCall(id, "bash", params);
 		return bash(ctx.cwd).execute(id, params, signal ? AbortSignal.any([signal, approved]) : approved, update, ctx);
 	} });
@@ -51,6 +69,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		pi.registerTool({
 			...build(process.cwd()),
 			async execute(id, params, signal, update, ctx) {
+				if (!permissions.guards(id)) return build(ctx.cwd).execute(id, params, signal, update, ctx);
 				permissions.assertCall(id, name, params);
 				return build(ctx.cwd, { operations: permissions.fileOperations(ctx, id, name, params, signal) }).execute(id, params, signal, update, ctx);
 			},
@@ -59,7 +78,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 
 	// --- questions ---
 	let questionOpen = false;
-	pi.registerTool({
+	registerPairTool({
 		name: "pair_ask",
 		label: QUESTION_TITLE,
 		description: "Open an explicit Pair question for a real user decision, not a question hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options. Set a recommended index only when you recommend an option; otherwise mark none. The user can also type an answer or skip. "
@@ -74,9 +93,14 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			questionOpen = true;
 			const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
 			try {
+				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:question`, kind: "question", who: "Model",
+					text: params.questions.map((q) => `${q.question}\n${q.options.map((option) => `- ${option}`).join("\n")}`).join("\n\n") });
 				const answers = await shell.ask(ctx, params.questions, cancelled, QUESTION_TITLE);
 				cancelled.throwIfAborted();
-				return text(answerText(params.questions, answers), { details: { answers } });
+				const response = answerText(params.questions, answers);
+				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:answer`, kind: "answer", who: "You",
+					text: params.questions.map((q, i) => `${q.question}\n→ ${answers[i]?.answer ?? "Skipped (no decision)."}`).join("\n\n") });
+				return text(response, { details: { answers } });
 			} catch (error) {
 				if (cancelled.aborted) throw new Error("The question was cancelled, so no answer was accepted. Wait for the user's next instruction.");
 				throw error;
@@ -85,7 +109,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	});
 
 	// --- the finished-task report ---
-	pi.registerTool({
+	registerPairTool({
 		name: "pair_report",
 		label: "Report finished work",
 		description: "Report that the work is finished, or blocked. Not for interim pauses: stopping is enough.",
@@ -119,11 +143,11 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		}
 		return result;
 	}
-	pi.registerTool({
+	registerPairTool({
 		name: "pair_note",
 		label: "Note",
 		description: "Leave a note on code for the user, with its complete explanation, or revise one of your notes by its id. Write it to the user: \"you\" for them, \"I\" for yourself. Notes stay until the user dismisses them. Line numbers locate context and may move. "
-			+ "Give files the guidance depends on besides the note's own file so a later check knows what to compare.",
+			+ "Give files the guidance depends on besides the note's own file so a later check knows what to compare. Read the highlighted lines in this request (again after editing) so their actual code can be saved with the note.",
 		parameters: Type.Object({
 			id: Type.Optional(Type.String({ description: "An existing note's id, to revise it in place." })),
 			path: Type.String({ description: "Project-relative path with / separators." }),
@@ -139,31 +163,49 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const run = permissions.requireRun(ctx.cwd, id, "pair_note");
 			signal?.throwIfAborted();
 			if (!run.scope.subject) throw new Error("Notes belong to an open work or lesson.");
-			const work = shell.work(ctx.cwd, run.scope.subject), end = params.end_line ?? params.start_line;
+			const end = params.end_line ?? params.start_line;
+			if (!isProjectPath(params.path) || end < params.start_line) throw new Error("Notes need a project-relative path and inclusive line range.");
+			const at = { path: params.path, start_line: params.start_line, end_line: end };
+			const target = landing(ctx.cwd, at.path), known = target ? run.knownSource(target, at.start_line, at.end_line) : undefined;
+			let bytes: Buffer | null = null;
+			if (target && known) try { bytes = await readFile(target); } catch { /* A missing file must not fabricate a saved chunk. */ }
+			const code = codeChunk(at, bytes, known);
+			signal?.throwIfAborted();
+			return withFileMutationQueue(store.workFileOf(ctx.cwd, run.scope.subject), async () => {
+			if (permissions.requireRun(ctx.cwd, id, "pair_note") !== run) throw new Error("This note request has ended.");
+			signal?.throwIfAborted();
+			const work = shell.work(ctx.cwd, run.scope.subject);
 			const root = realpathSync.native(ctx.cwd);
 			const files = [...new Set([params.path, ...(params.files ?? []), ...[...run.reads.keys()].filter((path) => within(root, path)).map((path) => relative(root, path).split("\\").join("/"))])];
 			let notes = work.notes, note: Note;
 			if ((run.scope.note || run.feedback) && !params.id) throw new Error("Update the existing note by id; do not create a duplicate for this reply or assessment.");
 			if (params.id) {
+				if (work.notes[params.id]?.task !== run.scope.task) throw new Error("Update only a note belonging to this request's task.");
 				if (run.feedback && !run.feedback.notes.some((note) => note.id === params.id)) throw new Error("Update only a note in this feedback request.");
 				if (run.scope.note && run.scope.note !== params.id) throw new Error(`This request is about note ${run.scope.note}; update that note.`);
-				notes = updateNote(notes, params.id, { text: params.note, path: params.path, start_line: params.start_line, end_line: end });
+				notes = updateNote(notes, params.id, { text: params.note, path: params.path, start_line: params.start_line, end_line: end }, code);
 				note = notes[params.id] = { ...notes[params.id], files: [...new Set([...(notes[params.id].files ?? []), ...files])] };
 			} else {
 				const kind = params.kind ?? (permissions.refusal(ctx.cwd, "edit", run) ? "guidance" : "change");
 				run.group ??= nextGroup(notes);
 				({ notes, note } = addNote(notes, { kind, ...(run.scope.task ? { task: run.scope.task } : {}), group: run.group, prompt: promptLabel(run.text), path: params.path,
-					start_line: params.start_line, end_line: end, text: params.note, files, ...(kind === "guidance" ? { baselines: baselines(ctx.cwd, run, files) } : {}) }));
+					start_line: params.start_line, end_line: end, text: params.note, code, files, ...(kind === "guidance" ? { baselines: baselines(ctx.cwd, run, files) } : {}) }));
 			}
-			shell.saveWork(ctx.cwd, { ...work, notes }, run.scope.subject);
+			let next = { ...work, notes };
+			if ((run.home.key === "work" || run.home.key === "learn") && !work.history?.some((entry) => entry.kind === "note" && entry.note === note.id)) {
+				next = appendHistory(next, { id: `${run.historyId}:note:${note.id}`, kind: "note", who: "Model", text: "", note: note.id,
+					channel: run.home.key, time: Date.now(), ...(note.task ? { task: note.task } : {}) });
+			}
+			shell.saveWork(ctx.cwd, next, run.scope.subject);
 			run.notesUpdated.add(note.id);
-			return text(`Recorded note ${note.id} in Work's Notes.`, { details: { note } });
+			return text(`Recorded note ${note.id} in ${run.home.key === "learn" ? "Lesson" : "Work"}'s Notes.`, { details: { note, ...(params.id ? { code } : {}) } });
+			});
 		},
 	});
 
 	// --- the plan ---
 
-	pi.registerTool({
+	registerPairTool({
 		name: "pair_read_task",
 		label: "Read task",
 		description: "Read one task's complete saved content when its summary is not enough. Changes nothing.",
@@ -179,10 +221,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	});
 
 
-	pi.registerTool({
+	registerPairTool({
 		name: "pair_plan_write",
 		label: "Write plan",
-		description: "Save the goal and/or new task names (kind tasks), or refine one task (kind task, id). A task is one text, paragraphs separated by a blank line, and its open questions. Save useful research separately: confirmed findings, file pointers and checks already done, so implementation reuses them. Answers are saved by the user and cannot be changed here. Write a brief only when the user approves the task; that request allows the brief alone.",
+		description: "Save the goal and/or new task names (kind tasks), or refine one task (kind task, id). A task is one text, paragraphs separated by a blank line, and its open questions. Save useful research separately: confirmed findings, file pointers and checks already done, so implementation reuses them. Saving non-empty task text makes its draft ready to discuss, not approved for implementation. Answers are saved by the user and cannot be changed here. Write a brief only when the user approves the task; that request allows the brief alone.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
 			goal: Type.Optional(Type.String()),
@@ -204,6 +246,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const subject = run.scope.subject, file = shell.file(ctx.cwd, subject);
 			if (step === "approve" && (params.kind !== "task" || params.text !== undefined || params.questions !== undefined || params.name !== undefined || params.research !== undefined || !params.brief?.trim())) throw new Error("Approval writes the brief only; the approved text and answers must stay as they are.");
 			if (step !== "approve" && params.brief !== undefined) throw new Error("The brief is written when the user approves the task.");
+			if (params.kind === "task" && params.id) { run.planWritten.delete(params.id); shell.changed(); }
 			await shell.requireSavedPlan(subject);
 			signal?.throwIfAborted();
 			return withFileMutationQueue(file, async () => {
@@ -219,10 +262,14 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				}
 				const saved = store.savePlan(ctx.cwd, subject, next, plan.revision);
 				run.revision = saved.plan.revision;
+				if (params.kind === "task" && params.id) run.planWritten.add(params.id);
 				shell.changed();
 				if (step === "approve") run.close();
 				return text(said + (saved.warning ? ` ${saved.warning}` : ""), { terminate: step === "approve" });
 			});
 		},
 	});
+	return (enabled: boolean) => {
+		for (const tool of optional) pi.registerTool({ ...tool, exposure: enabled ? tool.exposure ?? "direct" : "hidden" });
+	};
 }

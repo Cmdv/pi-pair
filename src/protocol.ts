@@ -35,6 +35,7 @@ export const showSchema = Type.Object({
 }, { additionalProperties: false });
 
 export const openSchema = Type.Object({ path: Type.Unsafe<string>(fields.path) }, { additionalProperties: false });
+export const openLocationSchema = showSchema.properties.ranges.items;
 export const pairFocusSchema = Type.Unsafe<{ navigation: boolean }>(wire.$defs.pairFocusRequest);
 // buffer_state only reports open/modified, so a path is project-relative (inside the project) or absolute
 // (a target outside the project, which has no project-relative form). A relative escape is still refused.

@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { writeAtomic } from "../../core/atomic.ts";
 import { foldDeclaredCommandEffects, NO_DECLARED_COMMAND_EFFECTS } from "./command-effects-config.ts";
 import { loadUnifiedConfig, mergeUnifiedConfigs, validateUnifiedConfig, type UnifiedPermissionConfig } from "./config-loader.ts";
@@ -11,11 +11,20 @@ export type ConfigScope = "global" | "project" | "session";
 export type PermissionOptions = { askPlacement: "overlay" | "prompt"; reviewEdits: boolean; yolo: "off" | "on" | "diffs" };
 export type PermissionRule = { scope: ConfigScope; surface: string; pattern: string; action: PatternValue; grant?: string };
 
-/** The agreed initial policy; explicitly configured policy replaces it, never merges with hidden allows. */
-export const DEFAULT_PERMISSION: FlatPermissionConfig = {
-  "*": "allow", path_read: "allow", path_write: "allow", external_directory_read: "allow", external_directory_write: "ask",
-  bash: { "*": "allow", "rm *": "ask", "git push *": "ask" }, read: "allow", write: "ask", edit: "ask", delete: "ask",
-};
+/** No hidden grants: missing files, surfaces and patterns ask unless an explicit rule says otherwise. */
+export const DEFAULT_PERMISSION: FlatPermissionConfig = { "*": "ask" };
+
+function pairConfig(value: unknown) {
+  const loaded = validateUnifiedConfig(value);
+  if (loaded.config.authorizerChain?.length) loaded.issues.push("authorizerChain is not supported by Pair; permission decisions go to the user.");
+  if (loaded.config.forwardingTimeoutMs !== undefined) loaded.issues.push("forwardingTimeoutMs is not supported by Pair; subagent permission forwarding is not implemented.");
+  return loaded;
+}
+function loadPairConfig(path: string) {
+  const loaded = loadUnifiedConfig(path), checked = pairConfig(loaded.config);
+  const issues = [...loaded.issues, ...checked.issues].map((issue) => `${path}: ${issue}`);
+  return { config: issues.length ? {} : checked.config, issues };
+}
 
 /** Global / trusted current directory / ephemeral session, using the reference's merge semantics. */
 export class PermissionConfig {
@@ -31,9 +40,26 @@ export class PermissionConfig {
 
   constructor(agentDir: string, cwd: string, trusted: boolean) { this.agentDir = agentDir; this.cwd = cwd; this.trusted = trusted; this.refresh(); }
   path(scope: "global" | "project") { return scope === "global" ? join(this.agentDir, "extensions", "pi-pair", "config.json") : join(this.cwd, ".pi", "extensions", "pi-pair", "config.json"); }
+  /** Only called on explicit Pair start; never overwrite an existing policy, including an invalid one. */
+  initialize() {
+    const file = this.path("global");
+    mkdirSync(dirname(file), { recursive: true });
+    try { writeFileSync(file, `${JSON.stringify({ permission: DEFAULT_PERMISSION }, null, 2)}\n`, { flag: "wx", mode: 0o600 }); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    this.refresh();
+  }
+  log(kind: "review" | "debug", event: Record<string, unknown>) {
+    const config = this.merged;
+    if (kind === "debug" ? !config.debugLog : config.permissionReviewLog === false) return;
+    const dir = join(dirname(this.path("global")), "logs");
+    mkdirSync(dir, { recursive: true });
+    const limit = config.reviewLogFieldMaxWidth ?? 1000;
+    const bounded = JSON.parse(JSON.stringify(event, (_key, value) => typeof value === "string" && value.length > limit ? `${value.slice(0, limit)}…` : value));
+    appendFileSync(join(dir, `pi-pair-${kind}.jsonl`), `${JSON.stringify({ time: new Date().toISOString(), ...bounded })}\n`, { mode: 0o600 });
+  }
   refresh() {
-    const global = loadUnifiedConfig(this.path("global"));
-    const project = this.trusted ? loadUnifiedConfig(this.path("project")) : { config: {}, issues: [] };
+    const global = loadPairConfig(this.path("global"));
+    const project = this.trusted ? loadPairConfig(this.path("project")) : { config: {}, issues: [] };
     this.global = global.config; this.project = project.config;
     this.invalidGlobal = global.issues.length > 0; this.invalidProject = project.issues.length > 0;
     this.issues = [...global.issues, ...project.issues];
@@ -49,7 +75,8 @@ export class PermissionConfig {
   get options(): PermissionOptions { return this.optionsFor("session"); }
   optionsFor(scope: ConfigScope): PermissionOptions {
     const config = scope === "global" ? this.global : scope === "project" ? mergeUnifiedConfigs(this.global, this.project) : this.merged;
-    return { askPlacement: config.askPlacement ?? "overlay", reviewEdits: config.reviewEdits !== false, yolo: config.yoloMode ? config.yoloWithDiffs ? "diffs" : "on" : "off" };
+    const invalid = this.invalidGlobal || scope !== "global" && this.invalidProject;
+    return { askPlacement: config.askPlacement ?? "overlay", reviewEdits: config.reviewEdits !== false, yolo: !invalid && config.yoloMode ? config.yoloWithDiffs ? "diffs" : "on" : "off" };
   }
   get declarations() {
     return foldDeclaredCommandEffects(foldDeclaredCommandEffects(NO_DECLARED_COMMAND_EFFECTS, this.global.commandEffects, "global"), this.project.commandEffects, "project");
@@ -61,9 +88,9 @@ export class PermissionConfig {
   }
   update(scope: ConfigScope, change: (config: UnifiedPermissionConfig) => UnifiedPermissionConfig) {
     if (scope === "project" && !this.trusted) throw new Error("Trust this directory in Pi before saving its permission policy.");
-    const loaded = scope === "session" ? { config: this.session, issues: [] } : loadUnifiedConfig(this.path(scope));
+    const loaded = scope === "session" ? { config: this.session, issues: [] } : loadPairConfig(this.path(scope));
     if (loaded.issues.length) throw new Error(`The permission config is invalid; fix it before saving. ${loaded.issues.join(" ")}`);
-    const next = validateUnifiedConfig(change(structuredClone(loaded.config)));
+    const next = pairConfig(change(structuredClone(loaded.config)));
     if (next.issues.length) throw new Error(next.issues.join(" "));
     if (scope === "session") this.session = next.config;
     else writeAtomic(this.path(scope), `${JSON.stringify(next.config, null, 2)}\n`);

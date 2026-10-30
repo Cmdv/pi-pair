@@ -1,0 +1,294 @@
+# Permission configuration
+
+Pair adapts the rule/config conventions of
+[pi-permission-system](https://github.com/gotgenes/pi-packages/tree/main/packages/pi-permission-system)
+(the policy port is based on 41.0.0). Pair owns its own config and dialogs.
+It does **not** implement third-party authorizer APIs or subagent permission forwarding.
+
+Pair's gate is off before `/pair:start` and after `/pair:stop`. Hiding Pair does
+not stop it. Other permission extensions may independently ask or deny.
+
+Pair's own registered workflow tools (`pair_ask`, `pair_note`, `pair_report`,
+`pair_read_task`, `pair_plan_write`) are automatically allowed by Pair's permission
+policy, including under ask/deny rules. They still require the correct live Pair
+request and enforce task scope, plan revisions, saved-buffer checks and user task
+approval. This does not auto-approve tasks or allow unrelated `pair_*` extensions.
+
+## Config files and defaults
+
+| Scope | Location |
+| --- | --- |
+| Global | `~/.pi/agent/extensions/pi-pair/config.json` |
+| Trusted project | `<cwd>/.pi/extensions/pi-pair/config.json` |
+| This session | In memory; edited through Options or prompt grants, not a file |
+
+`PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Options → Permissions shows the
+actual paths. More settings live in these files rather than extra Options controls.
+
+The first explicit Pair start creates the global file **only if missing**:
+
+```json
+{
+  "permission": {
+    "*": "ask"
+  }
+}
+```
+
+Missing files, tools and unmatched patterns ask by default; there are no hidden
+read/shell allow rules. Native file diffs are reviewed by default even when a
+policy rule would otherwise allow the edit. Without an interactive UI, an ask
+blocks rather than silently approving.
+
+Files accept JSON with `//` and `/* ... */` comments, but not trailing commas.
+Every field is optional. Unknown top-level settings, malformed actions and
+unsupported API settings invalidate that whole layer. Options/prompt details
+show issues; automatic Yolo approval is disabled while a layer is invalid.
+Invalid files are never silently replaced. Fix them before saving through Options.
+
+Policy is refreshed before tool checks; restart is not normally needed for
+config edits. Installing updated Pair code still requires Pi's `/reload`.
+
+### Scope and merging
+
+Precedence is global → trusted project → session/task grants. An untrusted
+project's file is neither loaded nor writable through Pair. Scalar settings and
+arrays replace inherited values. Rule pattern maps merge in order: overriding a
+pattern moves it to the end. `shellTools` merges by tool name; `commandEffects`
+merges by command name, replacing a colliding command entry as a whole.
+
+“Yes for this task” expires outside that task scope; without a task it is a
+session grant. These grants are ephemeral, not saved when restoring a session.
+“Always” saves the visible pattern in the selected global or project file. If a
+call has several independent asks, Always saves its first asking surface; it is
+not an implicit grant to every gate.
+
+## Rules
+
+Each key in `permission` is a tool or policy surface. A string is a catch-all
+for that surface; an object is an ordered pattern map. Actions are `allow`,
+`ask`, `deny`, or `{ "action": "deny", "reason": "..." }` (reason ≤500 characters).
+
+```json
+{
+  "permission": {
+    "*": "ask",
+    "read": "allow",
+    "grep": "allow",
+    "find": "allow",
+    "ls": "allow",
+    "path_read": {
+      "*": "allow",
+      "*.env*": { "action": "deny", "reason": "Contains secrets" },
+      "~/.ssh/*": "deny"
+    },
+    "external_directory_read": "ask",
+    "external_directory_write": "deny",
+    "bash": {
+      "git status*": "allow",
+      "npm test*": "allow",
+      "git push*": "ask",
+      "rm *": "deny"
+    },
+    "compress": "allow",
+    "decompress": "allow",
+    "search_context": "allow",
+    "acp_status": "allow"
+  }
+}
+```
+
+**Last matching pattern wins within a surface.** A surface-specific rule beats
+the universal `"*"` fallback regardless of key order. `*` matches any characters,
+including `/`; `**` behaves the same. `?` matches one character. Matching covers
+the entire value, not a substring. Path patterns expand `~`/`$HOME`; relative,
+absolute and canonical/symlink spellings are checked conservatively. Windows
+path matching ignores case and accepts either separator.
+
+### What patterns match
+
+| Surface | Value checked |
+| --- | --- |
+| `read`, `edit`, `write`, `grep`, `find`, `ls` | File/directory path |
+| `bash` | Parsed shell commands, including chains and substitutions |
+| `path_read`, `path_write` | Cross-cutting paths exposed by path-aware tools or shell analysis |
+| `external_directory_read`, `external_directory_write` | Paths outside the working directory |
+| `path`, `external_directory` | Sugar for both directional gates |
+| `mcp` | Derived MCP server/tool/discovery targets |
+| `skill` | Skill name |
+| Other registered tool name | That tool; a path-bearing input also gets path gates |
+
+Bare family rules expand first; explicit `_read`/`_write` rules take precedence
+regardless of their key order. Unknown access direction checks both directions.
+A native edit reads **and** writes, so a `path_write` allow alone is insufficient.
+All independent gates are evaluated: a per-tool allow cannot hide a path/external
+deny. Cross-cutting `path` rules apply where explicitly configured; the external
+boundary gate also applies to otherwise unconfigured outside paths.
+
+For example:
+
+```json
+{
+  "permission": {
+    "mcp": { "*": "ask", "docs:search": "allow", "docs_search": "allow" },
+    "skill": { "*": "ask", "librarian": "allow" },
+    "my_extension_tool": "ask"
+  }
+}
+```
+
+MCP proxy inputs and Pi tools named `mcp__<server>__<tool>` share MCP policy.
+Targets include the server, `server:tool`, `server_tool`, full Pi tool name and
+`mcp_call`; put narrower denies last. Explicit MCP allows also enable baseline
+discovery targets. Pair reads MCP server names from global/trusted-project
+`mcp.json`. There is no per-agent frontmatter/authorizer registration layer.
+
+ACP tools need only ordinary rules. Tool/package provenance is not an allowlist,
+and tools registered later are included. Task requests must omit
+`decompress.toFile`; restoring into context is supported, arbitrary ACP file
+export is not native guarded editing. An approved extension (including one that
+launches other agents) runs its own implementation: Pair is a decision gate,
+**not a sandbox**, and cannot supply native file guarantees inside that code.
+
+### Shell aliases and command effects
+
+If an extension exposes shell execution under another name, declare its input
+fields so it uses bash parsing/rules rather than just a generic tool rule:
+
+```json
+{
+  "shellTools": {
+    "exec_command": { "commandArgument": "cmd", "workdirArgument": "workdir" }
+  },
+  "commandEffects": {
+    "git": {
+      "unlessOption": ["--output"],
+      "subcommands": { "log": "read", "diff": "read" }
+    },
+    "custom-reader": { "effects": "read", "unlessOption": ["--in-place"] }
+  }
+}
+```
+
+`workdirArgument` is optional. Shell aliases use the `bash` surface, command
+splitting, wrapper floors, path and external gates. An invalid command/workdir
+blocks. Opaque or partially parsed commands remain conservative.
+
+`commandEffects` declares path-operand effects: `"read"`, `"write"`, an array
+of those, or `[]` (no filesystem operands). Keys are bare basenames, not paths.
+Subcommands match exact following words. An `unlessOption` withdraws the
+declaration. These declarations are trusted assertions, not verified behavior;
+keep them narrow. They cannot override the built-in reader core or remove an
+indirection-wrapper floor. Unknown directions consult both path directions.
+
+## Runtime and dialog settings
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `askPlacement` | `"overlay"` | `"overlay"` or `"prompt"`; prompt placement is also used while Pair is hidden |
+| `reviewEdits` | `true` | Exact native edit/write diff decision (“Review first”); `false` follows policy rules |
+| `yoloMode` | `false` | Auto-approve ask-state policy checks; not explicit denies or native safety failures |
+| `yoloWithDiffs` | `false` | With Yolo enabled, keep native file diff decisions; alone it does not enable Yolo |
+| `doublePressToConfirm` | `true` | Second matching hotkey confirms; arrows + Enter and mouse remain single-select |
+| `permissionDialogKeys` | See below | Remap TUI decision hotkeys |
+| `promptNotifications` | `[]` | TUI channels: `"bell"`, `"osc9"`, `"osc777"` |
+| `promptTimeoutMs` | Omitted: no timer | Positive milliseconds from showing a prompt; expiry blocks as unanswered |
+| `promptMaxRows` | `24` | Compact TUI viewport budget, also bounded by terminal height |
+| `promptFieldMaxWidth` | `400` | Compact TUI field character budget; full values remain in expanded details |
+| `permissionReviewLog` | `true` | Write request/answer/outcome and preview-stage audit events |
+| `debugLog` | `false` | Write policy surface/state/origin/pattern diagnostic events |
+| `reviewLogFieldMaxWidth` | `1000` | Maximum string length in review/debug events |
+| `piInfrastructureReadPaths` | `[]` | Narrow explicit roots/globs relieving only the default external-read ask |
+
+**File-diff exception:** Review first (and Yolo with diffs) presents each exact
+native file proposal for a one-call decision even if a file rule denies it.
+“Yes” permits only that displayed proposal; it does not change the deny rule.
+No prompt or Yolo choice bypasses native request/driver, saved-buffer, target,
+input, saved-byte or final execution checks.
+
+### Dialog keys and layout
+
+```json
+{
+  "doublePressToConfirm": true,
+  "permissionDialogKeys": {
+    "approve": "y",
+    "approveSession": "s",
+    "approveSessionBoth": "b",
+    "deny": "n",
+    "denyWithReason": "r"
+  },
+  "promptNotifications": ["bell"],
+  "promptMaxRows": 24,
+  "promptFieldMaxWidth": 400
+}
+```
+
+`y`: Yes once; `s`: current task/session; `b`: current task/session plus both
+read/write directions for asking path/external gates; `n`: No; `r`: No and why.
+The `b` choice exists only for directional gates. File diffs offer only Yes,
+No, and No with reason: scope/Always/both grants never approve future diffs.
+
+Use a single printable ASCII key. Duplicate keys, control/sequence bindings and
+another action's reserved default key fall back to the default with a visible
+warning. Other input cancels a pending hotkey confirmation. Pattern editing
+keeps normal text input. Every new prompt and Always-save form has a 500ms
+accidental-input guard, independent of double-press confirmation.
+
+Arrows + Enter and mouse select the visible choices. Tab or Ctrl+O expands
+full values, input and rule details; scrollbars, wheel, PgUp/PgDn or left/right
+scroll evidence without moving the decision. Very small viewports cannot
+approve an invisible request. RPC/frontends retain their selector UI: key,
+layout and terminal notification settings are TUI-only.
+
+A prompt timeout starts **after queueing and editor-preview preparation**, not
+while waiting behind another decision. Any TUI key, click or wheel interaction
+stops it, including input during the accidental-input guard. RPC selectors
+cannot report input activity, so their deadline remains active. Timeouts never
+approve and are reported as “nobody answered”, not a deliberate user denial.
+Notifications contain only session ID/tool name, not the command/path/input.
+Their delivery depends on terminal/multiplexer support.
+
+### Infrastructure reads and logs
+
+`piInfrastructureReadPaths` accepts directory/file prefixes or globs with
+`~`/`$HOME`, `*`, and `?`. It applies only to `read`, `grep`, `find`, `ls`, and
+only relieves an otherwise-default external-read ask. Tool/path rules, explicit
+external rules, denies, invalid-config handling and canonical/symlink checks
+still apply. Pair does not auto-discover global install/harness roots. Keep
+entries narrow; do not cover secrets or logs.
+
+Logs are under the global Pair config directory:
+
+- `logs/pi-pair-review.jsonl`
+- `logs/pi-pair-debug.jsonl` (opt-in)
+
+Events correlate tool-call/session IDs, answers, policy outcomes and failed
+preview stages. Raw tool inputs and patches are omitted. Matched rule patterns
+and error messages can still be sensitive: truncation is not redaction. Files
+are append-only, have no automatic rotation, and string limits are not a total
+size cap. Disable review logging with `"permissionReviewLog": false`.
+Logging failures warn once and do not grant or deny an operation.
+
+## Editor-preview failures
+
+The editor's diff is a visual copy, not an approval authority. If it fails or
+times out, Pi warns and still shows the proposed diff in its permission prompt.
+Closing an old preview is best-effort and cannot discard your answer. A bridge
+failure during a mandatory saved-buffer check still blocks the write; Pair
+never silently treats a failed expected editor as an absent editor. Newer disk
+saves, changed inputs and changed targets still win over an earlier approval.
+
+## Migrating upstream config
+
+Pair and pi-permission-system read **different files**. Pair can explicitly
+import `permission`, `shellTools`, `commandEffects`, and
+`piInfrastructureReadPaths` from the other extension's matching scope; it never
+imports Yolo, authorizers, notifications or forwarding settings automatically.
+Avoid running two permission owners if you do not want two sets of prompts.
+
+Do not copy `forwardingTimeoutMs` or a nonempty `authorizerChain` into Pair:
+they invalidate that config layer because those APIs are not implemented.
+An empty `authorizerChain` is accepted for compatibility but has no effect.
+Legacy `toolInputPreviewMaxLength` and `toolTextSummaryMaxLength` are accepted
+but ignored; replace them with `promptMaxRows` and `promptFieldMaxWidth`.

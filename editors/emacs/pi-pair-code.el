@@ -100,6 +100,29 @@
       (mapc #'delete-overlay overlays)))
   '((ok . t)))
 
+(defun pi-pair-code--open-location (root args)
+  "Focus a real source window at an explicitly requested note range."
+  (let ((start (pi-pair-code--get args 'start_line)) (end (pi-pair-code--get args 'end_line)))
+    (unless (and (pi-pair-code--keys args '(path start_line end_line))
+                 (integerp start) (integerp end) (<= 1 start end 9007199254740991))
+      (error "Invalid source location"))
+    (let* ((path (pi-pair-code--path root (pi-pair-code--get args 'path)))
+           (_ (unless (file-regular-p path) (error "The source file is unavailable on disk")))
+           (buffer (pi-pair-code--visit path))
+           (position (with-current-buffer buffer
+                       (save-restriction
+                         (widen)
+                         (unless (<= end (count-lines (point-min) (point-max)))
+                           (error "The note range is outside the current source"))
+                         (save-excursion (goto-char (point-min)) (forward-line (1- start)) (point)))))
+           (window (display-buffer buffer '((display-buffer-reuse-window display-buffer-pop-up-window)
+                                            (inhibit-same-window . t)))))
+      (unless (window-live-p window) (error "The source window could not be opened"))
+      (select-window window)
+      (goto-char position)
+      (unless (pos-visible-in-window-p position window) (recenter))))
+  '((ok . t)))
+
 (defun pi-pair-code--review-file (args index)
   "Display a complete before/after pair, retaining this terminal's ownership."
   (let* ((owner (current-buffer)) (files (pi-pair-code--get args 'files)) (file (aref files index))
@@ -173,6 +196,7 @@
   (pcase method
     ("buffer_state" (pi-pair-code--buffers root args))
     ("show" (pi-pair-code--show root args))
+    ("open_location" (pi-pair-code--open-location root args))
     ("open" (unless (pi-pair-code--keys args '(path)) (error "Invalid open"))
      (pi-pair-code--display (pi-pair-code--visit (pi-pair-code--path root (pi-pair-code--get args 'path)))) '((ok . t)))
     ("clear"

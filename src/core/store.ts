@@ -17,12 +17,16 @@ import { labelOf } from "./status.ts";
 import { checkWork, emptyWork, type Work } from "./work.ts";
 
 export type Kind = "plan" | "work" | "lesson";
+/** New names stay short; the index still accepts older, longer saved names. */
+export const MAX_WORK_TITLE = 40;
 const entrySchema = Type.Object({
 	/** plan:<name>, work:<uuid> or lesson:<uuid>. A plan keeps its id when work or a lesson starts on it. */
 	id: Type.String({ pattern: "^(plan:[a-z0-9-]+|work:[a-f0-9-]{36}|lesson:[a-f0-9-]{36})$" }),
 	/** What the row is: a plan with neither work nor a lesson yet is "plan"; a plan has one work or one lesson, never both. */
 	kind: Type.Union([Type.Literal("plan"), Type.Literal("work"), Type.Literal("lesson")]),
 	title: Type.String({ minLength: 1 }),
+	/** A work can have its own name without renaming its plan. */
+	workTitle: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
 	onPlan: Type.Boolean(),
 	open: Type.Boolean(),
 	created: Type.String(),
@@ -33,6 +37,7 @@ const entrySchema = Type.Object({
 	sessions: Type.Array(Type.String()),
 }, { additionalProperties: false });
 export type Entry = Static<typeof entrySchema>;
+export const displayTitle = (entry: Entry): string => entry.kind === "work" ? entry.workTitle ?? entry.title : entry.title;
 const indexSchema = Type.Object({
 	version: Type.Literal(1),
 	/** The style new plans and work start with. */
@@ -126,7 +131,7 @@ export function createPlan(cwd: string, title: string, goal: string): Entry {
 export function createWork(cwd: string, title: string): Entry {
 	const id = `work:${randomUUID()}`, now = new Date().toISOString();
 	write(workFileOf(cwd, id), emptyWork(defaults(cwd)));
-	return addEntry(cwd, { id, kind: "work", title: title.replace(/\s+/g, " ").trim().slice(0, 80) || "Work", onPlan: false, open: true, created: now, changed: now, note: "not started", sessions: [] });
+	return addEntry(cwd, { id, kind: "work", title: title.replace(/\s+/g, " ").trim().slice(0, MAX_WORK_TITLE) || "Work", onPlan: false, open: true, created: now, changed: now, note: "not started", sessions: [] });
 }
 
 export function loadPlan(cwd: string, id: string): Plan {
@@ -178,8 +183,8 @@ export function noteFor(kind: Kind, plan?: Plan, work?: Work): string {
 	if (!n) return "being outlined";
 	if (plan.closed) return `${n} task${n === 1 ? "" : "s"} · ${done === n ? "all done" : `${done} done`}`;
 	if (kind === "plan") {
-		const ready = plan.tasks.filter((task) => stateOf(task) !== "drafting").length;
-		return workable(plan) ? `${n} tasks · ready to work` : `drafting · ${ready} of ${n} ready`;
+		const drafted = plan.tasks.filter((task) => stateOf(task) !== "drafting").length;
+		return workable(plan) ? `${n} tasks · ready to work` : drafted === n ? `${n} tasks · ready to discuss` : `drafting · ${drafted} of ${n} drafted`;
 	}
 	const task = nextTask(plan);
 	if (!task) return `${done} of ${n} done`;

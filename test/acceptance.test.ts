@@ -8,19 +8,19 @@ import { painter, SPIN } from "../src/view/paint.ts";
 
 const said = (text: string) => ({ type: "text", text });
 
-test("Pair stays hidden on startup and resume until /pair, without taking Pi's keys or ordinary write tools", async (t) => {
+test("Pair stays hidden on startup and resume until /pair:start, without taking Pi's keys or ordinary write tools", async (t) => {
 	const h = await harness(t, { pairOn: false });
 	assert.equal(h.shown(), false); assert.equal(h.key(KEY.toggle), false); assert.equal(h.key(KEY.focus), false);
 	assert.equal(h.state.tools.length, 0);
 	await h.say("Normal Pi", [call("plain", "write", { path: "a.txt", content: "ordinary Pi" })]);
 	assert.equal(h.result("plain").isError, false); assert.equal(h.state.contracts.length, 0);
-	await h.command("/pair"); assert.equal(h.shown(), true);
+	await h.command("/pair:start"); assert.equal(h.shown(), true);
 	await h.say("Keep Pair open", [said("A Pair reply")]);
 	await h.runtime.switchSession(h.session.sessionFile!);
 	assert.equal(h.shown(), false, "even a session saved with Pair open starts hidden");
 	assert.equal(h.key(KEY.toggle), false);
 	h.state.editorText = "an unsent draft";
-	await h.command("/pair"); assert.equal(h.shown(), true); assert.equal(h.state.editorText, "an unsent draft");
+	await h.command("/pair:start"); assert.equal(h.shown(), true); assert.equal(h.state.editorText, "an unsent draft");
 	h.key(KEY.toggle); assert.equal(h.shown(), false); h.key(KEY.toggle); assert.equal(h.shown(), true);
 	assert.deepEqual(h.errors, []);
 });
@@ -32,8 +32,9 @@ test("--pair opens the TUI without sending a prompt, but leaves RPC unchanged", 
 		assert.equal(h.state.tools.length, 0);
 		assert.equal(h.session.messages.filter((message) => message.role === "user").length, 0);
 		if (mode === "tui") {
-			assert.match(h.text(), /Shift\+Esc back to Pair/, "editor launches start ready to type");
-			assert.equal(h.key("a"), false, "letters belong to Pi's prompt");
+			assert.match(h.text(), /i Write/, "editor launches start in Pair navigation");
+			assert.equal(h.key("i"), true, "composing is explicit");
+			assert.equal(h.key("a"), false, "letters belong to Pi's prompt after opening it");
 			h.key(KEY.toggle); assert.equal(h.shown(), false);
 		}
 		assert.deepEqual(h.errors, []);
@@ -54,7 +55,8 @@ test("short plan actions flow side by side and wrap onto the next line without g
 	h.click("Show file"); await h.turn(); assert.match(h.text(), /Pair error/); h.key(KEY.esc);
 	h.key("e"); await h.turn(); assert.equal(h.plan().closed, true);
 	h.key("r"); await h.turn(); assert.equal(h.plan().closed, undefined);
-	h.key("s"); await h.turn(); assert.equal(h.state.contracts.length, 1); assert.ok(h.state.tools.at(-1)!.includes("write"));
+	h.key("s"); await h.turn(); assert.match(h.text(), /0% complete/); assert.equal(h.state.contracts.length, 0);
+	await h.pick("1  First"); assert.equal(h.state.contracts.length, 1); assert.ok(h.state.tools.at(-1)!.includes("write"));
 	assert.deepEqual(h.errors, []);
 });
 
@@ -62,12 +64,12 @@ test("controlled action/command errors are modal, consume keys, and preserve an 
 	const h = await harness(t, { place: "plan" });
 	await h.pick("Show file");
 	const lines = h.text().split("\n");
-	assert.ok(lines.slice(2, -1).some((line) => line.includes("does not support open")));
+	assert.ok(lines.slice(3, -1).some((line) => line.includes("does not support open")));
 	assert.match(h.text(), /Pair error/); h.key("h"); assert.match(h.text(), /Pair error/);
 	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Pair error/);
 	h.key("h"); h.click("New plan"); for (const ch of "My draft") h.key(ch);
 	h.key(KEY.tab); for (const ch of "Keep the goal too") h.key(ch);
-	await h.command("/pair missing-plan"); assert.match(h.text(), /Pair error/);
+	await h.command("/pair:start missing-plan"); assert.match(h.text(), /Pair error/);
 	const errorLines = h.text().split("\n"), y = errorLines.findIndex((line) => line.includes("Close")), x = errorLines[y].indexOf("Close");
 	h.key(KEY.enter); h.mouse({ type: "click", button: "left", x, y }); // A second click before redraw must not hit the form underneath.
 	assert.match(h.text(), /My draft/); assert.match(h.text(), /Keep the goal too/); assert.match(h.text(), /Create plan/);
@@ -81,7 +83,7 @@ test("a connection error over Other preserves both the question and the unsent a
 	h.click("1  First"); h.key("1"); h.click("Other…"); h.state.editorText = "my unsent answer";
 	h.disconnect(); await until(() => h.text().includes("Pair error"), "disconnect modal");
 	assert.equal(h.state.editorText, "my unsent answer"); h.key(KEY.esc);
-	assert.match(h.text(), /Shift\+Esc back to Pair/);
+	assert.match(h.text(), /Esc Back/);
 	await h.session.prompt("my custom answer");
 	assert.match(h.text(), /my custom answer/); assert.match(h.text(), /Send answers/);
 	assert.deepEqual(h.errors, []);
@@ -106,7 +108,7 @@ test("approval animates in For the model even before delivery, explains the wait
 		await waiting;
 		const before = h.text(), renders = h.state.renders;
 		assert.match(before, /For the model.*building/); assert.match(before.split("\n").map((line) => line.split("│")[0]).join(" ").replace(/\s+/g, " "), /answers, research and conversation/);
-		assert.ok([...SPIN].every((ch) => !h.text().split("\n").slice(0, 2).join("").includes(ch)), "no redundant header spinner");
+		assert.ok([...SPIN].every((ch) => !h.text().split("\n").slice(0, 3).join("").includes(ch)), "no redundant header spinner");
 		await new Promise((resolve) => setTimeout(resolve, 160));
 		assert.ok(h.state.renders > renders, "pending delivery requests animated redraws"); assert.notEqual(h.text(), before);
 	} finally { release(); await h.turn(); }
@@ -124,7 +126,7 @@ test("draft research reaches implementation after resume, while approval still w
 	await h.pick("Approve");
 	assert.equal(h.result("forbidden").isError, true); assert.equal(h.result("approved").isError, false);
 	assert.equal(findTask(h.plan(), "1")!.research, research);
-	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair"); h.key(KEY.focus); h.key("w");
+	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
 	await h.say("Implement this task", [said("I have the previous findings.")]);
 	assert.ok(h.state.contracts.at(-1)!.includes(research)); assert.ok(h.state.tools.at(-1)!.includes("write"));
 	assert.deepEqual(h.errors, []);
@@ -185,12 +187,13 @@ test("ordinary questions on an approved task say working, not building, and repl
 	assert.deepEqual(h.errors, []);
 });
 
-test("a narrow plan heading wraps the ready count and meter below it on the left", async (t) => {
+test("a narrow plan heading wraps the approval count and meter below it on the left", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	for (const width of [42, 64, 80, 130]) {
 		const lines = h.text(width).split("\n"), heading = lines.findIndex((line) => line.includes("Plans ›")), meter = lines.findIndex((line) => /[█░]{10}/.test(line));
-		assert.ok(meter >= heading); assert.match(lines.slice(heading, meter + 1).join(" "), /2 of 2 ready/);
-		if (width <= 64) { assert.ok(meter > heading); assert.equal(lines[heading + 1].indexOf("2 of 2 ready"), 2); if (meter > heading + 1) assert.equal(lines[meter].search(/[█░]{10}/), 2); }
+		const w = width - 3, lw = w - Math.min(Math.max(26, Math.floor(w * 0.36)), w - 18) - 2;
+		assert.ok(meter >= heading); assert.match(lines.slice(heading, meter + 1).map((line) => line.slice(0, lw + 2)).join(" ").replace(/\s+/g, " "), /2 of 2 approved/);
+		if (width <= 64) { assert.ok(meter > heading); assert.equal(lines[heading + 1].indexOf("2 of 2"), 2); if (meter > heading + 1) assert.equal(lines[meter].search(/[█░]{10}/), 2); }
 		assert.match(h.text(width), /Conversation/); assert.doesNotMatch(h.text(width), /Conversation · about the plan/);
 	}
 });
@@ -200,24 +203,26 @@ test("switching header sections restores the task, scroll and selected note; Esc
 	await h.say("Leave two notes", [call("note-1", "pair_note", { path: "a.txt", start_line: 1, note: "First note", kind: "guidance" }), call("note-2", "pair_note", { path: "a.txt", start_line: 2, note: "Second note", kind: "guidance" })]);
 	let plan = h.plan(); plan = addTasks(plan, ["Third", "Fourth"]); plan = writeTask(plan, "4", { text: Array.from({ length: 24 }, (_, i) => `Task four paragraph ${i}.`).join("\n\n") });
 	store.savePlan(h.cwd, "plan:flow", plan, plan.revision);
-	h.key("p"); h.click("4  Fourth"); h.resize(20); h.draw(); h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: 5 }); const taskPage = h.text();
-	h.key("w"); h.key("n"); h.key(KEY.right); h.draw();
+	h.key("p"); h.click("4  Fourth"); h.resize(20); h.draw(); h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: 5 });
+	// Native scrollbars hide on navigation; compare the restored reading position, not their transient visibility.
+	const taskText = () => h.text().replace(/[┃│]/g, " "), taskPage = taskText();
+	h.key("w"); h.key("n"); h.key(KEY.down); h.draw();
 	await until(() => h.state.views.some(([method, args]) => method === "show" && args.ranges[0].start_line === 2), "second note selected");
 	const header = h.text().split("\n")[0]; h.mouse({ type: "click", button: "left", x: header.indexOf("Plan"), y: 0 });
-	assert.equal(h.text(), taskPage, "header clicks return to task four at the same reading position");
+	assert.equal(taskText(), taskPage, "header clicks return to task four at the same reading position");
 	h.key("w"); h.draw(); await until(() => h.state.views.at(-1)?.[0] === "show" && h.state.views.at(-1)?.[1].ranges[0].start_line === 2, "return to second note");
-	h.key(KEY.esc); assert.match(h.text(), /Choose task/);
-	h.key("p"); assert.equal(h.text(), taskPage); h.key(KEY.esc); assert.match(h.text(), /Tasks.*Enter opens a task/);
-	h.key("w"); assert.match(h.text(), /Choose task/); h.key("p"); assert.match(h.text(), /Tasks.*Enter opens a task/);
+	h.key(KEY.esc); assert.equal(taskText(), taskPage, "Notes returns to its captured originating page");
+	h.key(KEY.esc); assert.match(h.text(), /Tasks.*Enter opens a task/);
+	h.key("w"); assert.match(h.text(), /Open notes/); h.key("p"); assert.match(h.text(), /Tasks.*Enter opens a task/);
 	assert.deepEqual(h.errors, []);
 });
 
-test("switching sections preserves Talk's manual scroll and the Options cursor", async (t) => {
+test("closing and reopening Options preserves Talk's manual scroll and the Options cursor", async (t) => {
 	const h = await harness(t); h.resize(20);
 	await h.say("A long reply", [said(Array.from({ length: 45 }, (_, i) => `Reply line ${i}`).join("\n"))]);
 	h.key("c"); h.draw(); h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: -6 }); const talk = h.text();
 	h.key("o"); h.key(KEY.right); const options = h.text();
-	h.key("c"); assert.equal(h.text(), talk); h.key("o"); assert.equal(h.text(), options);
+	h.key(KEY.esc); assert.equal(h.text(), talk); h.key("o"); assert.equal(h.text(), options);
 	assert.deepEqual(h.errors, []);
 });
 

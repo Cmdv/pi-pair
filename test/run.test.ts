@@ -46,9 +46,13 @@ test("one refused call does not disable the rest, and live who-writes changes on
 	chat.close(); assert.match(refusal(chat, "edit", "model")!, /ended/);
 });
 
-test("approval compiles the saved brief only; discussion can read source; unapproved external tools stay off", () => {
-	const runs = new Runs(), plan = (step: "discuss" | "approve") => runs.create("plan", "x", { subject: "plan:flow", step }, settings);
-	assert.equal(refusal(plan("discuss"), "read", "model"), undefined);
+test("approval compiles the saved brief only; outlining and discussion can read source; unapproved external tools stay off", () => {
+	const runs = new Runs(), plan = (step: "outline" | "discuss" | "approve") => runs.create("plan", "x", { subject: "plan:flow", step }, settings);
+	for (const step of ["outline", "discuss"] as const) {
+		assert.equal(refusal(plan(step), "read", "model"), undefined);
+		assert.equal(refusal(plan(step), "bash", "model", true), undefined);
+		assert.match(refusal(plan(step), "edit", "model")!, /cannot edit/);
+	}
 	assert.match(refusal(plan("approve"), "read", "model")!, /saved task data/);
 	assert.match(refusal(plan("approve"), "bash", "model", true)!, /saved task data/);
 	assert.equal(refusal(plan("approve"), "pair_plan_write", "model"), undefined);

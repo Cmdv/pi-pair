@@ -6,41 +6,60 @@ import type { Shell } from "../shell.ts";
 import type { Entry } from "../core/store.ts";
 import type { Home, Place } from "./routing.ts";
 import type { Paint } from "./paint.ts";
+import type { Scrollbar } from "./scrollbar.ts";
 
-export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string };
+export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; scroll?: string };
 export type Filter = { query: string; typing: boolean };
 export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void };
-export type Modal = Ask
+export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number };
+export type Modal = (Ask
+	| OptionsModal
+	| import("./work-setup.ts").WorkSetup
 	| { kind: "choice"; title: string; text: string; diff?: string; options: [string, () => unknown][]; close?: () => void }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../permissions/config/store.ts").PermissionRule) => unknown }
 	| { kind: "form"; name: Input; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
-	| { kind: "keys"; here: [string, string][] };
+	| { kind: "keys"; here: [string, string][] }) & { returnOptions?: OptionsModal };
 export type State = {
-	place: Place; task?: string; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
-	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; chatScrollbar: ScrollView; filters: Partial<Record<Place, Filter>>;
+	place: Place; task?: string; workTask?: true; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
+	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; scrollbars: Record<string, Scrollbar>; filters: Partial<Record<Place, Filter>>;
+	/** Chat message focus is separate from the last selected task/footer control. */
+	chatFocus?: "main" | "side";
+	/** Chat uses Pi's mounted viewport, not Pair's transcript renderer. */
+	nativeChat?: boolean;
+	chatMessage?: Record<string, string>;
 	/** Bring the cursor into view after navigation, not while the user scrolls to read. */
 	reveal?: boolean;
+	/** A user key/wheel may reveal an offscreen control; layout/follow changes must not flash bars. */
+	userScroll?: boolean;
 	error?: { text: string; prompt: boolean; top: number; end: number };
+	highlightError?: string;
+	notesMode?: "open" | "all"; noteId?: string;
+	/** Notes are a detour: returning restores the source page and its reading position. */
+	notesReturn?: { place: Place; came?: Place; scroll: Record<string, number>; chatFocus?: "main" | "side" };
+	noteViewport?: { id: string; view: ScrollView; end: number };
 	modal?: Modal; modalSel: number; pending?: { label: string; submit: (text: string) => unknown; cancel?: () => void };
 	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>; legend: [string, string][];
 	permissionScope?: import("../permissions/config/store.ts").ConfigScope;
-	ask?: Ask; style?: { back: Place; then: () => unknown; cancel?: () => void };
+	ask?: Ask;
 };
-export type Ctx = { redraw(): void; p: Paint; t: Theme; s: State; w: number; shell: Shell; ctx: ExtensionContext; permissions: import("../permissions/index.ts").Permissions };
+export type Ctx = { redraw(): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../permissions/index.ts").Permissions };
 export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; newPlan(): void; newWork(): void;
-	answer(ids?: string[]): void; approve(): void; work(action: string): void; note(action: string, id?: string): void;
+	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; note(action: string, id?: string): void;
+	notes(mode: "open" | "all", id?: string): void;
 	settings(change: Partial<import("../core/settings.ts").Settings>): void;
 };
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" }> => modal?.kind === "list" || modal?.kind === "rules";
 export const PLACES: [Place, string][] = [["home", "Home"], ["plan", "Plan"], ["work", "Work"], ["learn", "Learn"], ["talk", "Chat"], ["options", "Options"]];
 export const PARENT: Partial<Record<Place, Place>> = { task: "plan", notes: "work" };
 export const filterOf = (s: State) => s.filters[s.place] ??= { query: "", typing: false };
-export const isOn = (c: Ctx, id: string) => !c.s.modal && c.s.sel[c.s.place] === id;
+export const isOn = (c: Ctx, id: string) => c.s.modal?.kind === "options" ? c.s.sel.options === id : !c.s.modal && !c.s.chatFocus && c.s.sel[c.s.place] === id;
 export const subjectOf = (c: Ctx) => c.shell.entry(c.ctx.cwd);
 export const fits = (place: Place, item: Entry) => place === "plan" ? item.onPlan : place === "work" ? item.kind === "work" : place === "learn" ? item.kind === "lesson" : false;
 export const showsItem = (c: Ctx, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(place, item) && !c.s.listing[place]; };
+export const workDetail = (c: Ctx) => c.s.place === "work" && showsItem(c) && (!subjectOf(c)?.onPlan || !!c.s.workTask);
+export const chatPage = (c: Ctx) => c.s.place === "talk" || workDetail(c) || c.s.place === "learn" && showsItem(c);
 export const listy = (c: Ctx) => c.s.place === "home" || ["plan", "work", "learn"].includes(c.s.place) && !showsItem(c);

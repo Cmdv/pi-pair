@@ -3,7 +3,7 @@ import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import {
 	annotationSchema, askReplySchema, bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
-	diffSchema, diffCloseSchema, openSchema, pairFocusSchema, presentSchema, replySchema, showSchema, type Annotation, type BufferState, type Clear, type Range,
+	diffSchema, diffCloseSchema, openSchema, openLocationSchema, pairFocusSchema, presentSchema, replySchema, showSchema, type Annotation, type BufferState, type Clear, type Range,
 } from "./protocol.ts";
 import { labelled, type Answers, type Question } from "./ask.ts";
 import { connectBridge } from "../protocol/bridge.ts";
@@ -92,6 +92,13 @@ export async function show(send: Send, ranges: Range[], signal?: AbortSignal): P
 export async function open(send: Send, path: string, signal?: AbortSignal): Promise<void> {
 	checked(openSchema, { path }, "Invalid open path: use a project-relative file.");
 	checked(replySchema, await call(send, "open", { path }, signal), "Invalid editor open reply.");
+}
+
+/** Explicit navigation from a note: focus the real editor at its current source range. */
+export async function openLocation(send: Send, range: Range, signal?: AbortSignal): Promise<void> {
+	checked(openLocationSchema, range, "Invalid source location: use a project-relative path and positive lines.");
+	if (range.end_line < range.start_line) throw new Error("Range end_line must be >= start_line.");
+	checked(replySchema, await call(send, "open_location", range, signal), "Invalid editor open_location reply.");
 }
 
 /** Enable the host's leader only while Pair navigation owns the keys; never move editor focus. */

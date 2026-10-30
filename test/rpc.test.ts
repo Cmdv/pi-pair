@@ -35,7 +35,7 @@ test("ordinary Pi RPC ignores the retired editor environment and does not call a
 			} catch (error) { reject(error); }
 		});
 	});
-	child.stdin.write(`${JSON.stringify({ id: "mode", type: "prompt", message: "/pair" })}\n`); await finished;
+	child.stdin.write(`${JSON.stringify({ id: "mode", type: "prompt", message: "/pair:start" })}\n`); await finished;
 	assert.ok(events.some((event) => event.method === "notify" && /terminal UI/.test(event.message ?? "")));
 	assert.equal(events.some((event) => event.type === "agent_start" || event.type === "extension_error" || event.method === "input" || event.method === "select"), false);
 });

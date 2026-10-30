@@ -3,21 +3,9 @@
  * MIT license: see src/permissions/LICENSE. */
 import { z } from "zod";
 
-/**
- * Single source of truth for the permission-system config file shape.
- *
- * These composable zod schemas drive two consumers:
- * 1. Runtime validation in the config-file loader (`config-loader.ts`).
- * 2. The published JSON Schema (`schemas/permissions.schema.json`), derived by
- *    `buildPermissionsJsonSchema()` and regenerated via `pnpm run gen:schema`.
- *
- * Edit the schemas here — never the generated JSON by hand. A parity test
- * (`config-schema.test.ts`) fails if the committed JSON drifts from this source.
+/** Shared validation shape for Pair config and explicit upstream imports.
+ * Pair-specific unsupported API checks live in store.ts. See docs/permissions.md.
  */
-
-/** Canonical hosted location of the generated JSON Schema (monorepo raw path). */
-export const PERMISSIONS_SCHEMA_URL =
-  "https://raw.githubusercontent.com/gotgenes/pi-packages/main/packages/pi-permission-system/schemas/permissions.schema.json";
 
 const permissionStateSchema = z
   .union([
@@ -123,7 +111,7 @@ const permissionSchema = z
       description:
         "Cross-cutting gate for file access by path pattern, across every path-aware tool. Sugar for both directions.",
       markdownDescription:
-        "Cross-cutting gate that applies to **all** file access: Pi tools, bash commands, MCP calls (via `input.arguments.path`), and extension tools (via `input.path` or a registered access extractor).\n\nA `path` deny cannot be overridden by a per-tool allow. Use it to protect sensitive files (`.env`, `~/.ssh/*`) from every path-aware tool at once.\n\nThis bare key is **sugar**: it expands at load into `path_read` and `path_write`, its entries placed first, so an explicit directional entry always has the final say whatever the key order in the file.",
+        "Cross-cutting gate that applies to **all** file access: Pi tools, bash commands, MCP calls (via `input.arguments.path`), and extension tools (via `input.path`).\n\nA `path` deny cannot be overridden by a per-tool allow. Use it to protect sensitive files (`.env`, `~/.ssh/*`) from every path-aware tool at once.\n\nThis bare key is **sugar**: it expands at load into `path_read` and `path_write`, its entries placed first, so an explicit directional entry always has the final say whatever the key order in the file.",
     }),
     path_read: surfaceProperty({
       description:
@@ -178,7 +166,7 @@ const permissionSchema = z
     description:
       "Flat permission policy. Each key is a surface name; values are a PermissionState string (catch-all) or a pattern→action map.",
     markdownDescription:
-      'Flat permission policy.\n\nEach top-level key is a surface: the `"*"` fallback, a well-known surface documented below, or any registered tool name.\n\nA **string** value is shorthand for `{ "*": action }` (a surface-level catch-all).\nAn **object** value maps wildcard patterns to actions — last matching pattern wins.\n\nFor built-in file tools (`read`, `write`, `edit`, `find`, `grep`, `ls`), patterns are matched against the file path from `input.path`. For example, `"read": { "*": "allow", "*.env": "deny" }` allows reads but denies `.env` files.\n\nWhen Pi\'s current working directory is known, relative path inputs also match their cwd-normalized absolute form, so `src/App.jsx` can match both `src/*` and `/workspace/project/*`. Bash path tokens use the effective directory after literal `cd` commands for this matching; non-literal `cd "$DIR"` style commands remain conservative.\n\n**Merge order (lowest → highest precedence):** global → project → per-agent frontmatter.',
+      'Flat permission policy.\n\nEach top-level key is a surface: the `"*"` fallback, a well-known surface documented below, or any registered tool name.\n\nA **string** value is shorthand for `{ "*": action }` (a surface-level catch-all).\nAn **object** value maps wildcard patterns to actions — last matching pattern wins.\n\nFor built-in file tools (`read`, `write`, `edit`, `find`, `grep`, `ls`), patterns are matched against the file path from `input.path`. For example, `"read": { "*": "allow", "*.env": "deny" }` allows reads but denies `.env` files.\n\nWhen Pi\'s current working directory is known, relative path inputs also match their cwd-normalized absolute form, so `src/App.jsx` can match both `src/*` and `/workspace/project/*`. Bash path tokens use the effective directory after literal `cd` commands for this matching; non-literal `cd "$DIR"` style commands remain conservative.\n\n**Merge order (lowest → highest precedence):** global → trusted project → ephemeral session/task grants.',
     examples: [
       {
         "*": "ask",
@@ -422,7 +410,7 @@ export const commandEffectsSchema = z
  * The on-disk config file shape.
  *
  * Every field is optional so partial global/project configs merge before the
- * runtime defaults are applied downstream (`normalizePermissionSystemConfig`).
+ * runtime defaults are applied downstream in Pair.
  * No `.default()` lives here — injecting defaults at parse time would break the
  * global-vs-project override semantics. `strictObject` makes unknown top-level
  * keys an error, so editors flag typos and the runtime loader rejects them.
@@ -436,14 +424,14 @@ export const unifiedConfigSchema = z
       description:
         "Write verbose permission-system diagnostics to the extension logs directory.",
       markdownDescription:
-        "Write verbose permission-system diagnostics to `logs/pi-permission-system-debug.jsonl` under the extension config directory.",
+        "Write verbose permission-system diagnostics to `logs/pi-pair-debug.jsonl` under the extension config directory.",
       default: false,
     }),
     permissionReviewLog: z.boolean().optional().meta({
       description:
         "Write permission request and decision audit events to the extension logs directory.",
       markdownDescription:
-        "Write permission request and decision audit events to `logs/pi-permission-system-permission-review.jsonl` under the extension config directory.",
+        "Write permission request and decision audit events to `logs/pi-pair-review.jsonl` under the extension config directory.",
       default: true,
     }),
     askPlacement: z.enum(["overlay", "prompt"]).optional(),
@@ -451,9 +439,9 @@ export const unifiedConfigSchema = z
     yoloWithDiffs: z.boolean().optional(),
     yoloMode: z.boolean().optional().meta({
       description:
-        "Auto-approve ask-state permission checks, including subagent approval forwarding.",
+        "Auto-approve ask-state policy checks. Pair request authority and final file-safety checks still apply.",
       markdownDescription:
-        "Auto-approve `ask`-state permission checks, including subagent approval forwarding.\n\n⚠️ **Use with caution** — this disables all interactive confirmation prompts.",
+        "Auto-approve `ask`-state policy checks. Explicit denies still apply, except that `yoloWithDiffs` keeps Pair's explicit one-call file-diff decisions. Pair request authority and final file-safety checks still apply.",
       default: false,
     }),
     doublePressToConfirm: z.boolean().optional().meta({
@@ -471,27 +459,27 @@ export const unifiedConfigSchema = z
         description:
           "Terminal notifications to emit when the inline permission dialog opens: bell (BEL), osc9 (OSC 9 notification), osc777 (OSC 777 notification). Omit or leave empty for none. TUI sessions only.",
         markdownDescription:
-          'Terminal notifications to emit when the inline permission dialog opens, so a terminal or multiplexer can flag a session waiting on a decision.\n\n- `"bell"` writes a BEL — what tmux `monitor-bell` and most terminals react to.\n- `"osc9"` writes an OSC 9 desktop notification.\n- `"osc777"` writes an OSC 777 desktop notification.\n\nOmit or leave empty for none (the default). Applies to interactive **TUI** sessions only. The notification names the session and the requested tool and agent, never the command, path, or other value being decided.',
+          'Terminal notifications to emit when the inline permission dialog opens, so a terminal or multiplexer can flag a session waiting on a decision.\n\n- `"bell"` writes a BEL — what tmux `monitor-bell` and most terminals react to.\n- `"osc9"` writes an OSC 9 desktop notification.\n- `"osc777"` writes an OSC 777 desktop notification.\n\nOmit or leave empty for none (the default). Applies to interactive **TUI** sessions only. The notification names only the session and requested tool, never the command, path, or other value being decided.',
         default: [],
       }),
     forwardingTimeoutMs: z.number().int().min(1).optional().meta({
       description:
-        "How long a subagent waits for the parent session to answer a forwarded permission request, in milliseconds. Omit to use the default (600000, ten minutes).",
+        "Upstream compatibility field; Pair rejects this setting because subagent forwarding is not implemented.",
       markdownDescription:
-        "How long a subagent waits for the parent session to answer a forwarded permission request, in milliseconds.\n\nOmit to use the default (`600000`, ten minutes). A child whose in-process parent is not draining its inbox at all gives up in a couple of seconds regardless of this value, so lower it only to bound how long you are willing to leave an *unanswered* prompt pending.",
+        "Not supported by Pair. Remove `forwardingTimeoutMs` from Pair's config; this field is only parsed when importing upstream rules.",
       default: 600000,
     }),
     promptTimeoutMs: z.number().int().min(1).optional().meta({
       description:
         "How long a permission prompt, once shown, waits for an answer before it is dismissed and the request denied, in milliseconds. Omit for no timer (the default). Pressing any key in the inline dialog stops the timer.",
       markdownDescription:
-        "How long a permission prompt, once shown, waits for an answer before it is dismissed and the request denied, in milliseconds.\n\nOmit for no timer (the default): a prompt waits until someone answers it. The clock starts when the prompt is shown, not when the request is raised, so a request queued behind another prompt gets its own full window. In the inline TUI dialog, pressing any key stops the timer, so a prompt you have started answering is never cut off.\n\nThe timeout only ever **denies**, and the agent is told nobody answered. It applies to prompts this session shows, including requests forwarded from its subagents; keep it below `forwardingTimeoutMs` so a forwarded request is answered before the subagent stops waiting.",
+        "Omit for no timer. The clock starts when the prompt is shown, not while queued or opening an editor preview. Any key, click or wheel interaction in the TUI stops it. RPC selectors cannot report input activity, so their deadline remains active. Expiry only denies and is reported as unanswered, not a user refusal.",
     }),
     promptMaxRows: z.number().int().min(1).optional().meta({
       description:
         "Maximum rows a permission prompt renders before eliding its evidence. Omit to use the default (24).",
       markdownDescription:
-        "Maximum rows a permission prompt renders before eliding its evidence.\n\nOmit to use the default (24). The request's own facts — the requesting agent, the tool, the matched rule, the decision-relevant value — are never elided by this budget; what gives way is the supporting evidence, and `Ctrl+O` expands the prompt to the complete request.",
+        "Maximum compact TUI prompt rows (default 24), also bounded by the terminal height. Evidence remains scrollable; Tab or Ctrl+O expands details. A viewport too small to review cannot approve.",
       default: 24,
     }),
     promptFieldMaxWidth: z.number().int().min(1).optional().meta({
@@ -505,7 +493,7 @@ export const unifiedConfigSchema = z
       description:
         "Maximum characters of any one value written to the permission review log. Omit to use the default (1000).",
       markdownDescription:
-        "Maximum characters of any one value written to the permission review log.\n\nOmit to use the default (1000). Every string the review log writes is narrowed to this width and marked with an ellipsis, so the log's growth is a decision you make rather than a side effect of how long a command happened to be. Raise it to keep longer values \u2014 a bash command exceeding the width is stored shortened.\n\nThis is a length bound, not redaction: it never inspects a value to decide what to hide. Key-name masking is unchanged and applies independently.",
+        "Maximum string length in review/debug JSONL events (default 1000). Raw tool inputs and patches are not logged, but matched rule patterns and errors may contain sensitive data. Truncation is not redaction or a total log-size bound.",
       default: 1000,
     }),
     toolInputPreviewMaxLength: z.number().int().min(1).optional().meta({
@@ -526,14 +514,14 @@ export const unifiedConfigSchema = z
       description:
         "Additional directories to auto-allow for reads as Pi infrastructure, bypassing the external_directory gate. Supports ~ expansion and wildcard patterns (* and ?).",
       markdownDescription:
-        "Additional directories to auto-allow for reads as Pi infrastructure, bypassing the `external_directory` gate.\n\nThe extension auto-discovers the global node_modules root (walks up from the extension's install path; falls back to `npm root -g` from a dev checkout), Pi's own install directory (via the coding-agent `getPackageDir()` API), Pi's harness entries under `agentDir` (`agents/`, `extensions/`, `git/`, `npm/`, `prompts/`, `skills/`, `themes/`, `settings.json`, `SYSTEM.md`, `APPEND_SYSTEM.md`, `AGENTS.md`), and project-local `.pi/npm/` and `.pi/git/`. The package's own logs directory is never auto-allowed, even when an entry here covers it. Add entries here for edge cases where auto-discovery is insufficient (e.g. custom `npmCommand` pointing to pnpm).\n\nSupports `~`/`$HOME` expansion. Entries may be plain directory prefixes or wildcard patterns using `*` (matches any characters, including `/`) and `?` (matches exactly one character). `**` and `*` are equivalent — both cross directory boundaries.\n\nOn Windows, matching is case-insensitive and tolerant of either path separator.",
+        "Explicit directories/files/globs eligible to relieve only the default external-read ask for read/find/grep/ls. Tool and path rules, explicit external rules, denies, invalid config and canonical/symlink checks still apply. Pair does not auto-discover global package or harness roots. Supports ~/$HOME and * / ? wildcards. Keep entries narrow; avoid including logs or secrets.",
       default: [],
     }),
     authorizerChain: z.array(z.string().min(1)).optional().meta({
       description:
-        "Ordered names of registered live-authority chain links to consult before the terminal authorizer. Config order (not registration order) fixes the chain order; an unregistered name is skipped fail-safe (more prompting, never less); a link decides nothing until it is named here.",
+        "Upstream compatibility field. Pair accepts an empty list only; third-party authorizer APIs are not implemented.",
       markdownDescription:
-        "Ordered names of registered **live-authority chain links** (e.g. a model judge) to consult before the terminal authorizer (the human, or the subagent-forwarding / headless-deny fallback).\n\nA link reviews an `ask` and returns `allow` / `deny` (with an optional teaching reason) / `defer` to the next link. Three invariants govern the chain:\n\n- **Config order wins.** The order here \u2014 not the order extensions register in \u2014 fixes the security-relevant chain order.\n- **Fail-safe skip.** A name with no registered link is skipped with a warning; the `ask` still reaches the terminal (more prompting, never less).\n- **Opt-in activation.** Installing a judge extension grants it no authority; a link decides nothing until you name it here.\n\nThe chain owner caps every verdict with a bounded-delegation checkpoint: a link's `allow` on an excluded surface (`external_directory` or `path`) is downgraded to `defer`, so a link cannot exceed your policy. The one exception is per ask: a link's `allow` on a bash `external_directory` ask whose every flagged path names nothing on disk below the filesystem root (and is not a proven write) is honored, and the review log records `authorizer_allow_licensed`.\n\nDefaults to an empty list (no links).",
+        "Not supported by Pair. An omitted or empty `authorizerChain` means human permission decisions; a nonempty list makes that config layer invalid. Extension tools, including ACP, need ordinary permission rules, not an authorizer registration.",
       default: [],
     }),
     permission: permissionSchema.optional(),
@@ -541,11 +529,11 @@ export const unifiedConfigSchema = z
     commandEffects: commandEffectsSchema.optional(),
   })
   .meta({
-    title: "PI Permission System Configuration",
+    title: "Pair Permission Configuration",
     description:
-      "Unified config file combining runtime knobs and flat permission policy for pi-permission-system.",
+      "Pair runtime settings and flat permission policy, adapted from pi-permission-system.",
     markdownDescription:
-      "Unified config file combining runtime knobs and flat permission policy for [pi-permission-system](https://github.com/gotgenes/pi-packages/tree/main/packages/pi-permission-system).\n\nPlace at `~/.pi/agent/extensions/pi-permission-system/config.json` (global) or `<project>/.pi/extensions/pi-permission-system/config.json` (project).",
+      "Place at `~/.pi/agent/extensions/pi-pair/config.json` (global) or `<project>/.pi/extensions/pi-pair/config.json` (trusted project). See docs/permissions.md for supported settings and examples. Pair does not implement authorizer-chain or subagent-forwarding APIs.",
   });
 
 /** A permission decision. */
@@ -578,15 +566,14 @@ export type PromptNotificationChannel = z.infer<
 >;
 
 /**
- * Derive the published JSON Schema (Draft 2020-12) from the zod source.
+ * Derive a JSON Schema (Draft 2020-12) from the shared validation shape.
  *
- * The four id-tagged sub-schemas (`permissionState`, `permissionMap`,
- * `denyWithReason`, and the recursive `commandEffectsEntry`) become `$defs`
- * referenced by `$ref`; everything else inlines. The root `$id` is set to the canonical monorepo URL.
+ * The id-tagged sub-schemas become `$defs` referenced by `$ref`; everything
+ * else inlines. No upstream schema URL is assigned to Pair's adapted shape.
  */
 export function buildPermissionsJsonSchema(): Record<string, unknown> {
   const { $schema, ...rest } = z.toJSONSchema(unifiedConfigSchema, {
     target: "draft-2020-12",
   });
-  return { $schema, $id: PERMISSIONS_SCHEMA_URL, ...rest };
+  return { $schema, ...rest };
 }

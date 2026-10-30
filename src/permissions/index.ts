@@ -4,7 +4,7 @@ import { contentText } from "../core/conversation.ts";
 import type { Run } from "../run.ts";
 import type { Shell } from "../shell.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";
-import { surfaceFamilyMembers } from "./access-intent/path-surfaces.ts";
+import { surfaceFamilyMembers, surfaceFamilyOf } from "./access-intent/path-surfaces.ts";
 import { analyze, type Analysis } from "./analyze.ts";
 import { PermissionConfig, type ConfigScope, type PermissionRule } from "./config/store.ts";
 import { askPermission, type PermissionAnswer, type PermissionRequest } from "./prompt.ts";
@@ -17,13 +17,15 @@ export const PERMISSION_ENTRY = "pair-permission";
 type Receipt = { input: string; cwd: string; target?: string; proposal?: Proposal; version?: string; tool: string; signal: AbortSignal; run?: Run };
 type Waiting = { request: PermissionRequest; signal: AbortSignal; run: () => Promise<PermissionAnswer>; resolve: (answer: PermissionAnswer) => void; reject: (error: unknown) => void };
 
-/** The single always-loaded authorization owner: request authority, policy, diff decisions and final execution checks. */
+/** Pair's opt-in authorization owner: request authority, policy, diff decisions and final execution checks. */
 export class Permissions {
   private readonly pi: ExtensionAPI;
   private readonly shell: Shell;
   private readonly agentDir: string;
   private store?: PermissionConfig;
   private readonly receipts = new Map<string, Receipt>();
+  /** Keep in-flight calls guarded across stop/reset, until Pi finishes their execution. */
+  private readonly calls = new Set<string>();
   private readonly grants = new Map<string, Ruleset>();
   private readonly waiting: Waiting[] = [];
   private lifetime = new AbortController();
@@ -32,16 +34,11 @@ export class Permissions {
   private input?: (ctx: ExtensionContext, label: string, signal: AbortSignal) => Promise<string | undefined>;
   private preview?: (ctx: ExtensionContext, proposal: Proposal, task: string | null, signal: AbortSignal) => Promise<() => Promise<void>>;
   private coexistenceSeen = false;
-  private readonly unavailableSeen = new Set<string>();
+  private logWarning = false;
   private loadout?: string[];
   changed = () => {};
   get count() { return this.waiting.length; }
   get home() { return this.waiting[0]?.request.home; }
-  get compatibility() {
-    const run = this.shell.runs.serving ?? this.shell.runs.pending[0];
-    if (!run || nativeChat(run)) return undefined;
-    return this.unavailableSeen.size ? `Pair compatibility warning\n\nPair's permission boundary keeps these other extension tools unavailable: ${[...this.unavailableSeen].join(", ")}.\n\nTask-scoped requests cannot use features that depend on these tools. Talk retains ordinary Pi's tools. This warning does not change any permission rules.` : undefined;
-  }
 
   constructor(pi: ExtensionAPI, shell: Shell, agentDir = getAgentDir()) { this.pi = pi; this.shell = shell; this.agentDir = agentDir; }
   connect(ui: { input: NonNullable<Permissions["input"]>; preview: NonNullable<Permissions["preview"]> }) { this.input = ui.input; this.preview = ui.preview; }
@@ -49,28 +46,19 @@ export class Permissions {
     if (!this.store || this.store.cwd !== ctx.cwd || this.store.trusted !== ctx.isProjectTrusted()) this.store = new PermissionConfig(this.agentDir, ctx.cwd, ctx.isProjectTrusted());
     return this.store;
   }
-  private origin(name: string) { return this.pi.getAllTools().find((tool) => tool.name === name)?.sourceInfo; }
-  private contextTool(name: string) {
-    const source = this.origin(name)?.source;
-    return ["compress", "decompress", "search_context", "acp_status"].includes(name)
-      && !!source && (source === "npm:billion-context" || source.startsWith("npm:billion-context@"));
-  }
-  private kept(name: string) {
-    const info = this.origin(name);
-    return !!info && (info.source === "npm:pi-web-access" || info.path.split(/[\\/]/).includes("pi-web-access") || this.contextTool(name));
-  }
-  private supported(name: string) {
-    const origin = this.origin(name), own = this.origin("pair_ask");
-    return !!own?.path && origin?.path === own.path && (PAIR_TOOLS.includes(name) || [...READ_TOOLS, "edit", "write", "bash"].includes(name))
-      || ["grep", "find", "ls", "bash"].includes(name) && origin?.source === "builtin" || this.kept(name);
+  private log(ctx: ExtensionContext, kind: "review" | "debug", event: Record<string, unknown>) {
+    try { this.config(ctx).log(kind, event); }
+    catch (error) {
+      if (!this.logWarning) { this.logWarning = true; ctx.ui.notify(`Pair permission log could not be written: ${String(error)}`, "warning"); }
+    }
   }
   refusal(cwd: string, tool: string, run: Run | undefined) {
     if (!run && !this.shell.on) return undefined;
-    if (!nativeChat(run) && !this.supported(tool)) return `${tool} is not available for this Pair request.`;
-    if (this.contextTool(tool)) return run && !run.open ? "This request has ended; send another message before managing its context." : undefined;
-    return refusal(run, tool, this.shell.settings(cwd).driver, tool === "bash" || this.kept(tool));
+    const extension = ![...READ_TOOLS, ...PAIR_TOOLS, "edit", "write"].includes(tool);
+    return refusal(run, tool, this.shell.settings(cwd).driver, extension);
   }
   requireRun(cwd: string, id: string, tool: string): Run {
+    if (!this.shell.active) throw new Error("Pair is stopped. Use /pair:start before using Pair tools.");
     const run = this.receipts.get(id)?.run ?? this.shell.runs.ownerOf(id), why = this.refusal(cwd, tool, run);
     if (why || !run) throw new Error(why ?? "This tool call does not belong to a Pair request.");
     return run;
@@ -82,17 +70,22 @@ export class Permissions {
   }
   sync(ctx: ExtensionContext) {
     const pi = this.pi, shell = this.shell, run = shell.runs.serving ?? shell.runs.pending[0];
-    if (!shell.on && !run) { pi.setActiveTools(this.loadout ?? shell.tools ?? pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name))); this.loadout = undefined; return; }
-    this.loadout ??= shell.tools ?? pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name));
-    if (!shell.tools) { shell.tools = this.loadout; shell.persist(); }
-    if (!run || nativeChat(run)) { pi.setActiveTools(this.loadout); return; }
-    const wanted = [...READ_TOOLS, "bash", ...[...this.loadout, ...pi.getActiveTools()].filter((name) => this.kept(name))], purpose = run?.purpose ?? "ordinary";
+    if (!shell.active) {
+      if (this.loadout) pi.setActiveTools(this.loadout);
+      this.loadout = undefined;
+      return;
+    }
+    // Keep late-registered extension tools too. Availability is not a source/package allowlist.
+    const loadout = [...new Set([...(this.loadout ?? []), ...pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name))])];
+    if (!this.loadout || loadout.length !== this.loadout.length) { this.loadout = loadout; shell.tools = loadout; shell.persist(); }
+    if (!run || nativeChat(run)) { pi.setActiveTools(this.loadout!); return; }
+    const wanted = [...READ_TOOLS, ...this.loadout!.filter((name) => ![...READ_TOOLS, "edit", "write"].includes(name))], purpose = run.purpose;
     if (purpose !== "progress") wanted.push("pair_ask");
     if (run?.scope.subject?.startsWith("plan:")) wanted.push("pair_read_task");
     if (purpose === "plan") wanted.push("pair_plan_write");
     if (["work", "guide", "feedback"].includes(purpose) || run?.scope.note) wanted.push("pair_note");
     if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");
-    pi.setActiveTools(wanted.filter((name) => this.supported(name)));
+    pi.setActiveTools([...new Set(wanted)]);
   }
   listRules(ctx: ExtensionContext, scope: ConfigScope): PermissionRule[] {
     return [...this.config(ctx).rules(scope), ...(scope === "session" ? [...this.grants].flatMap(([grant, rules]) => rules.map((rule) => ({ scope, grant, surface: rule.surface, pattern: rule.pattern, action: rule.action }))) : [])];
@@ -105,19 +98,20 @@ export class Permissions {
   reset(clearSession = true) {
     this.generation++; this.lifetime.abort(); this.lifetime = new AbortController();
     for (const item of this.waiting.splice(0)) item.resolve({ kind: "no" });
-    if (clearSession) { this.store = undefined; this.grants.clear(); this.unavailableSeen.clear(); }
-    this.receipts.clear(); this.loadout = undefined; this.showing = false; this.changed();
+    if (clearSession) { this.store = undefined; this.grants.clear(); this.logWarning = false; }
+    this.receipts.clear(); this.showing = false; this.changed();
   }
-  release(id: string) { this.receipts.delete(id); }
+  guards(id: string) { return this.shell.active || this.calls.has(id); }
+  release(id: string) { this.receipts.delete(id); this.calls.delete(id); }
   async readInput(ctx: ExtensionContext, label: string) {
     const signal = this.lifetime.signal, value = await this.input?.(ctx, label, signal);
     signal.throwIfAborted(); return value;
   }
   private scope(ctx: ExtensionContext, run?: Run) { return run?.scope.subject && run.scope.task ? `task:${run.scope.subject}:${run.scope.task}` : `session:${ctx.sessionManager.getSessionId()}`; }
   private rules(ctx: ExtensionContext, run?: Run) { return [...(this.grants.get(`session:${ctx.sessionManager.getSessionId()}`) ?? []), ...(run?.scope.task ? this.grants.get(this.scope(ctx, run)) ?? [] : [])]; }
-  private addGrants(ctx: ExtensionContext, run: Run | undefined, analysis: Analysis) {
+  private addGrants(ctx: ExtensionContext, run: Run | undefined, analysis: Analysis, both = false) {
     const key = this.scope(ctx, run), rules = this.grants.get(key) ?? [];
-    for (const check of analysis.checks.filter((check) => check.result.state === "ask")) for (const surface of surfaceFamilyMembers(check.surface) ?? [check.surface]) for (const pattern of check.patterns) {
+    for (const check of analysis.checks.filter((check) => check.result.state === "ask")) for (const surface of both ? surfaceFamilyMembers(surfaceFamilyOf(check.surface)) ?? [check.surface] : [check.surface]) for (const pattern of check.patterns) {
       const rule: Rule = { surface, pattern, ...(surface === "bash" ? { exact: true } : {}), action: "allow", layer: "session", origin: "session" };
       if (!rules.some((other) => other.surface === surface && other.pattern === pattern)) rules.push(rule);
     }
@@ -156,38 +150,54 @@ export class Permissions {
     }
   }
   async authorize(event: ToolCallEvent, ctx: ExtensionContext, run = this.shell.runs.ownerOf(event.toolCallId)): Promise<{ block: true; reason: string } | undefined> {
+    if (!this.shell.active) return;
+    this.calls.add(event.toolCallId);
+    const audit = { call: event.toolCallId, tool: event.toolName, session: ctx.sessionManager.getSessionId() };
+    const blocked = (reason: string) => { this.log(ctx, "review", { ...audit, decision: "deny", reason }); return { block: true as const, reason }; };
     const generation = this.generation;
     const signal = AbortSignal.any([this.lifetime.signal, ...(ctx.signal ? [ctx.signal] : []), ...(run ? [run.controller.signal] : [])]);
+    let stage = "checking request authority";
     try {
       signal.throwIfAborted();
       const why = this.refusal(ctx.cwd, event.toolName, run);
-      if (why) return { block: true, reason: why };
+      if (why) return blocked(why);
       const input: Record<string, unknown> = structuredClone(event.input);
-      if ((run || this.shell.on) && !nativeChat(run) && this.contextTool(event.toolName) && event.toolName === "decompress" && typeof input.toFile === "string" && input.toFile.trim()) {
-        return { block: true, reason: "ACP file export is unavailable in Pair task requests; omit toFile to restore into context." };
+      if ((run || this.shell.active) && !nativeChat(run) && event.toolName === "decompress" && typeof input.toFile === "string" && input.toFile.trim()) {
+        return blocked("ACP file export is unavailable in Pair task requests; omit toFile to restore into context.");
       }
-      const hash = inputDigest(input), config = this.config(ctx); config.refresh();
+      const hash = inputDigest(input);
+      // Pair's registered workflow tools need request authority, not a second permission decision.
+      // Their implementations still enforce task scope, revisions, saved buffers and explicit approval.
+      if (PAIR_TOOLS.includes(event.toolName)) {
+        this.log(ctx, "review", { ...audit, decision: "allow", reason: "Pair workflow tool" });
+        this.receipts.set(event.toolCallId, { tool: event.toolName, input: hash, cwd: ctx.cwd, signal, run });
+        return;
+      }
+      const config = this.config(ctx); config.refresh();
       const analysis = await analyze(config, event.toolName, input, this.rules(ctx, run));
       signal.throwIfAborted();
+      this.log(ctx, "debug", { ...audit, checks: analysis.checks.map(({ surface, result }) => ({ surface, state: result.state, origin: result.origin, pattern: result.matchedPattern })) });
       const options = config.options, file = event.toolName === "edit" || event.toolName === "write";
       const review = file && (options.yolo === "diffs" || options.yolo === "off" && options.reviewEdits);
       const denied = analysis.checks.find((check) => check.result.state === "deny");
       // Diff-first review is an explicit, one-call user decision, not a standing rule grant.
-      if (denied && !review) return { block: true, reason: `Permission denied: ${denied.surface} · ${denied.result.reason ?? denied.result.matchedPattern ?? "configured rule"}.` };
+      if (denied && !review) return blocked(`Permission denied: ${denied.surface} · ${denied.result.reason ?? denied.result.matchedPattern ?? "configured rule"}.`);
       if (run && !nativeChat(run) && event.toolName === "write" && analysis.target) requireReadVersion(run, analysis.target, String(input.path));
       const version = file && !review ? fileVersion(ctx.cwd, String(input.path)) : undefined;
       const needsAsk = review || options.yolo === "off" && analysis.checks.some((check) => check.result.state === "ask");
       let proposal: Proposal | undefined;
       if (needsAsk) {
-        if (!ctx.hasUI) return { block: true, reason: "Permission requires an interactive decision; no interactive UI is available." };
+        if (!ctx.hasUI) return blocked("Permission requires an interactive decision; no interactive UI is available.");
         if (review) {
+          stage = "checking unsaved editor buffers";
           await this.shell.editor.requireSaved([String(input.path), analysis.target!], "The proposed file");
+          stage = "preparing the proposed diff";
           proposal = await propose(ctx.cwd, event.toolName as "edit" | "write", input, signal);
           if (pathFlavorForPlatform(process.platform).fold(proposal.target) !== analysis.target) throw new Error("The file's location changed while preparing permission. Ask again.");
         }
         const request: PermissionRequest = { tool: event.toolName, what: String(input.command ?? input.path ?? event.toolName), home: run ? `${run.home.label}${run.scope.task && !run.home.key.startsWith("task:") ? ` · Task ${run.scope.task}` : ""}` : "Pi · this session", task: !!run?.scope.task,
           why: this.why(ctx), input, checks: analysis.checks, parts: analysis.parts, proposal, trusted: ctx.isProjectTrusted(), count: () => this.waiting.length,
-          destinations: { global: config.path("global"), project: config.path("project") }, issues: config.issues };
+          destinations: { global: config.path("global"), project: config.path("project") }, issues: config.issues, options: config.merged };
         let deniedReason: string | undefined;
         const answer = await this.enqueue(request, signal, async () => {
           signal.throwIfAborted();
@@ -195,17 +205,35 @@ export class Permissions {
           let close: (() => Promise<void>) | undefined;
           let answer: PermissionAnswer;
           try {
-            if (proposal) close = await this.preview?.(ctx, proposal, run?.scope.task ?? null, signal);
+            if (proposal) {
+              stage = "opening the editor preview";
+              try { close = await this.preview?.(ctx, proposal, run?.scope.task ?? null, signal); }
+              catch (error) {
+                signal.throwIfAborted();
+                this.log(ctx, "review", { ...audit, stage, error: String(error) });
+                ctx.ui.notify(`Editor preview unavailable; review the proposed diff in Pi instead. ${String(error)}`, "warning");
+              }
+            }
             signal.throwIfAborted();
+            stage = "waiting for your permission decision";
+            this.log(ctx, "review", { ...audit, decision: "ask" });
             answer = await askPermission(this.pi, ctx, request, this.shell.on && config.options.askPlacement === "overlay", signal);
-          } finally { await close?.(); }
+            this.log(ctx, "review", { ...audit, answer: answer.kind });
+          } finally {
+            // Preview cleanup is not authority: a stuck editor must not erase the user's answer.
+            if (close) void close().catch((error) => {
+              this.log(ctx, "review", { ...audit, stage: "closing the editor preview", error: String(error) });
+              if (generation === this.generation && !signal.aborted) ctx.ui.notify(`Editor preview cleanup failed (your permission decision was kept): ${String(error)}`, "warning");
+            });
+          }
+          stage = "applying your permission decision";
           signal.throwIfAborted();
-          if (answer.kind === "no" || answer.kind === "reason") {
+          if (answer.kind === "no" || answer.kind === "reason" || answer.kind === "timeout") {
             deniedReason = answer.kind === "reason" ? await this.input?.(ctx, "Why not? The model receives your reason", signal) : undefined;
             signal.throwIfAborted();
-            this.record(request, deniedReason?.trim() ? `no: ${deniedReason.trim()}` : "no");
+            this.record(request, answer.kind === "timeout" ? "timed out (no decision)" : deniedReason?.trim() ? `no: ${deniedReason.trim()}` : "no");
           } else if (answer.kind === "scope") {
-            this.addGrants(ctx, run, analysis); this.record(request, `yes for this ${run?.scope.task ? "task" : "session"}`);
+            this.addGrants(ctx, run, analysis, answer.both); this.record(request, `yes for this ${run?.scope.task ? "task" : "session"}${answer.both ? " · read + write" : ""}`);
           } else if (answer.kind === "always") {
             const check = analysis.checks.find((check) => check.result.state === "ask");
             if (!check) throw new Error("No permission rule is waiting to be saved.");
@@ -215,23 +243,24 @@ export class Permissions {
           return answer;
         });
         signal.throwIfAborted();
-        if (answer.kind === "no" || answer.kind === "reason") return { block: true, reason: deniedReason?.trim() ? `The user declined: ${deniedReason.trim().replace(/\s+/g, " ")}` : "The user declined this operation." };
+        if (answer.kind === "no" || answer.kind === "reason" || answer.kind === "timeout") return blocked(answer.kind === "timeout" ? "Nobody answered the permission prompt before it timed out." : deniedReason?.trim() ? `The user declined: ${deniedReason.trim().replace(/\s+/g, " ")}` : "The user declined this operation.");
         if (proposal) verifyProposal(proposal);
         config.refresh();
         if (!review) {
           const latest = await analyze(config, event.toolName, input, this.rules(ctx, run));
-          if (latest.checks.some((check) => check.result.state === "deny")) return { block: true, reason: "The permission policy changed while waiting and now denies this operation." };
+          if (latest.checks.some((check) => check.result.state === "deny")) return blocked("The permission policy changed while waiting and now denies this operation.");
         }
       }
       signal.throwIfAborted();
       if (generation !== this.generation || inputDigest(event.input) !== hash) throw new Error("The request changed while waiting for permission. Ask again.");
       const target = analysis.target;
       const whyNow = this.refusal(ctx.cwd, event.toolName, run);
-      if (whyNow) return { block: true, reason: whyNow };
+      if (whyNow) return blocked(whyNow);
+      this.log(ctx, "review", { ...audit, decision: "allow" });
       this.receipts.set(event.toolCallId, { tool: event.toolName, input: hash, cwd: ctx.cwd, target: target ?? undefined, proposal, version, signal, run });
       return;
     } catch (error) {
-      return { block: true, reason: signal.aborted ? "The permission request was cancelled." : `Permission check blocked this operation: ${error instanceof Error ? error.message : String(error)}` };
+      return blocked(signal.aborted ? "The permission request was cancelled." : `Permission check failed while ${stage} (not a user denial): ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   assertCall(id: string, tool: string, input: unknown, path?: string, content?: string) {
@@ -244,19 +273,12 @@ export class Permissions {
     if (receipt.proposal) verifyProposal(receipt.proposal, path, content);
     return receipt.signal;
   }
-  noticeUnavailable(ctx: ExtensionContext) {
-    const run = this.shell.runs.serving ?? this.shell.runs.pending[0];
-    if (!ctx.hasUI || !run || nativeChat(run)) return;
-    const tools = this.pi.getAllTools().filter(({ name, sourceInfo }) => sourceInfo.source !== "builtin" && !this.supported(name) && !this.unavailableSeen.has(name)).map(({ name }) => name);
-    if (!tools.length) return;
-    for (const name of tools) this.unavailableSeen.add(name);
-    ctx.ui.notify(this.compatibility!, "warning");
-    this.changed();
-  }
   async noticeOther(ctx: ExtensionContext) {
     if (this.coexistenceSeen || !ctx.hasUI) return;
     this.coexistenceSeen = true;
-    const answer = await ctx.ui.select("Pair and pi-permission-system are both loaded, so both can ask. Remove pi-permission-system when using Pair's gate. Take over its rules (not its yolo/authorizer settings)?", ["Keep separate", "Take over global rules", ...(ctx.isProjectTrusted() ? ["Take over this directory's rules"] : [])]);
+    const signal = this.lifetime.signal;
+    const answer = await ctx.ui.select("Pair and pi-permission-system are both loaded, so both can ask. Remove pi-permission-system when using Pair's gate. Take over its rules (not its yolo/authorizer settings)?", ["Keep separate", "Take over global rules", ...(ctx.isProjectTrusted() ? ["Take over this directory's rules"] : [])], { signal });
+    if (signal.aborted || !this.shell.active) return;
     if (answer?.startsWith("Take over")) this.config(ctx).importRules(answer.includes("global") ? "global" : "project");
     this.changed();
   }

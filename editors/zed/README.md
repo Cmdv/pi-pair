@@ -9,8 +9,8 @@ plugin: everything works, and locations come as `path:line` in text.
   `~/.pi/agent/pair/editors/<pid>.json`, and the capabilities in
   [the protocol](../../protocol/README.md) that Zed can support.
 - The editor is detected by process ancestry, with `ZED_TERM` as a hint.
-- Shortcuts use the shared `/pair --control <action>` route; no additional Pi
-  commands are registered for this editor.
+- Use the shared `/pair:start` and `/pair:stop` commands; no additional Pi
+  commands are registered for this editor. Other controls stay in Pair's terminal UI.
 
 ## To check
 

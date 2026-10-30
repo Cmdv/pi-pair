@@ -16,7 +16,7 @@ the TypeScript implementation is [`bridge.ts`](bridge.ts). The Emacs server is
 In Emacs, `M-x pi-pair` launches Pi directly through Ghostel's `ghostel-exec`:
 separate argv entries, a fresh loopback listener/token, and environment scoped
 to that terminal. It needs no pi.el. Killing the terminal closes its listener,
-highlights and snapshot. Emacs advertises `buffer_state`, `open`, `show`, `clear`, `diff`, `diff_close`
+highlights and snapshot. Emacs advertises `buffer_state`, `open`, `open_location`, `show`, `clear`, `diff`, `diff_close`
 and `pair_focus`; all questions and decisions stay in Pi.
 
 The VS Code **Pi Pair: Start** requires a trusted, local desktop workspace. The
@@ -38,16 +38,16 @@ execute shell/VS Code commands, inject chat, write files or grant permission.
 Chat, Pair/profile/question menus, learning choices and approvals remain in Pi's TUI.
 Both editor launchers pass `--pair`, an extension flag that opens Pair in TUI
 mode without sending a model prompt. Plain `pi` remains unchanged; `pi --pair`
-opts in, and `/pair` still opens it manually. The launcher passes no initial prompt;
+opts in, and `/pair:start` opens it manually. The launcher passes no initial prompt;
 a missing backend cannot accidentally send startup text to a model.
 
 Either bridge variable being present, even empty or incomplete, configures an
 expected editor. The retired `PI_PAIR_EDITOR`/RPC editor discovery is ignored.
-The backend captures that expectation at session start: negotiation failure,
+The backend captures that expectation when Pair starts: negotiation failure,
 disconnection, missing `buffer_state`, timeout, cancellation or malformed reply
 cannot turn an existing guarded write into editor-free operation. No bridge
 configuration retains ordinary saved-file-only behaviour.
-The companion advertises **`open`, `buffer_state`, `diff`, `diff_close`, `show`,
+The companion advertises **`open`, `open_location`, `buffer_state`, `diff`, `diff_close`, `show`,
 `annotate`, `present` and `clear`**. Guarded writes require
 clean, checkable buffers and retain the backend's final request/saved-version
 checks. It never advertises `ask` or redirects terminal dialogs.
@@ -145,6 +145,7 @@ the VS Code companion until its separate UI trim.
 | `present` | `presentRequest` | `reply`, with `ok: true` |
 | `clear` | `clearRequest` | `reply`, with `ok: true` |
 | `open` | `openRequest` | `reply`, with `ok: true` |
+| `open_location` (optional) | `openLocationRequest` | `reply`, with `ok: true` |
 | `buffer_state` | `bufferStateRequest` | `bufferStateReply` |
 | `diff` | `diffRequest` | `reply`, with `ok: true` |
 | `diff_close` | `diffCloseRequest` | `reply`, with `ok: true` |
@@ -243,6 +244,14 @@ stale webview messages cannot submit a newer editor's draft.
 
 ## Open
 
+`open_location` is explicit user navigation, distinct from passive `open` below.
+It accepts `{"path":"src/index.ts","start_line":4,"end_line":8}`, focuses the
+actual source editor and moves its cursor/selection to that current inclusive
+range. Validate project containment and bounds against the visiting (possibly
+unsaved) document before moving focus; never revert modified text. It requires
+the advertised `open_location` capability. Older companions must be updated and
+reconnected rather than silently falling back to an unfocused open.
+
 `open` accepts `{"path":".pi/pi-pair/specs/plan.md"}` under the same path and
 resolved-project-boundary rules. Open the actual file at line 1 without taking
 chat keyboard focus. Refresh a visiting buffer only if it has no unsaved changes;
@@ -302,8 +311,10 @@ is told it read the saved file. That never blocks the read.
 
 ## Permissions, writes and diffs
 
-Pair owns an always-loaded tool permission gate, including ordinary Pi before
-`/pair`. Authorization, request authority and final file checks live in
+Pair owns an opt-in tool permission gate, enabled by `/pair:start` (or the explicit
+`--pair` startup flag) and disabled by `/pair:stop`. Before start and after stop,
+Pair leaves ordinary Pi tools and other extensions' permission systems alone.
+Authorization, request authority and final file checks live in
 `src/permissions/`, not competing file and diff permission paths. Rules decide
 which files may be changed, including external targets and Pair-owned files.
 
@@ -338,54 +349,26 @@ operating-system access. This is not a filesystem or process sandbox.
 
 ## Pair controls and presentation
 
-No new wire envelope is needed for controls. Core status key `pair` identifies
-home (`Pair`), Spec or Pairing and the selected task when applicable; it is not
-an edit grant. Removing it restores ordinary Pi styling without disconnecting
-the editor or clearing persistent annotations. Widget `pi-pair` lists contextual
-control invocations on one line. `/pair --control menu Options` is available
-whenever Pair is on, including Home before starting any activity. Home also
-offers `profile` and `exit` without requiring a chosen profile. An
-`/pair --control approve` action appears only when there is something to approve,
-`tasks` when tasks exist, `profile` at Home or while pairing (not in Spec), `respond` while a
-user-driving, **Learning**-on response chooser is pending, and `exit` while Pair
-is active. Frontends may bind keys to these invocations, preserving an existing
-composer draft. Match the complete control prefix before its display label;
-never rewrite an unbound `/pair --control …` action as the bare Menu shortcut.
+Pi's slash-command menu exposes exactly two Pair commands:
 
-**Only `pair` is registered as a Pi command.** Every editor uses the same route:
+- `/pair:start` starts Pair and opens Home; `/pair:start <name>` opens an existing plan.
+- `/pair:stop` cancels Pair requests, questions, approvals and queued work,
+  disconnects the editor bridge and restores ordinary Pi's tools and UI.
 
-```json
-{"type":"prompt","message":"/pair --control tasks"}
-```
+No bare `/pair`, old `--control` route, aliases or `/pair:options` command are
+registered. Future controls can extend the `pair:` namespace without changing
+these lifecycle commands. Existing plans, notes and progress survive stopping.
 
-Actions are `menu`, `approve`, `tasks`, `profile`, `respond`, `exit`, `next` and `clear`.
-All take no further arguments except `clear`, which requires `all` or annotation
-IDs. Whenever Pair is on, `menu` opens an Options chooser containing
-Home, Task list (only with a selected spec), Profile and Testing style (outside Spec) and Exit Pair.
-Testing style has no control action of its own: it is a row of Options (and of the task list),
-so a frontend needs no new binding to offer it. It does not append these
-actions to normal task menus. `/pair` opens Home and `/pair <name>` opens a spec. `--control` is
-reserved at the start of the arguments; unknown/malformed controls are refused
-without starting an activity or a model turn. Retired `/pair:*` input is also
-refused without reaching the model. No aliases or completion filters are used.
-Update the backend and adapters together; the control widget literals changed,
-but the v1 JSON adapter envelopes and schemas did not.
+Other controls stay in Pair's terminal UI. In navigation, `o` opens Options and
+`i` returns to Pi's prompt; Shift+Esc returns to navigation without losing the
+draft. Ctrl+Alt+/ only hides/shows a running Pair's view; it does not stop Pair.
+After `/pair:stop`, Pair tools, UI hooks and the editor bridge remain unavailable
+until the user explicitly starts Pair again.
 
-The backend remains authoritative. `/pair` executes immediately even during
-streaming: dispatch control arguments before the normal menu's wait-for-idle
-path, and send Tasks/Profile without `streamingBehavior: "steer"`. Exit must
-retain abort/queue-clearing semantics rather than waiting behind busy work.
-Controls are routing, not permission grants; existing backend validations apply.
-Browsing never starts work or changes the active target. Explicit work/mutation
-actions use one backend pending slot and dispatch only after settlement and
-captured-context validation. Status key `pair-pending` shows the queued action;
-stale/duplicate actions are visibly cancelled/refused. Exit cancels rather than
-queueing and keeps its existing abort/clear-queue behaviour.
-
-Concurrent Pair controls must not cancel or answer model-owned permission or
-question requests. The Emacs add-on uses separate, session-owned pickers inside
-the chat column during activity; input controls use a blank local typed row,
-not the chat answer or draft. Closing them leaves the original request intact.
+The backend remains authoritative. Starting Pair requires an idle Pi, but
+`/pair:stop` aborts active Pair work immediately rather than waiting behind it.
+Browsing does not grant permission, start work or change a running request's
+captured target. Queued work retains its scope and is cancelled by stop.
 
 While pairing, status text separates work and saved profile settings, for example:
 `Pairing: flow · Task: 11 (2 of 4) · Ready for user review · Driver: model · Pause: after requested work · Learning: off`.
@@ -551,8 +534,8 @@ The ID list must be non-empty and unique. Unknown IDs and an already-empty
 set are successful no-ops. Clear only this Pi connection's annotations, not
 other clients' overlays or the developer's unrelated editor state.
 
-The shared route accepts `/pair --control clear all` and
-`/pair --control clear <id> [id ...]`, including
-while pairing is off. Switching off alone never clears annotations. Confirmed
-annotate/clear actions are recorded in the core session; display replay is
-not automatic. The editor holds display state, not the authoritative history.
+There is no slash-command clear route. Dismiss backend notes through Notes
+while Pair is running; local companion clearing affects presentation rather
+than backend history. Stopping Pair disconnects its bridge without deleting
+saved notes. Display replay is not automatic. The editor holds display state,
+not the authoritative history.

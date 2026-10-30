@@ -1,8 +1,10 @@
 import { BashProgram } from "./access-intent/bash/program.ts";
 import { capabilitySurfaceForEffect, capabilitySurfaceForTool } from "./access-intent/path-surfaces.ts";
 import { getToolInputPath } from "./access-intent/tool-input-path.ts";
+import { classifyToolKind } from "./access-intent/tool-kind.ts";
 import type { PermissionConfig } from "./config/store.ts";
 import { PathNormalizer } from "./path/path-normalizer.ts";
+import { isPiInfrastructureRead } from "./path/pi-infrastructure-read.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";
 import { PermissionManager } from "./policy/permission-manager.ts";
 import { PermissionResolver } from "./policy/permission-resolver.ts";
@@ -20,7 +22,13 @@ export async function analyze(config: PermissionConfig, tool: string, input: Rec
   const resolver = new PermissionResolver(manager, [...config.sessionRules, ...grants]);
   const checks: Check[] = [], parts: Analysis["parts"] = [];
   const pathCheck = (surface: string, path: ReturnType<PathNormalizer["forPath"]>, explicitOnly = false) => {
-    const result = resolver.resolve({ kind: "access-path", surface, path });
+    let result = resolver.resolve({ kind: "access-path", surface, path });
+    // Configured infrastructure roots only relieve the default external-read ask, never an explicit rule or deny.
+    if (surface === "external_directory_read" && result.state === "ask" && result.matchedPattern === undefined && !config.issues.length) {
+      // Keep configured roots' lexical and canonical aliases too (e.g. macOS /var → /private/var).
+      const roots = (config.merged.piInfrastructureReadPaths ?? []).flatMap((root) => normalizer.forPath(root).matchValues());
+      if (path.matchValues().every((value) => isPiInfrastructureRead(tool, value, roots, config.cwd, flavor))) result = { ...result, state: "allow", source: "special" };
+    }
     if (explicitOnly && result.matchedPattern === undefined) return;
     checks.push({ surface, value: path.value(), patterns: normalizer.approvalPatternsFor(path), result, resolved: path.resolvedAlias() });
   };
@@ -41,17 +49,23 @@ export async function analyze(config: PermissionConfig, tool: string, input: Rec
     for (const { path, effect } of program.externalAccesses()) pathCheck(capabilitySurfaceForEffect("external_directory", effect.effect), path);
     return { checks, parts };
   }
+  const kind = classifyToolKind(tool);
+  const toolCheck = () => {
+    const result = resolver.resolve({ kind: "tool", surface: tool, input });
+    checks.push({ surface: kind === "mcp" || kind === "mcp-tool" ? "mcp" : tool, value: result.target ?? tool, patterns: [result.target ?? "*"], result });
+  };
   const raw = getToolInputPath(tool, input);
   if (raw !== null) {
     const path = normalizer.forToolPath(tool, raw);
     if (!path.boundaryValue()) throw new Error("The file's resolved location is unavailable.");
     if (/[\x00-\x1f\x7f]/.test(path.value())) throw new Error("This file path contains control characters and cannot be safely reviewed.");
-    pathCheck(tool, path);
+    // A conventional path supplements MCP/skill targets; it must not bypass their policy surface.
+    if (kind === "mcp" || kind === "mcp-tool" || kind === "skill") toolCheck();
+    else pathCheck(tool, path);
     pathCheck(capabilitySurfaceForTool("path", tool), path, true);
     if (normalizer.isBoundaryOutsideWorkingDirectory(path.boundaryValue())) pathCheck(capabilitySurfaceForTool("external_directory", tool), path);
     return { checks, parts, target: path.boundaryValue() };
   }
-  const result = resolver.resolve({ kind: "tool", surface: tool, input });
-  checks.push({ surface: result.source === "mcp" ? "mcp" : tool, value: result.target ?? tool, patterns: [result.target ?? "*"], result });
+  toolCheck();
   return { checks, parts };
 }

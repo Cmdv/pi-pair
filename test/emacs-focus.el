@@ -89,7 +89,7 @@
           (progn
             (with-current-buffer terminal (setq pi-pair-terminal--bridge t))
             (switch-to-buffer source)
-            (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) (buffer-name terminal))))
+            (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) (ert-fail "A single Pair terminal must not prompt"))))
               (pi-pair-switch))
             (should (eq (current-buffer) terminal))
             (should (eq pi-pair-terminal--source source))

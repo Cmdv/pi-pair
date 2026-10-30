@@ -10,7 +10,7 @@ import { connectBridge, listenBridge } from "../protocol/bridge.ts";
 import { sizeSourcePair, sizeTerminalSplit } from "../editors/vscode/src/layout.ts";
 import { navigationAction } from "../editors/vscode/src/navigator.ts";
 
-const note: Note = { id: "note", path: "a.ts", start_line: 1, end_line: 1, text: "Explain", kind: "guidance" };
+const note: Note = { id: "note", path: "a.ts", start_line: 1, end_line: 1, text: "Explain", kind: "guidance", code: { path: "a.ts", start_line: 1, end_line: 1, text: "original code" } };
 const context = { path: "a.ts", start_line: 2, end_line: 2, text: "unsaved code", unsaved: true };
 
 test("note actions bind the plan and id; busy actions send nothing, replies attach current text and retry only once", async () => {
@@ -21,7 +21,7 @@ test("note actions bind the plan and id; busy actions send nothing, replies atta
 		done: async (id, value) => { done.push(`${value}:${id}`); }, dismiss: async (id) => { dismissed.push(id); } });
 	const token = await receive({ phase: "prepare", plan, note: "note" }, signal);
 	assert.ok(token.ok && token.token);
-	const submit = { phase: "submit", plan, token: token.token, note: "note", text: "/pair --control approve", context };
+	const submit = { phase: "submit", plan, token: token.token, note: "note", text: "/pair:stop", context };
 	busy = true;
 	for (const args of [submit, { phase: "check", plan, note: "note" }, { phase: "done", plan, note: "note" }, { phase: "dismiss", plan, note: "note" }]) assert.equal((await receive(args, signal)).ok, false);
 	assert.deepEqual([sent, checked, done, dismissed], [[], [], [], []]);

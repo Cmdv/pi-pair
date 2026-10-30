@@ -27,19 +27,36 @@ inspect the model's changes without another chat frontend or permission system.
    installed packages. An [editor integration](#editors) is optional and installed
    separately; match the backend and editor revisions.
 
+## Start and stop
+
+Pair is **off by default**, including its permission system and editor connection.
+Installing or loading the extension does not enable pairing.
+
+- **`/pair:start`** starts Pair and opens Home.
+- **`/pair:stop`** stops Pair, cancels its active requests, questions, approvals and
+  queued work, disconnects its editor bridge, and restores native Pi tools and UI.
+  Pair tools and shortcuts stay unavailable until you explicitly start it again.
+
+These are the only two Pair entries in Pi's slash-command menu. There is no
+bare `/pair`, `/pair-stop`, or other alias. `/pair:start <name>` can open an
+existing named plan. Stopping keeps saved plans, notes and progress.
+Resuming a session does not implicitly enable Pair. `pi --pair` is an explicit
+startup opt-in used by the editor launchers; ordinary `pi` leaves Pair off.
+
+While Pair is running, **Ctrl+Alt+/** only hides/shows its view. It does **not**
+stop its permission system or queued work; use **`/pair:stop`** to turn Pair off.
+Other installed permission extensions remain under their own control.
+
 ### Extension compatibility
 
-Talk keeps ordinary Pi's tools and instructions, including extension tools.
-Task-scoped requests still restrict unsupported tools to preserve their permission
-boundary. Before an affected task request, a non-blocking warning names those
-tools; details appear in Options while that request is active. Newly registered
-unsupported tools trigger another warning. The warning neither enables blocked
-tools nor changes another extension's permission rules.
+Registered extension tools, including newly registered tools, use Pair's normal
+permission policy during active requests. There is no package/source allowlist:
+**a missing rule asks**, an explicit allow runs, and a deny blocks. Pair's native
+tool availability and request-lifecycle checks still apply.
 
-ACP's `compress`, `decompress`, `search_context` and `acp_status` tools from
-`npm:billion-context` are supported in task-scoped requests. They use the same
-per-tool permission rules as pi-permission-system, not a separate ACP switch or
-Options control. Merge entries into the existing `permission` object in either
+ACP's tools from `billion-context` need ordinary tool rules, not an authorizer
+integration or separate Options switch. For example, merge these entries into
+the existing `permission` object in either
 `~/.pi/agent/extensions/pi-pair/config.json` (global) or
 `<project>/.pi/extensions/pi-pair/config.json` (trusted project):
 
@@ -54,71 +71,139 @@ Options control. Merge entries into the existing `permission` object in either
 }
 ```
 
-Existing `allow`/`ask`/`deny`, Yolo and scope-override semantics still apply.
-ACP delegation and unrelated unsupported tools remain blocked. Task requests
-must omit `decompress.toFile`: arbitrary file export would bypass Pair's edit
-and diff safeguards; restoring context itself is supported.
+The same policy applies to other extension tools. Task requests must still omit
+`decompress.toFile`: arbitrary file export would bypass Pair's native edit/diff
+safeguards; restoring context itself is supported. Approval of an extension tool
+is not a sandbox: Pair cannot enforce native file-safety guarantees inside
+arbitrary extension implementations.
 
-### Optional permission policy
+### Pair's permission policy
 
-Pair works **without a permission extension**. A user who wants additional tool
-and shell approvals can optionally install and configure
-[pi-permission-system](https://www.npmjs.com/package/@gotgenes/pi-permission-system):
+Pair includes its own permission gate; no separate permission extension is
+required. It is active only after you start Pair, including while its view is
+hidden. It handles tool rules, shell approvals and edit/write diff decisions.
+Before start and after `/pair:stop`, Pair does not load or enforce its policy,
+ask for approvals, check editor buffers, or restrict other extensions' tools.
 
-```sh
-pi install npm:@gotgenes/pi-permission-system@41.0.0
-```
+Configure Pair in `~/.pi/agent/extensions/pi-pair/config.json` or the trusted
+project's `.pi/extensions/pi-pair/config.json`. The first explicit Pair start
+creates the global file if absent, with `{"permission":{"*":"ask"}}`; an
+existing file is never replaced. `PI_CODING_AGENT_DIR` changes the global root.
+Global, trusted project and session rules compose; Options shows the config
+location and keeps its existing scope, diff-review and Yolo controls.
 
-Pair neither installs it nor reads or changes its private configuration. The
-user's runtime/permission policy decides whether a tool is allowed, prompted or
-denied; package presence alone says nothing about that decision. There is no
-assumed universal default. If the user's policy asks about Pair tools, allowing
-individual tools is the user's choice, not a second Pair setup requirement.
+See **[Permission configuration](docs/permissions.md)** for the rule format,
+shell/MCP/skill examples, dialog keys, timeouts, notifications, logs and defaults.
+Pair adapts pi-permission-system's config conventions, not its third-party
+authorizer or subagent-forwarding APIs.
 
-- **Permission-system 41:** effects are unavailable while Pair or Spec is working,
-  including allow/YOLO modes. Its decision events do not identify the originating
-  tool call, so Pair cannot reliably revoke the right request after a refusal.
-  Local read-only tools remain available, subject to the existing permission policy.
-  Pair neither bypasses approvals nor guesses refusal categories from error text.
-- **No permission extension:** Pair-owned guarded writes and workflow tools remain
-  available within an active request. Unsupported effect tools stay unavailable.
+If pi-permission-system is also installed, it runs independently and may still
+ask when Pair is off. While Pair is running, it can offer to import that
+extension's rules, never its Yolo or authorizer settings. This requires an
+explicit user choice; installing Pair does not take over another extension.
 
 A permission denial must not be retried through another tool or shell command.
 An ordinary invalid tool input, such as unmatched edit text, can be corrected
 within the same active work after inspection; it is not a permission denial.
 
-Shell, model-run checks, web research and other external effect tools are currently
-unavailable during Pair/Spec work: they lack supported request-bound execution
-and refusal integrations. Ordinary Pi outside Pair keeps its original tool set.
+Shell, web research and other extension tools reach the same policy gate during
+active requests. Approval does not waive Pair's native request/driver, saved-buffer
+or final write checks. Ordinary Pi outside Pair keeps its original tool set.
 A prompt is not a sandbox.
 
 ## Keyboard focus
 
-Pair opens ready to type in Pi's prompt. In Pair navigation, **`i`** focuses
-that prompt again. **Shift+Esc** returns to Pair without discarding the draft.
+Pair starts in navigation with Pi's prompt collapsed to its two border lines.
+**`i`** or clicking the prompt opens it; **Esc** returns to Pair without
+discarding the draft. Opening unfolds upward and closing folds downward in a
+brief row-by-row transition. The top border keeps status on the left and a
+compact destination on the right: **Send to Work · i Write**, changing to
+**Send to Work · Esc Back** while composing. The **i/Esc** key is red. Busy
+requests show **Queue to** instead; commands and pending page inputs keep
+their own labels. Work's idle status (such as **handed back**) stays fixed here,
+while Pi's native working/retry/compaction indicator takes priority.
+A short orange double-line segment (`──════────`), two characters in
+from the left of the bottom border, marks a retained draft.
 Sending or queueing a message keeps prompt focus, including when it opens Chat.
-The inactive prompt keeps its size but mutes its text/borders and hides its
-cursor highlight, so switching focus does not move the layout. Pair itself stays
-fully coloured and readable while composing. Plain **Esc**
-still stops a running model; use **`b`** to navigate back while it runs. Dialogs,
-forms and filters retain their own input. `/` and Ctrl+/ no longer switch focus.
+Pair itself stays fully coloured and readable while composing. In navigation,
+**Esc** goes back or closes the current view; at a root page it stays there.
+It never aborts the model. **Ctrl+C** stops the running model from either Pair
+or the prompt. From Pair navigation it also opens the prompt, even when idle,
+without bypassing a modal. It never clears the draft or exits.
+Selected text still takes priority for Ctrl+C copying. Autocomplete, dialogs,
+forms and filters retain their own Escape handling. Hidden or stopped Pair
+leaves native Pi keys alone. `/` and Ctrl+/ no longer switch focus.
 **Ctrl+Alt+/** still switches between Pair and native Pi chat.
 
-Chat highlights user prompts and model replies with separate backgrounds and
-labels Plan, Work and Learn context in each message header. Tool calls stay on
-one unboxed line with status icons. Click the row, or select it and press Tab,
-to expand/collapse its full input and output. Collapsed paths use non-link
-breadcrumbs; expanding restores the original paths and their terminal links. Replies keep Markdown formatting. Its scrollbar appears while scrolling and hides after one second
-of inactivity, matching Pi's auto mode. The Chat navigation shortcut is **`c`**.
+Buttons use a shared Graphite palette, independent of Pi's message colours.
+Keyboard focus on buttons uses the lighter grey shade with bold text and a
+slim marker. Boxed cards keep their normal background and use a vibrant cyan
+border for focus instead of a filled surface. Shortcuts use a soft red. Mouse movement does not change selection; there is no hover handling.
 
-Shift+Esc needs a terminal that reports modified Escape distinctly. The VS Code
-companion supplies that sequence for its own terminals. In Emacs, Pair navigation
+Conversation headers distinguish **You** in green from **Model** in blue.
+Bodies use very subdued matching tints and normal readable text. **Pi** warnings are yellow;
+failures are red, while cancellation stays a warning. Note blocks stay grey;
+completed notes stay green. Pair adapts these surfaces to light or dark themes.
+Chat labels Plan, Work and Learn context in each message header. Tool calls stay on
+one unboxed line with status icons. Click a row to expand/collapse its full
+input and output; Tab toggles the focused tool row. Collapsed paths use non-link
+breadcrumbs; expanding restores the original paths and their terminal links.
+Replies keep Markdown formatting. Each message keeps a coloured header and a
+quietly tinted body. **↑/↓** move message focus,
+scrolling through a long block before moving beyond it. Cyan marks only the
+focused message's left edge. **Page Up/Down** and the wheel/trackpad scroll
+within long messages. Empty pane space stays unfilled;
+the cyan marker disappears while typing in the prompt. Work and Chat focus the
+conversation automatically. In Plan/task split views, click the conversation
+or move right past the task controls to focus it; **←** returns to those controls.
+Opening chat starts at the latest message. Returning from a note restores the
+chat's previous focus and reading position, and scrolling up keeps your place
+while new replies arrive. Lists, controls and expanded notes retain their own
+keyboard navigation. The Chat shortcut is **`c`**.
+
+Every Pair scrollbar—pages, chat panes, notes, dialogs, lists and permission
+details—shows both its rail and thumb only during user scrolling, then hides
+after one second of inactivity. Opening, resizing or following new messages
+does not reveal it. Work and Chat use the full available width; Plan/task chat
+panes reach their lane's right edge. Chat scrollbars overlay the final column,
+like Pi's chat, so they reserve no gutter and never change the text wrapping.
+Other views keep their fixed scrollbar gutter.
+Chat has no Back button: use **Esc** to leave the prompt without stopping work,
+then **Esc** again to go back. **Ctrl+C** stops the model and returns focus to
+the prompt.
+
+Work uses the full chat width. Fixed footer actions in Work and Notes are plain
+text links with red shortcut letters on a full-width background matching the
+header, not individual buttons or part of the scrolling conversation. They are
+mouse/shortcut targets, not arrow-navigation stops, so scrolling never highlights
+a remembered footer action. **Keys** and
+**Options** are right-aligned beneath the page tabs; both open modals, so
+Options is not a bracketed page tab. **`n`** opens the current work's open notes;
+**`a`** opens this chat's notes in first-appearance order, including done notes.
+Notes start as small boxes, with actions hidden until expanded. Click one, or press **Tab/Space**, to expand or
+collapse it. One note opens at a time: **↑/↓** and the wheel scroll its content,
+while its own action footer stays visible. Collapsing restores list navigation.
+Expanded cards never exceed the available page height, and their scrollbar
+appears only while scrolling, then hides after one second. **Tab** and **Back** stay
+fixed in the footer strip immediately above the prompt border. **Enter** focuses
+the real editor at the note's current source range; the saved code stays unchanged.
+This requires the updated editor integration's `open_location` capability: rebuild/
+reinstall the VS Code companion and start a new Pair terminal after updating it.
+Breadcrumbs replace the page heading directly below the two-line logo, on the
+normal page background—not in the coloured header. Home keeps its welcome greeting
+instead of a breadcrumb. Breadcrumb names are shortened with `...`; the prompt
+border names only the destination page, not the subject title. New work names are
+limited to 40 characters; older saved names remain readable.
+
+**Shift+Esc** remains an alias for leaving the prompt on terminals that report
+modified Escape distinctly. The VS Code companion supplies that sequence for
+its own terminals. In Emacs, Pair navigation
 enables the configured host leader (Doom's leader, otherwise SPC); **leader π**
 opens the launcher menu. See [Emacs setup](editors/emacs/README.md).
 
 ## Pair and Specs
 
-`/pair` opens Home. Its two entries are **Pair** and **Specs**:
+`/pair:start` opens Home. Its two entries are **Pair** and **Specs**:
 
 - **Pair:** work with an approved spec, or without a spec. It starts at once on the
   saved profile, or the starting one (**Coach**, **Light** testing), and asks no
@@ -130,25 +215,19 @@ Entering Pair never rewrites a saved profile.
 
 Home requires no profile and leaves ordinary Pi tools and writes unchanged.
 With a capable editor it also offers code presentation, which gives no edit
-access. `/pair <name>` opens or creates a spec directly, preserving its saved
+access. `/pair:start <name>` opens an existing plan directly, preserving its saved
 profile. Task navigation, resume and next-session handoff keep the saved choice.
 
-**Options** contains Home, **Start work…** (while working), Task list (with a selected spec), Profile and Testing
-style (outside Spec) and Exit Pair. In the terminal, **Ctrl+Alt+O** or **`/pair:options`**
-opens Options whenever Pair is on. On macOS the terminal must send Option as
-Meta for this and Pi's other Alt shortcuts: in VS Code set
-`"terminal.integrated.macOptionIsMeta": true` (required for the integrated
-terminal); kitty-protocol terminals work as-is; in iTerm2/Terminal.app enable
-"Option as Meta/Esc+". **← Back** goes up a menu; **Esc** closes it. Idle menus and Profile share
-the bottom composer, with previous selections/input restored on cancellation.
-Busy controls stay independent of model questions and permission prompts.
-Opening/browsing Tasks or Profile starts no model call. Explicit work or plan
-changes wait until current work finishes, then their captured context is checked
-again. A newer message, changed scope or Exit Pair cancels stale pending work.
+**Options** is a modal over the current page, opened with **`o`** in Pair
+navigation or the Options control. It contains **Pairing**, **Tests**, and
+**Permissions**; changes take effect immediately. Use arrows or **Tab** to move,
+**Enter/Space** to select, and **1–3** to jump between sections. **Esc** or **Close**
+returns to the same page and scroll position. Permission rule dialogs return to
+Options when closed. Opening Options starts no model call.
 
-Only `/pair` is registered. Editor shortcuts use `/pair --control <action>`;
-old `/pair:*` commands are refused. Exit Pair cancels pending work, stops active
-Pair editing and restores ordinary Pi; it does not disconnect the editor.
+Only `/pair:start` and `/pair:stop` are registered. Use them to enable Pair or
+fully disable it. Stop cancels pending work and active Pair editing, disconnects
+the editor bridge and restores ordinary Pi; hiding the view does not.
 
 Status identifies the activity, task and saved profile, for example:
 
@@ -238,8 +317,7 @@ from overwriting newer code-owned changes.
 
 Ordinary Pair entry uses the saved/default profile. Approving a spec for its
 first implementation always asks the user to select a profile before starting.
-Change it later under **Options › Profile** (or `/pair --control profile`; Emacs
-`C-c C-s`). The Profile dialog has three tabs:
+Change it later under **Options › Profile**. The Profile dialog has three tabs:
 
 | Tab | Choices and meaning |
 | --- | --- |
@@ -255,6 +333,11 @@ pauses and testing as they were.
 
 The testing style is chosen apart from the profile, on a page of ticks under **Options ›
 Testing style** (or the task list's **Testing style** row):
+
+This policy applies when implementing or verifying code changes, or when you
+explicitly ask for checks. Read-only requests, explanations and note-only actions
+do not trigger tests or project checks just because they happen in Work or finish
+a request. Only relevant checks should run; unchanged checks need not be repeated.
 
 ```text
 [x] Light · run existing tests once, when work is handed back
@@ -359,6 +442,10 @@ access to a later request.
   target clean. Dirty buffers, missing capability, disconnected/failed negotiation,
   timeout, cancellation or malformed replies block the guarded operation. A failed
   expected editor never silently becomes editor-free operation.
+- **Preview-only failure:** if opening the editor's visual diff fails or times
+  out, the exact proposed diff remains reviewable in Pi's permission prompt.
+  Preview cleanup is best-effort and cannot discard your decision. This does
+  **not** bypass `buffer_state`, saved-byte or final execution checks.
 - **Unexpected disk change:** the newer bytes win. The refused operation does
   not undo earlier saved model changes or silently refresh its baseline. Rereading
   alone cannot clear that conflict. Check the file and choose **Options › Start work…**

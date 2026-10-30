@@ -6,7 +6,7 @@ export type Home = { key: string; label: string; place: Place };
 export const TALK: Home = { key: "talk", label: "Chat", place: "talk" };
 
 /** Where Pair is: the page, the task on a task's page, what the session is on, and whether the place shows its list instead. */
-export type At = { place: Place; task?: { id: string; name: string }; subject?: { title: string; kind: "plan" | "work" | "lesson"; onPlan: boolean; open?: boolean }; listing?: boolean };
+export type At = { place: Place; task?: { id: string; name: string }; subject?: { title: string; workTitle?: string; kind: "plan" | "work" | "lesson"; onPlan: boolean; open?: boolean }; listing?: boolean };
 
 /** A task's page sends to the task; Work or Notes to the work; Learn to the lesson; the plan's page to the plan. Anywhere else
  * (Home, the lists, Options, Talk) it is Talk. */
@@ -15,8 +15,8 @@ export function homeOf(at: At): Home {
 	if (at.place === "task" && at.task) return { key: `task:${at.task.id}`, label: `Task ${at.task.id} · ${at.task.name}`, place: "task" };
 	const subject = at.subject;
 	if (!subject || at.listing) return TALK;
-	if ((at.place === "work" || at.place === "notes") && subject.kind === "work") return { key: "work", label: `Work · ${subject.title}`, place: "work" };
-	if (at.place === "learn" && subject.kind === "lesson") return { key: "learn", label: `Lesson · ${subject.title}`, place: "learn" };
+	if ((at.place === "work" || at.place === "notes") && subject.kind === "work") return { key: "work", label: `Work · ${subject.workTitle ?? subject.title}`, place: "work" };
+	if ((at.place === "learn" || at.place === "notes") && subject.kind === "lesson") return { key: "learn", label: `Lesson · ${subject.title}`, place: "learn" };
 	if (at.place === "plan" && subject.onPlan) return { key: "plan", label: `Plan · ${subject.title}`, place: "plan" };
 	return TALK;
 }

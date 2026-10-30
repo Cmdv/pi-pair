@@ -1,10 +1,9 @@
-/** Pair's non-capturing overlay. Pi keeps its prompt; raw keys route to Pair only while it owns them and no Pi dialog is up. */
+/** Pair's non-capturing overlay. Pi keeps its prompt; Pair routes navigation and shared cancellation unless a Pi dialog is up. */
 import { relative } from "node:path";
 import { getSelectListTheme, generateUnifiedPatch, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Editor, Input, ScrollView, Key, matchesKey, parseKey, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { open as openInEditor, diff as showDiff, closeDiff, pairFocus } from "../adapter.ts";
-import { approved, answerQuestions, completeTask, findTask, nextTask, openQuestions, reopenTask, setClosed, workable } from "../core/plan.ts";
-import { projectFiles } from "../core/fs.ts";
+import { Editor, Input, Key, matchesKey, parseKey, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { open as openInEditor, openLocation, diff as showDiff, closeDiff, pairFocus } from "../adapter.ts";
+import { approved, answerQuestions, completeTask, findTask, openQuestions, reopenTask, setClosed, workable } from "../core/plan.ts";
 import * as store from "../core/store.ts";
 import { styleChosen } from "../core/work.ts";
 import { reopened } from "../core/status.ts";
@@ -14,25 +13,32 @@ import { ENTRY, type Shell } from "../shell.ts";
 import { painter, safeText } from "./paint.ts";
 import { frame, atPage } from "./frame.ts";
 import { homeOf, pageKey, TALK, type Home, type Place } from "./routing.ts";
-import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
-import { hit, move, scrollKey } from "./navigation.ts";
+import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
+import { hit, move, scrollbar, hideScrollbars, scrollTo, scrollKey } from "./navigation.ts";
 import { choose, formKey, modalOptions } from "./modal.ts";
-import { chatRows, watchLayout, watchPromptMouse } from "./pi-layout.ts";
-import { noteAt } from "./work.ts";
-import { mutePrompt } from "./prompt.ts";
+import { boundChat, chatRows, nativeChatRows, nativeInputFocused, scrollNativeChat, watchLayout, watchPromptMouse } from "./pi-layout.ts";
+import { pairTheme } from "./theme.ts";
+import { noteAt, selectedNote, visibleNotes, moveNote, scrollNote } from "./notes.ts";
+import { pairPrompt, type PromptDock } from "./prompt.ts";
+import { workStatus } from "./work.ts";
+import { setupKey, type WorkSetup } from "./work-setup.ts";
 
 export type PairView = ReturnType<typeof createView>;
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
-const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: true, frame: 0, rects: [], navRects: [], scroll: {}, chatScrollbar: new ScrollView({ render: () => [], invalidate() {} }, { follow: "end", scrollbar: "auto" }), filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
-export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../permissions/index.ts").Permissions) {
+const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
+export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../permissions/index.ts").Permissions, start: (ctx: ExtensionContext) => void) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
-	let followed: string | undefined, promptBeforeDialog = false, activated = false, restorePrompt: (() => void) | undefined;
-	let focusConnection: typeof shell.editor.connection | undefined, reportedNavigation: boolean | undefined;
+	let followed: string | undefined, promptBeforeDialog = false, prompt: ReturnType<typeof pairPrompt> | undefined;
+	let restoreChat: (() => void) | undefined, theme: ReturnType<typeof pairTheme> | undefined;
+	const native = () => s.place === "talk" && !!s.nativeChat;
+	const rows = () => chatRows(tui!, ctx!.ui.getEditorText(), prompt?.height(), native() && shell.on ? 3 : 0);
+	let focusConnection: typeof shell.editor.connection | undefined, reportedNavigation: boolean | undefined, enterAfter = 0;
 	const c = (width = last.w): Ctx => ({ redraw, p: painter(ctx!.ui.theme, !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
 	function redraw() {
 		if (!tui) return;
+		theme?.refresh(shell.on);
 		const connection = shell.editor.connection, navigation = shell.on && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing;
 		if (connection !== focusConnection || navigation !== reportedNavigation) {
 			focusConnection = connection; reportedNavigation = navigation;
@@ -49,22 +55,69 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.error = { text: s.error ? `${s.error.text}\n\n${text}` : text, prompt: s.error?.prompt ?? s.prompt, top: 0, end: 0 };
 		s.prompt = false; redraw();
 	}
-	function dismissError() { const error = s.error; s.error = undefined; s.rects = []; s.navRects = []; if (error) s.prompt = error.prompt; redraw(); }
+	function dismissError() { const error = s.error; s.error = undefined; s.scrollbars.error?.dispose(); delete s.scrollbars.error; s.rects = []; s.navRects = []; if (error) s.prompt = error.prompt; redraw(); }
 	function run(action: () => unknown) { const generation = shell.generation; try { const value = action(); if (value instanceof Promise) void value.then(redraw, (error) => { if (generation === shell.generation) failed(error); }); } catch (error) { failed(error); } redraw(); }
 	function toPrompt(on: boolean) { s.prompt = on; if (!on) { const pending = s.pending; s.pending = undefined; pending?.cancel?.(); } redraw(); }
-	function close() { const modal = s.modal; s.modal = undefined; s.modalSel = 0; delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab; if (modal?.kind === "choice") modal.close?.(); }
-	function go(place: Place, resume = false) {
+	function close(restore = true) {
+		const modal = s.modal;
+		for (const key of ["modal", "modal:list"]) { s.scrollbars[key]?.dispose(); delete s.scrollbars[key]; }
+		if (modal?.kind === "options") { modal.top = s.scroll.modal ?? 0; s.scroll["options:main"] = modal.top; }
+		s.modal = undefined; s.modalSel = 0; delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab;
+		if (modal?.kind === "choice") modal.close?.();
+		if (restore && modal?.returnOptions) {
+			s.modal = modal.returnOptions; s.scroll.modal = modal.returnOptions.top;
+			s.modalSel = Math.max(0, modal.returnOptions.controls.findIndex((control) => control.id === s.sel.options));
+		} else if (restore && modal?.kind === "options") s.prompt = modal.prompt;
+	}
+	function go(place: Place, resume = false, preserveScroll = false) {
+		if (place === "options") {
+			const modal: Extract<Modal, { kind: "options" }> = { kind: "options", controls: [], jumps: [], prompt: s.prompt, top: s.scroll["options:main"] ?? 0 };
+			s.sel.options ??= "who:0"; askModal(modal); s.scroll.modal = modal.top; toPrompt(false); return;
+		}
 		if (place === "task" && !s.task) return;
-		close();
-		if (place === "task" && !resume) { delete s.scroll["task:main"]; delete s.scroll["task:side"]; s.sel.task = undefined; }
-		if (s.place === "notes" && place !== "notes") { followed = undefined; void shell.clearHighlight().catch(failed); }
+		if (s.place === "notes" && place !== "notes") s.notesReturn = undefined;
+		close(false); hideScrollbars(s); s.chatFocus = undefined;
+		// New chat visits start at the latest message; returning from notes keeps the reading position.
+		const chatLane = place === "talk" || place === "work" ? "main" : place === "plan" || place === "task" ? "side" : undefined;
+		if (chatLane && !preserveScroll) { delete s.scroll[`${place}:${chatLane}`]; delete s.scroll[`${place}:${chatLane}:end`]; delete s.chatMessage?.[`${place}:${chatLane}`]; }
+		if (place !== "notes") s.noteViewport?.view.setScrollbar("hidden");
+		if (place === "task" && !resume) { delete s.scroll["task:main"]; delete s.scroll["task:side"]; delete s.scroll["task:side:fixed"]; s.sel.task = undefined; }
 		s.place = place; s.visited[PARENT[place] ?? place] = place; s.came = undefined;
 		if (place === "talk" && !resume) { delete s.scroll["talk:main"]; s.sel.talk = undefined; }
-		redraw();
+		followNote(); redraw();
 	}
-	function visit(place: Place) { go(s.visited[place] ?? place, true); }
-	function askModal(modal: Modal) { close(); s.modal = modal; s.modalSel = 0; delete s.scroll.modal; redraw(); }
+	function openNotes(mode: "open" | "all", id?: string) {
+		if (s.place !== "notes") {
+			const scroll: Record<string, number> = {};
+			for (const lane of ["main", "side", "side:fixed"]) {
+				const key = scrollKey(c(), lane);
+				if (s.scroll[key] !== undefined) scroll[key] = s.scroll[key];
+			}
+			s.notesReturn = { place: s.place, came: s.came, scroll, chatFocus: s.chatFocus };
+		}
+		s.notesMode = mode;
+		s.noteViewport?.view.setScrollbar("hidden"); s.noteViewport = undefined;
+		for (const key of s.open) if (key.startsWith("note:")) s.open.delete(key);
+		delete s.scroll["notes:main"]; delete s.scroll["notes:main:end"];
+		const notes = visibleNotes(c()), chosen = notes.find((note) => note.id === id) ?? notes[0];
+		s.sel.notes = chosen ? `open:${chosen.id}` : undefined; s.noteId = chosen?.id;
+		go("notes"); s.reveal = true; toPrompt(false);
+	}
+	function visit(place: Place) { const next = s.visited[place] ?? place; if (next === "notes") openNotes(s.notesMode ?? "open"); else go(next, true); }
+	function askModal(modal: Modal) {
+		const options = s.modal?.kind === "options" ? s.modal : s.modal?.returnOptions;
+		close(false); modal.returnOptions = options; s.modal = modal; s.modalSel = 0; delete s.scroll.modal; redraw();
+	}
 	const home = () => homeOf(atPage({ s, ctx: ctx!, shell }));
+	function promptDock(): PromptDock {
+		if (s.error) return { label: "Pair error", hint: false };
+		if (s.modal?.kind === "work-setup" && !s.pending) return { label: "Work setup", hint: false };
+		const busy = !!shell.runs.serving?.open || shell.runs.pending.length > 0 || !ctx!.isIdle(), text = ctx!.ui.getEditorText();
+		const target = home(), destination = target.place === "task" ? `Task ${target.key.slice(5)}` : PLACES.find(([place]) => place === target.place)?.[1] ?? "Chat";
+		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : s.pending?.label ?? `${busy || shell.queue.length ? "Queue" : "Send"} to`;
+		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : workStatus(c());
+		return { label, destination: command || s.pending ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, hint: s.prompt || !s.modal && !filterOf(s).typing };
+	}
 	function sent(target: Home) {
 		if (!shell.on) return;
 		if (target.key === "talk" && s.place !== "talk") { const from = s.place; go("talk"); s.came = from; }
@@ -73,20 +126,96 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function dispatch(text: string, target = home(), purpose?: Parameters<Shell["dispatch"]>[3], scope?: Parameters<Shell["dispatch"]>[4], label?: string) {
 		shell.dispatch(ctx!, text, target, purpose, scope, label); sent(target);
 	}
-	/** Before the first work, Options is the real style, not a second settings UI. Esc cancels the action. */
-	function withStyle(then: () => unknown) {
+	function ready() { s.workTask = undefined; s.listing.work = false; go("work"); toPrompt(false); enterAfter = Date.now() + 500; }
+	function workOverview() {
+		s.workTask = undefined; s.sel.work = shell.selection ? `work-task:${shell.selection}` : undefined;
+		go("work"); s.reveal = true; toPrompt(false);
+	}
+	async function openWorkTask(id: string) {
+		const cwd = ctx!.cwd, entry = shell.entry(cwd), generation = shell.generation;
+		if (entry?.kind !== "work" || !entry.onPlan) throw new Error("Choose a work with a plan first.");
+		const task = findTask(shell.load(cwd), id);
+		if (!task) throw new Error("This task is no longer in the work.");
+		shell.selectTask(ctx!, id); s.workTask = true; s.sel.work = undefined;
+		go("work"); toPrompt(false);
+		if (task.done || !entry.open || shell.work(cwd).progress[id]?.started) return;
+		await shell.requireSavedPlan(entry.id);
+		if (shell.generation !== generation || shell.subject !== entry.id || s.place !== "work" || !s.workTask || shell.selection !== id || shell.work(cwd).progress[id]?.started) return;
+		if ([shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.task === id) || shell.queue.items.some((item) => item.task === id)) return;
+		await work("Start");
+	}
+	function setupWork(entry?: store.Entry, then?: () => unknown, cancel?: () => void) {
+		const owner = shell.subject, generation = shell.generation, before = { place: s.place, prompt: s.prompt }, cwd = ctx!.cwd;
+		let created: store.Entry | undefined;
+		const name = new Input(); name.setValue(entry ? store.displayTitle(entry) : "");
+		const modal: WorkSetup = { kind: "work-setup", step: entry ? "profile" : "details", profileOnly: !!entry, name,
+			mode: entry ? entry.onPlan ? "plan" : "none" : undefined, plan: entry?.onPlan ? entry : undefined,
+			plans: store.entries(cwd).filter((item) => item.onPlan && item.open && item.kind === "plan"),
+			settings: structuredClone(entry ? shell.work(cwd, entry.id).settings : store.defaults(cwd)), error: "", committed: false, controls: [], rects: [],
+			validate(_name, plan) {
+				if (shell.generation !== generation || shell.subject !== owner) throw new Error("The session changed. Start setup in the current session.");
+				if (plan) {
+					const current = store.entryOf(cwd, plan.id);
+					if (!current?.open || current.kind === "lesson" || !entry && current.kind !== "plan" && current.id !== created?.id) throw new Error("That plan is no longer available for new work.");
+					if (!workable(store.loadPlan(cwd, plan.id))) throw new Error("Approve every task in Plan before starting work on it.");
+				}
+			},
+			selectPlan: (plan) => shell.work(cwd, plan.id).settings,
+			done(title, settings, plan) {
+				if (!entry && !ctx!.isIdle()) throw new Error("Finish or stop the model before creating another work.");
+				created ??= entry ?? plan ?? store.createWork(cwd, title);
+				shell.saveWork(cwd, { ...shell.work(cwd, created.id), settings, styleChosen: true }, created.id);
+				if (entry) { close(); go(before.place); toPrompt(true); sync(ctx!); then?.(); return; }
+				if (plan) created = store.updateEntry(cwd, created.id, { kind: "work", workTitle: title });
+				if (owner && owner !== created.id) { close(); toPrompt(false); session(created.id, false, false, true); return; }
+				startItem(created, "work"); ready();
+			},
+			cancel() { close(); toPrompt(before.prompt); cancel?.(); },
+		};
+		askModal(modal); toPrompt(false);
+	}
+	function withStyle(then: () => unknown, cancel?: () => void) {
 		if (!shell.subject || styleChosen(shell.work(ctx!.cwd))) return then();
-		const back = s.place; go("options"); s.style = { back, then }; s.sel.options = undefined; toPrompt(false);
+		setupWork(shell.entry(ctx!.cwd), then, cancel);
 	}
 	function startItem(item: store.Entry, from?: Place) {
-		shell.select(ctx!, item.id); s.listing = {}; s.visited = {}; s.sel = {}; s.scroll = {};
+		shell.select(ctx!, item.id); s.workTask = undefined; s.listing = {}; s.visited = {}; s.sel = {}; s.scroll = {};
 		go(from && fits(from, item) ? from : item.kind === "work" ? "work" : item.kind === "lesson" ? "learn" : "plan"); sync(ctx!);
 	}
-	function session(id: string, last = false, start = false, initial?: string) { pi.sendUserMessage(`/pair --session ${JSON.stringify({ id, last, start, initial })}`, { expandPromptTemplates: true }); }
+	function session(id: string, last = false, start = false, ready = false) { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id, last, start, ready })}`, { expandPromptTemplates: true }); }
+	function deleteItem(item: store.Entry) {
+		const cwd = ctx!.cwd, generation = shell.generation;
+		const idle = () => {
+			if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error("Finish or stop the model and queued requests before deleting an item.");
+		};
+		idle();
+		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
+			text: `This permanently deletes ${item.onPlan ? "its plan and all attached work or learning data" : "its saved Pair data"}, including progress and notes. Source files and Pi conversations are kept. This cannot be undone.`,
+			options: [["Cancel", () => {}], [`Delete ${item.kind}`, () => {
+				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The session changed. Choose the item again before deleting it.");
+				idle();
+				if (!store.entryOf(cwd, item.id)) throw new Error("This item is no longer here.");
+				store.removeEntry(cwd, item.id);
+				if (shell.subject !== item.id) return;
+				shell.generation++; shell.subject = shell.selection = undefined;
+				shell.runs.clear(); shell.replies.clear(); shell.ledger.clear(); shell.returned = undefined; shell.nextInput = undefined;
+				shell.persist();
+				s.task = s.noteId = undefined; s.visited = {}; s.sel = {}; s.listing = {}; s.open.clear();
+				s.noteViewport?.view.setScrollbar("hidden"); s.noteViewport = undefined;
+				go("home"); sync(ctx!);
+			}]] });
+	}
 	function pick(item: store.Entry, from?: Place) {
-		if (!shell.subject || shell.subject === item.id) return startItem(item, from);
-		askModal({ kind: "choice", title: item.title, text: `This session is on ${shell.entry(ctx!.cwd)?.title}. ${item.title} opens in a session of its own.`, options: [
-			["New session, from where it left off", () => session(item.id)], ...(item.sessions.length ? [["Its last session", () => session(item.id, true)] as [string, () => void]] : []), ["Stay here", () => {}] ] });
+		const latest = store.entryOf(ctx!.cwd, item.id);
+		if (!latest) throw new Error("This item is no longer here.");
+		item = latest;
+		// Saved progress and notes are shared across sessions; chat history belongs to the linked Pi session.
+		const here = shell.subject === item.id || !shell.subject && !item.sessions.length, title = store.displayTitle(item);
+		const current = shell.entry(ctx!.cwd), history = item.sessions.length ? " Choose its last session to restore the chat history. A new session keeps progress and notes, but starts without that chat history." : "";
+		const options: [string, () => unknown][] = here ? [[`Open ${item.kind}`, () => startItem(item, from)]] : [
+			["New session, from where it left off", () => session(item.id)], ...(item.sessions.length ? [["Its last session", () => session(item.id, true)] as [string, () => void]] : [])];
+		askModal({ kind: "choice", title, text: here ? "Open it in this session, or delete its saved Pair data." : `${current ? `This session is on ${store.displayTitle(current)}. ` : ""}${title} opens in a session of its own.${history}`,
+			options: [...options, [`Delete ${item.kind}`, () => deleteItem(item)], ["Stay here", () => {}]] });
 	}
 	function newPlan() {
 		if (!tui || !ctx) return;
@@ -97,14 +226,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			startItem(item, "plan"); dispatch(text, { key: "plan", label: `Plan · ${item.title}`, place: "plan" }, "plan", { subject: item.id, step: "discuss" }, "Outline the plan");
 		} });
 	}
-	function newWork() {
-		nav.type("New work · what should we work on?", (text) => {
-			if (!text.trim()) return;
-			const item = store.createWork(ctx!.cwd, text.split("\n")[0]);
-			if (shell.subject) return askModal({ kind: "choice", title: item.title, text: "A work has its own session. Your request goes with it.", options: [["Open it in a new session", () => session(item.id, false, true, text)], ["Stay here", () => {}]] });
-			startItem(item, "work"); withStyle(() => dispatch(text));
-		});
-	}
+	function newWork() { setupWork(); }
 	async function answer(ids?: string[]) {
 		if (!s.task || !shell.subject) return;
 		const subject = shell.subject, task = findTask(shell.load(ctx!.cwd), s.task)!;
@@ -132,67 +254,92 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		askModal({ kind: "choice", title: "Review changes", text: diff.files.map((file) => `${file.path}${file.why ? ` · ${file.why}` : ""}${file.changedSince ? " · changed since" : ""}${file.unavailable ? ` · ${file.unavailable}` : ""}`).join("\n"),
 			diff: diff.files.filter((file) => !file.unavailable).map((file) => generateUnifiedPatch(file.path, file.before ?? "", file.after ?? "")).join("\n"),
 			options: [...(task && !task.done ? [["Mark task complete", () => work("Mark task complete")] as [string, () => unknown]] : []), ["Continue", () => work("Continue")], ["Close", () => {}]],
-			close: () => { if (connected?.capabilities.has("diff")) void closeDiff(connected.send, diff.id, connected.signal).catch(failed); } });
+			close: () => { if (connected?.capabilities.has("diff")) void closeDiff(connected.send, diff.id, connected.signal).catch((error) => { if (shell.active && !connected.signal.aborted) failed(error); }); } });
 	}
 	async function work(action: string) {
 		const entry = shell.entry(ctx!.cwd);
-		let task = entry?.onPlan ? shell.selectedTask(ctx!.cwd) : undefined;
-		if (action === "Start with this style") { const style = s.style; if (!style) return; nav.settings({}); s.style = undefined; go(style.back); return style.then(); }
+		const task = entry?.onPlan ? shell.selectedTask(ctx!.cwd) : undefined;
+		if (action === "Write first prompt") { go("work"); toPrompt(true); return; }
 		if (action === "Back") return back();
 		if (!entry) throw new Error("Choose a plan or start a work first.");
-		if (["Delete plan", "Close work", "Reopen work", "Mark task complete", "Reopen task"].includes(action) && !ctx!.isIdle()) throw new Error("Finish or stop the model before changing the work's state.");
-		if (action === "Choose task") return askModal({ kind: "choice", title: "Choose a task", text: entry.title, options: shell.load(ctx!.cwd).tasks.map((item) => [`${item.id} · ${item.name}${item.done ? " · done" : approved(item) ? " · ready" : " · drafting"}`, () => shell.selectTask(ctx!, item.id)]) });
+		if (["Close work", "Reopen work", "Mark task complete", "Reopen task"].includes(action) && !ctx!.isIdle()) throw new Error("Finish or stop the model before changing the work's state.");
+		if (action === "Choose task") return workOverview();
 		if (action === "Show plan file") {
 			const connected = await shell.editor.require("open"); return openInEditor(connected.send, relative(ctx!.cwd, store.planMarkdown(ctx!.cwd, entry.id)), connected.signal);
 		}
-		if (action === "Delete plan") return askModal({ kind: "choice", title: `Delete ${entry.title}?`, text: "This deletes its plan, progress and notes, not source files or Pi's conversation.", options: [["Cancel", () => {}], ["Delete plan", () => { store.removeEntry(ctx!.cwd, entry.id); shell.subject = shell.selection = s.task = undefined; s.visited = {}; shell.persist(); go("home"); }]] });
+		if (action === "Delete plan") return deleteItem(entry);
 		if (action === "Close plan" || action === "Reopen plan") { if (!ctx!.isIdle()) throw new Error("Finish or stop the model before closing the plan."); return shell.changePlan(ctx!, (plan) => setClosed(plan, action === "Close plan")); }
 		if (action === "Close work" || action === "Reopen work") { store.updateEntry(ctx!.cwd, entry.id, { open: action === "Reopen work" }); return; }
 		if (action === "Edit plan") return go("plan");
 		if (action === "Edit task plan") { s.task = task?.id; return go("task"); }
-		if (action === "Mark task complete") { if (!task) return; const id = task.id; await shell.changePlan(ctx!, (plan) => completeTask(plan, id)); const next = nextTask(shell.load(ctx!.cwd)); if (next) shell.selectTask(ctx!, next.id); return; }
+		if (action === "Mark task complete") { if (!task) return; const id = task.id; await shell.changePlan(ctx!, (plan) => completeTask(plan, id)); workOverview(); return; }
 		if (action === "Reopen task") { if (!task) return; const id = task.id; await shell.changePlan(ctx!, (plan) => reopenTask(plan, id)); shell.progress(ctx!.cwd, entry.id, id, () => reopened()); return; }
 		if (action === "Review changes" || action === "View changes") return review();
 		if (action === "Check my changes") return shell.checkNotes(ctx!);
-		const target: Home = { key: "work", label: `Work · ${entry.title}`, place: "work" };
+		const target: Home = { key: "work", label: `Work · ${store.displayTitle(entry)}`, place: "work" };
 		if (action === "Check progress") return dispatch("Inspect the current code against the task. Report progress without changing anything.", target, "progress", { subject: entry.id, task: task?.id }, "Check progress");
 		if (!entry.open) throw new Error("This subject is closed. Reopen it before starting work.");
 		if (entry.onPlan && !workable(shell.load(ctx!.cwd))) throw new Error("Approve every task before starting work on the plan.");
-		if (action === "Start work" && task?.done) { const next = nextTask(shell.load(ctx!.cwd)); if (next) { task = next; shell.selectTask(ctx!, next.id); } }
+		if (action === "Start work" || entry.kind === "plan") return withStyle(() => { if (entry.kind === "plan") store.updateEntry(ctx!.cwd, entry.id, { kind: "work" }); ready(); });
 		if (task?.done) throw new Error("Reopen the task before continuing it.");
-		if (entry.kind === "plan") store.updateEntry(ctx!.cwd, entry.id, { kind: "work" });
 		go("work");
 		withStyle(() => dispatch(`${action === "Start" || action === "Start work" ? "Start" : "Continue"}${task ? ` task ${task.id}: ${task.name}` : " the work"}.`, target, undefined, { subject: entry.id, task: task?.id }));
 	}
 	async function note(action: string, id?: string) {
-		id ??= s.sel.notes?.startsWith("open:") ? s.sel.notes.slice(5) : undefined;
+		id ??= selectedNote(c())?.id;
 		if (!id) throw new Error("Choose a note first.");
 		const selected = shell.work(ctx!.cwd).notes[id];
 		if (!selected) throw new Error("The note is no longer here.");
-		if (action === "Show in editor") { await shell.showNote(ctx!, id); const connected = await shell.editor.require("open"); return openInEditor(connected.send, selected.path, connected.signal); }
-		if (action === "Done") return shell.markDone(ctx!, id, true, new AbortController().signal);
+		if (action === "Show in editor") {
+			const state = s, generation = shell.generation, connected = await shell.editor.require("open_location");
+			if (s !== state || shell.generation !== generation) return;
+			await openLocation(connected.send, { path: selected.path, start_line: selected.start_line, end_line: selected.end_line }, connected.signal);
+			return;
+		}
+		if (action === "Toggle") {
+			const opening = !s.open.has(`note:${id}`);
+			for (const key of s.open) if (key.startsWith("note:")) s.open.delete(key);
+			if (opening) s.open.add(`note:${id}`);
+			s.noteViewport?.view.setScrollbar("hidden"); s.noteViewport = undefined;
+			s.sel.notes = `open:${id}`; s.noteId = id; s.reveal = true; return;
+		}
+		if (action === "History") {
+			const key = `note-history:${id}`; if (!s.open.delete(key)) s.open.add(key);
+			s.noteViewport?.view.scrollTo(0); return;
+		}
+		if (action === "Done" || action === "Reopen") return shell.markDone(ctx!, id, action === "Done", new AbortController().signal);
 		if (action === "Dismiss") return shell.dismissNote(ctx!, id, new AbortController().signal);
 		if (action === "Check my changes") return shell.checkNotes(ctx!, [id]);
-		if (action === "Reply") return nav.type(`Reply · ${noteAt(selected)}`, (text) => dispatch(text, { key: "work", label: `Work · ${shell.entry(ctx!.cwd)!.title}`, place: "work" }, "guide", { subject: shell.subject, task: selected.task, note: id }));
-		let code = "";
-		if (action === "Code") {
-			const bytes = await projectFiles(ctx!.cwd).read(selected.path);
-			code = bytes ? bytes.toString("utf8").split("\n").slice(selected.start_line - 1, selected.end_line).map((line, i) => `${selected.start_line + i} ${line}`).join("\n") : "The file is gone.";
+		if (action === "Reply") {
+			const subject = shell.subject!, title = store.displayTitle(shell.entry(ctx!.cwd)!), scope = { subject, task: selected.task, note: id };
+			const channel = shell.entry(ctx!.cwd)?.kind === "lesson" ? "learn" : "work";
+			return nav.type(`Reply · ${noteAt(selected)}`, (text) => dispatch(text, { key: channel, label: `${channel === "work" ? "Work" : "Lesson"} · ${title}`, place: channel }, "guide", scope));
 		}
-		askModal({ kind: "choice", title: noteAt(selected), text: `${selected.text}${code ? `\n\nSaved code now (not a historical snapshot):\n${code}` : ""}`, options: [["Show in editor", () => note("Show in editor", id)], ["Close", () => {}]] });
+		openNotes("all", id);
 	}
 	const nav: Nav = {
-		go, visit, back, type(label, submit) { s.pending = { label, submit }; toPrompt(true); }, filter() { filterOf(s).typing = true; }, error: failed,
+		go, visit, back, notes: openNotes, type(label, submit) { s.pending = { label, submit }; toPrompt(true); }, filter() { filterOf(s).typing = true; }, error: failed,
 		toggle(id) { if (!s.open.delete(id)) s.open.add(id); }, modal: askModal, close, pick, newPlan, newWork,
-		answer(ids) { run(() => answer(ids)); }, approve() { run(approve); }, work(action) { run(() => work(action)); }, note(action, id) { run(() => note(action, id)); },
+		answer(ids) { run(() => answer(ids)); }, approve() { run(approve); }, work(action) { run(() => work(action)); }, workTask(id) { run(() => openWorkTask(id)); }, note(action, id) { run(() => note(action, id)); },
 		settings(change) { const settings = { ...shell.settings(ctx!.cwd), ...change }; if (shell.subject) shell.saveWork(ctx!.cwd, { ...shell.work(ctx!.cwd), settings, styleChosen: true }); else store.saveDefaults(ctx!.cwd, settings); sync(ctx!); redraw(); },
 	};
 	function back(): boolean {
-		if (s.modal) { const modal = s.modal; close(); if (modal.kind === "ask") modal.cancel?.(); return true; }
+		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); if (modal.kind === "ask") modal.cancel?.(); return true; }
 		const filter = filterOf(s);
 		if (filter.typing || filter.query) { filter.query = ""; filter.typing = false; return true; }
-		if (s.style) { const style = s.style; s.style = undefined; go(style.back); style.cancel?.(); return true; }
+		if (s.place === "notes" && s.notesReturn) {
+			const from = s.notesReturn;
+			go(from.place, true, true);
+			for (const [key, top] of Object.entries(from.scroll)) {
+				s.scroll[key] = top;
+				// Do not follow replies that arrived while the note was open on this first frame back.
+				s.scroll[`${key}:end`] = -1;
+			}
+			s.came = from.came; s.chatFocus = from.chatFocus; s.reveal = false; s.userScroll = false;
+			return true;
+		}
 		if (s.place === "talk" && s.came) { const from = s.came; go(from, true); return true; }
+		if (s.place === "work" && s.workTask && showsItem(c())) { workOverview(); return true; }
 		if (PARENT[s.place]) { go(PARENT[s.place]!); return true; }
 		if (ctx && showsItem(c())) { s.listing[s.place] = true; s.sel[s.place] = shell.subject; return true; }
 		return false;
@@ -200,48 +347,146 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function listScroll(by: number) {
 		const m = s.modal;
 		if (!isListModal(m)) return;
-		const count = modalOptions(m).length;
+		const count = modalOptions(m).length, before = m.top;
 		m.top = Math.max(0, Math.min(m.top + by, count - m.rows)); s.modalSel = Math.max(m.top, Math.min(s.modalSel, m.top + m.rows - 1, count - 1));
+		if (m.top !== before) scrollbar(c(), "modal:list").activity();
+	}
+	function focusMessage(rect: Rect, reveal = false) {
+		s.chatFocus = rect.lane ?? "main";
+		(s.chatMessage ??= {})[scrollKey(c(), s.chatFocus)] = rect.id;
+		s.reveal = reveal;
+	}
+	/** Message focus never enters the footer or replaces the remembered task control. */
+	function chatKey(data: string, dir: ReturnType<typeof arrow>): boolean {
+		const chats = s.navRects.filter((rect) => rect.chat), side = chats.find((rect) => rect.lane === "side");
+		const chosen = s.navRects.find((rect) => !rect.chat && rect.id === s.sel[s.place]);
+		if (dir === "right" && side) {
+			if (s.chatFocus !== "side") {
+				const before = s.sel[s.place];
+				if (!s.chatFocus) {
+					move(s, "right");
+					const next = s.navRects.find((rect) => !rect.chat && rect.id === s.sel[s.place]);
+					// Keep moving within a main-lane card row before crossing into chat.
+					if (next && !next.lane && next.id !== before && next.x > (chosen?.x ?? -1)) return true;
+				}
+				s.sel[s.place] = before; s.chatFocus = "side"; s.reveal = false;
+			}
+			return true;
+		}
+		if (dir === "left" && s.chatFocus === "side") {
+			s.chatFocus = chats.some((rect) => !rect.lane) ? "main" : undefined;
+			if (!s.chatFocus && chosen?.lane === "side") move(s, "left");
+			s.reveal = true; return true;
+		}
+		const active = chats.find((rect) => (rect.lane ?? "main") === s.chatFocus);
+		if (!active) return false;
+		s.chatFocus = active.lane ?? "main";
+		const key = scrollKey(c(), s.chatFocus);
+		if (dir === "up" || dir === "down") {
+			const messages = s.navRects.filter((rect) => rect.message && (rect.lane ?? "main") === s.chatFocus);
+			const at = messages.findIndex((rect) => rect.id === s.chatMessage?.[key]), current = messages[at];
+			const visible = messages.filter((rect) => rect.y < active.y + active.h && rect.y + rect.h > active.y);
+			if (current && visible.includes(current) && (dir === "up" ? current.y < active.y : current.y + current.h > active.y + active.h)) {
+				// Read through a large block before moving focus beyond its edge.
+				scrollTo(c(), key, (s.scroll[key] ?? 0) + (dir === "up" ? -1 : 1));
+				return true;
+			}
+			// After wheel/page scrolling, start from what is visible, not an old offscreen selection.
+			const next = !current || !visible.includes(current) ? (dir === "up" ? visible.at(-1) : visible[0]) ?? current ?? messages.at(-1)
+				: messages[Math.max(0, Math.min(messages.length - 1, at + (dir === "up" ? -1 : 1)))];
+			if (next) focusMessage(next, true);
+		} else if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) {
+			const by = (matchesKey(data, Key.pageUp) ? -1 : 1) * Math.max(1, active.h - 1);
+			scrollTo(c(), key, (s.scroll[key] ?? 0) + by);
+		}
+		return true;
 	}
 	function activate(rect: Rect | undefined, expand = false) {
 		if (!rect) return;
 		if (rect.region === "modal") return choose(s, nav, Number(rect.id.slice(4)));
 		if (rect.region === "place") return rect.act?.();
-		s.sel[s.place] = rect.id; s.reveal = true;
+		if (rect.chat) {
+			s.chatFocus = rect.lane ?? "main"; s.reveal = false;
+			const visible = s.rects.filter((r) => r.message && (r.lane ?? "main") === s.chatFocus);
+			const message = visible.find((r) => r.id === s.chatMessage?.[scrollKey(c(), s.chatFocus!)]) ?? visible.at(-1);
+			if (message) focusMessage(message);
+			return;
+		}
+		if (rect.message) focusMessage(rect);
+		else if (!rect.mouseOnly) { s.chatFocus = undefined; s.sel[s.place] = rect.id; s.reveal = true; }
 		return expand ? rect.expand?.() : rect.act?.();
 	}
 	function input(data: string): boolean {
 		if (!ctx || !tui) return false;
 		frame(c(), nav, last.h);
 		const dir = arrow(data), filter = filterOf(s), modal = s.modal;
-		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") s.error.top = Math.max(0, s.error.top + (dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
-		if (modal?.kind === "form") formKey(s, nav, data);
+		s.userScroll = !!dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown);
+		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") scrollError((dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
+		if (modal?.kind === "work-setup") setupKey(s, data);
+		else if (modal?.kind === "options") {
+			if (matchesKey(data, Key.escape) || data === "b" || data === "o") close();
+			else if (dir) move({ ...s, place: "options", navRects: modal.controls }, dir);
+			else if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
+				const n = modal.controls.length, by = matchesKey(data, "shift+tab") ? -1 : 1;
+				if (n) { s.modalSel = (s.modalSel + by + n) % n; s.sel.options = modal.controls[s.modalSel].id; }
+			} else if (matchesKey(data, Key.enter) || data === " ") run(() => choose(s, nav, s.modalSel));
+			else if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) scrollTo(c(), "modal", (s.scroll.modal ?? 0) + (matchesKey(data, Key.pageUp) ? -1 : 1) * Math.max(1, last.h - 6));
+			else if (/^[1-3]$/.test(data)) run(() => modal.jumps.find((rect) => rect.key === data)?.act?.());
+			if (s.modal === modal) s.modalSel = Math.max(0, modal.controls.findIndex((control) => control.id === s.sel.options));
+		}
+		else if (modal?.kind === "form") formKey(s, nav, data);
 		else if (isListModal(modal)) {
 			if (modal.filter.typing) filterKey(modal.filter, data);
 			else if (matchesKey(data, Key.escape) || data === "b") { if (modal.filter.query) modal.filter.query = ""; else close(); }
 			else if (data === "f") modal.filter.typing = true;
 			else if (dir) { const n = modalOptions(modal).length; if (n) s.modalSel = dir === "up" || dir === "down" ? (s.modalSel + (dir === "up" ? n - 1 : 1)) % n : Math.max(0, Math.min(n - 1, s.modalSel + (dir === "left" ? -1 : 1) * modal.rows)); }
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
-		} else if (matchesKey(data, Key.escape)) { if (!back()) return false; }
+		} else if (matchesKey(data, Key.escape)) back();
 		else if (filter.typing && !modal) filterKey(filter, data);
 		else if (data === "i" && !modal) toPrompt(true);
 		else if (modal) {
 			const n = modalOptions(modal).length;
 			if (modal.kind === "ask" && (dir === "left" || dir === "right")) { modal.tab = Math.max(0, Math.min(modal.questions.length, modal.tab + (dir === "left" ? -1 : 1))); s.modalSel = 0; }
-			else if (dir === "left" || dir === "right") s.scroll.modal = Math.max(0, (s.scroll.modal ?? 0) + (dir === "left" ? -1 : 1) * Math.max(1, last.h - 4));
+			else if (dir === "left" || dir === "right") scrollTo(c(), "modal", (s.scroll.modal ?? 0) + (dir === "left" ? -1 : 1) * Math.max(1, last.h - 4));
 			else if ((dir === "up" || dir === "down") && n) s.modalSel = (s.modalSel + (dir === "up" ? n - 1 : 1)) % n;
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
 			else if (data === "k" && modal.kind === "keys") close();
-		} else if (data === "b") back();
+		} else if ((s.place === "notes" || workDetail(c()) || showsItem(c(), "learn") && s.place === "learn") && (data === "n" || data === "a") && shell.subject) openNotes(data === "a" ? "all" : "open");
+		else if (data === "b") back();
 		else if (data === "f" && listy(c())) filter.typing = true;
 		else if (data === "k") askModal({ kind: "keys", here: s.legend });
 		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task") run(() => answer()); }
+		else if (s.place === "notes" && (matchesKey(data, Key.tab) || data === " ")) nav.note("Toggle", selectedNote(c())?.id);
+		else if (s.place === "notes" && matchesKey(data, Key.enter)) nav.note("Show in editor", selectedNote(c())?.id);
+		else if (s.place === "notes" && (dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown))) {
+			const vertical = dir === "up" || dir === "down", sign = dir === "up" || dir === "left" || matchesKey(data, Key.pageUp) ? -1 : 1;
+			const by = sign * (vertical ? 1 : Math.max(1, (s.noteViewport?.view.viewportHeight ?? last.h - 4) - 1));
+			if (!scrollNote(c(), by)) {
+				if (vertical) moveNote(c(), sign);
+				else if (!dir) { const key = scrollKey(c()); scrollTo(c(), key, (s.scroll[key] ?? 0) + by); }
+			}
+		} else if (native() && !/^[a-z0-9? ]$/.test(data)) {
+			if (dir === "up" || dir === "down") scrollNativeChat(tui, dir === "up" ? -1 : 1);
+			else if (!dir && !matchesKey(data, Key.enter) && !matchesKey(data, Key.tab)) return false;
+		} else if ((dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) && chatKey(data, dir)) { /* Chat consumed the navigation key. */ }
+		else if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) {
+			const chosen = s.navRects.find((rect) => rect.id === s.sel[s.place]), key = chosen?.scroll ?? scrollKey(c());
+			scrollTo(c(), key, (s.scroll[key] ?? 0) + (matchesKey(data, Key.pageUp) ? -1 : 1) * Math.max(1, (s.scroll[`${key}:rows`] ?? last.h - 4) - 1));
+		}
 		else if (dir) move(s, dir);
-		else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => activate(s.rects.find((r) => r.region === "page" && r.id === s.sel[s.place]), matchesKey(data, Key.tab)));
+		else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) {
+			const rect = s.chatFocus ? s.rects.find((r) => r.message && (r.lane ?? "main") === s.chatFocus && r.id === s.chatMessage?.[scrollKey(c(), s.chatFocus!)])
+				: s.rects.find((r) => r.region === "page" && r.id === s.sel[s.place]);
+			if (rect) run(() => activate(rect, matchesKey(data, Key.tab)));
+		}
 		else if (/^[a-z0-9]$/.test(data)) {
 			const place = PLACES.find(([, label]) => label[0].toLowerCase() === data);
 			if (place) visit(place[0]);
-			else { const option = s.navRects.find((r) => r.key === data); if (option) run(() => activate(option)); }
+			else {
+				const noteActions = `note-action:${selectedNote(c())?.id}:`;
+				const option = s.navRects.find((r) => r.key === data && (s.place !== "notes" || !r.id.startsWith("note-action:") || r.id.startsWith(noteActions)));
+				if (option) run(() => activate(option));
+			}
 		}
 		followNote(); redraw(); return true;
 	}
@@ -252,40 +497,73 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (!/[\x00-\x1f\x7f]/.test(data)) filter.query += data;
 	}
 	function followNote() {
-		const id = s.place === "notes" && s.sel.notes?.startsWith("open:") ? s.sel.notes.slice(5) : undefined;
-		if (id && id !== followed) { followed = id; void shell.showNote(ctx!, id).catch(failed); }
-		else if (!id && followed) { followed = undefined; void shell.clearHighlight().catch(failed); }
+		const id = s.place === "notes" ? selectedNote(c())?.id : undefined;
+		if (id) s.noteId = id;
+		if (id === followed) return;
+		followed = id; s.highlightError = undefined;
+		const state = s, generation = shell.generation;
+		void (id ? shell.showNote(ctx!, id) : shell.clearHighlight()).catch((error) => {
+			if (s !== state || shell.generation !== generation || followed !== id) return;
+			s.highlightError = error instanceof Error ? error.message : String(error); redraw();
+		});
+	}
+	function scrollError(by: number) {
+		if (!s.error) return;
+		const before = s.error.top;
+		s.error.top = Math.max(0, Math.min(before + by, s.error.end));
+		if (s.error.top !== before) scrollbar(c(), "error").activity();
 	}
 	function mouse(event: TuiMouseEvent) {
 		if (foreign || !shell.on) return undefined;
+		if (native() && !s.modal && !s.error && event.y >= 3 && event.y < last.h) return undefined;
 		if (s.error) {
 			const rect = hit(s.rects.filter((r) => r.region === "modal"), event.x, event.y);
-			if (event.type === "wheel") s.error.top = Math.max(0, s.error.top + (event.wheelDelta ?? 0));
-			else if (event.type === "click" && event.button === "left") { if (rect?.id === "opt:0") dismissError(); else if (rect?.id === "modal-scroll") s.error.top = Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.error.end); }
+			if (event.type === "wheel") scrollError(event.wheelDelta ?? 0);
+			else if (event.type === "click" && event.button === "left") { if (rect?.id === "opt:0") dismissError(); else if (rect?.id === "modal-scroll") scrollError(Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.error.end) - s.error.top); }
 			redraw(); return { handled: true };
 		}
-		if (s.prompt && event.type === "click") { toPrompt(false); if (s.place !== "talk") return { handled: true }; }
+		const viewport = !s.modal ? hit(s.navRects.filter((rect) => rect.chat || rect.id.startsWith("viewport:")), event.x, event.y) : undefined;
+		const chat = viewport?.chat ? viewport : undefined;
+		if (chat && (event.type === "wheel" || event.type === "click" && event.button === "left")) { s.chatFocus = chat.lane ?? "main"; s.reveal = false; }
+		else if (!s.modal && event.type === "wheel" && !s.prompt) s.chatFocus = undefined;
+		if (s.prompt && event.type === "click") {
+			const target = hit(s.rects, event.x, event.y);
+			toPrompt(false);
+			if (s.place !== "talk" && target?.region !== "place") return { handled: true };
+		}
 		if (event.type === "wheel") {
 			const by = event.wheelDelta ?? 0;
 			if (isListModal(s.modal)) listScroll(by);
-			else if (s.modal) s.scroll.modal = Math.max(0, (s.scroll.modal ?? 0) + by);
-			else if (listy(c()) || s.place === "notes") move(s, by < 0 ? "up" : "down");
-			else { const side = s.scroll[`${scrollKey(c(), "side")}:left`], key = scrollKey(c(), side !== undefined && event.x >= side ? "side" : "main"); s.scroll[key] = Math.max(0, Math.min((s.scroll[key] ?? 0) + by, s.scroll[`${key}:end`] ?? 0)); }
+			else if (s.modal) scrollTo(c(), "modal", (s.scroll.modal ?? 0) + by);
+			else if (s.place === "notes") { if (!scrollNote(c(), by) && by) moveNote(c(), by < 0 ? -1 : 1); }
+			else if (listy(c()) && by) { s.userScroll = true; move(s, by < 0 ? "up" : "down"); }
+			else { const side = s.scroll[`${scrollKey(c(), "side")}:left`], lane = chat ? chat.lane ?? "main" : side !== undefined && event.x >= side ? "side" : "main", key = viewport?.scroll ?? scrollKey(c(), lane); scrollTo(c(), key, (s.scroll[key] ?? 0) + by); }
 			followNote(); redraw(); return { handled: true };
 		}
 		if (event.type !== "click" || event.button !== "left") return undefined;
 		const rect = hit(s.rects.filter((r) => !s.modal || r.region === "modal"), event.x, event.y);
 		if (rect?.id === "bar" && isListModal(s.modal)) listScroll(Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * (modalOptions(s.modal).length - s.modal.rows)) - s.modal.top);
-		else if (rect?.id === "modal-scroll") s.scroll.modal = Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll["modal:end"]);
-		else if (rect?.id.startsWith("scroll:")) { const key = scrollKey(c(), rect.id.slice(7)); s.scroll[key] = Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll[`${key}:end`]); }
+		else if (rect?.id === "modal-scroll") scrollTo(c(), "modal", Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll["modal:end"]));
+		else if (rect?.id.startsWith("note-scroll:") && s.noteViewport) {
+			const view = s.noteViewport.view;
+			scrollNote(c(), Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.noteViewport.end) - view.scrollTop);
+		}
+		else if (rect?.id.startsWith("scroll:")) { const key = scrollKey(c(), rect.id.slice(7)); scrollTo(c(), key, Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll[`${key}:end`])); }
 		else if (rect?.id.startsWith("field:") && s.modal?.kind === "form") s.modal.field = Number(rect.id.slice(6)) as 0 | 1;
 		else run(() => activate(rect, !!rect?.expand));
 		followNote(); redraw(); return { handled: true };
 	}
-	function render(width: number) { if (!ctx || !tui) return []; last = { w: width, h: chatRows(tui, ctx.ui.getEditorText()) }; const lines = frame(c(width), nav, last.h); queueMicrotask(followNote); return lines; }
-	function show() { activated = true; shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(true); sync(ctx!); redraw(); }
-	function hide() { shell.on = false; s.chatScrollbar.setScrollbar("hidden"); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { s.chatScrollbar.setScrollbar("hidden"); s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restorePrompt?.(); restorePrompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function render(width: number) {
+		if (!ctx || !tui) return [];
+		theme?.refresh(shell.on);
+		last = { w: width, h: rows() };
+		const lines = frame(c(width), nav, last.h, native() ? nativeChatRows(tui) : undefined);
+		queueMicrotask(followNote);
+		return native() && !s.modal && !s.error ? [] : lines;
+	}
+	function show() { start(ctx!); if (!tui) attach(ctx!); shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(false); sync(ctx!); redraw(); }
+	function hide() { shell.on = false; prompt?.native(); s.noteViewport?.view.setScrollbar("hidden"); hideScrollbars(s); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function dispose() { s.noteViewport?.view.setScrollbar("hidden"); hideScrollbars(s); s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
 	permissions.changed = redraw;
 	shell.problem = failed;
@@ -296,33 +574,64 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const ask: Ask = { kind: "ask", title, home: target, questions, tab: 0, answers: questions.map(() => null), done: finish, cancel };
 		s.ask = ask; signal.addEventListener("abort", cancel, { once: true }); if (signal.aborted) cancel(); redraw();
 	});
+	function attach(next: ExtensionContext) {
+		dispose(); ctx = next; s = fresh(); foreign = false; followed = undefined;
+		if (!shell.active || !next.hasUI || next.mode !== "tui") return;
+		next.ui.setWidget("pair-host", (t) => {
+			tui = t; theme = pairTheme(next.ui);
+			const chrome = (width: number) => {
+				if (!shell.on || !native()) return [];
+				theme?.refresh(true);
+				const lines = frame(c(width), nav, Math.max(12, rows()));
+				return lines.slice(0, 3);
+			};
+			restoreChat = boundChat(t, { invalidate() {}, render: chrome, handleMouse: mouse });
+			s.nativeChat = !!restoreChat;
+			handle = t.showOverlay({ invalidate() {}, render, handleMouse: mouse }, { anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
+			handle.setHidden(!shell.on);
+			restoreLayout = watchLayout(t);
+			restoreMouse = watchPromptMouse(t, (event) => { if (shell.on && !foreign && s.modal?.kind !== "work-setup" && event.y >= rows()) toPrompt(true); });
+			return { invalidate() { redraw(); }, render: () => [], dispose };
+		});
+		prompt = pairPrompt(next.ui, () => !s.prompt, () => shell.on && !foreign, promptDock);
+		unsub = next.ui.onTerminalInput((data) => {
+			if (foreign || data === "\x1f") return undefined;
+			// Native completion gets the first Escape; the next one leaves the prompt.
+			if (s.prompt && !s.error && matchesKey(data, Key.escape) && prompt?.isCompleting()) { setTimeout(redraw, 0); return undefined; }
+			if (s.pending?.cancel && matchesKey(data, Key.escape)) { toPrompt(false); return { consume: true }; }
+			if (data === TOGGLE && shell.active) { if (shell.on) hide(); else show(); return { consume: true }; }
+			if (!shell.on || nativeInputFocused(tui!)) return undefined;
+			if (matchesKey(data, Key.ctrl("c"))) {
+				// Fullscreen text selection still owns Copy, ahead of cancellation.
+				const selected = tui as (TUI & { hasActiveSelection?: () => boolean; copyActiveSelectionToClipboard?: () => Promise<boolean> }) | undefined;
+				if (selected?.hasActiveSelection?.() && selected.copyActiveSelectionToClipboard) void selected.copyActiveSelectionToClipboard().catch(failed);
+				else run(() => {
+					if (!next.isIdle()) next.abort();
+					if (!s.modal && !s.error) { filterOf(s).typing = false; toPrompt(true); }
+				});
+				return { consume: true }; // Never fall through to Pi's clear/exit actions.
+			}
+			if (matchesKey(data, Key.enter) && Date.now() < enterAfter) return { consume: true };
+			if (s.modal?.kind === "work-setup" && !s.pending && !s.error) return input(data) ? { consume: true } : undefined;
+			if (s.error) return input(data) ? { consume: true } : undefined;
+			// Keep Shift+Esc as an alias for terminals that already provide it.
+			if ((s.prompt && matchesKey(data, Key.escape)) || (parseKey(data) === "shift+escape" && !s.modal)) { toPrompt(false); return { consume: true }; }
+			if (s.prompt) { setTimeout(redraw, 0); return undefined; }
+			return input(data) ? { consume: true } : undefined;
+		});
+		timer = setInterval(() => {
+			s.frame++;
+			if (shell.on && (shell.runs.serving?.open || shell.runs.pending.length)) redraw();
+		}, 120); timer.unref();
+		redraw();
+	}
 	return {
-		attach(next: ExtensionContext) {
-			dispose(); ctx = next; s = fresh(); foreign = false; followed = undefined; activated = false;
-			if (!next.hasUI || next.mode !== "tui") return;
-			next.ui.setWidget("pair-host", (t) => {
-				tui = t;
-				handle = t.showOverlay({ invalidate() {}, render, handleMouse: mouse }, { anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
-				handle.setHidden(!shell.on);
-				restoreLayout = watchLayout(t);
-				restoreMouse = watchPromptMouse(t, () => { if (shell.on && !foreign) toPrompt(true); });
-				return { invalidate() { redraw(); }, render: () => [], dispose };
-			});
-			restorePrompt = mutePrompt(next.ui, () => shell.on && !s.prompt && !foreign);
-			unsub = next.ui.onTerminalInput((data) => {
-				if (foreign || data === "\x1f") return undefined;
-				if (s.pending?.cancel && matchesKey(data, Key.escape)) { toPrompt(false); return { consume: true }; }
-				if (data === TOGGLE && activated) { if (shell.on) hide(); else show(); return { consume: true }; }
-				if (!shell.on) return undefined;
-				if (s.error) return input(data) ? { consume: true } : undefined;
-				// Pi 1.3's matcher rejects modified Escape; its parser supports it.
-				if (parseKey(data) === "shift+escape" && !s.modal) { toPrompt(false); return { consume: true }; }
-				if (s.prompt) { setTimeout(redraw, 0); return undefined; }
-				if (matchesKey(data, Key.escape) && !next.isIdle() && !s.modal && !filterOf(s).typing) return undefined;
-				return input(data) ? { consume: true } : undefined;
-			});
-			timer = setInterval(() => { s.frame++; if (shell.on && (shell.runs.serving?.open || shell.runs.pending.length)) redraw(); }, 120); timer.unref();
-			redraw();
+		attach,
+		stop() {
+			s.pending?.cancel?.(); close(); dispose();
+			ctx?.ui.setWidget("pair-host", undefined);
+			ctx?.ui.setWidget("pair-permission-input", undefined);
+			s = fresh(); foreign = false; followed = undefined;
 		},
 		dispose, refresh: redraw, error: failed,
 		/** Permission reasons use Pi's real editor, without turning the answer into a model request. */
@@ -337,6 +646,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					if (s === state && generation === shell.generation && (!s.pending || s.pending === pending)) {
 						s.pending = before.pending; s.prompt = before.prompt;
 						next.ui.setWidget("pair-permission-input", undefined);
+						if (answer === undefined) { next.ui.setEditorText(before.text); resolve(undefined); redraw(); return; }
 						setTimeout(() => { if (s === state && generation === shell.generation && s.pending === before.pending) next.ui.setEditorText(before.text); resolve(answer); redraw(); }, 0);
 					} else resolve(answer);
 					redraw();
@@ -348,31 +658,33 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				signal.addEventListener("abort", cancel, { once: true }); if (signal.aborted) cancel(); redraw();
 			});
 		},
-		dialog(active: boolean) { if (active) { promptBeforeDialog = s.prompt; s.prompt = true; } else s.prompt = promptBeforeDialog; foreign = active; redraw(); },
+		dialog(active: boolean) { if (active) { prompt?.native(); promptBeforeDialog = s.prompt; s.prompt = true; } else s.prompt = promptBeforeDialog; foreign = active; redraw(); },
 		get state() { return s; },
 		home: () => shell.on && ctx ? home() : TALK,
 		show, hide,
 		sent,
 		/** Page text is handled; ordinary prompt text remains Pi's input, with its captured home. */
 		typed(text: string): boolean {
+			if (shell.on && s.modal?.kind === "work-setup" && !s.pending) return true;
 			if (!s.pending || text.trimStart().startsWith("/")) return false;
 			const pending = s.pending; s.pending = undefined; toPrompt(false); run(() => pending.submit(text)); return true;
 		},
-		beforeWork(then: () => unknown, cancel: () => void): boolean { if (!shell.subject || styleChosen(shell.work(ctx!.cwd))) return false; run(() => withStyle(then)); if (s.style) s.style.cancel = cancel; return true; },
+		beforeWork(then: () => unknown, cancel: () => void): boolean { if (!shell.subject || styleChosen(shell.work(ctx!.cwd))) return false; run(() => withStyle(then, cancel)); return true; },
 		replied(target: Home) { if (!shell.on || s.modal || s.error || pageKey(s.place, s.task) !== target.key || s.listing[s.place]) { s.unread.add(target.key); } redraw(); },
 		async command(command: ExtensionCommandContext, args: string) {
+			if (!shell.active && !command.isIdle()) throw new Error("Finish or stop the model before starting Pair.");
 			if (args.startsWith("--session ")) {
 				if (!command.isIdle()) throw new Error("Finish or stop the model before opening another session.");
-				const request = JSON.parse(args.slice(10)) as { id: string; last?: boolean; start?: boolean; initial?: string }, item = store.entryOf(command.cwd, request.id);
+				const request = JSON.parse(args.slice(10)) as { id: string; last?: boolean; start?: boolean; ready?: boolean }, item = store.entryOf(command.cwd, request.id);
 				if (!item) throw new Error("This subject is no longer in the Library.");
-				if (request.last && item.sessions.length) return command.switchSession(item.sessions.at(-1)!, { withSession: async (next) => { await next.sendUserMessage("/pair", { expandPromptTemplates: true }); } });
-				return command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(`/pair${request.start ? ` --start${request.initial ? ` ${JSON.stringify(request.initial)}` : ""}` : ""}`, { expandPromptTemplates: true }); } });
+				if (request.last && item.sessions.length) return command.switchSession(item.sessions.at(-1)!, { withSession: async (next) => { await next.sendUserMessage("/pair:start", { expandPromptTemplates: true }); } });
+				return command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(`/pair:start${request.ready ? " --ready" : request.start ? " --start" : ""}`, { expandPromptTemplates: true }); } });
 			}
 			show();
-			if ((args === "--start" || args.startsWith("--start ")) && shell.subject) {
+			if (args === "--ready" && shell.subject) { startItem(shell.entry(command.cwd)!, "work"); ready(); return; }
+			if (args === "--start" && shell.subject) {
 				const item = shell.entry(command.cwd)!; startItem(item);
 				if (item.onPlan) dispatch(shell.load(command.cwd).goal, { key: "plan", label: `Plan · ${item.title}`, place: "plan" }, "plan", { subject: item.id, step: "discuss" }, "Outline the plan");
-				else if (args.startsWith("--start ")) { const initial: unknown = JSON.parse(args.slice(8)); if (typeof initial !== "string") throw new Error("Invalid work request."); withStyle(() => dispatch(initial)); }
 				return;
 			}
 			if (args.trim()) {

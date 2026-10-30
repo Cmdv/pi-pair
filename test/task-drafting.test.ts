@@ -1,0 +1,67 @@
+/** Draft readiness is distinct from approval and updates per successful task save, not per model turn. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { addTasks, checkPlan, markdown, newPlan, stateOf, workable, writeTask } from "../src/core/plan.ts";
+import { defaultSettings } from "../src/core/settings.ts";
+import { Shell } from "../src/shell.ts";
+import { WAVE } from "../src/view/paint.ts";
+import { taskStatus } from "../src/view/plan.ts";
+import type { Ctx } from "../src/view/state.ts";
+import { call, harness, KEY } from "./fixtures/shell.ts";
+
+const outline = () => addTasks(newPlan("Flow", "Build it"), ["First", "Second"]);
+
+test("saved task text means ready to discuss, never implicit approval or implementation authority", () => {
+	let plan = outline(); assert.equal(stateOf(plan.tasks[0]), "drafting");
+	plan = writeTask(plan, "1", { research: "Useful finding" }); assert.equal(stateOf(plan.tasks[0]), "drafting");
+	plan = writeTask(plan, "1", { text: "The first outcome" }); assert.equal(stateOf(plan.tasks[0]), "ready");
+	plan = writeTask(plan, "2", { text: "The second outcome", questions: [{ q: "Which direction?" }] });
+	plan = checkPlan(JSON.parse(JSON.stringify(plan)));
+	assert.ok(plan.tasks.every((task) => stateOf(task) === "ready")); assert.equal(workable(plan), false);
+	assert.match(markdown(plan), /First \(ready\)/); assert.ok(plan.tasks.every((task) => !task.brief && !task.approved));
+	plan = writeTask(plan, "1", { text: " " }); assert.equal(stateOf(plan.tasks[0]), "drafting");
+});
+
+test("a scoped task stops its Wave after a successful save even while the planning turn continues", () => {
+	const shell = new Shell({} as ExtensionAPI); shell.subject = "plan:flow";
+	const run = shell.runs.create("plan", "Refine it", { subject: shell.subject, task: "1", step: "discuss" }, defaultSettings());
+	shell.runs.serve(shell.runs.deliver({ id: run.id, text: run.text }));
+	const c = { shell, s: { frame: 0, unread: new Set<string>() } } as unknown as Ctx;
+	const task = writeTask(outline(), "1", { text: "A saved task" }).tasks[0];
+	assert.equal(taskStatus(c, task).glyph, WAVE[0]);
+	run.planWritten.add("1"); assert.match(taskStatus(c, task).word, /ready to discuss/);
+	assert.ok(!WAVE.includes(taskStatus(c, task).glyph));
+	run.planWritten.delete("1"); assert.equal(taskStatus(c, task).glyph, WAVE[0], "another write shows the loader again");
+	run.close(); assert.match(taskStatus(c, task).word, /ready to discuss/);
+	assert.equal(taskStatus(c, outline().tasks[1]).word, "waiting for draft", "interruption cannot leave an endless loader");
+});
+
+test("outline cards animate independently, become readable after each save, and survive interruption without approval", async (t) => {
+	const h = await harness(t, { seed: false, permissionConfig: { permission: { "*": "deny" } } });
+	h.click("New plan"); for (const ch of "Wave plan") h.key(ch); h.key(KEY.tab); for (const ch of "Build the flow") h.key(ch);
+	const first = h.block("release", [call("first-draft", "pair_plan_write", { kind: "task", id: "1", text: "The first saved outcome" })]);
+	const second = h.block("release", [call("second-draft", "pair_plan_write", { kind: "task", id: "2", text: "The second saved outcome" })]);
+	const finish = h.block("abort");
+	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["First", "Second"] })], first.step, second.step, finish.step];
+	h.key(KEY.enter);
+	try {
+		await first.entered;
+		assert.equal(h.result("names").isError, false); assert.match(h.text(), /0 drafted/); assert.match(h.text(), /0 of 2 approved/);
+		assert.ok(WAVE.some((glyph) => h.text().includes(glyph)));
+		const before = h.text(), renders = h.state.renders;
+		await new Promise((resolve) => setTimeout(resolve, 160));
+		assert.ok(h.state.renders > renders); assert.notEqual(h.text(), before);
+		first.release(); await second.entered;
+		assert.equal(h.result("first-draft").isError, false); assert.match(h.text(), /1 drafted/); assert.match(h.text(), /0 of 2 approved/);
+		h.click("1  First"); assert.match(h.text(), /ready to discuss/); assert.match(h.text(), /The first saved outcome/);
+		h.key("b"); assert.ok(WAVE.some((glyph) => h.text().includes(glyph)), "unfinished card keeps animating while the first is readable");
+		second.release(); await finish.entered;
+		assert.equal(h.result("second-draft").isError, false); assert.match(h.text(), /2 drafted/);
+		assert.match(h.text(), /0 of 2 approved/); assert.match(h.text(), /░{10}/);
+		assert.match(h.text(), /0 ready to work/); assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)));
+		assert.equal(h.dialogText(), "", "Pair tools do not show permission prompts even with deny rules");
+	} finally { first.release(); second.release(); await h.session.abort(); await h.turn(); }
+	h.click("1  First"); assert.match(h.text(), /ready to discuss/); assert.doesNotMatch(h.text(), /waiting for draft/);
+	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
+});

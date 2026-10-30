@@ -1,47 +1,52 @@
 /** Headless render-and-key paths, using the real view and Pi lifecycle rather than the replaced menu model. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { backgroundAnsi, visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import * as store from "../src/core/store.ts";
 import { findTask, writeTask } from "../src/core/plan.ts";
 
-test("launch and Chat routing keep prompt focus, Pair colour and an auto-hiding scrollbar", async (t) => {
+test("the native prompt owns focus and destination cues, not the Pair footer", async (t) => {
+	const h = await harness(t, { seed: false }); h.key("c");
+	for (const [key, cue] of [["i", "Esc Back"], [KEY.esc, "i Write"]]) {
+		h.key(key);
+		for (const width of [38, 42, 64, 80, 129, 130]) {
+			assert.ok(h.text(width).includes(`${cue} · Send to Chat`), "native prompt keeps its focus cue and destination");
+			assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
+			assert.ok(!h.draw(width).join("\n").includes(cue), "Pair does not duplicate prompt hints");
+		}
+	}
+	h.key("h"); h.key("f"); assert.match(h.text(), /to filter/);
+	h.key(KEY.esc); h.key("k"); assert.match(h.text(), /Everywhere/);
+	assert.deepEqual(h.errors, []);
+});
+
+test("launch starts in Pair; native Chat preserves routing, prompt focus and native scrolling", async (t) => {
 	const h = await harness(t, { pairOn: false, startPair: true, editor: true, seed: false });
-	await until(() => h.state.focus.at(-1) === false, "startup composer");
-	assert.match(h.text(), /Shift\+Esc back to Pair/);
+	await until(() => h.state.focus.at(-1) === true, "startup navigation");
+	assert.match(h.text(), /i Write/);
+	h.key("i"); assert.match(h.text(), /Esc Back/);
+	await until(() => h.state.focus.at(-1) === false, "explicit composer focus");
 	assert.equal(h.key("a"), false);
 	const blocked = h.block("release"); h.state.script = [blocked.step];
 	const running = h.session.prompt("Open Chat from Home");
 	try {
 		await blocked.entered;
-		assert.match(h.text(), /\[Chat\]/); assert.match(h.text(), /Shift\+Esc back to Pair/);
+		assert.match(h.text(), /\[Chat\]/); assert.match(h.text(), /Esc Back/);
 		await h.session.prompt("Queued follow-up");
 		assert.equal(h.state.focus.at(-1), false);
 	} finally { blocked.release(); await running; await h.turn(); }
-	const userBg = backgroundAnsi(h.theme.colors.userMessageBg, h.theme.getColorMode());
-	assert.ok(h.draw().slice(2, -1).some((line) => line.includes(userBg)), "user prompts have a background");
-	assert.doesNotMatch(h.draw().join("\n"), /\x1b\]133;/, "embedded messages do not emit shell prompt zones");
 	await h.say("Markdown", [{ type: "text", text: "**Bold answer**\n\n```ts\nconst answer = 42;\n```" }]);
 	assert.match(h.text(), /Bold answer/); assert.doesNotMatch(h.text(), /\*\*Bold answer\*\*/);
 	await h.say("Read a missing file", [call("missing", "read", { path: "missing.txt" })]);
-	const errorBg = backgroundAnsi(h.theme.colors.toolErrorBg, h.theme.getColorMode());
-	assert.ok(h.draw().every((line) => !line.includes(errorBg)), "tools stay compact without coloured boxes");
-	assert.match(h.text(), /✗ read missing\.txt/);
+	assert.match(h.text(), /missing\.txt/); assert.equal(h.result("missing").isError, true);
 	assert.doesNotMatch(h.text(), /⇥ expand|⇥ collapse/);
 	await h.say("Long reply", [{ type: "text", text: Array.from({ length: 70 }, (_, i) => `Reply line ${i}`).join("\n\n") }]);
-	const composer = h.draw(), header = composer.slice(0, 2);
-	const thumb = () => h.draw().slice(2, -1).some((line) => line.includes(h.theme.fg("scrollbarThumb", "┃")));
-	assert.equal(thumb(), false, "following streamed content does not reveal the scrollbar");
-	h.key(KEY.focus);
-	assert.deepEqual(h.draw().slice(0, 2), header, "only the prompt fades, never Pair");
-	assert.equal(thumb(), false, "leaving the prompt does not reveal the scrollbar");
-	h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: -6 });
-	assert.equal(thumb(), true, "user scrolling reveals the scrollbar");
-	const renders = h.state.renders;
-	await new Promise((resolve) => setTimeout(resolve, 1100));
-	assert.ok(h.state.renders > renders, "idle scrollbar expiry requests a repaint");
-	assert.equal(thumb(), false, "Pi's one-second auto-hide applies even away from the bottom");
+	const header = h.draw().slice(0, 3); h.key(KEY.focus);
+	assert.deepEqual(h.draw().slice(0, 3), header, "only the prompt fades, never Pair");
+	assert.equal(h.mouse({ type: "wheel", x: 5, y: 8, wheelDelta: -6 }), undefined, "Pi owns the native body wheel");
+	const bottom = h.text(); h.screen.getPrimaryScrollView().scrollBy(-10);
+	assert.notEqual(h.text(), bottom); h.screen.getPrimaryScrollView().scrollToEnd(); assert.match(h.text(), /Reply line 69/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -51,16 +56,15 @@ test("Chat's c key takes priority over actions; Close moves to e", async (t) => 
 	h.key("p"); h.key("e"); await h.turn(); assert.equal(h.plan().closed, true);
 });
 
-test("a whole tool row expands on the first click from the composer and Tab collapses it", async (t) => {
+test("native tool content has no duplicate Pair expansion controls or body mouse capture", async (t) => {
 	const h = await harness(t, { seed: false });
 	await h.say("Read the file", [call("clickable", "read", { path: "a.txt" })]);
-	assert.doesNotMatch(h.text(), /before/);
-	h.key("i");
-	const y = h.text().split("\n").findIndex((line) => line.includes("✓ read a.txt"));
-	assert.ok(y >= 0);
-	h.mouse({ type: "click", button: "left", x: 120, y }); await h.turn();
-	assert.match(h.text(), /before/);
-	h.key(KEY.tab); assert.doesNotMatch(h.text(), /before/);
+	assert.match(h.text(), /before/); assert.doesNotMatch(h.text(), /⇥ expand|⇥ collapse/);
+	h.key("i"); const y = h.text().split("\n").findIndex((line) => line.includes("a.txt")); assert.ok(y >= 3);
+	assert.equal(h.mouse({ type: "click", button: "left", x: 120, y }), undefined);
+	assert.equal(h.key(KEY.tab), false, "completion belongs to the native prompt");
+	assert.equal(h.key("a"), false, "body clicks do not silently give Pair navigation focus");
+	h.key(KEY.esc); assert.equal(h.key("\x0f"), false, "native tool expansion shortcut passes through");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -72,7 +76,7 @@ test("multiline tool summaries cannot spill into the footer or prompt while scro
 		const rows = h.draw();
 		assert.ok(rows.every((line) => !/[\t\r\n]/.test(line)), "every returned row is exactly one physical terminal row");
 		assert.ok(rows.every((line) => visibleWidth(line) <= 130));
-		assert.match(h.text().split("\n").at(-1)!, /sends to Chat/);
+		assert.match(h.text(), /Send to Chat/);
 	};
 	validRows(); h.key("i"); validRows(); h.key(KEY.focus); validRows();
 	h.key(KEY.tab); validRows();
@@ -81,22 +85,23 @@ test("multiline tool summaries cannot spill into the footer or prompt while scro
 	assert.deepEqual(h.errors, []);
 });
 
-test("i composes, Shift+Esc returns without toggling, Esc stays Pi's at the root, and Chat leaves keys alone", async (t) => {
+test("i opens the prompt, Esc returns with its draft, and hidden Pair leaves both cancellation keys alone", async (t) => {
 	const h = await harness(t, { seed: false });
 	h.state.editorText = "my unsent draft";
 	assert.equal(h.key("\x1f"), false); // Pi's Ctrl+-/undo is never taken as Ctrl+/.
-	h.key("/"); assert.doesNotMatch(h.text(), /back to Pair/, "slash no longer opens the prompt");
+	h.key("/"); assert.doesNotMatch(h.text(), /Esc Back/, "slash does not open the prompt");
 	assert.equal(h.key("i"), true);
-	assert.match(h.text(), /Shift\+Esc back to Pair/); assert.equal(h.state.editorText, "my unsent draft");
-	assert.equal(h.key(KEY.focus), true);
-	assert.doesNotMatch(h.text(), /back to Pair/);
+	assert.match(h.text(), /Esc Back/); assert.equal(h.state.editorText, "my unsent draft");
+	assert.equal(h.key(KEY.esc), true);
+	assert.match(h.text(), /i Write/);
 	h.key("k"); assert.match(h.text(), /Everywhere/); h.key(KEY.esc);
-	assert.equal(h.key(KEY.esc), false, "Esc on Home is Pi's");
-	assert.equal(h.key(KEY.esc), false, "a second Esc stays Pi's for its session tree");
-	h.key(KEY.focus); assert.doesNotMatch(h.text(), /back to Pair/, "Shift+Esc has a fixed destination");
+	assert.equal(h.key(KEY.esc), true, "Esc on Home stays in Pair");
+	assert.equal(h.key(KEY.esc), true, "a second Esc cannot reach Pi's abort or session tree");
+	h.key(KEY.focus); assert.doesNotMatch(h.text(), /Esc Back/, "Shift+Esc remains an alias");
 	h.key("i"); h.key(KEY.toggle);
-	assert.equal(h.shown(), false); assert.equal(h.key(KEY.focus), false); assert.equal(h.key("h"), false);
-	h.key(KEY.toggle); assert.equal(h.shown(), true);
+	assert.equal(h.shown(), false);
+	for (const key of [KEY.esc, "\x03", KEY.focus, "h"]) assert.equal(h.key(key), false);
+	h.key(KEY.toggle); assert.equal(h.shown(), true); assert.match(h.text(), /i Write/);
 	assert.equal(h.state.editorText, "my unsent draft");
 	assert.deepEqual(h.errors, []);
 });
@@ -107,42 +112,46 @@ test("focus reports follow composing, filters, modals and hidden Chat; sending n
 	await navigation(true);
 	h.state.editorText = "retained draft";
 	h.key("i"); await navigation(false);
-	for (const escape of [KEY.focus, "\x1b[27;2;27~", "\x1b[27;2:1u"]) {
+	for (const escape of [KEY.esc, "\x1b[27u", KEY.focus, "\x1b[27;2;27~", "\x1b[27;2:1u"]) {
 		assert.equal(h.key(escape), true); await navigation(true);
 		assert.equal(h.state.editorText, "retained draft");
 		h.key("i"); await navigation(false);
 	}
 	h.key(KEY.focus); await navigation(true);
 	h.key("b"); h.key("f"); await navigation(false); h.key("i");
-	assert.doesNotMatch(h.text(), /back to Pair/, "i remains literal filter input");
+	assert.doesNotMatch(h.text(), /Esc Back/, "i remains literal filter input");
 	h.key(KEY.esc); await navigation(true);
 	h.key("k"); await navigation(false); h.key(KEY.esc); await navigation(true);
-	h.key(KEY.toggle); await navigation(false); h.key(KEY.toggle); await navigation(false);
+	h.key(KEY.toggle); await navigation(false); h.key(KEY.toggle); await navigation(true);
 	h.key(KEY.focus); await navigation(true);
 	const blocked = h.block("release");
 	h.key("i"); h.state.script = [blocked.step];
 	const running = h.session.prompt("Discuss the plan");
 	try {
 		await blocked.entered; await navigation(false);
-		assert.match(h.text(), /back to Pair/, "sending stays in the composer");
+		assert.match(h.text(), /Esc Back/, "sending stays in the composer");
 		await h.session.prompt("Queue another message"); await navigation(false);
-		assert.match(h.text(), /back to Pair/, "queueing also stays in the composer");
+		assert.match(h.text(), /Esc Back/, "queueing also stays in the composer");
 		h.key(KEY.focus); await navigation(true);
-		assert.equal(h.key(KEY.esc), false, "a running model receives Escape, even on a child page");
+		assert.equal(h.key(KEY.esc), true, "a running model does not receive Escape from Pair navigation");
+		assert.equal(h.key(KEY.esc), true, "Escape stays in Pair even after reaching the list");
+		h.key("i"); await navigation(false);
+		assert.equal(h.key(KEY.esc), true, "Escape in the prompt returns to Pair, not Pi's abort");
+		await navigation(true); assert.equal(h.session.isIdle, false, "Escape never stops the model");
 		h.key("i"); await navigation(false);
 	} finally { blocked.release(); await running; await h.turn(); }
 	await navigation(false);
-	assert.match(h.text(), /back to Pair/, "finishing does not steal composer focus either");
+	assert.match(h.text(), /Esc Back/, "finishing does not steal composer focus either");
 	assert.deepEqual(h.errors, []);
 });
 
 test("the overlay follows Pi's chat rows and empty spacer, survives narrow/short resizes, and leaves status rows visible", async (t) => {
 	const h = await harness(t);
-	for (const place of ["h", "p", "w", "l", "t", "o"]) {
+	for (const place of ["h", "p", "w", "l", "c", "o"]) {
 		h.key(place);
 		for (const width of [42, 64, 80, 100, 130]) for (const rows of [8, 16, 30, 48]) {
 			h.resize(rows); const lines = h.draw(width);
-			assert.equal(lines.length, rows);
+			assert.ok(lines.length >= rows && lines.length <= rows + 1, `native blank dock spacer: ${place} ${width}×${rows} gave ${lines.length}`);
 			assert.ok(lines.every((line) => visibleWidth(line) <= width));
 		}
 	}
@@ -176,26 +185,26 @@ test("foreign extension dialogs receive keys and restore the view's focus withou
 	const h = await harness(t, { editor: true, extensions: [(pi) => pi.registerCommand("foreign", { description: "A dialog", handler: async (_args, ctx) => { await ctx.ui.custom(() => ({ invalidate() {}, render: () => ["Other extension"] })); } })] });
 	h.state.editorText = "retained";
 	const dialog = h.session.prompt("/foreign");
-	await until(() => h.text().includes("Shift+Esc back to Pair"), "foreign prompt event");
 	await until(() => h.state.focus.at(-1) === false, "dialog disables Emacs leader");
-	assert.equal(h.key("h"), false); assert.equal(h.key(KEY.focus), false);
+	for (const key of ["h", KEY.focus, KEY.esc, "\x03"]) assert.equal(h.key(key), false);
 	h.finishDialog(); await dialog; await h.turn();
 	await until(() => h.state.focus.at(-1) === true, "dialog restores Emacs leader");
-	assert.doesNotMatch(h.text(), /back to Pair/);
+	assert.doesNotMatch(h.text(), /Esc Back/);
 	assert.equal(h.key("h"), true); assert.equal(h.state.editorText, "retained");
 });
 
-test("first-work style asks once, cancellation restores text, accepting dispatches once, and TDD keeps its saved run choice", async (t) => {
+test("first-work profile is modal, cancellation restores text, confirming sends once, and TDD keeps its saved run choice", async (t) => {
 	const h = await harness(t, { style: false });
 	await h.say("keep these words");
-	assert.match(h.text(), /Start with this style/); assert.equal(h.state.contracts.length, 0);
-	h.key(KEY.esc); assert.equal(h.state.editorText, "keep these words");
+	assert.match(h.text(), /Work setup/); assert.equal(h.state.contracts.length, 0);
+	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Work setup/);
+	assert.equal(h.state.editorText, "keep these words");
 	assert.equal(h.state.contracts.length, 0);
 	await h.say("do this work");
-	await h.pick("Start with this style");
+	await h.pick("Save profile");
 	assert.equal(h.state.contracts.length, 1); assert.equal(h.work().styleChosen, true);
 	await h.say("continue"); assert.equal(h.state.contracts.length, 2);
-	h.key("o"); h.key("2");
+	h.key(KEY.focus); h.key("o"); h.key("2");
 	h.click("Before implementation (TDD)");
 	assert.equal(h.work().settings.create, "tdd"); assert.equal(h.work().settings.run, "handback");
 	h.click("Only when asked", true);
@@ -222,13 +231,10 @@ test("long reviews and Keys open at the top, page with arrows, and do not snap b
 	assert.deepEqual(h.errors, []);
 });
 
-test("page lists share the scrollbar; closed lists keep their own filter and wheel does not wrap", async (t) => {
+test("closed lists keep their own filter and wheel does not wrap", async (t) => {
 	const h = await harness(t, { seed: false });
 	const items = Array.from({ length: 40 }, (_, i) => store.createWork(h.cwd, `Extra ${String(i).padStart(2, "0")}`));
 	h.resize(16); h.draw();
-	h.mouse({ type: "click", button: "left", x: 128, y: 14 });
-	assert.match(h.text(), /New work/); assert.doesNotMatch(h.text(), /Welcome back/);
-	assert.equal(h.text(), h.text());
 	for (const item of items) store.updateEntry(h.cwd, item.id, { open: false });
 	h.key("1"); assert.match(h.text(), /of 40/);
 	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); const bottom = h.text();
@@ -250,20 +256,20 @@ test("a different subject uses a real replacement session and its linked last se
 	assert.ok(store.entryOf(h.cwd, other.id)!.sessions.includes(h.session.sessionFile!));
 	h.key("h"); h.click("Flow"); h.click("Its last session");
 	await until(() => h.session.sessionFile === first && h.shown(), "last subject session"); await h.turn();
-	h.key(KEY.focus); h.key("w"); assert.match(h.text(), /First/); assert.match(h.text(), /Keep the original conversation/);
+	h.key(KEY.focus); h.key("w"); h.click("1  First"); assert.match(h.text(), /First/); assert.match(h.text(), /Keep the original conversation/);
 	assert.deepEqual(store.entryOf(h.cwd, "plan:flow")!.sessions, [first]); assert.deepEqual(h.errors, []);
 });
 
-test("a new work carries its whole first request to its own session, once, after the style is accepted", async (t) => {
-	const h = await harness(t); await h.say("Previous subject"); const first = h.session.sessionFile;
-	h.key("h"); h.click("New work"); await h.session.prompt("Work title\nKeep this second line too.");
-	h.click("Open it in a new session");
-	await until(() => h.session.sessionFile !== first && h.text().includes("Start with this style"), "new work's style");
-	await h.pick("Start with this style");
+test("a new work opens its own session ready for the first prompt, without sending its name", async (t) => {
+	const h = await harness(t); await h.say("Previous subject"); const first = h.session.sessionFile, calls = h.state.contracts.length;
+	h.key("h"); h.click("New work"); for (const ch of "Work title") h.key(ch);
+	h.click("Without a plan"); h.click("Continue to profile"); h.click("Start work");
+	await until(() => h.session.sessionFile !== first && h.text().includes("Write your first prompt"), "new work ready"); await h.turn();
 	const entry = store.entries(h.cwd).find((item) => !item.onPlan)!;
 	assert.equal(entry.title, "Work title"); assert.equal(entry.kind, "work");
-	h.key("c"); assert.match(h.text(), /Keep this second line too/);
-	assert.equal(h.session.messages.filter((message: any) => message.role === "custom" && message.content === "Work title\nKeep this second line too.").length, 1);
+	assert.equal(h.state.contracts.length, calls); assert.equal(h.session.messages.filter((message) => message.role === "user").length, 0);
+	await h.say("My actual first request\nKeep this second line too.");
+	assert.equal(h.state.contracts.length, calls + 1); assert.match(h.text(), /Keep this second line too/);
 	assert.deepEqual(h.errors, []);
 });
 

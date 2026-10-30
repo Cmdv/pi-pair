@@ -13,10 +13,15 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const said = (text: string) => ({ type: "text", text });
 const reviewPolicy = { permission: { "*": "allow" as const }, yoloMode: false, reviewEdits: true };
 const commandPolicy = { permission: { "*": "allow" as const, bash: "ask" as const }, yoloMode: false, reviewEdits: false };
+async function hiddenPair(t: Parameters<typeof harness>[0], options: Parameters<typeof harness>[1] = {}) {
+	const h = await harness(t, { ...options, pairOn: false });
+	await h.command("/pair:start"); h.key(KEY.toggle);
+	return h;
+}
 const request = (): PermissionRequest => ({ tool: "bash", what: "printf hello", home: "Task 4", task: true, why: "Check it.", input: { command: "printf hello" }, parts: [], trusted: true, count: () => 1,
 	checks: [{ surface: "bash", value: "printf hello", patterns: ["printf hello"], result: { toolName: "bash", state: "ask", source: "bash", origin: "global", matchedPattern: "*" } }] });
 
-test("ACP context tools use normal JSON policy without granting delegation or file-write authority", async (t) => {
+test("ACP and other extension tools use JSON policy regardless of provenance; native writes and ACP file exports stay guarded", async (t) => {
 	for (const action of ["allow", "deny"] as const) await t.test(action, async (t) => {
 		const executions: string[] = [];
 		const h = await harness(t, { permissionConfig: { permission: { "*": "allow", compress: action }, yoloMode: true }, extensions: [(pi) => {
@@ -35,14 +40,14 @@ test("ACP context tools use normal JSON policy without granting delegation or fi
 		assert.equal(h.result("context").isError, action === "deny");
 		if (action === "deny") assert.match(JSON.stringify(h.result("context")), /Permission denied: compress/);
 		assert.equal(h.result("restore").isError, false); assert.equal(h.result("status").isError, false);
-		for (const id of ["export", "delegate", "unknown", "edit"]) assert.equal(h.result(id).isError, true);
+		for (const id of ["export", "edit"]) assert.equal(h.result(id).isError, true);
+		for (const id of ["delegate", "unknown"]) assert.equal(h.result(id).isError, false);
 		assert.match(JSON.stringify(h.result("export")), /omit toFile/);
 		assert.equal(h.read("a.txt"), "before\n");
-		assert.deepEqual(executions, action === "allow" ? ["compress", "decompress", "acp_status"] : ["decompress", "acp_status"]);
+		assert.deepEqual(executions, [...(action === "allow" ? ["compress"] : []), "decompress", "acp_status", "acp_delegate", "unclassified_tool"]);
 		assert.ok(h.state.tools[0].includes("compress")); assert.ok(h.state.tools[0].includes("decompress"));
-		assert.ok(!h.state.tools[0].includes("acp_delegate"));
-		const warning = h.notices.filter((text) => text.startsWith("Pair compatibility warning")).join("\n");
-		assert.match(warning, /acp_delegate/); assert.doesNotMatch(warning, /compress|acp_status/);
+		assert.ok(h.state.tools[0].includes("acp_delegate")); assert.ok(h.state.tools[0].includes("unclassified_tool"));
+		assert.equal(h.notices.some((text) => text.startsWith("Pair compatibility warning")), false);
 		await h.command("/add-acp-context-tool");
 		await h.say("Search context", [call("late", "search_context")]);
 		assert.equal(h.result("late").isError, false); assert.ok(h.state.tools.at(-1)!.includes("search_context"));
@@ -50,43 +55,46 @@ test("ACP context tools use normal JSON policy without granting delegation or fi
 	});
 });
 
-test("unsupported extension tools warn once before Pair runs, stay blocked, and work again outside Pair", async (t) => {
+test("unconfigured extension tools ask rather than block, including late registrations; explicit denies and Pair stop still apply", async (t) => {
 	let executions = 0;
-	const h = await harness(t, { pairOn: false, extensions: [(pi) => {
+	const notifications: string[] = [];
+	const h = await harness(t, { pairOn: false, permissionConfig: { reviewEdits: false, promptNotifications: ["bell", "osc9", "osc777"] }, extensions: [(pi) => {
 		const register = (name: string) => pi.registerTool({ name, label: name, description: "An external context tool", parameters: Type.Object({}),
 			execute: async () => { executions++; return { content: [{ type: "text", text: "Context managed." }], details: undefined }; } });
 		register("compress"); register("acp_status");
-		pi.on("before_agent_start", (_event, ctx) => { ctx.ui.select = async () => { throw new Error("Compatibility warnings must not block on a dialog."); }; });
 		pi.registerCommand("add-context-tool", { description: "Register a context tool late", handler: async () => { register("search_context"); } });
 	}] });
-	const warnings = () => h.notices.filter((title) => title.startsWith("Pair compatibility warning"));
+	h.screen.terminal.write = (data: string) => notifications.push(data);
 	await h.say("Ordinary Pi", [call("ordinary-context", "compress")]);
-	assert.equal(h.result("ordinary-context").isError, false); assert.deepEqual(warnings(), []);
-	await h.command("/pair"); h.key(KEY.focus); h.key("w");
-	await h.say("A Pair request", [call("blocked-context", "compress")]);
-	assert.equal(h.result("blocked-context").isError, true); assert.equal(executions, 1);
-	assert.equal(warnings().length, 1); assert.match(warnings()[0], /compress, acp_status/);
-	assert.match(warnings()[0], /Task-scoped requests/);
-	assert.doesNotMatch(warnings()[0], /Close Pair/);
-	assert.ok(!h.state.tools.at(-1)!.includes("compress"));
-	assert.doesNotMatch(h.text(), /extension tools unavailable/);
-	await h.say("Another Pair request"); assert.equal(warnings().length, 1);
-	await h.command("/add-context-tool");
-	await h.say("A newly registered tool", [call("blocked-search", "search_context")]);
-	assert.equal(h.result("blocked-search").isError, true); assert.equal(executions, 1);
-	assert.equal(warnings().length, 2); assert.match(warnings()[1], /search_context/);
-	h.key(KEY.toggle);
+	assert.equal(h.result("ordinary-context").isError, false); assert.equal(notifications.length, 0);
+	await h.command("/pair:start"); h.key(KEY.focus); h.key("w");
+	for (const [id, name, approve] of [["asked-context", "compress", true], ["declined-context", "compress", false], ["late-context", "search_context", true]] as const) {
+		if (name === "search_context") await h.command("/add-context-tool");
+		h.state.script = [[call(id, name)]];
+		const pending = h.session.prompt("Manage context");
+		await until(() => h.dialogText().includes("⚠ asking"));
+		assert.match(h.dialogText(), new RegExp(name)); assert.ok(h.state.tools.at(-1)!.includes(name));
+		await sleep(ARM_MS + 30); h.key(approve ? KEY.enter : KEY.esc); await pending; await h.turn();
+		assert.equal(h.result(id).isError, !approve);
+	}
+	assert.equal(executions, 3); assert.equal(notifications.length, 9);
+	assert.equal(notifications[0], "\x07"); assert.match(notifications[1], /Session .*: compress/);
+	writeFileSync(join(h.agentDir, "extensions/pi-pair/config.json"), JSON.stringify({ permission: { "*": "allow", compress: "deny" } }));
+	await h.say("A denied tool", [call("denied-context", "compress")]);
+	assert.match(JSON.stringify(h.result("denied-context")), /Permission denied: compress/); assert.equal(executions, 3);
+	assert.equal(h.notices.some((text) => text.startsWith("Pair compatibility warning")), false);
+	await h.command("/pair:stop");
 	await h.say("Ordinary Pi again", [call("restored-context", "compress")]);
-	assert.equal(h.result("restored-context").isError, false); assert.equal(executions, 2);
-	assert.equal(warnings().length, 2); assert.deepEqual(h.errors, []);
+	assert.equal(h.result("restored-context").isError, false); assert.equal(executions, 4); assert.deepEqual(h.errors, []);
 });
 
 test("Talk keeps ordinary Pi tools and diff approvals without a task contract or read-before-write rule", async (t) => {
 	let executions = 0;
-	const h = await harness(t, { permissionConfig: reviewPolicy, extensions: [(pi) => {
+	const h = await harness(t, { editor: true, permissionConfig: reviewPolicy, extensions: [(pi) => {
 		pi.registerTool({ name: "compress", label: "compress", description: "External context tool", parameters: Type.Object({}),
 			execute: async () => { executions++; return { content: [{ type: "text", text: "Context managed." }], details: undefined }; } });
 	}] });
+	h.state.bridgeGate = async (method) => { if (method === "diff_close") throw new Error("Bridge request timed out."); };
 	h.key("c"); h.setSettings({ driver: "user" });
 	h.state.script = [[call("talk-context", "compress"), call("talk-write", "write", { path: "a.txt", content: "Talk edit\n" })], [said("Finished.")]];
 	const pending = h.session.prompt("Make a change from Talk");
@@ -95,6 +103,7 @@ test("Talk keeps ordinary Pi tools and diff approvals without a task contract or
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
 	assert.equal(executions, 1); assert.equal(h.result("talk-write").isError, false);
 	assert.equal(h.read("a.txt"), "Talk edit\n"); assert.deepEqual(h.state.contracts, []);
+	assert.ok(h.notices.some((text) => /cleanup failed.*decision was kept/.test(text)));
 	assert.equal(h.notices.some((text) => text.startsWith("Pair compatibility warning")), false);
 	assert.deepEqual(h.errors, []);
 });
@@ -106,33 +115,58 @@ test("Pair's own tools and built-ins do not trigger an extension compatibility w
 	assert.deepEqual(h.errors, []);
 });
 
-test("permission keys arm for 500ms, never use letters, and editable Always rearms before saving its visible scope", async (t) => {
+test("permission keys arm for 500ms, confirm hotkeys, and editable Always rearms before saving its visible scope", async (t) => {
 	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
 	const prompt = new PermissionPrompt(request(), h.theme, (answer) => answers.push(answer), () => now);
-	prompt.renderContent(100, 24); prompt.handleInput(KEY.enter); now = ARM_MS - 1; prompt.handleInput(KEY.esc); assert.deepEqual(answers, []);
-	now = ARM_MS; prompt.handleInput("y"); assert.deepEqual(answers, []);
+	prompt.renderContent(100, 24); prompt.handleInput(KEY.enter); now = ARM_MS - 1; prompt.handleInput(KEY.esc); assert.equal(answers.length, 0);
+	now = ARM_MS; prompt.handleInput("y"); assert.equal(answers.length, 0);
 	prompt.handleInput(KEY.down); prompt.handleInput(KEY.down); prompt.handleInput(KEY.enter);
 	let lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in: this directory/);
-	prompt.handleInput(KEY.enter); assert.deepEqual(answers, []);
+	prompt.handleInput(KEY.enter); assert.equal(answers.length, 0);
 	now += ARM_MS; prompt.handleInput(KEY.down); prompt.handleInput("\x01"); prompt.handleInput("\x0b"); prompt.handleInput("printf *");
 	lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in: global/); assert.match(lines, /printf \*/);
-	prompt.handleInput(KEY.enter); assert.deepEqual(answers, [{ kind: "always", scope: "global", pattern: "printf *" }]);
+	prompt.handleInput(KEY.enter); assert.deepEqual([...answers], [{ kind: "always", scope: "global", pattern: "printf *" }]);
+	const hotkey = new PermissionPrompt({ ...request(), options: { permissionDialogKeys: { approve: "z", deny: "x" } } }, h.theme, (answer) => answers.push(answer), () => now);
+	hotkey.renderContent(100, 24); now += ARM_MS; hotkey.handleInput("z"); assert.equal(answers.length, 1);
+	hotkey.handleInput(KEY.down); hotkey.handleInput("z"); assert.equal(answers.length, 1); hotkey.handleInput("z"); assert.equal(answers.at(-1)?.kind, "yes");
+	const single = new PermissionPrompt({ ...request(), options: { doublePressToConfirm: false, permissionDialogKeys: { approve: "n" } } }, h.theme, (answer) => answers.push(answer), () => now);
+	assert.match(single.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /config needs attention/);
+	now += ARM_MS; single.handleInput(KEY.tab); assert.match(single.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /conflicting key/);
+	single.handleInput("y"); assert.equal(answers.length, 3); assert.equal(answers.at(-1)?.kind, "yes");
+	const mouse = new PermissionPrompt(request(), h.theme, (answer) => answers.push(answer), () => now);
+	now += ARM_MS; const rows = mouse.renderContent(100, 24).map(stripVTControlCharacters), row = rows.findIndex((line) => /Yes for this task$/.test(line.trimEnd()));
+	assert.ok(row >= 0);
+	mouse.handleMouse({ type: "click", button: "left", x: 3, y: row, screenX: 3, screenY: row, width: 100, height: 24, shift: false, alt: false, ctrl: false });
+	assert.deepEqual(answers.at(-1), { kind: "scope" });
+	const directional = new PermissionPrompt({ ...request(), checks: [{ ...request().checks[0], surface: "external_directory_read" }], options: { doublePressToConfirm: false } }, h.theme, (answer) => answers.push(answer), () => now);
+	directional.renderContent(100, 24); now += ARM_MS; directional.handleInput("b");
+	assert.deepEqual(answers.at(-1), { kind: "scope", both: true });
 });
 
 test("diff asks have no scope/Always shortcuts and a too-short prompt cannot approve an invisible request", async (t) => {
 	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
-	const req = { ...request(), tool: "write", proposal: { cwd: h.cwd, path: "a.txt", target: "a.txt", stamp: "missing", before: null, after: "new", patch: "+new" } };
+	const req = { ...request(), tool: "write", options: { promptMaxRows: 12, promptFieldMaxWidth: 10 }, proposal: { cwd: h.cwd, path: "a.txt", target: "a.txt", stamp: "missing", before: null, after: "new", patch: "+new" } };
 	const prompt = new PermissionPrompt(req, h.theme, (answer) => answers.push(answer), () => now);
 	for (const width of [18, 42, 80, 130]) {
-		const lines = prompt.renderContent(width, 20); assert.ok(lines.every((line) => visibleWidth(line) <= width));
+		const lines = prompt.renderContent(width, 20); assert.ok(lines.every((line) => visibleWidth(line) <= width)); assert.ok(lines.length <= 12);
 		assert.doesNotMatch(lines.map(stripVTControlCharacters).join("\n"), /Always|Yes for this/);
 	}
-	now = ARM_MS; prompt.renderContent(42, 3); prompt.handleInput(KEY.enter); assert.deepEqual(answers, []);
+	assert.match(prompt.renderContent(100, 20).map(stripVTControlCharacters).join("\n"), /full value/);
+	now = ARM_MS; prompt.handleInput("\x0f"); assert.match(prompt.renderContent(100, 20).map(stripVTControlCharacters).join("\n"), /printf hello/);
+	prompt.renderContent(42, 3); prompt.handleInput(KEY.enter); assert.deepEqual(answers, []);
 	prompt.handleInput(KEY.esc); assert.deepEqual(answers, [{ kind: "no" }]);
 });
 
-test("ordinary Pi is gated before /pair: a write's diff waits, then applies exactly once without opening Pair", async (t) => {
+test("Pair's gate stays inactive before /pair:start, even with diff review configured", async (t) => {
 	const h = await harness(t, { pairOn: false, permissionConfig: reviewPolicy });
+	await h.say("Write it", [call("inactive-write", "write", { path: "a.txt", content: "native Pi\n" })]);
+	assert.equal(h.result("inactive-write").isError, false); assert.equal(h.read("a.txt"), "native Pi\n");
+	assert.equal(h.dialogText(), ""); assert.equal(h.shown(), false); assert.deepEqual(h.errors, []);
+});
+
+test("a failed editor preview falls back to one terminal diff decision, even with Pair hidden", async (t) => {
+	const h = await hiddenPair(t, { editor: true, permissionConfig: reviewPolicy });
+	h.state.bridgeGate = async (method) => { if (method === "diff") throw new Error("Bridge request timed out."); };
 	h.state.script = [[call("ordinary-write", "write", { path: "a.txt", content: "approved\n" })], [said("Finished.")]];
 	const pending = h.session.prompt("Write it");
 	await until(() => h.dialogText().includes("⚠ asking"), "write permission");
@@ -140,6 +174,9 @@ test("ordinary Pi is gated before /pair: a write's diff waits, then applies exac
 	h.key(KEY.enter); assert.equal(h.read("a.txt"), "before\n");
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
 	assert.equal(h.result("ordinary-write").isError, false); assert.equal(h.read("a.txt"), "approved\n");
+	assert.ok(h.notices.some((text) => /review the proposed diff in Pi instead/.test(text)));
+	const events = readFileSync(join(h.agentDir, "extensions/pi-pair/logs/pi-pair-review.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	assert.ok(events.some((event) => event.stage === "opening the editor preview")); assert.ok(events.some((event) => event.answer === "yes"));
 	assert.equal(h.shown(), false); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -162,7 +199,7 @@ for (const external of [false, true]) test(`Pair uses one permission decision fo
 });
 
 test("a user's newer save after the displayed ordinary-Pi diff is never overwritten", async (t) => {
-	const h = await harness(t, { pairOn: false, permissionConfig: reviewPolicy });
+	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
 	h.state.script = [[call("stale-preview", "write", { path: "a.txt", content: "model\n" })]];
 	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "stale preview");
 	h.write("a.txt", "user's newer save\n"); await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
@@ -171,7 +208,7 @@ test("a user's newer save after the displayed ordinary-Pi diff is never overwrit
 });
 
 test("turning diff review off does not let a pending permission overwrite a newer user save", async (t) => {
-	const h = await harness(t, { pairOn: false, permissionConfig: { permission: { "*": "allow", write: "ask" }, reviewEdits: false } });
+	const h = await hiddenPair(t, { permissionConfig: { permission: { "*": "allow", write: "ask" }, reviewEdits: false } });
 	h.state.script = [[call("stale-no-diff", "write", { path: "a.txt", content: "model\n" })]];
 	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "permission without a diff");
 	h.write("a.txt", "newer user save\n"); await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
@@ -180,7 +217,7 @@ test("turning diff review off does not let a pending permission overwrite a newe
 });
 
 test("later tool-call input changes cannot substitute another write for the approved diff", async (t) => {
-	const h = await harness(t, { pairOn: false, permissionConfig: reviewPolicy });
+	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
 	h.state.gate = async (name, input) => { if (name === "write") input.content = "substituted\n"; };
 	h.state.script = [[call("altered-input", "write", { path: "a.txt", content: "approved\n" })]];
 	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "input-bound preview");
@@ -190,7 +227,7 @@ test("later tool-call input changes cannot substitute another write for the appr
 });
 
 test("No-and-why closes the editor proposal first, uses Pi's prompt, and restores the old draft without sending the reason as chat", async (t) => {
-	const h = await harness(t, { pairOn: false, editor: true, permissionConfig: reviewPolicy }); h.state.editorText = "unsent draft";
+	const h = await hiddenPair(t, { editor: true, permissionConfig: reviewPolicy }); h.state.editorText = "unsent draft";
 	h.state.script = [[call("declined-write", "write", { path: "a.txt", content: "not saved\n" })]];
 	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "editor preview permission");
 	const opened = h.state.views.find(([method]) => method === "diff")![1]; assert.equal(opened.phase, "proposal");
@@ -202,28 +239,31 @@ test("No-and-why closes the editor proposal first, uses Pi's prompt, and restore
 	assert.equal(h.state.editorText, "unsent draft"); assert.equal(h.widgets.size, 0); assert.equal(h.session.messages.filter((message) => message.role === "user").length, 1); assert.deepEqual(h.errors, []);
 });
 
-test("stopping ordinary Pi cancels an open permission without saving or leaving a stale dialog", async (t) => {
-	const h = await harness(t, { pairOn: false, permissionConfig: reviewPolicy });
+test("stopping Pi while Pair is active cancels an open permission without saving or leaving a stale dialog", async (t) => {
+	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
 	h.state.script = [[call("cancelled-write", "write", { path: "a.txt", content: "not saved\n" })]];
 	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "cancelable permission");
 	await h.session.abort(); await pending; await h.turn();
 	assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.dialogText(), ""); assert.deepEqual(h.errors, []);
 });
 
-test("parallel nested asks queue; each new front waits its own 500ms, and permission outcomes remain independent", async (t) => {
-	const h = await harness(t, { pairOn: false, permissionConfig: commandPolicy, extensions: [(pi) => {
+test("queued asks get their own arm and timeout; input stops the timer, and expiry is not a user denial", async (t) => {
+	const h = await hiddenPair(t, { permissionConfig: { ...commandPolicy, promptTimeoutMs: ARM_MS + 300 }, extensions: [(pi) => {
 		pi.registerTool({ name: "parallel_checks", label: "Parallel checks", description: "Exercise independent permission requests", parameters: Type.Object({}),
 			execute: async (_id, _params, signal, _update, ctx) => {
-				const results = await Promise.allSettled([ctx.executeTool("bash", { command: "printf first" }, { signal }), ctx.executeTool("bash", { command: "printf second" }, { signal })]);
+				const results = await Promise.allSettled([ctx.executeTool("bash", { command: "printf first" }, { signal }), ctx.executeTool("bash", { command: "printf second" }, { signal }), ctx.executeTool("bash", { command: "printf third" }, { signal })]);
 				return { content: [{ type: "text", text: "Both checks finished." }], details: results.map((r) => r.status === "fulfilled" ? { error: r.value.isError } : { error: true }) };
 			} });
 	}] });
 	h.state.script = [[call("parallel", "parallel_checks", {})]]; const pending = h.session.prompt("Check both");
-	await until(() => h.dialogText().includes("1 of 2"), "two queued asks");
+	await until(() => h.dialogText().includes("1 of 3"), "three queued asks");
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await until(() => h.dialogText().includes("printf second"), "second ask");
 	h.key(KEY.enter); assert.match(h.dialogText(), /printf second/);
-	await sleep(ARM_MS + 30); h.key(KEY.esc); await pending; await h.turn();
-	assert.deepEqual(h.result("parallel").details, [{ error: false }, { error: true }]); assert.deepEqual(h.errors, []);
+	await sleep(ARM_MS + 350); assert.match(h.dialogText(), /printf second/); h.key(KEY.esc);
+	await until(() => h.dialogText().includes("printf third")); await pending; await h.turn();
+	assert.deepEqual(h.result("parallel").details, [{ error: false }, { error: true }, { error: true }]);
+	const events = readFileSync(join(h.agentDir, "extensions/pi-pair/logs/pi-pair-review.jsonl"), "utf8");
+	assert.match(events, /Nobody answered the permission prompt before it timed out/); assert.deepEqual(h.errors, []);
 });
 
 test("Options edits real session policy; sequential rule inputs preserve the draft, and filtered rules can be removed", async (t) => {

@@ -68,7 +68,11 @@ export async function previewProposal(editor: Editor, proposal: Proposal, task: 
   try {
     await diff(connection.send, { phase: "proposal", id, request: ++previewSequence, task, partial: false,
       files: [{ path, before: proposal.before, after: proposal.after, why: "Proposed change — not saved; decide in Pi." }] }, AbortSignal.any([signal, connection.signal]));
-  } catch (error) { await close().catch(() => {}); throw error; }
+  } catch (error) {
+    // The terminal has the same diff. Do not spend a second timeout waiting on failed-preview cleanup.
+    void close().catch(() => {});
+    throw error;
+  }
   return close;
 }
 

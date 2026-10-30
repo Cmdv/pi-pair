@@ -10,7 +10,7 @@ const TIMEOUT = 5000;
 export type BridgeSend = (method: string, args: unknown, signal?: AbortSignal, timeout?: number) => Promise<unknown>;
 export type Owner = { id: string; root: string; signal: AbortSignal };
 export type BridgeMethod = (args: unknown, owner: Owner) => Promise<unknown>;
-const METHODS = new Set(["show", "annotate", "present", "clear", "open", "buffer_state", "diff", "diff_close", "note_upsert", "note_status", "note_remove", "notes_show", "pair_focus"]);
+const METHODS = new Set(["show", "annotate", "present", "clear", "open", "open_location", "buffer_state", "diff", "diff_close", "note_upsert", "note_status", "note_remove", "notes_show", "pair_focus"]);
 const sessionId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9-]{36}$/.test(value);
 const requestId = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);

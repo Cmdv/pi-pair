@@ -1,0 +1,24 @@
+/** Pair's quiet surfaces are independent of Pi's message/selection hues. */
+import type { Theme } from "@earendil-works/pi-coding-agent";
+import { rgbColor } from "@earendil-works/pi-tui";
+
+const rgb = (hex: number) => rgbColor(hex >> 16, hex >> 8 & 255, hex & 255);
+const dark = {
+	button: rgb(0x353b43), focus: rgb(0x41474f), buttonText: rgb(0xc4c9d0), edge: rgb(0x87919e), focusBorder: rgb(0x63c9de),
+	key: rgb(0xc98f93), surface: rgb(0x2f343c), note: rgb(0x393f47),
+	you: { bg: rgb(0x426344), body: rgb(0x2a322e), fg: rgb(0xe0efda), edge: rgb(0x8daf80) },
+	model: { bg: rgb(0x3e4d7a), body: rgb(0x303747), fg: rgb(0xe0e7fc), edge: rgb(0x91a6da) },
+	warning: { bg: rgb(0x786323), body: rgb(0x333027), fg: rgb(0xffedaa), edge: rgb(0xd9bc5b) },
+	failure: { bg: rgb(0x7a343d), body: rgb(0x332b30), fg: rgb(0xffe0df), edge: rgb(0xeaa09c) },
+};
+const light: typeof dark = {
+	button: rgb(0xe4e7ea), focus: rgb(0xd6dce2), buttonText: rgb(0x39414a), edge: rgb(0x6d7885), focusBorder: rgb(0x087f9c),
+	key: rgb(0x965257), surface: rgb(0xf0f2f4), note: rgb(0xe3e7eb),
+	you: { bg: rgb(0xcddfc5), body: rgb(0xf1f4f0), fg: rgb(0x315332), edge: rgb(0x608a56) },
+	model: { bg: rgb(0xd3dbf4), body: rgb(0xe9edf5), fg: rgb(0x334e7f), edge: rgb(0x697fb2) },
+	warning: { bg: rgb(0xf5de8e), body: rgb(0xf7f4ec), fg: rgb(0x58420c), edge: rgb(0xad7f18) },
+	failure: { bg: rgb(0xf1c6c9), body: rgb(0xf7f0f1), fg: rgb(0x792d36), edge: rgb(0xbf5961) },
+};
+
+/** Read the current appearance each time, including live system-theme changes. */
+export const paletteFor = (theme: Theme) => theme.appearance === "light" ? light : dark;

@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import type { ExtensionAPI, ExtensionContext, ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import { defaultSettings } from "../src/core/settings.ts";
+import { Permissions } from "../src/permissions/index.ts";
+import { PAIR_TOOLS } from "../src/permissions/authority.ts";
+import { Run } from "../src/run.ts";
+import { Shell } from "../src/shell.ts";
 import { BashProgram } from "../src/permissions/access-intent/bash/program.ts";
 import { loadUnifiedConfig } from "../src/permissions/config/config-loader.ts";
+import { PermissionConfig } from "../src/permissions/config/store.ts";
+import { analyze } from "../src/permissions/analyze.ts";
 import { PathNormalizer } from "../src/permissions/path/path-normalizer.ts";
 import { pathFlavorForPlatform } from "../src/permissions/path/path-flavor.ts";
 import { expandHomePath } from "../src/permissions/path/expand-home.ts";
@@ -45,7 +53,7 @@ test("wildcards match whole commands, bare command arity, home paths and Windows
 	assert.equal(wildcardMatch("C:/Work/*", "c:\\work\\a.ts", { windowsSeparators: true, caseInsensitive: true }), true);
 });
 
-test("native file paths retain canonical aliases so symlinks cannot bypass a later sensitive-path deny", (t) => {
+test("native file paths retain canonical aliases; infrastructure roots cannot bypass symlinks or explicit denies", async (t) => {
 	const root = directory(t), cwd = join(root, "project"), secret = join(root, "secret.env");
 	mkdirSync(cwd); writeFileSync(secret, "secret"); symlinkSync(secret, join(cwd, "alias"));
 	const normalizer = new PathNormalizer(flavor, cwd), path = normalizer.forToolPath("read", "alias");
@@ -53,10 +61,17 @@ test("native file paths retain canonical aliases so symlinks cannot bypass a lat
 	assert.equal(evaluateAnyValue("path_read", path.matchValues(), rules, flavor).rule.action, "deny");
 	assert.equal(normalizer.isBoundaryOutsideWorkingDirectory(path.boundaryValue()), true);
 	assert.ok(path.resolvedAlias());
+	const infra = join(root, "infrastructure"); mkdirSync(infra); writeFileSync(join(infra, "help.txt"), "help"); symlinkSync(secret, join(infra, "alias"));
+	const config = new PermissionConfig(join(root, "agent"), cwd, true);
+	config.update("global", () => ({ permission: { read: "allow" }, piInfrastructureReadPaths: [infra] }));
+	assert.equal((await analyze(config, "read", { path: join(infra, "help.txt") })).checks.find((check) => check.surface === "external_directory_read")?.result.state, "allow");
+	assert.equal((await analyze(config, "read", { path: join(infra, "alias") })).checks.find((check) => check.surface === "external_directory_read")?.result.state, "ask");
+	config.saveRule("global", "external_directory_read", "*", "deny");
+	assert.equal((await analyze(config, "read", { path: join(infra, "help.txt") })).checks.find((check) => check.surface === "external_directory_read")?.result.state, "deny");
 });
 
 test("real bash AST splits chains without splitting quotes and includes command substitutions", async (t) => {
-	const normalizer = new PathNormalizer(flavor, directory(t));
+	const cwd = directory(t), normalizer = new PathNormalizer(flavor, cwd);
 	const program = await BashProgram.parse("echo 'a;b' && ls .; echo $(rm build.tmp)", normalizer);
 	const commands = program.commands();
 	assert.ok(commands.some((unit) => unit.text === "echo 'a;b'"));
@@ -64,6 +79,11 @@ test("real bash AST splits chains without splitting quotes and includes command 
 	assert.equal(commands.some((unit) => unit.text === "b'"), false);
 	const literal = await BashProgram.parse("cat <<'EOF'\n$(rm a)\nEOF", normalizer);
 	assert.equal(literal.commands().some((unit) => unit.context === "command_substitution"), false);
+	const config = new PermissionConfig(join(cwd, "agent"), cwd, true);
+	config.update("global", () => ({ permission: { bash: "allow" }, shellTools: { execute_shell: { commandArgument: "script", workdirArgument: "dir" } } }));
+	const aliased = await analyze(config, "execute_shell", { script: "printf hello", dir: cwd });
+	assert.equal(aliased.checks[0].surface, "bash"); assert.equal(aliased.checks[0].result.state, "allow");
+	await assert.rejects(analyze(config, "execute_shell", { script: "printf hello", dir: {} }), /invalid working directory/);
 });
 
 test("bash wrapper and partial-parse evidence survives the port for fail-closed gating", async (t) => {
@@ -77,7 +97,7 @@ test("bash wrapper and partial-parse evidence survives the port for fail-closed 
 	assert.equal(broken.readsVerbatim(), false);
 });
 
-test("JSON comments load without changing strings; malformed or mistyped policy rejects the whole scope", (t) => {
+test("JSON comments, ask-by-default initialization, logging and conservative invalid Pair configs", async (t) => {
 	const file = join(directory(t), "config.json");
 	writeFileSync(file, '{ // comment\n "permission": { "bash": { "https://example.test/*": "deny" } } /* end */ }');
 	assert.deepEqual(loadUnifiedConfig(file).config.permission, { bash: { "https://example.test/*": "deny" } });
@@ -85,13 +105,63 @@ test("JSON comments load without changing strings; malformed or mistyped policy 
 		writeFileSync(file, text); const loaded = loadUnifiedConfig(file);
 		assert.deepEqual(loaded.config, {}); assert.ok(loaded.issues.length);
 	}
+	const root = directory(t), cwd = join(root, "project"); mkdirSync(cwd);
+	const config = new PermissionConfig(join(root, "agent"), cwd, true);
+	assert.equal(existsSync(config.path("global")), false);
+	assert.equal((await analyze(config, "unknown_extension", {})).checks[0].result.state, "ask");
+	config.initialize(); const initial = readFileSync(config.path("global"), "utf8"); config.initialize();
+	assert.equal(readFileSync(config.path("global"), "utf8"), initial); assert.deepEqual(JSON.parse(initial), { permission: { "*": "ask" } });
+	config.update("global", () => ({ permission: { "*": "allow" }, yoloMode: true, reviewLogFieldMaxWidth: 4 }));
+	config.log("debug", { tool: "abc" }); assert.equal(existsSync(join(root, "agent/extensions/pi-pair/logs/pi-pair-debug.jsonl")), false);
+	config.log("review", { tool: "abc", note: "abcdefgh" });
+	const log = join(root, "agent/extensions/pi-pair/logs/pi-pair-review.jsonl"); assert.equal(JSON.parse(readFileSync(log, "utf8")).note, "abcd…");
+	config.update("global", (value) => ({ ...value, permissionReviewLog: false, debugLog: true }));
+	const before = readFileSync(log, "utf8"); config.log("review", { tool: "skip" }); assert.equal(readFileSync(log, "utf8"), before);
+	config.log("debug", { tool: "abc" }); assert.ok(existsSync(join(root, "agent/extensions/pi-pair/logs/pi-pair-debug.jsonl")));
+	mkdirSync(join(cwd, ".pi/extensions/pi-pair"), { recursive: true });
+	for (const unsupported of [{ authorizerChain: ["judge"] }, { forwardingTimeoutMs: 1000 }, { unknownOption: true }]) {
+		writeFileSync(config.path("project"), JSON.stringify(unsupported)); config.refresh();
+		assert.ok(config.issues.length); assert.equal(config.options.yolo, "off");
+		assert.equal((await analyze(config, "unknown_extension", {})).checks[0].result.state, "ask");
+		assert.throws(() => config.setOptions("project", { yolo: "on" }), /invalid/);
+	}
+	const invalid = readFileSync(config.path("project"), "utf8"); config.initialize(); assert.equal(readFileSync(config.path("project"), "utf8"), invalid);
 });
 
-test("fail-closed floors and Yolo preserve deny rules", () => {
+test("fail-closed floors, Yolo and path-bearing MCP tools preserve deny rules", async (t) => {
 	const rules = normalizeFlatConfig({ bash: { "*": "allow", "rm *": "deny" } });
 	const floored = floorAllowsToAsk(rules);
 	assert.equal(evaluateAnyValue("bash", ["ls"], floored, flavor).rule.action, "ask");
 	const yolo = rewriteAsksToYolo(floored);
 	assert.equal(evaluateAnyValue("bash", ["ls"], yolo, flavor).rule.action, "allow");
 	assert.equal(evaluateAnyValue("bash", ["rm x"], yolo, flavor).rule.action, "deny");
+	const cwd = directory(t), config = new PermissionConfig(join(cwd, "agent"), cwd, true);
+	config.update("global", () => ({ permission: { "*": "allow", mcp: "deny" } }));
+	const mcp = await analyze(config, "mcp__docs__read", { path: "a.txt" });
+	assert.equal(mcp.checks[0].surface, "mcp"); assert.equal(mcp.checks[0].result.state, "deny");
+	config.update("global", () => ({ permission: { "*": "allow", mcp: "ask", path: "deny" } }));
+	const gated = await analyze(config, "mcp__docs__read", { path: "a.txt" });
+	assert.equal(gated.checks[0].result.state, "ask"); assert.equal(gated.checks[1].result.state, "deny");
+});
+
+for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass ${action} policy but not request authority; unknown pair_* tools stay gated`, async (t) => {
+	const cwd = directory(t), shell = new Shell({} as ExtensionAPI); shell.active = shell.on = true;
+	const permissions = new Permissions({} as ExtensionAPI, shell, join(cwd, "agent")); t.after(() => permissions.reset());
+	const ctx = { cwd, hasUI: false, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "workflow-test" }, ui: { notify() {} } } as unknown as ExtensionContext;
+	permissions.config(ctx).update("global", () => ({ permission: { "*": action } }));
+	const event = (toolName: string, toolCallId = toolName) => ({ type: "tool_call", toolName, toolCallId, input: {} }) as ToolCallEvent;
+	for (const tool of PAIR_TOOLS) {
+		const purpose = tool === "pair_plan_write" || tool === "pair_read_task" ? "plan" : tool === "pair_report" ? "work" : tool === "pair_note" ? "guide" : "ordinary";
+		const run = new Run(1, purpose, "An authorized request", { subject: "plan:flow", task: "1", step: "discuss" }, defaultSettings());
+		assert.equal(await permissions.authorize(event(tool), ctx, run), undefined, tool);
+		assert.equal(permissions.requireRun(cwd, tool, tool), run, "the auto-allow receipt keeps its originating request");
+		permissions.release(tool);
+	}
+	const planning = new Run(2, "plan", "Discuss it", { step: "discuss" }, defaultSettings());
+	assert.match((await permissions.authorize(event("pair_untrusted_extension"), ctx, planning))!.reason, /Permission.*(?:denied|interactive)/);
+	assert.ok((await permissions.authorize(event("pair_plan_write", "missing"), ctx))?.block);
+	const work = new Run(3, "work", "Implement it", {}, defaultSettings());
+	assert.match((await permissions.authorize(event("pair_plan_write", "wrong-purpose"), ctx, work))!.reason, /not available/);
+	planning.close(); assert.ok((await permissions.authorize(event("pair_plan_write", "ended"), ctx, planning))?.block);
+	assert.equal(permissions.count, 0);
 });

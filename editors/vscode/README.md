@@ -21,9 +21,9 @@ retains its existing saved-file-only behaviour.
   after upgrading; the companion does not reload their dependencies.
 - On macOS, `"terminal.integrated.macOptionIsMeta": true` so the integrated
   terminal sends Option as Meta; Pi's Alt shortcuts (including Pair's
-  Ctrl+Alt+O Options) do not work without it. Pi Pair: Start offers to enable
+  Ctrl+Alt+/ view toggle) do not work without it. Pi Pair: Start offers to enable
   it (Enable / Don't ask again); nothing is changed without consent.
-  `/pair:options` needs no setting.
+  Options is available with `o` in Pair navigation.
 
 The companion bundles no agent, credentials, permission package or installer.
 A permission extension is optional; the user's existing policy still applies.
@@ -79,11 +79,12 @@ Multi-root windows ask which folder Pi should use.
 The command verifies that Pi can run, then opens it in a native editor terminal
 to the right of the source editor—not in the bottom terminal panel. The terminal
 title shows the resolved Pi version; it does not imply version compatibility.
-No manual terminal setup or `/pair` input is needed.
+No manual terminal setup or `/pair:start` input is needed.
 
 The launcher passes `--pair` so the Pair view opens on terminal startup. This
 is an extension flag, not a model prompt. Plain `pi` stays unchanged; `pi --pair`
-opts in from an ordinary shell too. You can still open Pair manually with `/pair`.
+opts in from an ordinary shell too. You can still open Pair manually with `/pair:start`. Use `/pair:stop` to turn Pair off completely;
+these are the only two Pair entries in Pi's slash-command menu.
 The companion never types into an existing draft, parses terminal output or
 creates a second agent session.
 
@@ -104,7 +105,7 @@ on VS Code's PATH; reload VS Code after environment changes if needed.
 A separate warning appears after 15 seconds without a successful Pair handshake.
 Check that the current Pair backend is installed and enabled in Pi. **Retry**
 opens a fresh terminal after setup is repaired; it does not type into or close
-the existing session. A missing backend never causes literal `/pair` text to be
+the existing session. A missing backend never causes literal `/pair:start` text to be
 sent to a model.
 
 ## Connection and safety
@@ -114,7 +115,10 @@ terminals or windows can use the same repository without sharing connection
 state. Only the launched terminal receives the bridge environment; no global
 terminal settings, discovery files or process scanning are used.
 
-File opening preserves unsaved text and terminal focus. Buffer checks include
+Passive file opening preserves unsaved text and terminal focus. **Enter** on a
+Pair note explicitly focuses the source editor at that note's range instead.
+This uses `open_location`; after updating, rebuild/reinstall the companion and
+use **Pi Pair: Start** for a fresh connection. Buffer checks include
 hidden tabs and aliases of the same file; they never open, save or revert a
 buffer. Source presentation is restricted to the connected project, including
 resolved symlinks/junctions. External files are checked only for existing buffers,
@@ -174,8 +178,8 @@ its clean, unpinned preview tabs. Clearing the last session closes the empty pan
 other sessions' notes, kept tabs and dirty files are preserved. Hiding the pane
 instead retains its notes; use **Pi Pair: Open Locations** to return.
 
-`/pair --control clear <id>` / `all` removes only persistent notes, leaving plain
-show highlights alone. Local dismissal does not delete backend history.
+Dismiss backend notes through Notes while Pair is running. Local dismissal
+in the companion does not delete backend history.
 Closing a source tab retains its locations; reopening rechecks the project
 boundary, range and captured context. Insertions before a range move its anchor;
 replaced/deleted or uncheckable code is labelled stale/unavailable and loses its
@@ -192,8 +196,9 @@ visible for copying or cancellation. Drafts are in memory, not durable storage.
 
 Notes never save, format, synchronize or modify source text.
 
-**Exit Pair** leaves the connection alive. Closing the terminal or unloading the
-companion closes its connection. After reload, disconnect or upgrades, deliberately
+**`/pair:stop`** disconnects Pair's editor bridge and disables its tools and
+permission system until `/pair:start`. Closing the terminal or unloading the
+companion also closes its connection. After reload, disconnect or upgrades, deliberately
 use **Pi Pair: Start** again; automatic reconnection/replay is not supported.
 The companion does not replace an existing terminal draft.
 

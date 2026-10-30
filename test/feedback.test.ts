@@ -76,7 +76,7 @@ test("the baseline advances to the version assessed, not to edits made while the
 	const verdict = await checkFeedback(["a.ts"], {}, io);
 	assert.ok(verdict.ok);
 	files["a.ts"] = "edited while the model was responding";
-	let { notes, note } = addNote({}, { kind: "guidance", task: "1", path: "a.ts", start_line: 1, end_line: 2, text: "Guide.", baselines: {} });
+	let { notes, note } = addNote({}, { kind: "guidance", task: "1", path: "a.ts", start_line: 1, end_line: 2, text: "Guide.", code: { path: "a.ts", start_line: 1, end_line: 2, text: "original\nsource" }, baselines: {} });
 	assert.equal(shouldAdvance({ aborted: true, noteUpdated: true }), false);
 	assert.equal(shouldAdvance({ aborted: false, noteUpdated: false }), false);
 	assert.equal(shouldAdvance({ aborted: false, noteUpdated: true }), true);
@@ -86,8 +86,8 @@ test("the baseline advances to the version assessed, not to edits made while the
 });
 
 test("updating a note keeps its identity, baselines and the other notes; unknown ids and invalid ranges are refused", () => {
-	let { notes, note: b } = addNote({}, { kind: "guidance", task: "1", path: "a.ts", start_line: 1, end_line: 2, text: "B", baselines: { "a.ts": "h", "helper.ts": null } });
-	({ notes } = addNote(notes, { kind: "guidance", task: "1", path: "c.ts", start_line: 9, end_line: 9, text: "C", baselines: {} }));
+	let { notes, note: b } = addNote({}, { kind: "guidance", task: "1", path: "a.ts", start_line: 1, end_line: 2, text: "B", code: { path: "a.ts", start_line: 1, end_line: 2, text: "original\nsource" }, baselines: { "a.ts": "h", "helper.ts": null } });
+	({ notes } = addNote(notes, { kind: "guidance", task: "1", path: "c.ts", start_line: 9, end_line: 9, text: "C", code: { path: "c.ts", start_line: 9, end_line: 9, text: "context" }, baselines: {} }));
 	const updated = updateNote(notes, b.id, { text: "B, revised", start_line: 4, end_line: 6 });
 	assert.equal(Object.keys(updated).length, 2);
 	assert.deepEqual([updated[b.id].text, updated[b.id].start_line, updated[b.id].baselines], ["B, revised", 4, { "a.ts": "h", "helper.ts": null }]);
@@ -95,7 +95,7 @@ test("updating a note keeps its identity, baselines and the other notes; unknown
 	assert.deepEqual(relevantFiles(updated[b.id]).sort(), ["a.ts", "helper.ts"]);
 	assert.throws(() => updateNote(notes, "missing", { text: "x" }), /no note/);
 	assert.throws(() => updateNote(notes, b.id, { start_line: 9, end_line: 2 }));
-	assert.throws(() => addNote(notes, { id: b.id, kind: "change", path: "a.ts", start_line: 1, end_line: 1, text: "dup" }), /already exists/);
+	assert.throws(() => addNote(notes, { id: b.id, kind: "change", path: "a.ts", start_line: 1, end_line: 1, text: "dup", code: { path: "a.ts", start_line: 1, end_line: 1, text: "context" } }), /already exists/);
 	assert.equal(Object.keys(removeNote(updated, b.id)).length, 1);
 });
 

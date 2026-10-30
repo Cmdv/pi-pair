@@ -158,6 +158,10 @@
       ],
       "additionalProperties": false
     },
+    "openLocationRequest": {
+      "$comment": "Explicit user navigation: focus the real source editor at this inclusive range, without reverting modified text. Requires the open_location capability.",
+      "$ref": "#/$defs/showRequest/properties/ranges/items"
+    },
     "bufferStateRequest": {
       "type": "object",
       "properties": {

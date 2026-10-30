@@ -10,7 +10,7 @@
   root token terminal server clients active)
 
 (defconst pi-pair-bridge--limit (* 1024 1024))
-(defconst pi-pair-bridge--capabilities ["buffer_state" "open" "show" "clear" "diff" "diff_close" "pair_focus"])
+(defconst pi-pair-bridge--capabilities ["buffer_state" "open" "open_location" "show" "clear" "diff" "diff_close" "pair_focus"])
 (defvar pi-pair-bridge-focus-functions nil
   "Functions called in the owning terminal with non-nil for Pair navigation.")
 
@@ -155,15 +155,16 @@
     (setf (pi-pair-bridge-server bridge)
           (make-network-process
            :name "pi-pair-listener" :server t :host "127.0.0.1" :service t :family 'ipv4 :noquery t :coding 'binary
+           ;; Accepted clients inherit these; a server filter prevents Emacs
+           ;; from allocating an unused buffer for every connection.
+           :filter #'pi-pair-bridge--filter :sentinel #'pi-pair-bridge--closed
            :log (lambda (_server client _message)
                   (if (>= (length (pi-pair-bridge-clients bridge)) 16) (delete-process client)
                     (push client (pi-pair-bridge-clients bridge))
                     (process-put client 'bridge bridge)
                     (process-put client 'timer (run-at-time 5 nil (lambda () (when (process-live-p client) (delete-process client)))))
                     (set-process-coding-system client 'binary 'binary)
-                    (set-process-query-on-exit-flag client nil)
-                    (set-process-filter client #'pi-pair-bridge--filter)
-                    (set-process-sentinel client #'pi-pair-bridge--closed)))))
+                    (set-process-query-on-exit-flag client nil)))))
     bridge))
 
 (defun pi-pair-bridge-endpoint (bridge)

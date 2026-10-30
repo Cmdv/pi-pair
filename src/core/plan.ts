@@ -59,8 +59,9 @@ export const openQuestions = (task: Task) => task.questions.filter((q) => q.answ
 export const approved = (task: Task) => !!task.approved && task.approved === hashOf(task);
 /** Approved once, but its text, answers, research or brief differ now: it needs approving again before work. */
 export const changedSinceApproval = (task: Task) => !!task.approved && task.approved !== hashOf(task);
-export type TaskState = "drafting" | "approved" | "done";
-export const stateOf = (task: Task): TaskState => task.done ? "done" : approved(task) ? "approved" : "drafting";
+/** A saved draft is ready to discuss, not approved for implementation. Derive it from persisted text, not a live model turn. */
+export type TaskState = "drafting" | "ready" | "approved" | "done";
+export const stateOf = (task: Task): TaskState => task.done ? "done" : approved(task) ? "approved" : task.text.trim() ? "ready" : "drafting";
 /** Every task is approved (or done): the plan can be worked on. */
 export const workable = (plan: Plan) => plan.tasks.length > 0 && plan.tasks.every((task) => task.done || approved(task));
 /** The task work goes on next: approved and not done. */

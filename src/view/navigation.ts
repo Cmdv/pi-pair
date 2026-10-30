@@ -1,19 +1,39 @@
 /** Shared movement by position and scroll calculations. Offscreen targets stay in navigation, not mouse hit-testing. */
+import { compositeTuiLine, sliceByColumn } from "@earendil-works/pi-tui";
 import { listy, type Ctx, type Rect, type State } from "./state.ts";
 import { height, fitTo } from "./paint.ts";
+import { Scrollbar } from "./scrollbar.ts";
+export const scrollbar = (c: Pick<Ctx, "s">, key: string) => c.s.scrollbars[key] ??= new Scrollbar();
+export function hideScrollbars(s: State) { for (const bar of Object.values(s.scrollbars)) bar.dispose(); s.scrollbars = {}; }
+/** An explicit user scroll. Rendering and follow-end updates deliberately do not use this. */
+export function scrollTo(c: Ctx, key: string, top: number) {
+	const before = c.s.scroll[key] ?? 0;
+	c.s.scroll[key] = Math.max(0, Math.min(top, c.s.scroll[`${key}:end`] ?? 0));
+	c.s.reveal = false;
+	if (c.s.scroll[key] !== before) scrollbar(c, key).activity();
+}
 export const scrollKey = (c: Ctx, lane = "main") => `${c.s.place}${listy(c) ? ":list" : ""}:${lane}`;
 export const hit = (rects: Rect[], x: number, y: number) => [...rects].reverse().find((r) => r.w > 0 && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
 export function scrollTop(top: number, chosen: number, rows: number, total: number) {
 	return Math.max(0, Math.min(chosen < top ? chosen : chosen >= top + rows ? chosen - rows + 1 : top, total - rows));
 }
-/** A scrolling list, with Pi's track/thumb. Also used by modal lists. */
-export function scrolling(lines: string[], top: number, rows: number, width: number, thumbStyle: (text: string) => string, trackStyle: (text: string) => string, visible = true) {
+/** Pi's track/thumb; chat overlays the last cell without reserving a gutter. */
+export function scrolling(lines: string[], top: number, rows: number, width: number, thumbStyle: (text: string) => string, trackStyle: (text: string) => string, visible = false, overlay = false) {
 	const thumb = Math.max(1, Math.round(rows * rows / Math.max(1, lines.length))), from = Math.round((rows - thumb) * top / Math.max(1, lines.length - rows));
-	return height(lines.slice(top), rows).map((line, i) => fitTo(line, Math.max(0, width - 1)) + (!visible || lines.length <= rows ? " " : i >= from && i < from + thumb ? thumbStyle("┃") : trackStyle("│")));
+	return height(lines.slice(top), rows).map((line, i) => {
+		const content = fitTo(line, Math.max(0, width - (overlay ? 0 : 1)));
+		if (!visible || lines.length <= rows || width < 1) return overlay ? content : content + " ";
+		const marker = i >= from && i < from + thumb ? thumbStyle("┃") : trackStyle("│");
+		if (!overlay) return content + marker;
+		// Keep the cell's background, but never leave the scrollbar inside an OSC link.
+		const cell = sliceByColumn(content, width - 1, 1, true);
+		const style = cell.match(/^(?:\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\x1b\][\s\S]*?(?:\x07|\x1b\\))*/)?.[0] ?? "";
+		return compositeTuiLine(content, `${style}\x1b]8;;\x07${marker}`, width - 1, 1, width);
+	});
 }
 export function move(s: State, dir: "up" | "down" | "left" | "right") {
 	s.reveal = true;
-	const items = s.navRects.filter((r) => r.region === "page" && r.w > 0), cur = items.find((r) => r.id === s.sel[s.place]) ?? items[0];
+	const items = s.navRects.filter((r) => r.region === "page" && r.w > 0 && !r.mouseOnly), cur = items.find((r) => r.id === s.sel[s.place]) ?? items[0];
 	if (!cur) return;
 	const cx = cur.x + cur.w / 2, cy = cur.y + cur.h / 2, others = items.filter((r) => r !== cur);
 	const level = (r: Rect) => r.y < cur.y + cur.h && r.y + r.h > cur.y;

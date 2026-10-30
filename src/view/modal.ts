@@ -4,29 +4,34 @@ import { labelled } from "../ask.ts";
 import { wrap, W, safeText } from "./paint.ts";
 import { Sheet, chip, diff } from "./shared.ts";
 import { matchesText, matching, itemRow } from "./library.ts";
-import { scrolling, scrollTop } from "./navigation.ts";
+import { scrollbar, scrolling, scrollTop } from "./navigation.ts";
 import { isListModal, type Ctx, type Modal, type Nav, type State } from "./state.ts";
-import type { PermissionRule } from "../permissions/config/store.ts";
+import { optionsCard, ruleLabel } from "./options.ts";
+import { chooseSetup, setupCard } from "./work-setup.ts";
 
-export const ruleLabel = (rule: PermissionRule) => `${rule.surface} · ${rule.pattern} · ${typeof rule.action === "string" ? rule.action : `deny: ${rule.action.reason ?? "configured rule"}`}${rule.grant?.startsWith("task:") ? ` · task ${rule.grant.slice(rule.grant.lastIndexOf(":") + 1)}` : ""}`;
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
 
-export const modalOptions = (m: Modal): string[] => m.kind === "choice" ? m.options.map(([label]) => label) : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan"]
+export const modalOptions = (m: Modal): string[] => m.kind === "options" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? m.options.map(([label]) => label) : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan"]
 	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel) : m.tab === m.questions.length ? ["Send answers"]
 	: [...labelled(m.questions[m.tab].options, m.questions[m.tab].recommended), ...(m.questions[m.tab].closed ? [] : ["Other…"])];
-export function modalCard(c: Ctx, width: number, maxH: number): Sheet {
+export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet {
 	const { p, s } = c, m = s.modal!, sheet = new Sheet(), tw = Math.max(1, width - 4);
+	if (m.kind === "options") return optionsCard(c, nav, width);
+	if (m.kind === "work-setup") return setupCard(c, width);
 	if (isListModal(m)) {
 		const count = modalOptions(m).length, rows = Math.max(1, Math.min(Math.max(count, 1), maxH - 5));
 		s.modalSel = Math.max(0, Math.min(s.modalSel, count - 1));
+		const before = m.top, bar = scrollbar(c, "modal:list");
 		m.top = scrollTop(m.top, s.modalSel, rows, count); m.rows = rows;
+		bar.update(count, rows, c.redraw);
+		if (s.userScroll && m.top !== before) bar.activity();
 		const lines = m.kind === "list" ? matching(m.items, m.filter.query).map((item, i) => itemRow(c, item, width - 3, 1, i === s.modalSel))
-			: matchingRules(m).map((rule, i) => ` ${p.fg(i === s.modalSel ? "accent" : "muted", `${i === s.modalSel ? "▸" : " "} ${safeText(ruleLabel(rule))}`)}`);
-		const body = scrolling(lines, m.top, rows, width - 2, (text) => p.fg("accent", text), (text) => p.fg("borderMuted", text));
+			: matchingRules(m).map((rule, i) => ` ${p.fg(i === s.modalSel ? "focus" : "muted", `${i === s.modalSel ? "▸" : " "} ${safeText(ruleLabel(rule))}`)}`);
+		const body = scrolling(lines, m.top, rows, width - 2, (text) => p.fg("accent", text), (text) => p.fg("borderMuted", text), bar.visible);
 		const filter = m.filter, right = filter.typing ? ` ${p.fg("accent", "filter:")} ${p.fg("text", filter.query)}${p.fg("accent", "█")} ` : filter.query ? ` ${p.fg("accent", `filter: ${filter.query}`)} ` : ` ${p.hot("filter", "muted")} `;
 		sheet.add(p.box([...body, "", ` ${p.fg("dim", count ? `${m.top + 1}–${Math.min(m.top + rows, count)} of ${count}` : "Nothing matches.")}`], width, rows + 4, { title: ` ${p.bold(p.fg("accent", safeText(m.title)))} `, right, tone: "accent" }));
 		Array.from({ length: Math.max(0, Math.min(rows, count - m.top)) }, (_, i) => sheet.place(`opt:${m.top + i}`, 1 + i, 1, width - 3, 1));
-		if (count > rows) sheet.place("bar", 1, width - 2, 1, rows);
+		if (bar.visible) sheet.place("bar", 1, width - 2, 1, rows);
 		return sheet;
 	}
 	if (m.kind === "form") {
@@ -45,10 +50,10 @@ export function modalCard(c: Ctx, width: number, maxH: number): Sheet {
 	if (m.kind === "keys") {
 		const row = ([key, value]: [string, string]) => `   ${p.bold(p.fg("accent", key.padEnd(12)))} ${p.fg("muted", value)}`;
 		inner = [` ${p.bold(p.fg("text", "Keys"))}`, "", ` ${p.fg("accent", "Here")}`, ...m.here.map(row), "", ` ${p.fg("accent", "Everywhere")}`,
-			...([ ["h p w l c o", "Home, Plan, Work, Learn, Chat, Options"], ["←↑↓→", "move by position; wrap at the edges"], ["⏎ / ⇥", "open / expand"], ["f", "filter a list"], ["esc", "back/close; on a list it is Pi's"], ["i", "compose in Pi's prompt"], ["Shift+Esc", "back to Pair; keep the draft"], ["Ctrl+Alt+/", "Pair or Pi's chat"], ["?", "the model's waiting questions"], ["k", "this list"] ] as [string, string][]).map(row), ""];
+			...([ ["h p w l c o", "Home, Plan, Work, Learn, Chat, Options"], ["←↑↓→", "move controls/lists"], ["↑↓ in chat", "focus messages; scroll inside long blocks"], ["PgUp/PgDn / wheel", "scroll chat"], ["⏎ / ⇥", "open / expand"], ["f", "filter a list"], ["esc", "back/close; leave the prompt, keeping its draft"], ["i", "compose in Pi's prompt"], ["Ctrl+C", "stop; Pair navigation → prompt"], ["Ctrl+Alt+/", "Pair or Pi's chat"], ["?", "the model's waiting questions"], ["k", "this list"] ] as [string, string][]).map(row), ""];
 	} else if (m.kind === "choice") inner = [` ${p.bold(p.fg("text", safeText(m.title)))}`, "", ...safeText(m.text).split("\n").flatMap((line) => wrap(p.fg("muted", line), tw).map((text) => ` ${text}`)), ...(m.diff ? ["", ...diff(c, safeText(m.diff), tw).map((line) => ` ${line}`)] : []), ""];
 	else {
-		inner = [` ${p.fg("warning", p.bold(safeText(m.title)))}`, "", ` ${[...m.questions.map((q, i) => `${m.answers[i] ? "☒" : "☐"} ${safeText(q.label)}`), "Send"].map((label, i) => i === m.tab ? p.bg("selectedBg", p.fg("accent", ` ${label} `)) : p.fg("muted", ` ${label} `)).join(" ")}`, ""];
+		inner = [` ${p.fg("warning", p.bold(safeText(m.title)))}`, "", ` ${[...m.questions.map((q, i) => `${m.answers[i] ? "☒" : "☐"} ${safeText(q.label)}`), "Send"].map((label, i) => chip(c, label, i === m.tab)).join(" ")}`, ""];
 		if (m.tab === m.questions.length) m.questions.forEach((q, i) => inner.push(...wrap(p.fg("muted", safeText(q.question)), tw).map((line) => ` ${line}`), `   ${m.answers[i] ? p.fg("text", `→ ${safeText(m.answers[i]!.answer)}`) : p.fg("warning", "not answered")}`, ""));
 		else inner.push(...wrap(p.fg("text", p.bold(safeText(m.questions[m.tab].question))), tw).map((line) => ` ${line}`), "");
 	}
@@ -62,6 +67,8 @@ export function modalCard(c: Ctx, width: number, maxH: number): Sheet {
 export function choose(s: State, nav: Nav, i: number) {
 	const m = s.modal;
 	if (!m) return;
+	if (m.kind === "work-setup") return chooseSetup(s, i);
+	if (m.kind === "options") { const control = m.controls[i]; if (control) { s.sel.options = control.id; s.modalSel = i; return control.act?.(); } return; }
 	if (m.kind === "choice") { const option = m.options[i]; if (option) { nav.close(); return option[1](); } return; }
 	if (m.kind === "keys") return nav.close();
 	if (m.kind === "list") { const item = matching(m.items, m.filter.query)[i]; if (item) { nav.close(); nav.pick(item, m.from); } return; }

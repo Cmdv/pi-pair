@@ -82,6 +82,39 @@ test("browsing while a reply streams never moves the page back; its home is mark
 	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")), false);
 });
 
+test("outlining keeps its intent across task saves while plan context stays live; the next request is discussion", async (t) => {
+	const h = await harness(t, { seed: false });
+	h.click("New plan");
+	for (const ch of "New design") h.key(ch);
+	h.key(KEY.tab);
+	for (const ch of "Build the flow.") h.key(ch);
+	const questions = [{ q: "Which direction?", options: ["Left", "Right"] }];
+	h.state.script = [
+		[call("names", "pair_plan_write", { kind: "tasks", goal: "Build the saved flow.", names: ["First", "Second"] })],
+		[call("research", "read", { path: "a.txt" })],
+		[call("first", "pair_plan_write", { kind: "task", id: "1", text: "First outcome.", questions, research: "a.txt contains before." })],
+		[call("second", "pair_plan_write", { kind: "task", id: "2", text: "Second outcome." })],
+	];
+	h.key(KEY.enter); await h.turn();
+	for (const id of ["names", "research", "first", "second"]) assert.equal(h.result(id).isError, false);
+	const plan = store.loadPlan(h.cwd, "plan:new-design");
+	assert.deepEqual(plan.tasks.map((task) => task.text), ["First outcome.", "Second outcome."]);
+	assert.deepEqual(plan.tasks[0].questions.map(({ q, options }) => ({ q, options })), questions);
+	assert.equal(plan.tasks[0].research, "a.txt contains before.");
+	assert.ok(plan.tasks.every((task) => !task.brief && !task.approved));
+	const [initial, ...continuations] = h.state.contracts;
+	assert.equal(continuations.length, 4);
+	for (const next of continuations) {
+		assert.equal(next.split("\n")[0], initial.split("\n")[0], "saving task names or details must not change the request's job");
+		assert.ok(next.includes(plan.goal), "the current saved goal still reaches the model");
+		assert.ok(next.includes("1: First") && next.includes("2: Second"), "the current task list still reaches the model");
+	}
+	const job = (contract: string) => contract.split("\n")[0].replace(/^Pair request \d+: /, "");
+	await h.say("Discuss the existing plan");
+	assert.notEqual(job(h.state.contracts.at(-1)!), job(initial), "a later request does not inherit the outline job");
+	assert.deepEqual(h.errors, []);
+});
+
 test("typed planning stays inside its task, stale plan writes fail, and approval writes only the brief", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	await h.say("Change this task", [call("wrong-task", "pair_plan_write", { kind: "task", id: "2", text: "No" })]);
@@ -105,8 +138,8 @@ test("the model's questions wait at their home; Other uses Pi's prompt and the f
 		{ label: "Second", question: "Which colour?", options: ["Red", "Blue"] },
 	] })], [said("Got both answers")]];
 	const running = h.session.prompt("Need decisions");
-	await until(() => h.text().includes("questions ·"), "questions at home");
-	h.key("?"); h.click("Left");
+	await until(() => h.text().includes("? questions"), "questions at home");
+	h.key("?"); h.click("Left", true);
 	assert.equal(h.result("ask"), undefined);
 	h.click("Other…");
 	await h.session.prompt("Purple");
@@ -123,6 +156,7 @@ test("notes select real editor highlights; done notes reopen and review/check ac
 	assert.equal(h.state.views.some(([method]) => method === "show"), false, "new notes do not steal editor focus");
 	h.key("n"); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected note highlight");
 	assert.deepEqual(h.state.views.find(([method]) => method === "show")![1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
+	h.key(KEY.tab);
 	await h.pick("Check my changes"); assert.match(h.text(), /No changes found/); h.key(KEY.esc);
 	h.write("a.txt", "after\n"); h.state.dirty = true;
 	await h.pick("Check my changes"); assert.match(h.text(), /Save this file/); h.key(KEY.esc);
@@ -131,7 +165,7 @@ test("notes select real editor highlights; done notes reopen and review/check ac
 	await h.pick("Check my changes"); assert.equal(h.result("assess").isError, false);
 	assert.notEqual(h.work().notes[note.id].baselines!["a.txt"], note.baselines!["a.txt"]);
 	await h.pick("Done"); h.key(KEY.esc);
-	assert.match(h.text(), /Note · a.txt:1/);
+	assert.match(h.text(), /a\.txt:1/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -166,7 +200,7 @@ test("Chat retains ordinary Pi writes and its tool loadout after returning from 
 	await h.say("Ordinary Pi", [call("plain", "write", { path: "a.txt", content: "plain chat\n" })]);
 	assert.equal(h.result("plain").isError, false); assert.equal(h.state.contracts.length, 0);
 	assert.ok(h.state.tools.at(-1)!.includes("write")); assert.ok(!h.state.tools.at(-1)!.includes("pair_ask"));
-	await h.command("/pair"); h.key(KEY.focus); h.key("w"); await h.say("A Pair request", [said("Pair answered.")]); h.key(KEY.toggle);
+	await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First"); h.key(KEY.toggle);
 	const file = h.session.sessionFile!; await h.runtime.switchSession(file);
 	assert.equal(h.shown(), false);
 	await h.say("Ordinary Pi again", [call("resumed-plain", "write", { path: "a.txt", content: "ordinary after resume\n" })]);
@@ -181,10 +215,10 @@ test("queued Work text keeps its task and authority when the user selects anothe
 	const running = h.session.prompt("First request"); await block.entered;
 	await h.session.prompt("Queued for the first task", { streamingBehavior: "steer" });
 	h.key("p"); assert.match(h.text(), /⏳ 1 queued/, "Work queue metadata also reaches the task list"); h.key("w");
-	h.click("Choose task"); h.click("2 · Second"); h.key(KEY.toggle);
+	h.click("Choose task"); h.click("2  Second"); h.key(KEY.toggle);
 	block.release(); await running; await h.turn();
 	assert.equal(h.result("queued-note").isError, false);
-	assert.equal(Object.values(h.work().notes)[0].task, "1"); assert.equal(h.work().progress["2"], undefined);
+	assert.equal(Object.values(h.work().notes)[0].task, "1"); assert.equal(h.work().progress["2"].started, true, "entering task 2 queues its own start without redirecting task 1's reply");
 	assert.equal(h.shown(), false); assert.deepEqual(h.errors, []);
 });
 
@@ -201,9 +235,9 @@ test("missing editor capabilities or authentication never turn a guarded write i
 		if (fault !== "no-buffer-state") {
 			await h.say("Persist this session");
 			if (fault === "bad-token") process.env.PI_PAIR_BRIDGE_TOKEN = "0".repeat(64); else delete process.env.PI_PAIR_BRIDGE_TOKEN;
-			await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair");
+			await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start");
 			if (h.text().includes("Pair error")) h.key(KEY.esc);
-			h.key(KEY.focus); h.key("w");
+			h.key(KEY.focus); h.key("w"); h.click("1  First");
 		}
 		await h.say("Attempt a write", [call("unsafe", "write", { path: "unsafe.txt", content: "must not appear" })]);
 		assert.equal(h.result("unsafe").isError, true); assert.match(textOf(h.result("unsafe")), /connection|unsaved file changes/i);
@@ -221,10 +255,10 @@ test("a hand-back ends later writes in the same batch, but only the user complet
 test("session selection wins over shared work selection; a new session picks up where the work left off", async (t) => {
 	const h = await harness(t); await h.say("Persist Task 1"); const first = h.session.sessionFile!;
 	store.saveWork(h.cwd, "plan:flow", { ...h.work(), selection: "2" });
-	await h.runtime.switchSession(first); await h.command("/pair"); h.key(KEY.focus); h.key("h"); h.click("Flow"); h.key("w");
+	await h.runtime.switchSession(first); await h.command("/pair:start"); h.key(KEY.focus); h.key("h"); h.click("Flow"); h.key("w"); h.click("1  First");
 	await h.say("Keep this session's task", [call("session-note", "pair_note", { path: "a.txt", start_line: 1, note: "Session task" })]);
 	assert.equal(h.result("session-note").details.note.task, "1");
-	await h.command('/pair --session {"id":"plan:flow"}'); h.key(KEY.focus); h.key("w");
+	await h.command('/pair:start --session {"id":"plan:flow"}'); h.key(KEY.focus); h.key("w"); await h.pick("2  Second");
 	await h.say("Continue where the work left off", [call("new-session-note", "pair_note", { path: "a.txt", start_line: 1, note: "Work task" })]);
 	assert.equal(h.result("new-session-note").details.note.task, "2"); assert.deepEqual(h.errors, []);
 });
@@ -262,7 +296,7 @@ test("an unattributed extension turn has no Pair write authority; normal Chat re
 test("stopping a question while Other is being typed preserves the draft and cannot swallow the next request", async (t) => {
 	const h = await harness(t);
 	h.state.script = [[call("stopped-ask", "pair_ask", { questions: [{ label: "Direction", question: "Which way?", options: ["Left", "Right"] }] })]];
-	const running = h.session.prompt("Ask me"); await until(() => h.text().includes("questions ·"), "waiting question");
+	const running = h.session.prompt("Ask me"); await until(() => h.text().includes("? questions"), "waiting question");
 	h.key("?"); h.click("Other…"); h.state.editorText = "My unsent draft";
 	await h.session.abort(); await running; await h.turn();
 	assert.equal(h.state.editorText, "My unsent draft");

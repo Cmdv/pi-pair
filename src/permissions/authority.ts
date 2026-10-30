@@ -24,8 +24,9 @@ export function refusal(run: Run | undefined, tool: string, driver: Settings["dr
 		if (!PAIR_TOOLS.includes(tool)) return undefined;
 	}
 	if (outside && !run) return "This tool call does not belong to a Pair request, so only reading is available.";
+	if (outside && run && !run.open) return "This request has ended; send another message before using extension tools.";
 	if (READ_TOOLS.includes(tool) || outside) {
-		return run?.purpose === "plan" && run.scope.step && run.scope.step !== "discuss"
+		return run?.purpose === "plan" && run.scope.step === "approve"
 			? "This step uses saved task data only; use Discuss task for source research." : undefined;
 	}
 	if (!run) return "This tool call does not belong to a Pair request, so only reading is available.";

@@ -59,7 +59,9 @@ function guardedOps(ctx: ExtensionContext, run: Run, tool: "edit" | "write", pat
 				if (tool === "write") mkdirSync(resolve(final, ".."), { recursive: true });
 				writeFileSync(final, content, "utf-8");
 				recordWrite(slice, final, content);
-				run.reads.set(final, sha256(Buffer.from(content, "utf-8")));
+				const digest = sha256(Buffer.from(content, "utf-8"));
+				run.reads.set(final, digest);
+				if (tool === "write") run.saw(final, digest, 1, content.split("\n").length);
 			},
 		};
 	}

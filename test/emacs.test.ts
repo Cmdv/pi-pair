@@ -55,7 +55,7 @@ test("standalone Emacs bridge: launch argv, authentication, dirty aliases, sourc
 	let disconnected = false;
 	const first = await connectBridge({ ...config, onDisconnect: () => { disconnected = true; } }); t.after(() => first.dispose());
 	const hello = await first.send("handshake", { version: 2, coreVersion: "test" }) as any;
-	assert.deepEqual(hello.capabilities, ["buffer_state", "open", "show", "clear", "diff", "diff_close", "pair_focus"]);
+	assert.deepEqual(hello.capabilities, ["buffer_state", "open", "open_location", "show", "clear", "diff", "diff_close", "pair_focus"]);
 	assert.equal(hello.editor, "emacs");
 	assert.deepEqual(await first.send("pair_focus", { navigation: true }), { ok: true });
 	await until(() => json("state.json")?.navigation === true);
