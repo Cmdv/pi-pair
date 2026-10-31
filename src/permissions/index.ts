@@ -55,7 +55,8 @@ export class Permissions {
   refusal(cwd: string, tool: string, run: Run | undefined) {
     if (!run && !this.shell.on) return undefined;
     const extension = ![...READ_TOOLS, ...PAIR_TOOLS, "edit", "write"].includes(tool);
-    return refusal(run, tool, this.shell.settings(cwd).driver, extension);
+    return refusal(run, tool, this.shell.settings(cwd).driver, extension)
+      ?? (tool === "pair_lesson" && (!run?.lesson || !this.shell.canTeach(cwd, run)) ? "This request does not own an active human-driven lesson step." : undefined);
   }
   requireRun(cwd: string, id: string, tool: string): Run {
     if (!this.shell.active) throw new Error("Pair is stopped. Use /pair:start before using Pair tools.");
@@ -84,6 +85,7 @@ export class Permissions {
     if (run?.scope.subject?.startsWith("plan:")) wanted.push("pair_read_task");
     if (purpose === "plan") wanted.push("pair_plan_write");
     if (["work", "guide", "feedback"].includes(purpose) || run?.scope.note) wanted.push("pair_note");
+    if (run.lesson && shell.canTeach(ctx.cwd, run)) wanted.push("pair_lesson");
     if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");
     pi.setActiveTools([...new Set(wanted)]);
   }

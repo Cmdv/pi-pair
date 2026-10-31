@@ -9,10 +9,31 @@ Pair's gate is off before `/pair:start` and after `/pair:stop`. Hiding Pair does
 not stop it. Other permission extensions may independently ask or deny.
 
 Pair's own registered workflow tools (`pair_ask`, `pair_note`, `pair_report`,
-`pair_read_task`, `pair_plan_write`) are automatically allowed by Pair's permission
-policy, including under ask/deny rules. They still require the correct live Pair
-request and enforce task scope, plan revisions, saved-buffer checks and user task
-approval. This does not auto-approve tasks or allow unrelated `pair_*` extensions.
+`pair_read_task`, `pair_plan_write`, `pair_lesson`) are automatically allowed by
+Pair's permission policy, including under ask/deny rules. They still require the
+correct live Pair request and enforce task scope, plan revisions, saved-buffer
+checks and user task approval. Permission policy itself does not approve tasks
+or allow unrelated `pair_*` extensions.
+
+`pair_lesson` additionally requires the captured active human-driven Learn
+request, its open subject/task, unchanged plan revision, and current saved path
+revision/step. It saves a path, current teaching, one prepared question or a link
+to real code guidance with semantic history; it cannot submit an answer for you,
+advance or edit source. Only the captured UI-started code-check request can save
+a provisional assessment of its exact source snapshot. Settlement publishes a
+pass only if request, source, guidance and editor ownership remain valid. Separate
+UI Next rechecks everything after queuing, including unsaved buffers and the
+plan, before advancing once; no persisted assessment restores tool authority.
+Original note code/baselines remain immutable; assessed source is later evidence.
+Only explicit UI Submit records the single question result, and a
+separate Continue advances afterward. Both actions recheck captured subject,
+task, mode, generation, plan/path revision and idle ownership after queuing.
+Question keys/feedback are not displayed before submission; saved question and
+assessment evidence are scoped to their step in the same Pair history. Queued
+model saves also recheck ownership and cancellation guards. `pair_ask`'s optional `purpose: probe` is
+limited to that lesson context and rejects recommendations; ordinary decision
+questions retain their existing behaviour. A skipped initial probe needs new
+user reasoning before a path can be planned.
 
 ## Config files and defaults
 

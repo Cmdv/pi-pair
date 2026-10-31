@@ -16,6 +16,7 @@ export type Modal = (Ask
 	| OptionsModal
 	| import("./work-setup.ts").WorkSetup
 	| { kind: "choice"; title: string; text: string; diff?: string; options: [string, () => unknown][]; close?: () => void }
+	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../permissions/config/store.ts").PermissionRule) => unknown }
 	| { kind: "form"; name: Input; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
@@ -47,7 +48,7 @@ export type Ctx = { redraw(): void; p: Paint; t: Theme; s: State; w: number; h?:
 export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
-	pick(item: Entry, from?: Place): void; newPlan(): void; newWork(): void;
+	pick(item: Entry, from?: Place): void; newPlan(): void; newWork(): void; newLesson(): void;
 	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; note(action: string, id?: string): void;
 	notes(mode: "open" | "all", id?: string): void;
 	settings(change: Partial<import("../core/settings.ts").Settings>): void;

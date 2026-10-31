@@ -16,7 +16,7 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	const doors = [
 		{ place: "plan" as const, title: "Plan", body: subject?.onPlan ? [p.fg("text", safeText(subject.title)), p.fg("muted", planInfo)] : none("plan", (item) => item.onPlan) },
 		{ place: "work" as const, title: "Work", body: subject?.kind === "work" ? [p.fg("text", safeText(displayTitle(subject))), p.fg("warning", shell.label(ctx.cwd) ?? "not started")] : none("work", (item) => item.kind === "work") },
-		{ place: "learn" as const, title: "Learn", body: none("lesson", (item) => item.kind === "lesson") },
+		{ place: "learn" as const, title: "Learn", body: subject?.kind === "lesson" ? [p.fg("text", safeText(displayTitle(subject))), p.fg("muted", safeText(subject.note))] : none("lesson", (item) => item.kind === "lesson") },
 	];
 	let x = 1;
 	const y = sheet.lines.length, boxes = doors.map(({ place, title, body }, i) => {
@@ -27,6 +27,6 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	sheet.add([""]);
 	filterBox(c, sheet, nav, "Library", openThenClosed(c, nav, all, HOME_CLOSED, w - 4), matching(all, filterOf(s).query).length, all.length, w);
 	sheet.add([""]);
-	chips(c, sheet, ["New plan", "New work"], (label) => label === "New plan" ? nav.newPlan() : nav.newWork());
+	chips(c, sheet, ["New plan", "New work", "New lesson"], (label) => label === "New plan" ? nav.newPlan() : label === "New work" ? nav.newWork() : nav.newLesson());
 	return sheet;
 }

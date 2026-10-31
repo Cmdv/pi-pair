@@ -415,27 +415,37 @@ user authorization through this same question UI; the answer does not change the
 testing style. Prompt instructions guide this behaviour; Pair does not classify
 assistant prose or mechanically force every possible question into a dialog.
 
-### Learn's response chooser
+### Saved lessons
 
-With **User driving and Learning on**, code opens the existing chooser after a
-guidance response finishes; Pi stays idle while the user edits:
+Create a standalone lesson or attach one to an available approved plan. In
+**You write + Lesson/Deep**, **Start lesson** begins ungraded reasoning probes,
+then saves a small path, its rationale and the current teaching. **Path** (`t`)
+shows read/code/answer expectations; it is navigation, not a mastery score.
+A taught Lesson reading step waits for **Next** (`e`, or click), which advances
+once. A taught answer step can offer **Answer question** (`q`): choices are
+shuffled once, no answer is recommended, and grading waits for explicit **Submit
+answer**. One submission saves feedback; a separate **Continue** (`e`, or click)
+follows either outcome. Incorrect answers request diagnosis/repair, not mastery
+or a retry of that question. Code steps link to a real guidance note: write and
+save your change, then choose **Check my changes** (`v`, or click). A result is
+provisional until the check request finishes. A pass saves source/note evidence
+and waits for **Next** (`e`, or click); Next rechecks saved source, editor state
+and guidance before advancing once. Failed, interrupted or stale checks never
+unlock Next. Deep does not offer unchecked reading. Off, Explain and model driving
+preserve saved progress but pause lesson actions. Attached tasks have separate
+paths and dialogue; question order, results and discussions resume from Pair
+data without the original Pi file. Creation itself starts no model turn, and
+lesson navigation never approves or completes a plan task.
 
-- **Continue:** next bounded guidance step; no saved edit is required or claimed
-  to have been checked.
-- **Check user changes:** inspect the relevant saved user edit; explain a finding
-  and stay on the step if incorrect, without fixing it automatically.
-- **Explain that differently:** re-explain the latest guidance/finding.
-- **Show a hint:** a smaller hint within Assistance, without editing.
-- **Enter a request…:** blank local input, leaving the chat draft alone. Only
-  nonblank submission starts work under the current profile and permission policy.
+### Discussing a lesson
 
-The first four remain guidance-only under either driver. Missing, unchanged,
-unsaved or uncheckable user changes are not a successful check. Cancel/blank input
-starts no model call; **Respond** reopens the same pending chooser. New work or
-changed scope invalidates stale replies. The model must not duplicate this chooser
-with `pair_ask`; legitimate unrelated decisions still use Pair questions. None of
-these actions approves/completes a task or starts another one. Pair keeps no learner
-score and claims no measured learning improvement.
+Use **Discuss step** or the normal prompt to ask for a hint, explanation or
+application without advancing. Source guidance and its replies remain in Notes
+and the same saved conversation. Ordinary decisions still use `pair_ask`; they
+are not graded checks or task approvals. Only the available Next/Continue action
+changes the saved position; no automatic response chooser or typed "next" is
+required. Pair keeps no learner score and claims no measured learning improvement.
+Implementation checks and live model/editor acceptance are tracked separately.
 
 ## File safety and recovery
 

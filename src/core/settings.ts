@@ -3,7 +3,7 @@ import { Type, type Static } from "typebox";
 
 export const settingsSchema = Type.Object({
 	driver: Type.Union([Type.Literal("user"), Type.Literal("model")]),
-	/** Off · Explain (concepts beside the work) · Lesson · Deep. Lesson and Deep teach as Explain until lessons exist (stage 4). */
+	/** Off · Explain (concepts beside the work) · Lesson · Deep. Lesson and Deep use saved journeys only while the user writes; Explain has no checks. */
 	learning: Type.Union([Type.Literal("off"), Type.Literal("explain"), Type.Literal("lesson"), Type.Literal("deep")]),
 	help: Type.Union([Type.Literal("hints"), Type.Literal("examples"), Type.Literal("solution")]),
 	pauses: Type.Union([Type.Literal("small"), Type.Literal("task")]), // After each small change / After finishing the task.
@@ -11,6 +11,9 @@ export const settingsSchema = Type.Object({
 	run: Type.Union([Type.Literal("asked"), Type.Literal("handback"), Type.Literal("each")]),
 }, { additionalProperties: false });
 export type Settings = Static<typeof settingsSchema>;
+
+/** Interactive lesson discussion is opt-in and only available while you write. */
+export const lessonDepth = (settings: Settings): "lesson" | "deep" | undefined => settings.driver === "user" && (settings.learning === "lesson" || settings.learning === "deep") ? settings.learning : undefined;
 
 export const defaultSettings = (): Settings => ({ driver: "model", learning: "off", help: "hints", pauses: "small", create: "asked", run: "handback" });
 

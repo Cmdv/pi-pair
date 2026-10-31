@@ -3,6 +3,8 @@
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { historyEntrySchema } from "./history.ts";
+import { checkJourney, feedbackFor, journeySchema, reasoningFor } from "./lesson.ts";
+import { checkCodeEvidence } from "./lesson-code.ts";
 import { checkNote, noteSchema } from "./notes.ts";
 import { defaultSettings, settingsSchema, type Settings } from "./settings.ts";
 
@@ -15,6 +17,10 @@ export const workSchema = Type.Object({
 	settings: settingsSchema,
 	/** The user confirmed or changed the pairing style, so the first work request does not ask for it. */
 	styleChosen: Type.Optional(Type.Literal(true)),
+	/** Saved lesson setup; path/assessment state is separate from plan approval and work progress. */
+	lesson: Type.Optional(Type.Object({ goal: Type.String({ minLength: 1 }), depth: Type.Union([Type.Literal("lesson"), Type.Literal("deep")]),
+		paths: Type.Optional(Type.Record(Type.String({ pattern: "^[0-9]+$" }), journeySchema)),
+	}, { additionalProperties: false })),
 	selection: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
 	progress: Type.Record(Type.String({ pattern: "^[0-9]+$" }), progress),
 	notes: Type.Record(Type.String(), noteSchema),
@@ -34,12 +40,30 @@ export function checkWork(value: unknown): Work {
 		const [first] = Value.Errors(workSchema, value);
 		throw new Error(`Work state ${first?.instancePath || "/"} ${first?.message ?? "is invalid"}.`);
 	}
+	for (const [task, journey] of Object.entries(value.lesson?.paths ?? {})) {
+		checkJourney(journey);
+		const evidence = reasoningFor(value, task === "0" ? undefined : task);
+		if (journey.evidence.some((id) => !evidence.some((entry) => entry.id === id))) throw new Error("Lesson path evidence must belong to this task's saved user reasoning.");
+		for (const step of journey.steps) {
+			const check = step.check; if (!check) continue;
+			const history = (value.history ?? []).filter((entry) => entry.check === check.id && entry.task === (task === "0" ? undefined : task) && entry.step === step.id);
+			const question = history.filter((entry) => entry.kind === "question" && entry.who === "Model"), answer = history.find((entry) => entry.id === `${check.id}:answer`), feedback = history.find((entry) => entry.id === `${check.id}:feedback`), continued = history.find((entry) => entry.id === `${check.id}:continue`);
+			const selected = check.options.find((option) => option.id === check.attempt?.choice);
+			const badQuestion = question.length !== 1 || question[0].text !== `${check.text}\n${check.options.map((option) => `- ${option.text}`).join("\n")}`;
+			const badResult = check.attempt ? !selected || answer?.who !== "You" || answer.kind !== "answer" || answer.text !== `${check.text}\n→ ${selected.text}` || feedback?.who !== "Model" || feedback.kind !== "message" || feedback.text !== feedbackFor(check)
+				|| (check.continued ? continued?.who !== "You" || !continued.action : !!continued) : !!answer || !!feedback || !!continued;
+			if (badQuestion || badResult || history.length !== 1 + (check.attempt ? 2 : 0) + (check.continued ? 1 : 0)) throw new Error("Lesson question evidence is missing or inconsistent.");
+		}
+	}
+	checkCodeEvidence(value);
 	for (const [key, note] of Object.entries(value.notes)) checkNote(note, key);
 	const ids = new Set<string>();
 	for (const entry of value.history ?? []) {
 		if (ids.has(entry.id)) throw new Error("Duplicate Pair history id.");
 		ids.add(entry.id);
 		if (entry.kind === "note" && !entry.note || entry.note && (!value.notes[entry.note] || value.notes[entry.note].task !== entry.task)) throw new Error("Orphaned or incorrectly scoped Pair history note.");
+		const step = entry.step ? value.lesson?.paths?.[entry.task ?? "0"]?.steps.find((step) => step.id === entry.step) : undefined;
+		if (entry.step && (entry.channel !== "learn" || !step) || entry.check && (!step || step.check?.id !== entry.check && !step.code?.attempts.some((attempt) => attempt.id === entry.check))) throw new Error("Orphaned or incorrectly scoped lesson history step/check.");
 	}
 	return value;
 }

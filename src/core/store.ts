@@ -2,7 +2,7 @@
  *   .pi/pi-pair/index.json             one entry per plan, per work without a plan and per lesson without a plan
  *   .pi/pi-pair/plans/<name>/          plan.json (the authority), plan.md (generated, never read back), work.json
  *   .pi/pi-pair/no-plan/work/<id>/      work.json
- *   .pi/pi-pair/no-plan/lessons/<id>/   (lessons arrive with stage 4)
+ *   .pi/pi-pair/no-plan/lessons/<id>/   work.json
  * Opening a plan or a work reads its details; they are kept in memory until their files change.
  * shortcut: the index is last-write-wins between two Pi processes on one project; add a lock file if that is ever seen. */
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -27,6 +27,7 @@ const entrySchema = Type.Object({
 	title: Type.String({ minLength: 1 }),
 	/** A work can have its own name without renaming its plan. */
 	workTitle: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+	lessonTitle: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
 	onPlan: Type.Boolean(),
 	open: Type.Boolean(),
 	created: Type.String(),
@@ -37,7 +38,7 @@ const entrySchema = Type.Object({
 	sessions: Type.Array(Type.String()),
 }, { additionalProperties: false });
 export type Entry = Static<typeof entrySchema>;
-export const displayTitle = (entry: Entry): string => entry.kind === "work" ? entry.workTitle ?? entry.title : entry.title;
+export const displayTitle = (entry: Entry): string => entry.kind === "work" ? entry.workTitle ?? entry.title : entry.kind === "lesson" ? entry.lessonTitle ?? entry.title : entry.title;
 const indexSchema = Type.Object({
 	version: Type.Literal(1),
 	/** The style new plans and work start with. */
@@ -134,6 +135,28 @@ export function createWork(cwd: string, title: string): Entry {
 	return addEntry(cwd, { id, kind: "work", title: title.replace(/\s+/g, " ").trim().slice(0, MAX_WORK_TITLE) || "Work", onPlan: false, open: true, created: now, changed: now, note: "not started", sessions: [] });
 }
 
+/** Create a lesson without mutating its plan, or claiming a plan that already owns work/a lesson. */
+export function createLesson(cwd: string, title: string, goal: string, settings: Settings, planId?: string): Entry {
+	title = title.trim(); goal = goal.trim();
+	if (!title || title.length > MAX_WORK_TITLE) throw new Error(`Give the lesson a name of up to ${MAX_WORK_TITLE} characters.`);
+	if (!goal) throw new Error("Say what you want to learn.");
+	if (settings.driver !== "user" || settings.learning !== "lesson" && settings.learning !== "deep") throw new Error("Lessons require You write and Lesson or Deep learning.");
+	const parent = planId ? entryOf(cwd, planId) : undefined;
+	if (planId && (!parent?.onPlan || !parent.open || parent.kind !== "plan")) throw new Error("That plan is no longer available for a lesson.");
+	const plan = parent ? loadPlan(cwd, parent.id) : undefined;
+	if (plan && (plan.closed || !workable(plan))) throw new Error("Approve every task in Plan before starting a lesson on it.");
+	const id = parent?.id ?? `lesson:${randomUUID()}`, now = new Date().toISOString();
+	const work = checkWork({ ...(parent ? loadWork(cwd, id) : emptyWork(settings)), settings, styleChosen: true, lesson: { goal, depth: settings.learning } });
+	if (parent) {
+		write(workFileOf(cwd, id), work);
+		return updateEntry(cwd, id, { kind: "lesson", lessonTitle: title, note: noteFor("lesson", plan, work) });
+	}
+	try {
+		write(workFileOf(cwd, id), work);
+		return addEntry(cwd, { id, kind: "lesson", title, onPlan: false, open: true, created: now, changed: now, note: noteFor("lesson", undefined, work), sessions: [] });
+	} catch (error) { rmSync(dirOf(cwd, id), { recursive: true, force: true }); throw error; }
+}
+
 export function loadPlan(cwd: string, id: string): Plan {
 	const plan = read(planFile(cwd, id), checkPlan);
 	if (!plan) throw new Error(`${planFile(cwd, id)} is missing.`);
@@ -177,6 +200,7 @@ export function removeEntry(cwd: string, id: string) {
 
 /** Where a row stands, in a few words. Live work ("working") is the view's to say; this is what lasts. */
 export function noteFor(kind: Kind, plan?: Plan, work?: Work): string {
+	if (kind === "lesson" && work?.lesson) return `${work.lesson.depth === "deep" ? "Deep" : "Lesson"} · ${work.history?.some((item) => item.channel === "learn") ? "discussion saved" : "setup saved"}`;
 	const label = (key: string) => labelOf({ progress: work?.progress[key] ?? {}, completed: false, running: false });
 	if (!plan) return label(WORK_TASK) ?? "not started";
 	const n = plan.tasks.length, done = plan.tasks.filter((task) => task.done).length;

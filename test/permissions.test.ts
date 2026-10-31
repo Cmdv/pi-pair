@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionContext, ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { defaultSettings } from "../src/core/settings.ts";
+import * as store from "../src/core/store.ts";
 import { Permissions } from "../src/permissions/index.ts";
 import { PAIR_TOOLS } from "../src/permissions/authority.ts";
 import { Run } from "../src/run.ts";
@@ -152,7 +153,12 @@ for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass 
 	const event = (toolName: string, toolCallId = toolName) => ({ type: "tool_call", toolName, toolCallId, input: {} }) as ToolCallEvent;
 	for (const tool of PAIR_TOOLS) {
 		const purpose = tool === "pair_plan_write" || tool === "pair_read_task" ? "plan" : tool === "pair_report" ? "work" : tool === "pair_note" ? "guide" : "ordinary";
-		const run = new Run(1, purpose, "An authorized request", { subject: "plan:flow", task: "1", step: "discuss" }, defaultSettings());
+		if (tool === "pair_lesson") {
+			const lesson = store.createLesson(cwd, "Reasoning", "Learn from evidence", { ...defaultSettings(), driver: "user", learning: "lesson" });
+			shell.subject = lesson.id;
+		}
+		const run = tool === "pair_lesson" ? shell.newRun(cwd, "Learn from evidence", { key: "learn", label: "Lesson", place: "learn" }, "guide", { subject: shell.subject })
+			: new Run(1, purpose, "An authorized request", { subject: "plan:flow", task: "1", step: "discuss" }, defaultSettings());
 		assert.equal(await permissions.authorize(event(tool), ctx, run), undefined, tool);
 		assert.equal(permissions.requireRun(cwd, tool, tool), run, "the auto-allow receipt keeps its originating request");
 		permissions.release(tool);

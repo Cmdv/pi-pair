@@ -8,9 +8,16 @@ export const historyEntrySchema = Type.Object({
 	channel: Type.Union([Type.Literal("work"), Type.Literal("learn")]),
 	task: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
 	note: Type.Optional(Type.String({ minLength: 1 })),
+	/** Saved learning discussion/check association, never request authority. */
+	step: Type.Optional(Type.String({ minLength: 1 })),
+	check: Type.Optional(Type.String({ minLength: 1 })),
 	kind: Type.Union([Type.Literal("message"), Type.Literal("note"), Type.Literal("question"), Type.Literal("answer")]),
 	who: Type.Union([Type.Literal("You"), Type.Literal("Model")]),
 	text: Type.String(),
+	/** A local UI action label, not a user demonstration or answer. */
+	action: Type.Optional(Type.Literal(true)),
+	/** Ungraded diagnostic question/answer, never an assessment result. */
+	probe: Type.Optional(Type.Literal(true)),
 	report: Type.Optional(Type.Object({
 		status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")]),
 		summary: Type.String(),

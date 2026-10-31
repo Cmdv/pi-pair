@@ -20,6 +20,8 @@ export class Run {
 	/** Stable delivery keys, not restored requests or execution authority. */
 	readonly historyId = randomUUID();
 	generation?: number;
+	/** Captured lesson position; updated only by this request's successful guarded saves. */
+	lesson?: { revision: number; step?: string };
 	open = true;
 	report?: Report;
 	/** Fixed when sent: browsing elsewhere never redirects this run's reply. */
@@ -27,6 +29,8 @@ export class Run {
 	custom = false;
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
 	feedback?: { notes: Note[]; snapshot: Snapshot };
+	/** Runtime ownership of a UI-requested saved-source lesson check; never restored. */
+	codeCheck?: { attempt: string; note: Note; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"] };
 	readonly notesUpdated = new Set<string>();
 	/** Successfully saved tasks can stop their drafting loader before the rest of the model turn finishes. */
 	readonly planWritten = new Set<string>();

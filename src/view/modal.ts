@@ -12,7 +12,8 @@ import { chooseSetup, setupCard } from "./work-setup.ts";
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
 
 export const modalOptions = (m: Modal): string[] => m.kind === "options" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? m.options.map(([label]) => label) : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan"]
-	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel) : m.tab === m.questions.length ? ["Send answers"]
+	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel)
+	: m.kind === "grade" ? [...m.options.map((option) => `${option.id === m.selected ? "●" : "○"} ${option.text}`), ...(m.selected ? ["Submit answer"] : [])] : m.tab === m.questions.length ? ["Send answers"]
 	: [...labelled(m.questions[m.tab].options, m.questions[m.tab].recommended), ...(m.questions[m.tab].closed ? [] : ["Other…"])];
 export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet {
 	const { p, s } = c, m = s.modal!, sheet = new Sheet(), tw = Math.max(1, width - 4);
@@ -46,6 +47,16 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 		sheet.add(p.box(lines, width, lines.length + 2, { title: ` ${p.bold(p.fg("accent", "New plan"))} `, tone: "accent" }));
 		return sheet;
 	}
+	if (m.kind === "grade") {
+		const lines = [` ${p.bold(p.fg("accent", safeText(m.title)))}`, "", ...wrap(safeText(m.question), tw).map((line) => ` ${p.fg("text", line)}`), "",
+			...wrap("Choose an answer, then Submit. One attempt; Escape leaves it unanswered.", tw).map((line) => ` ${p.fg("dim", line)}`), ""];
+		modalOptions(m).forEach((label, i) => {
+			const rows = wrap(safeText(label), Math.max(1, tw - 2));
+			sheet.place(`opt:${i}`, 1 + lines.length, 1, width - 2, rows.length);
+			lines.push(...rows.map((line, row) => ` ${p.fg(s.modalSel === i ? "accent" : "text", `${s.modalSel === i && row === 0 ? "▸ " : "  "}${line}`)}`), "");
+		});
+		sheet.add(p.box(lines, width, lines.length + 2, { tone: "accent" })); return sheet;
+	}
 	let inner: string[];
 	if (m.kind === "keys") {
 		const row = ([key, value]: [string, string]) => `   ${p.bold(p.fg("accent", key.padEnd(12)))} ${p.fg("muted", value)}`;
@@ -70,6 +81,12 @@ export function choose(s: State, nav: Nav, i: number) {
 	if (m.kind === "work-setup") return chooseSetup(s, i);
 	if (m.kind === "options") { const control = m.controls[i]; if (control) { s.sel.options = control.id; s.modalSel = i; return control.act?.(); } return; }
 	if (m.kind === "choice") { const option = m.options[i]; if (option) { nav.close(); return option[1](); } return; }
+	if (m.kind === "grade") {
+		const option = m.options[i];
+		if (option) { m.selected = option.id; s.modalSel = m.options.length; return; }
+		if (i === m.options.length && m.selected) { nav.close(); return m.submit(m.selected); }
+		return;
+	}
 	if (m.kind === "keys") return nav.close();
 	if (m.kind === "list") { const item = matching(m.items, m.filter.query)[i]; if (item) { nav.close(); nav.pick(item, m.from); } return; }
 	if (m.kind === "rules") { const rule = matchingRules(m)[i]; if (rule) { nav.close(); return m.done(rule); } return; }

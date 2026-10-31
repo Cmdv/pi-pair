@@ -7,13 +7,17 @@ import { clear, removeNotes, noteStatus } from "./adapter.ts";
 import { Conversation, ROUTE, contentText, type Message, type Said } from "./core/conversation.ts";
 import { appendHistory, continuation, dismissThread, historyFor, type HistoryEntry } from "./core/history.ts";
 import { sha256 } from "./core/hash.ts";
+import { continueAnswer, currentStep, journeyFor, readNext, reasoningFor, submitAnswer, viewJourney } from "./core/lesson.ts";
 import { projectFiles } from "./core/fs.ts";
+import { beginCode, codeGuidance, finishCode, guidanceVersion, nextCode } from "./core/lesson-code.ts";
+import type { Snapshot } from "./core/precheck.ts";
 import { advanceBaselines, openGuidance, relevantFiles, setDone } from "./core/notes.ts";
 import { approved, findTask, nextTask, stateOf, taskText, workable, type Plan } from "./core/plan.ts";
 import { checkFeedback, shouldAdvance, warning } from "./core/precheck.ts";
 import { classifyEnd, labelOf, settle, start, type End } from "./core/status.ts";
 import * as store from "./core/store.ts";
 import type { Work } from "./core/work.ts";
+import { lessonDepth } from "./core/settings.ts";
 import { compareTracked, factsOf, record, type Seen } from "./core/tracked.ts";
 import { within, type ReviewSlice } from "./effects.ts";
 import { Editor } from "./editor.ts";
@@ -24,6 +28,7 @@ import { Queue, TALK, type Home } from "./view/routing.ts";
 export const ENTRY = "pi-pair";
 export const CONTRACT = "pi-pair-contract";
 type Saved = { on: boolean; subject?: string; selection?: string; named?: string; tools?: string[] };
+export type LessonTarget = { subject: string; task?: string; generation: number; depth?: "lesson" | "deep"; planRevision?: number; revision: number; step: string; question: string; guidance?: string };
 const tell = (ctx: ExtensionContext, message: string, level: "info" | "warning" = "warning") => { try { ctx.ui.notify(message, level); } catch { /* Retired session. */ } };
 
 export class Shell {
@@ -64,11 +69,11 @@ export class Shell {
 			if (next !== work) this.saveWork(cwd, next, subject);
 		});
 	}
-	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { note?: string; time?: number; report?: HistoryEntry["report"] }) {
+	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { note?: string; time?: number; action?: true; probe?: true; report?: HistoryEntry["report"] }) {
 		const subject = run.scope.subject, channel = run.home.key;
 		if (!subject || channel !== "work" && channel !== "learn") return;
 		await this.changeWork(cwd, subject, (work) => appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel,
-			...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.note ? { note: run.scope.note } : {}) }),
+			...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.note ? { note: run.scope.note } : {}), ...(run.lesson?.step ? { step: run.lesson.step } : {}) }),
 			() => this.active && run.generation === this.generation);
 	}
 	async captureMessage(cwd: string, message: Message) {
@@ -80,7 +85,7 @@ export class Shell {
 			who = "You"; text = (message.details as { label?: string } | undefined)?.label ?? run.text; id = `${run.historyId}:request`;
 		} else if (message.role === "assistant") text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
 		// Semantic tool outcomes are saved by their guarded operation, not attributed to the current run by later result delivery.
-		if (text.trim()) await this.remember(cwd, run, { id: id ?? `${run.historyId}:message:${sha256(Buffer.from(JSON.stringify(message)))}`, kind: "message", who, text, time: message.timestamp });
+		if (text.trim()) await this.remember(cwd, run, { id: id ?? `${run.historyId}:message:${sha256(Buffer.from(JSON.stringify(message)))}`, kind: "message", who, text, time: message.timestamp, ...(message.role === "custom" ? { action: true as const } : {}) });
 	}
 	/** Durable dialogue plus current, scoped streaming/activity. No raw session replay or cross-task bleed. */
 	page(cwd: string, key: string): Said[] {
@@ -148,10 +153,151 @@ export class Shell {
 		this.saveWork(ctx.cwd, { ...work, selection: id });
 	}
 
+	/** Saved paths are mutable only for the current open human-driven lesson/task. */
+	lessonOpen(cwd: string, subject = this.subject, task?: string): boolean {
+		if (!this.active || !subject || subject !== this.subject) return false;
+		const entry = store.entryOf(cwd, subject);
+		if (entry?.kind !== "lesson" || !entry.open || !this.work(cwd, subject).lesson || !lessonDepth(this.settings(cwd))) return false;
+		if (!entry.onPlan) return task === undefined;
+		const selected = this.selectedTask(cwd);
+		return !!selected && selected.id === task && !selected.done && workable(this.load(cwd, subject));
+	}
+	canTeach(cwd: string, run?: Run): boolean {
+		return !!run && run.open && run.generation === this.generation && (run.purpose === "guide" && !run.scope.note || run.purpose === "feedback" && !!run.codeCheck && run.scope.note === run.codeCheck.note.id && run.codeCheck.connection === this.editor.connection) && run.home.key === "learn" && run.home.place === "learn"
+			&& !!run.scope.subject && !!lessonDepth(run.settings) && lessonDepth(run.settings) === lessonDepth(this.settings(cwd)) && this.lessonOpen(cwd, run.scope.subject, run.scope.task)
+			&& (!store.entryOf(cwd, run.scope.subject!)?.onPlan || this.load(cwd, run.scope.subject).revision === run.revision);
+	}
+	/** A local UI reading action. It cannot pass code/answers or advance while the model/queue owns a turn. */
+	private reading?: Promise<void>;
+	nextReading(ctx: ExtensionContext, revision: number, step: string): Promise<void> {
+		if (this.reading) return this.reading;
+		const subject = this.subject, task = this.selectedTask(ctx.cwd)?.id, generation = this.generation;
+		const planRevision = subject && this.entry(ctx.cwd)?.onPlan ? this.load(ctx.cwd).revision : undefined;
+		const valid = () => generation === this.generation && this.lessonOpen(ctx.cwd, subject, task) && ctx.isIdle() && !this.runs.serving?.open && !this.queue.length && !this.runs.pending.length
+			&& (planRevision === undefined || this.load(ctx.cwd, subject).revision === planRevision);
+		const advance = async () => {
+			if (!subject || !valid()) throw new Error("Finish or stop the current request before reading the next lesson step.");
+			let advanced = false;
+			await this.changeWork(ctx.cwd, subject, (work) => {
+				if (currentStep(journeyFor(work, task))?.id !== step) throw new Error("The lesson step changed; nothing was advanced.");
+				const next = readNext(work, task, revision); advanced = true; return next;
+			}, valid);
+			if (!advanced || !valid()) return;
+			if (currentStep(journeyFor(this.work(ctx.cwd, subject), task))) this.dispatch(ctx, "Teach the current saved lesson step. Do not skip ahead.", { key: "learn", label: "Lesson", place: "learn" }, "guide", { subject, task }, "Next reading step");
+		};
+		const pending = advance().finally(() => { if (this.reading === pending) this.reading = undefined; });
+		this.reading = pending; return pending;
+	}
+	/** Capture when the question is opened, not later when a stale modal submits. */
+	lessonTarget(cwd: string, revision: number, step: string, question: string): LessonTarget {
+		return { subject: this.subject!, task: this.selectedTask(cwd)?.id, generation: this.generation, depth: lessonDepth(this.settings(cwd)),
+			planRevision: this.entry(cwd)?.onPlan ? this.load(cwd).revision : undefined, revision, step, question,
+			...(this.work(cwd).notes[question] ? { guidance: guidanceVersion(this.work(cwd).notes[question]) } : {}) };
+	}
+	private assessment?: Promise<void>;
+	submitLessonAnswer(ctx: ExtensionContext, target: LessonTarget, choice: string) { return this.assessLesson(ctx, target, choice); }
+	continueLessonAnswer(ctx: ExtensionContext, target: LessonTarget) { return this.assessLesson(ctx, target); }
+	private assessLesson(ctx: ExtensionContext, target: LessonTarget, choice?: string): Promise<void> {
+		if (this.assessment) return this.assessment;
+		const valid = () => this.generation === target.generation && !!target.depth && lessonDepth(this.settings(ctx.cwd)) === target.depth && this.lessonOpen(ctx.cwd, target.subject, target.task)
+			&& ctx.isIdle() && !this.runs.serving?.open && !this.runs.pending.length && !this.queue.length
+			&& (target.planRevision === undefined || this.load(ctx.cwd, target.subject).revision === target.planRevision);
+		const act = async () => {
+			if (!valid()) throw new Error("The lesson changed or a request is busy; no question result was applied.");
+			let saved = false, incorrect = false;
+			await this.changeWork(ctx.cwd, target.subject, (work) => {
+				incorrect = currentStep(journeyFor(work, target.task))?.check?.attempt?.correct === false;
+				const next = choice === undefined ? continueAnswer(work, target.task, target.revision, target.step, target.question)
+					: submitAnswer(work, target.task, target.revision, target.step, target.question, choice);
+				saved = true; return next;
+			}, valid);
+			if (!saved || choice !== undefined || !valid()) return;
+			const next = currentStep(journeyFor(this.work(ctx.cwd, target.subject), target.task));
+			if (next || incorrect) this.dispatch(ctx, incorrect ? "The user continued after an incorrect answer. Use the saved reasoning and feedback to diagnose and repair the misconception before introducing another concept. This result is not mastery. Adapt only future material; do not retry the same question."
+				: "The user continued after question feedback. Teach only the current saved step; a correct answer is evidence, not mastery.",
+				{ key: "learn", place: "learn", label: "Lesson" }, "guide", { subject: target.subject, task: target.task }, "Continue after question feedback");
+		};
+		const pending = act().finally(() => { if (this.assessment === pending) this.assessment = undefined; });
+		this.assessment = pending; return pending;
+	}
+	private codeAction?: Promise<void>;
+	/** Both UI actions capture ownership before waiting for editor/file queues. Only Next advances. */
+	lessonCode(ctx: ExtensionContext, target: LessonTarget, advance = false, signal?: AbortSignal): Promise<void> {
+		if (this.codeAction) return this.codeAction;
+		const connection = this.editor.connection;
+		const valid = () => !signal?.aborted && target.generation === this.generation && target.depth === lessonDepth(this.settings(ctx.cwd)) && this.lessonOpen(ctx.cwd, target.subject, target.task)
+			&& connection === this.editor.connection && ctx.isIdle() && !this.runs.serving?.open && !this.runs.pending.length && !this.queue.length
+			&& (target.planRevision === undefined || this.load(ctx.cwd, target.subject).revision === target.planRevision);
+		const act = async () => {
+			let request: Run | undefined, advanced = false;
+			await withFileMutationQueue(store.workFileOf(ctx.cwd, target.subject), async () => {
+				if (!valid() || !store.entryOf(ctx.cwd, target.subject)) throw new Error("The lesson changed or a request is busy; no code action was applied.");
+				const work = this.work(ctx.cwd, target.subject), journey = journeyFor(work, target.task), step = currentStep(journey);
+				if (journey?.revision !== target.revision || step?.id !== target.step || step.code?.note !== target.question) throw new Error("The current code step changed.");
+				const note = codeGuidance(work, target.task, target.question), previous = step.code.attempts.at(-1);
+				const fresh = () => {
+					const latest = this.work(ctx.cwd, target.subject);
+					if (guidanceVersion(codeGuidance(latest, target.task, target.question)) !== target.guidance) throw new Error("The guidance changed; start the code action again.");
+					return latest;
+				};
+				fresh();
+				if (target.planRevision !== undefined) await this.requireSavedPlan(target.subject);
+				const io = projectFiles(ctx.cwd);
+				if (advance) {
+					if (!previous || previous.state !== "passed") throw new Error("A completed passing check is required for Next.");
+					await this.verifyLessonSource(ctx.cwd, previous.snapshot, connection);
+					if (!valid()) throw new Error("The lesson changed while verifying its source.");
+					this.saveWork(ctx.cwd, nextCode(fresh(), target.task, target.revision, target.step, previous.id), target.subject); advanced = true;
+				} else {
+					const baselines = previous && ["failed", "passed"].includes(previous.state) && previous.guidance === guidanceVersion(note) ? Object.fromEntries(Object.entries(previous.snapshot).map(([path, source]) => [path, source.digest])) : note.baselines!;
+					const verdict = await checkFeedback(relevantFiles(note), baselines, { read: io.read, modified: (paths) => this.editor.modified(paths) });
+					if (!verdict.ok) throw new Error(warning(verdict));
+					await this.verifyLessonSource(ctx.cwd, verdict.snapshot, connection);
+					if (!valid()) throw new Error("The lesson changed while checking saved source.");
+					const next = beginCode(fresh(), target.task, target.revision, target.step, verdict.snapshot), saved = journeyFor(next, target.task)!;
+					this.saveWork(ctx.cwd, next, target.subject);
+					request = this.newRun(ctx.cwd, "Assess the captured saved code against this step's guidance. Use pair_lesson action assess with passed and feedback. Do not change code or advance; a result is provisional until this request finishes.", { key: "learn", place: "learn", label: "Lesson" }, "feedback", { subject: target.subject, task: target.task, note: note.id });
+					request.codeCheck = { attempt: currentStep(saved)!.code!.attempts.at(-1)!.id, note, snapshot: verdict.snapshot, connection };
+					request.lesson = { revision: saved.revision, step: target.step }; request.custom = true;
+				}
+			});
+			if (request) {
+				this.route(request.home);
+				this.pi.sendMessage({ customType: ENTRY, content: request.text, display: true, details: { run: request.id, home: request.home, label: "Check my changes" } }, { triggerTurn: true }); this.changed();
+			} else if (advanced && valid() && currentStep(journeyFor(this.work(ctx.cwd, target.subject), target.task))) this.dispatch(ctx, "Teach only the current saved lesson step after the user chose Next. The code assessment is evidence, not mastery.", { key: "learn", place: "learn", label: "Lesson" }, "guide", { subject: target.subject, task: target.task }, "Next after code check");
+		};
+		const pending = act().finally(() => { if (this.codeAction === pending) this.codeAction = undefined; });
+		this.codeAction = pending; return pending;
+	}
+	async verifyLessonSource(cwd: string, snapshot: Snapshot, connection = this.editor.connection) {
+		const verdict = await checkFeedback(Object.keys(snapshot), {}, { read: projectFiles(cwd).read, modified: (paths) => this.editor.modified(paths) });
+		if (!verdict.ok) throw new Error(warning(verdict));
+		if (connection !== this.editor.connection || (await connection)?.signal.aborted || Object.keys(snapshot).some((path) => verdict.snapshot[path]?.digest !== snapshot[path].digest)) throw new Error("The saved source or editor connection changed; check the code again.");
+	}
+	/** Finalize under the same queue before settling runtime ownership. Aborted/draft-only checks never pass. */
+	async finishLessonCode(ctx: ExtensionContext, run: Run, aborted: boolean) {
+		if (!run.codeCheck || !run.scope.subject || !run.lesson?.step) return;
+		const subject = run.scope.subject, check = run.codeCheck, stepId = run.lesson.step;
+		await withFileMutationQueue(store.workFileOf(ctx.cwd, subject), async () => {
+			if (!store.entryOf(ctx.cwd, subject)) return;
+			const work = this.work(ctx.cwd, subject), journey = journeyFor(work, run.scope.task), step = currentStep(journey), attempt = step?.code?.attempts.at(-1);
+			if (!journey || step?.id !== stepId || attempt?.id !== check.attempt || attempt.state !== "checking") return;
+			let valid = !aborted && !run.controller.signal.aborted && this.canTeach(ctx.cwd, run) && journey.revision === run.lesson!.revision
+				&& !!work.notes[check.note.id] && guidanceVersion(work.notes[check.note.id]) === attempt.guidance;
+			if (valid) try { await this.verifyLessonSource(ctx.cwd, check.snapshot, check.connection); } catch { valid = false; }
+			if (!store.entryOf(ctx.cwd, subject)) return;
+			const latest = this.work(ctx.cwd, subject), latestJourney = journeyFor(latest, run.scope.task), latestStep = currentStep(latestJourney);
+			if (!latestJourney || latestStep?.id !== stepId || latestStep.code?.attempts.at(-1)?.id !== check.attempt || latestStep.code.attempts.at(-1)!.state !== "checking") return;
+			valid &&= !run.controller.signal.aborted && this.canTeach(ctx.cwd, run) && latestJourney.revision === run.lesson!.revision
+				&& !!latest.notes[check.note.id] && guidanceVersion(latest.notes[check.note.id]) === attempt.guidance;
+			this.saveWork(ctx.cwd, finishCode(latest, run.scope.task, latestJourney.revision, stepId, check.attempt, valid), subject);
+		});
+	}
 	purposeFor(cwd: string, home: Home): Purpose {
 		if (!this.entry(cwd)?.open) return "ordinary";
 		if (home.place === "task" || home.place === "plan") return this.entry(cwd)?.kind === "plan" ? "plan" : "ordinary";
 		if (home.place !== "work" && home.place !== "notes" && home.place !== "learn") return "ordinary";
+		if (home.place === "learn" && this.entry(cwd)?.kind === "lesson" && this.work(cwd).lesson && this.settings(cwd).driver === "model") return "ordinary";
 		const task = this.selectedTask(cwd);
 		if (this.entry(cwd)?.onPlan && (!task || !workable(this.load(cwd)) || task.done)) return "ordinary";
 		return this.settings(cwd).driver === "model" ? "work" : "guide";
@@ -165,10 +311,14 @@ export class Shell {
 			const task = findTask(this.load(cwd), scope.task);
 			if (!task || !approved(task) || task.done) purpose = "guide";
 		}
-		const plan = purpose === "plan" && scope.subject ? this.load(cwd, scope.subject) : undefined;
-		if (plan && !scope.task && scope.step !== "approve" && !plan.tasks.length) scope = { ...scope, step: "outline" };
+		const plan = scope.subject && store.entryOf(cwd, scope.subject)?.onPlan ? this.load(cwd, scope.subject) : undefined;
+		if (purpose === "plan" && plan && !scope.task && scope.step !== "approve" && !plan.tasks.length) scope = { ...scope, step: "outline" };
 		const run = this.runs.create(purpose, text, scope, this.settings(cwd), plan ? scope.approvalRevision ?? plan.revision : undefined);
 		run.home = home; run.generation = this.generation;
+		if (this.canTeach(cwd, run)) {
+			const journey = journeyFor(this.work(cwd, scope.subject), scope.task);
+			run.lesson = { revision: journey?.revision ?? 0, step: currentStep(journey)?.id };
+		}
 		return run;
 	}
 	/** Home is recorded before delivery, not when the reply arrives. */
@@ -217,11 +367,21 @@ export class Shell {
 		const note = run.scope.note && subject ? this.work(cwd, subject).notes[run.scope.note] : undefined;
 		const channel = run.home.key;
 		const history = subject && (channel === "work" || channel === "learn") ? continuation(this.work(cwd, subject), channel, run.scope.task) : undefined;
-		const context: Context = { facts: run.facts, history, ...(run.feedback ? { note: { id: run.feedback.notes.map((note) => note.id).join(", "), text: run.feedback.notes.map((note) => note.text).join("\n"), code: JSON.stringify(run.feedback.snapshot) } }
+		const context: Context = { facts: run.facts, history, ...(run.codeCheck ? { note: { id: run.codeCheck.note.id, text: run.codeCheck.note.text, code: JSON.stringify(run.codeCheck.snapshot) } } : run.feedback ? { note: { id: run.feedback.notes.map((note) => note.id).join(", "), text: run.feedback.notes.map((note) => note.text).join("\n"), code: JSON.stringify(run.feedback.snapshot) } }
 			: note ? { note: { id: note.id, text: note.text, code: "The reply carries the current source; the note's old location is context only." } } : {}) };
+		const lesson = entry?.kind === "lesson" && channel === "learn" && subject ? this.work(cwd, subject).lesson : undefined;
+		if (lesson) {
+			context.goal = lesson.goal;
+			const depth = lessonDepth(run.settings);
+			if (entry?.open && depth && this.canTeach(cwd, run)) {
+				const work = this.work(cwd, subject!);
+				context.lesson = { depth, journey: viewJourney(journeyFor(work, run.scope.task)),
+					evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })) };
+			}
+		}
 		if (!entry?.onPlan || !subject) return context;
 		const plan = this.load(cwd, subject), task = run.scope.task ? findTask(plan, run.scope.task) : undefined;
-		return { ...context, goal: plan.goal, ...(task ? { task: { id: task.id, name: task.name, text: taskText(task) } } : {}),
+		return { ...context, goal: context.goal ?? plan.goal, ...(task ? { task: { id: task.id, name: task.name, text: taskText(task) } } : {}),
 			others: plan.tasks.filter((t) => t !== task).map((t) => `${t.id}: ${t.name} (${stateOf(t)})`) };
 	}
 	progress(cwd: string, subject: string | undefined, task: string | undefined, change: (current: Work["progress"][string]) => Work["progress"][string]) {
@@ -334,6 +494,10 @@ export class Shell {
 			const note = work.notes[id]; if (!note || note.kind !== "guidance") throw new Error("There is no guidance note to check."); return note;
 		});
 		if (!notes.length) throw new Error("There is no open guidance to check.");
+		const task = this.selectedTask(ctx.cwd)?.id, journey = journeyFor(work, task), step = currentStep(journey);
+		if (notes.length === 1 && step?.code?.note === notes[0].id && this.lessonOpen(ctx.cwd, subject, task)) {
+			await this.lessonCode(ctx, this.lessonTarget(ctx.cwd, journey!.revision, step.id, notes[0].id), false, signal); return;
+		}
 		this.checking = true;
 		try {
 			await this.editor.require("buffer_state");

@@ -7,7 +7,7 @@ import type { Place } from "./routing.ts";
 
 export const label = (item: Entry) => item.kind === "plan" ? "plan" : item.onPlan ? `plan·${item.kind}` : item.kind;
 export const matchesText = (text: string, query: string) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
-export const matching = (items: Entry[], query: string) => items.filter((item) => matchesText(`${item.title} ${item.workTitle ?? ""} ${label(item)}`, query));
+export const matching = (items: Entry[], query: string) => items.filter((item) => matchesText(`${item.title} ${item.workTitle ?? ""} ${item.lessonTitle ?? ""} ${label(item)}`, query));
 const TONE: Record<Entry["kind"], Tone> = { plan: "accent", work: "warning", lesson: "success" };
 export const redKey = (c: Ctx, key: string) => c.p.active ? c.p.bold(c.p.fg("key", key)) : c.p.fg("dim", key);
 const date = (iso: string) => { const days = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return days <= 0 ? "today" : days === 1 ? "yesterday" : new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
@@ -62,10 +62,10 @@ export const SCOPES: Record<Scope, { title: string; scope: (item: Entry) => bool
 export function placeList(c: Ctx, nav: Nav, place: Scope): Sheet {
 	const { p, s, w } = c, sheet = new Sheet(), sc = SCOPES[place], all = entries(c.ctx.cwd).filter(sc.scope), subject = subjectOf(c);
 	sheet.add([` ${p.fg("muted", `${all.filter((item) => item.open).length} open · ${all.filter((item) => !item.open).length} closed`)}`,
-		` ${p.fg("muted", !subject ? "Nothing is chosen in this session yet: choose one, or start a new one." : fits(place, subject) ? `This session is on ${safeText(subject.title)}; Enter on it goes back to it.` : `This session is on ${safeText(subject.title)}. Another one opens in a session of its own.`)}`, ""]);
+		` ${p.fg("muted", !subject ? "Nothing is chosen in this session yet: choose one, or start a new one." : fits(place, subject) ? `This session is on ${safeText(displayTitle(subject))}; Enter on it goes back to it.` : `This session is on ${safeText(displayTitle(subject))}. Another one opens in a session of its own.`)}`, ""]);
 	if (subject?.kind === "plan" && place === "work") { chips(c, sheet, [`Start work on ${subject.title}`], () => nav.work("Start work")); sheet.add([""]); }
 	filterBox(c, sheet, nav, sc.title, openThenClosed(c, nav, all, sc.closed, w - 4, place), matching(all, filterOf(s).query).length, all.length, w);
 	sheet.add([""]);
-	if (place !== "learn") chips(c, sheet, [place === "plan" ? "New plan" : "New work"], () => place === "plan" ? nav.newPlan() : nav.newWork());
+	chips(c, sheet, [place === "plan" ? "New plan" : place === "work" ? "New work" : "New lesson"], () => place === "plan" ? nav.newPlan() : place === "work" ? nav.newWork() : nav.newLesson());
 	return sheet;
 }

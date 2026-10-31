@@ -4,18 +4,19 @@ import { isOn, type Ctx } from "./state.ts";
 import { W, wrap, fitTo } from "./paint.ts";
 import { Sheet, chip } from "./shared.ts";
 
-export function profileSections(c: Ctx, settings: Settings, update: (change: Partial<Settings>) => void, focused?: number): { pairing: Sheet; tests: Sheet } {
+export function profileSections(c: Ctx, settings: Settings, update: (change: Partial<Settings>) => void, focused?: number, lesson = false): { pairing: Sheet; tests: Sheet } {
 	const pairing = new Sheet(), tests = new Sheet();
 	let index = 0;
 	const row = (sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string) => {
 		setting(c, sheet, label, id, values, chosen, set, note, focused === undefined ? undefined : focused - index);
 		index += values.length;
 	};
-	row(pairing, "Who writes", "who", ["Model writes", "You write"], settings.driver === "user" ? 1 : 0,
+	if (lesson) pairing.add([` ${c.p.fg("text", "You write · the model guides this lesson.")}`, ""]);
+	else row(pairing, "Who writes", "who", ["Model writes", "You write"], settings.driver === "user" ? 1 : 0,
 		(i) => update({ driver: i === 0 ? "model" : "user" }), settings.driver === "user" ? "The model guides; the editor highlights the note you are on." : "The model edits; you review its changes as diffs.");
-	const learning: Settings["learning"][] = ["off", "explain", "lesson", "deep"];
-	row(pairing, "Learning", "learning", ["Off", "Explain", "Lesson", "Deep"], learning.indexOf(settings.learning), (i) => update({ learning: learning[i] }),
-		settings.learning === "off" ? "No teaching." : settings.learning === "explain" ? "Concepts beside the work." : "Lesson paths and checks arrive in stage 4; explains concepts for now.");
+	const learning: Settings["learning"][] = lesson ? ["lesson", "deep"] : ["off", "explain", "lesson", "deep"];
+	row(pairing, "Learning", "learning", lesson ? ["Lesson", "Deep"] : ["Off", "Explain", "Lesson", "Deep"], learning.indexOf(settings.learning), (i) => update({ learning: learning[i] }),
+		lesson ? "Lesson starts with a few questions; Deep probes foundations and checks each step. You write; checks wait for Next or Continue." : settings.learning === "off" ? "No teaching." : settings.learning === "explain" ? "Concepts beside the work." : "Open Learn for human-driven lessons with saved paths and checks; model driving does not run the journey.");
 	if (settings.driver === "user") {
 		const helps: Settings["help"][] = ["hints", "examples", "solution"];
 		row(pairing, "Help level", "help", ["Hints", "Examples", "Solution"], helps.indexOf(settings.help), (i) => update({ help: helps[i] }));

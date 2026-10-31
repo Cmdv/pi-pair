@@ -54,6 +54,8 @@ export default function (pi: ExtensionAPI) {
 		if (!shell.active) return;
 		if (!ctx.isIdle()) ctx.abort();
 		permissions.reset();
+		const checking = shell.runs.serving;
+		if (checking?.codeCheck) void shell.finishLessonCode(ctx, checking, true).catch(view.error);
 		shell.settled(ctx, true); shell.runs.clear(); shell.queue.clear(); shell.replies.clear(); shell.nextInput = undefined;
 		shell.active = shell.on = false; shell.checking = false; shell.generation++; startingUser = undefined;
 		view.stop(); shell.editor.reset(); shell.receiveNote = undefined;
@@ -138,7 +140,7 @@ export default function (pi: ExtensionAPI) {
 		const content = state === false ? event.content : [{ type: "text" as const, text: `Pair: ${state ? `${path} has unsaved changes in the editor` : `could not check the editor for unsaved changes to ${path}`}; this is the saved file.` }, ...event.content];
 		return { content: await withLineCount(target, content) ?? content };
 	});
-	pi.on("agent_settled", (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const done = shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run.home); sync(ctx); shell.next(ctx); });
+	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run.home); sync(ctx); shell.next(ctx); });
 	pi.on("model_select", (event) => { if (shell.active && event.source !== "restore") shell.conversation.event(`Model · ${event.model.provider}/${event.model.id}`); });
 	pi.on("session_compact", () => { if (shell.active) shell.conversation.event("Context compacted"); });
 }

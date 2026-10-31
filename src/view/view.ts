@@ -6,6 +6,7 @@ import { open as openInEditor, openLocation, diff as showDiff, closeDiff, pairFo
 import { approved, answerQuestions, completeTask, findTask, openQuestions, reopenTask, setClosed, workable } from "../core/plan.ts";
 import * as store from "../core/store.ts";
 import { styleChosen } from "../core/work.ts";
+import { lessonDepth, type Settings } from "../core/settings.ts";
 import { reopened } from "../core/status.ts";
 import { reviewChanges } from "../effects.ts";
 import { reviewDiff } from "../diff.ts";
@@ -111,7 +112,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	const home = () => homeOf(atPage({ s, ctx: ctx!, shell }));
 	function promptDock(): PromptDock {
 		if (s.error) return { label: "Pair error", hint: false };
-		if (s.modal?.kind === "work-setup" && !s.pending) return { label: "Work setup", hint: false };
+		if (s.modal?.kind === "work-setup" && !s.pending) return { label: s.modal.lesson ? "Lesson setup" : "Work setup", hint: false };
 		const busy = !!shell.runs.serving?.open || shell.runs.pending.length > 0 || !ctx!.isIdle(), text = ctx!.ui.getEditorText();
 		const target = home(), destination = target.place === "task" ? `Task ${target.key.slice(5)}` : PLACES.find(([place]) => place === target.place)?.[1] ?? "Chat";
 		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : s.pending?.label ?? `${busy || shell.queue.length ? "Queue" : "Send"} to`;
@@ -144,25 +145,32 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if ([shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.task === id) || shell.queue.items.some((item) => item.task === id)) return;
 		await work("Start");
 	}
-	function setupWork(entry?: store.Entry, then?: () => unknown, cancel?: () => void) {
+	function setupWork(entry?: store.Entry, then?: () => unknown, cancel?: () => void, lesson = false) {
 		const owner = shell.subject, generation = shell.generation, before = { place: s.place, prompt: s.prompt }, cwd = ctx!.cwd;
 		let created: store.Entry | undefined;
 		const name = new Input(); name.setValue(entry ? store.displayTitle(entry) : "");
-		const modal: WorkSetup = { kind: "work-setup", step: entry ? "profile" : "details", profileOnly: !!entry, name,
+		const goal = lesson ? new Input({ placeholder: "the outcome you want to reach" }) : undefined;
+		const lessonSettings = (settings: Settings): Settings => lesson ? { ...settings, driver: "user", learning: settings.learning === "deep" ? "deep" : "lesson" } : settings;
+		const modal: WorkSetup = { kind: "work-setup", step: entry ? "profile" : "details", profileOnly: !!entry, name, lesson: goal ? { goal } : undefined,
 			mode: entry ? entry.onPlan ? "plan" : "none" : undefined, plan: entry?.onPlan ? entry : undefined,
 			plans: store.entries(cwd).filter((item) => item.onPlan && item.open && item.kind === "plan"),
-			settings: structuredClone(entry ? shell.work(cwd, entry.id).settings : store.defaults(cwd)), error: "", committed: false, controls: [], rects: [],
+			settings: lessonSettings(structuredClone(entry ? shell.work(cwd, entry.id).settings : store.defaults(cwd))), error: "", committed: false, controls: [], rects: [],
 			validate(_name, plan) {
 				if (shell.generation !== generation || shell.subject !== owner) throw new Error("The session changed. Start setup in the current session.");
 				if (plan) {
 					const current = store.entryOf(cwd, plan.id);
-					if (!current?.open || current.kind === "lesson" || !entry && current.kind !== "plan" && current.id !== created?.id) throw new Error("That plan is no longer available for new work.");
-					if (!workable(store.loadPlan(cwd, plan.id))) throw new Error("Approve every task in Plan before starting work on it.");
+					if (!current?.open || current.kind === "lesson" || !entry && current.kind !== "plan" && current.id !== created?.id) throw new Error(`That plan is no longer available for new ${lesson ? "lessons" : "work"}.`);
+					if (!workable(store.loadPlan(cwd, plan.id))) throw new Error(`Approve every task in Plan before starting ${lesson ? "a lesson" : "work"} on it.`);
 				}
 			},
-			selectPlan: (plan) => shell.work(cwd, plan.id).settings,
+			selectPlan: (plan) => lessonSettings(shell.work(cwd, plan.id).settings),
 			done(title, settings, plan) {
-				if (!entry && !ctx!.isIdle()) throw new Error("Finish or stop the model before creating another work.");
+				if (!entry && (!ctx!.isIdle() || lesson && (shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking))) throw new Error(`Finish or stop the model and queued requests before creating another ${lesson ? "lesson" : "work"}.`);
+				if (lesson) {
+					created ??= store.createLesson(cwd, title, goal!.getValue(), settings, plan?.id);
+					if (owner && owner !== created.id) { close(); toPrompt(false); session(created.id, false, false, true); return; }
+					startItem(created, "learn"); toPrompt(false); enterAfter = Date.now() + 500; return;
+				}
 				created ??= entry ?? plan ?? store.createWork(cwd, title);
 				shell.saveWork(cwd, { ...shell.work(cwd, created.id), settings, styleChosen: true }, created.id);
 				if (entry) { close(); go(before.place); toPrompt(true); sync(ctx!); then?.(); return; }
@@ -236,6 +244,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		} });
 	}
 	function newWork() { setupWork(); }
+	function newLesson() { setupWork(undefined, undefined, undefined, true); }
 	async function answer(ids?: string[]) {
 		if (!s.task || !shell.subject || shell.entry(ctx!.cwd)?.kind !== "plan") return;
 		const subject = shell.subject, task = findTask(shell.load(ctx!.cwd), s.task)!;
@@ -330,9 +339,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	const nav: Nav = {
 		go, visit, back, notes: openNotes, type(label, submit) { s.pending = { label, submit }; toPrompt(true); }, filter() { filterOf(s).typing = true; }, error: failed,
-		toggle(id) { if (!s.open.delete(id)) s.open.add(id); }, modal: askModal, close, pick, newPlan, newWork,
+		toggle(id) { if (!s.open.delete(id)) s.open.add(id); }, modal: askModal, close, pick, newPlan, newWork, newLesson,
 		answer(ids) { run(() => answer(ids)); }, approve() { run(approve); }, work(action) { run(() => work(action)); }, workTask(id) { run(() => openWorkTask(id)); }, note(action, id) { run(() => note(action, id)); },
-		settings(change) { const settings = { ...shell.settings(ctx!.cwd), ...change }; if (shell.subject) shell.saveWork(ctx!.cwd, { ...shell.work(ctx!.cwd), settings, styleChosen: true }); else store.saveDefaults(ctx!.cwd, settings); sync(ctx!); redraw(); },
+		settings(change) {
+			const settings = { ...shell.settings(ctx!.cwd), ...change }, depth = lessonDepth(settings);
+			if (shell.subject) {
+				const work = shell.work(ctx!.cwd);
+				shell.saveWork(ctx!.cwd, { ...work, settings, styleChosen: true, ...(work.lesson && depth ? { lesson: { ...work.lesson, depth } } : {}) });
+			} else store.saveDefaults(ctx!.cwd, settings);
+			sync(ctx!); redraw();
+		},
 	};
 	function back(): boolean {
 		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); if (modal.kind === "ask") modal.cancel?.(); return true; }
@@ -698,7 +714,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (!shell.entry(command.cwd)?.onPlan) throw new Error("This item has no plan to view.");
 				s.listing.plan = false; go("plan"); return;
 			}
-			if (args === "--ready" && shell.subject) { startItem(shell.entry(command.cwd)!, "work"); ready(); return; }
+			if (args === "--ready" && shell.subject) {
+				const item = shell.entry(command.cwd)!;
+				if (item.kind === "lesson") { startItem(item, "learn"); toPrompt(false); return; }
+				startItem(item, "work"); ready(); return;
+			}
 			if (args === "--start" && shell.subject) {
 				const item = shell.entry(command.cwd)!; startItem(item);
 				if (item.onPlan) dispatch(shell.load(command.cwd).goal, { key: "plan", label: `Plan · ${item.title}`, place: "plan" }, "plan", { subject: item.id, step: "discuss" }, "Outline the plan");

@@ -5,7 +5,7 @@ import { Input, Key, matchesKey, wrapTextWithAnsi, type TUI } from "@earendil-wo
 
 export const QUESTION_TITLE = "Pair question";
 /** When to ask; the tool's own description says how, and a skipped answer says what follows. */
-export const QUESTION_GUIDANCE = "Use pair_ask only for real decisions the user must make, and wait for an essential answer before work that depends on it; "
+export const QUESTION_GUIDANCE = "Use pair_ask only for real decisions the user must make, or ungraded initial probes explicitly requested by an active Lesson contract (purpose: probe). Wait for an essential answer before work that depends on it; "
 	+ "never infer agreement from silence or bury a question at the end of a reply. An answer covers only the decision asked.";
 export const OTHER = "Other…";
 const RECOMMENDED = " (recommended)";
@@ -17,6 +17,7 @@ export const labelled = (options: string[], recommended?: number) =>
 export const chosen = (text: string) => text.endsWith(RECOMMENDED) ? text.slice(0, -RECOMMENDED.length) : text;
 
 export const askParameters = Type.Object({
+	purpose: Type.Optional(Type.Literal("probe", { description: "Ungraded initial probe in an active human-driven lesson only; omit for ordinary decisions." })),
 	questions: Type.Array(
 		Type.Object({
 			label: Type.String({ minLength: 1, maxLength: 16, description: "A word or two naming the question, shown on its tab" }),

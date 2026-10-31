@@ -11,6 +11,8 @@ import { isProjectPath } from "../protocol/paths.ts";
 import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
 import { sha256 } from "./core/hash.ts";
 import { appendHistory } from "./core/history.ts";
+import { currentStep, expectRevision, journeyFor, planPath, questionDraftSchema, questionStep, stepDraftSchema, teachStep, viewJourney } from "./core/lesson.ts";
+import { codeGuidance, guidanceVersion, linkCode, recordCode } from "./core/lesson-code.ts";
 import { addNote, codeChunk, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
 import { addTasks, approveTask, findTask, taskText, writeTask } from "./core/plan.ts";
 import * as store from "./core/store.ts";
@@ -82,29 +84,85 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		name: "pair_ask",
 		label: QUESTION_TITLE,
 		description: "Open an explicit Pair question for a real user decision, not a question hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options. Set a recommended index only when you recommend an option; otherwise mark none. The user can also type an answer or skip. "
-			+ "Wait for essential answers. On skip or cancel, explain the blocked action and wait; do not reopen it. Never ask what inspecting code can answer or re-ask settled decisions.",
+			+ "Wait for essential answers. On skip or cancel, explain the blocked action and wait; do not reopen it. Never ask what inspecting code can answer or re-ask settled decisions. An active human-driven lesson may use purpose: probe for ungraded initial reasoning probes, without recommended answers.",
 		parameters: askParameters,
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_ask");
+			if (params.purpose === "probe" && (!run.lesson || !shell.canTeach(ctx.cwd, run) || params.questions.some((question) => question.recommended !== undefined))) throw new Error("Ungraded probes require this request's active human-driven lesson and no recommended answers.");
 			if (params.questions.some((question) => question.recommended !== undefined && question.recommended >= question.options.length)) throw new Error("A recommendation must name one of the offered options.");
 			if (!ctx.hasUI) throw new Error("No interactive Pair question UI is available. Ask one clearly labelled Pair question in text and wait for the user's reply; do not claim a dialog appeared.");
 			if (questionOpen) throw new Error("A Pair question is already open. Wait for its answer.");
 			questionOpen = true;
 			const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
 			try {
-				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:question`, kind: "question", who: "Model",
+				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:question`, kind: "question", who: "Model", ...(params.purpose === "probe" ? { probe: true as const } : {}),
 					text: params.questions.map((q) => `${q.question}\n${q.options.map((option) => `- ${option}`).join("\n")}`).join("\n\n") });
 				const answers = await shell.ask(ctx, params.questions, cancelled, QUESTION_TITLE);
 				cancelled.throwIfAborted();
+				if (params.purpose === "probe" && !shell.canTeach(ctx.cwd, run)) throw new Error("The lesson changed; no probe answer was accepted.");
 				const response = answerText(params.questions, answers);
-				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:answer`, kind: "answer", who: "You",
+				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:answer`, kind: "answer", who: "You", ...(params.purpose === "probe" ? { probe: true as const } : {}),
 					text: params.questions.map((q, i) => `${q.question}\n→ ${answers[i]?.answer ?? "Skipped (no decision)."}`).join("\n\n") });
 				return text(response, { details: { answers } });
 			} catch (error) {
 				if (cancelled.aborted) throw new Error("The question was cancelled, so no answer was accepted. Wait for the user's next instruction.");
 				throw error;
 			} finally { questionOpen = false; }
+		},
+	});
+
+	// --- the human-driven lesson path/question; never model submission or advancement ---
+	registerPairTool({
+		name: "pair_lesson", label: "Save lesson step",
+		description: "In an active human-driven Lesson/Deep only: plan from saved user reasoning, teach the current step, or prepare its single-attempt question. For plan give basis, evidence ids and steps; only future material changes. For teach give content. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, create a real guidance note then link it with action code and note. Only a UI-started code-check request may use action assess with passed and feedback; it remains provisional until that request finishes. Never advance.",
+		parameters: Type.Object({
+			action: Type.Union([Type.Literal("plan"), Type.Literal("teach"), Type.Literal("question"), Type.Literal("code"), Type.Literal("assess")]),
+			basis: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
+			evidence: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 10 })),
+			steps: Type.Optional(Type.Array(stepDraftSchema, { minItems: 1, maxItems: 20 })),
+			content: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
+			question: Type.Optional(questionDraftSchema),
+			note: Type.Optional(Type.String({ minLength: 1 })),
+			passed: Type.Optional(Type.Boolean()),
+			feedback: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
+		}, { additionalProperties: false }), executionMode: "sequential",
+		async execute(id, params, signal, _update, ctx): Promise<Text> {
+			const run = permissions.requireRun(ctx.cwd, id, "pair_lesson"), subject = run.scope.subject, token = run.lesson && { ...run.lesson };
+			if (!subject || !token || !shell.canTeach(ctx.cwd, run)) throw new Error("This request does not own an active human-driven lesson step.");
+			if (run.codeCheck ? params.action !== "assess" : params.action === "assess") throw new Error("Only the UI-started code check can assess its saved source; it cannot prepare or advance a step.");
+			const fields = { plan: ["basis", "evidence", "steps"], teach: ["content"], question: ["question"], code: ["note"], assess: ["passed", "feedback"] }[params.action];
+			if (fields.some((key) => params[key as keyof typeof params] === undefined) || Object.keys(params).some((key) => key !== "action" && params[key as keyof typeof params] !== undefined && !fields.includes(key))) throw new Error("Supply only the required fields for the lesson action.");
+			signal?.throwIfAborted();
+			return withFileMutationQueue(store.workFileOf(ctx.cwd, subject), async () => {
+				if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.canTeach(ctx.cwd, run)) throw new Error("This lesson request has ended or changed.");
+				signal?.throwIfAborted();
+				let work = shell.work(ctx.cwd, subject);
+				const journey = expectRevision(work, run.scope.task, token.revision), key = `${run.historyId}:${id}:lesson`;
+				if (currentStep(journey)?.id !== token.step || run.lesson?.revision !== token.revision) throw new Error("The current lesson step changed; nothing was saved.");
+				if (work.history?.some((entry) => entry.id === key)) throw new Error("This lesson operation was already saved.");
+				if (run.codeCheck) {
+					const check = run.codeCheck, note = codeGuidance(work, run.scope.task, check.note.id);
+					if (guidanceVersion(note) !== guidanceVersion(check.note)) throw new Error("The guidance changed during this code check.");
+					await shell.verifyLessonSource(ctx.cwd, check.snapshot, check.connection);
+					if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || run.controller.signal.aborted) throw new Error("This code check ended.");
+					signal?.throwIfAborted();
+					work = shell.work(ctx.cwd, subject);
+					if (currentStep(expectRevision(work, run.scope.task, token.revision))?.id !== token.step || guidanceVersion(codeGuidance(work, run.scope.task, check.note.id)) !== guidanceVersion(check.note)) throw new Error("The code step or guidance changed while verifying its source.");
+				}
+				let next = params.action === "plan" ? planPath(work, run.scope.task, token.revision, params.basis!, params.evidence!, params.steps!)
+					: params.action === "teach" ? teachStep(work, run.scope.task, token.revision, token.step!, params.content!)
+					: params.action === "question" ? questionStep(work, run.scope.task, token.revision, token.step!, params.question!, key)
+					: params.action === "code" ? linkCode(work, run.scope.task, token.revision, token.step!, params.note!)
+					: recordCode(work, run.scope.task, token.revision, token.step!, run.codeCheck!.attempt, params.passed!, params.feedback!);
+				const saved = journeyFor(next, run.scope.task)!;
+				if (["plan", "teach", "code"].includes(params.action)) next = appendHistory(next, { id: key, time: Date.now(), channel: "learn", kind: "message", who: "Model", step: currentStep(saved)!.id, ...(run.scope.task ? { task: run.scope.task } : {}),
+					...(params.action === "code" ? { note: params.note } : {}),
+					text: params.action === "code" ? "Code step linked to its guidance note. Write and save your changes, then choose Check my changes." : params.action === "teach" ? params.content!.trim() : `Learning path: ${saved.basis}\n${saved.steps.map((step, i) => `${i + 1}. ${step.title} (${step.expectation})`).join("\n")}` });
+				shell.saveWork(ctx.cwd, next, subject);
+				run.lesson = { revision: saved.revision, step: currentStep(saved)?.id };
+				return text(JSON.stringify({ saved: params.action, journey: viewJourney(saved) }));
+			});
 		},
 	});
 
@@ -208,7 +266,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			let next = { ...work, notes };
 			if ((run.home.key === "work" || run.home.key === "learn") && !work.history?.some((entry) => entry.kind === "note" && entry.note === note.id)) {
 				next = appendHistory(next, { id: `${run.historyId}:note:${note.id}`, kind: "note", who: "Model", text: "", note: note.id,
-					channel: run.home.key, time: Date.now(), ...(note.task ? { task: note.task } : {}) });
+					channel: run.home.key, time: Date.now(), ...(note.task ? { task: note.task } : {}), ...(run.lesson?.step ? { step: run.lesson.step } : {}) });
 			}
 			shell.saveWork(ctx.cwd, next, run.scope.subject);
 			run.notesUpdated.add(note.id);
