@@ -4,6 +4,7 @@ import { subjectOf, isOn, type Ctx, type Nav } from "./state.ts";
 import { wrap, safeText } from "./paint.ts";
 import type { ConfigScope, PermissionOptions, PermissionRule } from "../permissions/config/store.ts";
 import { Sheet, chips } from "./shared.ts";
+import { showMemory } from "./memory.ts";
 
 export const ruleLabel = (rule: PermissionRule) => `${rule.surface} · ${rule.pattern} · ${typeof rule.action === "string" ? rule.action : `deny: ${rule.action.reason ?? "configured rule"}`}${rule.grant?.startsWith("task:") ? ` · task ${rule.grant.slice(rule.grant.lastIndexOf(":") + 1)}` : ""}`;
 
@@ -48,6 +49,10 @@ function optionsPage(c: Ctx, nav: Nav): Sheet {
 		...wrap(p.fg("dim", `More settings: edit ${safeText(config.path("global"))} · docs/permissions.md`), ic.w - 2).map((line) => ` ${line}`),
 		...config.issues.flatMap((issue) => wrap(p.fg("warning", safeText(issue)), ic.w - 2).map((line) => ` ${line}`)), ""]);
 	optionBox(c, sheet, 3, "Permissions", scopeName(permissionScope), permissions, "permission-scope:0");
+	const memory = new Sheet();
+	chips(ic, memory, ["Manage memory"], () => showMemory(c, nav), { noKeys: true, id: "memory" });
+	memory.add([...wrap(p.fg("dim", "Optional user-wide observations, separate from lesson history. Inspect, correct, forget or transfer your data."), ic.w - 2).map((line) => ` ${line}`), ""]);
+	optionBox(c, sheet, 4, "Learning memory", "User-wide", memory, "memory:Manage memory");
 	chips(c, sheet, ["Close"], () => nav.close(), { keys: { Close: "esc" }, id: "options" });
 	return sheet;
 }

@@ -171,7 +171,7 @@ export class PermissionPrompt implements Component {
   render(width: number): string[] { return this.renderContent(width, 24); }
 }
 
-export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, request: PermissionRequest, overlay: boolean, signal?: AbortSignal): Promise<PermissionAnswer> {
+export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, request: PermissionRequest, overlay: boolean, signal?: AbortSignal, onRendered?: () => void): Promise<PermissionAnswer> {
   signal?.throwIfAborted();
   if (!ctx.hasUI) return { kind: "no" };
   if (ctx.mode !== "tui") {
@@ -185,7 +185,7 @@ export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, req
     finally { clearTimeout(timer); }
   }
   return ctx.ui.custom<PermissionAnswer>((tui, theme, _keys, done) => {
-    let ended = false, deadline: ReturnType<typeof setTimeout> | undefined;
+    let ended = false, rendered = false, deadline: ReturnType<typeof setTimeout> | undefined;
     const activity = () => { clearTimeout(deadline); deadline = undefined; };
     const finish = (answer: PermissionAnswer) => { if (ended) return; ended = true; clearTimeout(arm); activity(); component.dispose(); signal?.removeEventListener("abort", abort); done(answer); };
     const abort = () => finish({ kind: "no" });
@@ -200,9 +200,10 @@ export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, req
       invalidate: () => component.invalidate(), handleInput(data) { component.handleInput(data); redraw(); }, handleMouse(event) { const result = component.handleMouse({ ...event, y: event.y - 1 }); redraw(); return result; }, render(width) {
       const border = theme.getThinkingBorderColor(pi.getThinkingLevel())("─".repeat(width));
       const lines = component.renderContent(overlay ? Math.max(1, width - 2) : width, Math.max(1, Math.floor(tui.terminal.rows * .8) - 2));
-      if (!overlay) return [border, ...lines, border];
       const p = painter(theme, true);
-      return p.box(lines, width, lines.length + 2, { tone: "accent" }).map((line) => p.modal(line, width));
+      const output = overlay ? p.box(lines, width, lines.length + 2, { tone: "accent" }).map((line) => p.modal(line, width)) : [border, ...lines, border];
+      if (!rendered) { rendered = true; onRendered?.(); }
+      return output;
     } };
   }, overlay ? { overlay: true, overlayOptions: { width: "85%", maxHeight: "90%" } } : undefined);
 }

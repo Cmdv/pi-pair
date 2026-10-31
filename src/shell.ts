@@ -9,6 +9,8 @@ import { appendHistory, continuation, dismissThread, historyFor, type HistoryEnt
 import { sha256 } from "./core/hash.ts";
 import { continueAnswer, currentStep, journeyFor, readNext, reasoningFor, submitAnswer, viewJourney } from "./core/lesson.ts";
 import { projectFiles } from "./core/fs.ts";
+import { LearningMemory } from "./core/memory.ts";
+import { memoryEvidence } from "./core/lesson-memory.ts";
 import { beginCode, codeGuidance, finishCode, guidanceVersion, nextCode } from "./core/lesson-code.ts";
 import type { Snapshot } from "./core/precheck.ts";
 import { advanceBaselines, openGuidance, relevantFiles, setDone } from "./core/notes.ts";
@@ -162,10 +164,13 @@ export class Shell {
 		const selected = this.selectedTask(cwd);
 		return !!selected && selected.id === task && !selected.done && workable(this.load(cwd, subject));
 	}
+	/** Recalled data cannot keep authorizing lesson tools after Forget, correction or consent/location changes. */
+	memoryCurrent(run: Run): boolean { return !run.memoryRecall || !!run.memoryRecallSnapshot && new LearningMemory().available(run.memoryRecallSnapshot); }
 	canTeach(cwd: string, run?: Run): boolean {
 		return !!run && run.open && run.generation === this.generation && (run.purpose === "guide" && !run.scope.note || run.purpose === "feedback" && !!run.codeCheck && run.scope.note === run.codeCheck.note.id && run.codeCheck.connection === this.editor.connection) && run.home.key === "learn" && run.home.place === "learn"
 			&& !!run.scope.subject && !!lessonDepth(run.settings) && lessonDepth(run.settings) === lessonDepth(this.settings(cwd)) && this.lessonOpen(cwd, run.scope.subject, run.scope.task)
-			&& (!store.entryOf(cwd, run.scope.subject!)?.onPlan || this.load(cwd, run.scope.subject).revision === run.revision);
+			&& (!store.entryOf(cwd, run.scope.subject!)?.onPlan || this.load(cwd, run.scope.subject).revision === run.revision)
+			&& this.memoryCurrent(run);
 	}
 	/** A local UI reading action. It cannot pass code/answers or advance while the model/queue owns a turn. */
 	private reading?: Promise<void>;
@@ -316,8 +321,16 @@ export class Shell {
 		const run = this.runs.create(purpose, text, scope, this.settings(cwd), plan ? scope.approvalRevision ?? plan.revision : undefined);
 		run.home = home; run.generation = this.generation;
 		if (this.canTeach(cwd, run)) {
-			const journey = journeyFor(this.work(cwd, scope.subject), scope.task);
-			run.lesson = { revision: journey?.revision ?? 0, step: currentStep(journey)?.id };
+			const work = this.work(cwd, scope.subject), journey = journeyFor(work, scope.task), step = currentStep(journey);
+			run.lesson = { revision: journey?.revision ?? 0, step: step?.id };
+			try {
+				const memory = new LearningMemory().snapshot();
+				if (memory.enabled) {
+					run.memory = memory;
+					run.memoryTopic = [work.lesson?.goal, text, step?.title, step?.content, plan && scope.task ? taskText(findTask(plan, scope.task)!) : "", ...reasoningFor(work, scope.task).slice(-10).map((entry) => entry.text)].filter(Boolean).join("\n");
+				}
+			}
+			catch { /* Unavailable memory cannot prevent ordinary teaching; Options reports data errors. */ }
 		}
 		return run;
 	}
@@ -379,7 +392,9 @@ export class Shell {
 			if (entry?.open && depth && this.canTeach(cwd, run)) {
 				const work = this.work(cwd, subject!);
 				context.lesson = { depth, journey: viewJourney(journeyFor(work, run.scope.task)),
-					evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })) };
+					evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })),
+					...(run.memory ? { memoryEvidence: memoryEvidence(work, run.scope.task).slice(-10).map(({ id, kind, outcome, observedAt }) => ({ id, kind, outcome, observedAt })) } : {}),
+					...(run.memoryRecall ? { memoryRecall: structuredClone(run.memoryRecall) } : {}) };
 			}
 		}
 		if (!entry?.onPlan || !subject) return context;

@@ -44,6 +44,16 @@ limited to that lesson context and rejects recommendations; ordinary decision
 questions retain their existing behaviour. A skipped initial probe needs new
 user reasoning before a path can be planned.
 
+Learning-memory `recall` reuses that exact lesson authority; it is a bounded,
+read-only concept/context query, not a new tool exemption or global-data writer.
+The captured consent/record, session, task, mode, plan and lesson position are
+revalidated after queuing and saved-buffer waits. Returned historical claims
+cannot satisfy local reasoning, source-read or check/advancement gates. Forget,
+disable, correction or location/data changes invalidate subsequent tools in a
+request that consumed old memory, including an already-open question's answer.
+Saving a reviewed observation does not silently refresh its recalled snapshot.
+See [Learning memory](learning-memory.md) for relevance and privacy limits.
+
 ## Config files and defaults
 
 | Scope | Location |
@@ -301,7 +311,20 @@ are append-only, have no automatic rotation, and string limits are not a total
 size cap. Disable review logging with `"permissionReviewLog": false`.
 Logging failures warn once and do not grant or deny an operation.
 
+Diff reviews also log `preview:start` / `preview:end`, one `prompt:rendered`,
+and `preview:closing` / `preview:closed`. Duration fields (`elapsedMs`) measure
+preview requests, the first fully built Pi prompt, and cleanup; they do not
+measure how long you take to decide. A cleanup error retains its duration.
+First paint means Pi built the frame, not that the terminal displayed it.
+These timings add no tool input, code, or terminal contents, and require no
+polling. Pair pauses its background animation and reuses the underlay while
+Pi owns a native dialog; the native dialog/loader still controls its redraws.
+
 ## Editor-preview failures
+
+For the intermittent Emacs/Ghostel edit-review freeze, see the
+[retry checklist, one-line probe, and investigation notes](permission-freeze.md).
+The cause is not yet confirmed.
 
 The editor's diff is a visual copy, not an approval authority. When it opens,
 permission and review dialogs show the file summary and choices without duplicating

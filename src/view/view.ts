@@ -125,7 +125,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.modal?.kind === "work-setup" && !s.pending) return { label: s.modal.lesson ? "Lesson setup" : "Work setup", hint: false };
 		const busy = !!shell.runs.serving?.open || shell.runs.pending.length > 0 || !ctx!.isIdle(), text = ctx!.ui.getEditorText();
 		const target = home(), destination = target.place === "task" ? `Task ${target.key.slice(5)}` : PLACES.find(([place]) => place === target.place)?.[1] ?? "Chat";
-		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : s.pending?.label ?? `${busy || shell.queue.length ? "Queue" : "Send"} to`;
+		const command = !s.pending?.literal && text.trimStart().startsWith("/"), label = command ? "Run command" : s.pending?.label ?? `${busy || shell.queue.length ? "Queue" : "Send"} to`;
 		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : workStatus(c());
 		return { label, destination: command || s.pending ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, hint: s.prompt || !s.modal && !filterOf(s).typing };
 	}
@@ -208,7 +208,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		};
 		idle();
 		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
-			text: `This permanently deletes ${item.onPlan ? "its plan and all attached work or learning data" : "its saved Pair data"}, including progress and notes. Source files and Pi conversations are kept. This cannot be undone.`,
+			text: `This permanently deletes ${item.onPlan ? "its plan and all attached work or learning data" : "its saved Pair data"}, including progress and notes. Source files and Pi conversations are kept.${item.kind === "lesson" ? " Global learning observations are kept; use Options → Learning memory → Forget to remove them." : ""} This cannot be undone.`,
 			options: [["Cancel", () => {}], [`Delete ${item.kind}`, () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The session changed. Choose the item again before deleting it.");
 				idle();
@@ -474,7 +474,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (n) { s.modalSel = (s.modalSel + by + n) % n; s.sel.options = modal.controls[s.modalSel].id; }
 			} else if (matchesKey(data, Key.enter) || data === " ") run(() => choose(s, nav, s.modalSel));
 			else if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) scrollTo(c(), "modal", (s.scroll.modal ?? 0) + (matchesKey(data, Key.pageUp) ? -1 : 1) * Math.max(1, last.h - 6));
-			else if (/^[1-3]$/.test(data)) run(() => modal.jumps.find((rect) => rect.key === data)?.act?.());
+			else if (/^[1-4]$/.test(data)) run(() => modal.jumps.find((rect) => rect.key === data)?.act?.());
 			if (s.modal === modal) s.modalSel = Math.max(0, modal.controls.findIndex((control) => control.id === s.sel.options));
 		}
 		else if (modal?.kind === "form") formKey(s, nav, data);
@@ -604,10 +604,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!ctx || !tui) return [];
 		theme?.refresh(shell.on);
 		last = { w: width, h: rows() };
-		// Editor-only renders don't change Pair's page. Retain its geometry/copy source,
-		// but still observe external saves through the store's stat-validated references.
+		// Editor/foreign-dialog redraws don't change the underlay. Reuse its geometry
+		// while Pi owns the dialog, but still observe width/theme and external saves.
 		let key: unknown[] | undefined;
-		if (composing() && !native() && !foreign) {
+		if ((composing() || foreign) && !native()) {
 			const index = store.readIndex(ctx.cwd), entry = index.entries.find((item) => item.id === shell.subject);
 			key = [width, last.h, ctx.ui.theme.colors, ctx.ui.theme.appearance, ctx.ui.theme.getColorMode(), index, shell.subject,
 				shell.subject ? shell.work(ctx.cwd) : undefined, entry?.onPlan ? shell.load(ctx.cwd) : undefined];
@@ -681,6 +681,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return input(data) ? { consume: true } : undefined;
 		});
 		timer = setInterval(() => {
+			// Pi's foreground dialog/loader owns repainting; don't invalidate its static underlay.
+			if (foreign) return;
 			s.frame++;
 			if (shell.on && (shell.runs.serving?.open || shell.runs.pending.length)) redraw();
 		}, 120); timer.unref();
@@ -696,7 +698,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		},
 		dispose, refresh: redraw, error: failed,
 		/** Permission reasons use Pi's real editor, without turning the answer into a model request. */
-		promptInput(next: ExtensionContext, label: string, signal: AbortSignal): Promise<string | undefined> {
+		promptInput(next: ExtensionContext, label: string, signal: AbortSignal, literal = false): Promise<string | undefined> {
 			if (signal.aborted) return Promise.resolve(undefined);
 			if (next.mode !== "tui") return next.ui.input(label, "", { signal });
 			const state = s, generation = shell.generation, before = { pending: s.pending, prompt: s.prompt, text: next.ui.getEditorText() };
@@ -713,7 +715,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					redraw();
 				};
 				const cancel = () => finish();
-				const pending = { label, submit: (text: string) => finish(text), cancel };
+				const pending = { label, submit: (text: string) => finish(text), cancel, literal };
 				s.pending = pending; s.prompt = true; next.ui.setEditorText("");
 				if (!shell.on) next.ui.setWidget("pair-permission-input", [next.ui.theme.fg("muted", safeText(label))]);
 				signal.addEventListener("abort", cancel, { once: true }); if (signal.aborted) cancel(); redraw();
@@ -727,7 +729,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		/** Page text is handled; ordinary prompt text remains Pi's input, with its captured home. */
 		typed(text: string): boolean {
 			if (shell.on && s.modal?.kind === "work-setup" && !s.pending) return true;
-			if (!s.pending || text.trimStart().startsWith("/")) return false;
+			if (!s.pending || !s.pending.literal && text.trimStart().startsWith("/")) return false;
 			const pending = s.pending; s.pending = undefined; toPrompt(false); run(() => pending.submit(text)); return true;
 		},
 		beforeWork(then: () => unknown, cancel: () => void): boolean { if (!shell.subject || styleChosen(shell.work(ctx!.cwd))) return false; run(() => withStyle(then, cancel)); return true; },

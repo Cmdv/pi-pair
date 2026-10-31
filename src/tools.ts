@@ -13,6 +13,9 @@ import { sha256 } from "./core/hash.ts";
 import { appendHistory } from "./core/history.ts";
 import { currentStep, expectRevision, journeyFor, planPath, questionDraftSchema, questionStep, stepDraftSchema, teachStep, viewJourney } from "./core/lesson.ts";
 import { codeGuidance, guidanceVersion, linkCode, recordCode } from "./core/lesson-code.ts";
+import { memoryProposalSchema } from "./core/lesson-memory.ts";
+import { recallLearningMemory, reviewLearningMemory } from "./lesson-memory.ts";
+import { memoryQuerySchema } from "./core/memory-recall.ts";
 import { addNote, codeChunk, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
 import { addTasks, appendTasks, approveTask, findTask, taskText, writeTask } from "./core/plan.ts";
 import * as store from "./core/store.ts";
@@ -100,6 +103,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 					text: params.questions.map((q) => `${q.question}\n${q.options.map((option) => `- ${option}`).join("\n")}`).join("\n\n") });
 				const answers = await shell.ask(ctx, params.questions, cancelled, QUESTION_TITLE);
 				cancelled.throwIfAborted();
+				permissions.requireRun(ctx.cwd, id, "pair_ask");
 				if (params.purpose === "probe" && !shell.canTeach(ctx.cwd, run)) throw new Error("The lesson changed; no probe answer was accepted.");
 				const response = answerText(params.questions, answers);
 				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:answer`, kind: "answer", who: "You", ...(params.purpose === "probe" ? { probe: true as const } : {}),
@@ -115,9 +119,11 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	// --- the human-driven lesson path/question; never model submission or advancement ---
 	registerPairTool({
 		name: "pair_lesson", label: "Save lesson step",
-		description: "In an active human-driven Lesson/Deep only: plan from saved user reasoning, teach the current step, or prepare its single-attempt question. For plan give basis, evidence ids and steps; only future material changes. For teach give content. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, create a real guidance note then link it with action code and note. Only a UI-started code-check request may use action assess with passed and feedback; it remains provisional until that request finishes. Never advance.",
+		description: "In an active human-driven Lesson/Deep only: plan from saved user reasoning, teach the current step, or prepare its single-attempt question. For plan give basis, evidence ids and steps; only future material changes. For teach give content. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, create a real guidance note then link it with action code and note. Only a UI-started code-check request may use action assess with passed and feedback; it remains provisional until that request finishes. Never advance. Only when request context explicitly enables memory, action remember with observation may propose compact evidence for user review/edit/rejection. Supply a real saved evidence id, concept, conceptual context, summary, kind and outcome; never private project material or assumed independence. Action recall with query {concept, context} reads at most six dated historical hypotheses matching both labels exactly and grounded in the captured local topic, once per request. It never grants evidence, progress or authority, and always requires current application rechecks. Global saves still require review.",
 		parameters: Type.Object({
-			action: Type.Union([Type.Literal("plan"), Type.Literal("teach"), Type.Literal("question"), Type.Literal("code"), Type.Literal("assess")]),
+			action: Type.Union([Type.Literal("plan"), Type.Literal("teach"), Type.Literal("question"), Type.Literal("code"), Type.Literal("assess"), Type.Literal("remember"), Type.Literal("recall")]),
+			query: Type.Optional(memoryQuerySchema),
+			observation: Type.Optional(memoryProposalSchema),
 			basis: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
 			evidence: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 10 })),
 			steps: Type.Optional(Type.Array(stepDraftSchema, { minItems: 1, maxItems: 20 })),
@@ -131,9 +137,11 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const run = permissions.requireRun(ctx.cwd, id, "pair_lesson"), subject = run.scope.subject, token = run.lesson && { ...run.lesson };
 			if (!subject || !token || !shell.canTeach(ctx.cwd, run)) throw new Error("This request does not own an active human-driven lesson step.");
 			if (run.codeCheck ? params.action !== "assess" : params.action === "assess") throw new Error("Only the UI-started code check can assess its saved source; it cannot prepare or advance a step.");
-			const fields = { plan: ["basis", "evidence", "steps"], teach: ["content"], question: ["question"], code: ["note"], assess: ["passed", "feedback"] }[params.action];
+			const fields = { plan: ["basis", "evidence", "steps"], teach: ["content"], question: ["question"], code: ["note"], assess: ["passed", "feedback"], remember: ["observation"], recall: ["query"] }[params.action];
 			if (fields.some((key) => params[key as keyof typeof params] === undefined) || Object.keys(params).some((key) => key !== "action" && params[key as keyof typeof params] !== undefined && !fields.includes(key))) throw new Error("Supply only the required fields for the lesson action.");
 			signal?.throwIfAborted();
+			if (params.action === "remember") return text(await reviewLearningMemory(shell, permissions, ctx, run, id, params.observation!, signal));
+			if (params.action === "recall") return text(await recallLearningMemory(shell, permissions, ctx, run, id, params.query!, signal));
 			return withFileMutationQueue(store.workFileOf(ctx.cwd, subject), async () => {
 				if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.canTeach(ctx.cwd, run)) throw new Error("This lesson request has ended or changed.");
 				signal?.throwIfAborted();

@@ -22,6 +22,15 @@ export class Run {
 	generation?: number;
 	/** Captured lesson position; updated only by this request's successful guarded saves. */
 	lesson?: { revision: number; step?: string };
+	/** Captured consent/data revision, never restored or exposed as teaching context. */
+	memory?: import("./core/memory.ts").MemorySnapshot;
+	/** Local topic captured at delivery; never send this detailed text to the global store. */
+	memoryTopic?: string;
+	/** Only explicitly queried, bounded historical observations, with no restored authority. */
+	memoryRecall?: import("./core/memory-recall.ts").MemoryRecall;
+	/** The exact record consumed by recall. A later reviewed save must not refresh this token. */
+	memoryRecallSnapshot?: import("./core/memory.ts").MemorySnapshot;
+	readonly memoryReviewed = new Set<string>();
 	open = true;
 	report?: Report;
 	/** Fixed when sent: browsing elsewhere never redirects this run's reply. */

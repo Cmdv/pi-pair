@@ -462,6 +462,30 @@ changes the saved position; no automatic response chooser or typed "next" is
 required. Pair keeps no learner score and claims no measured learning improvement.
 Implementation checks and live model/editor acceptance are tracked separately.
 
+### Cross-project learning memory (reviewed observations)
+
+**Options → Learning memory → Manage memory** provides an optional, user-wide
+record, **disabled by default**. You can choose a custom location, inspect and
+correct observations, Forget a topic/everything, and review private backup imports
+or export a new backup. Global observations survive lesson deletion and package
+removal; Forget removes the selected global data, not local lesson histories or
+external backups.
+
+Enabled human-driven lessons can propose compact observations from real saved
+reasoning, submitted questions or settled code checks. You review the local
+evidence and exact global draft, edit its text/assistance or reject it, then
+explicitly Save. No observation is saved automatically; self-report is not a
+demonstration, and prior code/question outcomes cannot be relabelled.
+An enabled lesson can explicitly recall up to six dated observations for one
+concept/context grounded in its current request. Matching is conservative: both
+conceptual labels must match after normalization, not a broad semantic search.
+These are hypotheses for initial probes and connections—not mastery, local
+reasoning or a reason to skip current application checks. Forget, disable,
+correction or location changes invalidate a request that consumed old memory.
+See
+[Learning memory](docs/learning-memory.md) for platform paths, privacy, concurrency
+and retention details.
+
 ## File safety and recovery
 
 While Model drives an active, unpaused request, normal Pi **edit and write can

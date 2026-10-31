@@ -42,7 +42,7 @@ export type State = {
 	/** Notes are a detour: returning restores the source page and its reading position. */
 	notesReturn?: { place: Place; came?: Place; scroll: Record<string, number>; chatFocus?: "main" | "side" };
 	noteViewport?: { id: string; view: ScrollView; end: number };
-	modal?: Modal; modalSel: number; pending?: { label: string; submit: (text: string) => unknown; cancel?: () => void };
+	modal?: Modal; modalSel: number; pending?: { label: string; submit: (text: string) => unknown; cancel?: () => void; literal?: boolean };
 	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>; legend: [string, string][];
 	permissionScope?: import("../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;

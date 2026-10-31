@@ -92,6 +92,35 @@ Paused modes preserve data without lesson actions. Paths, question order and
 results resume without the old Pi file. Request ownership, mode, generation,
 plan/path revision and cancellation are checked afresh, including after queuing.
 
+## Learning-memory controls and reviewed observations
+
+Options section **4 · Learning memory** opens explicit user-wide controls:
+enable/disable, typed custom location, inspection/correction, Forget topic/all,
+and reviewed import/export. Native prompt input preserves drafts; Escape cancels,
+and absolute paths are literal input, not model requests or commands. Location
+switching disables use without moving or merging data. Lesson deletion keeps
+global observations and explains the separate Forget action.
+
+When enabled before a human-driven lesson request starts, Pair can propose a
+compact observation from its saved user reasoning, submitted question or settled
+code result. The existing question UI shows the exact global draft and a local
+evidence excerpt (never copied globally). Reject is first; Edit and assistance
+choices return to full review before Save. Unassessed/cancelled code and other
+tasks' evidence cannot qualify. Current owner/mode/step/evidence, saved plan and
+global record version are rechecked when saving; Stop, Forget, disable or a
+location change cannot leave a stale proposal writing data.
+
+Enabled lessons may explicitly retrieve one concept/context per request, grounded
+in its captured goal, step or reasoning. Both labels must match after
+normalization; at most six dated observations retain contrary outcomes and help
+levels. Nothing is injected eagerly. Retrieved claims are untrusted hypotheses
+for probes and connections, never mastery or permission to skip application
+checks. Forget, disable, corrections, new records or location changes invalidate
+subsequent tools in a request that consumed the old record. A reviewed save does
+not silently refresh that old context: start a new request. Neither retrieval nor
+proposals advance lessons, alter checks or grant tool authority.
+See [Learning memory](learning-memory.md) for the private storage/retention boundary.
+
 ## Footer action matrix
 
 In Work views, the driver is **Model driving** (`driver: model`) or **User driving** (`driver:

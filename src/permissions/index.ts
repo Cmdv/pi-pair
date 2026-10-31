@@ -32,7 +32,7 @@ export class Permissions {
   private lifetime = new AbortController();
   private showing = false;
   private generation = 0;
-  private input?: (ctx: ExtensionContext, label: string, signal: AbortSignal) => Promise<string | undefined>;
+  private input?: (ctx: ExtensionContext, label: string, signal: AbortSignal, literal?: boolean) => Promise<string | undefined>;
   private preview?: (ctx: ExtensionContext, proposal: Proposal, task: string | null, signal: AbortSignal) => Promise<() => Promise<void>>;
   private coexistenceSeen = false;
   private logWarning = false;
@@ -57,6 +57,7 @@ export class Permissions {
     if (!run && !this.shell.on) return undefined;
     const extension = ![...READ_TOOLS, ...PAIR_TOOLS, "edit", "write"].includes(tool);
     return refusal(run, tool, this.shell.settings(cwd).driver, extension)
+      ?? (run && !this.shell.memoryCurrent(run) ? "Recalled learning memory changed or was disabled. Start a new lesson request; old context grants no authority." : undefined)
       ?? (tool === "pair_lesson" && (!run?.lesson || !this.shell.canTeach(cwd, run)) ? "This request does not own an active human-driven lesson step." : undefined);
   }
   requireRun(cwd: string, id: string, tool: string): Run {
@@ -108,8 +109,8 @@ export class Permissions {
   }
   guards(id: string) { return this.shell.active || this.calls.has(id); }
   release(id: string) { this.receipts.delete(id); this.calls.delete(id); }
-  async readInput(ctx: ExtensionContext, label: string) {
-    const signal = this.lifetime.signal, value = await this.input?.(ctx, label, signal);
+  async readInput(ctx: ExtensionContext, label: string, literal = false, cancelled?: AbortSignal) {
+    const signal = cancelled ? AbortSignal.any([this.lifetime.signal, cancelled]) : this.lifetime.signal, value = await this.input?.(ctx, label, signal, literal);
     signal.throwIfAborted(); return value;
   }
   private scope(ctx: ExtensionContext, run?: Run) { return run?.scope.subject && run.scope.task ? `task:${run.scope.subject}:${run.scope.task}` : `session:${ctx.sessionManager.getSessionId()}`; }
@@ -212,24 +213,32 @@ export class Permissions {
           try {
             if (proposal) {
               stage = "opening the editor preview";
+              const previewStarted = performance.now();
+              this.log(ctx, "review", { ...audit, phase: "preview:start" });
               try { close = await this.preview?.(ctx, proposal, run?.scope.task ?? null, signal); request.editorPreview = !!close; }
               catch (error) {
                 signal.throwIfAborted();
                 this.log(ctx, "review", { ...audit, stage, error: String(error) });
                 ctx.ui.notify(`Editor preview unavailable; review the proposed diff in Pi instead. ${String(error)}`, "warning");
-              }
+              } finally { this.log(ctx, "review", { ...audit, phase: "preview:end", elapsedMs: Math.round(performance.now() - previewStarted), shown: !!request.editorPreview }); }
             }
             signal.throwIfAborted();
             stage = "waiting for your permission decision";
             this.log(ctx, "review", { ...audit, decision: "ask" });
-            answer = await askPermission(this.pi, ctx, request, this.shell.on && config.options.askPlacement === "overlay", signal);
+            const promptStarted = performance.now();
+            answer = await askPermission(this.pi, ctx, request, this.shell.on && config.options.askPlacement === "overlay", signal,
+              () => this.log(ctx, "review", { ...audit, phase: "prompt:rendered", elapsedMs: Math.round(performance.now() - promptStarted) }));
             this.log(ctx, "review", { ...audit, answer: answer.kind });
           } finally {
             // Preview cleanup is not authority: a stuck editor must not erase the user's answer.
-            if (close) void close().catch((error) => {
-              this.log(ctx, "review", { ...audit, stage: "closing the editor preview", error: String(error) });
-              if (generation === this.generation && !signal.aborted) ctx.ui.notify(`Editor preview cleanup failed (your permission decision was kept): ${String(error)}`, "warning");
-            });
+            if (close) {
+              const closeStarted = performance.now();
+              this.log(ctx, "review", { ...audit, phase: "preview:closing" });
+              void close().then(() => this.log(ctx, "review", { ...audit, phase: "preview:closed", elapsedMs: Math.round(performance.now() - closeStarted) })).catch((error) => {
+                this.log(ctx, "review", { ...audit, stage: "closing the editor preview", elapsedMs: Math.round(performance.now() - closeStarted), error: String(error) });
+                if (generation === this.generation && !signal.aborted) ctx.ui.notify(`Editor preview cleanup failed (your permission decision was kept): ${String(error)}`, "warning");
+              });
+            }
           }
           stage = "applying your permission decision";
           signal.throwIfAborted();
