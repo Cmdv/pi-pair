@@ -17,10 +17,11 @@ import { homeOf, pageKey, TALK, type Home, type Place } from "./routing.ts";
 import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
 import { hit, move, scrollbar, hideScrollbars, scrollTo, scrollKey } from "./navigation.ts";
 import { choose, formKey, modalOptions } from "./modal.ts";
-import { boundChat, chatRows, nativeChatRows, nativeInputFocused, scrollNativeChat, watchLayout, watchPromptMouse } from "./pi-layout.ts";
+import { boundChat, boundSelection, chatRows, nativeChatRows, nativeInputFocused, scrollNativeChat, watchLayout, watchPromptMouse } from "./pi-layout.ts";
 import { pairTheme } from "./theme.ts";
 import { noteAt, selectedNote, visibleNotes, moveNote, scrollNote } from "./notes.ts";
 import { pairPrompt, type PromptDock } from "./prompt.ts";
+import { invalidateConversation } from "./conversation.ts";
 import { workActions, workBusy, workStatus } from "./work.ts";
 import { setupKey, type WorkSetup } from "./work-setup.ts";
 
@@ -33,13 +34,21 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
 	let followed: string | undefined, promptBeforeDialog = false, prompt: ReturnType<typeof pairPrompt> | undefined;
 	let restoreChat: (() => void) | undefined, theme: ReturnType<typeof pairTheme> | undefined;
+	let selection: ReturnType<typeof boundSelection> | undefined;
+	let rendered: { key: unknown[]; lines: string[] } | undefined, questionStatus = false;
 	const native = () => s.place === "talk" && !!s.nativeChat;
+	const composing = () => s.prompt && !s.error && (!s.modal || !!s.pending);
 	const rows = () => chatRows(tui!, ctx!.ui.getEditorText(), prompt?.height(), native() && shell.on ? 3 : 0);
 	let focusConnection: typeof shell.editor.connection | undefined, reportedNavigation: boolean | undefined, enterAfter = 0;
 	const c = (width = last.w): Ctx => ({ redraw, p: painter(ctx!.ui.theme, !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
 	function redraw() {
+		rendered = undefined;
 		if (!tui) return;
+		if (!shell.on || foreign || s.modal || s.error || native()) selection?.reset();
 		theme?.refresh(shell.on);
+		// Keep the actionable question cue visible without hiding Pi's loader.
+		const waiting = shell.on && !foreign && !!s.ask;
+		if (waiting !== questionStatus) { questionStatus = waiting; ctx?.ui.setWorkingMessage(waiting ? "? questions · waiting for answers" : undefined); }
 		const connection = shell.editor.connection, navigation = shell.on && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing;
 		if (connection !== focusConnection || navigation !== reportedNavigation) {
 			focusConnection = connection; reportedNavigation = navigation;
@@ -71,6 +80,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		} else if (restore && modal?.kind === "options") s.prompt = modal.prompt;
 	}
 	function go(place: Place, resume = false, preserveScroll = false) {
+		selection?.reset();
 		if (place === "options") {
 			const modal: Extract<Modal, { kind: "options" }> = { kind: "options", controls: [], jumps: [], prompt: s.prompt, top: s.scroll["options:main"] ?? 0 };
 			s.sel.options ??= "who:0"; askModal(modal); s.scroll.modal = modal.top; toPrompt(false); return;
@@ -248,6 +258,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	async function answer(ids?: string[]) {
 		if (!s.task || !shell.subject || shell.entry(ctx!.cwd)?.kind !== "plan") return;
 		const subject = shell.subject, task = findTask(shell.load(ctx!.cwd), s.task)!;
+		if (task.done) return;
 		const questions = openQuestions(task).filter((q) => !ids || ids.includes(q.id));
 		askModal({ kind: "ask", title: "The model asks", home: home(), questions: questions.map((q) => ({ label: q.id, question: q.q, options: q.options })), tab: 0, answers: questions.map(() => null), done: async (answers) => {
 			const changed = Object.fromEntries(questions.flatMap((q, i) => answers[i] ? [[q.id, answers[i]!.answer]] : []));
@@ -260,6 +271,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function approve() {
 		if (shell.entry(ctx!.cwd)?.kind !== "plan") return;
 		const task = findTask(shell.load(ctx!.cwd), s.task ?? "");
+		if (task?.done) return;
 		if (!task || openQuestions(task).length || !task.text.trim()) throw new Error("Draft the task and answer its questions before approving it.");
 		s.open.delete(`brief:${task.id}`);
 		dispatch("The user approved the task's text. Build its implementation brief from the recorded answers, saved research and conversation; preserve useful findings so implementation does not repeat the research.", home(), "plan", { subject: shell.subject, task: task.id, step: "approve", approvalRevision: shell.load(ctx!.cwd).revision }, "Approved · write the brief");
@@ -269,11 +281,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!kept) throw new Error("No changes are recorded in this session. Check progress inspects the current code.");
 		const evidence = reviewChanges(kept.slices), diff = reviewDiff(ctx!.cwd, kept.slices.at(-1)!.request, task ? `${task.id}: ${task.name}` : null, kept.slices.at(-1)!.partial ?? false, evidence, kept.why);
 		const connected = await shell.editor.connection;
-		if (connected?.capabilities.has("diff")) await showDiff(connected.send, diff, connected.signal);
-		askModal({ kind: "choice", title: "Review changes", text: diff.files.map((file) => `${file.path}${file.why ? ` · ${file.why}` : ""}${file.changedSince ? " · changed since" : ""}${file.unavailable ? ` · ${file.unavailable}` : ""}`).join("\n"),
-			diff: diff.files.filter((file) => !file.unavailable).map((file) => generateUnifiedPatch(file.path, file.before ?? "", file.after ?? "")).join("\n"),
+		let editorPreview = false;
+		if (connected?.capabilities.has("diff")) {
+			try { await showDiff(connected.send, diff, connected.signal); editorPreview = true; }
+			catch (error) { ctx!.ui.notify(`Editor preview unavailable; review the proposed diff in Pi instead. ${String(error)}`, "warning"); }
+		}
+		askModal({ kind: "choice", title: "Review changes", text: [editorPreview ? "Review the diff in your editor." : "", ...diff.files.map((file) => `${file.path}${file.why ? ` · ${file.why}` : ""}${file.changedSince ? " · changed since" : ""}${file.unavailable ? ` · ${file.unavailable}` : ""}`)].filter(Boolean).join("\n"),
+			diff: editorPreview ? undefined : diff.files.filter((file) => !file.unavailable).map((file) => generateUnifiedPatch(file.path, file.before ?? "", file.after ?? "")).join("\n"),
 			options: [...workActions(c()).filter((action) => ["Mark task complete", "Close work", "Continue"].includes(action)).map((action): [string, () => unknown] => [action, () => work(action)]), ["Close", () => {}]],
-			close: () => { if (connected?.capabilities.has("diff")) void closeDiff(connected.send, diff.id, connected.signal).catch((error) => { if (shell.active && !connected.signal.aborted) failed(error); }); } });
+			close: () => { if (editorPreview && connected) void closeDiff(connected.send, diff.id, connected.signal).catch((error) => { if (shell.active && !connected.signal.aborted) failed(error); }); } });
 	}
 	async function work(action: string) {
 		const entry = shell.entry(ctx!.cwd);
@@ -543,6 +559,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function mouse(event: TuiMouseEvent) {
 		if (foreign || !shell.on) return undefined;
 		if (native() && !s.modal && !s.error && event.y >= 3 && event.y < last.h) return undefined;
+		// A native word/line selection can also emit a click on release. Do not turn
+		// that copy gesture into a message action (or clear it by consuming the click).
+		if (event.type === "click" && !s.modal && !s.error && (tui as unknown as { hasActiveSelection?: () => boolean })?.hasActiveSelection?.()
+			&& hit(s.navRects.filter((rect) => rect.chat), event.x, event.y)) return undefined;
 		if (s.error) {
 			const rect = hit(s.rects.filter((r) => r.region === "modal"), event.x, event.y);
 			if (event.type === "wheel") scrollError(event.wheelDelta ?? 0);
@@ -584,13 +604,24 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!ctx || !tui) return [];
 		theme?.refresh(shell.on);
 		last = { w: width, h: rows() };
+		// Editor-only renders don't change Pair's page. Retain its geometry/copy source,
+		// but still observe external saves through the store's stat-validated references.
+		let key: unknown[] | undefined;
+		if (composing() && !native() && !foreign) {
+			const index = store.readIndex(ctx.cwd), entry = index.entries.find((item) => item.id === shell.subject);
+			key = [width, last.h, ctx.ui.theme.colors, ctx.ui.theme.appearance, ctx.ui.theme.getColorMode(), index, shell.subject,
+				shell.subject ? shell.work(ctx.cwd) : undefined, entry?.onPlan ? shell.load(ctx.cwd) : undefined];
+			const prior = rendered;
+			if (prior && key.length === prior.key.length && key.every((value, i) => value === prior.key[i])) return prior.lines;
+		}
 		const lines = frame(c(width), nav, last.h, native() ? nativeChatRows(tui) : undefined);
 		queueMicrotask(followNote);
+		rendered = key ? { key, lines } : undefined;
 		return native() && !s.modal && !s.error ? [] : lines;
 	}
 	function show() { start(ctx!); if (!tui) attach(ctx!); shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(false); sync(ctx!); redraw(); }
 	function hide() { shell.on = false; prompt?.native(); s.noteViewport?.view.setScrollbar("hidden"); hideScrollbars(s); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { s.noteViewport?.view.setScrollbar("hidden"); hideScrollbars(s); s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function dispose() { rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; s.noteViewport?.view.setScrollbar("hidden"); hideScrollbars(s); s.pending?.cancel?.(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
 	permissions.changed = redraw;
 	shell.problem = failed;
@@ -614,17 +645,19 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			};
 			restoreChat = boundChat(t, { invalidate() {}, render: chrome, handleMouse: mouse });
 			s.nativeChat = !!restoreChat;
-			handle = t.showOverlay({ invalidate() {}, render, handleMouse: mouse }, { anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
+			handle = t.showOverlay({ invalidate() { rendered = undefined; invalidateConversation(s); }, render, handleMouse: mouse }, { anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
 			handle.setHidden(!shell.on);
-			restoreLayout = watchLayout(t);
+			restoreLayout = watchLayout(t, () => shell.on ? foreign || composing() ? "native" : "pair" : undefined);
+			selection = boundSelection(t, () => shell.on && !foreign && !s.modal && !s.error && !native() && !nativeInputFocused(t) ? s.chatSelection : undefined,
+				(source, top) => { rendered = undefined; scrollTo(c(), source.scroll, top); });
 			restoreMouse = watchPromptMouse(t, (event) => { if (shell.on && !foreign && s.modal?.kind !== "work-setup" && event.y >= rows()) toPrompt(true); });
 			return { invalidate() { redraw(); }, render: () => [], dispose };
 		});
-		prompt = pairPrompt(next.ui, () => !s.prompt, () => shell.on && !foreign, promptDock);
+		prompt = pairPrompt(next.ui, () => !composing(), () => shell.on && !foreign, promptDock);
 		unsub = next.ui.onTerminalInput((data) => {
 			if (foreign || data === "\x1f") return undefined;
 			// Native completion gets the first Escape; the next one leaves the prompt.
-			if (s.prompt && !s.error && matchesKey(data, Key.escape) && prompt?.isCompleting()) { setTimeout(redraw, 0); return undefined; }
+			if (s.prompt && !s.error && matchesKey(data, Key.escape) && prompt?.isCompleting()) return undefined;
 			if (s.pending?.cancel && matchesKey(data, Key.escape)) { toPrompt(false); return { consume: true }; }
 			if (data === TOGGLE && shell.active) { if (shell.on) hide(); else show(); return { consume: true }; }
 			if (!shell.on || nativeInputFocused(tui!)) return undefined;
@@ -643,7 +676,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (s.error) return input(data) ? { consume: true } : undefined;
 			// Keep Shift+Esc as an alias for terminals that already provide it.
 			if ((s.prompt && matchesKey(data, Key.escape)) || (parseKey(data) === "shift+escape" && !s.modal)) { toPrompt(false); return { consume: true }; }
-			if (s.prompt) { setTimeout(redraw, 0); return undefined; }
+			// Pi forwards to the real editor, then requests its immediate render itself.
+			if (s.prompt) return undefined;
 			return input(data) ? { consume: true } : undefined;
 		});
 		timer = setInterval(() => {

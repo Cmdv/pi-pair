@@ -125,20 +125,31 @@
 
 (defun pi-pair-bridge--filter (client bytes)
   (condition-case nil
-      (let ((pending (concat (or (process-get client 'bytes) (unibyte-string)) bytes)))
-        (while (and (process-live-p client) (>= (length pending) 4))
-          (let ((size (+ (ash (aref pending 0) 24) (ash (aref pending 1) 16)
-                         (ash (aref pending 2) 8) (aref pending 3))))
-            (unless (and (> size 0) (<= size pi-pair-bridge--limit)) (error "Invalid frame size"))
-            (if (< (length pending) (+ size 4))
-                (progn (process-put client 'bytes pending) (setq pending nil))
-              (let* ((raw (substring pending 4 (+ 4 size)))
-                     (text (decode-coding-string raw 'utf-8 t)))
-                (unless (equal raw (encode-coding-string text 'utf-8 t)) (error "Invalid UTF-8"))
-                (setq pending (substring pending (+ size 4)))
-                (pi-pair-bridge--receive client (json-parse-string text :object-type 'alist :array-type 'array
-                                                                 :null-object nil :false-object :json-false))))))
-        (when pending (process-put client 'bytes pending)))
+      (progn
+        ;; Preview/display code can yield to this filter. Append immediately,
+        ;; but let only the outer invocation dispatch requests, in wire order.
+        (process-put client 'bytes (concat (or (process-get client 'bytes) (unibyte-string)) bytes))
+        (unless (process-get client 'dispatching)
+          (process-put client 'dispatching t)
+          (unwind-protect
+              (let (incomplete)
+                (while (and (process-live-p client) (not incomplete)
+                            (>= (length (process-get client 'bytes)) 4))
+                  (let* ((pending (process-get client 'bytes))
+                         (size (+ (ash (aref pending 0) 24) (ash (aref pending 1) 16)
+                                  (ash (aref pending 2) 8) (aref pending 3))))
+                    (unless (and (> size 0) (<= size pi-pair-bridge--limit)) (error "Invalid frame size"))
+                    (if (< (length pending) (+ size 4))
+                        (setq incomplete t)
+                      (let* ((raw (substring pending 4 (+ 4 size)))
+                             (text (decode-coding-string raw 'utf-8 t)))
+                        (unless (equal raw (encode-coding-string text 'utf-8 t)) (error "Invalid UTF-8"))
+                        ;; Commit consumption before dispatch; never overwrite
+                        ;; bytes appended by a nested filter with stale leftovers.
+                        (process-put client 'bytes (substring pending (+ size 4)))
+                        (pi-pair-bridge--receive client (json-parse-string text :object-type 'alist :array-type 'array
+                                                                         :null-object nil :false-object :json-false)))))))
+            (process-put client 'dispatching nil))))
     (error (delete-process client))))
 
 (defun pi-pair-bridge-start (root terminal)

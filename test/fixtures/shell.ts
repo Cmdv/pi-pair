@@ -8,6 +8,8 @@ import { Container, ScrollView, VStack, stripTerminalSequences, type Component, 
 import { renderLayoutFrame } from "../../node_modules/@earendil-works/pi-tui/dist/layout.js";
 import { theme, setThemeInstance, getEditorTheme } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { KeybindingsManager } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
+import { WorkingStatusIndicator } from "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/status-indicator.js";
+import type { CustomEditor } from "@earendil-works/pi-coding-agent";
 import pair from "../../src/index.ts";
 import type { UnifiedPermissionConfig } from "../../src/permissions/config/config-loader.ts";
 import { listenBridge } from "../../protocol/bridge.ts";
@@ -49,7 +51,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const manager = SessionManager.create(cwd, join(cwd, "sessions"));
 	manager.appendCustomEntry("pi-pair", { on: pairOn, ...(seed ? { subject: "plan:flow", selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
-	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false };
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
 	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>();
 	const ok = { ok: true };
 	let owner = "", ready = () => {};
@@ -89,9 +91,12 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const editorHost = new Container(), editorDock = new VStack([{ component: editorHost, shrink: 0, minSize: 3 }]);
 	const nativeRoot = new VStack([{ component: transcript, basis: 0, grow: 1, shrink: 1, minSize: 1 }, { component: editorDock, shrink: 0 }]);
 	let editorFactory: Parameters<ExtensionUIContext["setEditorComponent"]>[0], nativeEditor: ReturnType<NonNullable<typeof editorFactory>> | undefined;
+	let working: WorkingStatusIndicator | undefined, unsubscribeWorking = () => {};
+	const stopWorking = () => { working?.dispose(); working = undefined; (nativeEditor as CustomEditor | undefined)?.setWorkingStatusIndicator(undefined); };
+	t.after(() => { unsubscribeWorking(); stopWorking(); });
 	const listeners = new Set<(data: string) => { consume?: boolean } | undefined>();
-	const screen: any = { mode: "fullscreen", terminal: { rows: 56, columns: 130 }, requestRender() { state.renders++; }, getShowHardwareCursor: () => false,
-		getPrimaryScrollView: () => transcript, getMountedRoots: () => [nativeRoot], isOverlayFocused: () => state.nativeOverlay, compositeOverlays: (lines: string[], width: number) => { const overlay = comp?.render(width) ?? []; chatHeight = overlay.length || viewport; return overlay.length ? [...overlay, ...lines.slice(overlay.length)] : lines; }, get currentLayout() { return { lines: layout }; }, dispatchMouseToLayout() {},
+	const screen: any = { mode: "fullscreen", terminal: { rows: 56, columns: 130, hideCursor() {} }, requestRender() { state.renders++; }, getShowHardwareCursor: () => false,
+		getPrimaryScrollView: () => transcript, getMountedRoots: () => [nativeRoot], isOverlayFocused: () => state.nativeOverlay, compositeOverlays: (lines: string[], width: number) => { const overlay = comp?.render(width) ?? []; chatHeight = overlay.length || viewport; return overlay.length ? [...overlay, ...lines.slice(overlay.length)] : lines; }, get currentLayout() { return { lines: layout }; }, dispatchMouseToLayout() {}, applySelection: (lines: string[]) => lines,
 		showOverlay(component: Component) { comp = component; let removed = false; hidden = false; return { hide() { removed = true; hidden = true; }, setHidden(value: boolean) { hidden = removed || value; }, isHidden: () => hidden, isFocused: () => false, getBounds: () => undefined, focus() {}, unfocus() {} }; } };
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
 	const agentDir = join(cwd, "agent");
@@ -127,9 +132,10 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 				setWidget(key: string, factory: any) { if (key !== "pair-host") { if (factory === undefined) widgets.delete(key); else widgets.set(key, factory); return; } host?.dispose?.(); host = typeof factory === "function" ? factory(screen, theme) : undefined; },
 				onTerminalInput(listener: any) { listeners.add(listener); return () => listeners.delete(listener); },
 				getEditorText: () => state.editorText, setEditorText(text: string) { state.editorText = text; },
+				setWorkingMessage(message?: string) { state.workingMessage = message; working?.setMessage(message ?? "working"); },
 				getEditorComponent: () => editorFactory, setEditorComponent(factory: typeof editorFactory) {
 					editorFactory = factory; editorHost.clear(); nativeEditor = factory?.(screen, getEditorTheme(), new KeybindingsManager());
-					if (nativeEditor) editorHost.addChild(nativeEditor);
+					if (nativeEditor) { (nativeEditor as CustomEditor).setWorkingStatusIndicator(working); editorHost.addChild(nativeEditor); }
 				},
 				select: async () => undefined, input: async () => undefined,
 				custom: (factory: any) => new Promise((resolve) => {
@@ -139,6 +145,14 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 					const component = factory(screen, theme, undefined, done); if (!ended) dialog = component;
 				}),
 			} as unknown as ExtensionUIContext,
+		});
+		// Mirror native Pi's one embedded loader, including message updates and session cleanup.
+		unsubscribeWorking(); stopWorking(); state.workingMessage = undefined;
+		unsubscribeWorking = session.subscribe((event) => {
+			if (event.type === "turn_start" && !working) {
+				working = new WorkingStatusIndicator(screen, state.workingMessage ?? "working");
+				(nativeEditor as CustomEditor | undefined)?.setWorkingStatusIndicator(working);
+			} else if (event.type === "agent_settled") stopWorking();
 		});
 	};
 	runtime.setRebindSession(bindSession);
@@ -158,7 +172,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const text = (width = 130) => compose(width).map(stripTerminalSequences).join("\n");
 	const h = {
 		cwd, agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripTerminalSequences).join("\n"), get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
-		draw, text, shown: () => !hidden, mouse: (event: Pick<TuiMouseEvent, "type" | "x" | "y"> & Partial<TuiMouseEvent>) => comp?.handleMouse?.({ button: "none", screenX: event.x, screenY: event.y, width: 130, height: viewport, shift: false, alt: false, ctrl: false, ...event }),
+		draw, text, get pair() { return comp; }, nativeDock: (width = 130) => editorDock.render(width).map(stripTerminalSequences).join("\n"), shown: () => !hidden, mouse: (event: Pick<TuiMouseEvent, "type" | "x" | "y"> & Partial<TuiMouseEvent>) => comp?.handleMouse?.({ button: "none", screenX: event.x, screenY: event.y, width: 130, height: viewport, shift: false, alt: false, ctrl: false, ...event }),
 		read: (path: string) => readFileSync(join(cwd, path), "utf8"), write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
 		plan: () => store.loadPlan(cwd, "plan:flow"), work: () => store.loadWork(cwd, "plan:flow"),
 		setSettings: (change: object) => { const work = store.loadWork(cwd, "plan:flow"); store.saveWork(cwd, "plan:flow", { ...work, settings: { ...work.settings, ...change } }); },

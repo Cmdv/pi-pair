@@ -37,8 +37,8 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		act: () => { s.task = task.id; nav.go("task"); } })), lw - 1);
 	sheet.fixed = new Sheet();
 	const actions: Record<string, string> = { Close: "Close plan", Reopen: "Reopen plan", Delete: "Delete plan", "Show file": "Show plan file" };
-	chips(left, sheet.fixed, readOnly ? ["Back to work", "Show file"] : [...(plan.closed ? [] : ["Add task", "Start work"]), plan.closed ? "Reopen" : "Close", "Delete", "Show file"], (label) => label === "Back to work" ? nav.go("work") : label === "Add task" ? nav.type("Add task", (text) => {
-		shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
+	chips(left, sheet.fixed, readOnly ? [...(shell.entry(ctx.cwd)?.kind === "work" ? ["Add task"] : []), "Back to work", "Show file"] : [...(plan.closed ? [] : ["Add task", "Start work"]), plan.closed ? "Reopen" : "Close", "Delete", "Show file"], (label) => label === "Back to work" ? nav.go("work") : label === "Add task" ? nav.type("Add task", (text) => {
+		shell.dispatch(ctx, readOnly ? `Append a new task for this request, with complete text and an implementation brief. The addition is approved; preserve all existing tasks and do not start work on it:\n${text}` : `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: readOnly ? "append" : "discuss" }, `Add task · ${text}`);
 	}) : nav.work(actions[label] ?? label), { plain: true, focusable: true });
 	sheet.side = pane(c, nav, "plan", w - lw); sheet.split = lw;
 	return sheet;
@@ -52,8 +52,8 @@ function questionBox(c: Ctx, sheet: Sheet, q: { id: string; q: string }, w: numb
 export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell, ctx } = c, plan = shell.load(ctx.cwd), task = findTask(plan, s.task ?? ""), sheet = new Sheet();
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); back(c, sheet, nav, [], () => {}); return sheet; }
-	const rw = Math.min(Math.max(26, Math.floor(w * 0.42)), w - 18), lw = w - rw - 2, open = openQuestions(task), readOnly = readOnlyPlan(c);
-	if (readOnly) sheet.add([` ${p.fg("muted", "Read only · plan in use by Work")}`, ""]);
+	const rw = Math.min(Math.max(26, Math.floor(w * 0.42)), w - 18), lw = w - rw - 2, open = openQuestions(task), readOnly = readOnlyPlan(c) || !!task.done;
+	if (readOnly) sheet.add([` ${p.fg("muted", task.done ? "Read only · completed task" : "Read only · plan in use by Work")}`, ""]);
 	sheet.add([spread(` ${p.fg("text", safeText(task.name))}`, `${statusText(c, taskStatus(c, task))} `, lw), "",
 		...paragraphs(task.text).flatMap((para, i) => [...wrap(p.fg("text", safeText(para)), lw - 3).map((line) => `${task.added?.includes(i) ? p.fg("success", " ▌") : "  "}${line}`), ""])]);
 	if (!task.text) sheet.add([` ${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""]);

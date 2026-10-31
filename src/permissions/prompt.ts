@@ -26,7 +26,7 @@ function dialogKeys(config: UnifiedPermissionConfig["permissionDialogKeys"]) {
 export const ARM_MS = 500;
 export type PermissionRequest = {
   tool: string; what: string; home: string; task: boolean; why: string; input: Record<string, unknown>;
-  checks: Check[]; parts: Analysis["parts"]; proposal?: Proposal; trusted: boolean; count: () => number;
+  checks: Check[]; parts: Analysis["parts"]; proposal?: Proposal; editorPreview?: boolean; trusted: boolean; count: () => number;
   destinations?: { global: string; project: string }; issues?: readonly string[]; options?: UnifiedPermissionConfig;
 };
 export type PermissionAnswer = { kind: "yes" | "no" | "reason" | "timeout" } | { kind: "scope"; both?: boolean } | { kind: "always"; scope: "global" | "project"; pattern: string };
@@ -107,8 +107,8 @@ export class PermissionPrompt implements Component {
     if (matchesKey(data, Key.tab) || matchesKey(data, Key.ctrl("o"))) { this.expanded = !this.expanded; this.top = 0; }
     else if (matchesKey(data, Key.up)) this.selected = (this.selected - 1 + this.choices().length) % this.choices().length;
     else if (matchesKey(data, Key.down)) this.selected = (this.selected + 1) % this.choices().length;
-    else if (matchesKey(data, Key.left) || matchesKey(data, Key.pageUp)) this.scroll(-Math.max(1, this.bodyRows - 1));
-    else if (matchesKey(data, Key.right) || matchesKey(data, Key.pageDown)) this.scroll(Math.max(1, this.bodyRows - 1));
+    else if (matchesKey(data, Key.pageUp)) this.scroll(-Math.max(1, this.bodyRows - 1));
+    else if (matchesKey(data, Key.pageDown)) this.scroll(Math.max(1, this.bodyRows - 1));
     else if (matchesKey(data, Key.enter)) this.choose(this.choices()[this.selected][1]);
   }
   handleMouse(event: TuiMouseEvent) {
@@ -127,14 +127,16 @@ export class PermissionPrompt implements Component {
       const safe = safeText(text), max = this.request.options?.promptFieldMaxWidth ?? 400;
       return !this.expanded && safe.length > max ? `${safe.slice(0, max)}… [Tab/Ctrl+O for full value]` : safe;
     };
-    const p = painter(this.theme, true), q = painter(this.theme, this.now() - this.shown >= ARM_MS), req = this.request, w = Math.max(1, width - 2);
+    const p = painter(this.theme, true), req = this.request, w = Math.max(1, width - 2);
     const count = req.count(), title = ` ${p.fg("warning", p.bold("⚠ asking"))} · ${p.bold(p.fg("text", safeText(req.tool)))}`;
     const head = [spread(title, p.fg("muted", `${safeText(req.home)}${count > 1 ? ` · 1 of ${count}` : ""} `), width)];
     const body = wrap(p.fg("text", field(req.what)), w).map((line) => ` ${line}`);
     for (const resolved of new Set(req.checks.map((check) => check.resolved).filter(Boolean))) body.push(...wrap(p.fg("muted", `Resolved path: ${field(resolved!)}`), w).map((line) => ` ${line}`));
     if (req.why) body.push(...wrap(p.fg("muted", `“${field(req.why)}”`), w).map((line) => ` ${line}`));
     if (req.parts.length > 1) body.push("", ...req.parts.flatMap((part) => wrap(p.fg(part.state === "allow" ? "dim" : part.state === "deny" ? "error" : "warning", `${part.state === "allow" ? "✓" : part.state === "deny" ? "×" : "?"} ${field(part.text)}`), w).map((line) => ` ${line}`)));
-    if (req.proposal) body.push("", ...diff({ p, w }, safeText(req.proposal.patch), w).map((line) => ` ${line}`));
+    if (req.proposal) body.push("", ...(req.editorPreview
+      ? wrap(p.fg("muted", "Review the proposed diff in your editor."), w)
+      : diff({ p, w }, safeText(req.proposal.patch), w)).map((line) => ` ${line}`));
     const issues = [...(req.issues ?? []), ...this.bindings.issues];
     if (issues.length) body.push(...wrap(p.fg("warning", "The permission config needs attention (Tab for details)."), w).map((line) => ` ${line}`));
     if (this.expanded) {
@@ -151,9 +153,10 @@ export class PermissionPrompt implements Component {
         ...wrap(p.fg("dim", this.now() - this.shown < ARM_MS ? "a moment…" : "↑↓ destination · type pattern · Enter save · Esc no"), w)];
       return lines.map((line) => fitTo(line, width));
     }
-    const choices = this.choices(), keys = this.bindings.keys;
-    const hotkeys = this.request.proposal ? `${keys.approve}/${keys.deny}/${keys.denyWithReason}` : `${keys.approve}/${keys.approveSession}/${keys.approveSessionBoth}/${keys.deny}/${keys.denyWithReason}`;
-    const foot = !this.armed ? "a moment…" : this.confirming ? `Press ${this.confirming} again to confirm · any other key cancels confirmation` : `↑↓ Enter choose · ${hotkeys} hotkeys · Tab/Ctrl+O ${this.expanded ? "less" : "details"} · ←→ scroll · Esc no`;
+    const choices = this.choices();
+    // Paint controls immediately. Arming guards INPUT only; it must not make the
+    // buttons or layout appear in a second render half a second after the request.
+    const foot = this.confirming ? `Press ${this.confirming} again to confirm · any other key cancels confirmation` : "";
     const available = Math.min(choices.length, Math.max(1, height - head.length - 3));
     this.optionStart = Math.max(0, Math.min(this.selected - available + 1, choices.length - available));
     const visible = choices.slice(this.optionStart, this.optionStart + available);
@@ -163,7 +166,7 @@ export class PermissionPrompt implements Component {
     this.scrollbar.update(body.length, rows, this.redraw);
     const middle = rows ? scrolling(body, this.top, rows, width, (text) => p.fg("accent", text), (text) => p.fg("dim", text), this.scrollbar.visible) : [];
     this.optionY = head.length + middle.length + 1; this.optionCount = visible.length;
-    return [...head, ...middle, "", ...visible.map(([label], i) => ` ${chip({ p: q }, label, i + this.optionStart === this.selected)}`), p.fg("dim", this.reviewable ? foot : "Resize to review · Esc no")].map((line) => fitTo(line, width));
+    return [...head, ...middle, "", ...visible.map(([label], i) => ` ${chip({ p }, label, i + this.optionStart === this.selected)}`), p.fg("dim", this.reviewable ? foot : "Resize to review · Esc no")].map((line) => fitTo(line, width));
   }
   render(width: number): string[] { return this.renderContent(width, 24); }
 }

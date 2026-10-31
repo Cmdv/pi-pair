@@ -1,12 +1,13 @@
 /** Scoped Pair conversations. Work keeps words, notes and expandable file changes; Pi owns full Chat. */
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { Markdown, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { Markdown, sliceByColumn, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { fileChange, type Said } from "../core/conversation.ts";
 import { fitTo, wrap, SPIN, safeText } from "./paint.ts";
-import { Sheet, section } from "./shared.ts";
-import type { Ctx, Nav } from "./state.ts";
+import { CHAT_TEXT_INSET, Sheet, section } from "./shared.ts";
+import type { Ctx, Nav, State } from "./state.ts";
 import { noteAt } from "./notes.ts";
 import { paletteFor } from "./palette.ts";
+import { liveActivity } from "./activity.ts";
 
 export const words = (item: Said) => item.kind === "said" || item.kind === "request";
 const speakerColors = (c: Ctx, item: Said) => {
@@ -44,6 +45,23 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 	return messageBlock(c, item, [` ${c.p.bold(item.who)} ${time}`, "",
 		...wrap(safeText(item.text), w - 4).map((line) => ` ${line}`)], w);
 }
+type PaintedMessage = {
+	text: string; who: Said["who"]; time: Said["time"]; severity: Said["severity"]; report: string | undefined;
+	width: number; active: boolean; colors: Ctx["t"]["colors"]; appearance: Ctx["t"]["appearance"]; mode: ReturnType<Ctx["t"]["getColorMode"]>;
+	lines: string[]; copy: string[];
+};
+const painted = new WeakMap<State, Map<string, PaintedMessage>>();
+export const invalidateConversation = (state: State) => { painted.delete(state); };
+const copyLines = (lines: string[], width: number) => lines.map((line) => sliceByColumn(stripTerminalSequences(line), CHAT_TEXT_INSET, Math.max(0, width - CHAT_TEXT_INSET)).trimEnd());
+/** Shell.page recreates message objects; cache their material content, not object identity. */
+function paintedMessage(c: Ctx, item: Said, width: number, cache: Map<string, PaintedMessage>): PaintedMessage {
+	const report = item.report ? JSON.stringify(item.report) : undefined, mode = c.t.getColorMode(), prior = cache.get(item.id);
+	if (prior && prior.width === width && prior.active === c.p.active && prior.colors === c.t.colors && prior.appearance === c.t.appearance && prior.mode === mode &&
+		prior.text === item.text && prior.who === item.who && prior.time === item.time && prior.severity === item.severity && prior.report === report) return prior;
+	const lines = talkLines(c, item, width), next = { text: item.text, who: item.who, time: item.time, severity: item.severity, report,
+		width, active: c.p.active, colors: c.t.colors, appearance: c.t.appearance, mode, lines, copy: copyLines(lines, width) };
+	cache.set(item.id, next); return next;
+}
 /** Render actual write content / edit replacements, never JSON-escaped code. */
 function changeLines(c: Ctx, item: Said, w: number): string[] {
 	const input = item.input, lines: string[] = [];
@@ -78,7 +96,14 @@ function activityLine(c: Ctx, item: Said, w: number): string {
 	return ` ${c.p.surface(fitTo(line, w - 1), w - 1, bg)}`;
 }
 export function conversation(c: Ctx, nav: Nav, key: string, w: number): Sheet {
-	const { p, s, shell } = c, sheet = new Sheet(), items = shell.page(c.ctx.cwd, key).filter((item) => item.note || words(item) || key === "work" && fileChange(item));
+	const { p, s, shell } = c, sheet = new Sheet(), items = shell.page(c.ctx.cwd, key).filter((item) => item.note || words(item) || key === "work" && fileChange(item) && item.toolState !== "running");
+	const cache = painted.get(s) ?? new Map<string, PaintedMessage>(); painted.set(s, cache);
+	const ids = new Set(items.filter(words).map((item) => item.id));
+	for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
+	const copy = (lines: string[], text = copyLines(lines, w)) => {
+		const top = sheet.lines.length - lines.length;
+		for (const [i, line] of text.entries()) sheet.copy.set(top + i, line);
+	};
 	if (!items.length) sheet.add([` ${p.fg("dim", "Nothing said yet.")}`, ""]);
 	const seenNotes = new Set<string>();
 	for (const item of items) {
@@ -88,7 +113,8 @@ export function conversation(c: Ctx, nav: Nav, key: string, w: number): Sheet {
 			const note = shell.subject ? shell.work(c.ctx.cwd).notes[item.note] : undefined;
 			if (note) {
 				const background = paletteFor(c.t).note, tone = note.done ? "success" : "text";
-				const label = ` ${p.fg(tone, p.bold(`${note.done ? "✓" : "○"} Note · ${noteAt(note)}`))} ${p.fg("dim", "⏎ opens")}`;
+				const title = `${note.done ? "✓" : "○"} Note · ${noteAt(note)}`;
+				const label = ` ${p.fg(tone, p.bold(title))} ${p.fg("dim", "⏎ opens")}`;
 				const edge = p.active ? c.t.style("▐", { fg: background }) : p.fg("borderMuted", "│");
 				const lines = ["", label, ...wrap(safeText(note.text), w - 4).map((line) => ` ${line}`), ""].map((line) => {
 					const text = fitTo(line, w - 2);
@@ -96,25 +122,35 @@ export function conversation(c: Ctx, nav: Nav, key: string, w: number): Sheet {
 				});
 				if (sheet.lines.length && sheet.lines.at(-1) !== "") sheet.add([""]);
 				sheet.add(lines, `note-call:${item.id}`, () => nav.notes("all", note.id));
+				copy(lines); sheet.copy.set(sheet.lines.length - lines.length + 1, title);
 				sheet.rects.at(-1)!.message = true;
 				sheet.add([""]); continue;
 			}
 			continue;
 		}
-		if (words(item)) sheet.add(talkLines(c, item, w), `talk:${item.id}`);
-		else {
+		if (words(item)) {
+			const message = paintedMessage(c, item, w, cache);
+			sheet.add(message.lines, `talk:${item.id}`); copy(message.lines, message.copy);
+		} else {
 			const id = `talk:${item.id}`, toggle = () => nav.toggle(id);
-			sheet.add([activityLine(c, item, w), ...(s.open.has(id) ? changeLines(c, item, w) : [])], id, toggle, toggle);
-			sheet.add([""]);
+			const lines = [activityLine(c, item, w), ...(s.open.has(id) ? changeLines(c, item, w) : [])];
+			sheet.add(lines, id, toggle, toggle); copy(lines);
+			// Keep the filename, not the status/fold controls, at its painted column.
+			sheet.copy.set(sheet.lines.length - lines.length, "   " + sliceByColumn(stripTerminalSequences(lines[0]), 6, Math.max(0, w - 6)).trimEnd());
 		}
 		const rect = sheet.rects.at(-1); if (rect) rect.message = true;
+		sheet.add([""]);
 	}
 	const running = shell.runs.serving ?? shell.runs.pending[0];
-	if (key !== "work" && running?.open && running.home.key === key) {
+	// Leave Learn's unfinished activity UI unchanged.
+	if (key !== "work" && key !== "plan" && !key.startsWith("task:") && running?.open && running.home.key === key) {
 		const text = `${SPIN[s.frame % 10]} working${running.purpose === "plan" && running.scope.step === "approve" ? " · building the task from your answers and conversation" : "…"}`;
 		sheet.add(wrap(p.fg("warning", text), w - 2).map((line) => ` ${line}`));
 	}
 	for (const item of shell.queue.for(key)) sheet.add([` ${p.fg("warning", "⏳ queued")} ${p.fg("muted", safeText(item.label))}`]);
+	// Paint, don't append to history. This is always the last row, even after queued messages.
+	const activity = shell.runs.serving?.home.key === key ? liveActivity(c) : undefined;
+	if (activity) sheet.add([fitTo(` ${p.fg("warning", SPIN[s.frame % 10])} ${p.fg("muted", activity)}`, w)]);
 	for (const rect of sheet.rects) rect.mouseOnly = true;
 	sheet.bottom = true;
 	return sheet;

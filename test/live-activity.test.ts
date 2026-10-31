@@ -1,0 +1,134 @@
+/** One transient final conversation row, alongside Pi's native prompt loader, never durable history. */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { Conversation } from "../src/core/conversation.ts";
+import * as store from "../src/core/store.ts";
+import type { Scope } from "../src/run.ts";
+import { liveActivity } from "../src/view/activity.ts";
+import { TALK, type Home } from "../src/view/routing.ts";
+import type { Ctx } from "../src/view/state.ts";
+import { call, harness, KEY } from "./fixtures/shell.ts";
+
+const work: Home = { key: "work", place: "work", label: "Work" };
+const assistant = (content: any[]) => ({ role: "assistant", content, timestamp: 1 }) as any;
+const start = (id: string, toolName: string, args: Record<string, unknown> = {}) => ({ type: "tool_execution_start" as const, toolCallId: id, toolName, args });
+const end = (id: string, isError = false) => ({ type: "tool_execution_end" as const, toolCallId: id, toolName: "read", result: { content: [{ type: "text" as const, text: "Private output" }], details: {} }, isError });
+const waiting = () => {
+	let entered!: () => void, release!: () => void;
+	const ready = new Promise<void>((resolve) => { entered = resolve; }), done = new Promise<void>((resolve) => { release = resolve; });
+	return { ready, release, gate: async () => { entered(); await done; } };
+};
+
+test("generated calls do not displace the tool that is actually executing; only one activity is returned", () => {
+	const log = new Conversation(); log.route(work); log.end({ role: "user", content: "Go", timestamp: 0 });
+	log.end(assistant([call("first", "read", { path: "a.ts" }), call("later", "bash", { command: "npm test" })]));
+	assert.equal(log.activity(work), undefined, "generation is not execution");
+	log.toolStart(start("first", "read", { path: "a.ts" })); assert.equal(log.activity(work)?.text, "Reading a.ts");
+	log.toolUpdate({ ...start("first", "read"), type: "tool_execution_update", partialResult: end("first").result });
+	assert.equal(log.activity(work)?.text, "Reading a.ts", "never echo output into the dock");
+	log.toolStart(start("later", "bash", { command: "npm test" })); assert.equal(log.activity(work)?.text, "Running npm test");
+	log.toolEnd(end("later", true)); assert.equal(log.activity(work)?.text, "Reading a.ts", "resume an earlier still-running parallel call");
+	log.toolEnd(end("first")); assert.equal(log.activity(work), undefined);
+	assert.equal(log.page("work").length, 1, "none of these activities is a transcript entry");
+});
+
+test("thinking, replying and preparing are transient generic descriptions, not private content", () => {
+	const log = new Conversation(); log.route(work); log.end({ role: "user", content: "Go", timestamp: 0 });
+	log.update(assistant(Array.from({ length: 6 }, () => ({ type: "thinking", thinking: "Private reasoning" }))));
+	assert.equal(log.activity(work)?.text, "Thinking…"); assert.equal(log.page("work").length, 1);
+	log.update(assistant([{ type: "text", text: "Public reply" }])); assert.equal(log.activity(work)?.text, "Replying…");
+	log.update(assistant([call("save", "pair_plan_write", { op: "task" })])); assert.match(log.activity(work)!.text, /^Preparing · /);
+	log.end(assistant([])); assert.equal(log.activity(work), undefined);
+	assert.equal(log.items.length, 1);
+});
+
+test("activity is owned by the original home and exact request scope; settle/restore clear it", () => {
+	const log = new Conversation(), scope: Scope = { subject: "flow", task: "1" };
+	log.scope = scope; log.toolStart(start("read", "read", { path: "a.ts" }), work, scope);
+	log.route(TALK); log.end({ role: "user", content: "Elsewhere", timestamp: 2 });
+	assert.equal(log.activity(work, scope)?.text, "Reading a.ts");
+	assert.equal(log.activity(TALK, scope), undefined); assert.equal(log.activity(work, { ...scope }), undefined);
+	log.settle(); assert.equal(log.activity(work, scope), undefined);
+	log.toolUpdate({ ...start("read", "read"), type: "tool_execution_update", partialResult: end("read").result });
+	assert.equal(log.activity(work, scope), undefined);
+	log.toolStart(start("new", "read"), work, scope); log.restore([]); assert.equal(log.activity(work, scope), undefined);
+});
+
+function fixture() {
+	const log = new Conversation(), scope: Scope = { subject: "flow", task: "1" };
+	const run = { home: { ...work }, scope, open: true, purpose: "work" };
+	const c = { s: { place: "work", workTask: true, listing: {}, task: "1" }, ctx: { cwd: "." }, shell: {
+		subject: "flow", conversation: log, selectedTask: () => ({ id: "1" }), entry: () => ({ kind: "work", onPlan: true }), runs: { serving: run, pending: [] },
+	} } as unknown as Ctx;
+	log.scope = scope; log.toolStart(start("unsafe", "bash", { command: "echo\n\u001b[31mhello\u001b[0m\tthere" }), work, scope);
+	return { c, log, run };
+}
+
+test("conversation activity is sanitized and scoped to the visible work task, never a listing, pending run or Learn", () => {
+	const { c, run } = fixture();
+	assert.equal(liveActivity(c), "Running echo hello there");
+	for (const place of ["home", "learn", "notes", "talk", "plan", "task"] as const) { c.s.place = place; assert.equal(liveActivity(c), undefined); }
+	c.s.place = "work"; c.s.workTask = undefined; assert.equal(liveActivity(c), undefined);
+	c.s.workTask = true; c.s.listing.work = true; assert.equal(liveActivity(c), undefined);
+	c.s.listing.work = false; run.open = false; assert.equal(liveActivity(c), undefined);
+	run.open = true; run.scope.task = "2"; assert.equal(liveActivity(c), undefined);
+	run.scope.task = "1"; run.scope.subject = "other"; assert.equal(liveActivity(c), undefined);
+	c.shell.runs.pending = [run as any]; c.shell.runs.serving = undefined; assert.equal(liveActivity(c), undefined);
+});
+
+test("Plan and task share live activity and approval fallback, not other tasks or stale scopes", () => {
+	const { c, log, run } = fixture(); log.settle(); run.purpose = "plan"; run.scope.step = "approve";
+	for (const [place, key] of [["plan", "plan"], ["task", "task:1"]] as const) {
+		c.s.place = place; Object.assign(run.home, { key, place });
+		assert.equal(liveActivity(c), "Building task…");
+		log.toolStart(start(key, "pair_plan_write", { op: "task" }), run.home, run.scope);
+		assert.equal(liveActivity(c), "Updating plan…"); log.settle();
+	}
+	c.s.task = "2"; assert.equal(liveActivity(c), undefined);
+});
+
+for (const task of [false, true]) test(`real Pi shows one transient conversation activity in ${task ? "task" : "Plan"}, alongside the native prompt loader`, async (t) => {
+	const h = await harness(t, { place: "plan" }); if (task) h.click("1  First");
+	const gate = waiting(); h.state.gate = async (name) => { if (name === "read") await gate.gate(); };
+	const running = h.say("Read the context", [call("context", "read", { path: "a.txt" })], [{ type: "text", text: "Context checked." }]);
+	try {
+		await gate.ready; assert.equal(h.state.workingMessage, undefined);
+		assert.equal(h.text().split("Reading a.txt").length - 1, 1);
+		assert.match(h.draw().map(stripTerminalSequences).join("\n"), /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Reading a.txt/);
+		assert.doesNotMatch(h.nativeDock(), /Reading/); assert.match(h.nativeDock(), /working/);
+		for (const width of [38, 64, 130]) {
+			assert.ok(h.text(width).split("\n").every((line) => visibleWidth(line) <= width));
+			assert.equal(h.draw(width).filter((line) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(stripTerminalSequences(line))).length, 1);
+		}
+		h.click(task ? "Back" : "1  First"); assert.doesNotMatch(h.text(), /Reading a.txt/, "other page never borrows the activity");
+		h.click(task ? "1  First" : "Back"); assert.match(h.text(), /Reading a.txt/);
+	} finally { gate.release(); await running; }
+	assert.equal(h.state.workingMessage, undefined); assert.doesNotMatch(h.text(), /Reading a.txt/);
+	assert.ok((h.work().history ?? []).every((item) => !/Reading a.txt/.test(item.text)));
+	assert.match(h.text(), /Context checked/); assert.deepEqual(h.errors, []);
+});
+
+test("Work clears/restores its conversation row on navigation and native-chat detours; abort removes it", async (t) => {
+	const h = await harness(t), block = h.block("abort"); h.state.script = [block.step];
+	const running = h.session.prompt("Take a look"); await block.entered;
+	try {
+		assert.match(h.text(), /Working…/); assert.match(h.nativeDock(), /working/);
+		h.key(KEY.toggle); assert.equal(h.shown(), false); assert.match(h.nativeDock(), /working/);
+		h.key(KEY.toggle); assert.match(h.text(), /Working…/); assert.match(h.nativeDock(), /working/);
+		h.key("h"); assert.doesNotMatch(h.text(), /Working…/);
+		h.key("w"); assert.match(h.text(), /Working…/);
+	} finally { await h.session.abort(); await running; await h.turn(); }
+	assert.doesNotMatch(h.text(), /Working…/); assert.doesNotMatch(h.nativeDock(), /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
+	assert.equal(h.state.workingMessage, undefined); assert.deepEqual(h.errors, []);
+});
+
+test("Learn retains its existing native generic status and conversation behaviour", async (t) => {
+	const h = await harness(t); store.updateEntry(h.cwd, "plan:flow", { kind: "lesson" });
+	h.key("l"); h.key(KEY.enter); h.key(KEY.enter);
+	const block = h.block("release"); h.state.script = [block.step];
+	const running = h.session.prompt("Explain this"); await block.entered;
+	try { assert.equal(h.state.workingMessage, undefined); assert.match(h.text(), /working/); }
+	finally { block.release(); await running; await h.turn(); }
+	assert.deepEqual(h.errors, []);
+});

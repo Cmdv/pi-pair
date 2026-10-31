@@ -1,7 +1,7 @@
 /** The view's bands, aligned page lanes, scrolling and modal compositing. No page owns its own frame. */
 import { compositeTuiLine, truncateToWidth } from "@earendil-works/pi-tui";
 import { LOGO, painter, spread, fitTo, height, W, safeText } from "./paint.ts";
-import { Sheet, hot } from "./shared.ts";
+import { CHAT_TEXT_INSET, Sheet, hot } from "./shared.ts";
 import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, isListModal, type Ctx, type Nav, type Rect } from "./state.ts";
 import { pageKey, unreadPlace, type At } from "./routing.ts";
 import { homePage } from "./home.ts";
@@ -36,6 +36,7 @@ const page = (c: Ctx, nav: Nav) => c.s.place === "home" ? homePage(c, nav) : c.s
 	: c.s.place === "work" ? workPage(c, nav) : c.s.place === "notes" ? notesPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c) : homePage(c, nav);
 export function frame(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const actual = c.s;
+	actual.chatSelection = undefined;
 	if (actual.error) c = { ...c, s: { ...actual, modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...actual.scroll, modal: actual.error.top, modalChoice: 0, modalTab: -1 } } };
 	const { s, t, shell, ctx, w } = c, showBreadcrumb = s.place !== "home", headerH = showBreadcrumb ? 3 : 2;
 	const footerH = s.place === "talk" && s.nativeChat && !s.modal && !filterOf(s).typing ? 0 : 1, pageH = h - headerH - footerH;
@@ -122,6 +123,10 @@ export function frame(c: Ctx, nav: Nav, h: number, native?: string[]): string[] 
 			}
 		}
 		s.scroll[key] = first = Math.max(0, Math.min(first, last)); s.scroll[`${key}:end`] = last; s.scroll[`${key}:left`] = left; s.scroll[`${key}:rows`] = rows;
+		if (part.chat && part.copy.size && width > CHAT_TEXT_INSET) actual.chatSelection = {
+			key: [shell.subject, s.place, s.task, s.place === "work" ? shell.selection : "", area].join(":"), scroll: key,
+			x: left, y: top, w: width, h: rows, top: first, lines: part.lines.map((_, row) => part.copy.get(row) ?? ""),
+		};
 		for (const r of part.rects) {
 			const hit: Rect = { ...r, x: r.x + left, y: r.y - first + top, w: Math.min(r.w, width - r.x), ...(name === "side" ? { lane: "side" } : {}), scroll: key };
 			navRects.push(hit);
@@ -177,7 +182,7 @@ export function frame(c: Ctx, nav: Nav, h: number, native?: string[]): string[] 
 	}
 	actual.rects = rects; actual.navRects = navRects; actual.reveal = false; actual.userScroll = false;
 	if (actual.error) { actual.error.top = s.scroll.modal ?? 0; actual.error.end = s.scroll["modal:end"] ?? 0; }
-	const hint = s.prompt ? "" : s.modal && s.modal.kind !== "keys" || filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : "";
+	const hint = !s.prompt && !s.modal && filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : "";
 	const footer = hint ? p.band(` ${hint}`, w, "customMessageBg", "selectedBg") : "";
 	if (!fixedH && footerH) out.push(footer);
 	else if (hint) out[out.length - 1] = footer;

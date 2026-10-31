@@ -87,7 +87,7 @@ export class Shell {
 		// Semantic tool outcomes are saved by their guarded operation, not attributed to the current run by later result delivery.
 		if (text.trim()) await this.remember(cwd, run, { id: id ?? `${run.historyId}:message:${sha256(Buffer.from(JSON.stringify(message)))}`, kind: "message", who, text, time: message.timestamp, ...(message.role === "custom" ? { action: true as const } : {}) });
 	}
-	/** Durable dialogue plus current, scoped streaming/activity. No raw session replay or cross-task bleed. */
+	/** Durable dialogue plus scoped transcript file changes and current streaming. No execution-log replay or cross-task bleed. */
 	page(cwd: string, key: string): Said[] {
 		if (!this.subject || key !== "work" && key !== "learn") return this.conversation.page(key);
 		const work = this.work(cwd), task = this.entry(cwd)?.onPlan ? this.selection : undefined;
@@ -262,7 +262,7 @@ export class Shell {
 				}
 			});
 			if (request) {
-				this.route(request.home);
+				this.route(request.home, request.scope);
 				this.pi.sendMessage({ customType: ENTRY, content: request.text, display: true, details: { run: request.id, home: request.home, label: "Check my changes" } }, { triggerTurn: true }); this.changed();
 			} else if (advanced && valid() && currentStep(journeyFor(this.work(ctx.cwd, target.subject), target.task))) this.dispatch(ctx, "Teach only the current saved lesson step after the user chose Next. The code assessment is evidence, not mastery.", { key: "learn", place: "learn", label: "Lesson" }, "guide", { subject: target.subject, task: target.task }, "Next after code check");
 		};
@@ -312,7 +312,7 @@ export class Shell {
 			if (!task || !approved(task) || task.done) purpose = "guide";
 		}
 		const plan = scope.subject && store.entryOf(cwd, scope.subject)?.onPlan ? this.load(cwd, scope.subject) : undefined;
-		if (purpose === "plan" && plan && !scope.task && scope.step !== "approve" && !plan.tasks.length) scope = { ...scope, step: "outline" };
+		if (purpose === "plan" && plan && !scope.task && scope.step !== "approve" && scope.step !== "append" && !plan.tasks.length) scope = { ...scope, step: "outline" };
 		const run = this.runs.create(purpose, text, scope, this.settings(cwd), plan ? scope.approvalRevision ?? plan.revision : undefined);
 		run.home = home; run.generation = this.generation;
 		if (this.canTeach(cwd, run)) {
@@ -321,8 +321,11 @@ export class Shell {
 		}
 		return run;
 	}
-	/** Home is recorded before delivery, not when the reply arrives. */
-	route(home: Home) { this.pi.appendEntry(ROUTE, home); this.conversation.route(home); }
+	/** Record display provenance before delivery. It is not a persisted request or execution authority. */
+	route(home: Home, scope?: Scope) {
+		const display = home.key !== "talk" && scope?.subject ? { subject: scope.subject, ...(scope.task ? { task: scope.task } : {}), ...(scope.note ? { note: scope.note } : {}) } : null;
+		this.pi.appendEntry(ROUTE, { ...home, scope: display }); this.conversation.route(home);
+	}
 	/** Buttons and text they asked for use the same queue. Their captured home/scope cannot change when the user browses. */
 	dispatch(ctx: ExtensionContext, text: string, home: Home, purpose?: Purpose, scope?: Scope, label = text): void {
 		const kind = purpose ?? this.purposeFor(ctx.cwd, home), target = scope ?? this.scopeFor(ctx.cwd, home, kind), generation = this.generation;
@@ -330,7 +333,7 @@ export class Shell {
 			if (generation !== this.generation) return;
 			const run = this.newRun(ctx.cwd, text, home, kind, target);
 			run.custom = true;
-			this.route(home);
+			this.route(home, run.scope);
 			this.pi.sendMessage({ customType: ENTRY, content: text, display: true, details: { run: run.id, home, label } }, { triggerTurn: true });
 			this.changed();
 		};
@@ -512,7 +515,7 @@ export class Shell {
 			const run = this.newRun(ctx.cwd, "Check my changes against the guidance notes using only the identified saved snapshots.", home, "feedback", { subject, task: changed[0].task, ...(changed.length === 1 ? { note: changed[0].id } : {}) });
 			run.custom = true;
 			run.feedback = { notes: changed, snapshot: verdict.snapshot };
-			this.route(home);
+			this.route(home, run.scope);
 			this.pi.sendMessage({ customType: ENTRY, content: run.text, display: true, details: { run: run.id, home, label: "Check my changes" } }, { triggerTurn: true });
 		} finally { this.checking = false; }
 	}

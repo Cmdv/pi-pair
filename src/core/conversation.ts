@@ -7,6 +7,7 @@ import { TALK, type Home } from "../view/routing.ts";
 export const ROUTE = "pair-home";
 export type Message = MessageStartEvent["message"];
 export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; input?: Record<string, unknown>; output?: string; report?: Report; toolState?: "running" | "success" | "error" | "cancelled"; toolName?: string; progress?: string; severity?: "warning" | "error"; note?: string; scope?: Scope };
+export type Activity = { text: string; home: Home; scope?: Scope };
 export const fileChange = (item: Said) => item.kind === "tool" && (item.toolName === "edit" || item.toolName === "write");
 export const contentText = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.map((part) => part.type === "image" ? "[image]" : part.text ?? "").filter(Boolean).join("\n");
 
@@ -17,10 +18,24 @@ export function savedHome(value: unknown): Home {
 	return typeof home.key === "string" && /^(talk|plan|work|learn|task:[0-9]+)$/.test(home.key) && typeof home.label === "string"
 		&& ["talk", "plan", "work", "learn", "task"].includes(home.place) ? { key: home.key, label: home.label, place: home.place } : TALK;
 }
+/** Display provenance only. Never restore a Run, planning step, approval or source-read authority. */
+const displayScope = (value: unknown): Scope | undefined => {
+	if (!value || typeof value !== "object") return;
+	const { subject, task, note } = value as Scope;
+	if (typeof subject !== "string" || !subject || task !== undefined && (typeof task !== "string" || !/^[0-9]+$/.test(task))
+		|| note !== undefined && (typeof note !== "string" || !note)) return;
+	return { subject, ...(task ? { task } : {}), ...(note ? { note } : {}) };
+};
+const scopedHome = (home: Home, scope?: Scope) => home.key === "talk" ? undefined : scope;
 const activity = (name: string, args: Record<string, unknown>) => {
 	const verb = ({ read: "Read", bash: "Run", edit: "Edit", write: "Write" } as Record<string, string>)[name] ?? name;
 	const target = args.path ?? args.command ?? args.id;
 	return `${verb}${target ? ` ${String(target).slice(0, 240)}` : ""}`;
+};
+const liveTool = (name: string, args: Record<string, unknown>) => {
+	const verb = ({ read: "Reading", bash: "Running", edit: "Editing", write: "Writing", pair_read_task: "Reading task", pair_plan_write: "Updating plan", pair_ask: "Asking questions", pair_note: "Writing note", pair_report: "Reporting work" } as Record<string, string>)[name] ?? `Using ${name}`;
+	const target = args.path ?? args.command ?? args.id;
+	return `${verb}${target ? ` ${String(target).slice(0, 240)}` : "…"}`;
 };
 const progress = (content: Parameters<typeof contentText>[0]) => contentText(content).split("\n").filter((line) => line.trim()).at(-1)?.slice(0, 240);
 export class Conversation {
@@ -29,16 +44,35 @@ export class Conversation {
 	private home: Home = TALK;
 	private pending: Home = TALK;
 	private calls = new Map<string, Said>();
+	/** Only execution-started calls, not tool calls still being generated or waiting their turn. */
+	private executing = new Map<string, Said>();
 	private live?: Message;
 	private serial = 0;
 	restore(branch: SessionEntry[]) {
 		this.scope = undefined;
-		this.items = []; this.calls.clear(); this.live = undefined; this.home = this.pending = TALK; this.serial = 0;
+		this.items = []; this.calls.clear(); this.executing.clear(); this.live = undefined; this.home = this.pending = TALK; this.serial = 0;
+		let selected: Scope | undefined, pendingScope: Scope | undefined, requestScope: Scope | undefined;
 		for (const entry of branch) {
-			if (entry.type === "custom" && entry.customType === ROUTE) this.pending = savedHome(entry.data);
-			else if (entry.type === "custom" && entry.customType === "pair-permission" && entry.data && typeof entry.data === "object" && "text" in entry.data && typeof entry.data.text === "string") this.event(entry.data.text, Date.parse(entry.timestamp));
-			else if (entry.type === "message") this.end(entry.message, entry.id);
-			else if (entry.type === "custom_message" && entry.display) this.end({ role: "custom", customType: entry.customType, content: entry.content, display: true, details: entry.details, timestamp: Date.parse(entry.timestamp) }, entry.id);
+			if (entry.type === "custom" && entry.customType === "pi-pair") {
+				const data = entry.data as { subject?: unknown; selection?: unknown } | undefined;
+				selected = displayScope({ subject: data?.subject, task: data?.selection });
+			} else if (entry.type === "custom" && entry.customType === ROUTE) {
+				this.pending = savedHome(entry.data);
+				const data = entry.data as { scope?: unknown } | undefined;
+				// Older routes use the selection at send time, never the last selection in the session.
+				pendingScope = scopedHome(this.pending, data && Object.hasOwn(data, "scope") ? displayScope(data.scope)
+					: this.pending.key.startsWith("task:") ? displayScope({ subject: selected?.subject, task: this.pending.key.slice(5) }) : selected);
+			} else if (entry.type === "custom" && entry.customType === "pair-permission" && entry.data && typeof entry.data === "object" && "text" in entry.data && typeof entry.data.text === "string") this.event(entry.data.text, Date.parse(entry.timestamp));
+			else if (entry.type === "message") {
+				if (entry.message.role === "user") requestScope = pendingScope;
+				this.end(entry.message, entry.id, requestScope);
+				if (entry.message.role === "user") { this.pending = TALK; pendingScope = undefined; }
+			} else if (entry.type === "custom_message" && entry.display) {
+				const home = (entry.details as { home?: unknown } | undefined)?.home;
+				requestScope = scopedHome(home ? savedHome(home) : this.pending, pendingScope);
+				this.end({ role: "custom", customType: entry.customType, content: entry.content, display: true, details: entry.details, timestamp: Date.parse(entry.timestamp) }, entry.id, requestScope);
+				this.pending = TALK; pendingScope = undefined;
+			}
 			else if (entry.type === "model_change") this.event(`Model · ${entry.provider}/${entry.modelId}`, Date.parse(entry.timestamp));
 			else if (entry.type === "compaction") this.event("Context compacted", Date.parse(entry.timestamp), entry.summary);
 			else if (entry.type === "branch_summary") this.event("Branch summary", Date.parse(entry.timestamp), entry.summary);
@@ -48,9 +82,9 @@ export class Conversation {
 	/** Input has a home before its user message is delivered. */
 	route(home: Home) { this.pending = home; }
 	update(message: Message) { this.live = message; }
-	end(message: Message, id = `message:${++this.serial}`) {
+	end(message: Message, id = `message:${++this.serial}`, scope = this.scope) {
 		this.live = undefined;
-		const added = this.renderMessage(message, id);
+		const added = this.renderMessage(message, id, scope);
 		for (const item of added) {
 			const existing = item.kind === "tool" ? this.calls.get(item.id) : undefined;
 			if (existing) { existing.detail ??= item.detail; continue; }
@@ -59,27 +93,44 @@ export class Conversation {
 	}
 	all(): Said[] { return this.live ? [...this.items, ...this.renderMessage(this.live, "stream")] : this.items; }
 	words(key: string) { return this.all().filter((item) => item.home.key === key && (item.kind === "said" || item.kind === "request")); }
-	/** Work shows file changes, not an execution log. Pi's dock owns the single live indicator. */
+	/** Ephemeral activity for this exact request. Never read it from the historical transcript. */
+	activity(home: Home, scope = this.scope): Activity | undefined {
+		const matches = (item: Pick<Activity, "home" | "scope">) => item.home.key === home.key && item.scope === scope;
+		const call = [...this.executing.values()].filter(matches).at(-1);
+		if (call) return { text: liveTool(call.toolName!, call.input ?? {}), home: call.home, scope: call.scope };
+		if (this.live?.role !== "assistant" || !matches({ home: this.home, scope: this.scope })) return;
+		const part = this.live.content.at(-1);
+		const text = part?.type === "thinking" ? "Thinking…" : part?.type === "text" ? "Replying…"
+			: part?.type === "toolCall" ? `Preparing · ${activity(part.name, part.arguments)}` : "Working…";
+		return { text, home: this.home, scope: this.scope };
+	}
+	/** Work shows file changes, not an execution log. The view paints live activity without storing it here. */
 	page(key: string) { return this.all().filter((item) => item.home.key === key && (item.kind === "said" || item.kind === "request" || item.note || key === "work" && fileChange(item))); }
 	toolStart(event: ToolExecutionStartEvent, home?: Home, scope = this.scope) {
-		const call = this.calls.get(event.toolCallId);
-		if (call) return;
-		const item: Said = { id: event.toolCallId, who: "Model", kind: "tool", home: home ?? this.home, time: Date.now(), text: activity(event.toolName, event.args), toolName: event.toolName, input: event.args, toolState: "running", scope };
-		this.calls.set(item.id, item); this.items.push(item);
+		let call = this.calls.get(event.toolCallId);
+		if (!call) {
+			call = { id: event.toolCallId, who: "Model", kind: "tool", home: home ?? this.home, time: Date.now(), text: activity(event.toolName, event.args), toolName: event.toolName, input: event.args, toolState: "running", scope };
+			this.calls.set(call.id, call); this.items.push(call);
+		}
+		if (call.toolState === "running") this.executing.set(call.id, call);
 	}
 	toolUpdate(event: ToolExecutionUpdateEvent) {
 		const call = this.calls.get(event.toolCallId);
 		if (call?.toolState === "running") call.progress = progress(event.partialResult?.content);
 	}
 	toolEnd(event: ToolExecutionEndEvent) {
+		this.executing.delete(event.toolCallId);
 		const call = this.calls.get(event.toolCallId);
 		if (call) { call.toolState = event.isError ? "error" : "success"; call.progress = progress(event.result?.content); call.output = contentText(event.result?.content ?? []); }
 	}
-	settle() { for (const call of this.calls.values()) if (call.toolState === "running") call.toolState = "cancelled"; }
+	settle() {
+		this.live = undefined; this.executing.clear();
+		for (const call of this.calls.values()) if (call.toolState === "running") call.toolState = "cancelled";
+	}
 	event(text: string, time = Date.now(), detail?: string) { this.items.push({ id: `event:${++this.serial}`, who: "Pi", kind: "event", home: TALK, time, text, detail }); }
-	private renderMessage(message: Message, id: string): Said[] {
+	private renderMessage(message: Message, id: string, scope = this.scope): Said[] {
 		const time = message.timestamp ?? Date.now(), home = this.home;
-		const item = (kind: Said["kind"], who: Said["who"], text: string, detail?: string, key = id): Said => ({ id: key, kind, who, text, detail, home: this.home, time, scope: this.scope });
+		const item = (kind: Said["kind"], who: Said["who"], text: string, detail?: string, key = id): Said => ({ id: key, kind, who, text, detail, home: this.home, time, scope });
 		if (message.role === "system") return [];
 		if (message.role === "user") { this.home = this.pending; return [item("said", "You", contentText(message.content))]; }
 		if (message.role === "custom") {
@@ -103,6 +154,7 @@ export class Conversation {
 			return items;
 		}
 		if (message.role === "toolResult") {
+			this.executing.delete(message.toolCallId);
 			const call = this.calls.get(message.toolCallId), output = contentText(message.content);
 			if (call) { call.output = output; call.detail = `${call.detail ?? ""}\n\n${message.isError ? "Error: " : ""}${output}`; call.toolState = message.isError ? "error" : "success"; call.progress = progress(message.content); }
 			const note = !message.isError && message.toolName === "pair_note" ? (message.details as { note?: { id?: unknown } } | undefined)?.note : undefined;

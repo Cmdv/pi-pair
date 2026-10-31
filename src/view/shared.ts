@@ -2,12 +2,19 @@
 import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from "./paint.ts";
 import { isOn, type Ctx, type Nav, type Rect } from "./state.ts";
 const RESERVED = ["h", "p", "w", "l", "o", "c", "f", "b", "x", "i", "j", "k"];
+/** Conversation text starts after its padding and painted message rail. */
+export const CHAT_TEXT_INSET = 3;
 export class Sheet {
 	lines: string[] = []; rects: Rect[] = []; side?: Sheet; fixed?: Sheet; split = 0; bottom = false; chat = false;
+	/** Text-only selection rows, without the conversation inset or UI-only rows. */
+	copy = new Map<number, string>();
 	add(lines: string[], id?: string, act?: () => void, expand?: () => void) { if (id) this.rects.push({ id, x: 0, y: this.lines.length, w: 999, h: lines.length, region: "page", act, expand }); this.lines.push(...lines); }
 	place(id: string, y: number, x: number, w: number, h: number, act?: () => void, expand?: () => void) { this.rects.push({ id, x, y, w, h, region: "page", act, expand }); }
 	/** Another sheet's lines and places, drawn at (x, y) of this one and w wide. */
-	take(other: Sheet, x: number, y: number, w: number) { for (const r of other.rects) this.rects.push({ ...r, x: r.x + x, y: r.y + y, w: Math.min(r.w, w - r.x) }); }
+	take(other: Sheet, x: number, y: number, w: number) {
+		for (const r of other.rects) this.rects.push({ ...r, x: r.x + x, y: r.y + y, w: Math.min(r.w, w - r.x) });
+		for (const [row, text] of other.copy) this.copy.set(row + y, " ".repeat(x) + text);
+	}
 }
 function hotkeys(labels: string[], reserved: string[] = []): Map<string, number> {
 	const used = new Set([...RESERVED, ...reserved]), out = new Map<string, number>();

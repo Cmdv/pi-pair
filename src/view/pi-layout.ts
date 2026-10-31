@@ -1,6 +1,8 @@
 /** Pi's private layout hooks, isolated here and tested against the pinned Pi version. */
 import type { Component, TUI, TuiMouseEvent } from "@earendil-works/pi-tui";
-import { VStack, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { CURSOR_MARKER, ScrollView, VStack, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { CHAT_TEXT_INSET } from "./shared.ts";
+import type { ChatSelection } from "./state.ts";
 
 const nativeRows = new WeakMap<TUI, string[]>();
 export const nativeChatRows = (tui: TUI) => nativeRows.get(tui);
@@ -71,13 +73,72 @@ function watchMethod<Args extends unknown[], Result>(tui: TUI, name: string, run
 }
 
 // shortcut: private in Pi 1.3, pin Pi; ask Pi for a current-frame layout hook.
-export function watchLayout(tui: TUI): () => void {
+export function watchLayout(tui: TUI, cursorOwner?: () => "pair" | "native" | undefined): () => void {
 	return watchMethod<[string[], number, number], string[]>(tui, "compositeOverlays", (next, lines, width, height) => {
+		const owner = cursorOwner?.();
+		// Pi positions/shows the owning text cursor AFTER painting. Hide it first so
+		// terminals without synchronized output cannot show it travelling through rows.
+		if (owner) tui.terminal.hideCursor();
+		// Pair forms may add their own marker in the overlay; the native editor beneath
+		// them must not compete, even while its closing animation is still in flight.
+		const under = owner === "pair" ? lines.map((line) => line.replaceAll(CURSOR_MARKER, "")) : lines;
 		// viewportHeight is already current, but currentLayout still belongs to the previous frame.
-		nativeRows.set(tui, lines);
-		try { return next(lines, width, height); }
+		nativeRows.set(tui, under);
+		try { return next(under, width, height); }
 		finally { nativeRows.delete(tui); }
 	});
+}
+
+/** Give Pi's selection engine a geometry/text source for Pair's virtual conversation.
+ * No second renderer or clipboard path: Pi still owns dragging, word/line selection,
+ * highlighting, copy-on-select, cancellation and its 50ms edge-scroll timer. */
+export function boundSelection(tui: TUI, source: () => ChatSelection | undefined, scroll: (source: ChatSelection, top: number) => void) {
+	type BoxRect = { x: number; y: number; width: number; height: number };
+	type Box = { component: Component; rect: BoxRect; clip: BoxRect; children: Box[]; layer: number; scrollView?: ScrollView; scrollContentLines?: readonly string[] };
+	type Layout = { root: Box };
+	type Mouse = { x: number; y: number };
+	type Point = { row: number; col: number; scrollView?: ScrollView };
+	const target = tui as unknown as { mode?: string; selectionAnchor?: Point; resetTextSelection?: () => void };
+	let current: ChatSelection | undefined, layout: Layout | undefined, syncing = false;
+	const view = new ScrollView({ invalidate() {}, render: () => current?.lines ?? [] }, { scrollbar: "hidden", overscroll: "contain" });
+	const removeBox = (frame?: Layout) => { if (frame) frame.root.children = frame.root.children.filter((box) => box.component !== view); };
+	const reset = () => {
+		if (target.selectionAnchor?.scrollView === view) target.resetTextSelection?.();
+		removeBox(layout); layout = undefined; current = undefined;
+	};
+	if (target.mode !== "fullscreen") return { reset, dispose: reset };
+	const stopLayout = watchMethod<[string[], Layout], string[]>(tui, "applySelection", (next, lines, frame) => {
+		const nextSource = source();
+		if (!nextSource || nextSource.w <= CHAT_TEXT_INSET || nextSource.h <= 0) reset();
+		else {
+			if (current && (nextSource.key !== current.key || nextSource.w !== current.w)) reset();
+			current = nextSource;
+			syncing = true;
+			try {
+				view.updateLayout(current.lines.length, current.h, () => {
+					if (syncing) return;
+					const visible = source();
+					if (!current || !visible || visible.key !== current.key) { reset(); return; }
+					scroll(visible, view.scrollTop); tui.requestRender();
+				});
+				view.scrollTo(current.top);
+			} finally { syncing = false; }
+			removeBox(layout); removeBox(frame);
+			const rect = { x: current.x + CHAT_TEXT_INSET, y: current.y, width: current.w - CHAT_TEXT_INSET, height: current.h };
+			// Attached after painting, before native selection: this box supplies metadata only.
+			frame.root.children.push({ component: view, scrollView: view, scrollContentLines: current.lines, rect, clip: rect, children: [], layer: 1 });
+			layout = frame;
+		}
+		return next(lines, frame);
+	});
+	const stopPoint = watchMethod<[Mouse, ScrollView?], Point>(tui, "getSelectionPoint", (next, event, scrollView) => {
+		const visible = source();
+		if (!scrollView && current && visible?.key === current.key && event.x >= current.x && event.x < current.x + current.w && event.y >= current.y && event.y < current.y + current.h) {
+			return next(event, view);
+		}
+		return next(event, scrollView);
+	});
+	return { reset, dispose() { reset(); stopPoint(); stopLayout(); } };
 }
 
 /** Pi 1.3/1.4 reserves three editor rows even when render returns two. Restore that minimum on teardown. */

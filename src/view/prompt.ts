@@ -30,9 +30,11 @@ export function pairPrompt(ui: ExtensionUIContext, inactive: () => boolean, visi
 		let restoreBorder = () => {};
 		const originalTop = editor.renderTopBorder;
 		if (originalTop) {
+			// Native working/retry/compaction indicators always retain their border slot.
+			const border = (width: number, hiddenLineCount: number) => originalTop.call(editor, width, hiddenLineCount);
 			// CustomEditor's border hook reserves room without narrowing the actual input or completions.
 			const top = (width: number, hiddenLineCount: number) => {
-				if (!live || !visible() || width < 16) return originalTop.call(editor, width, hiddenLineCount);
+				if (!live || !visible() || width < 16) return border(width, hiddenLineCount);
 				const dock = describe(), th = ui.theme, key = inactive() ? "i" : "Esc", verb = inactive() ? "Write" : "Back";
 				const budget = Math.max(0, width - 11); // Keep eight columns for native status, plus spaces and the final rule.
 				const keyText = th.bold(th.style(key, { fg: paletteFor(th).key }));
@@ -43,8 +45,8 @@ export function pairPrompt(ui: ExtensionUIContext, inactive: () => boolean, visi
 				const label = dock.destination && text.startsWith(`${prefix} `) ? th.fg("muted", `${prefix} `) + th.fg("text", text.slice(prefix.length + 1)) : th.fg("muted", text);
 				const right = ` ${[cue, text ? label : ""].filter(Boolean).join(th.fg("muted", " · "))} `;
 				const leftWidth = width - visibleWidth(right) - 1;
-				let left = fitTo(originalTop.call(editor, leftWidth, hiddenLineCount), leftWidth);
-				// Live working/retry/compaction and editor overflow take precedence over the idle Work label.
+				let left = fitTo(border(leftWidth, hiddenLineCount), leftWidth);
+				// Native retry/compaction and editor overflow take precedence over the idle Work label.
 				if (dock.status && /^[─ ]*$/u.test(stripTerminalSequences(left))) {
 					const status = truncateToWidth(safeText(dock.status), Math.max(0, leftWidth - 4), "...");
 					const text = ` ${th.fg("warning", status)} `;
@@ -53,7 +55,9 @@ export function pairPrompt(ui: ExtensionUIContext, inactive: () => boolean, visi
 				return left + right + (editor.borderColor?.("─") ?? theme.borderColor("─"));
 			};
 			editor.renderTopBorder = top;
-			restoreBorder = () => { if (editor.renderTopBorder === top) editor.renderTopBorder = originalTop; };
+			restoreBorder = () => {
+				if (editor.renderTopBorder === top) editor.renderTopBorder = originalTop;
+			};
 		}
 		const layout = (width: number) => {
 			if (!live) return render(width);
@@ -83,10 +87,17 @@ export function pairPrompt(ui: ExtensionUIContext, inactive: () => boolean, visi
 				const marker = foregroundAnsi(rgbColor(232, 151, 64), ui.theme.getColorMode()) + "═".repeat(size) + "\x1b[39m";
 				bottom = compositeTuiLine(bottom, marker, 2, size, width);
 			}
-			// Keep both native border colours and the live working indicator on every frame.
+			// Keep native border colours and retry/compaction indicators on every frame.
 			return [lines[0], ...(rows ? body.slice(-rows).map((line) => next ? stripTerminalSequences(line) : line) : []), bottom];
 		};
-		const wrapped = (width: number) => { const lines = layout(width); if (live) height = lines.length; return lines; };
+		const wrapped = (width: number) => {
+			const lines = layout(width);
+			if (live) height = lines.length;
+			// A non-capturing Pair overlay leaves Pi's editor focused for input routing.
+			// Its hardware AND fake cursor belong only to the active composer, not to
+			// navigation or a modal's text field. Preserve all other native styling.
+			return live && visible() && inactive() ? lines.map((line) => line.replace(/\x1b_pi:(?:c|\/?fc)\x07/g, "")) : lines;
+		};
 		editor.render = wrapped;
 		stopAnimation = () => { live = false; native(); restoreBorder(); if (editor.render === wrapped) editor.render = original; };
 		return editor;

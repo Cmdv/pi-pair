@@ -60,11 +60,16 @@ test("real Pi keeps execution noise out of Work and expands file writes inline",
 	h.write("progress.sh", "printf 'STREAM_READY\\n'\nwhile [ ! -f progress-release ]; do sleep 0.01; done\nprintf 'STREAM_DONE\\n'\n");
 	const running = h.say("Check the build", [call("live-progress", "bash", { command: "sh progress.sh", timeout: 5 })], [call("file-write", "write", { path: "progress.txt", content: "Visible write content\n" })], [{ type: "text", text: "Finished." }]);
 	try {
-		await until(() => h.text().includes("working"), "live dock status");
+		await until(() => h.text().includes("Running sh progress.sh"), "live conversation activity");
 		assert.equal(h.result("live-progress"), undefined);
+		assert.equal(h.text().split("Running sh progress.sh").length - 1, 1);
+		assert.match(h.draw().join("\n"), /Running sh/);
+		assert.doesNotMatch(h.nativeDock(), /Running sh/); assert.match(h.nativeDock(), /working/);
 		assert.doesNotMatch(h.text(), /STREAM_READY|Run sh|Thinking/);
 	} finally { h.write("progress-release", ""); await running; }
-	assert.equal(h.result("live-progress").isError, false); assert.doesNotMatch(h.text(), /STREAM_DONE/);
+	assert.equal(h.result("live-progress").isError, false); assert.doesNotMatch(h.text(), /STREAM_DONE|Running sh progress.sh/);
+	assert.equal(h.state.workingMessage, undefined);
+	assert.ok((h.work().history ?? []).every((item) => !/Running sh progress.sh|STREAM_/.test(item.text)));
 	assert.match(h.text(), /Write progress.txt/); assert.doesNotMatch(h.text(), /Visible write content/);
 	h.click("Write progress.txt"); assert.match(h.text(), /Visible write content/); assert.doesNotMatch(h.text(), /\[Chat\]/);
 	h.click("Write progress.txt"); assert.doesNotMatch(h.text(), /Visible write content/);

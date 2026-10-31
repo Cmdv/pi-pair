@@ -213,8 +213,28 @@ test("first-work profile is modal, cancellation restores text, confirming sends 
 	assert.deepEqual(h.errors, []);
 });
 
-test("long reviews and Keys open at the top, page with arrows, and do not snap back during wheel scrolling", async (t) => {
-	const h = await harness(t, { editor: true });
+test("review modals use the open editor diff without duplicating code or generic navigation tips, and retain a terminal fallback", async (t) => {
+	for (const failed of [false, true]) await t.test(failed ? "failed preview" : "editor preview", async (t) => {
+		const h = await harness(t, { editor: true });
+		await h.say("Replace it", [call("review-read", "read", { path: "a.txt" })], [call("review-write", "write", { path: "a.txt", content: "UNIQUE_REVIEW_AFTER\n" })]);
+		if (failed) h.state.bridgeGate = async (method) => { if (method === "diff") throw new Error("Preview unavailable"); };
+		await h.pick("View changes"); const text = h.text();
+		assert.match(text, /Review changes/); assert.match(text, /a.txt/); assert.match(text, /Continue/); assert.match(text, /Close/);
+		assert.doesNotMatch(text, /↑↓ choose|←→ page|Enter opens|Esc closes/);
+		if (failed) {
+			assert.match(text, /before/); assert.match(text, /UNIQUE_REVIEW_AFTER/);
+			assert.ok(h.notices.some((notice) => notice.includes("review the proposed diff in Pi instead")));
+		} else {
+			assert.match(text, /Review the diff in your editor/); assert.doesNotMatch(text, /before|UNIQUE_REVIEW_AFTER/);
+			h.key(KEY.right); assert.equal(h.text(), text, "a compact review needs no horizontal paging");
+		}
+		h.key(KEY.esc); await h.turn();
+		assert.equal(h.state.views.some(([method]) => method === "diff_close"), !failed); assert.deepEqual(h.errors, []);
+	});
+});
+
+test("terminal reviews and Keys open at the top, page with arrows, and do not snap back during wheel scrolling", async (t) => {
+	const h = await harness(t);
 	h.write("a.txt", Array.from({ length: 80 }, (_, i) => `BEFORE ${i}`).join("\n"));
 	await h.say("Replace the file", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: Array.from({ length: 80 }, (_, i) => `AFTER ${i}`).join("\n") })]);
 	h.resize(16); await h.pick("View changes");
@@ -225,7 +245,7 @@ test("long reviews and Keys open at the top, page with arrows, and do not snap b
 	h.key(KEY.down); assert.match(h.text(), /Continue/);
 	h.mouse({ type: "click", button: "left", x: 1, y: 3 });
 	assert.match(h.text(), /Continue/, "a click outside the modal cannot navigate the page beneath");
-	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.at(-1)![0], "diff_close");
+	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.some(([method]) => method === "diff_close"), false);
 	h.key("k"); assert.match(h.text(), /Here/); h.key(KEY.right); h.key(KEY.right); assert.match(h.text(), /Close/);
 	h.key(KEY.left); assert.doesNotMatch(h.text(), /Close/);
 	assert.deepEqual(h.errors, []);

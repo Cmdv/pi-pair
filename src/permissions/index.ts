@@ -1,6 +1,7 @@
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { PathNormalizer } from "./path/path-normalizer.ts";
 import { contentText } from "../core/conversation.ts";
+import { entryOf } from "../core/store.ts";
 import type { Run } from "../run.ts";
 import type { Shell } from "../shell.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";
@@ -83,7 +84,9 @@ export class Permissions {
     const wanted = [...READ_TOOLS, ...this.loadout!.filter((name) => ![...READ_TOOLS, "edit", "write"].includes(name))], purpose = run.purpose;
     if (purpose !== "progress") wanted.push("pair_ask");
     if (run?.scope.subject?.startsWith("plan:")) wanted.push("pair_read_task");
-    if (purpose === "plan") wanted.push("pair_plan_write");
+    if (purpose === "plan" && run.scope.step !== "append") wanted.push("pair_plan_write");
+    const entry = run.scope.subject ? entryOf(ctx.cwd, run.scope.subject) : undefined;
+    if (entry?.kind === "work" && entry.onPlan && ["work", "guide", "ordinary", "plan"].includes(purpose) && (purpose !== "plan" || run.scope.step === "append")) wanted.push("pair_add_tasks");
     if (["work", "guide", "feedback"].includes(purpose) || run?.scope.note) wanted.push("pair_note");
     if (run.lesson && shell.canTeach(ctx.cwd, run)) wanted.push("pair_lesson");
     if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");
@@ -209,7 +212,7 @@ export class Permissions {
           try {
             if (proposal) {
               stage = "opening the editor preview";
-              try { close = await this.preview?.(ctx, proposal, run?.scope.task ?? null, signal); }
+              try { close = await this.preview?.(ctx, proposal, run?.scope.task ?? null, signal); request.editorPreview = !!close; }
               catch (error) {
                 signal.throwIfAborted();
                 this.log(ctx, "review", { ...audit, stage, error: String(error) });

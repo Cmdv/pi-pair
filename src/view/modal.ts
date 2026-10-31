@@ -70,7 +70,8 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	}
 	const options = modalOptions(m);
 	options.forEach((_, i) => sheet.place(`opt:${i}`, 1 + inner.length + i, 1, width - 2, 1));
-	const lines = [...inner, ...options.map((label, i) => ` ${chip(c, label, s.modalSel === i)}`), "", ...wrap(p.fg("dim", m.kind === "ask" ? "↑↓ choose · ←→ question · Enter answers · Other… types in the prompt · Esc cancels" : "↑↓ choose · ←→ page · Enter opens · Esc closes"), tw).map((line) => ` ${line}`)];
+	const lines = [...inner, ...options.map((label, i) => ` ${chip(c, label, s.modalSel === i)}`), "",
+		...(m.kind === "ask" ? wrap(p.fg("dim", "←→ question · Other… types in the prompt"), tw).map((line) => ` ${line}`) : [])];
 	sheet.add(p.box(lines, width, lines.length + 2, { tone: "accent" }));
 	return sheet;
 }

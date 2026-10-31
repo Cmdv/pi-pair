@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addTasks, answerQuestions, approved, approveTask, checkPlan, completeTask, findTask, markdown, modelText, newPlan, openQuestions, taskText, reopenTask, workable, writeTask } from "../src/core/plan.ts";
+import { addTasks, appendTasks, answerQuestions, approved, approveTask, checkPlan, completeTask, findTask, markdown, modelText, newPlan, openQuestions, taskText, reopenTask, workable, writeTask } from "../src/core/plan.ts";
 
 const outline = () => addTasks(newPlan("Flow", "Do the flow"), ["First", "Second"]);
 const drafted = () => writeTask(outline(), "1", { text: "One outcome.\n\nOne constraint.", questions: [{ q: "Which way?", options: ["a", "b"] }, { q: "Which size?", options: ["small", "large"] }] });
@@ -38,16 +38,34 @@ test("approval covers the text, brief and decisions; completion is independent a
 	assert.throws(() => approveTask(answerQuestions(drafted(), "1", { Q1: "a", Q2: "b" }), "1"), /no brief/);
 	for (const changed of [writeTask(plan, "1", { text: "Changed" }), writeTask(plan, "1", { brief: "Changed" }), answerQuestions(plan, "1", { Q1: "b" })]) assert.equal(approved(findTask(changed, "1")!), false);
 	assert.throws(() => completeTask(outline(), "1"), /Approve/);
-	let done = completeTask(plan, "1");
-	done = writeTask(done, "1", { text: "Changed after completion" });
-	assert.equal(findTask(done, "1")!.done, true);
+	const done = completeTask(plan, "1");
+	for (const input of [{ name: "Changed" }, { text: "Changed" }, { research: "Changed" }, { brief: "Changed" }, { questions: [] }]) assert.throws(() => writeTask(done, "1", input), /completed and cannot be changed/);
+	assert.throws(() => answerQuestions(done, "1", { Q1: "Changed" }), /completed and cannot be changed/);
+	assert.throws(() => approveTask(done, "1"), /completed and cannot be changed/);
 	const reopened = reopenTask(done, "1");
 	assert.equal(findTask(reopened, "1")!.done, undefined);
-	assert.equal(approved(findTask(reopened, "1")!), false);
+	assert.equal(approved(findTask(reopened, "1")!), true);
+	assert.equal(approved(findTask(writeTask(reopened, "1", { text: "Explicitly reopened" }), "1")!), false);
 	const second = approveTask(writeTask(plan, "2", { text: "Second", brief: "Its brief" }), "2");
 	const closed = completeTask(completeTask(second, "1"), "2");
 	assert.equal(closed.closed, true);
 	assert.equal(reopenTask(closed, "1").closed, undefined);
+});
+
+test("appending complete tasks preserves existing approvals, answers and completion and is atomic", () => {
+	const plan = completeTask(approveTask(writeTask(ready(), "2", { text: "Second", brief: "Second brief" }), "2"), "1"), before = structuredClone(plan);
+	const input = { name: "Third", text: "Third outcome.", brief: "Done when: third works. Start from: flow.ts. Checks: npm test.", research: "Reuse the existing flow." };
+	const next = appendTasks(plan, [input, { ...input, name: "Fourth" }]);
+	assert.deepEqual(next.tasks.slice(0, 2), before.tasks); assert.deepEqual(plan, before);
+	assert.deepEqual(next.tasks.map((task) => task.id), ["1", "2", "3", "4"]);
+	assert.ok(workable(next)); assert.ok(next.tasks.every(approved));
+	assert.equal(next.tasks[2].research, input.research); assert.deepEqual(next.tasks[2].questions, []);
+	const closed = completeTask(plan, "2"), reopened = appendTasks(closed, [input]);
+	assert.equal(reopened.closed, undefined); assert.deepEqual(reopened.tasks.slice(0, 2), closed.tasks);
+	for (const tasks of [[], [input, { ...input, brief: " " }], [{ ...input, text: " " }], [{ ...input, name: " " }]]) assert.throws(() => appendTasks(plan, tasks), /at least one|needs a name, text/);
+	assert.deepEqual(plan, before);
+	const sparse = { ...plan, tasks: plan.tasks.map((task, i) => ({ ...task, id: i ? "9" : "1" })) };
+	assert.equal(appendTasks(sparse, [input]).tasks.at(-1)!.id, "10");
 });
 
 test("malformed saved plans are rejected instead of conferring task authority", () => {

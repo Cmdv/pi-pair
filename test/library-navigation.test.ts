@@ -50,7 +50,7 @@ test("Plans menu defaults to View plan, preserves the active work task, and offe
 	h.key("p"); h.key(KEY.esc); // Plans library, not the attached plan detail.
 	const initial = h.draw(); selected(initial, "Flow"); boxFocus(h, initial, "Plans");
 	h.key(KEY.enter); assert.match(h.text(), /View plan/); assert.match(h.text(), /Open work/);
-	h.key(KEY.enter); assert.match(h.text(), /Read only/); assert.match(h.text(), /Do the flow/); assert.doesNotMatch(h.text(), /Add task/);
+	h.key(KEY.enter); assert.match(h.text(), /Read only/); assert.match(h.text(), /Do the flow/); assert.match(h.text(), /Add task/);
 	h.click("Back to work"); assert.match(h.text(), /Work › Flow › Task 1/);
 	assert.deepEqual(h.work(), work); assert.equal(h.state.contracts.length, calls);
 	h.key("p"); h.key(KEY.esc); h.key(KEY.enter); await h.pick("Open work");

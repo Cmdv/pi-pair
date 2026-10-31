@@ -9,6 +9,7 @@ import type { Paint } from "./paint.ts";
 import type { Scrollbar } from "./scrollbar.ts";
 
 export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; scroll?: string };
+export type ChatSelection = { key: string; scroll: string; x: number; y: number; w: number; h: number; top: number; lines: string[] };
 export type Filter = { query: string; typing: boolean };
 export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void };
 export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number };
@@ -29,6 +30,8 @@ export type State = {
 	/** Chat uses Pi's mounted viewport, not Pair's transcript renderer. */
 	nativeChat?: boolean;
 	chatMessage?: Record<string, string>;
+	/** The current virtual conversation, exposed to Pi's native mouse selection. */
+	chatSelection?: ChatSelection;
 	/** Bring the cursor into view after navigation, not while the user scrolls to read. */
 	reveal?: boolean;
 	/** A user key/wheel may reveal an offscreen control; layout/follow changes must not flash bars. */

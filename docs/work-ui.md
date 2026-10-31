@@ -2,19 +2,54 @@
 
 ## Conversation
 
-Work retains user/model messages, inline notes, and `edit`/`write` tool calls.
+Work retains user/model messages, inline notes, and completed `edit`/`write` tool calls.
 Reads, commands and helper tools remain available in native Pi chat, not Work.
-Thinking is never stored as a conversation row: the native prompt dock provides
-one live activity indicator, which disappears when the run ends.
+Work and Plan/task show one temporary activity spinner as the last conversation row,
+after messages, file changes and queued requests. Its detailed description
+updates in place: Reading a path, Running a command, Updating plan, Thinking, Replying,
+or preparing a tool. It is clipped to one physical line, never wrapped. Pending file
+changes do not create additional spinners; they appear as file-change rows on completion.
+Only execution-started tools are treated as running, not later calls still waiting their turn. If tools overlap, the most recently
+started active one is shown; finishing it reveals any earlier still-running tool.
+
+The activity is scoped to the visible request's plan/task and clears when it finishes,
+is aborted, or the user leaves that view. It is never saved or replayed as history.
+Tool output and private thinking content are not included. Pi's native working loader
+remains on the prompt's top border alongside this conversation row; retry/compaction
+indicators also stay native. Learn uses its saved dialogue and navigation below.
+
+Typing and cursor movement use Pi's immediate editor rendering without a second
+per-key Pair redraw timer. While composing, unchanged Pair frames are reused;
+static message paint/copy rows are reused during activity ticks too. Navigation,
+content updates, external saves, geometry and theme changes invalidate the relevant
+cache, keeping activity, selection and layout current.
 
 File-change rows keep original paths so terminals can recognise links. Clicking
 anywhere outside a terminal-handled link, or pressing Enter/Tab on a focused row,
 toggles content/diff and output **in place**. Clicking again collapses it; it does
-not navigate to Chat. A blank line follows each file change, not each message.
+not navigate to Chat. A blank line follows each message and file change, outside
+its coloured block and clickable area. On session resume, available Pi transcript
+changes keep their original subject/task display scope, including queued requests;
+browsing another task never reassigns them. This restores only presentation, not
+old requests, permissions or loaders. File-change details are not imported into
+Pair's independent semantic history; that history and notes still work without
+the original Pi file.
 
 A successful `pair_report` is shown as **Handed back** or **Blocked**, followed by
 a Markdown summary and separate **Checks** and **Changes** sections when present.
 Report fields survive resume; older flattened reports get the same presentation.
+
+### Mouse selection
+
+Work, Plan/task and Learn expose their full virtual conversation to Pi's native
+selection engine. Copy excludes painted rails, focus/fold controls and note-open
+hints—not literal pipes or code indentation. Dragging at or beyond the top/bottom
+edge scrolls the conversation while extending selection, including off-screen
+text. Highlighting stops at the conversation bounds, above the fixed footer and
+prompt, and excludes neighbouring Plan/task controls. Pi retains word/line
+selection, copy-on-select preferences and clipboard handling. Navigation, dialogs,
+reflow and disposal clear Pair-owned selection and stop dragging; native Chat is
+unchanged. Terminal-owned selection (such as Shift-drag) bypasses this handling.
 
 ## Saved lesson navigation
 
@@ -92,12 +127,22 @@ checkpoint is not a task handback.
 
 ## Attached plan browsing
 
-Once a plan is used by Work, Plan and task screens are read-only. They retain the
-plan goal, task list, task text, saved questions/answers, expandable model brief,
-Next task/Back navigation, and Show file. They do not offer Add task, Ask, Answer,
-Approve, Start work, editing, deletion or plan close/reopen controls. The prompt
-routes to ordinary Chat, with no planning-tool authority. **Back to work** returns
-to the existing Work view without starting another turn.
+Once a plan is used by Work, its existing content is read-only. Plan and task
+screens retain the goal, task list, task text, saved questions/answers, expandable
+model brief, Next task/Back navigation, and Show file. They do not offer Ask,
+Answer, Approve, Start work, editing, deletion or plan close/reopen controls.
+The normal prompt routes to ordinary Chat, with no planning-tool authority.
+**Back to work** returns to the existing Work view without starting another turn.
 
-Plans still being authored retain their normal planning actions and prompt
-routing; the read-only restriction applies to plans already attached to Work.
+The append-only exception is **Add task** on Plan, or an explicit request in Work
+chat (either driver). The model saves each addition's complete text and brief,
+plus any research, through `pair_add_tasks`. These additions are approved by the
+request: no new approval cycle is required. Existing tasks, answers, approvals,
+completion and the goal cannot change. No added task starts automatically, and
+the current Work selection is preserved. Adding to an all-done/closed plan opens
+it again without reopening its completed tasks. Stale requests, unsaved plan
+buffers and aborted requests cannot commit an addition.
+
+Plans still being authored retain their normal draft/approval flow. Completed
+tasks are read-only even there; changing one requires explicitly reopening it
+first through Work's existing action.

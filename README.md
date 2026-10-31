@@ -121,7 +121,10 @@ compact destination on the right: **Send to Work · i Write**, changing to
 **Send to Work · Esc Back** while composing. The **i/Esc** key is red. Busy
 requests show **Queue to** instead; commands and pending page inputs keep
 their own labels. Work's idle status (such as **handed back**) stays fixed here,
-while Pi's native working/retry/compaction indicator takes priority.
+while Pi's native working/retry/compaction indicator takes priority. The native
+working loader remains here alongside the temporary conversation activity row.
+Typing and held cursor keys use Pi's immediate editor render path; unchanged
+Pair history is reused instead of repainted for each key.
 A short orange double-line segment (`──════────`), two characters in
 from the left of the bottom border, marks a retained draft.
 Sending or queueing a message keeps prompt focus, including when it opens Chat.
@@ -149,13 +152,22 @@ failures are red, while cancellation stays a warning. Note blocks stay grey;
 completed notes stay green. Pair adapts these surfaces to light or dark themes.
 Chat labels Plan, Work and Learn context in each message header. Work shows
 messages, notes and file edits/writes only; reads, commands and helper tools stay
-in native Pi chat. Thinking is live status in the prompt dock, not conversation
-history. File changes use one-line summaries with intact, terminal-linkable paths.
+in native Pi chat. Work and Plan/task also show one transient activity spinner as
+the **last line of the conversation**, alongside Pi's native prompt loader: **Reading a path…**, **Running a command…**,
+**Updating plan…**, **Thinking…** or **Replying…**. It updates in place, is clipped to
+one physical line, belongs to the active plan/task, and disappears on completion
+or when leaving that view. The status adds no tool output, private
+reasoning or completed activity rows to Pair history. Learn keeps the shared saved dialogue and notes.
+File changes use one-line summaries with intact, terminal-linkable paths.
 Click a change to expand/collapse its content or diff inline; Enter/Tab also toggle
-the focused change. Changes have a blank line below them, messages do not.
+the focused change. Messages and file changes each have a blank line below them.
 Handbacks and blockers have distinct headings, Markdown summaries, checks and
 changed-file sections. Each message keeps a coloured header and a
-quietly tinted body. **↑/↓** move message focus,
+quietly tinted body. Mouse selection copies text without the painted rails or
+controls, preserving real pipes and code indentation. Dragging beyond the
+conversation's top/bottom edge scrolls it; selection stays above the footer and
+prompt. Pi's word/line selection and copy-on-select preference are preserved.
+**↑/↓** move message focus,
 scrolling through a long block before moving beyond it. Cyan marks only the
 focused message's left edge. **Page Up/Down** and the wheel/trackpad scroll
 within long messages. Empty pane space stays unfilled;
@@ -179,8 +191,11 @@ then **Esc** again to go back. **Ctrl+C** stops the model and returns focus to
 the prompt.
 
 Work uses the full chat width. **View plan** keeps the attached plan and its tasks
-available read-only, including task text, answers and model briefs. **View plan**
-is also in Library/item menus and is the first choice in Plans, separate from
+available read-only, including task text, answers and model briefs. **Add task**
+on the Plan screen, or an explicit request in Work chat, can append complete new
+tasks without another approval cycle. Existing tasks and their approvals stay
+unchanged, completed tasks cannot be edited, and additions do not start or switch
+tasks. **View plan** is also in Library/item menus and is the first choice in Plans, separate from
 **Open work**. Viewing the current plan preserves the active Work task; viewing
 another item's plan opens it in its own new or last session without starting work.
 Work footer

@@ -12,7 +12,7 @@ import { TALK, type Home } from "./view/routing.ts";
  * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
-export type Scope = { subject?: string; task?: string; step?: "outline" | "discuss" | "approve"; note?: string; approvalRevision?: number };
+export type Scope = { subject?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; note?: string; approvalRevision?: number };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; changes: { path: string; why: string }[] };
 
 export class Run {
@@ -61,7 +61,7 @@ export class Run {
 	readonly scope: Scope;
 	/** The settings the request began with; only the driver is also checked live. */
 	readonly settings: Settings;
-	/** Plan revision when a plan request began; a later change to the plan makes its writes stale. */
+	/** Plan revision when this request began; a later change makes plan writes/appends stale. */
 	revision?: number;
 	constructor(id: number, purpose: Purpose, text: string, scope: Scope, settings: Settings, revision?: number) {
 		this.id = id; this.purpose = purpose; this.text = text; this.scope = scope; this.settings = settings; this.revision = revision;

@@ -43,12 +43,12 @@ test("footer actions follow the driver/task lifecycle matrix", () => {
 	assert.deepEqual(workActions(context({ standalone: true, busy: "serving" })), []);
 });
 
-test("Work's plan and tasks remain browseable but have no authoring actions or planning authority", async (t) => {
+test("Work's existing tasks remain read-only; Plan offers only the append-task authoring exception", async (t) => {
 	const h = await harness(t), before = structuredClone(h.plan()), history = h.work().history;
 	// Even after leaving Plan on its library, View plan opens the attached plan, not that library.
 	h.key("p"); h.key(KEY.esc); h.key("w"); h.click("View plan");
 	assert.match(h.text(), /Read only/); assert.match(h.text(), /Do the flow/); assert.match(h.text(), /Back to work/);
-	assert.doesNotMatch(h.text(), /Add task|Start work|Delete|Send to Plan/);
+	assert.match(h.text(), /Add task/); assert.doesNotMatch(h.text(), /Start work|Delete|Send to Plan/);
 	h.click("1  First");
 	assert.match(h.text(), /Text 1\./); assert.match(h.text(), /Questions & answers/); assert.match(h.text(), /Which way\?/);
 	assert.doesNotMatch(h.text(), /Approve|Ask|Answer|Send to Task/);

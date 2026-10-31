@@ -143,6 +143,35 @@ test("permission keys arm for 500ms, confirm hotkeys, and editable Always rearms
 	assert.deepEqual(answers.at(-1), { kind: "scope", both: true });
 });
 
+test("permission controls paint immediately without navigation tips while the input safety guard remains armed", async (t) => {
+	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
+	const proposal = { cwd: h.cwd, path: "a.txt", target: "a.txt", stamp: "missing", before: "BEFORE", after: "AFTER", patch: "-BEFORE\n+AFTER" };
+	const prompt = new PermissionPrompt({ ...request(), proposal, editorPreview: true }, h.theme, (answer) => answers.push(answer), () => now);
+	const first = prompt.renderContent(100, 24), text = first.map(stripVTControlCharacters).join("\n");
+	assert.match(text, /Review the proposed diff in your editor/); assert.match(text, /Yes/); assert.match(text, /No, and say why/);
+	assert.doesNotMatch(text, /BEFORE|AFTER|↑↓|←→|Enter choose|a moment/);
+	prompt.handleInput(KEY.enter); assert.deepEqual(answers, []);
+	now = ARM_MS; assert.deepEqual(prompt.renderContent(100, 24), first, "arming does not change button styling, footer or layout");
+	prompt.handleInput(KEY.enter); assert.deepEqual(answers, [{ kind: "yes" }]);
+	const fallback = new PermissionPrompt({ ...request(), proposal }, h.theme, () => {}, () => now);
+	const terminal = fallback.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
+	assert.match(terminal, /BEFORE/); assert.match(terminal, /AFTER/); assert.doesNotMatch(terminal, /Review the proposed diff in your editor/);
+});
+
+test("a successful editor preview makes the edit decision compact from its first frame", async (t) => {
+	const h = await harness(t, { editor: true, permissionConfig: reviewPolicy });
+	h.state.script = [[call("preview-read", "read", { path: "a.txt" })], [call("preview-write", "write", { path: "a.txt", content: "UNIQUE_AFTER\n" })]];
+	const pending = h.session.prompt("Make an edit");
+	await until(() => h.dialogText().includes("⚠ asking"));
+	const text = h.dialogText();
+	assert.match(text, /Review the proposed diff in your editor/); assert.match(text, /Yes/); assert.match(text, /No, and say why/);
+	assert.doesNotMatch(text, /UNIQUE_AFTER|before|↑↓|←→|Enter choose/);
+	assert.ok(h.state.views.some(([method]) => method === "diff"));
+	h.key(KEY.enter); assert.equal(h.read("a.txt"), "before\n");
+	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
+	assert.equal(h.read("a.txt"), "UNIQUE_AFTER\n"); assert.equal(h.state.views.at(-1)![0], "diff_close"); assert.deepEqual(h.errors, []);
+});
+
 test("diff asks have no scope/Always shortcuts and a too-short prompt cannot approve an invisible request", async (t) => {
 	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
 	const req = { ...request(), tool: "write", options: { promptMaxRows: 12, promptFieldMaxWidth: 10 }, proposal: { cwd: h.cwd, path: "a.txt", target: "a.txt", stamp: "missing", before: null, after: "new", patch: "+new" } };

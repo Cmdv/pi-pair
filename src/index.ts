@@ -100,7 +100,8 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.setEditorText(event.text);
 		})) return { action: "handled" as const };
 		if (!ctx.isIdle() || shell.runs.pending.length) { shell.queueInput(event.text, { home: target, purpose, scope }, event.images); view.sent(target); return { action: "handled" as const }; }
-		shell.newRun(ctx.cwd, event.text, target, purpose, scope); shell.route(target); view.sent(target); sync(ctx);
+		const run = shell.newRun(ctx.cwd, event.text, target, purpose, scope);
+		shell.route(target, run.scope); view.sent(target); sync(ctx);
 	});
 	pi.on("message_start", (event, ctx) => {
 		if (!shell.active) return;

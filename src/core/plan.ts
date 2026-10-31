@@ -72,6 +72,11 @@ function taskOf(plan: Plan, id: string) {
 	if (!task) throw new Error(`The plan has no task ${id}.`);
 	return task;
 }
+function editableTask(plan: Plan, id: string): Task {
+	const task = taskOf(plan, id);
+	if (task.done) throw new Error(`Task ${id} is completed and cannot be changed. Reopen it explicitly before editing it.`);
+	return task;
+}
 const withTask = (plan: Plan, id: string, change: (task: Task) => Task): Plan => ({ ...plan, tasks: plan.tasks.map((task) => task.id === id ? change(task) : task) });
 
 /** New tasks by name, in the order they should be done; with GOAL, the goal too. Ids are never reused. */
@@ -83,11 +88,24 @@ export function addTasks(plan: Plan, names: string[], goal?: string): Plan {
 	return { ...plan, ...(goal !== undefined ? { goal: goal.trim() } : {}), tasks: [...plan.tasks, ...added] };
 }
 
+/** The append-only exception for a plan already in Work: save complete, approved tasks atomically. */
+export type AddedTask = { name: string; text: string; brief: string; research?: string };
+export function appendTasks(plan: Plan, tasks: AddedTask[]): Plan {
+	if (!tasks.length) throw new Error("Add at least one task.");
+	if (tasks.some((task) => !task.name.trim() || !task.text.trim() || !task.brief.trim())) throw new Error("Each added task needs a name, text and implementation brief.");
+	let next = addTasks(plan, tasks.map((task) => task.name));
+	for (const [i, input] of tasks.entries()) {
+		const id = next.tasks[plan.tasks.length + i].id;
+		next = approveTask(writeTask(next, id, { name: input.name, text: input.text, brief: input.brief, research: input.research }), id);
+	}
+	return setClosed(next, false);
+}
+
 export type TaskWrite = { name?: string; text?: string; questions?: { q: string; options?: string[] }[]; research?: string; brief?: string };
 /** A model write to one task. QUESTIONS are the ones still open, as the model sees them now: an open question it no longer lists is
  * withdrawn, one it repeats keeps its id, one that restates an answer is dropped. Answered questions are never touched. */
 export function writeTask(plan: Plan, id: string, input: TaskWrite): Plan {
-	const task = taskOf(plan, id);
+	const task = editableTask(plan, id);
 	if (input.name === undefined && input.text === undefined && input.questions === undefined && input.research === undefined && input.brief === undefined) throw new Error("Send a name, text, questions, research or a brief.");
 	if (input.name !== undefined && !input.name.trim()) throw new Error("A task needs a name.");
 	let next: Task = { ...task };
@@ -119,7 +137,7 @@ export function writeTask(plan: Plan, id: string, input: TaskWrite): Plan {
 
 /** Your answers, saved by code: the model folds them into the text afterwards. */
 export function answerQuestions(plan: Plan, id: string, answers: Record<string, string>): Plan {
-	const task = taskOf(plan, id);
+	const task = editableTask(plan, id);
 	const unknown = Object.keys(answers).filter((qid) => !task.questions.some((q) => q.id === qid));
 	if (unknown.length) throw new Error(`Task ${id} has no question ${unknown.join(", ")}.`);
 	if (Object.values(answers).some((answer) => !answer.trim())) throw new Error("An answer cannot be blank.");
@@ -127,7 +145,7 @@ export function answerQuestions(plan: Plan, id: string, answers: Record<string, 
 }
 
 export function approveTask(plan: Plan, id: string): Plan {
-	const task = taskOf(plan, id);
+	const task = editableTask(plan, id);
 	if (openQuestions(task).length) throw new Error(`Task ${id} still has open questions: answer them before approving it.`);
 	if (!task.brief) throw new Error(`Task ${id} has no brief yet: the model writes it when you approve the task.`);
 	return withTask(plan, id, (t) => ({ ...t, approved: hashOf(t) }));

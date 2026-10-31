@@ -46,6 +46,21 @@ test("one refused call does not disable the rest, and live who-writes changes on
 	chat.close(); assert.match(refusal(chat, "edit", "model")!, /ended/);
 });
 
+test("appending has narrow request authority and never grants general plan editing in Work", () => {
+	const runs = new Runs();
+	for (const purpose of ["work", "guide", "ordinary"] as const) {
+		const run = runs.create(purpose, "Add a task", { subject: "plan:flow" }, settings);
+		assert.equal(refusal(run, "pair_add_tasks", "user"), undefined);
+		assert.match(refusal(run, "pair_plan_write", "model")!, /not available/);
+		run.close(); assert.match(refusal(run, "pair_add_tasks", "model")!, /ended/);
+	}
+	for (const purpose of ["feedback", "progress"] as const) assert.match(refusal(runs.create(purpose, "x", {}, settings), "pair_add_tasks", "model")!, /not available/);
+	const append = runs.create("plan", "Add a task", { subject: "plan:flow", step: "append" }, settings);
+	assert.equal(refusal(append, "pair_add_tasks", "model"), undefined);
+	assert.match(refusal(append, "pair_plan_write", "model")!, /only append/);
+	assert.match(refusal(runs.create("plan", "Draft", { step: "discuss" }, settings), "pair_add_tasks", "model")!, /normal plan drafting/);
+});
+
 test("approval compiles the saved brief only; outlining and discussion can read source; unapproved external tools stay off", () => {
 	const runs = new Runs(), plan = (step: "outline" | "discuss" | "approve") => runs.create("plan", "x", { subject: "plan:flow", step }, settings);
 	for (const step of ["outline", "discuss"] as const) {

@@ -23,6 +23,7 @@ test("Emacs review ownership, navigation-only leader and existing-terminal switc
 	const result = spawnSync(emacs, ["-Q", "--batch", "-L", addon,
 		"-l", fileURLToPath(new URL("./emacs-review.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-review-bridge.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-bridge-filter.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-focus.el", import.meta.url)),
 		"-f", "ert-run-tests-batch-and-exit"], { encoding: "utf8", timeout: 15000 });
 	assert.equal(result.status, 0, result.stdout + result.stderr);

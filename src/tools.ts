@@ -14,7 +14,7 @@ import { appendHistory } from "./core/history.ts";
 import { currentStep, expectRevision, journeyFor, planPath, questionDraftSchema, questionStep, stepDraftSchema, teachStep, viewJourney } from "./core/lesson.ts";
 import { codeGuidance, guidanceVersion, linkCode, recordCode } from "./core/lesson-code.ts";
 import { addNote, codeChunk, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
-import { addTasks, approveTask, findTask, taskText, writeTask } from "./core/plan.ts";
+import { addTasks, appendTasks, approveTask, findTask, taskText, writeTask } from "./core/plan.ts";
 import * as store from "./core/store.ts";
 import { within } from "./effects.ts";
 import { landing } from "./permissions/path/target.ts";
@@ -294,6 +294,42 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 
 
 	registerPairTool({
+		name: "pair_add_tasks",
+		label: "Add tasks",
+		description: "Append tasks to the plan already in Work, only when the user asks. Supply each new task's complete text and implementation brief (Done when, Start from, Checks), plus useful research if needed. New tasks are approved by this request; existing tasks, their approvals and completion never change. Does not select or start a new task. Not for editing tasks or changing the goal.",
+		parameters: Type.Object({ tasks: Type.Array(Type.Object({
+			name: Type.String({ minLength: 1 }), text: Type.String({ minLength: 1 }), brief: Type.String({ minLength: 1 }), research: Type.Optional(Type.String()),
+		}, { additionalProperties: false }), { minItems: 1, maxItems: 20 }) }, { additionalProperties: false }),
+		executionMode: "sequential",
+		async execute(id, params, signal, _update, ctx): Promise<Text> {
+			const run = permissions.requireRun(ctx.cwd, id, "pair_add_tasks"), subject = run.scope.subject;
+			const requireWorkPlan = () => {
+				const entry = subject && store.entryOf(ctx.cwd, subject);
+				if (!entry || shell.subject !== subject || entry.kind !== "work" || !entry.onPlan) throw new Error("Appending tasks requires the plan attached to this Work request.");
+			};
+			requireWorkPlan();
+			signal?.throwIfAborted();
+			return withFileMutationQueue(shell.file(ctx.cwd, subject!), async () => {
+				permissions.requireRun(ctx.cwd, id, "pair_add_tasks");
+				await shell.requireSavedPlan(subject!);
+				if (permissions.requireRun(ctx.cwd, id, "pair_add_tasks") !== run) throw new Error("This append request has ended.");
+				signal?.throwIfAborted(); requireWorkPlan();
+				const plan = shell.load(ctx.cwd, subject!);
+				if (plan.revision !== run.revision) throw new Error("The plan changed since this request began. Nothing was saved; ask the user to send the request again.");
+				const selected = shell.selectedTask(ctx.cwd)?.id;
+				const next = appendTasks(plan, params.tasks), added = next.tasks.slice(plan.tasks.length);
+				const saved = store.savePlan(ctx.cwd, subject!, next, plan.revision);
+				if (shell.subject === subject && !shell.selection && selected) shell.selectTask(ctx, selected);
+				run.revision = saved.plan.revision;
+				const finished = run.purpose === "plan" && run.scope.step === "append";
+				if (finished) run.close();
+				shell.changed();
+				return text(`Added approved tasks: ${added.map((task) => `${task.id}: ${task.name}`).join("; ")}. Existing tasks and the current selection are unchanged; no task was started.${saved.warning ? ` ${saved.warning}` : ""}`, { terminate: finished });
+			});
+		},
+	});
+
+	registerPairTool({
 		name: "pair_plan_write",
 		label: "Write plan",
 		description: "Save the goal and/or new task names (kind tasks), or refine one task (kind task, id). A task is one text, paragraphs separated by a blank line, and its open questions. Save useful research separately: confirmed findings, file pointers and checks already done, so implementation reuses them. Saving non-empty task text makes its draft ready to discuss, not approved for implementation. Answers are saved by the user and cannot be changed here. Write a brief only when the user approves the task; that request allows the brief alone.",
@@ -316,12 +352,19 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			if (params.kind === "task" && focus && params.id !== focus) throw new Error(`This request covers task ${focus} only; ask the user to open task ${params.id} to change it.`);
 			if (!run.scope.subject || !store.entryOf(ctx.cwd, run.scope.subject)?.onPlan) throw new Error("There is no plan open.");
 			const subject = run.scope.subject, file = shell.file(ctx.cwd, subject);
+			const requireDraftPlan = () => {
+				if (store.entryOf(ctx.cwd, subject)?.kind !== "plan") throw new Error("This plan is in Work. Use pair_add_tasks to append new tasks; existing tasks cannot be rewritten.");
+			};
+			requireDraftPlan();
 			if (step === "approve" && (params.kind !== "task" || params.text !== undefined || params.questions !== undefined || params.name !== undefined || params.research !== undefined || !params.brief?.trim())) throw new Error("Approval writes the brief only; the approved text and answers must stay as they are.");
 			if (step !== "approve" && params.brief !== undefined) throw new Error("The brief is written when the user approves the task.");
 			if (params.kind === "task" && params.id) { run.planWritten.delete(params.id); shell.changed(); }
-			await shell.requireSavedPlan(subject);
 			signal?.throwIfAborted();
 			return withFileMutationQueue(file, async () => {
+				permissions.requireRun(ctx.cwd, id, "pair_plan_write");
+				await shell.requireSavedPlan(subject);
+				if (permissions.requireRun(ctx.cwd, id, "pair_plan_write") !== run) throw new Error("This plan request has ended.");
+				signal?.throwIfAborted(); requireDraftPlan();
 				const plan = shell.load(ctx.cwd, subject);
 				if (plan.revision !== run.revision) throw new Error("The plan changed since this request began. Nothing was saved; ask the user to send the request again.");
 				let next = plan, said = "";
