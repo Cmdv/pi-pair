@@ -2,15 +2,12 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { bridgeTransport, bufferState, expectedEditor, handshake, type Send } from "./adapter.ts";
 import { landing } from "./permissions/path/target.ts";
-import { checkReplyResult, type NoteReply, type ReplyResult } from "../protocol/replies.ts";
 
 export type Connected = { send: Send; capabilities: Set<string>; signal: AbortSignal };
 
 export class Editor {
 	connection: Promise<Connected | undefined> = Promise.resolve(undefined);
 	capabilities = new Set<string>();
-	/** The editor shows code even while Pair is off. */
-	whenOff = false;
 	/** An editor was configured, so writes need its unsaved-buffer answers. Without one, the saved files are all there is. */
 	expected = false;
 	private abort?: AbortController;
@@ -21,11 +18,10 @@ export class Editor {
 		this.abort = undefined;
 		this.connection = Promise.resolve(undefined);
 		this.capabilities = new Set();
-		this.whenOff = false;
 	}
 
 	/** Start connecting; never blocks Pi's startup. DISCONNECTED fires once if a working connection is lost. */
-	connect(ctx: ExtensionContext, hooks: { version: string; receiveReply: (args: NoteReply, signal: AbortSignal) => Promise<ReplyResult>; disconnected: () => void; problem: (message: string) => void }) {
+	connect(ctx: ExtensionContext, hooks: { version: string; disconnected: () => void; problem: (message: string) => void }) {
 		this.reset();
 		this.cwd = ctx.cwd;
 		this.expected = expectedEditor();
@@ -37,19 +33,11 @@ export class Editor {
 			controller.abort();
 			try { ctx.isIdle(); } catch { return; } // SDK disposal can retire the context without session_shutdown.
 			this.capabilities = new Set();
-			this.whenOff = false;
 			hooks.disconnected();
-		}, hooks.receiveReply);
-		this.connection = handshake(send, hooks.version, controller.signal).then(async (reported) => {
+		});
+		this.connection = handshake(send, hooks.version, controller.signal).then((reported) => {
 			if (controller.signal.aborted) return undefined;
 			this.capabilities = reported.capabilities;
-			this.whenOff = reported.showWhenOff;
-			if (this.capabilities.has("reply_enable")) {
-				try {
-					const enabled = checkReplyResult(await send("reply_enable", { version: 2 }, controller.signal));
-					if (!enabled.ok) throw new Error(enabled.error);
-				} catch (error) { if (!controller.signal.aborted) hooks.problem(`Editor note replies unavailable: ${(error as Error).message}`); }
-			}
 			return controller.signal.aborted ? undefined : { send, capabilities: this.capabilities, signal: controller.signal };
 		}).catch((error) => {
 			if (!controller.signal.aborted) hooks.problem(`Editor connection failed. Pair cannot safely edit files until the connection works. ${(error as Error).message}`);

@@ -1,209 +1,153 @@
 # Pi Pair for VS Code — preview
 
-Keep Pi's terminal UI beside the source editor. Chat, Pair menus, profiles,
-questions, learning choices and permissions stay in Pi; the companion connects
-that session to its VS Code window.
-
-**This preview supports file opening, unsaved-buffer checks, highlights, a
-lower notes pane and note replies.** Guarded source/spec writes require
-the relevant editor buffers to be saved. An ordinary, unconnected Pi terminal
-retains its existing saved-file-only behaviour.
+Keep Pi's terminal UI beside the source editor. The companion launches Pi and
+provides a source-and-diff bridge; it is not a second Pair frontend. Plans,
+Work, notes and their conversations, learning controls, questions and permissions
+live in Pi. There is no locations webview, native comment-thread interface or
+editor reply composer.
 
 ## Requirements
 
-- Local desktop VS Code **1.95+**. The release targets macOS, Linux and Windows;
-  native Linux/Windows and minimum-version compatibility are not yet verified.
-  SSH, WSL, dev containers, browser and virtual workspaces are not supported.
+- Local desktop VS Code **1.140+**. Native Linux/Windows and minimum-version
+  compatibility remain live acceptance work, not verified support.
+  SSH, WSL, dev containers, browser and virtual workspaces are unsupported.
 - A trusted workspace with a local folder.
 - An external [Pi installation](https://pi.dev/docs/latest/quickstart) and the
-  Pair backend installed/enabled separately. This checkout targets Pi **1.3.0**.
-  When using permission-system, install **41.0.0**. Restart existing Pi processes
-  after upgrading; the companion does not reload their dependencies.
-- On macOS, `"terminal.integrated.macOptionIsMeta": true` so the integrated
-  terminal sends Option as Meta; Pi's Alt shortcuts (including Pair's
-  Ctrl+Alt+/ view toggle) do not work without it. Pi Pair: Start offers to enable
-  it (Enable / Don't ask again); nothing is changed without consent.
-  Options is available with `o` in Pair navigation.
+  Pair backend installed/enabled separately. This checkout targets Pi **1.3.0**;
+  the companion bundles no agent, credentials, permission package or installer.
+- On macOS, `terminal.integrated.macOptionIsMeta` enables Pi's Alt shortcuts.
+  **Pi Pair: Start** offers to enable it; nothing changes without your consent.
+  The launcher also offers native diff display settings separately, without
+  delaying launch or changing them silently.
 
-The companion bundles no agent, credentials, permission package or installer.
-A permission extension is optional; the user's existing policy still applies.
+## Build and install
 
-## Install
+From the repository root:
 
-1. Install/enable the Pair backend in Pi. For this checkout:
+```sh
+pi install /absolute/path/to/pi-pair
+npm ci
+npm --prefix editors/vscode ci
+npm --prefix editors/vscode run package
+```
 
-   ```sh
-   pi install /absolute/path/to/pi-pair
-   ```
+Restart Pi after backend installation or updates. In VS Code, choose
+**Extensions: Install from VSIX…** and select
+`editors/vscode/pi-pair-vscode-0.1.0.vsix`, then reload if prompted. Alternatively:
 
-   Restart existing Pi processes after backend installation or updates.
-
-2. Build the companion from the repository root:
-
-   ```sh
-   npm ci
-   npm --prefix editors/vscode ci
-   npm --prefix editors/vscode run package
-   ```
-
-3. In VS Code, open the Command Palette with **Cmd+Shift+P** (Windows/Linux:
-   **Ctrl+Shift+P**). Choose **Extensions: Install from VSIX…** and select
-   `editors/vscode/pi-pair-vscode-0.1.0.vsix`. Reload if prompted.
-
-   Alternatively:
-
-   ```sh
-   code --install-extension editors/vscode/pi-pair-vscode-0.1.0.vsix
-   ```
+```sh
+code --install-extension editors/vscode/pi-pair-vscode-0.1.0.vsix
+```
 
 This is a locally installable preview, not a Marketplace release. Rebuild and
-reinstall the VSIX after checkout changes; an existing package does not update
-itself. Nothing is published automatically.
+reinstall after changes: an existing VSIX does not update itself. Packaging runs
+a clean build of the actual entry-point dependency graph, excluding retired
+frontend modules and media. Nothing is published automatically.
 
-## Keyboard focus
+## Start, focus and stop
 
-Pair terminals open in Pi's prompt, ready to type. In navigation, **`i`** returns
-to that prompt. **Shift+Esc** returns to Pair without losing the draft. Sending keeps prompt focus until Shift+Esc. The
-inactive prompt keeps its size but mutes its colours and removes its cursor
-highlight. Pair stays fully coloured while composing. Plain Escape keeps Pi's
-stop/cancel behaviour. Shift+Esc is explicitly
-forwarded as a modified key only for terminals launched by this companion;
-other terminals and source-editor shortcuts are unchanged. Rebuild/reinstall
-the companion after updating to obtain that keybinding.
+Open/trust the project and choose **Pi Pair: Start**. Multi-root windows ask which
+folder to use. Pi opens in a native editor terminal to the right of the source,
+not in the bottom terminal panel. Its title shows the resolved Pi version, not a
+compatibility guarantee. The launcher passes `--pair`; it never types a command
+or prompt into a terminal draft, parses terminal output or starts a second agent.
 
-## Start Pair
+Pair opens ready to type. **Shift+Esc** returns to Pair navigation without losing
+the draft; **i** returns to the prompt. The modified Escape binding applies only
+to this companion's terminals. Plain terminal Escape retains Pi's stop/cancel
+behaviour; other terminals are unchanged.
 
-Open/trust the project, then choose **Pi Pair: Start** from the Command Palette.
-Multi-root windows ask which folder Pi should use.
+Passive source opening, highlights and diff previews preserve terminal focus.
+Explicit navigation from Pi's Notes uses `open_location` to focus the current
+source at the requested range. The source remains a native editor, not copied
+code in a webview.
 
-The command verifies that Pi can run, then opens it in a native editor terminal
-to the right of the source editor—not in the bottom terminal panel. The terminal
-title shows the resolved Pi version; it does not imply version compatibility.
-No manual terminal setup or `/pair:start` input is needed.
-
-The launcher passes `--pair` so the Pair view opens on terminal startup. This
-is an extension flag, not a model prompt. Plain `pi` stays unchanged; `pi --pair`
-opts in from an ordinary shell too. You can still open Pair manually with `/pair:start`. Use `/pair:stop` to turn Pair off completely;
-these are the only two Pair entries in Pi's slash-command menu.
-The companion never types into an existing draft, parses terminal output or
-creates a second agent session.
+Use `/pair:stop` to stop Pair and its bridge; `/pair:start` starts it again. Closing
+a terminal or unloading the companion disposes that launch's connection and owned
+presentations, not other sessions. Reload never closes terminals or discards their
+drafts. After a reload, disconnect or update, deliberately launch a fresh session
+with **Pi Pair: Start**; automatic reconnection and authority replay are unsupported.
 
 ### Pi is missing or cannot run
 
-The launcher looks for Pi on VS Code's PATH and probes it with `--version` before
-opening a session. If Pi is missing, its interpreter is unavailable, or the probe
-fails, choose **Select executable…**, **Retry**, or **Installation guide**.
-Selecting an executable applies to that launch; no installer or global setting
-is written.
+The launcher finds Pi on VS Code's PATH and probes `--version` before opening a
+terminal. On failure, choose **Select executable…**, **Retry** or
+**Installation guide**. An executable selection affects that launch, not a global
+setting. No downloader or installer runs.
 
 Probe and launch use the same explicit environment. Shell startup files and
-`terminal.integrated.env.*` overrides are not used. Put Pi and its Node interpreter
-on VS Code's PATH; reload VS Code after environment changes if needed.
+`terminal.integrated.env.*` overrides are not used. Put Pi and its interpreter on
+VS Code's PATH; reload VS Code after environment changes if needed.
 
-### Pi starts but Pair does not connect
+A separate warning appears after 15 seconds without a Pair handshake. Check that
+the backend is installed and enabled. **Retry** opens a fresh terminal after setup
+is repaired; it never types into or closes the existing session. A missing backend
+cannot cause literal `/pair:start` text to be sent to a model.
 
-A separate warning appears after 15 seconds without a successful Pair handshake.
-Check that the current Pair backend is installed and enabled in Pi. **Retry**
-opens a fresh terminal after setup is repaired; it does not type into or close
-the existing session. A missing backend never causes literal `/pair:start` text to be
-sent to a model.
+## Source, diffs and safety
 
-## Connection and safety
+The current negotiated methods are `open`, `open_location`, `buffer_state`,
+`diff`, `diff_close`, `show` and `clear`. This list reflects the current shared
+contract; Emacs's `pair_focus` navigation-leader state is not a VS Code focus
+command. VS Code source focus uses `open_location`.
 
-Each launch owns its terminal, authenticated connection and project root. Two
-terminals or windows can use the same repository without sharing connection
-state. Only the launched terminal receives the bridge environment; no global
-terminal settings, discovery files or process scanning are used.
+- Each launch has its own authenticated connection, project root and terminal.
+  Tokens are passed only to that terminal, never global terminal settings or
+  discovery files. Do not copy tokens between terminals or include them in logs.
+- Source presentation is project-confined, including resolved aliases and
+  symlinks/junctions. Existing external buffers can be checked, not opened through
+  the companion. Dirty and hidden buffers are preserved, never saved or reverted.
+- Buffer checks never open documents. Dirty or uncheckable buffers block guarded
+  writes; a failed configured editor does not silently become editor-free.
+  Normal source reads still use saved files, not unsaved editor text.
+- Native read-only diffs display the exact supplied snapshots under opaque,
+  launch-owned URIs. They never apply changes, save source or grant permission.
+  Closing or disconnecting one owner's review does not close another's.
+- `show` atomically replaces that owner's temporary highlights after validating
+  the complete batch. Invalid later ranges retain the previous batch. Source
+  insertions move anchors; edited or unavailable code loses verified highlighting.
+  Reopening rechecks the project boundary, range and captured context.
+- `clear` requires `{ "all": true }` and clears only its owner's highlights.
+  Use **Pi Pair: Dismiss Temporary Highlights**, the editor context menu or source
+  **Escape** when no selection, completion, find, hover, snippet or rename UI owns
+  Escape. If several sessions have highlights there, choose the owner. Neither
+  clearing nor disconnecting closes, pins, saves or edits source tabs.
+- Cancelled, superseded and disconnected requests cannot install late highlights
+  or restore disposed presentations. Trust, ownership and source guards remain
+  independent of UI removal. Opening or closing a view is never approval.
 
-Passive file opening preserves unsaved text and terminal focus. **Enter** on a
-Pair note explicitly focuses the source editor at that note's range instead.
-This uses `open_location`; after updating, rebuild/reinstall the companion and
-use **Pi Pair: Start** for a fresh connection. Buffer checks include
-hidden tabs and aliases of the same file; they never open, save or revert a
-buffer. Source presentation is restricted to the connected project, including
-resolved symlinks/junctions. External files are checked only for existing buffers,
-not opened through the companion.
+Notes, checks, Done/Dismiss, discussion drafts and lesson progression belong to
+Pi's Notes/Learn views and Pair-owned history. No editor-side history store or
+comment/reply interface is needed. Source presentation failures fall back to
+textual locations in Pi; they do not manufacture fresh-read proof or permission.
 
-A failed or disconnected configured editor never silently becomes an editor-free
-session. Dirty or uncheckable buffers block guarded writes and spec approvals,
-without discarding user work. Permission-system 41 leaves model effects
-unavailable during Pair/Spec work, including YOLO, because its refusal events
-cannot be correlated to tool calls. After a safety refusal, save the relevant
-buffers or restore the connection, then use **Options › Start work…** with a
-fresh scope. Ordinary discussion cannot restart effects.
-Reads still use saved content, not unsaved editor text.
+## Contributor checks and acceptance
 
-Opening or closing an editor view is never approval. Failed source presentation
-is reported to Pi; explanations then fall back to `path:line` in text.
+From the repository root:
 
-## Code highlights and explanations
+```sh
+npm run check
+npm test
+npm --prefix editors/vscode run check
+npm --prefix editors/vscode run build
+npm --prefix editors/vscode run package
+```
 
-`pair_show_code` works without changing its arguments:
+Inspect the fresh VSIX as well as the source manifest: stale generated navigator,
+reply and media files must be absent. Deterministic tests exercise actual
+activation with a mocked host and the retained methods through a real bridge
+client; they do not establish native editor acceptance.
 
-- **show** points to ranges without notes and opens the first in the source pane,
-  preserving terminal focus. The next show replaces that session's temporary
-  highlights. In the source editor, use **Pi Pair: Dismiss Temporary Highlights**
-  (Command Palette or editor context menu), or **Escape** when no selection,
-  completion, find, hover, snippet or rename UI owns Escape. Terminal Escape/abort
-  is untouched. If several sessions have highlights there, choose the owner.
-- **annotate** validates the whole batch, then installs persistent highlights and
-  opens the notes pane below the source. File-grouped locations each occupy one
-  line; the selected explanation appears separately, wraps to the pane width,
-  and is limited to 72 characters' width for readability. Narrow panes stack
-  the list above the explanation. Notes are inert text, not Markdown/HTML.
+For an isolated native source/diff smoke test, set `VSCODE_EXECUTABLE` to the
+application executable (not the CLI wrapper) and run `check:editor` or `check:vsix`
+under `editors/vscode`. The latter installs the freshly packaged VSIX in a temporary
+profile. These use a credential-free Pi stub, not a real-model workflow.
 
-A bad later file/range retains the previous presentation. The protocol's
-single-note `annotate` upserts only that owner's matching ID without opening a
-source view; batch `present` replaces its notes. The source, not a copied code
-renderer, retains syntax colouring and native theme/accessibility controls.
-Each note is also a native comment on its code, as plain text (never Markdown,
-links or commands) and never added to language-tooling hovers. Only the note
-you are looking at has its comment open; moving through the notes opens the
-next one and closes the last. Comment title buttons reply, check your changes,
-mark the note done (resolved) or not, and dismiss it. VS Code opens its
-Comments panel the first time a file with comments opens in a session; set
-`comments.openView` to `never` to keep it closed. Requires VS Code 1.140 or
-later.
+The locations/comment/reply frontend, its assets and native UI runners, and the
+unused shared reply protocol have been removed. The old permission acceptance
+runner also depended on a removed backend and external permission-package
+assumptions, so it is not retained as a misleading acceptance command.
 
-The lower pane has two screens, like Pair's menus. **← Requests** lists the
-requests that left notes, oldest first, with their note and done counts:
-**Enter** opens one and **Check request** checks your saved changes against its
-open guidance. A request's notes open on their own list; a note revised from
-the chat opens on itself. There, click a location or use **Previous/Next** (also
-↑/↓ or n/p). **Enter** keeps the source tab open. **Check** (c) checks one note,
-**Done** (x) marks it done, greyed and unhighlighted but still listed, and ←
-goes back to the requests. **Dismiss** removes the selected note;
-**Clear** clears that session's notes and temporary highlights and releases only
-its clean, unpinned preview tabs. Clearing the last session closes the empty pane;
-other sessions' notes, kept tabs and dirty files are preserved. Hiding the pane
-instead retains its notes; use **Pi Pair: Open Locations** to return.
-
-Dismiss backend notes through Notes while Pair is running. Local dismissal
-in the companion does not delete backend history.
-Closing a source tab retains its locations; reopening rechecks the project
-boundary, range and captured context. Insertions before a range move its anchor;
-replaced/deleted or uncheckable code is labelled stale/unavailable and loses its
-verified highlight. Request a new explanation rather than trusting a stale note.
-Missing locations remain visible in the locations list with a warning.
-
-**Reply** opens a highlighted composer beside the selected explanation, not a
-popup at the top of VS Code. **Send** (Ctrl/Cmd+Enter) submits; **Esc** cancels and
-retains the local draft. Replies include the current referenced code, including
-unsaved edits, without saving anything. Busy, disconnected, replaced or stale
-contexts cannot redirect a reply; errors retain its text. Session/selection
-switching is disabled while composing. A cleared or disconnected reply stays
-visible for copying or cancellation. Drafts are in memory, not durable storage.
-
-Notes never save, format, synchronize or modify source text.
-
-**`/pair:stop`** disconnects Pair's editor bridge and disables its tools and
-permission system until `/pair:start`. Closing the terminal or unloading the
-companion also closes its connection. After reload, disconnect or upgrades, deliberately
-use **Pi Pair: Start** again; automatic reconnection/replay is not supported.
-The companion does not replace an existing terminal draft.
-
-Do not copy bridge tokens between terminals or share them in logs. Local processes
-that can read the terminal's environment are inside the connection's trust boundary.
-
-For contributor build/check instructions, see
-[CONTRIBUTING.md](https://github.com/Cmdv/pi-pair/blob/main/CONTRIBUTING.md#vs-code).
+Full live Pi/editor/model, current permission and native-platform acceptance
+remains Stage 6, separate from implementation completion. Source/diff smoke and
+package inspection are not substitutes for that walkthrough.

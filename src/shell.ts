@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 import { withFileMutationQueue, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { askEach, askTabs, type Answers, type Question } from "./ask.ts";
-import { clear, removeNotes, noteStatus } from "./adapter.ts";
+import { clear } from "./adapter.ts";
 import { Conversation, ROUTE, contentText, type Message, type Said } from "./core/conversation.ts";
 import { appendHistory, continuation, dismissThread, historyFor, type HistoryEntry } from "./core/history.ts";
 import { sha256 } from "./core/hash.ts";
@@ -48,8 +48,6 @@ export class Shell {
 	readonly conversation = new Conversation();
 	readonly editor = new Editor();
 	readonly ledger = new Map<string, { slices: ReviewSlice[]; why: Map<string, string> }>();
-	readonly replies = new Map<string, Scope>();
-	receiveNote?: (value: unknown, signal: AbortSignal) => Promise<import("../protocol/replies.ts").ReplyResult>;
 	/** The view supplies questions when open; with Pair closed Pi supplies its normal dialog. */
 	askInView?: (questions: Question[], signal: AbortSignal, title: string, home: Home) => Promise<Answers>;
 	changed = () => {};
@@ -122,7 +120,7 @@ export class Shell {
 	}
 	persist() { this.pi.appendEntry(ENTRY, { on: this.on, subject: this.subject, selection: this.selection, named: this.named, tools: this.tools } satisfies Saved); }
 	restore(ctx: ExtensionContext) {
-		this.runs.clear(); this.queue.clear(); this.replies.clear(); this.ledger.clear(); this.returned = undefined; this.nextInput = undefined; this.checking = false; this.generation++;
+		this.runs.clear(); this.queue.clear(); this.ledger.clear(); this.returned = undefined; this.nextInput = undefined; this.checking = false; this.generation++;
 		const branch = ctx.sessionManager.getBranch();
 		const data = (branch.findLast((entry) => entry.type === "custom" && entry.customType === ENTRY) as { data?: Saved } | undefined)?.data;
 		this.active = this.on = false;
@@ -428,7 +426,6 @@ export class Shell {
 				let work = this.work(ctx.cwd, subject);
 				for (const note of run.feedback.notes) {
 					if (work.notes[note.id] && shouldAdvance({ aborted, noteUpdated: run.notesUpdated.has(note.id) })) work = { ...work, notes: advanceBaselines(work.notes, note.id, Object.fromEntries(relevantFiles(note).map((path) => [path, run.feedback!.snapshot[path]]))) };
-					else void this.editor.connection.then((connected) => connected?.capabilities.has("note_status") ? noteStatus(connected.send, { plan: subject, id: note.id, warning: "The check did not finish recording an assessment; the previous comparison baseline was kept." }, connected.signal) : undefined).catch(() => {});
 				}
 				this.saveWork(ctx.cwd, work, subject);
 			}
@@ -500,8 +497,6 @@ export class Shell {
 		signal.throwIfAborted();
 		const subject = this.subject!, generation = this.generation;
 		await this.changeWork(ctx.cwd, subject, (work) => dismissThread(work, id), () => !signal.aborted && generation === this.generation);
-		const connected = await this.editor.connection;
-		if (connected?.capabilities.has("note_remove")) await removeNotes(connected.send, { plan: subject, ids: [id] }, connected.signal);
 	}
 	/** Saved and changed checks are local trusted reads, not a permission workflow. Baselines advance only after a recorded assessment. */
 	async checkNotes(ctx: ExtensionContext, ids?: string[], signal = new AbortController().signal) {

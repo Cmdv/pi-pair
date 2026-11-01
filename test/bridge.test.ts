@@ -30,7 +30,7 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	const first = await connect(a), other = await connect(b);
 	t.after(() => { first.dispose(); other.dispose(); });
 	assert.deepEqual(negotiated, [], "authentication alone is not a working Pair handshake");
-	assert.deepEqual(await handshake(first.send, "0.1.0"), { capabilities: new Set(["clear"]), showWhenOff: false });
+	assert.deepEqual(await handshake(first.send, "0.1.0"), { capabilities: new Set(["clear"]) });
 	await handshake(other.send, "0.1.0");
 	await handshake(first.send, "0.1.0");
 	assert.equal(negotiated.length, 2, "report successful negotiation once per owner");
@@ -61,7 +61,7 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	t.after(() => client.dispose());
 	assert.deepEqual(await client.send("clear", { all: true }), { ok: false, error: "Handshake required." });
 	await handshake(client.send, "test");
-	for (const method of ["__proto__", "executeCommand", "write", "ask"]) {
+	for (const method of ["__proto__", "executeCommand", "write"]) {
 		assert.deepEqual(await client.send(method, {}), { ok: false, error: "Unsupported bridge method." });
 	}
 	assert.equal(calls, 0);

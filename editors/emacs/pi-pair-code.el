@@ -200,13 +200,8 @@
     ("open" (unless (pi-pair-code--keys args '(path)) (error "Invalid open"))
      (pi-pair-code--display (pi-pair-code--visit (pi-pair-code--path root (pi-pair-code--get args 'path)))) '((ok . t)))
     ("clear"
-     (let ((ids (pi-pair-code--get args 'ids)))
-       (cond ((and (pi-pair-code--keys args '(all)) (eq (pi-pair-code--get args 'all) t)) (pi-pair-code--clear))
-             ;; Temporary ranges have no annotation ids; valid unknown ids are a no-op.
-             ((and (pi-pair-code--keys args '(ids)) (vectorp ids) (> (length ids) 0)
-                   (= (length ids) (length (delete-dups (append ids nil))))
-                   (cl-every (lambda (id) (and (stringp id) (> (length id) 0))) (append ids nil))))
-             (t (error "Invalid clear"))))
+     (unless (and (pi-pair-code--keys args '(all)) (eq (pi-pair-code--get args 'all) t)) (error "Invalid clear"))
+     (pi-pair-code--clear)
      '((ok . t)))
     ("diff" (pi-pair-code--diff root args))
     ("diff_close" (unless (and (pi-pair-code--keys args '(id)) (pi-pair-code--uuid-p (pi-pair-code--get args 'id))) (error "Invalid diff_close"))

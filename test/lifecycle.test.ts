@@ -57,7 +57,6 @@ test("/pair:stop withdraws every Pair surface until an explicit start, preserves
 	h.state.editorText = "my unsent draft";
 	await h.command("/pair:stop");
 	await until(() => h.state.disconnects === 1, "editor disconnect on stop");
-	await assert.rejects(h.noteAction({}), /not connected|disconnected|active|session/i);
 	assertStopped(pi);
 	assert.equal(h.session.extensionRunner!.getUIContext().getEditorComponent(), undefined);
 	assert.equal(h.shown(), false); assert.equal(h.dialogText(), ""); assert.equal(h.state.editorText, "my unsent draft");

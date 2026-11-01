@@ -1,5 +1,17 @@
-import { copyFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-// VS Code loads the entry point with require; sources remain ESM for the shared Node tests.
-writeFileSync(new URL("./dist/package.json", import.meta.url), '{"type":"commonjs"}\n');
-copyFileSync(new URL("../../LICENSE", import.meta.url), new URL("./LICENSE", import.meta.url));
+// Start clean: removed frontend modules must not survive tsc in a later VSIX.
+const root = new URL("./", import.meta.url), dist = new URL("./dist/", root);
+rmSync(dist, { recursive: true, force: true });
+const result = spawnSync(process.execPath, [fileURLToPath(new URL("./node_modules/typescript/bin/tsc", root)), "--project", fileURLToPath(root)],
+	{ cwd: root, stdio: "inherit" });
+if (result.error || result.status !== 0) {
+	rmSync(dist, { recursive: true, force: true });
+	if (result.error) console.error(result.error.message);
+	process.exit(result.status || 1);
+}
+// VS Code loads the entry point with require; shared Node test sources remain ESM.
+writeFileSync(new URL("./package.json", dist), '{"type":"commonjs"}\n');
+copyFileSync(new URL("../../LICENSE", root), new URL("./LICENSE", root));

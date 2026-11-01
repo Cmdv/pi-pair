@@ -2,15 +2,12 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import {
-	annotationSchema, askReplySchema, bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
-	diffSchema, diffCloseSchema, openSchema, openLocationSchema, pairFocusSchema, presentSchema, replySchema, showSchema, type Annotation, type BufferState, type Clear, type Range,
+	bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
+	diffSchema, diffCloseSchema, openSchema, openLocationSchema, pairFocusSchema, replySchema, showSchema, type BufferState, type Clear, type Range,
 } from "./protocol.ts";
-import { labelled, type Answers, type Question } from "./ask.ts";
 import { connectBridge } from "../protocol/bridge.ts";
 import { isBufferPath } from "../protocol/paths.ts";
 import { checkDiff, type Diff } from "../protocol/diff.ts";
-import type { NoteReply, ReplyResult } from "../protocol/replies.ts";
-import { checkUpsert, checkStatus, checkRemove, type NoteUpsert, type NoteStatus, type NoteRemove } from "../protocol/notes.ts";
 
 /** TIMEOUT, in milliseconds, defaults to five seconds; 0 waits for as long as the editor takes. */
 export type Send = (method: string, args: unknown, signal?: AbortSignal, timeout?: number) => Promise<unknown>;
@@ -24,10 +21,10 @@ export function expectedEditor(): boolean {
 }
 
 /** Launch environment only; a partial/invalid configuration still means an expected editor. */
-export function bridgeTransport(ctx: ExtensionContext, signal: AbortSignal, onDisconnect: () => void, onNoteReply?: (args: NoteReply, signal: AbortSignal) => Promise<ReplyResult>): Send {
+export function bridgeTransport(ctx: ExtensionContext, signal: AbortSignal, onDisconnect: () => void): Send {
 	const connection = connectBridge({
 		endpoint: process.env.PI_PAIR_BRIDGE_ENDPOINT ?? "", token: process.env.PI_PAIR_BRIDGE_TOKEN ?? "",
-		root: ctx.cwd, signal, onDisconnect, onNoteReply,
+		root: ctx.cwd, signal, onDisconnect,
 	});
 	return async (method, args, requestSignal, timeout) => (await connection).send(method, args, requestSignal, timeout);
 }
@@ -45,39 +42,11 @@ async function call(send: Send, method: string, args: unknown, signal?: AbortSig
 	return reply;
 }
 
-export async function handshake(send: Send, coreVersion: string, signal?: AbortSignal): Promise<{ capabilities: Set<string>; showWhenOff: boolean }> {
+export async function handshake(send: Send, coreVersion: string, signal?: AbortSignal): Promise<{ capabilities: Set<string> }> {
 	const args = checked(handshakeRequestSchema, { version: 2, coreVersion }, "Invalid editor handshake request.");
 	const reply = checked(handshakeReplySchema, await call(send, "handshake", args, signal),
 		"Invalid or incompatible editor handshake reply. Update the editor integration and restart Pi.");
-	return { capabilities: new Set(reply.capabilities), showWhenOff: reply.showWhenOff === true };
-}
-
-export async function upsertNote(send: Send, value: NoteUpsert, signal?: AbortSignal): Promise<void> {
-	checked(replySchema, await call(send, "note_upsert", checkUpsert(value), signal), "Invalid editor note acknowledgement.");
-}
-export async function noteStatus(send: Send, value: NoteStatus, signal?: AbortSignal): Promise<void> {
-	checked(replySchema, await call(send, "note_status", checkStatus(value), signal), "Invalid editor note status acknowledgement.");
-}
-export async function removeNotes(send: Send, value: NoteRemove, signal?: AbortSignal): Promise<void> {
-	checked(replySchema, await call(send, "note_remove", checkRemove(value), signal), "Invalid editor note removal acknowledgement.");
-}
-/** Open the notes list on NOTE, or on the latest request's notes. */
-export async function showNotes(send: Send, signal?: AbortSignal, note?: string): Promise<void> {
-	checked(replySchema, await call(send, "notes_show", note ? { note } : {}, signal), "Invalid editor Show notes acknowledgement.");
-}
-
-export async function annotate(send: Send, annotation: Annotation, signal?: AbortSignal): Promise<void> {
-	checked(annotationSchema, annotation, "Invalid annotation: use a project-relative path, positive line numbers and a non-empty note.");
-	if (annotation.end_line < annotation.start_line) throw new Error("Annotation end_line must be >= start_line.");
-	checked(replySchema, await call(send, "annotate", annotation, signal), "Invalid editor annotate reply.");
-}
-
-export async function present(send: Send, annotations: Annotation[], signal?: AbortSignal): Promise<void> {
-	checked(presentSchema, { annotations }, "Invalid presentations: use at least one project-relative path, positive line numbers and non-empty notes.");
-	for (const annotation of annotations) {
-		if (annotation.end_line < annotation.start_line) throw new Error("Presentation end_line must be >= start_line.");
-	}
-	checked(replySchema, await call(send, "present", { annotations }, signal), "Invalid editor present reply.");
+	return { capabilities: new Set(reply.capabilities) };
 }
 
 export async function show(send: Send, ranges: Range[], signal?: AbortSignal): Promise<void> {
@@ -130,23 +99,7 @@ export async function bufferState(send: Send, paths: string[], signal?: AbortSig
 	return buffers;
 }
 
-/** Ask QUESTIONS in the editor's tabbed dialog, waiting for the developer's answers. */
-export async function ask(send: Send, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
-	const shown = questions.map(({ recommended, ...question }) => ({ ...question, options: labelled(question.options, recommended) }));
-	const { answers } = checked(askReplySchema, await call(send, "ask", { questions: shown, ...(title ? { title } : {}) }, signal, 0), "Invalid editor ask reply.");
-	if (answers.length !== questions.length) throw new Error("The editor's answers do not match the questions. No answer was accepted.");
-	return answers.map((answer, i) => {
-		if (!answer) return null;
-		const text = answer.typed ? answer.answer.trim() : questions[i].options[shown[i].options.indexOf(answer.answer)] ?? answer.answer;
-		if (!text.trim()) return null;
-		if (answer.typed ? questions[i].closed : !questions[i].options.includes(text)) {
-			throw new Error("The editor's answer does not match the question's options. No answer was accepted.");
-		}
-		return { ...answer, answer: text };
-	});
-}
-
 export async function clear(send: Send, selection: Clear, signal?: AbortSignal): Promise<void> {
-	checked(clearSchema, selection, "Clear requires either a non-empty list of unique ids or all: true.");
+	checked(clearSchema, selection, "Clear requires all: true.");
 	checked(replySchema, await call(send, "clear", selection, signal), "Invalid editor clear reply.");
 }

@@ -2,7 +2,6 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { isAbsolute, relative, sep } from "node:path";
-import { checkNoteReply, checkReplyResult, type NoteReply, type ReplyResult } from "./replies.ts";
 
 export const MAX_FRAME_BYTES = 1024 * 1024;
 const LIMIT = 32;
@@ -10,7 +9,7 @@ const TIMEOUT = 5000;
 export type BridgeSend = (method: string, args: unknown, signal?: AbortSignal, timeout?: number) => Promise<unknown>;
 export type Owner = { id: string; root: string; signal: AbortSignal };
 export type BridgeMethod = (args: unknown, owner: Owner) => Promise<unknown>;
-const METHODS = new Set(["show", "annotate", "present", "clear", "open", "open_location", "buffer_state", "diff", "diff_close", "note_upsert", "note_status", "note_remove", "notes_show", "pair_focus"]);
+const METHODS = new Set(["show", "clear", "open", "open_location", "buffer_state", "diff", "diff_close", "pair_focus"]);
 const sessionId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9-]{36}$/.test(value);
 const requestId = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -54,7 +53,7 @@ function channel(socket: Socket, receive: (message: Record<string, unknown>) => 
 	return { send, dispose };
 }
 
-export async function connectBridge(options: { endpoint: string; token: string; root: string; signal?: AbortSignal; onDisconnect?: () => void; onNoteReply?: (args: NoteReply, signal: AbortSignal) => Promise<ReplyResult> | ReplyResult }): Promise<{ send: BridgeSend; dispose: () => void }> {
+export async function connectBridge(options: { endpoint: string; token: string; root: string; signal?: AbortSignal; onDisconnect?: () => void }): Promise<{ send: BridgeSend; dispose: () => void }> {
 	const match = /^127\.0\.0\.1:([1-9]\d{0,4})$/.exec(options.endpoint);
 	if (!match || Number(match[1]) > 65535) throw new Error("Invalid loopback bridge endpoint.");
 	if (!/^[a-f0-9]{64}$/.test(options.token)) throw new Error("Invalid bridge authentication configuration.");
@@ -62,8 +61,7 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 	const root = realpathSync.native(options.root);
 	const session = randomUUID();
 	const socket = createConnection({ host: "127.0.0.1", port: Number(match[1]) });
-	let ready = false, ended = false, next = 0, lastReply = 0;
-	const reverse = new Set<AbortController>();
+	let ready = false, ended = false, next = 0;
 	const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; cleanup: () => void }>();
 	let accept!: () => void, reject!: (error: Error) => void;
 	const connected = new Promise<void>((resolve, fail) => { accept = resolve; reject = fail; });
@@ -75,17 +73,6 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 			ready = true;
 			clearTimeout(timer);
 			accept();
-			return;
-		}
-		if (message.type === "note_reply") {
-			if (!options.onNoteReply || !keys(message, ["type", "session", "id", "args"]) || message.session !== session || !requestId(message.id) || message.id <= lastReply || reverse.size >= LIMIT) return wire.dispose();
-			lastReply = message.id;
-			const args = checkNoteReply(message.args), controller = new AbortController(); reverse.add(controller);
-			const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(TIMEOUT), ...(options.signal ? [options.signal] : [])]);
-			void Promise.resolve().then(() => { signal.throwIfAborted(); return options.onNoteReply!(args, signal); }).then((result) => {
-				if (!ended) wire.send({ type: "note_reply_result", session, id: message.id, result: checkReplyResult(result) });
-			}, (error) => { if (!ended) wire.send({ type: "note_reply_result", session, id: message.id, result: failure(String(error.message).slice(0, 4096)) }); })
-				.catch(() => wire.dispose()).finally(() => reverse.delete(controller));
 			return;
 		}
 		if (!keys(message, ["type", "session", "id", "result"]) || message.type !== "response" || message.session !== session || !requestId(message.id)) return wire.dispose();
@@ -102,7 +89,6 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 		reject(error);
 		for (const entry of pending.values()) { entry.cleanup(); entry.reject(error); }
 		pending.clear();
-		for (const controller of reverse) controller.abort(); reverse.clear();
 		if (ready) options.onDisconnect?.();
 	});
 	options.signal?.addEventListener("abort", abort, { once: true });
@@ -136,30 +122,18 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 }
 
 /** One listener/token per launched terminal; a valid replacement retires only that launch's previous owner. */
-export async function listenBridge(options: { root: string; editor: string; methods?: Record<string, BridgeMethod>; onConnect?: (owner: Owner) => void; onHandshake?: (owner: Owner) => void; onDisconnect?: (owner: Owner) => void; noteReplies?: boolean; onRepliesReady?: (owner: Owner) => void }) {
+export async function listenBridge(options: { root: string; editor: string; methods?: Record<string, BridgeMethod>; onConnect?: (owner: Owner) => void; onHandshake?: (owner: Owner) => void; onDisconnect?: (owner: Owner) => void }) {
 	const root = realpathSync.native(options.root);
 	if (!statSync(root).isDirectory()) throw new Error("Bridge workspace must be a directory.");
 	const methods = options.methods ?? {};
 	if (Object.keys(methods).some((method) => !METHODS.has(method))) throw new Error("Unsupported bridge capability.");
 	const token = randomBytes(32).toString("hex");
 	const sockets = new Set<Socket>();
-	let active: { id: string; dispose: () => void; reply: (args: NoteReply) => Promise<ReplyResult> } | undefined;
+	let active: { id: string; dispose: () => void } | undefined;
 	let disposed = false;
 	const server = createServer((socket) => {
 		sockets.add(socket);
-		let owner: Owner | undefined, negotiated = false, last = 0, replyReady = false, nextReply = 0;
-		const replies = new Map<number, { resolve: (result: ReplyResult) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
-		const noteReply = (args: NoteReply): Promise<ReplyResult> => {
-			if (!owner || !replyReady || lifetime.signal.aborted) return Promise.reject(new Error("This Pi session does not support note replies."));
-			if (replies.size >= LIMIT) return Promise.reject(new Error("Too many pending note replies."));
-			const id = ++nextReply;
-			return new Promise((resolve, reject) => {
-				const timer = setTimeout(() => { replies.delete(id); reject(new Error("Reply acknowledgement timed out. Text retained; retry uses the same reply identity.")); }, TIMEOUT);
-				replies.set(id, { resolve, reject, timer });
-				try { wire.send({ type: "note_reply", session: owner!.id, id, args: checkNoteReply(args) }); }
-				catch (error) { clearTimeout(timer); replies.delete(id); reject(error); }
-			});
-		};
+		let owner: Owner | undefined, negotiated = false, last = 0;
 		const lifetime = new AbortController();
 		const pending = new Map<number, { controller: AbortController; timer: ReturnType<typeof setTimeout> }>();
 		const timer = setTimeout(() => wire.dispose(), TIMEOUT);
@@ -177,7 +151,7 @@ export async function listenBridge(options: { root: string; editor: string; meth
 				if (active?.id === message.session) return wire.dispose();
 				active?.dispose();
 				owner = { id: message.session, root: project, signal: lifetime.signal };
-				active = { id: owner.id, dispose: wire.dispose, reply: noteReply };
+				active = { id: owner.id, dispose: wire.dispose };
 				clearTimeout(timer);
 				wire.send({ type: "ready", session: owner.id });
 				options.onConnect?.(owner);
@@ -185,12 +159,6 @@ export async function listenBridge(options: { root: string; editor: string; meth
 			}
 			if (message.session !== owner.id || !requestId(message.id)) return wire.dispose();
 			const id = message.id;
-			if (message.type === "note_reply_result") {
-				if (!replyReady || !keys(message, ["type", "session", "id", "result"])) return wire.dispose();
-				const result = checkReplyResult(message.result), entry = replies.get(id);
-				if (entry) { replies.delete(id); clearTimeout(entry.timer); entry.resolve(result); }
-				return;
-			}
 			if (message.type === "cancel" && keys(message, ["type", "session", "id"])) {
 				const entry = pending.get(id);
 				if (entry) { pending.delete(id); clearTimeout(entry.timer); entry.controller.abort(); }
@@ -206,15 +174,11 @@ export async function listenBridge(options: { root: string; editor: string; meth
 				}
 				const first = !negotiated;
 				negotiated = true;
-				reply({ version: 2, editor: options.editor, capabilities: [...Object.keys(methods), ...(options.noteReplies ? ["reply_enable"] : [])] });
+				reply({ version: 2, editor: options.editor, capabilities: Object.keys(methods) });
 				if (first) options.onHandshake?.(owner);
 				return;
 			}
 			if (!negotiated) return reply(failure("Handshake required."));
-			if (message.method === "reply_enable" && options.noteReplies) {
-				if (!object(message.args) || !keys(message.args, ["version"]) || message.args.version !== 2) return reply(failure("Invalid reply negotiation."));
-				replyReady = true; reply({ ok: true }); options.onRepliesReady?.(owner); return;
-			}
 			if (!Object.hasOwn(methods, message.method)) return reply(failure("Unsupported bridge method."));
 			if (pending.size >= LIMIT) return reply(failure("Too many pending bridge requests."));
 			const controller = new AbortController();
@@ -242,7 +206,6 @@ export async function listenBridge(options: { root: string; editor: string; meth
 			lifetime.abort();
 			for (const entry of pending.values()) { clearTimeout(entry.timer); entry.controller.abort(); }
 			pending.clear();
-			for (const entry of replies.values()) { clearTimeout(entry.timer); entry.reject(new Error("The note's Pi session disconnected. Reply text retained.")); } replies.clear();
 			if (owner) {
 				if (active?.id === owner.id) active = undefined;
 				options.onDisconnect?.(owner);
@@ -259,10 +222,6 @@ export async function listenBridge(options: { root: string; editor: string; meth
 	if (!address || typeof address === "string") throw new Error("Bridge listener unavailable.");
 	return {
 		endpoint: `127.0.0.1:${address.port}`, token,
-		noteReply(ownerId: string, args: NoteReply) {
-			if (!active || active.id !== ownerId) return Promise.reject(new Error("The note's Pi session is no longer connected."));
-			return active.reply(args);
-		},
 		dispose() {
 			if (disposed) return;
 			disposed = true;

@@ -80,7 +80,7 @@ export function presentationHost() {
 			async showQuickPick(items: any[]) { return items[state.pick]; },
 		},
 	} as unknown as typeof VSCode;
-	return { ...base, host, docs, document, threads, styles, shown, contexts, editors, state, events: { edits, closed, visible, active, files },
+	return { ...base, baseState: base.state, host, docs, document, threads, styles, shown, contexts, editors, state, events: { edits, closed, visible, active, files },
 		change(doc: ReturnType<typeof document>, offset: number, length: number, text: string) {
 			const range = { start: doc.positionAt(offset), end: doc.positionAt(offset + length) };
 			doc.text = doc.text.slice(0, offset) + text + doc.text.slice(offset + length); doc.version++; doc.isDirty = true;

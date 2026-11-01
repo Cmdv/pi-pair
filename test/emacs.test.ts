@@ -69,8 +69,13 @@ test("standalone Emacs bridge: launch argv, authentication, dirty aliases, sourc
 	assert.deepEqual(state.buffers.map((buffer: any) => [buffer.open, buffer.modified]), [[true, true], [true, true], [true, true]]);
 	assert.deepEqual(await first.send("show", { ranges: [{ path: "code.txt", start_line: 2, end_line: 3 }] }), { ok: true });
 	await until(() => json("state.json")?.overlays === 1);
-	assert.deepEqual(await first.send("clear", { ids: ["unknown"] }), { ok: true });
-	assert.equal((await first.send("clear", { ids: ["duplicate", "duplicate"] }) as any).ok, false);
+	for (const args of [{ ids: ["unknown"] }, { ids: ["duplicate", "duplicate"] }, { all: false }, { all: true, ids: [] }]) {
+		assert.equal((await first.send("clear", args) as any).ok, false);
+	}
+	assert.deepEqual(await first.send("clear", { all: true }), { ok: true });
+	await until(() => json("state.json")?.overlays === 0);
+	assert.deepEqual(await first.send("show", { ranges: [{ path: "code.txt", start_line: 2, end_line: 3 }] }), { ok: true });
+	await until(() => json("state.json")?.overlays === 1);
 	assert.equal((await first.send("show", { ranges: [{ path: "../escape", start_line: 1, end_line: 1 }] }) as any).ok, false);
 	const id = randomUUID(), file = join(outside, "external.txt");
 	const diff = { phase: "proposal", id, request: 1, task: "Task 4", partial: false, files: [{ path: file, before: "heading\nbefore\ntail\n", after: "heading\nafter\ntail\n", why: "A proposed change" }] };

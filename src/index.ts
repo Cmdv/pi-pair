@@ -3,10 +3,7 @@ import { realpathSync } from "node:fs";
 import { relative } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { withLineCount } from "./lines.ts";
-import { noteReplies } from "./note-replies.ts";
-import { openGuidance } from "./core/notes.ts";
 import { contentText } from "./core/conversation.ts";
-import { displayTitle } from "./core/store.ts";
 import { registerCommand } from "./command.ts";
 import { within } from "./effects.ts";
 import { landing } from "./permissions/path/target.ts";
@@ -37,16 +34,7 @@ export default function (pi: ExtensionAPI) {
 		shell.active = true; enableTools(true);
 		try { permissions.config(ctx).initialize(); }
 		catch (error) { ctx.ui.notify(`Pair could not create its permission config; missing rules still ask. ${String(error)}`, "warning"); }
-		const replies = noteReplies({
-			scope: () => JSON.stringify([ctx.sessionManager.getSessionId(), shell.subject ?? ""]), plan: () => shell.subject ?? null,
-			busy: () => !ctx.isIdle() || shell.queue.length > 0 || shell.checking,
-			note: (id) => shell.subject ? shell.work(ctx.cwd).notes[id] : undefined,
-			send: (reply, note) => { shell.replies.set(reply, { subject: shell.subject, task: note.task, note: note.id }); pi.sendUserMessage(reply, { expandPromptTemplates: false }); },
-			check: (id, group, signal) => { const notes = Object.values(shell.work(ctx.cwd).notes); return shell.checkNotes(ctx, group ? openGuidance(notes, notes.find((note) => note.id === id)?.group ?? 0).map((note) => note.id) : [id], signal); },
-			done: (id, done, signal) => shell.markDone(ctx, id, done, signal), dismiss: (id, signal) => shell.dismissNote(ctx, id, signal),
-		});
-		const receiveReply = shell.receiveNote = (value, signal) => shell.active ? replies(value, signal) : Promise.resolve({ ok: false, error: "Pair is stopped. Use /pair:start before working with notes." });
-		shell.editor.connect(ctx, { version: pkg.version, receiveReply, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
+		shell.editor.connect(ctx, { version: pkg.version, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
 		void shell.editor.connection.then(view.refresh);
 		void shell.returnCheck(ctx);
 	}
@@ -56,9 +44,9 @@ export default function (pi: ExtensionAPI) {
 		permissions.reset();
 		const checking = shell.runs.serving;
 		if (checking?.codeCheck) void shell.finishLessonCode(ctx, checking, true).catch(view.error);
-		shell.settled(ctx, true); shell.runs.clear(); shell.queue.clear(); shell.replies.clear(); shell.nextInput = undefined;
+		shell.settled(ctx, true); shell.runs.clear(); shell.queue.clear(); shell.nextInput = undefined;
 		shell.active = shell.on = false; shell.checking = false; shell.generation++; startingUser = undefined;
-		view.stop(); shell.editor.reset(); shell.receiveNote = undefined;
+		view.stop(); shell.editor.reset();
 		enableTools(false); sync(ctx); shell.persist();
 	}
 	pi.on("session_start", (_event, ctx) => {
@@ -67,7 +55,7 @@ export default function (pi: ExtensionAPI) {
 		if (ctx.mode === "tui" && pi.getFlag("pair") === true) view.show();
 		sync(ctx);
 	});
-	pi.on("session_tree", (_event, ctx) => { startingUser = undefined; permissions.reset(false); shell.editor.reset(); shell.receiveNote = undefined; shell.restore(ctx); enableTools(false); view.attach(ctx); sync(ctx); });
+	pi.on("session_tree", (_event, ctx) => { startingUser = undefined; permissions.reset(false); shell.editor.reset(); shell.restore(ctx); enableTools(false); view.attach(ctx); sync(ctx); });
 	pi.on("session_shutdown", () => { unsubscribePermissions(); permissions.reset(); view.dispose(); shell.runs.clear(); shell.queue.clear(); shell.editor.reset(); });
 	pi.on("ui_prompt_start", () => { if (shell.active) view.dialog(true); });
 	pi.on("ui_prompt_end", () => { if (shell.active) view.dialog(false); });
@@ -86,13 +74,11 @@ export default function (pi: ExtensionAPI) {
 	pi.on("input", (event, ctx) => {
 		if (!shell.active) return;
 		if (event.source !== "extension" && view.typed(event.text)) return { action: "handled" as const };
-		const scoped = shell.replies.get(event.text); shell.replies.delete(event.text);
 		const queued = shell.nextInput; shell.nextInput = undefined;
-		const channel = shell.entry(ctx.cwd)?.kind === "lesson" ? "learn" : "work";
-		const target: Home = scoped ? { key: channel, label: `${channel === "work" ? "Work" : "Lesson"} · ${shell.entry(ctx.cwd) ? displayTitle(shell.entry(ctx.cwd)!) : "Work"}`, place: channel } : queued?.home ?? (shell.on ? view.home() : TALK);
-		if (!shell.on && !scoped && !queued) { shell.route(TALK); return; }
-		const purpose = queued?.purpose ?? shell.purposeFor(ctx.cwd, target), scope = scoped ?? queued?.scope ?? shell.scopeFor(ctx.cwd, target, purpose);
-		if (!scoped && ["work", "guide"].includes(purpose) && view.beforeWork(() => {
+		const target: Home = queued?.home ?? (shell.on ? view.home() : TALK);
+		if (!shell.on && !queued) { shell.route(TALK); return; }
+		const purpose = queued?.purpose ?? shell.purposeFor(ctx.cwd, target), scope = queued?.scope ?? shell.scopeFor(ctx.cwd, target, purpose);
+		if (["work", "guide"].includes(purpose) && view.beforeWork(() => {
 			shell.nextInput = { home: target, purpose: shell.purposeFor(ctx.cwd, target), scope };
 			pi.sendUserMessage(event.images?.length ? [{ type: "text", text: event.text }, ...event.images] : event.text, { expandPromptTemplates: true });
 		}, () => {

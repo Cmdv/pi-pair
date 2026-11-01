@@ -1,15 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Pi Pair terminal bridge v2 envelopes",
-  "$comment": "One UTF-8 JSON object per length-prefixed frame. Payloads use v2.schema.json; note actions use replies.schema.json.",
+  "$comment": "One UTF-8 JSON object per length-prefixed frame. Payloads use v2.schema.json. Decisions and note conversations stay in Pi.",
   "oneOf": [
     { "$ref": "#/$defs/hello" },
     { "$ref": "#/$defs/ready" },
     { "$ref": "#/$defs/request" },
     { "$ref": "#/$defs/response" },
-    { "$ref": "#/$defs/cancel" },
-    { "$ref": "#/$defs/noteReply" },
-    { "$ref": "#/$defs/noteReplyResult" }
+    { "$ref": "#/$defs/cancel" }
   ],
   "$defs": {
     "session": { "type": "string", "pattern": "^[a-f0-9-]{36}$" },
@@ -54,16 +52,6 @@
       },
       "required": ["type", "session", "id", "result"],
       "additionalProperties": false
-    },
-    "noteReply": {
-      "type": "object", "additionalProperties": false,
-      "properties": { "type": { "const": "note_reply" }, "session": { "$ref": "#/$defs/session" }, "id": { "$ref": "#/$defs/id" }, "args": { "$ref": "replies.schema.json#/$defs/request" } },
-      "required": ["type", "session", "id", "args"]
-    },
-    "noteReplyResult": {
-      "type": "object", "additionalProperties": false,
-      "properties": { "type": { "const": "note_reply_result" }, "session": { "$ref": "#/$defs/session" }, "id": { "$ref": "#/$defs/id" }, "result": { "$ref": "replies.schema.json#/$defs/result" } },
-      "required": ["type", "session", "id", "result"]
     },
     "cancel": {
       "type": "object",

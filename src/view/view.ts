@@ -216,7 +216,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				store.removeEntry(cwd, item.id);
 				if (shell.subject !== item.id) return;
 				shell.generation++; shell.subject = shell.selection = undefined;
-				shell.runs.clear(); shell.replies.clear(); shell.ledger.clear(); shell.returned = undefined; shell.nextInput = undefined;
+				shell.runs.clear(); shell.ledger.clear(); shell.returned = undefined; shell.nextInput = undefined;
 				shell.persist();
 				s.task = s.noteId = undefined; s.visited = {}; s.sel = {}; s.listing = {}; s.open.clear();
 				s.noteViewport?.view.setScrollbar("hidden"); s.noteViewport = undefined;

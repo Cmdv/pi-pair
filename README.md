@@ -586,7 +586,7 @@ complete a task. After refusal, the model cannot send further editor presentatio
 | --- | --- |
 | Pi terminal | Pair, Specs, questions and normal guarded source tools; no unsaved-buffer visibility without a configured editor. |
 | [Emacs add-on](editors/emacs/README.md) | Separate add-on for [pi.el](https://github.com/Cmdv/pi.el) 0.2.0+, Emacs 29.1+; RPC questions, buffer safety, highlights and notes. |
-| [VS Code companion preview](editors/vscode/README.md) | Pi terminal plus **Pi Pair: Start**; file opening, unsaved-buffer checks, native highlights and a lower pane listing the requests that left notes and each request's notes, wrapped explanations and note replies; each note is also a native comment, open only while you look at it. Dirty/uncheckable buffers block guarded writes. |
+| [VS Code companion preview](editors/vscode/README.md) | Pi terminal plus **Pi Pair: Start**; project-confined source navigation, current-source focus, unsaved-buffer checks, native highlights and read-only diffs. Notes, conversations and learning stay in Pi; no locations webview or comment/reply frontend. Dirty/uncheckable buffers block guarded writes. |
 | [Zed](editors/zed/README.md) | Planned, not verified support. |
 
 An ordinary integrated terminal does not discover its editor. RPC frontends

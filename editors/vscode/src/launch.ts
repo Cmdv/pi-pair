@@ -6,7 +6,6 @@ import { documentMethods } from "./documents.ts";
 import { sizeTerminalSplit, type EditorLayout } from "./layout.ts";
 import { diffMethods } from "./diff.ts";
 import { presentationMethods } from "./presentation.ts";
-import type { replyInputs } from "./reply.ts";
 
 const OPTION_META_DECLINED = "piPair.macOptionIsMetaDeclined";
 
@@ -37,7 +36,7 @@ export async function promptDiffView(vscode: typeof VSCode, memento: VSCode.Meme
 	} else if (choice === "Don't ask again") await memento.update(DIFF_VIEW_DECLINED, true);
 }
 
-export async function startPairTerminal(vscode: typeof VSCode, launches: Map<VSCode.Terminal, VSCode.Disposable>, signal?: AbortSignal, sharedPresentation?: ReturnType<typeof presentationMethods>, replies?: ReturnType<typeof replyInputs>): Promise<void> {
+export async function startPairTerminal(vscode: typeof VSCode, launches: Map<VSCode.Terminal, VSCode.Disposable>, signal?: AbortSignal, sharedPresentation?: ReturnType<typeof presentationMethods>): Promise<void> {
 	const checkLaunch = () => {
 		signal?.throwIfAborted();
 		if (!vscode.workspace.isTrusted) throw new Error("Trust this workspace before starting Pi Pair.");
@@ -80,9 +79,7 @@ export async function startPairTerminal(vscode: typeof VSCode, launches: Map<VSC
 	let timer: ReturnType<typeof setTimeout> | undefined, disposed = false, connected = false;
 	const diffs = diffMethods(vscode), presentation = sharedPresentation ?? presentationMethods(vscode);
 	const bridge = await listenBridge({ root, editor: `VS Code ${vscode.version}`, methods: { ...documentMethods(vscode), ...diffs.methods, ...presentation.methods },
-		noteReplies: !!replies,
-		onRepliesReady: (owner) => replies?.connect(owner, (args) => bridge.noteReply(owner.id, args)),
-		onDisconnect: (owner) => { diffs.disconnect(owner); presentation.disconnect(owner); replies?.disconnect(owner); }, onHandshake: () => {
+		onDisconnect: (owner) => { diffs.disconnect(owner); presentation.disconnect(owner); }, onHandshake: () => {
 			connected = true;
 			clearTimeout(timer);
 		},
@@ -91,7 +88,7 @@ export async function startPairTerminal(vscode: typeof VSCode, launches: Map<VSC
 	signal?.addEventListener("abort", dispose, { once: true });
 	try {
 		checkLaunch();
-		// Activate the actual source group, not a terminal or navigator that currently has focus.
+		// Activate the actual source group, not a terminal that currently has focus.
 		const source = vscode.window.activeTextEditor ?? vscode.window.visibleTextEditors[0];
 		if (source) await vscode.window.showTextDocument(source.document, { viewColumn: source.viewColumn, selection: source.selection });
 		await vscode.commands.executeCommand("workbench.action.newGroupRight");
@@ -113,7 +110,7 @@ export async function startPairTerminal(vscode: typeof VSCode, launches: Map<VSC
 		timer = setTimeout(() => {
 			void Promise.resolve(vscode.window.showWarningMessage(`Pi ${version} was verified, but the Pair backend has not connected. Check that the current Pair backend is installed/enabled in Pi. Retry opens a fresh terminal and leaves the existing session alone.`, "Retry"))
 				.then((action) => {
-					if (action === "Retry" && !disposed && !connected) return startPairTerminal(vscode, launches, signal, sharedPresentation, replies);
+					if (action === "Retry" && !disposed && !connected) return startPairTerminal(vscode, launches, signal, sharedPresentation);
 				}).catch((error) => { if (!disposed) void vscode.window.showErrorMessage(`Pi Pair: ${(error as Error).message}`); });
 		}, 15000);
 	} catch (error) { dispose(); throw error; }

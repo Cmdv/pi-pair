@@ -1,353 +1,75 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "pi-pair v2 payloads (select a $defs entry for the method and direction)",
+  "title": "pi-pair v2 source-and-diff payloads (select a $defs entry)",
   "$defs": {
     "handshakeRequest": {
       "type": "object",
-      "properties": {
-        "version": {
-          "const": 2
-        },
-        "coreVersion": {
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "required": [
-        "version",
-        "coreVersion"
-      ],
-      "additionalProperties": false
+      "properties": { "version": { "const": 2 }, "coreVersion": { "type": "string", "minLength": 1 } },
+      "required": ["version", "coreVersion"], "additionalProperties": false
     },
     "handshakeReply": {
       "type": "object",
       "properties": {
-        "version": {
-          "const": 2
-        },
-        "editor": {
-          "type": "string",
-          "minLength": 1
-        },
-        "capabilities": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "uniqueItems": true
-        },
-        "showWhenOff": {
-          "type": "boolean",
-          "$comment": "The developer's choice to keep pair_show_code while pairing is off; default false."
-        }
+        "version": { "const": 2 }, "editor": { "type": "string", "minLength": 1 },
+        "capabilities": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
       },
-      "required": [
-        "version",
-        "editor",
-        "capabilities"
-      ],
-      "additionalProperties": false
+      "required": ["version", "editor", "capabilities"], "additionalProperties": false
     },
-    "annotateRequest": {
+    "range": {
       "type": "object",
-      "$comment": "Also require end_line >= start_line. The adapter validates the range in the current buffer and resolves paths within the project, including symlinks.",
+      "$comment": "Also require end_line >= start_line; validate current document bounds and resolved project containment.",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "path": {
-          "type": "string",
-          "pattern": "^(?!\\.\\.?(/|$))[^/\\\\:\\u0000-\\u001f]+(/(?!\\.\\.?(/|$))[^/\\\\:\\u0000-\\u001f]+)*(?![\\s\\S])"
-        },
-        "start_line": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9007199254740991
-        },
-        "end_line": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9007199254740991
-        },
-        "note": {
-          "type": "string",
-          "pattern": "\\S"
-        },
-        "kind": {
-          "const": "note"
-        }
+        "path": { "type": "string", "pattern": "^(?!\\.\\.?(/|$))[^/\\\\:\\u0000-\\u001f]+(/(?!\\.\\.?(/|$))[^/\\\\:\\u0000-\\u001f]+)*(?![\\s\\S])" },
+        "start_line": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "end_line": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
       },
-      "required": [
-        "id",
-        "path",
-        "start_line",
-        "end_line",
-        "note",
-        "kind"
-      ],
-      "additionalProperties": false
+      "required": ["path", "start_line", "end_line"], "additionalProperties": false
     },
     "showRequest": {
       "type": "object",
-      "$comment": "Temporary highlights without notes; each range also requires end_line >= start_line.",
-      "properties": {
-        "ranges": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "$ref": "#/$defs/annotateRequest/properties/path"
-              },
-              "start_line": {
-                "$ref": "#/$defs/annotateRequest/properties/start_line"
-              },
-              "end_line": {
-                "$ref": "#/$defs/annotateRequest/properties/end_line"
-              }
-            },
-            "required": [
-              "path",
-              "start_line",
-              "end_line"
-            ],
-            "additionalProperties": false
-          }
-        }
-      },
-      "required": [
-        "ranges"
-      ],
-      "additionalProperties": false
+      "properties": { "ranges": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/range" } } },
+      "required": ["ranges"], "additionalProperties": false
     },
-    "presentRequest": {
-      "type": "object",
-      "properties": {
-        "annotations": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/$defs/annotateRequest"
-          }
-        }
-      },
-      "required": [
-        "annotations"
-      ],
-      "additionalProperties": false
-    },
-    "pairFocusRequest": {
-      "type": "object",
-      "properties": { "navigation": { "type": "boolean" } },
-      "required": ["navigation"],
-      "additionalProperties": false
+    "clearRequest": {
+      "type": "object", "properties": { "all": { "const": true } },
+      "required": ["all"], "additionalProperties": false
     },
     "openRequest": {
       "type": "object",
-      "$comment": "Open an actual project file without taking chat focus or reverting a modified buffer.",
-      "properties": {
-        "path": {
-          "$ref": "#/$defs/annotateRequest/properties/path"
-        }
-      },
-      "required": [
-        "path"
-      ],
-      "additionalProperties": false
+      "properties": { "path": { "$ref": "#/$defs/range/properties/path" } },
+      "required": ["path"], "additionalProperties": false
     },
-    "openLocationRequest": {
-      "$comment": "Explicit user navigation: focus the real source editor at this inclusive range, without reverting modified text. Requires the open_location capability.",
-      "$ref": "#/$defs/showRequest/properties/ranges/items"
+    "openLocationRequest": { "$ref": "#/$defs/range" },
+    "pairFocusRequest": {
+      "type": "object", "properties": { "navigation": { "type": "boolean" } },
+      "required": ["navigation"], "additionalProperties": false
     },
     "bufferStateRequest": {
       "type": "object",
       "properties": {
         "paths": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/annotateRequest/properties/path"
-              },
-              {
-                "type": "string",
-                "pattern": "^(?![\\s\\S]*[\\u0000-\\u001f])(?:/|[A-Za-z]:[/\\\\]|\\\\\\\\[^\\\\/]+[\\\\/][^\\\\/]+)[\\s\\S]*(?![\\s\\S])"
-              }
-            ]
-          }
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": { "anyOf": [
+            { "$ref": "#/$defs/range/properties/path" },
+            { "type": "string", "pattern": "^(?![\\s\\S]*[\\u0000-\\u001f])(?:/|[A-Za-z]:[/\\\\]|\\\\\\\\[^\\\\/]+[\\\\/][^\\\\/]+)[\\s\\S]*(?![\\s\\S])" }
+          ] }
         }
       },
-      "required": [
-        "paths"
-      ],
-      "additionalProperties": false
+      "required": ["paths"], "additionalProperties": false
     },
     "bufferStateReply": {
-      "type": "object",
-      "$comment": "One entry per requested path, in request order. Never opens a file.",
+      "type": "object", "$comment": "One entry per requested path, in order. Never opens a file.",
       "properties": {
-        "ok": {
-          "const": true
-        },
+        "ok": { "const": true },
         "buffers": {
-          "type": "array",
-          "items": {
+          "type": "array", "items": {
             "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "open": {
-                "type": "boolean"
-              },
-              "modified": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "path",
-              "open",
-              "modified"
-            ],
-            "additionalProperties": false
+            "properties": { "path": { "type": "string" }, "open": { "type": "boolean" }, "modified": { "type": "boolean" } },
+            "required": ["path", "open", "modified"], "additionalProperties": false
           }
         }
       },
-      "required": [
-        "ok",
-        "buffers"
-      ],
-      "additionalProperties": false
-    },
-    "askRequest": {
-      "type": "object",
-      "$comment": "Waits for the developer, without a timeout: a tab per question, then Submit.",
-      "properties": {
-        "title": {
-          "type": "string",
-          "minLength": 1
-        },
-        "questions": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 5,
-          "items": {
-            "type": "object",
-            "properties": {
-              "label": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 16
-              },
-              "closed": {
-                "type": "boolean"
-              },
-              "question": {
-                "type": "string",
-                "minLength": 1
-              },
-              "options": {
-                "type": "array",
-                "maxItems": 5,
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
-            },
-            "required": [
-              "label",
-              "question",
-              "options"
-            ],
-            "additionalProperties": false
-          }
-        }
-      },
-      "required": [
-        "questions"
-      ],
-      "additionalProperties": false
-    },
-    "askReply": {
-      "type": "object",
-      "$comment": "One entry per question, in request order: null when skipped. Cancelling skips every question.",
-      "properties": {
-        "ok": {
-          "const": true
-        },
-        "answers": {
-          "type": "array",
-          "items": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "answer": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "typed": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "answer",
-                  "typed"
-                ],
-                "additionalProperties": false
-              }
-            ]
-          }
-        }
-      },
-      "required": [
-        "ok",
-        "answers"
-      ],
-      "additionalProperties": false
-    },
-    "clearRequest": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "ids": {
-              "type": "array",
-              "minItems": 1,
-              "uniqueItems": true,
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
-          },
-          "required": [
-            "ids"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "all": {
-              "const": true
-            }
-          },
-          "required": [
-            "all"
-          ],
-          "additionalProperties": false
-        }
-      ]
+      "required": ["ok", "buffers"], "additionalProperties": false
     },
     "diffFile": {
       "type": "object",
@@ -372,7 +94,7 @@
       "additionalProperties": false
     },
     "diffRequest": {
-      "$comment": "Read-only recorded changes or proposed edits; decisions stay in Pi. Absolute paths are valid only for proposals. Serialized payload is at most 900 KiB. The id is a snapshot identity, not an approval.",
+      "$comment": "Read-only snapshots. Absolute paths are valid only for proposals. Serialized payload <= 900 KiB. The id is not an approval.",
       "type": "object",
       "properties": {
         "phase": { "enum": ["review", "proposal"] },
@@ -388,83 +110,17 @@
           "path": { "type": "string", "pattern": "^(?!\\.\\.?(/|$))[^/\\\\:\\u0000-\\u001f]+(/(?!\\.\\.?(/|$))[^/\\\\:\\u0000-\\u001f]+)*(?![\\s\\S])" }
         } } } } }
       ],
-      "required": ["phase", "id", "request", "task", "partial", "files"],
-      "additionalProperties": false
+      "required": ["phase", "id", "request", "task", "partial", "files"], "additionalProperties": false
     },
     "diffCloseRequest": {
       "type": "object",
       "properties": { "id": { "type": "string", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$" } },
-      "required": ["id"],
-      "additionalProperties": false
-    },
-    "noteUpsert": {
-      "type": "object", "additionalProperties": false, "required": ["plan", "note"],
-      "properties": {
-        "plan": { "type": ["string", "null"], "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
-        "note": {
-          "type": "object", "additionalProperties": false,
-          "required": ["id", "kind", "path", "start_line", "end_line", "text", "group", "prompt", "done"],
-          "properties": {
-            "id": { "type": "string", "minLength": 1, "maxLength": 256 },
-            "kind": { "enum": ["guidance", "explain", "change"] },
-            "task": { "type": "string", "pattern": "^[0-9]+$" },
-            "path": { "$ref": "#/$defs/annotateRequest/properties/path" },
-            "start_line": { "$ref": "#/$defs/annotateRequest/properties/start_line" },
-            "end_line": { "$ref": "#/$defs/annotateRequest/properties/end_line" },
-            "text": { "type": "string", "pattern": "\\S" },
-            "group": { "$comment": "Orders the requests that left notes; 0: notes saved before groups.", "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-            "prompt": { "$comment": "What the request that left the note was called.", "type": "string", "pattern": "\\S", "maxLength": 256 },
-            "done": { "type": "boolean" }
-          }
-        }
-      }
-    },
-    "noteStatus": {
-      "type": "object", "additionalProperties": false, "required": ["plan", "id", "warning"],
-      "properties": {
-        "plan": { "$ref": "#/$defs/noteUpsert/properties/plan" },
-        "id": { "type": "string", "minLength": 1, "maxLength": 256 },
-        "warning": { "type": "string", "maxLength": 4096 }
-      }
-    },
-    "noteRemove": {
-      "type": "object", "additionalProperties": false, "required": ["plan", "ids"],
-      "properties": {
-        "plan": { "$ref": "#/$defs/noteUpsert/properties/plan" },
-        "ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
-      }
+      "required": ["id"], "additionalProperties": false
     },
     "reply": {
       "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "ok": {
-              "const": true
-            }
-          },
-          "required": [
-            "ok"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "ok": {
-              "const": false
-            },
-            "error": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "ok",
-            "error"
-          ],
-          "additionalProperties": false
-        }
+        { "type": "object", "properties": { "ok": { "const": true } }, "required": ["ok"], "additionalProperties": false },
+        { "type": "object", "properties": { "ok": { "const": false }, "error": { "type": "string", "minLength": 1 } }, "required": ["ok", "error"], "additionalProperties": false }
       ]
     }
   }

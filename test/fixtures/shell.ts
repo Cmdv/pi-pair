@@ -54,9 +54,9 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
 	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>();
 	const ok = { ok: true };
-	let owner = "", ready = () => {};
-	const repliesReady = editor ? new Promise<void>((resolve) => { ready = resolve; }) : Promise.resolve();
-	const bridge = editor ? await listenBridge({ root: cwd, editor: "fixture", noteReplies: true, onConnect: (connected) => { owner = connected.id; state.connections++; }, onDisconnect: () => { state.disconnects++; }, onRepliesReady: () => ready(), methods: {
+	let ready = () => {};
+	const editorReady = editor ? new Promise<void>((resolve) => { ready = resolve; }) : Promise.resolve();
+	const bridge = editor ? await listenBridge({ root: cwd, editor: "fixture", onConnect: () => { state.connections++; }, onDisconnect: () => { state.disconnects++; }, onHandshake: () => ready(), methods: {
 		...(bufferState ? { buffer_state: async (args: any) => { await state.bridgeGate("buffer_state", args); return { ok: true, buffers: args.paths.map((path: string) => ({ path, open: true, modified: state.dirty })) }; } } : {}),
 		pair_focus: async (args: any) => { state.focus.push(args.navigation); return ok; },
 		show: async (args: any) => { state.views.push(["show", args]); return ok; },
@@ -65,7 +65,6 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		open_location: async (args: any) => { state.views.push(["open_location", args]); return ok; },
 		diff: async (args: any) => { state.views.push(["diff", args]); await state.bridgeGate("diff", args); return ok; },
 		diff_close: async (args: any) => { state.views.push(["diff_close", args]); await state.bridgeGate("diff_close", args); return ok; },
-		note_status: async () => ok, note_remove: async () => ok,
 	} }) : undefined;
 	if (bridge) { t.after(() => bridge.dispose()); process.env.PI_PAIR_BRIDGE_ENDPOINT = bridge.endpoint; process.env.PI_PAIR_BRIDGE_TOKEN = bridge.token; }
 	let comp: Component | undefined, dialog: Component | undefined, hidden = true, host: { dispose?(): void } | undefined, finishDialog: (() => void) | undefined;
@@ -156,7 +155,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		});
 	};
 	runtime.setRebindSession(bindSession);
-	await bindSession(); if (startPair && mode === "tui") await repliesReady;
+	await bindSession(); if (startPair && mode === "tui") await editorReady;
 	writeFileSync(join(cwd, "a.txt"), "before\n");
 	const key = (data: string) => { for (const listener of listeners) if (listener(data)?.consume) return true; if (dialog?.handleInput) { dialog.handleInput(data); return true; } return false; };
 	const compose = (width: number): string[] => {
@@ -193,12 +192,11 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 			const step: Step = async (signal) => { entered(); await (until === "abort" ? new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true })) : released); return then; };
 			return { step, entered: waiting, release: () => release() };
 		},
-		noteAction: async (args: object): Promise<any> => bridge!.noteReply(owner, args as any),
 		disconnect: () => bridge?.dispose(),
 		finishDialog: () => { finishDialog?.(); finishDialog = undefined; },
 	};
 	if (pairOn && mode === "tui") {
-		await h.command("/pair:start"); await repliesReady; key(KEY.focus);
+		await h.command("/pair:start"); await editorReady; key(KEY.focus);
 		if (seed) {
 			key(place === "plan" ? "p" : "w");
 			if (place !== "plan" && !overview) {
