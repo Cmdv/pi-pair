@@ -15,12 +15,20 @@ whole-snapshot save API.
 
 All paths are relative to the canonical project root:
 
-- `.pi/pi-pair/v1/state.json`: the sole authoritative envelope.
-- `.pi/pi-pair/v1/writer.lock`: process-owned nonce, never automatically stolen.
-- `.pi/pi-pair/v1/exports/plans/<plan-uuid>.md`: generated, non-authoritative.
+- `.pi/pi-pair/state.json`: the sole authoritative envelope.
+- `.pi/pi-pair/writer.lock`: process-owned nonce, never automatically stolen.
+- `.pi/pi-pair/exports/plans/<plan-uuid>.md`: generated, non-authoritative.
 
-This is the project's first, unreleased format. Only version 1 is accepted; no
-older store, alternate version directory or migration path is supported.
+This is the project's first, unreleased format. Its version is recorded as
+`"version": 1` inside the JSON, not in a directory name. Only this format is
+accepted; older stores and nested version directories are not loaded or migrated.
+
+The application does not move existing development data. To relocate a current
+version-1 workspace manually, first exit all Pi processes and back up the data,
+then move `state.json` and `exports/` up to `.pi/pi-pair/` without overwriting any
+existing destination. Keep the JSON version unchanged. Do not move a live
+`writer.lock`; handle any leftover lock using the explicit recovery procedure
+below.
 
 `Work.planId` is the only link. Plans own definitions, approval hashes and explicit
 acceptance/closure; Works own their profile, lifecycle, contexts, evidence and

@@ -61,7 +61,7 @@ function readRegular(path: string): string | undefined {
 }
 function planMarkdown(plan: PlanRecord): string {
 	return markdown({ version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), tasks: plan.tasks })
-		.replace("from plan.json", "from v1/state.json");
+		.replace("from plan.json", "from state.json");
 }
 function planAt(state: Workspace, token: PlanToken): PlanRecord {
 	const plan = state.plans[token.planId];
@@ -148,12 +148,12 @@ export class WorkspaceStore {
 	private releasing = false;
 	private readonly options: StoreOptions;
 	constructor(root: string, options: StoreOptions = {}) {
-		this.root = realpathSync(root); this.dir = join(this.root, ".pi", "pi-pair", "v1");
+		this.root = realpathSync(root); this.dir = join(this.root, ".pi", "pi-pair");
 		this.stateFile = join(this.dir, "state.json"); this.lockFile = join(this.dir, "writer.lock"); this.options = options;
 	}
 	private directories(create: boolean): boolean {
 		if (realpathSync(this.root) !== this.root) throw new Error("Canonical workspace target changed.");
-		for (const path of [join(this.root, ".pi"), join(this.root, ".pi", "pi-pair"), this.dir]) if (!directory(path, create)) return false;
+		for (const path of [join(this.root, ".pi"), this.dir]) if (!directory(path, create)) return false;
 		return true;
 	}
 	inspect(): Workspace | undefined {

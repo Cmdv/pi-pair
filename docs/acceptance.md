@@ -7,12 +7,13 @@ commit remain separate.
 
 ## Revision, environment and isolation
 
-Recorded **2026-11-02**, against checkout base **`4274a06`** plus the Task 8 dirty
-changes and the greenfield **v1 normalization** below. Implemented prerequisites
+Recorded **2026-11-02**, against checkout base **`430813f`** plus the flat-storage
+follow-up. The original Task 8 changes and greenfield **v1 normalization** are now
+in that base. Implemented prerequisites
 were checked in the current source, not inferred from approved briefs: workspace
 storage/runtime, unified profiles, existing learning engines, independent
 collections/routes and the guarded append coordinator.
-Task 7 is committed at that base; Task 6 is `c49bc6f`, Task 5 `4e30078`.
+Task 7 is `4274a06`, Task 6 is `c49bc6f`, Task 5 is `4e30078`.
 
 Relevant runtime changes and format normalization:
 
@@ -24,11 +25,15 @@ Relevant runtime changes and format normalization:
 - `src/index.ts`: a later queued Run no longer blocks replay of an earlier queued
   input. Captured-binding refusal still precedes delivery; no authority refresh.
 - The current workspace is the first, unreleased **version-1** envelope at
-  `.pi/pi-pair/v1/state.json`; the editor bridge's hello and capability handshake
+  `.pi/pi-pair/state.json`; the editor bridge's hello and capability handshake
   also use **version 1**, with payloads in `protocol/v1.schema.json`. Unsupported
   versions fail closed. The unused combined-record store and its three tests were
   removed; pure Plan/Work algorithm projections remain. Existing development
   records were left untouched: no fallback reader, conversion or migration.
+- The flat-storage follow-up removes the version directory, retains JSON
+  `"version": 1`, and tests that manually relocated records preserve all identities
+  and evidence. Nested version directories are neither loaded nor rewritten;
+  root/managed-directory symlink, locking and publication checks remain in place.
 - Current-contract fixtures and cross-feature tests, public docs and the backend
   documentation file list. No dependency version or lockfile change. Restart Pi
   and reload the updated editor companion together before live walkthroughs.
@@ -59,8 +64,8 @@ persistent evidence record. No test count from an older design is a requirement.
 
 | Artifact | Command / observed result |
 | --- | --- |
-| **A22** | After v1 normalization, under verified Node **v22.19.0**, `npm run check` passed; `npm test` passed **651/651**, 0 failed/cancelled/skipped, **82519.310583 ms**. Logs: `/tmp/pi-pair-v1-node22-check.log`, `/tmp/pi-pair-v1-node22-tests.log`. |
-| **A26** | After v1 normalization, under Node **v26.5.1**, `npm run check` passed; `npm test` passed **651/651**, 0 failed/cancelled/skipped, **74513.715167 ms**. Logs: `/tmp/pi-pair-v1-node26-check.log`, `/tmp/pi-pair-v1-node26-tests.log`. |
+| **A22** | After flattening storage paths, under verified Node **v22.19.0**, `npm run check` passed; `npm test` passed **651/651**, 0 failed/cancelled/skipped, **83716.975125 ms**. Logs: `/tmp/pi-pair-flat-node22-check.log`, `/tmp/pi-pair-flat-node22-tests.log`. |
+| **A26** | After flattening storage paths, under Node **v26.5.1**, `npm run check` passed; `npm test` passed **651/651**, 0 failed/cancelled/skipped, **73723.709708 ms**. Logs: `/tmp/pi-pair-flat-node26-check.log`, `/tmp/pi-pair-flat-node26-tests.log`. |
 | **P** | Backend documentation manifest/artifact inspection is recorded below. No registry publication or new installed-host live acceptance is implied. |
 | **D** | Final documentation/link/whitespace review is recorded below. Tests do not themselves verify prose or live usability. |
 
@@ -174,23 +179,27 @@ The test count changed because obsolete fixtures were replaced, not to meet an
 inherited numerical baseline. The subsequent v1 normalization removed three
 unused combined-store tests and added one strict wire-version regression,
 leaving **651**. Its first focused run found only a new test's non-canonical macOS
-`/var` path expectation; using the store's canonical root corrected it. A22/A26
-are fresh full runs after that correction, including Emacs and composed VS Code
-bridge checks, not inherited results.
+`/var` path expectation; using the store's canonical root corrected it. Both
+post-normalization full runs passed 651/651. The subsequent flat-path change
+replaced the removed directory level's symlink case with a manual-relocation
+regression, so the total remains **651**. Its focused storage/runtime suite passed
+**66/66** (`/tmp/pi-pair-flat-focused-tests.log`). A22/A26 are fresh full runs after
+flattening, including Emacs and composed VS Code bridge checks, not inherited
+results.
 
 ## Package and documentation checks
 
 **P — Passed, artifact inspection.** Ran `npm pack --json --ignore-scripts
 --pack-destination "$PACK_DIR"` into a temporary directory and inspected the real
 archive: **164 entries**, **22 required public files present**, **0 missing** and
-**0 forbidden development/private artifacts**. The seven newly listed Work/Plan
+**0 forbidden development/private artifacts**. The seven Work/Plan
 contract, storage/runtime/setup, learning/navigation/shared-append guides are
 included. Local Pair/Git data, dependencies/tests, experimental UI, VSIX/bundle/log
 files, handoff/smoke files and the local permission-freeze investigation are not.
 Archive metadata and its temporary location are recorded in
-`/tmp/pi-pair-v1-pack.json` and `/tmp/pi-pair-v1-pack-directory.txt`.
-The current archive includes `protocol/v1.schema.json` and no retired schema or
-combined-record storage module.
+`/tmp/pi-pair-flat-pack.json` and `/tmp/pi-pair-flat-pack-directory.txt`.
+The current archive includes `protocol/v1.schema.json` and the flat workspace
+storage path, with no retired schema or combined-record storage module.
 The archive is regenerated after this evidence entry; its size/digest stay in
 external metadata to avoid a self-referential ledger hash.
 
@@ -201,7 +210,9 @@ code fences, `git diff --check` and `git diff --cached --check`: no errors.
 External URLs were not fetched. No backend install, registry release or
 installed-host walkthrough is claimed by P or D.
 
-**V — Passed, VS Code build/transport artifact checks.** Ran the companion's
+**V — Passed, prior v1-normalization VS Code artifact checks.** The editor
+transport is unchanged by the backend-only flat-path follow-up; these artifact
+checks were not rerun for that follow-up. Ran the companion's
 `check`, `build` and `package -- --out <temporary-path>` scripts. The **19-entry**
 VSIX's emitted CommonJS bridge uses v1 for authentication and handshake; an
 isolated loopback round trip with the current backend accepted v1, rejected an

@@ -209,12 +209,13 @@ headless and one-editor results never establish all-platform live acceptance.
 
 ## Saved records and privacy
 
-The authoritative project envelope is **`.pi/pi-pair/v1/state.json`**. Plan and
+The authoritative project envelope is **`.pi/pi-pair/state.json`**. Plan and
 Work UUIDs are independent; `Work.planId` is the only relationship. Generated
-`.pi/pi-pair/v1/exports/plans/<plan-uuid>.md` is never imported. A shared writer
+`.pi/pi-pair/exports/plans/<plan-uuid>.md` is never imported. A shared writer
 lease and atomic whole-envelope replacement publish narrow deltas; dirty exports
 are not overwritten. See [Storage](docs/workspace-storage.md) for locking and
-filesystem limits. Invalid records are not silently reset.
+filesystem limits. The JSON contains the format version; there is no versioned
+storage directory. Invalid records are not silently reset.
 
 Owned dialogue, notes, reports and authentic learning evidence survive without
 the originating native Pi file. Restoring display provenance never restores live

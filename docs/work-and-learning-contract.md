@@ -59,7 +59,7 @@ Use one new authoritative envelope rather than splitting live relationships over
 several mutable files:
 
 ```text
-<canonical-project>/.pi/pi-pair/v1/
+<canonical-project>/.pi/pi-pair/
   state.json                    authoritative workspace envelope
   writer.lock                   exclusive live-process lease; never a grant
   exports/plans/<plan-uuid>.md   generated, nonauthoritative projection
@@ -74,8 +74,9 @@ introduce a database, multi-file transaction claim or immutable-manifest/garbage
 collection subsystem for this redesign. Large-workspace performance is an explicit
 limitation to measure before changing this boundary, not a scaling promise.
 
-Existing files outside `v1/` are not loaded, changed or removed. An absent envelope
-is not created by reading/browsing. Its first explicit creation operation writes a
+The format version lives inside `state.json`, not in a directory name. Unrelated
+files and nested version directories are not loaded, changed or removed. An absent
+envelope is not created by reading/browsing. Its first explicit creation operation writes a
 complete valid envelope. An invalid or unsupported existing envelope is an error,
 not permission to initialize another empty one.
 

@@ -19,10 +19,11 @@ test("absent inspection is empty without initialization; writers must explicitly
 	store.acquire(); assert.equal(store.inspect(), undefined); assert.equal(existsSync(store.stateFile), false);
 	const result = await store.createPlan(source);
 	assert.equal(result.committed, true); assert.equal(result.value.revision, 1);
-	assert.equal(store.dir, join(store.root, ".pi", "pi-pair", "v1"));
+	assert.equal(store.dir, join(store.root, ".pi", "pi-pair"));
 	assert.equal(store.stateFile, join(store.dir, "state.json"));
+	assert.equal(store.lockFile, join(store.dir, "writer.lock"));
 	assert.equal(store.inspect()!.version, 1);
-	assert.deepEqual(readdirSync(join(root, ".pi", "pi-pair")), ["v1"]);
+	assert.deepEqual(readdirSync(store.dir).sort(), ["exports", "state.json", "writer.lock"]);
 	assert.deepEqual(store.inspect()!.works, {}); assert.deepEqual(store.inspect()!.defaults.profile, defaultProfile());
 	assert.equal(store.inspect()!.plans[result.value.id].tasks[0].approved, source.tasks[0].approved);
 });
@@ -53,6 +54,32 @@ test("one canonical Plan, two owned Work records and a standalone Work round-tri
 	assert.deepEqual(untouched.history, loaded.works[b.id].history);
 	await store.release(); const reopened = new WorkspaceStore(root); reopened.acquire();
 	try { assert.deepEqual(reopened.inspect(), loaded); assert.equal("request" in loaded.works[a.id], false); } finally { await reopened.release(); }
+});
+
+test("flat storage ignores nested version directories and reads manually relocated v1 records unchanged", async (t) => {
+	const { root, store } = fixture(t), { first, second } = await linked(store);
+	await store.saveLocal(scope(store, first.id), richEvidence(first));
+	const saved = store.inspect()!, original = readFileSync(store.stateFile, "utf8");
+	await store.release();
+	const nested = join(store.dir, "v1"), exports = join(store.dir, "exports");
+	mkdirSync(nested);
+	renameSync(store.stateFile, join(nested, "state.json"));
+	renameSync(exports, join(nested, "exports"));
+	const marker = join(nested, "unrelated.txt"); writeFileSync(marker, "leave this alone\n");
+	const flat = new WorkspaceStore(root);
+	assert.equal(flat.inspect(), undefined, "no implicit loading or relocation from a version directory");
+	assert.equal(readFileSync(join(nested, "state.json"), "utf8"), original);
+	renameSync(join(nested, "state.json"), flat.stateFile);
+	renameSync(join(nested, "exports"), exports);
+	assert.deepEqual(flat.inspect(), saved, "moving unchanged files preserves every record and identity");
+	flat.acquire();
+	try {
+		await flat.updateWork(workToken(saved.works[first.id]), { title: "Saved at the flat path" });
+		assert.deepEqual(flat.inspect()!.works[second.id], saved.works[second.id]);
+		assert.equal(readFileSync(marker, "utf8"), "leave this alone\n");
+		assert.equal(existsSync(join(nested, "state.json")), false);
+		assert.equal(existsSync(join(nested, "writer.lock")), false);
+	} finally { await flat.release(); }
 });
 
 test("defaults are separate from saved profiles and no effective setting is substituted", async (t) => {
@@ -200,7 +227,7 @@ test("JSON is authoritative; dirty generated Markdown is neither imported nor ov
 	const { store } = fixture(t); store.acquire();
 	let plan = (await store.createPlan(source)).value;
 	const file = join(store.dir, "exports", "plans", `${plan.id}.md`), generated = readFileSync(file, "utf8");
-	assert.match(generated, /v1\/state.json/); assert.match(generated, /Implementation brief/); assert.match(generated, /Research/);
+	assert.match(generated, /from state\.json/); assert.doesNotMatch(generated, /v\d+\/state\.json/); assert.match(generated, /Implementation brief/); assert.match(generated, /Research/);
 	writeFileSync(file, "user edits, not canonical tasks\n");
 	assert.deepEqual(store.inspect()!.plans[plan.id], plan);
 	const receipt = await store.editPlan(planToken(plan), { title: "JSON rename" }); plan = receipt.value;
@@ -247,7 +274,7 @@ test("publication rechecks cancellation/editor guard without a partial save", as
 	await assert.rejects(store.createWork({ title: "Late cancellation" }), /editor\/cancellation changed/); assert.equal(readFileSync(store.stateFile, "utf8"), before);
 });
 
-for (const segment of [".pi", ".pi/pi-pair", ".pi/pi-pair/v1"]) test(`symlinked storage directory ${segment} fails without escaping the canonical project`, async (t) => {
+for (const segment of [".pi", ".pi/pi-pair"]) test(`symlinked storage directory ${segment} fails without escaping the canonical project`, async (t) => {
 	const { root, store } = fixture(t); const outside = join(root, "outside"); mkdirSync(outside);
 	const parts = segment.split("/"); if (parts.length > 1) mkdirSync(join(root, ...parts.slice(0, -1)), { recursive: true });
 	symlinkSync(outside, join(root, segment));
