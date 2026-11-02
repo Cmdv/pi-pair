@@ -1,6 +1,6 @@
 /** A Run is one model request with a purpose. Every tool call belongs to exactly one Run, bound when the call is issued.
  * A Run is never "blocked": it is open until the next message is delivered, Pi settles, or its work is handed back, and a refused
- * call affects only that call. Nothing here persists. */
+ * call normally affects only that call. A finalized append attempt is single-use and ends its request. Nothing here persists. */
 import { randomUUID } from "node:crypto";
 import type { Settings } from "./core/settings.ts";
 import type { Slice } from "./effects.ts";
@@ -12,7 +12,7 @@ import { TALK, type Home } from "./view/routing.ts";
  * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
-export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; note?: string; approvalRevision?: number };
+export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; note?: string; approvalRevision?: number; appendRevision?: number };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[] };
 
 export class Run {
@@ -22,6 +22,8 @@ export class Run {
 	generation?: number;
 	binding?: import("./core/lifecycle.ts").RequestBinding;
 	unregister?: () => void;
+	/** One explicit append operation. Never persisted, renewed, or borrowed by another request. */
+	append?: { originSubject?: string; origin?: import("./core/lifecycle.ts").RequestBinding; phase: "ready" | "using" | "ended" };
 	/** Already captured by Pair's own queue, not an unbound future request. */
 	queued = false;
 	/** Captured lesson position; updated only by this request's successful guarded saves. */

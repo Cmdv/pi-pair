@@ -2,8 +2,8 @@
 
 This is the storage API introduced in Task 2. Task 3 now connects the live UI and
 tools through [captured runtime ownership](work-runtime.md), without reading or
-converting old records. Shared-append confirmation remains deferred. A saved
-profile, participation flag, history entry or session reference grants no live
+converting old records. Task 7 adds [guarded shared append](shared-append.md).
+A saved profile, participation flag, history entry or session reference grants no live
 permission.
 
 ## Files and ownership
@@ -37,9 +37,13 @@ lock. PID and age are diagnostics, not authority or automatic recovery.
 
 Creation returns distinct UUID-owned records and a committed receipt. Creating a
 Plan never creates a Work. Linking/creating a linked Work commits the first-use
-latch and link together. Definition editing is draft-only after first use;
-shared append is deliberately not provided here. Approval hashing and generated
-research/brief headings reuse the pure task helpers, not an old storage loader.
+latch and link together. Definition replacement remains draft-only after first
+use. The separate `appendPlan` delta accepts only a finalized batch bound to the
+captured Plan revision, payload digest and exact linked Work UUIDs. It uses the
+durable task cursor and preserves all existing tasks and Work records. Live
+consent/editor/request validation belongs to the common append coordinator, not
+this storage primitive. Approval hashing and generated research/brief headings
+reuse the pure task helpers, not an old storage loader.
 
 Control operations take captured Plan or Work revisions. `saveLocal()` instead
 takes a Work epoch, selected context, and relevant Plan/path tokens. It appends

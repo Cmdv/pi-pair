@@ -6,6 +6,7 @@ record loader or migration. See [storage](workspace-storage.md) and the reviewed
 [Work setup and profile options](work-setup.md). Task 5 connects
 [teaching, practice and reviewed memory](work-learning.md) to the same Work.
 Task 6 adds independent [collections and identity-scoped navigation](work-navigation.md).
+Task 7 adds [guarded shared Plan additions](shared-append.md) without widening Work scope.
 This is not a live-editor acceptance record.
 
 ## Identity and explicit actions
@@ -19,8 +20,9 @@ learner results and source-read proof are not.
 Creating a Plan creates no Work. Creating Work, opening a task, browsing a Plan
 or restoring history sends no model turn. A new explicit prompt/start/continue
 captures fresh eligibility. Used Plan definitions are read-only even though the
-record remains a Plan. Shared append is unavailable until its shared-impact
-confirmation guard is implemented.
+record remains a Plan. The narrow shared-append exception uses one frozen-batch
+coordinator across Plan actions, explicit Work requests and the underlying tool.
+It never refreshes an older implementation grant.
 
 `src/core/runtime-store.ts` projects only one owned context into the existing
 pure note/journey algorithms. These values are never persisted as whole Work
@@ -95,6 +97,7 @@ These automated fixtures are not a manual Pi/editor walkthrough or validation on
 the minimum Node 22.19 runtime. Task 5's focused learning validation and broader
 failure classification are recorded in [Work learning](work-learning.md).
 [Task 6 navigation](work-navigation.md) records the focused collection, routing and
-layout checks. Guarded shared append and complete journey acceptance remain separate
-tasks. Scoped note dismissal currently refuses rather than orphaning saved
+layout checks. [Task 7 shared append](shared-append.md) records its focused route,
+publication and scope checks. Complete journey acceptance remains Task 8.
+Scoped note dismissal currently refuses rather than orphaning saved
 learning evidence; marking a note done remains available.

@@ -89,8 +89,7 @@ export class Permissions {
     if (purpose !== "progress") wanted.push("pair_ask");
     if (run?.scope.planId) wanted.push("pair_read_task");
     if (purpose === "plan" && run.scope.step !== "append") wanted.push("pair_plan_write");
-    const entry = run.scope.subject ? entryOf(ctx.cwd, run.scope.subject) : undefined;
-    // Shared append stays unavailable until its explicit shared-impact guard exists.
+    if (run.append && run.binding?.operation === "append") wanted.push("pair_add_tasks");
     if (["work", "guide", "feedback"].includes(purpose) || run?.scope.note) wanted.push("pair_note");
     if (run.lesson && shell.canTeach(ctx.cwd, run)) wanted.push("pair_lesson");
     if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");

@@ -15,14 +15,19 @@ correct live Pair request and enforce task scope, plan revisions, saved-buffer
 checks and user task approval. Permission policy itself does not approve tasks
 or allow unrelated `pair_*` extensions.
 
-`pair_add_tasks` is the narrow exception for adding tasks to a plan already in
-Work. An explicit append request approves only the new tasks, saved atomically
-with complete text and implementation briefs. It cannot change the goal or any
-existing task, answer, approval or completion, and does not select/start a task.
-It is available in Work/guidance requests and Plan's explicit Add task action,
-not progress/feedback assessments or normal plan drafting. General
-`pair_plan_write` remains unavailable in Work; completed-task mutations are also
-rejected by the core plan functions until the user explicitly reopens the task.
+`pair_add_tasks` is the narrow exception for complete additions to a used Plan.
+It requires a captured explicit append operation, entered from Plan's **Add task**
+action or an explicit Work-conversation addition request under either driver.
+An ordinary implementation, guidance, Chat, feedback or draft request cannot
+acquire it just by calling the tool. The explicit addition request approves the
+new tasks; one Cancel-first confirmation discloses shared visibility when more
+than one Work is linked, including finished/closed Work. Zero/one links use an
+inline explanation. Closed-Plan reopening is disclosed without reopening Work.
+The common [append coordinator](shared-append.md) freezes the complete batch and
+exact linked UUIDs, rechecks after waits and before publication, preserves all
+existing tasks/goal and every Work, and ends the single-use grant on success or
+refusal. No captured implementation scope is refreshed. General
+`pair_plan_write` remains unavailable in Work or append operations.
 
 `pair_lesson` additionally requires the captured active human-driven Learn
 request, its open subject/task, unchanged plan revision, and current saved path

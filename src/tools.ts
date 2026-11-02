@@ -1,4 +1,4 @@
-/** Every tool Pair provides or guards. A refused or failed call is that call's error and nothing more: it closes no request and blocks nothing else. */
+/** Every tool Pair provides or guards. Ordinary call failures do not end requests; a finalized append attempt is deliberately single-use. */
 import { constants, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
@@ -10,6 +10,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { isProjectPath } from "../protocol/paths.ts";
 import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
+import { appendBatch } from "./append.ts";
+import { appendSchema } from "./core/append.ts";
 import { sha256 } from "./core/hash.ts";
 import { appendHistory } from "./core/history.ts";
 import { currentStep, expectRevision, journeyFor, planPath, questionDraftSchema, questionStep, stepDraftSchema, teachStep, viewJourney } from "./core/lesson.ts";
@@ -314,13 +316,12 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		name: "pair_add_tasks",
 		label: "Add tasks",
 		description: "Append tasks to the plan already in Work, only when the user asks. Supply each new task's complete text and implementation brief (Done when, Start from, Checks), plus useful research if needed. New tasks are approved by this request; existing tasks, their approvals and completion never change. Does not select or start a new task. Not for editing tasks or changing the goal.",
-		parameters: Type.Object({ tasks: Type.Array(Type.Object({
-			name: Type.String({ minLength: 1 }), text: Type.String({ minLength: 1 }), brief: Type.String({ minLength: 1 }), research: Type.Optional(Type.String()),
-		}, { additionalProperties: false }), { minItems: 1, maxItems: 20 }) }, { additionalProperties: false }),
+		parameters: appendSchema,
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
-			permissions.requireRun(ctx.cwd, id, "pair_add_tasks"); signal?.throwIfAborted();
-			throw new Error("Shared append is unavailable until the shared-impact confirmation guard is implemented. Nothing was saved.");
+			const run = permissions.requireRun(ctx.cwd, id, "pair_add_tasks");
+			const saved = await appendBatch(ctx, shell, run, params, signal, () => { permissions.assertCall(id, "pair_add_tasks", params); });
+			return text(`Committed ${params.tasks.length} approved additions. Existing tasks and every Work are unchanged; no task was selected or started.${saved.warnings.length ? ` Committed with warning: ${saved.warnings.join(" ")} Do not retry these additions.` : ""}`, { terminate: true, details: { committed: true, revision: saved.value.revision, warnings: saved.warnings } });
 		},
 	});
 

@@ -2,7 +2,7 @@
 import { approved, taskHash } from "./plan.ts";
 import { fingerprint, type LocalContext, type PlanRecord, type WorkRecord, type Workspace } from "./workspace-model.ts";
 
-export type Operation = "plan-draft" | "implement" | "guide" | "teach" | "assess" | "feedback" | "progress";
+export type Operation = "plan-draft" | "implement" | "guide" | "teach" | "assess" | "feedback" | "progress" | "append";
 export type RequestBinding = {
 	workspaceId: string; canonicalRoot: string; sessionId: string; generation: number; requestId: string;
 	owner: { kind: "plan"; planId: string } | { kind: "work"; workId: string };
@@ -12,7 +12,7 @@ export type RequestBinding = {
 	notes?: Record<string, string>;
 };
 export function eligibility(work: WorkRecord, context: LocalContext, plan: PlanRecord | undefined, operation: Operation): string | undefined {
-	if (operation === "progress") return;
+	if (operation === "progress" || operation === "append") return;
 	if (work.status === "closed") return "Reopen Work explicitly before continuing.";
 	if (work.status === "paused") return "Resume Work explicitly before continuing.";
 	if (operation === "teach" || operation === "assess") return work.profile.learning.enabled ? undefined : "Turn Learning On before starting teaching or assessment.";
@@ -39,8 +39,8 @@ export function checkBinding(state: Workspace | undefined, binding: RequestBindi
 	if (binding.owner.kind === "plan") {
 		const owned = state.plans[binding.owner.planId];
 		if (!owned) stale("The owning Plan was deleted.");
-		if (binding.operation !== "plan-draft" && binding.operation !== "progress") stale("Plan ownership never grants Work implementation or learning authority.");
-		if (binding.operation === "plan-draft" && (owned.usedAt || owned.closed)) stale("Used or closed Plan definitions are read-only; shared append is not enabled.");
+		if (binding.operation !== "plan-draft" && binding.operation !== "progress" && binding.operation !== "append") stale("Plan ownership never grants Work implementation or learning authority.");
+		if (binding.operation === "plan-draft" && (owned.usedAt || owned.closed)) stale("Used or closed Plan definitions are read-only; make an explicit append request.");
 		return;
 	}
 	const work = state.works[binding.owner.workId], context = work?.contexts[binding.contextId!];

@@ -154,7 +154,7 @@ for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass 
 	const ctx = { cwd, hasUI: false, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "workflow-test" }, ui: { notify() {} } } as unknown as ExtensionContext;
 	permissions.config(ctx).update("global", () => ({ permission: { "*": action } }));
 	const event = (toolName: string, toolCallId = toolName) => ({ type: "tool_call", toolName, toolCallId, input: {} }) as ToolCallEvent;
-	for (const tool of PAIR_TOOLS) {
+	for (const tool of PAIR_TOOLS.filter((tool) => tool !== "pair_add_tasks")) {
 		const planning = tool === "pair_plan_write" || tool === "pair_read_task";
 		shell.subject = planning ? plan.id : work.id;
 		const home = planning ? { key: "plan", label: "Plan", place: "plan" as const } : tool === "pair_lesson" ? { key: "learn", label: "Learning", place: "learn" as const } : { key: "work", label: "Work", place: "work" as const };
@@ -167,6 +167,7 @@ for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass 
 	assert.match((await permissions.authorize(event("pair_untrusted_extension"), ctx, planning))!.reason, /Unknown extension effects/);
 	assert.ok((await permissions.authorize(event("pair_plan_write", "missing"), ctx))?.block);
 	const implementation = new Run(3, "work", "Implement it", {}, defaultSettings());
+	assert.match((await permissions.authorize(event("pair_add_tasks", "not-explicit"), ctx, implementation))!.reason, /explicit addition request/);
 	assert.match((await permissions.authorize(event("pair_plan_write", "wrong-purpose"), ctx, implementation))!.reason, /not available/);
 	planning.close(); assert.ok((await permissions.authorize(event("pair_plan_write", "ended"), ctx, planning))?.block);
 	assert.equal(permissions.count, 0);

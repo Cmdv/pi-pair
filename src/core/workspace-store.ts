@@ -4,6 +4,7 @@ import { constants, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, open
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { approved, markdown, taskHash, type Task } from "./plan.ts";
+import { allocatedAdditions, checkAppend, validateAdditions, type AppendBatch } from "./append.ts";
 import type { Profile } from "./settings.ts";
 import { codeChunk } from "./notes.ts";
 import type { Snapshot } from "./precheck.ts";
@@ -320,13 +321,23 @@ export class WorkspaceStore {
 			return state.defaults;
 		});
 	}
-	/** Draft definitions only. No shared append escape hatch; Task 7 supplies the guarded append protocol. */
+	/** Only finalized, impact-bound batches enter this narrow delta; there is no whole-Plan replacement. */
+	appendPlan(batch: AppendBatch): Promise<Commit<PlanRecord>> {
+		const frozen = clone(batch); validateAdditions({ tasks: frozen.tasks });
+		return this.mutate((state) => {
+			checkAppend(state, frozen);
+			const plan = state.plans[frozen.planId], additions = allocatedAdditions(frozen.tasks, plan.nextTaskId);
+			plan.tasks.push(...additions.tasks); plan.nextTaskId = additions.nextTaskId; plan.closed = false;
+			return plan;
+		});
+	}
+	/** Draft definitions only. Shared append uses its separate guarded delta. */
 	editPlan(token: PlanToken, changes: { title?: string; goal?: string; tasks?: Task[] }): Promise<Commit<PlanRecord>> {
 		const captured = clone(token), frozen = clone(changes);
 		return this.mutate((state) => {
 			onlyFields(frozen, ["title", "goal", "tasks"]);
 			const plan = planAt(state, captured);
-			if (plan.usedAt && (frozen.goal !== undefined && frozen.goal !== plan.goal || frozen.tasks !== undefined && !isDeepStrictEqual(frozen.tasks, plan.tasks))) throw new Error("Used Plan definitions are read-only; shared append is not enabled.");
+			if (plan.usedAt && (frozen.goal !== undefined && frozen.goal !== plan.goal || frozen.tasks !== undefined && !isDeepStrictEqual(frozen.tasks, plan.tasks))) throw new Error("Used Plan definitions are read-only; additions require the guarded append operation.");
 			if (frozen.tasks) {
 				for (const old of plan.tasks) {
 					const task = frozen.tasks.find((task) => task.id === old.id);

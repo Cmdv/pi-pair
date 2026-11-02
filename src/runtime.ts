@@ -46,7 +46,7 @@ export class WorkspaceRuntime {
 			this.claim(work.id); const context = work.contexts[input.contextId ?? work.selectedContextId]; if (!context) throw new Error("The captured context is not owned by this Work.");
 			binding.contextId = context.id; binding.workEpoch = work.authorityEpoch;
 			const taskId = context.binding.kind === "plan-task" ? context.binding.taskId : undefined;
-			const needsPlan = taskId || input.operation === "implement" || input.operation === "guide";
+			const needsPlan = taskId || input.operation === "implement" || input.operation === "guide" || input.operation === "append";
 			if (work.planId && needsPlan) {
 				const plan = state.plans[work.planId]; if (!plan) throw new Error("Broken live Plan reference.");
 				const task = taskId && plan.tasks.find((task) => task.id === taskId);

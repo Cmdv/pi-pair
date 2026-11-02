@@ -1,5 +1,6 @@
 /** Explicit session opt-in, captured V2 owners and Work-local semantic history. */
 import { randomUUID } from "node:crypto";
+import { explicitAddition } from "./core/append.ts";
 import { readFileSync, realpathSync } from "node:fs";
 import { relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -72,8 +73,9 @@ export class Shell {
 		return findTask(this.load(cwd), this.selection ?? "");
 	}
 	refusal(cwd: string, run?: Run): string | undefined {
+		if (run?.append && (run.append.originSubject !== this.subject || run.generation !== this.generation)) return "The originating append owner changed; make a fresh explicit addition request.";
 		if (!run?.binding) return run?.scope.subject ? "This request has no captured workspace owner." : undefined;
-		try { this.runtime(cwd).validate(run.binding, run.controller); } catch (error) { return (error as Error).message; }
+		try { if (run.append?.origin) this.runtime(cwd).validate(run.append.origin, run.controller); this.runtime(cwd).validate(run.binding, run.controller); } catch (error) { return (error as Error).message; }
 	}
 	async saveWork(cwd: string, work: Work, subject = this.subject!, request?: Run | RequestBinding, settlement = false, publicationGuard?: () => void, attribution?: store.CodeAttribution) {
 		const origin = (work as store.WorkView).origin;
@@ -98,7 +100,7 @@ export class Shell {
 		if (next !== work) await this.saveWork(cwd, next, subject, request, settlement);
 	}
 	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { note?: string; time?: number; action?: true; probe?: true; report?: HistoryEntry["report"] }) {
-		const subject = run.scope.workId, channel = run.home.key; if (!subject || channel !== "work" && channel !== "learn") return;
+		const subject = run.scope.workId, channel = run.home.key; if (run.append || !subject || channel !== "work" && channel !== "learn") return;
 		await this.changeWork(cwd, subject, (work) => appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel, ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.note ? { note: run.scope.note } : {}), ...(run.lesson?.step ? { step: run.lesson.step } : {}) }), () => !this.refusal(cwd, run) && run.open, run);
 	}
 	async captureMessage(cwd: string, message: Message) {
@@ -245,10 +247,17 @@ export class Shell {
 		return { subject: this.subject, ...(work ? { workId: work.id, contextId: work.selectedContextId, ...(work.planId ? { planId: work.planId } : {}) } : { planId: this.subject }), ...(task ? { task } : {}), ...(purpose === "plan" ? { step: "discuss" } : {}) };
 	}
 	async newRun(cwd: string, text: string, home: Home, purpose = this.purposeFor(cwd, home), scope = this.scopeFor(cwd, home, purpose), captured?: RequestBinding): Promise<Run> {
-		let binding = captured; const entry = scope.subject && store.entryOf(cwd, scope.subject);
+		let binding = captured; const entry = scope.subject ? store.entryOf(cwd, scope.subject) : undefined;
+		const addition = scope.step === "append" || !captured && home.key === "work" && !!entry && entry.kind === "work" && explicitAddition(text);
+		if (addition) {
+			const planId = entry?.kind === "plan" ? entry.id : entry?.planId;
+			if (!planId || !store.planRecord(cwd, planId).usedAt) throw new Error("Append needs this Work's used Plan; normal drafting retains discussion and approval.");
+			if (scope.appendRevision !== undefined && store.planRecord(cwd, planId).revision !== scope.appendRevision) throw new Error("The Plan changed while preparing additions. Make a fresh explicit addition request.");
+			purpose = "plan"; scope = { ...scope, planId, step: "append" };
+		}
 		if (entry) {
 			const runtime = this.runtime(cwd), work = entry.kind === "work" ? store.workRecord(cwd, entry.id) : undefined;
-			const operation = purpose === "plan" ? "plan-draft" : purpose === "progress" || purpose === "ordinary" ? "progress" : home.place === "learn" ? purpose === "feedback" ? "assess" : "teach" : purpose === "feedback" ? "feedback" : purpose === "work" ? "implement" : "guide";
+			const operation = addition ? "append" : purpose === "plan" ? "plan-draft" : purpose === "progress" || purpose === "ordinary" ? "progress" : home.place === "learn" ? purpose === "feedback" ? "assess" : "teach" : purpose === "feedback" ? "feedback" : purpose === "work" ? "implement" : "guide";
 			if (work) {
 				const context = work.contexts[work.selectedContextId]; scope = { ...scope, workId: work.id, contextId: context.id, ...(work.planId ? { planId: work.planId } : {}), task: store.contextTask(context) };
 				if (!binding && (operation === "implement" || operation === "guide")) {
@@ -264,9 +273,15 @@ export class Shell {
 			} else scope = { ...scope, planId: entry.id };
 			binding ??= runtime.capture({ owner: work ? { kind: "work", workId: work.id } : { kind: "plan", planId: entry.id }, operation, taskId: scope.task, ...(scope.note ? { noteIds: [scope.note] } : {}) }); runtime.validate(binding);
 		}
-		if (purpose === "plan" && entry && !scope.task && !this.load(cwd, entry.id).tasks.length) scope = { ...scope, step: "outline" };
+		if (!addition && purpose === "plan" && entry && !scope.task && !this.load(cwd, entry.id).tasks.length) scope = { ...scope, step: "outline" };
+		const originEntry = addition && this.subject !== entry?.id ? this.entry(cwd) : undefined;
+		const origin = originEntry ? this.runtime(cwd).capture({ owner: originEntry.kind === "work" ? { kind: "work", workId: originEntry.id } : { kind: "plan", planId: originEntry.id }, operation: "progress" }) : undefined;
 		const run = this.runs.create(purpose, text, structuredClone(scope), this.settings(cwd), binding?.planSnapshot?.revision); run.binding = binding; run.home = structuredClone(home); run.generation = this.generation;
-		if (binding) run.unregister = this.runtime(cwd).register(binding, run.controller, () => run.open);
+		if (addition) run.append = { originSubject: this.subject, ...(origin ? { origin } : {}), phase: "ready" };
+		if (binding) {
+			const targetOff = this.runtime(cwd).register(binding, run.controller, () => run.open), originOff = origin && this.runtime(cwd).register(origin, run.controller, () => run.open);
+			run.unregister = () => { targetOff(); originOff?.(); };
+		}
 		if (this.canTeach(cwd, run)) {
 			const work = this.work(cwd, run.scope.workId), journey = journeyFor(work, run.scope.task), step = currentStep(journey); run.lesson = { revision: journey?.revision ?? 0, step: step?.id };
 			try { const memory = new LearningMemory().snapshot(); if (memory.enabled) { run.memory = memory; run.memoryTopic = [work.lesson?.goal, text, step?.title, step?.content, ...reasoningFor(work, run.scope.task).slice(-10).map((entry) => entry.text)].filter(Boolean).join("\n"); } } catch { /* Memory remains optional. */ }
@@ -289,6 +304,7 @@ export class Shell {
 	}
 	async delivered(ctx: ExtensionContext, run: Run) {
 		const why = this.refusal(ctx.cwd, run); if (why) { run.close(); this.problem(why); return; }
+		if (run.append) { this.changed(); return; }
 		if ((run.purpose === "work" || run.purpose === "guide") && run.scope.workId) {
 			await this.progress(ctx.cwd, run, () => start()); const title = this.entry(ctx.cwd)?.title; if (title && (!this.pi.getSessionName() || this.pi.getSessionName() === this.named)) { this.pi.setSessionName(title); this.named = title; this.persist(); }
 		}

@@ -107,7 +107,7 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("tool_execution_start", (event) => { if (shell.active) { shell.conversation.toolStart(event, shell.runs.ownerOf(event.toolCallId)?.home, shell.runs.ownerOf(event.toolCallId)?.scope); shell.changed(); } });
 	pi.on("tool_execution_update", (event) => { if (shell.active) { shell.conversation.toolUpdate(event); shell.changed(); } });
-	pi.on("tool_execution_end", (event) => { permissions.release(event.toolCallId); if (shell.active) { shell.conversation.toolEnd(event); shell.runs.done(event.toolCallId); shell.changed(); } });
+	pi.on("tool_execution_end", (event) => { const run = shell.runs.ownerOf(event.toolCallId); if (event.toolName === "pair_add_tasks" && run?.append) { run.append.phase = "ended"; run.close(); } permissions.release(event.toolCallId); if (shell.active) { shell.conversation.toolEnd(event); shell.runs.done(event.toolCallId); shell.changed(); } });
 	pi.on("context", (event, ctx) => {
 		const messages = event.messages.filter((message) => message.role !== "custom" || message.customType !== CONTRACT), run = shell.runs.serving;
 		if (!shell.active || !run || nativeChat(run)) return { messages };

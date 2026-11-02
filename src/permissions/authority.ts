@@ -19,6 +19,8 @@ const BY_PURPOSE: Record<Purpose, string[]> = {
 
 /** Rechecked after waiting and immediately before writing. A grant never revives a closed or user-driver request. */
 export function refusal(run: Run | undefined, tool: string, driver: Settings["driver"], outside = false): string | undefined {
+	if (tool === "pair_add_tasks" && (!run?.append || run.binding?.operation !== "append" || run.scope.step !== "append")) return "Append needs an explicit addition request bound to this operation; the current page or driver grants nothing.";
+	if (run?.append && ![...READ_TOOLS, "pair_read_task", "pair_ask", "pair_add_tasks"].includes(tool)) return "This append-only operation cannot edit source, rewrite a Plan, change Work or start another task.";
 	if (nativeChat(run)) {
 		if (!run!.open) return "This request has ended; send another message before anything more can change.";
 		if (!PAIR_TOOLS.includes(tool)) return undefined;

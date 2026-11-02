@@ -45,9 +45,18 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	sheet.fixed = new Sheet();
 	const actions: Record<string, string> = { Close: "Close plan", Reopen: "Reopen plan", Delete: "Delete plan", "Show file": "Show plan file" };
 	const start = linked.length ? "Start another work item" : "Start work";
-	chips(left, sheet.fixed, [...(!ownsView(c) ? ["Open plan session"] : []), ...(!readOnly ? ["Add task"] : []), ...(plan.closed ? ["Reopen"] : [start, "Close"]), "Delete", "Show file", "Back"], (label) => label === "Open plan session" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "Add task" ? nav.type("Add task", (text) => {
-		shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
-	}) : nav.work(actions[label] ?? label), { plain: true, focusable: true });
+	const addTask = () => {
+		const origin = shell.subject, generation = shell.generation, owner = shell.entry(ctx.cwd);
+		const originBinding = entry.used && owner ? shell.runtime(ctx.cwd).capture({ owner: owner.kind === "work" ? { kind: "work", workId: owner.id } : { kind: "plan", planId: owner.id }, operation: "progress" }) : undefined;
+		if (entry.used && plan.closed) ctx.ui.notify("Adding complete tasks will disclose and reopen only this Plan, not any Work or implementation scope.", "info");
+		nav.type("Add task", (text) => {
+			if (origin !== shell.subject || generation !== shell.generation) throw new Error("The originating session changed while preparing additions. Make a fresh explicit request.");
+			if (originBinding) shell.runtime(ctx.cwd).validate(originBinding);
+			if (entry.used) shell.dispatch(ctx, `Append only complete, approved additions for this explicit request. Preserve all existing Plan and Work state:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "append", appendRevision: plan.revision }, `Add task · ${text}`);
+			else shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
+		});
+	};
+	chips(left, sheet.fixed, [...(!ownsView(c) ? ["Open plan session"] : []), ...(!readOnly || entry.used ? ["Add task"] : []), ...(plan.closed ? ["Reopen"] : [start, "Close"]), "Delete", "Show file", "Back"], (label) => label === "Open plan session" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "Add task" ? addTask() : nav.work(actions[label] ?? label), { plain: true, focusable: true });
 	attachConversation(c, nav, sheet, "plan", lw);
 	return sheet;
 }

@@ -8,7 +8,8 @@ import { Shell } from "../src/shell.ts";
 import { WAVE } from "../src/view/paint.ts";
 import { taskStatus } from "../src/view/plan.ts";
 import type { Ctx } from "../src/view/state.ts";
-import { call, harness, KEY } from "./fixtures/shell.ts";
+import { call, harness, KEY, until } from "./fixtures/shell.ts";
+import { fixture } from "./workspace-fixtures.ts";
 
 const outline = () => addTasks(newPlan("Flow", "Build it"), ["First", "Second"]);
 
@@ -23,11 +24,13 @@ test("saved task text means ready to discuss, never implicit approval or impleme
 	plan = writeTask(plan, "1", { text: " " }); assert.equal(stateOf(plan.tasks[0]), "drafting");
 });
 
-test("a scoped task stops its Wave after a successful save even while the planning turn continues", () => {
-	const shell = new Shell({} as ExtensionAPI); shell.subject = "plan:flow";
-	const run = shell.runs.create("plan", "Refine it", { subject: shell.subject, task: "1", step: "discuss" }, defaultSettings());
+test("a scoped task stops its Wave after a successful save even while the planning turn continues", async (t) => {
+	const shell = new Shell({} as ExtensionAPI); t.after(() => shell.dispose()); const f = fixture(t); f.store.acquire();
+	const plan = (await f.store.createPlan({ title: "Flow", goal: "Build it", tasks: outline().tasks })).value;
+	shell.subject = plan.id; shell.active = shell.on = true;
+	const run = await shell.newRun(f.root, "Refine it", { key: "task:1", label: "First", place: "task" }, "plan", { subject: plan.id, task: "1", step: "discuss" });
 	shell.runs.serve(shell.runs.deliver({ id: run.id, text: run.text }));
-	const c = { shell, s: { frame: 0, unread: new Set<string>() } } as unknown as Ctx;
+	const c = { shell, ctx: { cwd: f.root }, s: { place: "task", frame: 0, unread: new Set<string>() } } as unknown as Ctx;
 	const task = writeTask(outline(), "1", { text: "A saved task" }).tasks[0];
 	assert.equal(taskStatus(c, task).glyph, WAVE[0]);
 	run.planWritten.add("1"); assert.match(taskStatus(c, task).word, /ready to discuss/);
@@ -44,7 +47,9 @@ test("outline cards animate independently, become readable after each save, and 
 	const second = h.block("release", [call("second-draft", "pair_plan_write", { kind: "task", id: "2", text: "The second saved outcome" })]);
 	const finish = h.block("abort");
 	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["First", "Second"] })], first.step, second.step, finish.step];
-	h.key(KEY.enter);
+	h.key(KEY.enter); await until(() => h.text().includes("No tasks yet"), "passively created Plan");
+	assert.equal(h.state.contracts.length, 0, "creation alone does not start a model turn");
+	const requesting = h.session.prompt("Outline the requested flow explicitly");
 	try {
 		await first.entered;
 		assert.equal(h.result("names").isError, false); assert.match(h.text(), /0 drafted/); assert.match(h.text(), /0 of 2 approved/);
@@ -61,7 +66,7 @@ test("outline cards animate independently, become readable after each save, and 
 		assert.match(h.text(), /0 of 2 approved/); assert.match(h.text(), /░{10}/);
 		assert.match(h.text(), /0 ready to work/); assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)));
 		assert.equal(h.dialogText(), "", "Pair tools do not show permission prompts even with deny rules");
-	} finally { first.release(); second.release(); await h.session.abort(); await h.turn(); }
+	} finally { first.release(); second.release(); await h.session.abort(); await requesting; await h.turn(); }
 	h.click("1  First"); assert.match(h.text(), /ready to discuss/); assert.doesNotMatch(h.text(), /waiting for draft/);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
 });

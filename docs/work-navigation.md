@@ -107,5 +107,6 @@ These results are not a manual live-terminal/editor acceptance run or a minimum
 Node 22.19 validation; local checks used Node 26.5.1. The full historical suite was
 not rerun for this task. Task 5's [broader failure classification](work-learning.md)
 is historical, not a new passing result. The pre-existing reference-based underlay
-cache miss is unchanged. Guarded shared append and complete-journey acceptance
-remain separate Tasks 7 and 8. No new frontend, dependency or migration was added.
+cache miss is unchanged. Subsequent [Task 7 shared append](shared-append.md) has its
+own focused results; complete-journey acceptance remains Task 8. No new frontend,
+dependency or migration was added.
