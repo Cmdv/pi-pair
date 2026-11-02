@@ -96,10 +96,13 @@ Open/closed item menus provide deletion with confirmation. Deleting Pair records
 is not deletion of source files or Pi's native conversation files. Stop active
 work before deleting its item.
 
-A model handback and passing checks do **not** mark a task done. The user reviews
-and completes it explicitly. A checkpoint, blocker or partial handback does not
-start the next task. See [Work UI and action states](docs/work-ui.md) for the
-actual mode/status controls and saved-plan behavior.
+A model handback and passing checks do **not** mark a task done. Reports state
+whether implementation is complete; completed reports include a commit message.
+The user reviews and completes the task explicitly. After handback, **Mark task
+complete** remains available while idle, even after follow-up questions or resume.
+A checkpoint, blocker or partial handback does not start the next task.
+See [Work UI and action states](docs/work-ui.md) for the actual mode/status controls
+and saved-plan behavior.
 
 ### Options and tests
 

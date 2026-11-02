@@ -35,9 +35,14 @@ old requests, permissions or loaders. File-change details are not imported into
 Pair's independent semantic history; that history and notes still work without
 the original Pi file.
 
-A successful `pair_report` is shown as **Handed back** or **Blocked**, followed by
-a Markdown summary and separate **Checks** and **Changes** sections when present.
-Report fields survive resume; older flattened reports get the same presentation.
+A successful `pair_report` is shown as **Handed back** or **Blocked**, explicitly
+stating whether the task implementation is complete. `implemented` means complete
+and awaiting your acceptance; `blocked` means incomplete. New completed reports
+require a ready-to-use **Commit message** (subject and optional body). Incomplete
+reports cannot supply one. No report marks a task done or creates a git commit.
+A Markdown summary and separate **Checks**, **Changes** and **Commit message**
+sections follow when present. Report fields survive resume; older reports remain
+readable without inventing a missing commit message.
 
 ### Mouse selection
 
@@ -132,17 +137,21 @@ checkpoint is not a task handback.
 | --- | --- | --- |
 | Running, starting, or queued (including native Pi activity) | View changes, if any | View changes, if any |
 | Not started | Write first prompt | Write first prompt |
-| Started; paused, aborted, checkpointed or blocked | Continue; View changes, if any | Check progress; View changes, if any; Continue; Finish |
+| Started; paused, aborted, checkpointed or blocked, before any completed report | Continue; View changes, if any | Check progress; View changes, if any; Continue; Finish |
 | Same user-driven state, with open guidance notes | — | Check my changes instead of Check progress; remaining actions as above |
-| Handed back (`implemented` report) | Review changes (Check progress if none); Continue; Finish | Review changes (Check progress if none); Continue; Finish |
+| Handed back (`implemented` report), including later idle/paused turns | Review changes (Check progress if none); Continue; Finish | Review changes (Check progress if none); Continue; Finish |
 | Task complete, work still open | Review changes, if any; Reopen task | Review changes, if any; Reopen task |
 | Work closed | Review changes, if any; Reopen work* | Review changes, if any; Reopen work* |
 | Task needs plan approval | View task plan | View task plan |
 
 - **Finish** means **Mark task complete** for a plan task or **Close work** for
-  standalone work. Model-driven completion is offered only after handback;
+  standalone work. Model-driven completion is offered after handback;
   user-driven completion is available once work has started and is idle.
-- A blocker is a pause, not completion. **Continue** sends the next model turn;
+  A saved completed report for this task keeps Finish available after follow-up
+  questions, later blockers and session restoration, even when the latest turn
+  says Paused. Reports for another task, Learn or a note do not qualify. Existing
+  approval, closed-state and busy gates still apply; saved reports grant no tools.
+- A blocker alone is a pause, not completion. **Continue** sends the next model turn;
   users can also type a decision or further instructions in the prompt.
 - Plan-backed work adds **Choose task** and **View plan** in every state, including
   while running. Standalone work has neither.

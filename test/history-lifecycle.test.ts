@@ -86,13 +86,24 @@ test("a report is durably recorded before tool completion and is not duplicated 
 			if (event.toolName === "pair_report" && !event.isError) atCompletion = structuredClone(store.loadWork(ctx.cwd, "plan:flow").history);
 		});
 	}] });
-	const report = { status: "implemented", summary: "Saved before handing back", checks: "The local check passed", changes: [{ path: "a.txt", why: "A communicated change" }] };
+	const report = { status: "implemented", summary: "Saved before handing back", checks: "The local check passed", commitMessage: "fix: save the requested change\n\nPreserve the outcome before ending the request.", changes: [{ path: "a.txt", why: "A communicated change" }] };
 	await h.say("Finish this request", [call("durable-report", "pair_report", report)]);
 	assert.equal(h.result("durable-report").isError, false);
 	assert.deepEqual(atCompletion?.at(-1)?.report, report, "the originating report must already be saved when its tool finishes");
 	const outcomes = h.work().history!.filter((item) => item.report);
 	assert.equal(outcomes.length, 1); assert.equal(outcomes[0].task, "1");
 	assert.deepEqual(h.work().history, atCompletion, "message delivery does not append the outcome a second time");
+	assert.equal(h.plan().tasks[0].done, undefined, "a completed report still requires explicit user acceptance");
+	assert.equal(h.result("durable-report").details.report.commitMessage, report.commitMessage);
+	await h.say("What should I put in the commit?", [said("Use the saved commit message.")]);
+	assert.equal(h.work().progress["1"].outcome, "paused");
+	assert.match(h.text(), /Mark task complete/);
+	const oldFile = h.session.sessionFile!;
+	await fresh(h, "plan:flow", "work", "1"); rmSync(oldFile);
+	assert.equal(h.session.messages.length, 0);
+	assert.match(h.text(), /Mark task complete/);
+	assert.match(h.text(), /Commit message[\s\S]*fix: save the requested change/);
+	assert.deepEqual(h.work().history!.find((item) => item.report)?.report, report);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -107,7 +118,7 @@ test("cancelling a report while its history save is queued cannot leave a phanto
 			await ready;
 		});
 	}] });
-	h.state.script = [[call("cancelled-report", "pair_report", { status: "implemented", summary: "Must not be saved", checks: "Never handed back" })]];
+	h.state.script = [[call("cancelled-report", "pair_report", { status: "implemented", summary: "Must not be saved", checks: "Never handed back", commitMessage: "fix: never publish a cancelled handback" })]];
 	const running = h.session.prompt("Try to hand back");
 	await ready; await new Promise<void>((resolve) => setImmediate(resolve));
 	const aborting = h.session.abort();

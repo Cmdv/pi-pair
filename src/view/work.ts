@@ -1,5 +1,6 @@
 /** Work library → task overview → full-width task conversation. */
 import { approved } from "../core/plan.ts";
+import { historyFor } from "../core/history.ts";
 import { WORK_TASK } from "../core/store.ts";
 import { SPIN, wrap, safeText, type Status } from "./paint.ts";
 import { Sheet, cards, chips, section } from "./shared.ts";
@@ -17,10 +18,14 @@ export function workActions(c: Ctx): string[] {
 	if (workBusy(c)) return [...(changes ? ["View changes"] : []), ...navigation];
 	if (!entry.open || task?.done) return [...(changes ? ["Review changes"] : []), task?.done ? "Reopen task" : "Reopen work", ...navigation];
 	if (task && !approved(task)) return ["View task plan", ...navigation];
-	const progress = shell.work(ctx.cwd).progress[task?.id ?? WORK_TASK], model = shell.settings(ctx.cwd).driver === "model";
+	const work = shell.work(ctx.cwd), progress = work.progress[task?.id ?? WORK_TASK], model = shell.settings(ctx.cwd).driver === "model";
+	// Follow-up turns may be paused without undoing an earlier task handback. This exposes
+	// the user's acceptance action only; saved reports never grant model/tool authority.
+	const handedBack = progress?.outcome === "ready" || historyFor(work, "work", task?.id).some((item) =>
+		item.kind === "message" && item.who === "Model" && !item.note && item.report?.status === "implemented");
 	const finish = task ? "Mark task complete" : "Close work";
-	if (!progress?.started) return ["Write first prompt", ...navigation];
-	if (progress.outcome === "ready") return [changes ? "Review changes" : "Check progress", "Continue", finish, ...navigation];
+	if (!progress?.started && !handedBack) return ["Write first prompt", ...navigation];
+	if (handedBack) return [changes ? "Review changes" : "Check progress", "Continue", finish, ...navigation];
 	if (model) return ["Continue", ...(changes ? ["View changes"] : []), ...navigation];
 	return [notesOf(c).some((note) => note.kind === "guidance" && !note.done) ? "Check my changes" : "Check progress",
 		...(changes ? ["View changes"] : []), "Continue", finish, ...navigation];

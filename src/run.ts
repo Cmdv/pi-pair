@@ -13,7 +13,7 @@ import { TALK, type Home } from "./view/routing.ts";
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
 export type Scope = { subject?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; note?: string; approvalRevision?: number };
-export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; changes: { path: string; why: string }[] };
+export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[] };
 
 export class Run {
 	readonly controller = new AbortController();

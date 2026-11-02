@@ -2,6 +2,7 @@
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { Markdown, sliceByColumn, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { fileChange, type Said } from "../core/conversation.ts";
+import type { Report } from "../run.ts";
 import { fitTo, wrap, SPIN, safeText } from "./paint.ts";
 import { CHAT_TEXT_INSET, Sheet, section } from "./shared.ts";
 import type { Ctx, Nav, State } from "./state.ts";
@@ -32,15 +33,18 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 	// Old work files stored reports as plain messages; keep them readable without a migration.
 	const legacy = item.who === "Model" ? /^(Handed back|Blocked): ([\s\S]*)$/.exec(item.text) : null;
 	const [summary, checks] = legacy?.[2].split("\nChecks: ") ?? [];
-	const report = item.report ?? (legacy ? { status: legacy[1] === "Handed back" ? "implemented" : "blocked", summary, checks, changes: [] } : undefined);
+	const report: Report | undefined = item.report ?? (legacy ? { status: legacy[1] === "Handed back" ? "implemented" : "blocked", summary, checks, changes: [] } : undefined);
 	const markdown = (text: string) => new Markdown(safeText(text), 0, 0, getMarkdownTheme()).render(Math.max(1, w - 4)).map((line) => ` ${line}`);
 	if (report) {
 		const title = report.status === "implemented" ? "✓ Handed back" : "! Blocked", tone = report.status === "implemented" ? "success" : "warning";
 		return messageBlock(c, item, [` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`, "",
+			...markdown(report.status === "implemented" ? "Task implementation: complete. Awaiting your acceptance." : "Task implementation: incomplete (blocked)."), "",
 			...markdown(report.summary),
 			...(report.checks ? ["", ` ${c.p.bold(c.p.fg("accent", "Checks"))}`, ...markdown(report.checks)] : []),
 			...(report.changes.length ? ["", ` ${c.p.bold(c.p.fg("accent", "Changes"))}`,
-				...report.changes.flatMap((change) => wrap(`${safeText(change.path)} · ${safeText(change.why)}`, w - 6).map((line) => `   ${line}`))] : [])], w);
+				...report.changes.flatMap((change) => wrap(`${safeText(change.path)} · ${safeText(change.why)}`, w - 6).map((line) => `   ${line}`))] : []),
+			...(report.commitMessage ? ["", ` ${c.p.bold(c.p.fg("accent", "Commit message"))}`,
+				...wrap(safeText(report.commitMessage), w - 4).map((line) => ` ${line}`)] : [])], w);
 	}
 	return messageBlock(c, item, [` ${c.p.bold(item.who)} ${time}`, "",
 		...wrap(safeText(item.text), w - 4).map((line) => ` ${line}`)], w);

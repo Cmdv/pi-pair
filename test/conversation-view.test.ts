@@ -176,13 +176,20 @@ test("live read descriptions are sanitized and clipped to one physical line, the
 	run.open = false; assert.doesNotMatch(plain(render().lines), /Reading|⠋/);
 });
 
-test("handbacks and blockers have distinct titles, Markdown summary, checks and changed files", () => {
+test("reports show implementation completion, checks, changed files and a copyable commit message", () => {
 	for (const status of ["implemented", "blocked"] as const) {
 		const { c, render } = fixture();
-		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Summary**\n\n- First change\n- Second change", checks: "`npm test` passed", changes: [{ path: "src/main.ts", why: "Fix the behaviour" }] } }));
+		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Summary**\n\n- First change\n- Second change", checks: "`npm test` passed", changes: [{ path: "src/main.ts", why: "Fix the behaviour" }], ...(status === "implemented" ? { commitMessage: "fix: preserve handback\n\nKeep explicit user acceptance available." } : {}) } }));
 		for (const width of [35, 60, 127]) {
 			const sheet = render(width), text = plain(sheet.lines);
 			assert.match(text, status === "implemented" ? /✓ Handed back/ : /! Blocked/);
+			assert.match(text, status === "implemented" ? /Task implementation: complete/ : /Task implementation: incomplete/);
+			if (status === "implemented") {
+				const copied = [...sheet.copy.values()].join("\n");
+				assert.match(text, /Commit message[\s\S]*fix: preserve handback/);
+				assert.match(copied, /fix: preserve handback/);
+				if (width >= 60) assert.match(copied, /Keep explicit user acceptance available\./);
+			} else assert.doesNotMatch(text, /Commit message/);
 			assert.match(text, /Summary/); assert.match(text, /Checks\s*\n/); assert.match(text, /npm test/); assert.match(text, /Changes\s*\n/); assert.match(text, /src\/main.ts/);
 			assert.doesNotMatch(text, /flattened fallback|\*\*Summary\*\*|`npm test`/);
 			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));

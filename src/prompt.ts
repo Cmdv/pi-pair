@@ -15,7 +15,7 @@ const PLAN = {
 	approve: "The user approved this task's text. Write its brief: **Done when** (observable outcome), **Start from** (real file pointers and why), **Checks** (what proves it), and useful research from the conversation not already saved with the task (findings, constraints, file pointers, checks already done). Build on the recorded answers and discussion so implementation does not repeat that research. Include only what the text, goal and recorded answers do not already say. Work from the saved task and conversation; source research is not available in this step. Save the brief only.",
 };
 const JOB: Record<Exclude<Purpose, "plan">, string> = {
-	work: "Write the code for the work in hand. Reuse the task's saved research and brief instead of repeating investigation. Read current files for safe edits and recheck facts that may have changed. Report finished work or a block with pair_report.",
+	work: "Write the code for the work in hand. Reuse the task's saved research and brief instead of repeating investigation. Read current files for safe edits and recheck facts that may have changed. Report whether the task implementation is complete or blocked with pair_report. Use implemented only when it is complete and include a ready-to-use commitMessage; user acceptance remains separate.",
 	guide: "The user writes the code. Guide with notes on the code, within the help level.",
 	feedback: "Assess the saved changes against the guidance, using only the saved snapshots supplied. Update the existing note: what is right, what is not, and what to try next.",
 	progress: "Inspect current code against the task: what is done, what remains, what is uncertain.",

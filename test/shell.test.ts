@@ -6,7 +6,7 @@ import { findTask } from "../src/core/plan.ts";
 import { painter } from "../src/view/paint.ts";
 
 const said = (text: string) => ({ type: "text", text });
-const report = (id = "report") => call(id, "pair_report", { status: "implemented", summary: "Finished the change.", checks: "npm test passed", changes: [{ path: "a.txt", why: "The requested change" }] });
+const report = (id = "report") => call(id, "pair_report", { status: "implemented", summary: "Finished the change.", checks: "npm test passed", commitMessage: "fix: finish the requested change", changes: [{ path: "a.txt", why: "The requested change" }] });
 
 test("a real work request uses guarded edits, records progress, and presents the actual read-only editor diff", async (t) => {
 	const h = await harness(t, { editor: true });

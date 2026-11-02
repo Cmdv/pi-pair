@@ -22,6 +22,8 @@ export const historyEntrySchema = Type.Object({
 		status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")]),
 		summary: Type.String(),
 		checks: Type.Optional(Type.String()),
+		/** Blocked reports and older completed reports omit this. */
+		commitMessage: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
 		changes: Type.Array(Type.Object({ path: Type.String(), why: Type.String() }, { additionalProperties: false })),
 	}, { additionalProperties: false })),
 }, { additionalProperties: false });
