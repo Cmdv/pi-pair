@@ -75,7 +75,7 @@ export class Shell {
 		if (!run?.binding) return run?.scope.subject ? "This request has no captured workspace owner." : undefined;
 		try { this.runtime(cwd).validate(run.binding, run.controller); } catch (error) { return (error as Error).message; }
 	}
-	async saveWork(cwd: string, work: Work, subject = this.subject!, request?: Run | RequestBinding, settlement = false, publicationGuard?: () => void) {
+	async saveWork(cwd: string, work: Work, subject = this.subject!, request?: Run | RequestBinding, settlement = false, publicationGuard?: () => void, attribution?: store.CodeAttribution) {
 		const origin = (work as store.WorkView).origin;
 		if (!origin || origin.record.id !== subject) throw new Error("A local save needs its original Work/context presentation.");
 		const before = store.projectWork(origin.record, origin.contextId), runtime = this.runtime(cwd);
@@ -87,7 +87,7 @@ export class Shell {
 		const binding = run?.binding ?? (request && !("controller" in request) ? request : undefined) ?? runtime.capture({ owner: { kind: "work", workId: subject }, contextId: origin.contextId, operation: "progress" });
 		if (binding.owner.kind !== "work" || binding.owner.workId !== subject || binding.contextId !== origin.contextId || binding.workEpoch !== origin.record.authorityEpoch) throw new Error("Local result belongs to another Work/context or a stale epoch.");
 		if (!request && store.workRecord(cwd, subject).revision !== origin.record.revision) throw new Error("The UI action's Work changed; retry explicitly.");
-		const delta = store.localDelta(before, work); if (!Object.keys(delta).length) return;
+		const delta = store.localDelta(before, work, attribution); if (!Object.keys(delta).length) return;
 		const receipt = await runtime.local(binding, delta, run?.controller, settlement, publicationGuard);
 		for (const warning of receipt.warnings) this.problem(warning); this.changed();
 	}
@@ -138,8 +138,11 @@ export class Shell {
 		this.selection = id; this.persist(); this.changed();
 	}
 	async changePlan(ctx: ExtensionContext, edit: (plan: Plan) => Plan, subject = this.subject!) {
-		const plan = this.load(ctx.cwd, subject), next = edit(plan); await this.requireSavedPlan(subject);
-		const saved = await store.savePlan(ctx.cwd, subject, next, plan.revision); if (saved.warning) this.problem(saved.warning); this.changed();
+		const plan = this.load(ctx.cwd, subject), next = edit(plan), generation = this.generation;
+		this.runtime(ctx.cwd); // Passive Plan actions also need the correct editor paths before the wait.
+		const guard = () => { if (!this.active || generation !== this.generation || subject !== this.subject) throw new Error("The Plan action stopped or changed; make a fresh action."); };
+		await this.requireSavedPlan(subject); guard();
+		const saved = await store.savePlan(ctx.cwd, subject, next, plan.revision, guard); if (saved.warning) this.problem(saved.warning); this.changed();
 	}
 	lessonOpen(cwd: string, subject = this.subject, task?: string) {
 		if (!this.active || !subject || subject !== this.subject) return false;
@@ -171,7 +174,7 @@ export class Shell {
 		if (currentStep(journeyFor(this.work(ctx.cwd, target.subject), target.task))) this.dispatch(ctx, "Continue from the saved feedback and current step only. Actual results are evidence, not mastery. Do not retry a single-attempt question.", { key: "learn", place: "learn", label: "Learning" }, "guide", { subject: target.subject, task: target.task }, "Continue learning");
 		else this.offerClosePlan?.(ctx);
 	}
-	async lessonCode(ctx: ExtensionContext, target: LessonTarget, advance = false, signal?: AbortSignal) {
+	async lessonCode(ctx: ExtensionContext, target: LessonTarget, advance = false, signal?: AbortSignal, identify = false) {
 		this.uiIdle(ctx, target.binding); signal?.throwIfAborted(); const connection = this.editor.connection;
 		const work = this.work(ctx.cwd, target.subject), journey = journeyFor(work, target.task), step = currentStep(journey);
 		if (journey?.revision !== target.revision || step?.id !== target.step || step.code?.note !== target.question) throw new Error("The captured code step changed.");
@@ -181,12 +184,25 @@ export class Shell {
 			const guard = await this.verifyLessonSource(ctx.cwd, previous.snapshot, connection); this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
 			await this.saveWork(ctx.cwd, nextCode(work, target.task, target.revision, target.step, previous.id), target.subject, target.binding, false, guard); this.continueTeaching(ctx, target); return;
 		}
+		let attribution: store.CodeAttribution | undefined;
+		if (identify) {
+			const choices = ["Unknown authorship", "My changes", "Model-authored changes", "Mixed changes"];
+			const cancelled = signal ?? new AbortController().signal;
+			const answer = (await this.ask(ctx, [{ label: "Authorship", closed: true, question: "Whose saved changes are being checked? This is your attribution, not proof of independent understanding. Assistance stays unknown. A source pass alone never establishes learner achievement.", options: choices }], cancelled, "Identify code contribution", { key: "learn", place: "learn", label: "Learn" }))[0];
+			this.uiIdle(ctx, target.binding); cancelled.throwIfAborted(); if (!answer) return;
+			attribution = { authorship: answer.answer === choices[1] ? "user" : answer.answer === choices[2] ? "model" : "unknown" };
+			if (answer.answer === choices[3]) {
+				const response = (await this.ask(ctx, [{ label: "Your part", question: "Type the concrete part you actually changed or reasoned about. Mixed artifacts cannot stand for independent implementation. Do not paste code or secrets.", options: ["Cancel check", "Leave authorship unknown"] }], cancelled, "Identify your contribution", { key: "learn", place: "learn", label: "Learn" }))[0];
+				this.uiIdle(ctx, target.binding); cancelled.throwIfAborted(); if (!response || response.answer === "Cancel check") return;
+				if (response.answer !== "Leave authorship unknown") { const contribution = response.answer.trim(); if (!contribution || contribution.length > 2000) throw new Error("Identify a concrete contribution in 1–2000 characters."); attribution = { authorship: "mixed", contribution }; }
+			}
+		}
 		const baselines = previous && ["failed", "passed"].includes(previous.state) && previous.guidance === guidanceVersion(note) ? Object.fromEntries(Object.entries(previous.snapshot).map(([path, source]) => [path, source.digest])) : note.baselines!;
 		const verdict = await checkFeedback(relevantFiles(note), baselines, { read: projectFiles(ctx.cwd).read, modified: (paths) => this.editor.modified(paths) });
 		if (!verdict.ok) throw new Error(warning(verdict)); const guard = await this.verifyLessonSource(ctx.cwd, verdict.snapshot, connection); this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
 		const next = beginCode(work, target.task, target.revision, target.step, verdict.snapshot); await this.saveWork(ctx.cwd, next, target.subject, target.binding, false, guard);
 		const saved = journeyFor(next, target.task)!, request = await this.newRun(ctx.cwd, "Assess only the captured saved code against its guidance. Use pair_lesson action assess; do not edit or advance. The result remains provisional until settlement.", { key: "learn", place: "learn", label: "Learning" }, "feedback", { subject: target.subject, task: target.task, note: note.id }, target.binding);
-		request.codeCheck = { attempt: currentStep(saved)!.code!.attempts.at(-1)!.id, note, snapshot: verdict.snapshot, connection }; request.lesson = { revision: saved.revision, step: target.step }; this.send(request, "Check my changes");
+		request.codeCheck = { attempt: currentStep(saved)!.code!.attempts.at(-1)!.id, note, snapshot: verdict.snapshot, connection, ...(attribution ? { attribution } : {}) }; request.lesson = { revision: saved.revision, step: target.step }; this.send(request, "Check my changes");
 	}
 	async verifyLessonSource(cwd: string, snapshot: Snapshot, connection = this.editor.connection) {
 		const verdict = await checkFeedback(Object.keys(snapshot), {}, { read: projectFiles(cwd).read, modified: (paths) => this.editor.modified(paths) }); if (!verdict.ok) throw new Error(warning(verdict));
@@ -214,7 +230,7 @@ export class Shell {
 		let publicationGuard: (() => void) | undefined;
 		if (valid) try { publicationGuard = await this.verifyLessonSource(ctx.cwd, check.snapshot, check.connection); } catch { valid = false; }
 		valid &&= !run.controller.signal.aborted && this.canTeach(ctx.cwd, run);
-		try { await this.saveWork(ctx.cwd, finishCode(work, run.scope.task, journey.revision, step.id, check.attempt, valid), run.scope.workId, run, true, valid ? publicationGuard : undefined); } catch (error) { if (!this.refusal(ctx.cwd, run)) throw error; }
+		try { await this.saveWork(ctx.cwd, finishCode(work, run.scope.task, journey.revision, step.id, check.attempt, valid), run.scope.workId, run, true, valid ? publicationGuard : undefined, check.attribution); } catch (error) { if (!this.refusal(ctx.cwd, run)) throw error; }
 	}
 	purposeFor(cwd: string, home: Home): Purpose {
 		const entry = this.entry(cwd); if (!entry || home.key === "talk") return "ordinary";
@@ -284,7 +300,8 @@ export class Shell {
 		const why = this.refusal(cwd, run); if (why) return { facts: [why] };
 		const work = run.scope.workId ? this.work(cwd, run.scope.workId, run.scope.contextId) : undefined, note = run.scope.note && work?.notes[run.scope.note];
 		const context: Context = { facts: run.facts, ...(work && (run.home.key === "work" || run.home.key === "learn") ? { history: continuation(work, run.home.key, run.scope.task) } : {}), ...(run.codeCheck ? { note: { id: run.codeCheck.note.id, text: run.codeCheck.note.text, code: JSON.stringify(run.codeCheck.snapshot) } } : run.feedback ? { note: { id: run.feedback.notes.map((note) => note.id).join(", "), text: run.feedback.notes.map((note) => note.text).join("\n"), code: JSON.stringify(run.feedback.snapshot) } } : note ? { note: { id: note.id, text: note.text, code: "The saved location is context, not current source proof." } } : {}) };
-		if (work?.lesson && run.home.key === "learn") { context.goal = work.lesson.goal; if (this.canTeach(cwd, run)) context.lesson = { depth: lessonDepth(run.settings)!, journey: viewJourney(journeyFor(work, run.scope.task)), evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })), ...(run.memory ? { memoryEvidence: memoryEvidence(work, run.scope.task).slice(-10).map(({ id, kind, outcome, observedAt }) => ({ id, kind, outcome, observedAt })) } : {}), ...(run.memoryRecall ? { memoryRecall: structuredClone(run.memoryRecall) } : {}) }; }
+		if (work?.origin) { context.intent = work.origin.record.intent; context.objectives = work.origin.record.learningGoals.filter((goal) => goal.status === "active").map(({ text, origin }) => ({ text, origin })); }
+		if (work?.lesson && run.home.key === "learn") { context.goal = work.lesson.goal; if (this.canTeach(cwd, run)) context.lesson = { checked: !!lessonDepth(run.settings) || work.lesson.depth === "deep", journey: viewJourney(journeyFor(work, run.scope.task)), evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })), ...(run.memory ? { memoryEvidence: memoryEvidence(work, run.scope.task).slice(-10).map(({ id, kind, outcome, observedAt }) => ({ id, kind, outcome, observedAt })) } : {}), ...(run.memoryRecall ? { memoryRecall: structuredClone(run.memoryRecall) } : {}) }; }
 		if (!run.scope.planId) return context;
 		const plan = this.load(cwd, run.scope.planId), task = run.scope.task ? findTask(plan, run.scope.task) : undefined;
 		return { ...context, goal: context.goal ?? plan.goal, ...(task ? { task: { id: task.id, name: task.name, text: taskText(task) } } : {}), others: plan.tasks.filter((other) => other !== task).map((other) => `${other.id}: ${other.name} (${stateOf(other)})`) };
@@ -315,7 +332,7 @@ export class Shell {
 		const subject = this.subject, generation = this.generation; if (!subject || this.entry(ctx.cwd)?.kind !== "work") return;
 		try { const work = this.work(ctx.cwd), contextId = work.origin!.contextId; if (!Object.keys(work.tracked).length) return; const files = projectFiles(ctx.cwd), report = await compareTracked(work.tracked, { stat: files.stat, modified: (paths) => this.editor.modified(paths) }), facts = factsOf(report), seen = await record(report.changed, files); if (!facts.length || generation !== this.generation) return; this.returned = { subject, contextId, facts, seen, missing: report.missing }; ctx.ui.notify(`Since Pair last worked here: ${facts.join("; ")}.`, "info"); } catch (error) { if (generation === this.generation) this.problem(error); }
 	}
-	async ask(ctx: ExtensionContext, questions: Question[], signal: AbortSignal, title: string): Promise<Answers> { if (this.askInView && this.on && ctx.mode === "tui") return this.askInView(questions, signal, title, this.runs.serving?.home ?? TALK); return ctx.mode === "tui" ? askTabs(ctx.ui, questions, signal, title) : askEach(ctx.ui, questions, signal, title); }
+	async ask(ctx: ExtensionContext, questions: Question[], signal: AbortSignal, title: string, home = this.runs.serving?.home ?? TALK): Promise<Answers> { if (this.askInView && this.on && ctx.mode === "tui") return this.askInView(questions, signal, title, home); return ctx.mode === "tui" ? askTabs(ctx.ui, questions, signal, title) : askEach(ctx.ui, questions, signal, title); }
 	requireSavedPlan(subject = this.subject!) { const root = this.workspace?.store.root; if (!root) return Promise.resolve(); return this.editor.requireSaved([relative(root, this.file(root, subject)), relative(root, store.planMarkdown(root, subject))], "The authoritative workspace and generated Plan projection"); }
 	async showNote(ctx: ExtensionContext, id: string) { const note = this.work(ctx.cwd).notes[id], connected = await this.editor.connection; if (!note) throw new Error("This note is no longer here."); if (!connected?.capabilities.has("show")) throw new Error("No editor is connected to highlight this note."); const { show } = await import("./adapter.ts"); await show(connected.send, [{ path: note.path, start_line: note.start_line, end_line: note.end_line }], connected.signal); }
 	async clearHighlight() { const connected = await this.editor.connection; if (connected?.capabilities.has("clear")) await clear(connected.send, { all: true }, connected.signal); }

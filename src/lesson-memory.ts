@@ -1,6 +1,6 @@
 /** Human review is the only bridge from detailed local evidence to compact global observations. */
 import { realpathSync } from "node:fs";
-import { withFileMutationQueue, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { currentStep, expectRevision } from "./core/lesson.ts";
 import { proposeObservation, type MemoryProposal } from "./core/lesson-memory.ts";
 import { LearningMemory, validateObservationDraft } from "./core/memory.ts";
@@ -12,39 +12,38 @@ import type { Shell } from "./shell.ts";
 
 /** One bounded read, captured by this request; never writes local history, lesson state or global observations. */
 export async function recallLearningMemory(shell: Shell, permissions: Permissions, ctx: ExtensionContext, run: Run, id: string, query: MemoryQuery, signal?: AbortSignal): Promise<string> {
-	const expected = run.memory, subject = run.scope.subject, token = run.lesson && { ...run.lesson }, session = ctx.sessionManager.getSessionId();
-	if (!expected?.enabled || !subject || !token || run.purpose !== "guide" || run.codeCheck || !run.memoryTopic) throw new Error("Recall requires memory enabled before this human-driven lesson request began.");
+	const expected = run.memory, subject = run.scope.workId, token = run.lesson && { ...run.lesson }, session = ctx.sessionManager.getSessionId();
+	if (!expected?.enabled || !subject || !token || run.purpose !== "guide" || run.codeCheck || !run.memoryTopic) throw new Error("Recall requires memory enabled before this Work learning request began.");
 	const guard = () => {
 		signal?.throwIfAborted(); run.controller.signal.throwIfAborted();
 		if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.on || !shell.canTeach(ctx.cwd, run) || ctx.sessionManager.getSessionId() !== session || run.lesson?.revision !== token.revision) throw new Error("The memory query's lesson request ended or changed.");
 		if (currentStep(expectRevision(shell.work(ctx.cwd, subject), run.scope.task, token.revision))?.id !== token.step) throw new Error("The current lesson step changed; no memory was recalled.");
 		return true;
 	};
-	return withFileMutationQueue(store.workFileOf(ctx.cwd, subject), async () => {
-		guard();
-		if (store.entryOf(ctx.cwd, subject)?.onPlan) await shell.requireSavedPlan(subject);
-		guard();
-		const memory = new LearningMemory(), snapshot = memory.readEnabled(expected, guard);
-		if (run.memoryRecall && JSON.stringify(run.memoryRecall.query) !== JSON.stringify(query)) throw new Error("Only one concept/context query is allowed per captured lesson request; do not enumerate memory topics.");
-		const recalled = run.memoryRecall ?? recallObservations(snapshot.observations, query, run.memoryTopic!);
-		memory.readEnabled(snapshot, guard);
-		run.memoryRecallSnapshot = snapshot; run.memoryRecall = recalled;
-		return JSON.stringify({ guidance: MEMORY_RECALL_GUIDANCE, recall: recalled });
-	});
+	guard();
+	if (store.entryOf(ctx.cwd, subject)?.onPlan) await shell.requireSavedPlan(subject);
+	guard();
+	const memory = new LearningMemory(), snapshot = memory.readEnabled(expected, guard);
+	if (run.memoryRecall && JSON.stringify(run.memoryRecall.query) !== JSON.stringify(query)) throw new Error("Only one concept/context query is allowed per captured learning request; do not enumerate memory topics.");
+	const recalled = run.memoryRecall ?? recallObservations(snapshot.observations, query, run.memoryTopic!);
+	memory.readEnabled(snapshot, guard);
+	run.memoryRecallSnapshot = snapshot; run.memoryRecall = recalled;
+	return JSON.stringify({ guidance: MEMORY_RECALL_GUIDANCE, recall: recalled });
 }
 
 export async function reviewLearningMemory(shell: Shell, permissions: Permissions, ctx: ExtensionContext, run: Run, id: string, proposal: MemoryProposal, signal?: AbortSignal): Promise<string> {
-	const expected = run.memory, subject = run.scope.subject, token = run.lesson && { ...run.lesson }, session = ctx.sessionManager.getSessionId();
-	if (!expected?.enabled || !subject || !token || run.purpose !== "guide" || !ctx.hasUI) throw new Error("Reviewed memory needs an enabled, interactive human-driven lesson request. Enable it in Options before starting a new request.");
+	const expected = run.memory, subject = run.scope.workId, token = run.lesson && { ...run.lesson }, session = ctx.sessionManager.getSessionId();
+	if (!expected?.enabled || !subject || !token || run.purpose !== "guide" || !ctx.hasUI) throw new Error("Reviewed memory needs an enabled, interactive Work learning request. Enable it in Options before starting a new request.");
 	const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
-	const identity = JSON.stringify([realpathSync(ctx.cwd), subject]);
+	const identity = JSON.stringify([realpathSync(ctx.cwd), subject, run.scope.contextId]);
 	const original = proposeObservation(shell.work(ctx.cwd, subject), run.scope.task, identity, proposal);
 	let draft = structuredClone(original.draft);
 	const guard = () => {
 		cancelled.throwIfAborted();
 		if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.on || !shell.canTeach(ctx.cwd, run) || ctx.sessionManager.getSessionId() !== session || run.lesson?.revision !== token.revision) throw new Error("The memory proposal's lesson request ended or changed; nothing was saved.");
 		const work = shell.work(ctx.cwd, subject);
-		if (currentStep(expectRevision(work, run.scope.task, token.revision))?.id !== token.step || proposeObservation(work, run.scope.task, identity, proposal).evidence.fingerprint !== original.evidence.fingerprint) throw new Error("The lesson evidence changed; review a fresh proposal.");
+		if (currentStep(expectRevision(work, run.scope.task, token.revision))?.id !== token.step || proposeObservation(work, run.scope.task, identity, proposal).evidence.fingerprint !== original.evidence.fingerprint) throw new Error("The Work learning evidence changed; review a fresh proposal.");
+		new LearningMemory().readEnabled(expected);
 		return true;
 	};
 	guard();
@@ -60,13 +59,11 @@ export async function reviewLearningMemory(shell: Shell, permissions: Permission
 		guard();
 		if (!answer || answer.answer === choices[0]) return "The observation was rejected or skipped; nothing was saved. Do not propose it again unless the user explicitly asks.";
 		if (answer.answer === "Save observation") {
-			return withFileMutationQueue(store.workFileOf(ctx.cwd, subject), async () => {
-				guard();
-				if (store.entryOf(ctx.cwd, subject)?.onPlan) await shell.requireSavedPlan(subject);
-				guard();
-				run.memory = new LearningMemory().approve(expected, draft, guard);
-				return "The user reviewed and saved this compact learning observation. It grants no mastery, progress or tool authority. Start a new lesson request to query the updated memory; older recalled context is not refreshed by saving.";
-			});
+			guard();
+			if (store.entryOf(ctx.cwd, subject)?.onPlan) await shell.requireSavedPlan(subject);
+			guard();
+			new LearningMemory().approve(expected, draft, guard);
+			return "The user reviewed and saved this compact learning observation. It grants no mastery, progress or tool authority. Start a new learning request to query the updated memory; the original consent and recall snapshots are not refreshed by saving.";
 		}
 		if (answer.answer === "Change assistance") {
 			const response = (await shell.ask(ctx, [{ label: "Help", closed: true, question: "How much assistance did this demonstration need? Independent means you reasoned or applied it without the solution being supplied.", options: ["Keep current assistance", "unknown", "assisted", "independent"] }], cancelled, "Review assistance"))[0];

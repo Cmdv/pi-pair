@@ -358,7 +358,9 @@ export class WorkspaceStore {
 			const work = workAt(state, captured);
 			if (work.status === "closed" && !(Object.keys(frozen).length === 1 && frozen.status && frozen.status !== "closed")) throw new Error("Reopen Work before changing its saved data.");
 			if (Object.entries(frozen).some(([key, value]) => key !== "title" && !isDeepStrictEqual(work[key as keyof WorkRecord], value))) changeEpoch(work);
-			Object.assign(work, frozen); return work;
+			Object.assign(work, frozen);
+			if (Object.hasOwn(frozen, "intent") && !frozen.intent?.trim()) delete work.intent;
+			return work;
 		});
 	}
 	selectTask(token: WorkToken, planToken: PlanToken, taskId: string): Promise<Commit<WorkRecord>> {

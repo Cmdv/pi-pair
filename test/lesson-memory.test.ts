@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendHistory, dismissThread } from "../src/core/history.ts";
+import { appendHistory } from "../src/core/history.ts";
 import { sha256 } from "../src/core/hash.ts";
 import { currentStep, journeyFor, planPath, questionStep, submitAnswer, teachStep } from "../src/core/lesson.ts";
 import { beginCode, finishCode, linkCode, recordCode } from "../src/core/lesson-code.ts";
 import { memoryEvidence, proposeObservation, type MemoryProposal } from "../src/core/lesson-memory.ts";
 import { addNote, codeChunk } from "../src/core/notes.ts";
-import { defaultSettings } from "../src/core/settings.ts";
+import { defaultProfile, defaultSettings } from "../src/core/settings.ts";
+import { projectWork } from "../src/core/runtime-store.ts";
+import { fixture, richEvidence, scope } from "./workspace-fixtures.ts";
 import { emptyWork, type Work } from "../src/core/work.ts";
 const proposal = (evidence = "reason"): MemoryProposal => ({ evidence, concept: "Bindings", context: "Assignment", summary: "Distinguished rebinding from mutation.", kind: "reasoning", outcome: "demonstrated" });
 function setup(task?: string, expectation: "answer" | "code" = "answer") {
@@ -43,7 +45,7 @@ test("single question submissions supply their actual outcome, never a fabricate
 		assert.throws(() => proposeObservation(work, undefined, "lesson", { ...input, kind: "reasoning" }), /actual evidence/);
 	}
 });
-test("code evidence requires settled results and an existing local thread, never a provisional or cancelled pass", () => {
+test("pure engine code results never imply learner attribution, even when settled", () => {
 	for (const state of ["provisional", "passed", "failed", "cancelled"] as const) {
 		let work = setup(undefined, "code"); const step = currentStep(journeyFor(work))!, before = Buffer.from("before\n"), at = { path: "a.txt", start_line: 1, end_line: 1 };
 		work.notes = addNote({}, { id: "note", kind: "guidance", ...at, text: "Rebind the name", files: ["a.txt"], baselines: { "a.txt": sha256(before) }, code: codeChunk(at, before, sha256(before)) }).notes;
@@ -52,12 +54,23 @@ test("code evidence requires settled results and an existing local thread, never
 		work = recordCode(work, undefined, 4, step.id, attempt.id, state !== "failed", "Applied the distinction");
 		if (state !== "provisional") work = finishCode(work, undefined, 5, step.id, attempt.id, state !== "cancelled");
 		const evidence = memoryEvidence(work).find((item) => item.kind === "code");
-		assert.equal(!!evidence, state === "passed" || state === "failed");
-		if (evidence) {
-			const draft = proposeObservation(work, undefined, "lesson", { ...proposal(evidence.id), kind: "code", outcome: state === "passed" ? "demonstrated" : "difficulty" }).draft;
-			assert.equal(draft.assistance, "unknown"); assert.doesNotMatch(JSON.stringify(draft), /a\.txt|after|before/);
-			assert.equal(memoryEvidence(dismissThread(work, "note")).some((item) => item.kind === "code"), false);
-		}
+		assert.equal(evidence, undefined);
+		assert.throws(() => proposeObservation(work, undefined, "lesson", { ...proposal(`${attempt.id}:result`), kind: "code", outcome: "demonstrated" }), /attributed settled learner-code/);
+	}
+});
+test("canonical code evidence requires explicit learner attribution and preserves actual outcomes with unknown assistance", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	for (const authorship of ["user", "mixed", "model", "unknown"] as const) {
+		const work = (await store.createWork({ title: authorship, profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
+		const delta = richEvidence(work), code = delta.evidence!.find((entry) => entry.kind === "code")!;
+		code.authorship = authorship; if (authorship === "mixed") code.contribution = "I repaired the stale revision comparison.";
+		await store.saveLocal(scope(store, work.id), delta);
+		const saved = projectWork(store.inspect()!.works[work.id]), evidence = memoryEvidence(saved).find((entry) => entry.kind === "code");
+		assert.equal(!!evidence, authorship === "user" || authorship === "mixed");
+		if (!evidence) continue;
+		const draft = proposeObservation(saved, undefined, "Work and context identity", { ...proposal(evidence.id), kind: "code", outcome: "demonstrated" }).draft;
+		assert.equal(draft.assistance, "unknown"); assert.doesNotMatch(JSON.stringify(draft), /example\.ts|const revision|repaired/);
+		assert.throws(() => proposeObservation(saved, undefined, "identity", { ...proposal(evidence.id), kind: "code", outcome: "difficulty" }), /actual evidence/);
 	}
 });
 test("proposals reject raw project material, secrets and extra execution/provenance fields", () => {

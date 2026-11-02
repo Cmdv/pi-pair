@@ -17,7 +17,7 @@ export function itemRow(c: Ctx, item: Entry, w: number, indent = 0, on = isOn(c,
 	return `${on ? p.fg("focus", "▌") : " "}${spread(left, `${p.fg("dim", date(item.changed))} `, w - 1)}`;
 }
 export type Group = [string, (item: Entry) => boolean];
-export const HOME_CLOSED: Group[] = [["Plans", (item) => item.onPlan], ["Work without a plan", (item) => !item.onPlan && item.kind === "work"], ["Lessons without a plan", (item) => !item.onPlan && item.kind === "lesson"]];
+export const HOME_CLOSED: Group[] = [["Plans", (item) => item.onPlan], ["Work without a plan", (item) => !item.onPlan && item.kind === "work"]];
 export function openThenClosed(c: Ctx, nav: Nav, all: Entry[], groups: Group[], w: number, from?: Place): Sheet {
 	const { p, s } = c, sheet = new Sheet(), query = filterOf(s).query, list = matching(all, query);
 	sheet.add([section(c, "Open")]);
@@ -57,7 +57,7 @@ export type Scope = "plan" | "work" | "learn";
 export const SCOPES: Record<Scope, { title: string; scope: (item: Entry) => boolean; closed: Group[] }> = {
 	plan: { title: "Plans", scope: (item) => item.kind === "plan", closed: [["Plans", () => true]] },
 	work: { title: "Work", scope: (item) => item.kind === "work", closed: [["Work on a plan", (item) => item.onPlan], ["Work without a plan", (item) => !item.onPlan]] },
-	learn: { title: "Learning", scope: (item) => item.kind === "work" && !!item.learning, closed: [["Lessons on a plan", (item) => item.onPlan], ["Lessons without a plan", (item) => !item.onPlan]] },
+	learn: { title: "Learning", scope: (item) => item.kind === "work" && !!item.learning, closed: [["Learning Work on a plan", (item) => item.onPlan], ["Learning Work without a plan", (item) => !item.onPlan]] },
 };
 export function placeList(c: Ctx, nav: Nav, place: Scope): Sheet {
 	const { p, s, w } = c, sheet = new Sheet(), sc = SCOPES[place], all = entries(c.ctx.cwd).filter(sc.scope), subject = subjectOf(c);
@@ -66,6 +66,6 @@ export function placeList(c: Ctx, nav: Nav, place: Scope): Sheet {
 	if (subject?.kind === "plan" && place === "work") { chips(c, sheet, [`Start work on ${subject.title}`], () => nav.work("Start work")); sheet.add([""]); }
 	filterBox(c, sheet, nav, sc.title, openThenClosed(c, nav, all, sc.closed, w - 4, place), matching(all, filterOf(s).query).length, all.length, w);
 	sheet.add([""]);
-	chips(c, sheet, [place === "plan" ? "New plan" : place === "work" ? "New work" : "New lesson"], () => place === "plan" ? nav.newPlan() : place === "work" ? nav.newWork() : nav.newLesson());
+	chips(c, sheet, [place === "plan" ? "New plan" : "New work"], () => place === "plan" ? nav.newPlan() : nav.newWork());
 	return sheet;
 }

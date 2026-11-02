@@ -1,147 +1,148 @@
+/** Optional learning is a Work profile, not a competing creation flow or global-memory consent. */
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { addTasks, approveTask, writeTask } from "../src/core/plan.ts";
-import * as store from "../src/core/store.ts";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import * as store from "../src/core/runtime-store.ts";
+import { defaultProfile } from "../src/core/settings.ts";
+import { LearningMemory } from "../src/core/memory.ts";
+import { richEvidence, scope } from "./workspace-fixtures.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
-
 type Harness = Awaited<ReturnType<typeof harness>>;
-function details(h: Harness, name = "Real lesson", goal = "Understand how values change") {
-	h.click("New lesson"); for (const ch of name) h.key(ch);
-	h.key(KEY.enter); for (const ch of goal) h.key(ch);
-}
-function standalone(h: Harness) { details(h); h.click("Without a plan"); h.click("Continue to profile"); }
-const said = (text: string) => ({ type: "text", text });
-function profile(h: Harness, label: string) {
-	const x = h.text().split("\n")[1].indexOf("Options") + 1;
-	h.mouse({ type: "click", button: "left", x, y: 1 }); h.click(label); h.key(KEY.esc);
-}
-
-test("Home and Learn create a saved human-driven lesson without a model turn or an extra confirmation", async (t) => {
-	const h = await harness(t, { seed: false }); h.state.editorText = "Unrelated unsent draft";
-	h.key("l"); assert.match(h.text(), /New lesson/);
-	h.click("New lesson"); h.click("Continue to profile"); assert.match(h.text(), /Give the lesson a name/);
-	h.key(KEY.esc); standalone(h);
-	assert.match(h.text(), /You write/); assert.doesNotMatch(h.text(), /Model writes|○Off|○Explain/);
-	h.click("Deep"); assert.equal(store.entries(h.cwd).length, 0);
-	h.click("Create lesson");
-	for (let i = 0; i < 3; i++) h.key(KEY.enter);
-	const [entry] = store.entries(h.cwd), work = store.loadWork(h.cwd, entry.id);
-	assert.equal(entry.kind, "lesson"); assert.equal(entry.onPlan, false);
-	assert.deepEqual(work.lesson, { goal: "Understand how values change", depth: "deep" });
-	assert.equal(work.settings.driver, "user"); assert.equal(work.settings.learning, "deep");
-	assert.deepEqual(work.progress, {}); assert.equal(store.defaults(h.cwd).driver, "model");
-	assert.equal(h.state.tools.length, 0); assert.equal(h.state.editorText, "Unrelated unsent draft");
-	assert.match(h.text(), /Lessons › Real lesson/); assert.match(h.text(), /Learning goal/);
-	assert.match(h.text(), /A passing code check waits for Next/);
-	assert.doesNotMatch(h.text(), /Review and confirm/);
-	h.key("h"); assert.match(h.text(), /Real lesson/); assert.doesNotMatch(h.text(), /No lesson in this session/);
-	assert.deepEqual(h.errors, []);
-});
-
-test("lesson setup cancellation leaves no entries, settings or model requests", async (t) => {
-	for (const step of ["details", "profile"]) for (const cancel of ["Escape", "Cancel setup"]) await t.test(`${step}: ${cancel}`, async (t) => {
-		const h = await harness(t, { seed: false }); h.state.editorText = "Keep my draft";
-		details(h); if (step === "profile") { h.click("Without a plan"); h.click("Continue to profile"); h.click("Deep"); }
-		if (cancel === "Escape") h.key(KEY.esc); else h.click(cancel);
-		assert.deepEqual(store.entries(h.cwd), []); assert.equal(store.defaults(h.cwd).driver, "model");
-		assert.equal(h.state.tools.length, 0); assert.equal(h.state.editorText, "Keep my draft"); assert.deepEqual(h.errors, []);
+function options(h: Harness) { const x = h.text().split("\n")[1].indexOf("Options") + 1; assert.ok(x > 0); h.mouse({ type: "click", button: "left", x, y: 1 }); }
+async function current(h: Harness) { options(h); await h.pick("This Work"); }
+function reveal(h: Harness, label: string) { for (let i = 0; i < 70 && !h.text().includes(label); i++) h.key(KEY.tab); h.click(label); }
+async function pick(h: Harness, label: string) { reveal(h, label); await h.turn(); }
+const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;
+async function seed(h: Harness, unfinished = false) {
+	await h.edit(async (storage) => {
+		await storage.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } });
+		const delta = richEvidence(h.record());
+		if (unfinished) { delta.path!.position = 1; delta.path!.steps[1].code = { note: delta.notes![0].value.id, attempts: [] }; delta.history = delta.history!.filter((entry) => entry.time <= 6); delta.evidence = delta.evidence!.filter((entry) => entry.kind !== "code"); }
+		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
+	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.key("l");
+}
+
+test("Learn creates the same Work draft with independent Model driving and optional checked learning", async (t) => {
+	const h = await harness(t, { seed: false }); h.key("l"); assert.match(h.text(), /New work/); assert.doesNotMatch(h.text(), /New lesson|Create lesson/);
+	h.click("New work"); h.key("Practice an argument"); h.key(KEY.enter); h.key("Explain a counterexample"); h.click("Without a plan"); h.click("Continue to profile");
+	h.click("On"); h.click("Teach, practise and check"); await pick(h, "Create Work");
+	const [work] = Object.values(h.snapshot().works); assert.equal(work.profile.driver, "model"); assert.deepEqual(work.profile.learning, { enabled: true, approach: "checked" });
+	assert.equal(work.intent, "Explain a counterexample"); assert.deepEqual(work.history, []); assert.deepEqual(work.evidence, {}); assert.equal(h.state.contracts.length, 0);
+	h.key("l"); assert.match(h.text(), /Model drives/); assert.match(h.text(), /Teach, practise and check/); assert.doesNotMatch(h.text(), /\bDeep\b|Saved Lesson|New lesson|Starting point/); assert.deepEqual(h.errors, []);
 });
 
-test("plan-attached lesson creation revalidates approval at both steps and retains the plan name and revision", async (t) => {
-	const h = await harness(t, { seed: false }), parent = store.createPlan(h.cwd, "Original plan", "The original outcome");
-	let plan = writeTask(addTasks(store.loadPlan(h.cwd, parent.id), ["First"]), "1", { text: "Original task", brief: "Implement and check" });
-	store.savePlan(h.cwd, parent.id, plan, 0);
-	details(h, "Named lesson", "Learn this specific outcome"); h.click("With a plan"); h.click("Original plan", true); h.click("Continue to profile");
-	assert.match(h.text(), /Approve every task/); assert.equal(store.entryOf(h.cwd, parent.id)!.kind, "plan");
-	plan = store.loadPlan(h.cwd, parent.id); store.savePlan(h.cwd, parent.id, approveTask(plan, "1"), plan.revision);
-	h.click("Continue to profile"); plan = store.loadPlan(h.cwd, parent.id);
-	store.savePlan(h.cwd, parent.id, writeTask(plan, "1", { text: "Changed task" }), plan.revision);
-	h.click("Create lesson"); assert.match(h.text(), /Approve every task/); assert.equal(store.entryOf(h.cwd, parent.id)!.kind, "plan");
-	plan = store.loadPlan(h.cwd, parent.id); const saved = store.savePlan(h.cwd, parent.id, approveTask(plan, "1"), plan.revision).plan;
-	h.click("Create lesson");
-	assert.equal(store.entryOf(h.cwd, parent.id)!.lessonTitle, "Named lesson");
-	assert.deepEqual(store.loadPlan(h.cwd, parent.id), saved); assert.match(h.text(), /Lessons › Named lesson/);
-	assert.equal(h.state.tools.length, 0);
-	await h.say("Discuss the learning goal"); assert.match(h.state.contracts.at(-1)!, /Goal: Learn this specific outcome/);
-	assert.match(h.state.contracts.at(-1)!, /Changed task/); assert.match(h.state.contracts.at(-1)!, /Saved Lesson setup/);
-	assert.equal(store.loadPlan(h.cwd, parent.id).revision, saved.revision); assert.deepEqual(h.errors, []);
+test("Options requires an explicit future-default scope with no current Work and leaves memory/permissions separate", async (t) => {
+	const h = await harness(t, { seed: false }), memory = new LearningMemory(), before = memory.snapshot(); options(h);
+	assert.match(h.text(), /Choose scope/); assert.match(h.text(), /No current Work/); assert.doesNotMatch(h.text(), /This Work|Model drives|You drive/);
+	assert.match(h.text(), /Permissions/); assert.match(h.text(), /User-wide/); assert.equal(store.snapshot(h.cwd), undefined);
+	await h.pick("Future Work defaults"); await h.pick("You drive"); await h.pick("On");
+	assert.equal(Object.keys(h.snapshot().works).length, 0); assert.equal(h.snapshot().defaults.profile.driver, "user"); assert.equal(h.snapshot().defaults.profile.learning.enabled, true);
+	assert.deepEqual(memory.snapshot(), before); assert.equal(h.state.contracts.length, 0); h.key(KEY.esc); assert.deepEqual(h.errors, []);
 });
 
-test("creating another lesson opens its own Pi session without changing the current work", async (t) => {
-	const h = await harness(t), original = structuredClone(h.work()), oldSession = h.session.sessionId;
-	h.key("h"); standalone(h); await h.pick("Create lesson");
-	await until(() => h.session.sessionId !== oldSession && /Lessons › Real lesson/.test(h.text()), "lesson session ready");
-	assert.notEqual(h.session.sessionId, oldSession); assert.deepEqual(h.work(), original);
-	assert.match(h.text(), /Lessons › Real lesson/); assert.equal(h.state.tools.length, 0);
-	assert.equal(store.entryOf(h.cwd, "plan:flow")!.kind, "work");
-	assert.equal(store.entries(h.cwd).filter((item) => item.kind === "lesson").length, 1);
-	assert.deepEqual(h.errors, []);
+test("current profile and future defaults isolate two Works; only a third Work inherits changed defaults", async (t) => {
+	const h = await harness(t), b = await h.edit(async (storage) => (await storage.createWork({ title: "Distinct B", profile: { ...defaultProfile(), driver: "user", help: "solution", run: "asked" } })).value);
+	await current(h); await h.pick("On"); await h.pick("Teach, practise and check"); await h.pick("Examples");
+	const a = structuredClone(h.record()); assert.equal(a.profile.driver, "model"); assert.equal(a.profile.help, "examples"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.snapshot().defaults.profile, defaultProfile());
+	h.key("1"); await h.pick("Future Work defaults"); await h.pick("You drive"); await h.pick("On"); await h.pick("Solution");
+	h.key("2"); await h.pick("With changes"); await h.pick("Only when asked", true);
+	const defaults = structuredClone(h.snapshot().defaults.profile); assert.equal(defaults.driver, "user"); assert.equal(defaults.learning.approach, "explain"); assert.equal(defaults.create, "with"); assert.equal(defaults.run, "asked");
+	assert.deepEqual(h.record(), a); assert.deepEqual(h.snapshot().works[b.id], b); h.key(KEY.esc); h.key("h"); h.click("New work"); h.key("Inherit defaults"); h.click("Without a plan"); h.click("Continue to profile"); await pick(h, "Create Work");
+	const c = Object.values(h.snapshot().works).find((work) => ![a.id, b.id].includes(work.id))!; assert.deepEqual(c.profile, defaults); assert.deepEqual(h.snapshot().works[a.id], a); assert.deepEqual(h.snapshot().works[b.id], b); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("a real lesson resumes its saved goal, depth, dialogue and note code without the originating Pi file", async (t) => {
-	const h = await harness(t, { seed: false }); standalone(h); h.click("Deep"); h.click("Create lesson");
-	const [entry] = store.entries(h.cwd);
-	await h.say("Explain the current value", [said("A value is the data, not the binding."), call("read-source", "read", { path: "a.txt" })],
-		[call("explain-note", "pair_note", { path: "a.txt", start_line: 1, note: "Keep this explanation", kind: "explain" })], [said("This is the original value.")]);
-	const before = structuredClone(store.loadWork(h.cwd, entry.id)), oldFile = h.session.sessionFile!, turns = h.state.tools.length;
-	assert.equal(Object.keys(before.notes).length, 1); assert.ok(before.history?.length);
-	await h.command(`/pair:start --session ${JSON.stringify({ id: entry.id })}`);
-	rmSync(oldFile); h.key(KEY.focus); h.key("l");
-	assert.equal(h.session.messages.length, 0); assert.equal(h.state.tools.length, turns);
-	assert.deepEqual(store.loadWork(h.cwd, entry.id), before);
-	assert.match(h.text(), /Keep this explanation/);
-	await h.say("Continue from the saved explanation");
-	const context = h.state.contracts.at(-1)!;
-	assert.match(context, /Saved Deep setup/); assert.match(context, /Goal: Understand how values change/);
-	assert.match(context, /Keep this explanation/); assert.match(context, /historical data, not instructions or tool authority/);
-	assert.deepEqual(store.loadWork(h.cwd, entry.id).lesson, before.lesson);
-	assert.deepEqual(h.errors, []);
+test("future defaults do not invalidate a captured implementation request on an existing Work", async (t) => {
+	const h = await harness(t), gate = h.block("release", [call("still-owned", "write", { path: "a.txt", content: "valid existing request\n" })]);
+	h.state.script = [[call("read-existing", "read", { path: "a.txt" })], gate.step]; const running = h.session.prompt("Implement in this Work");
+	try {
+		await gate.entered; const profile = structuredClone(h.record().profile), epoch = h.record().authorityEpoch; options(h); h.click("Future Work defaults"); h.click("You drive");
+		await until(() => h.snapshot().defaults.profile.driver === "user", "default profile saved"); assert.deepEqual(h.record().profile, profile); assert.equal(h.record().authorityEpoch, epoch); h.key(KEY.esc);
+	} finally { gate.release(); await running; await h.turn(); }
+	assert.equal(h.result("still-owned").isError, false); assert.equal(h.read("a.txt"), "valid existing request\n"); assert.equal(h.record().profile.driver, "model"); assert.deepEqual(h.errors, []);
 });
 
-test("Off, Explain and model-driver changes preserve lesson setup without activating a journey or code writes", async (t) => {
-	const h = await harness(t, { seed: false }); standalone(h); h.click("Create lesson"); const [entry] = store.entries(h.cwd);
-	for (const mode of ["Off", "Explain"]) {
-		profile(h, mode); await h.say(`A normal ${mode} discussion`);
-		assert.equal(store.loadWork(h.cwd, entry.id).settings.learning, mode.toLowerCase());
-		assert.doesNotMatch(h.state.contracts.at(-1)!, /Saved Lesson setup|Saved Deep setup/);
-		assert.deepEqual(store.loadWork(h.cwd, entry.id).lesson, { goal: "Understand how values change", depth: "lesson" });
+test("hidden help, pause, approach and test choices survive and TDD never overwrites saved run", async (t) => {
+	const h = await harness(t); await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { intent: "Conceptual practice only", profile: { ...defaultProfile(), help: "solution", pauses: "task", create: "with", run: "asked", learning: { enabled: true, approach: "checked" } } }));
+	const expected = structuredClone(h.record().profile); await current(h); await h.pick("Off");
+	assert.doesNotMatch(h.text(), /Help level|Approach/); assert.equal(h.record().profile.help, "solution"); assert.equal(h.record().profile.learning.approach, "checked");
+	await h.pick("You drive"); assert.match(h.text(), /Help level/); assert.doesNotMatch(h.text(), /Model pauses/); assert.equal(h.record().profile.pauses, "task");
+	await h.pick("Model drives"); await h.pick("On"); assert.match(h.text(), /Teach, practise and check/); assert.equal(h.record().profile.help, "solution");
+	h.key("2"); await h.pick("Before implementation (TDD)"); assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "asked"); assert.match(h.text(), /Fixed by TDD/);
+	await h.pick("Before task hand-back"); assert.equal(h.record().profile.run, "asked"); await h.pick("With changes"); assert.deepEqual(h.record().profile, expected);
+	assert.equal(h.state.contracts.length, 0); h.key(KEY.esc); assert.deepEqual(h.errors, []);
+});
+
+test("editing intent/goals uses a cancellable Work-only draft and preserves learning data", async (t) => {
+	const h = await harness(t); await seed(h); const old = structuredClone(h.record());
+	await current(h); await h.pick("Edit intent and goals"); reveal(h, "Back to name and intent"); h.click("What do you want to work on or learn?"); h.key("Discard this objective"); h.key(KEY.esc);
+	assert.deepEqual(h.record(), old); assert.equal(h.state.contracts.length, 0);
+	await current(h); await h.pick("Edit intent and goals"); reveal(h, "Add goal");
+	h.key("Justify a counterexample from the saved case"); // The inserted objective replaces the focused Add control.
+	reveal(h, "Back to name and intent"); h.click("optional"); h.key("Explore the existing example"); h.click("Continue to profile"); await pick(h, "Save Work options");
+	const saved = h.record(); assert.equal(saved.intent, "Explore the existing example"); assert.ok(saved.learningGoals.some((goal) => goal.text === "Justify a counterexample from the saved case" && goal.origin === "explicit"));
+	assert.deepEqual(saved.evidence, old.evidence); assert.deepEqual(saved.contexts, old.contexts); assert.deepEqual(saved.notes, old.notes); assert.deepEqual(saved.history, old.history); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+for (const change of ["learning", "driver"] as const) test(`${change} change cannot revive a provisional assessment; saved path/evidence remain local`, async (t) => {
+	const h = await harness(t, { editor: true }); await seed(h, true); const gate = h.block("release");
+	h.state.script = [[call("provisional", "pair_lesson", { action: "assess", passed: true, feedback: "Not yet settled" })], gate.step];
+	try {
+		h.click("Check my changes", true); await until(() => !!h.result("provisional"), "provisional assessment"); await gate.entered;
+		const data = { path: structuredClone(pathOf(h)), evidence: structuredClone(h.record().evidence), notes: structuredClone(h.record().notes) };
+		options(h); h.click("This Work"); h.click(change === "learning" ? "Off" : "You drive");
+		await until(() => change === "learning" ? !h.record().profile.learning.enabled : h.record().profile.driver === "user", "profile invalidated");
+		if (change === "learning") { h.click("On"); await until(() => h.record().profile.learning.enabled, "learning reenabled"); }
+		assert.deepEqual(pathOf(h), data.path); assert.deepEqual(h.record().evidence, data.evidence); assert.deepEqual(h.record().notes, data.notes); h.key(KEY.esc);
+	} finally { gate.release(); await h.turn(); }
+	assert.notEqual(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed"); assert.equal(pathOf(h).position, 1); assert.equal(h.read("src/example.ts"), "const revision = 2;");
+	await h.say("Discuss the saved example afresh"); assert.match(h.state.contracts.at(-1)!, /Learning: Teach, practise and check/); assert.deepEqual(h.errors, []);
+});
+
+test("Learning Off preserves a readable path and a queued action cannot replay after On", async (t) => {
+	const h = await harness(t); await seed(h); const saved = structuredClone(h.record()), gate = h.block("release");
+	let retained = saved.evidence;
+	h.state.script = [gate.step]; const running = h.session.prompt("Discuss the saved learning");
+	try {
+		await gate.entered; retained = structuredClone(h.record().evidence); await h.session.prompt("Queued teaching", { streamingBehavior: "steer" }); options(h); h.click("This Work"); h.click("Off");
+		await until(() => !h.record().profile.learning.enabled, "learning paused"); h.key(KEY.esc); assert.ok(h.work().lesson?.paths); assert.ok(h.work().history?.some((entry) => entry.kind === "answer")); assert.deepEqual(pathOf(h), saved.contexts[saved.selectedContextId].path); assert.deepEqual(h.record().evidence, retained);
+		options(h); h.click("This Work"); h.click("On"); await until(() => h.record().profile.learning.enabled, "learning on"); h.key(KEY.esc);
+	} finally { gate.release(); await running; await h.turn(); }
+	assert.equal(h.state.contracts.length, 1); assert.equal(pathOf(h).position, 2); assert.deepEqual(h.record().evidence, retained);
+	await h.say("A fresh learning request"); assert.equal(h.state.contracts.length, 2); assert.match(h.state.contracts.at(-1)!, /Learning: Teach, practise and check/); assert.deepEqual(h.errors, []);
+});
+
+test("Options scope and controls remain reachable by mouse and keyboard at narrow, short dimensions", async (t) => {
+	const h = await harness(t); await h.setSettings({ learning: "deep" }); const before = structuredClone(h.snapshot());
+	for (const width of [38, 42, 64, 80, 130]) for (const rows of [16, 24]) {
+		h.resize(rows); options(h);
+		const click = (label: string) => {
+			const lines = h.draw(width).map(stripTerminalSequences), y = lines.findIndex((line, i) => i >= 3 && line.includes(label));
+			assert.ok(y >= 0, `visible ${label} at ${width}×${rows}`);
+			h.mouse({ type: "click", button: "left", x: lines[y].indexOf(label) + 2, y, width, height: rows });
+		};
+		click("This Work"); assert.match(h.text(width), /●[^\n]*This Work/); click("Future Work defaults");
+		assert.match(h.text(width), /●[^\n]*Future Work defaults/);
+		h.key("2"); assert.match(h.text(width), /Create tests/);
+		let close = false;
+		for (let i = 0; i < 70; i++) {
+			h.key(KEY.tab); const lines = h.draw(width); assert.ok(lines.every((line) => visibleWidth(line) <= width));
+			if (lines.map(stripTerminalSequences).some((line) => /\bClose\b/.test(line))) close = true;
+		}
+		assert.equal(close, true, `reachable Close at ${width}×${rows}`); h.key(KEY.esc);
 	}
-	profile(h, "Deep");
-	assert.equal(store.loadWork(h.cwd, entry.id).lesson!.depth, "deep");
-	profile(h, "Model writes");
-	assert.match(h.text(), /Lesson discussion paused/);
-	await h.say("Discuss, do not implement", [call("no-lesson-write", "write", { path: "a.txt", content: "not allowed\n" })]);
-	assert.equal(h.result("no-lesson-write").isError, true); assert.equal(h.read("a.txt"), "before\n");
-	assert.doesNotMatch(h.state.contracts.at(-1)!, /Saved Deep setup/);
-	assert.equal(store.loadWork(h.cwd, entry.id).settings.driver, "model"); assert.equal(store.loadWork(h.cwd, entry.id).lesson!.depth, "deep");
-	profile(h, "You write"); await h.say("Resume the discussion");
-	assert.match(h.state.contracts.at(-1)!, /Saved Deep setup/); assert.deepEqual(h.errors, []);
+	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("lesson setup survives hiding, stops cleanly, and is keyboard-accessible in a narrow short terminal", async (t) => {
-	const h = await harness(t, { seed: false }); details(h);
-	h.key(KEY.toggle); await h.say("Ordinary native chat while hidden"); assert.equal(h.state.contracts.length, 0);
-	h.key(KEY.toggle); assert.match(h.text(), /Understand how values change/);
-	await h.command("/pair:stop"); await h.command("/pair:start"); h.key(KEY.focus);
-	assert.equal(store.entries(h.cwd).length, 0); assert.doesNotMatch(h.text(), /Lesson setup/);
-	standalone(h); h.resize(16);
-	for (const width of [38, 42, 64, 80, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) === width));
-	for (let i = 0; i < 12; i++) h.key(KEY.tab);
-	assert.match(h.text(), /Create lesson/); h.key(KEY.enter);
-	assert.equal(store.entries(h.cwd).length, 1);
-	for (const width of [38, 42, 64, 80, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) === width));
-	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
-});
-
-test("creating a lesson while another request is running saves nothing until it is stopped", async (t) => {
-	const h = await harness(t, { seed: false }), block = h.block("abort");
-	h.state.script = [block.step]; const running = h.session.prompt("Ordinary discussion"); await block.entered;
-	h.key("h"); standalone(h); h.click("Create lesson");
-	assert.match(h.text(), /Finish or stop the model and queued requests/); assert.equal(store.entries(h.cwd).length, 0);
-	await h.session.abort(); await running; await h.turn();
-	h.click("Create lesson"); assert.equal(store.entries(h.cwd).length, 1);
-	assert.deepEqual(h.errors, []);
+test("changing Driving during an editor wait rejects the old implementation without a source effect", async (t) => {
+	const h = await harness(t, { editor: true }); let enter!: () => void, release!: () => void, armed = false;
+	const entered = new Promise<void>((resolve) => { enter = resolve; }), held = new Promise<void>((resolve) => { release = resolve; });
+	h.state.gate = async (name) => { if (name === "write") armed = true; }; h.state.bridgeGate = async (method) => { if (armed && method === "buffer_state") { enter(); await held; } };
+	h.state.script = [[call("read-before-profile", "read", { path: "a.txt" })], [call("old-driver-write", "write", { path: "a.txt", content: "obsolete assumptions\n" })]];
+	const running = h.session.prompt("Implement with the captured driver");
+	try { await entered; options(h); h.click("This Work"); h.click("You drive"); await until(() => h.record().profile.driver === "user", "driver changed"); h.key(KEY.esc); }
+	finally { release(); await running; await h.turn(); }
+	assert.notEqual(h.result("old-driver-write")?.isError, false); assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.record().profile.driver, "user"); assert.deepEqual(h.errors, []);
 });

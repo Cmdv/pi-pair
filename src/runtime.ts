@@ -94,8 +94,11 @@ export class WorkspaceRuntime {
 	async detach(token: WorkToken, plan: PlanToken) { return this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before detaching it."); }, (store) => store.detachWork(token, plan)); }
 	async deleteWork(token: WorkToken) { return this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before deleting it."); }, (store) => store.deleteWork(token)); }
 	async deletePlan(token: PlanToken) { return this.guard(() => { if (!this.idle(undefined, token.planId)) throw new Error("Stop and drain the Plan's implementation before deletion."); }, (store) => store.deletePlan(token)); }
-	async controlWork(token: WorkToken, changes: Parameters<WorkspaceStore["updateWork"]>[1]) {
-		const receipt = await this.guard(() => {}, (store) => store.updateWork(token, changes)); this.cancel(token.workId); return receipt;
+	async controlWork(token: WorkToken, changes: Parameters<WorkspaceStore["updateWork"]>[1], guard = () => {}) {
+		const epoch = this.inspect()?.works[token.workId]?.authorityEpoch;
+		const receipt = await this.guard(guard, (store) => store.updateWork(token, changes));
+		if (receipt.value.authorityEpoch !== epoch) this.cancel(token.workId);
+		return receipt;
 	}
 	async begin(token: WorkToken, contextId: string) { return this.guard(() => {}, (store) => store.setParticipation(token, contextId, true)); }
 	async acceptTask(token: PlanToken, taskId: string, done = true) { const receipt = await this.guard(() => {}, (store) => store.setTaskDone(token, taskId, done)); this.cancel(undefined, token.planId); return receipt; }

@@ -61,10 +61,12 @@ test("stale, cross-step and paused requests cannot submit or continue; adaptatio
 	assert.throws(() => submitAnswer(work, "1", 3, current.id, check.id, "invented"), /saved options/);
 	const replanned = planPath(work, "1", 3, "Repair a missing foundation later", ["reason"], [{ title: "New future", expectation: "answer" }]);
 	assert.deepEqual(step(replanned, "1"), current);
-	for (const patch of [{ learning: "off" }, { learning: "explain" }, { driver: "model" }]) {
-		const paused = { ...work, settings: { ...work.settings, ...patch } } as Work;
-		assert.throws(() => submitAnswer(paused, "1", 3, current.id, check.id, check.correct), /active human-driven/);
-		assert.ok(checkWork(paused));
+	const paused = { ...work, settings: { ...work.settings, learning: "off" as const } };
+	assert.throws(() => submitAnswer(paused, "1", 3, current.id, check.id, check.correct), /Turn Learning On/);
+	assert.ok(checkWork(paused));
+	for (const driver of ["user", "model"] as const) for (const learning of ["explain", "lesson"] as const) {
+		const enabled = { ...work, settings: { ...work.settings, driver, learning } };
+		assert.equal(step(submitAnswer(enabled, "1", 3, current.id, check.id, check.correct), "1").check!.attempt!.correct, true);
 	}
 });
 

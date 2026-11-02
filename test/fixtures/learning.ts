@@ -1,0 +1,72 @@
+/** Fresh V2 Work fixtures; the existing Pi harness remains the only runtime oracle. */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import { appendHistory } from "../../src/core/history.ts";
+import { sha256 } from "../../src/core/hash.ts";
+import { currentStep, journeyFor, planPath, questionStep, teachStep, type StepDraft } from "../../src/core/lesson.ts";
+import { linkCode } from "../../src/core/lesson-code.ts";
+import { LearningMemory } from "../../src/core/memory.ts";
+import { addNote, codeChunk } from "../../src/core/notes.ts";
+import { defaultProfile, type Profile } from "../../src/core/settings.ts";
+import * as store from "../../src/core/runtime-store.ts";
+import { scope } from "../workspace-fixtures.ts";
+import { call, harness, KEY, until } from "./shell.ts";
+export { call, KEY, until };
+export type Harness = Awaited<ReturnType<typeof harness>>;
+export const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; };
+export const draft = { text: "After x = y, which binding changes?", correct: 1, options: [
+	{ text: "Both values change", feedback: "KEY_WRONG: assignment does not mutate the old value." },
+	{ text: "Only x changes", feedback: "KEY_RIGHT: the left-hand binding changes, not y or the old value." },
+	{ text: "Only y changes", feedback: "KEY_OTHER: y is read, not reassigned." },
+] };
+export function privateMemory(t: TestContext) {
+	const home = realpathSync(mkdtempSync(join(tmpdir(), "pair-learning-home-"))), keys = ["HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"], old = keys.map((key) => process.env[key]);
+	Object.assign(process.env, { HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, "AppData", "Local"), XDG_DATA_HOME: join(home, ".local", "share") });
+	t.after(() => { keys.forEach((key, i) => { if (old[i] === undefined) delete process.env[key]; else process.env[key] = old[i]; }); rmSync(home, { recursive: true, force: true }); });
+	return { home, memory: new LearningMemory() };
+}
+export async function learning(t: TestContext, options: { driver?: Profile["driver"]; approach?: Profile["learning"]["approach"]; linked?: boolean; editor?: boolean; bufferState?: boolean; memory?: boolean } = {}) {
+	const env = privateMemory(t); if (options.memory) env.memory.setEnabled(env.memory.snapshot(), true);
+	const h = await harness(t, { seed: options.linked !== false, editor: options.editor, bufferState: options.bufferState });
+	const profile: Profile = { ...defaultProfile(), driver: options.driver ?? "user", learning: { enabled: true, approach: options.approach ?? "checked" } };
+	let id = h.workId;
+	if (!id) { id = (await store.createWork(h.cwd, "Bindings", { intent: "Distinguish assignment and mutation", profile })).id; await open(h, id); }
+	else { await h.edit((s) => s.updateWork({ workId: id, revision: h.record().revision }, { profile, intent: "Distinguish assignment and mutation" })); h.key("l"); }
+	const work = () => store.loadWork(h.cwd, id), record = () => store.workRecord(h.cwd, id), task = work().selection;
+	const path = () => journeyFor(work(), task), step = () => currentStep(path())!;
+	const save = async (edit: (work: store.WorkView) => store.WorkView, attribution?: store.CodeAttribution) => {
+		const before = work(), next = edit(before); await h.edit((s) => s.saveLocal(scope(s, id), store.localDelta(before, next, attribution))); return work();
+	};
+	const reason = async (text = "Assignment rebinds a name, rather than mutating its previous value.") => {
+		const historyId = randomUUID(); await save((w) => appendHistory(w, { id: historyId, task, time: 1, channel: "learn", kind: "message", who: "You", text }) as store.WorkView); return historyId;
+	};
+	return { ...env, h, id, task, profile, work, record, path, step, save, reason };
+}
+export type Learning = Awaited<ReturnType<typeof learning>>;
+export async function open(h: Harness, id: string) { await h.command(`/pair:start --session ${JSON.stringify({ id })}`); h.key(KEY.focus); h.key("l"); }
+export async function prepare(e: Learning, expectation: StepDraft["expectation"] = "answer", question = true) {
+	const evidence = await e.reason();
+	await e.save((w) => planPath(w, e.task, 0, "Apply the actual binding distinction", [evidence], [{ title: "Predict assignment", expectation }, { title: "Explain the repair", expectation: "answer" }]) as store.WorkView);
+	await e.save((w) => teachStep(w, e.task, 1, e.step().id, "Assignment changes the left-hand binding. Predict the result and explain why.") as store.WorkView);
+	if (expectation === "answer" && question) await e.save((w) => questionStep(w, e.task, 2, e.step().id, draft) as store.WorkView);
+	if (expectation === "code") {
+		const id = randomUUID(), at = { path: "a.txt", start_line: 1, end_line: 1 }, bytes = Buffer.from(e.h.read("a.txt"));
+		await e.save((w) => appendHistory({ ...w, notes: addNote(w.notes, { id, task: e.task, kind: "guidance", ...at, text: "Apply the distinction and handle the edge case.", files: [at.path], baselines: { [at.path]: sha256(bytes) }, code: codeChunk(at, bytes, sha256(bytes)) }).notes }, { id: randomUUID(), time: 2, task: e.task, step: e.step().id, channel: "learn", kind: "note", who: "Model", note: id, text: "Apply the distinction and handle the edge case." }) as store.WorkView);
+		await e.save((w) => linkCode(w, e.task, 2, e.step().id, id) as store.WorkView);
+	}
+}
+export async function submit(e: Learning, correct = true) {
+	const check = e.step().check!, option = check.options.find((option) => (option.id === check.correct) === correct)!;
+	e.h.key("q"); e.h.click(`○ ${option.text}`); assert.equal(e.step().check!.attempt, undefined);
+	e.h.click("Submit answer", true); await until(() => !!e.step().check!.attempt, "saved answer"); await e.h.turn();
+}
+export const assess = (passed = true, id = "assess") => [call(id, "pair_lesson", { action: "assess", passed, feedback: passed ? "The saved artifact applies the distinction." : "Repair the edge case before continuing." })];
+export async function choose(h: Harness, index: number) { await until(() => h.text().includes("? questions"), "review prompt"); h.key("?"); for (let i = 0; i < index; i++) h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); }
+export async function sibling(e: Learning, driver: Profile["driver"] = "model") {
+	return e.h.edit(async (s) => { const plan = s.inspect()!.plans[e.h.planId], b = (await s.createWork({ title: "Delivery B", plan: { planId: plan.id, revision: plan.revision }, profile: { ...e.profile, driver } })).value;
+		return (await s.selectTask({ workId: b.id, revision: b.revision }, { planId: plan.id, revision: s.inspect()!.plans[plan.id].revision }, e.task!)).value; });
+}

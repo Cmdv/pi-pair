@@ -8,7 +8,7 @@ import type { Note } from "./core/notes.ts";
 import type { Snapshot } from "./core/precheck.ts";
 import { TALK, type Home } from "./view/routing.ts";
 
-/** plan: shape the plan, no source edits. work: the model writes. guide: the user writes and the model guides. feedback: assess saved changes.
+/** plan: shape the plan, no source edits. work: the model writes. guide: guidance/teaching, never implementation. feedback: assess saved changes.
  * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
@@ -43,7 +43,7 @@ export class Run {
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
 	feedback?: { notes: Note[]; snapshot: Snapshot };
 	/** Runtime ownership of a UI-requested saved-source lesson check; never restored. */
-	codeCheck?: { attempt: string; note: Note; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"] };
+	codeCheck?: { attempt: string; note: Note; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"]; attribution?: import("./core/runtime-store.ts").CodeAttribution };
 	readonly notesUpdated = new Set<string>();
 	/** Successfully saved tasks can stop their drafting loader before the rest of the model turn finishes. */
 	readonly planWritten = new Set<string>();

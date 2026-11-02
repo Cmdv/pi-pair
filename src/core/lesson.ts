@@ -43,6 +43,8 @@ export type StepDraft = Static<typeof stepDraftSchema>;
 export const journeyFor = (work: Work, task?: string): Journey | undefined => work.lesson?.paths?.[task ?? "0"];
 export const currentStep = (journey?: Journey) => journey?.steps[journey.position];
 export const canReadNext = (journey?: Journey) => !!currentStep(journey)?.content && currentStep(journey)?.expectation === "read";
+/** The projected path retains its originating policy even if the current approach is Explain. */
+export const checked = (work: Work) => !!lessonDepth(work.settings) || work.lesson?.depth === "deep";
 
 export function checkJourney(journey: Journey) {
 	if (!Value.Check(journeySchema, journey)) throw new Error("Invalid lesson path data.");
@@ -72,7 +74,7 @@ export function viewJourney(journey?: Journey) {
 	}) };
 }
 export function save(work: Work, task: string | undefined, journey: Journey): Work {
-	if (!work.lesson || !lessonDepth(work.settings)) throw new Error("An active human-driven Lesson or Deep setup is required.");
+	if (!work.lesson || work.settings.learning === "off") throw new Error("Turn Learning On in this Work before saving learning.");
 	checkJourney(journey);
 	return { ...work, lesson: { ...work.lesson, paths: { ...work.lesson.paths, [task ?? "0"]: journey } } };
 }
@@ -97,7 +99,7 @@ export function planPath(work: Work, task: string | undefined, revision: number,
 	const current = expectRevision(work, task, revision);
 	observed(work, task, basis, evidence);
 	if (!drafts.length || drafts.some((step) => !Value.Check(stepDraftSchema, step) || !step.title.trim())) throw new Error("Give the path at least one concrete step.");
-	if (work.settings.learning === "deep" && drafts.some((step) => step.expectation === "read")) throw new Error("Deep steps need an answer or code check, not unchecked reading.");
+	if (checked(work) && drafts.some((step) => step.expectation === "read")) throw new Error("Checked practice needs an answer or code check, not unchecked reading.");
 	const kept = current ? current.steps.slice(0, Math.min(current.steps.length, current.position + 1)) : [];
 	if (current && !currentStep(current)) throw new Error("This path has ended; do not append more steps to completed reading.");
 	if (kept.length + drafts.length > 20) throw new Error("Keep the path to at most 20 steps.");
@@ -113,7 +115,7 @@ export function teachStep(work: Work, task: string | undefined, revision: number
 /** Reading navigation never marks code, answers, notes, plan tasks or understanding as passed. */
 export function readNext(work: Work, task: string | undefined, revision: number): Work {
 	const journey = expectRevision(work, task, revision);
-	if (!journey || !canReadNext(journey) || work.settings.learning === "deep") throw new Error("This step still needs teaching, an answer or a code check; Next is not available.");
+	if (!journey || !canReadNext(journey) || checked(work)) throw new Error("This step still needs teaching, an answer or a code check; Next is not available.");
 	return save(work, task, { ...journey, revision: revision + 1, position: journey.position + 1 });
 }
 

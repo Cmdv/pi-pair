@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
-import * as store from "../src/core/store.ts";
+import * as store from "../src/core/runtime-store.ts";
 import { findTask, writeTask } from "../src/core/plan.ts";
 
 test("the native prompt owns focus and destination cues, not the Pair footer", async (t) => {
@@ -53,7 +53,7 @@ test("launch starts in Pair; native Chat preserves routing, prompt focus and nat
 test("Chat's c key takes priority over actions; Close moves to e", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	h.key("c"); assert.match(h.text(), /\[Chat\]/); assert.notEqual(h.plan().closed, true);
-	h.key("p"); h.key("e"); await h.turn(); assert.equal(h.plan().closed, true);
+	h.key("p"); h.key("e"); await h.turn(); await h.pick("Close Plan", true); assert.equal(h.plan().closed, true);
 });
 
 test("native tool content has no duplicate Pair expansion controls or body mouse capture", async (t) => {
@@ -167,10 +167,11 @@ test("a fresh project's New plan form makes real indexed tasks; filters belong t
 	for (const ch of "New design") h.key(ch);
 	h.key(KEY.tab);
 	for (const ch of "Build it from the prototype.") h.key(ch);
-	h.state.script = [[call("tasks", "pair_plan_write", { kind: "tasks", names: ["Real task"] })], [call("text", "pair_plan_write", { kind: "task", id: "1", text: "Use the actual data.", questions: [{ q: "Keep a question?", options: ["Yes", "No"] }] })]];
 	h.key(KEY.enter); await h.turn();
+	assert.equal(h.state.contracts.length, 0); assert.equal(store.entries(h.cwd).length, 1);
+	assert.match(store.entries(h.cwd)[0].id, /^[a-f0-9-]{36}$/);
+	await h.say("Outline the first task", [call("tasks", "pair_plan_write", { kind: "tasks", names: ["Real task"] })], [call("text", "pair_plan_write", { kind: "task", id: "1", text: "Use the actual data.", questions: [{ q: "Keep a question?", options: ["Yes", "No"] }] })]);
 	assert.equal(h.result("tasks").isError, false); assert.equal(h.result("text").isError, false);
-	assert.equal(store.entries(h.cwd)[0].id, "plan:new-design");
 	assert.match(h.text(), /Real task/);
 	h.click("1  Real task"); assert.match(h.text(), /Use the actual data/); assert.match(h.text(), /Keep a question/);
 	h.key(KEY.esc); h.key(KEY.esc); h.key("f");
@@ -193,24 +194,15 @@ test("foreign extension dialogs receive keys and restore the view's focus withou
 	assert.equal(h.key("h"), true); assert.equal(h.state.editorText, "retained");
 });
 
-test("first-work profile is modal, cancellation restores text, confirming sends once, and TDD keeps its saved run choice", async (t) => {
-	const h = await harness(t, { style: false });
-	await h.say("keep these words");
-	assert.match(h.text(), /Work setup/); assert.equal(h.state.contracts.length, 0);
-	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Work setup/);
-	assert.equal(h.state.editorText, "keep these words");
-	assert.equal(h.state.contracts.length, 0);
-	await h.say("do this work");
-	await h.pick("Save profile");
-	assert.equal(h.state.contracts.length, 1); assert.equal(h.work().styleChosen, true);
-	await h.say("continue"); assert.equal(h.state.contracts.length, 2);
-	h.key(KEY.focus); h.key("o"); h.key("2");
-	h.click("Before implementation (TDD)");
-	assert.equal(h.work().settings.create, "tdd"); assert.equal(h.work().settings.run, "handback");
-	h.click("Only when asked", true);
-	assert.equal(h.work().settings.run, "handback", "the fixed row does not change the saved choice");
-	assert.match(h.text(), /Fixed by TDD/);
-	assert.deepEqual(h.errors, []);
+test("profile options are explicitly scoped, preserve the native draft and never send a request", async (t) => {
+	const h = await harness(t); h.state.editorText = "keep these words"; const original = structuredClone(h.record());
+	h.key("o"); assert.match(h.text(), /Choose scope/); assert.doesNotMatch(h.text(), /Create tests/); h.key(KEY.esc);
+	assert.equal(h.state.editorText, "keep these words"); assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
+	h.key("o"); await h.pick("This Work"); h.key("2"); await h.pick("Before implementation (TDD)");
+	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by TDD/);
+	await h.pick("Only when asked", true); assert.equal(h.record().profile.run, "handback"); await h.pick("With changes");
+	assert.equal(h.record().profile.run, "handback"); assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "keep these words");
+	h.key(KEY.esc); await h.say("An explicit conceptual request"); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });
 
 test("review modals use the open editor diff without duplicating code or generic navigation tips, and retain a terminal fallback", async (t) => {
@@ -253,9 +245,8 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 
 test("closed lists keep their own filter and wheel does not wrap", async (t) => {
 	const h = await harness(t, { seed: false });
-	const items = Array.from({ length: 40 }, (_, i) => store.createWork(h.cwd, `Extra ${String(i).padStart(2, "0")}`));
+	await h.edit(async (storage) => { for (let i = 0; i < 40; i++) { const work = (await storage.createWork({ title: `Extra ${String(i).padStart(2, "0")}` })).value; await storage.updateWork({ workId: work.id, revision: work.revision }, { status: "closed" }); } });
 	h.resize(16); h.draw();
-	for (const item of items) store.updateEntry(h.cwd, item.id, { open: false });
 	h.key("1"); assert.match(h.text(), /of 40/);
 	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); const bottom = h.text();
 	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); assert.equal(h.text(), bottom);
@@ -265,25 +256,21 @@ test("closed lists keep their own filter and wheel does not wrap", async (t) => 
 	assert.match(h.text(), /Work without a plan/); assert.deepEqual(h.errors, []);
 });
 
-test("a different subject uses a real replacement session and its linked last session restores the original work", async (t) => {
-	const h = await harness(t);
-	await h.say("Keep the original conversation"); const first = h.session.sessionFile!;
-	const other = store.createPlan(h.cwd, "Other", "Only the other plan.");
+test("a different subject uses a fresh session; returning restores local dialogue without native-session authority", async (t) => {
+	const h = await harness(t); await h.say("Keep the original conversation"); const first = h.session.sessionFile!, saved = structuredClone(h.record());
+	const other = await store.createPlan(h.cwd, "Other", "Only the other plan.");
 	h.key("h"); h.click("Other"); h.click("New session, from where it left off");
 	await until(() => h.session.sessionFile !== first && h.shown(), "new subject session"); await h.turn();
-	h.key(KEY.focus); h.key("p"); assert.match(h.text(), /Only the other plan/);
-	await h.say("Discuss the other plan");
-	assert.ok(store.entryOf(h.cwd, other.id)!.sessions.includes(h.session.sessionFile!));
-	h.key("h"); h.click("Flow"); h.click("Its last session");
-	await until(() => h.session.sessionFile === first && h.shown(), "last subject session"); await h.turn();
-	h.key(KEY.focus); h.key("w"); h.click("1  First"); assert.match(h.text(), /First/); assert.match(h.text(), /Keep the original conversation/);
-	assert.deepEqual(store.entryOf(h.cwd, "plan:flow")!.sessions, [first]); assert.deepEqual(h.errors, []);
+	h.key(KEY.focus); h.key("p"); assert.match(h.text(), /Only the other plan/); await h.say("Discuss the other plan");
+	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
+	assert.notEqual(h.session.sessionFile, first); assert.equal(h.session.messages.length, 0); assert.match(h.text(), /Keep the original conversation/);
+	assert.deepEqual(h.record(), saved); assert.equal(h.snapshot().plans[other.id].title, "Other"); assert.deepEqual(h.errors, []);
 });
 
 test("a new work opens its own session ready for the first prompt, without sending its name", async (t) => {
 	const h = await harness(t); await h.say("Previous subject"); const first = h.session.sessionFile, calls = h.state.contracts.length;
 	h.key("h"); h.click("New work"); for (const ch of "Work title") h.key(ch);
-	h.click("Without a plan"); h.click("Continue to profile"); h.click("Start work");
+	h.click("Without a plan"); h.click("Continue to profile"); h.click("Create Work");
 	await until(() => h.session.sessionFile !== first && h.text().includes("Write your first prompt"), "new work ready"); await h.turn();
 	const entry = store.entries(h.cwd).find((item) => !item.onPlan)!;
 	assert.equal(entry.title, "Work title"); assert.equal(entry.kind, "work");
@@ -295,7 +282,7 @@ test("a new work opens its own session ready for the first prompt, without sendi
 
 test("failed question saves leave answers open and a useful error, with no unhandled asynchronous rejection", async (t) => {
 	const h = await harness(t, { editor: true, place: "plan", approved: [] });
-	const plan = h.plan(); store.savePlan(h.cwd, "plan:flow", writeTask(plan, "1", { questions: [{ q: "Another decision?", options: ["Yes", "No"] }] }), plan.revision);
+	const plan = h.plan(); await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { questions: [...plan.tasks[0].questions, { q: "Another decision?", options: ["Yes", "No"] }] }), plan.revision);
 	h.click("1  First"); h.key("1"); h.click("Yes");
 	h.state.dirty = true; await h.pick("Send answers");
 	assert.equal(findTask(h.plan(), "1")!.questions.find((q) => q.q === "Another decision?")!.answer, undefined);
@@ -305,7 +292,7 @@ test("failed question saves leave answers open and a useful error, with no unhan
 test("model and saved text cannot put terminal controls into pages, labels or question modals", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	const escape = "\x1b]52;c;Y2xpcGJvYXJk\x07", plan = h.plan();
-	store.savePlan(h.cwd, "plan:flow", writeTask(plan, "1", { name: `Name${escape}`, text: `Paragraph${escape}`, questions: [{ q: `Question${escape}`, options: [`Choice${escape}`, "Other choice"] }] }), plan.revision);
+	await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { name: `Name${escape}`, text: `Paragraph${escape}`, questions: [...plan.tasks[0].questions, { q: `Question${escape}`, options: [`Choice${escape}`, "Other choice"] }] }), plan.revision);
 	h.draw(); h.click("1  Name");
 	assert.ok(!h.draw().join("\n").includes("]52;"));
 	h.key("1"); assert.ok(!h.draw().join("\n").includes("]52;"));

@@ -12,7 +12,7 @@ export type Rect = { id: string; x: number; y: number; w: number; h: number; reg
 export type ChatSelection = { key: string; scroll: string; x: number; y: number; w: number; h: number; top: number; lines: string[] };
 export type Filter = { query: string; typing: boolean };
 export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void };
-export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number };
+export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number; profileScope?: "work" | "defaults" };
 export type Modal = (Ask
 	| OptionsModal
 	| import("./work-setup.ts").WorkSetup
@@ -51,10 +51,10 @@ export type Ctx = { redraw(): void; p: Paint; t: Theme; s: State; w: number; h?:
 export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
-	pick(item: Entry, from?: Place): void; newPlan(): void; newWork(): void; newLesson(): void;
+	pick(item: Entry, from?: Place): void; newPlan(): void; newWork(): void; editWork(): void;
 	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; note(action: string, id?: string): void;
 	notes(mode: "open" | "all", id?: string): void;
-	settings(change: Partial<import("../core/settings.ts").Settings>): void;
+	profile(profile: import("../core/settings.ts").Profile, target: import("./profile.ts").ProfileTarget): void;
 };
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" }> => modal?.kind === "list" || modal?.kind === "rules";
 export const PLACES: [Place, string][] = [["home", "Home"], ["plan", "Plan"], ["work", "Work"], ["learn", "Learn"], ["talk", "Chat"], ["options", "Options"]];

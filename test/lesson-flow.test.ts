@@ -1,71 +1,50 @@
-/** One real-UI/Pi journey joins setup, probing, reading, code assessment, grading and durable resume. No live editor/model. */
+/** Real Pi Work flow mixes optional reading, saved-source application and conceptual assessment. */
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { test } from "node:test";
-import { currentStep, journeyFor, reasoningFor } from "../src/core/lesson.ts";
-import * as store from "../src/core/store.ts";
-import { call, harness, KEY, until } from "./fixtures/shell.ts";
+import { reasoningFor } from "../src/core/lesson.ts";
+import { memoryEvidence } from "../src/core/lesson-memory.ts";
+import { learning, sibling, open, call, until } from "./fixtures/learning.ts";
 
-test("a created lesson probes, discusses, reads, checks user code, grades once and resumes all evidence without its old Pi file", async (t) => {
-	const h = await harness(t, { seed: false, editor: true });
-	h.key("l"); h.click("New lesson");
-	for (const ch of "Binding journey") h.key(ch);
-	h.key(KEY.enter); for (const ch of "Apply bindings and explain the result") h.key(ch);
-	h.click("Without a plan"); h.click("Continue to profile"); h.click("Create lesson"); await h.turn();
-	const entry = store.entries(h.cwd).find((entry) => entry.kind === "lesson")!;
-	const work = () => store.loadWork(h.cwd, entry.id), path = () => journeyFor(work())!, step = () => currentStep(path())!;
-	assert.equal(work().settings.learning, "lesson"); assert.equal(h.state.contracts.length, 0);
+for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes conceptual and source practice, settles evidence and resumes without its old Pi transcript`, async (t) => {
+	const e = await learning(t, { driver, approach: "explain", editor: true }), { h } = e, b = await sibling(e, driver === "user" ? "model" : "user");
 	const probe = { label: "Reasoning", question: "What does rebinding change, and why?", options: ["The binding changes, not the old value", "Both old and new values change"] };
-	h.state.script = [[call("initial-probe", "pair_ask", { purpose: "probe", questions: [probe] })],
-		async () => [call("path", "pair_lesson", { action: "plan", basis: "Apply the distinction demonstrated in your initial reasoning", evidence: reasoningFor(work()).map((entry) => entry.id).slice(-1), steps: [
-			{ title: "Trace the binding", expectation: "read" }, { title: "Implement rebinding", expectation: "code" }, { title: "Explain the outcome", expectation: "answer" },
-		] })], [call("read-step", "pair_lesson", { action: "teach", content: "A binding identifies a value. Rebinding changes that association, not the old value." })], []];
-	h.click("Start lesson", true); await until(() => h.text().includes("? questions")); h.key("?");
-	assert.doesNotMatch(h.text(), /recommended|Correct|Incorrect/);
-	h.click(probe.options[0], true); h.click("Send answers", true);
-	await until(() => !!currentStep(journeyFor(work()))?.content && !h.session.isStreaming); await h.turn();
-	assert.equal(path().position, 0); assert.ok(work().history!.some((entry) => entry.kind === "answer" && entry.text.includes(probe.options[0])));
-	await h.say("Why can another binding keep the old value?", [{ type: "text", text: "The two associations are independent; changing one does not rewrite the other." }]);
-	assert.equal(path().position, 0);
+	h.state.script = [[call("probe", "pair_ask", { purpose: "probe", questions: [probe] })], async () => [call("path", "pair_lesson", {
+		action: "plan", basis: "Apply the actual distinction submitted in optional practice", evidence: reasoningFor(e.work(), e.task).map((entry) => entry.id).slice(-1), steps: [
+			{ title: "Trace the binding", expectation: "read" }, { title: "Apply rebinding", expectation: "code" }, { title: "Predict the outcome", expectation: "answer" },
+		],
+	})], [call("reading", "pair_lesson", { action: "teach", content: "A binding identifies a value. Rebinding changes that association, not the old value." })], []];
+	const starting = h.session.prompt("I want optional practice: probe my reasoning, then mix a reading, code application and conceptual prediction.");
+	await until(() => h.text().includes("? questions")); h.key("?"); assert.doesNotMatch(h.text(), /recommended|Correct\.|Incorrect\./);
+	h.click(probe.options[0], true); h.click("Send answers", true); await starting; await h.turn();
+	assert.equal(h.result("path")?.isError, false); assert.equal(e.path()!.position, 0); assert.deepEqual(e.work().notes, {});
+	await h.say("Why can another binding keep the old value?", [{ type: "text", text: "The two associations are independent." }]); assert.equal(e.path()!.position, 0);
 
-	h.state.script = [[call("code-step", "pair_lesson", { action: "teach", content: "Implement the rebinding yourself, leaving the other association unchanged." })],
-		[call("read-source", "read", { path: "a.txt" })], [call("code-guidance", "pair_note", { path: "a.txt", start_line: 1, note: "Change one binding while preserving the other association.", kind: "guidance" })],
-		async () => [call("link-guidance", "pair_lesson", { action: "code", note: Object.values(work().notes)[0].id })], []];
-	h.click("Next", true); await until(() => currentStep(journeyFor(work()))?.code !== undefined && !h.session.isStreaming); await h.turn();
-	assert.equal(path().position, 1); assert.equal(h.result("link-guidance")?.isError, false);
-	const original = structuredClone(Object.values(work().notes)[0]);
-	h.key("e"); await h.turn(); assert.equal(path().position, 1, "code cannot use reading Next");
-	h.write("a.txt", "user implementation preserving the other binding\n");
-	h.state.script = [[call("code-result", "pair_lesson", { action: "assess", passed: true, feedback: "The saved implementation changes one association independently." })], []];
-	h.key("v"); await until(() => currentStep(journeyFor(work()))?.code?.attempts.at(-1)?.state === "passed"); await h.turn();
-	assert.equal(path().position, 1, "a passing result must not advance");
-	assert.deepEqual(work().notes[original.id].code, original.code); assert.deepEqual(work().notes[original.id].baselines, original.baselines);
-	assert.equal(work().notes[original.id].revisions!.at(-1)!.code.text, "user implementation preserving the other binding");
+	h.state.script = [[call("code-teaching", "pair_lesson", { action: "teach", content: "Apply rebinding while preserving the other association. Implementation is a separate request." })],
+		[call("read-source", "read", { path: "a.txt" })], [call("guidance", "pair_note", { path: "a.txt", start_line: 1, note: "Change one binding while preserving the other association.", kind: "guidance" })],
+		async () => [call("link", "pair_lesson", { action: "code", note: Object.values(e.work().notes)[0].id })], []];
+	h.key("e"); await until(() => !!e.step()?.code && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.equal(h.result("link")?.isError, false);
+	const original = structuredClone(Object.values(e.work().notes)[0]); h.key("e"); await h.turn(); assert.equal(e.path()!.position, 1);
+	h.write("a.txt", "saved application preserving the other binding\n");
+	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved artifact changes one association independently." })], []];
+	h.key("v"); await until(() => e.step()?.code?.attempts.at(-1)?.state === "passed"); await h.turn();
+	assert.equal(e.path()!.position, 1); assert.deepEqual(e.work().notes[original.id].code, original.code); assert.deepEqual(e.work().notes[original.id].baselines, original.baselines);
+	assert.equal(Object.values(e.record().evidence).find((item) => item.kind === "code")!.authorship, "unknown");
+	assert.ok(!memoryEvidence(e.work(), e.task).some((item) => item.kind === "code"), "a source pass without learner attribution is not learner achievement");
 
-	h.state.script = [[call("answer-step", "pair_lesson", { action: "teach", content: "Predict which association survives and explain why." })],
-		[call("application-question", "pair_lesson", { action: "question", question: { text: "Which association changes when x is rebound?", correct: 1, options: [
-			{ text: "Both associations", feedback: "Rebinding is not mutation of both associations." },
-			{ text: "Only x's association", feedback: "Only the rebound name changes; the other association survives." },
-		] } })], []];
-	h.key("e"); h.key("e"); await until(() => !!currentStep(journeyFor(work()))?.check && !h.session.isStreaming); await h.turn();
-	assert.equal(path().position, 2); assert.equal(work().history!.filter((entry) => entry.id.endsWith(":next")).length, 1);
-	const check = structuredClone(step().check!); h.key("q");
-	assert.doesNotMatch(h.text(), /recommended|other association survives/);
-	h.click(`○ ${check.options.find((option) => option.id === check.correct)!.text}`);
-	assert.equal(step().check!.attempt, undefined); h.click("Submit answer", true);
-	await until(() => !!currentStep(journeyFor(work()))?.check?.attempt); await h.turn();
-	assert.equal(step().check!.attempt!.correct, true); assert.equal(path().position, 2);
-	const saved = structuredClone(path()), old = h.session.sessionFile!;
-	await h.command(`/pair:start --session ${JSON.stringify({ id: entry.id })}`); h.key(KEY.focus); h.key("l"); rmSync(old);
-	assert.deepEqual(path(), saved); assert.deepEqual(step().check!.options, check.options);
-	await h.say("Review my saved reasoning and assessed code, without changing progress");
-	const context = h.state.contracts.at(-1)!;
-	assert.match(context, /Why can another binding keep the old value/); assert.match(context, /saved implementation changes one association/);
-	assert.match(context, /Only the rebound name changes/); assert.deepEqual(path(), saved);
-	h.click("Continue", true); await h.turn(); h.key("e"); await h.turn();
-	assert.equal(path().position, 3); assert.equal(work().history!.filter((entry) => entry.kind === "answer" && entry.check).length, 1);
-	assert.equal(work().history!.filter((entry) => entry.id.endsWith(":continue")).length, 1);
-	assert.equal(work().history!.filter((entry) => entry.id.endsWith(":next")).length, 1);
-	assert.ok(work().history!.some((entry) => entry.step === path().steps[1].id && entry.note === original.id && entry.check));
-	assert.deepEqual(h.errors, []);
+	h.state.script = [[call("prediction", "pair_lesson", { action: "teach", content: "Predict which association survives." })], [call("question", "pair_lesson", { action: "question", question: {
+		text: "Which association changes when x is rebound?", correct: 1, options: [{ text: "Both associations", feedback: "Rebinding does not mutate both associations." }, { text: "Only x's association", feedback: "Only the rebound name changes; the other association survives." }],
+	} })], []];
+	h.key("e"); await until(() => !!e.step()?.check && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 2);
+	const check = structuredClone(e.step().check!); h.key("q"); assert.doesNotMatch(h.text(), /recommended|other association survives/);
+	h.click(`○ ${check.options.find((option) => option.id === check.correct)!.text}`); assert.equal(e.step().check!.attempt, undefined); h.click("Submit answer", true);
+	await until(() => !!e.step().check!.attempt); await h.turn(); assert.equal(e.step().check!.attempt!.correct, true); assert.equal(e.path()!.position, 2);
+	const saved = structuredClone(e.path()), old = h.session.sessionFile!, turns = h.state.contracts.length;
+	await open(h, e.id); rmSync(old); assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, turns); assert.deepEqual(e.step().check!.options, check.options);
+	await h.say("Review saved reasoning and results without advancing");
+	assert.match(h.state.contracts.at(-1)!, /Why can another binding keep the old value/); assert.match(h.state.contracts.at(-1)!, /saved artifact changes one association/); assert.deepEqual(e.path(), saved);
+	h.click("Continue", true); await h.turn(); h.key("e"); await h.turn(); assert.equal(e.path()!.position, 3);
+	assert.equal(e.record().history.filter((entry) => entry.kind === "answer" && entry.check).length, 1); assert.equal(e.record().history.filter((entry) => entry.id.endsWith(":continue")).length, 1);
+	assert.equal(e.record().history.filter((entry) => entry.id.endsWith(":next")).length, 1); assert.deepEqual(h.snapshot().works[b.id], b);
+	assert.equal(h.plan().tasks.find((task) => task.id === e.task)!.done, undefined); assert.deepEqual(h.errors, []);
 });

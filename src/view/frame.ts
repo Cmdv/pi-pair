@@ -23,7 +23,7 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 }
 /** One plain page heading below the logo, not another coloured header band. */
 function breadcrumb(c: Ctx, width: number): string {
-	const { s } = c, at = atPage(c), subject = c.shell.entry(c.ctx.cwd), root = s.place === "plan" || s.place === "task" ? "Plans" : s.place === "learn" || s.place === "notes" && subject?.kind === "lesson" ? "Lessons" : PLACES.find(([place]) => place === (PARENT[s.place] ?? s.place))?.[1] ?? "Home";
+	const { s } = c, at = atPage(c), subject = c.shell.entry(c.ctx.cwd), root = s.place === "plan" || s.place === "task" ? "Plans" : s.place === "learn" ? "Learn" : PLACES.find(([place]) => place === (PARENT[s.place] ?? s.place))?.[1] ?? "Home";
 	const leaf = s.place === "notes" ? s.notesMode === "all" ? "All notes" : "Open notes" : at.task ? `Task ${at.task.id}` : s.place === "work" && showsItem(c) && subject?.onPlan ? "Tasks" : undefined;
 	const title = subject && (showsItem(c) || s.place === "notes" || s.place === "task")
 		? safeText(s.place === "plan" || s.place === "task" ? subject.title : displayTitle(subject)) : undefined;

@@ -5,7 +5,7 @@ import { defaultSettings } from "../src/core/settings.ts";
 import { checkWork, emptyWork, type Work } from "../src/core/work.ts";
 
 function setup(depth: "lesson" | "deep" = "lesson", task?: string): Work {
-	return { ...emptyWork({ ...defaultSettings(), driver: "user", learning: depth }), lesson: { goal: "Reason about bindings", depth },
+	return { ...emptyWork({ ...defaultSettings(), driver: "user", learning: depth === "deep" ? "lesson" : "explain" }), lesson: { goal: "Reason about bindings", depth },
 		history: [{ id: "reason", time: 1, channel: "learn", kind: "message", who: "You", text: "The binding changes, but the old value does not.", ...(task ? { task } : {}) }] };
 }
 const draft = (expectation: "read" | "code" | "answer" = "read", title = "Follow the binding") => ({ title, expectation });
@@ -55,20 +55,22 @@ test("teaching and explicit reading navigation keep stable past/current steps wh
 	assert.deepEqual(work.progress, {}); assert.deepEqual(work.notes, {});
 });
 
-test("code and answer expectations never pass from prose, and Deep never has unchecked reading", () => {
+test("code and answer expectations never pass from prose; checked practice never has unchecked reading", () => {
 	for (const depth of ["lesson", "deep"] as const) for (const expectation of ["code", "answer"] as const) {
 		const work = taught(planned(depth, expectation)), path = journeyFor(work)!;
 		assert.equal(canReadNext(path), false);
 		assert.throws(() => readNext(work, undefined, path.revision), /Next is not available/);
 		assert.equal(path.position, 0);
 	}
-	assert.throws(() => planned("deep", "read"), /Deep steps need/);
+	assert.throws(() => planned("deep", "read"), /Checked practice needs/);
 	const work = taught(planned());
 	assert.throws(() => readNext({ ...work, settings: { ...work.settings, learning: "deep" } }, undefined, 2), /Next is not available/);
-	for (const patch of [{ learning: "off" }, { learning: "explain" }, { driver: "model" }]) {
-		const paused = { ...work, settings: { ...work.settings, ...patch } } as Work;
-		assert.throws(() => readNext(paused, undefined, 2), /active human-driven/);
-		assert.equal(checkWork(paused).lesson!.paths!["0"].position, 0, "paused data remains readable");
+	const paused = { ...work, settings: { ...work.settings, learning: "off" as const } };
+	assert.throws(() => readNext(paused, undefined, 2), /Turn Learning On/);
+	assert.equal(checkWork(paused).lesson!.paths!["0"].position, 0, "disabled data remains readable");
+	for (const driver of ["user", "model"] as const) {
+		const explain = { ...work, settings: { ...work.settings, driver, learning: "explain" as const } };
+		assert.equal(journeyFor(readNext(explain, undefined, 2))!.position, 1, "optional Explain practice works under either driver");
 	}
 });
 

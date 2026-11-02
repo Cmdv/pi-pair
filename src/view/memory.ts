@@ -1,4 +1,4 @@
-/** Explicit user-wide data controls, separate from reviewed lesson proposals and local history. */
+/** Explicit user-wide data controls, separate from reviewed Work proposals and local history. */
 import { LearningMemory, type MemorySnapshot, type Observation } from "../core/memory.ts";
 import type { Ctx, Nav } from "./state.ts";
 
@@ -24,7 +24,7 @@ export function showMemory(c: Ctx, nav: Nav, store = new LearningMemory()) {
 	async function backup() {
 		const path = await read("Export learning memory · absolute NEW backup file path; Escape cancels");
 		if (!path?.trim()) return refresh();
-		confirm("Export learning memory", `${snapshot.observations.length} observations → ${path.trim()}\nThe private backup contains conceptual evidence and opaque provenance, not lesson transcripts. Existing files are never overwritten. You control this additional copy.`, () => update(() => store.export(snapshot, path.trim(), guard)));
+		confirm("Export learning memory", `${snapshot.observations.length} observations → ${path.trim()}\nThe private backup contains conceptual evidence and opaque provenance, not Work transcripts. Existing files are never overwritten. You control this additional copy.`, () => update(() => store.export(snapshot, path.trim(), guard)));
 	}
 	async function restore() {
 		const path = await read("Import learning memory · absolute backup file path; Escape cancels");
@@ -45,29 +45,29 @@ export function showMemory(c: Ctx, nav: Nav, store = new LearningMemory()) {
 			if (!value?.trim()) return detail(current, o);
 			choice("Review correction", `${describe(o)}\n\nNew ${field}: ${value.trim()}\nThis marks an explicit correction; it does not add new evidence or change the original observation date.`, [["Cancel", () => detail(current, o)], ["Save correction", () => inspect(store.correct(current, o.id, { [field]: value.trim() }, guard))]]);
 		};
-		choice("Learning observation", `${describe(o)}\nRecorded ${o.recordedAt}\nObservation ${o.id}\nOpaque provenance\nLesson ${o.source.lesson}\nEvidence ${o.source.evidence}`, [
+		choice("Learning observation", `${describe(o)}\nRecorded ${o.recordedAt}\nObservation ${o.id}\nOpaque provenance\nWork/context ${o.source.lesson}\nEvidence ${o.source.evidence}`, [
 			["Correct concept", () => correct("concept")], ["Correct context", () => correct("context")], ["Correct summary", () => correct("summary")],
 			["Correct assistance", () => choice("Correct assistance", describe(o), [
 				...(["independent", "assisted", "unknown"] as const).map((assistance): Action => [assistance, () => choice("Review assistance correction", `${o.concept}\n${o.assistance} → ${assistance}`, [["Cancel", () => detail(current, o)], ["Save correction", () => inspect(store.correct(current, o.id, { assistance }, guard))]])]),
 				["Back", () => detail(current, o)],
 			])],
-			["Forget observation", () => confirm("Forget observation", `${describe(o)}\nRemoves this global observation, not its local lesson or external backups. Pending saves from this record version will be refused.`, () => inspect(store.forgetObservation(current, o.id, guard)), () => detail(current, o))],
+			["Forget observation", () => confirm("Forget observation", `${describe(o)}\nRemoves this global observation, not its local Work or external backups. Pending saves from this record version will be refused.`, () => inspect(store.forgetObservation(current, o.id, guard)), () => detail(current, o))],
 			["Back", () => inspect(current)],
 		]);
 	}
 	function forgetTopic() {
 		const topics = [...new Set(snapshot.observations.map((o) => o.concept))];
-		choice("Forget learning topic", "Forget removes this topic across all conceptual contexts, not local lessons or external backups.", [
-			...topics.map((topic): Action => [topic, () => confirm("Forget learning topic", `${topic}\nAll matching global observations will be removed. Lesson history remains separate.`, () => update(() => store.forget(snapshot, topic, guard)))]),
+		choice("Forget learning topic", "Forget removes this topic across all conceptual contexts, not local Work or external backups.", [
+			...topics.map((topic): Action => [topic, () => confirm("Forget learning topic", `${topic}\nAll matching global observations will be removed. Work history remains separate.`, () => update(() => store.forget(snapshot, topic, guard)))]),
 			["Back", refresh],
 		]);
 	}
-	choice("Learning memory", `${snapshot.enabled ? "Enabled" : "Disabled"} · ${snapshot.observations.length} reviewed observations\nLocation: ${snapshot.directory}${snapshot.custom ? " (custom)" : " (default)"}\n\nEnabled lessons may propose compact observations for your review before saving, and explicitly recall matching concept/context evidence for current teaching. Old observations are hypotheses requiring fresh application checks. Enabling never saves observations automatically.\n\nDetailed lesson history stays local. Deleting lessons or uninstalling Pair leaves global observations here. Use Forget to remove them; external backups remain your responsibility.\nObservations are hypotheses, not ability labels, instructions or permissions.`, [
-		[snapshot.enabled ? "Disable memory" : "Enable memory", () => confirm(snapshot.enabled ? "Disable learning memory" : "Enable learning memory", snapshot.enabled ? "Stop future use and collection; existing observations remain inspectable and forgettable." : "Opt in to reviewed conceptual evidence across projects. No raw code or conversations belong here. Every proposed lesson observation requires review before saving; assistance starts unknown. Lessons may explicitly recall matching dated evidence to calibrate probes, never to certify mastery or skip checks.", () => update(() => store.setEnabled(snapshot, !snapshot.enabled, guard)))],
+	choice("Learning memory", `${snapshot.enabled ? "Enabled" : "Disabled"} · ${snapshot.observations.length} reviewed observations\nLocation: ${snapshot.directory}${snapshot.custom ? " (custom)" : " (default)"}\n\nWork learning under either driver may propose compact observations for your review before saving, and explicitly recall matching concept/context evidence for current teaching. Learning On does not enable global memory. Old observations are hypotheses requiring fresh application checks. Enabling never saves observations automatically.\n\nDetailed Work history stays local. Deleting Work or uninstalling Pair leaves global observations here. Use Forget to remove them; external backups remain your responsibility.\nObservations are hypotheses, not ability labels, instructions or permissions.`, [
+		[snapshot.enabled ? "Disable memory" : "Enable memory", () => confirm(snapshot.enabled ? "Disable learning memory" : "Enable learning memory", snapshot.enabled ? "Stop future use and collection; existing observations remain inspectable and forgettable." : "Opt in to reviewed conceptual evidence across projects. No raw code or conversations belong here. Every proposed Work observation requires review before saving; assistance starts unknown. Work learning may explicitly recall matching dated evidence to calibrate probes, never to certify mastery or skip checks.", () => update(() => store.setEnabled(snapshot, !snapshot.enabled, guard)))],
 		["Change location", location],
 		...(snapshot.custom ? [["Use default location", () => confirm("Use default memory location", "Switching disables memory; neither record is moved, merged or deleted.", () => update(() => store.setDirectory(snapshot, "", guard)))] as Action] : []),
 		["Inspect observations", () => inspect(snapshot)], ["Export memory", backup], ["Import memory", restore], ["Forget topic", forgetTopic],
-		["Forget everything", () => confirm("Forget all learning memory", "Remove all observations in this selected record. An empty revision remains to refuse stale saves. Other locations, external backups and local lessons are not deleted.", () => update(() => store.forget(snapshot, undefined, guard)))],
+		["Forget everything", () => confirm("Forget all learning memory", "Remove all observations in this selected record. An empty revision remains to refuse stale saves. Other locations, external backups and local Work are not deleted.", () => update(() => store.forget(snapshot, undefined, guard)))],
 		["Back", () => {}],
 	]);
 }

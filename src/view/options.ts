@@ -1,6 +1,8 @@
-/** Numbered settings boxes; Pairing/Tests belong to the subject, permissions have their own explicit scope. */
+/** Work/default profiles require an explicit scope; permission and memory scopes remain independent. */
 import { profileSections, setting } from "./profile.ts";
-import { subjectOf, isOn, type Ctx, type Nav } from "./state.ts";
+import { isOn, type Ctx, type Nav } from "./state.ts";
+import { snapshot } from "../core/runtime-store.ts";
+import { defaultProfile } from "../core/settings.ts";
 import { wrap, safeText } from "./paint.ts";
 import type { ConfigScope, PermissionOptions, PermissionRule } from "../permissions/config/store.ts";
 import { Sheet, chips } from "./shared.ts";
@@ -27,16 +29,35 @@ export function optionsCard(c: Ctx, nav: Nav, width: number): Sheet {
 	return sheet;
 }
 function optionsPage(c: Ctx, nav: Nav): Sheet {
-	const { p, w, shell, ctx, s } = c, sheet = new Sheet(), settings = shell.settings(ctx.cwd), ic = { ...c, w: w - 4 };
+	const { p, w, shell, ctx, s } = c, sheet = new Sheet(), ic = { ...c, w: w - 4 }, modal = s.modal;
+	if (modal?.kind !== "options") throw new Error("Choose Options first.");
+	const state = snapshot(ctx.cwd), work = shell.subject ? state?.works[shell.subject] : undefined;
+	const scopes = [...(work ? ["work" as const] : []), "defaults" as const], selected = modal.profileScope;
+	const profileBox = new Sheet();
+	setting(ic, profileBox, "Profile scope", "profile-scope", scopes.map((scope) => scope === "work" ? "This Work" : "Future Work defaults"), selected ? scopes.indexOf(selected) : -1,
+		(i) => { modal.profileScope = scopes[i]; }, "Choose a scope before editing. Future defaults never rewrite saved Work or enable global learning memory.");
+	const target = selected === "work" && work ? { kind: "work" as const, workId: work.id, revision: work.revision } : selected === "defaults" ? { kind: "defaults" as const, revision: state?.defaults.revision ?? 0 } : undefined;
 	sheet.add([""]);
-	const { pairing, tests } = profileSections(ic, settings, (change) => nav.settings(change));
-	const scope = subjectOf(c) ? "this subject's · chosen before its first work" : "defaults for new plans and work";
-	optionBox(c, sheet, 1, "Pairing", scope, pairing, "who:0");
-	optionBox(c, sheet, 2, "Tests", subjectOf(c) ? "this subject's" : "defaults for new plans and work", tests, "create:0");
-	const config = c.permissions.config(ctx), scopes: ConfigScope[] = ["session", ...(config.trusted ? ["project" as const] : []), "global"];
-	const permissionScope = s.permissionScope && scopes.includes(s.permissionScope) ? s.permissionScope : config.trusted ? "project" : "session";
+	if (target) {
+		const profile = target.kind === "work" ? work!.profile : state?.defaults.profile ?? defaultProfile();
+		const { pairing, tests } = profileSections(ic, profile, (change) => nav.profile({ ...profile, ...change }, target));
+		profileBox.add(pairing.lines); profileBox.take(pairing, 0, profileBox.lines.length - pairing.lines.length, ic.w);
+		if (target.kind === "work") {
+			const detail = `Work: ${work!.title}${work!.intent ? ` · Intent: ${work!.intent}` : ""}`;
+			profileBox.add(wrap(p.fg("muted", safeText(detail)), ic.w - 2).map((line) => ` ${line}`));
+			for (const goal of work!.learningGoals) profileBox.add(wrap(p.fg("muted", safeText(`${goal.origin === "suggested" ? "Suggested" : "Your objective"}: ${goal.text}`)), ic.w - 2).map((line) => ` ${line}`));
+			chips(ic, profileBox, ["Edit intent and goals"], () => nav.editWork(), { noKeys: true }); profileBox.add([""]);
+		}
+		optionBox(c, sheet, 1, "Work profile", target.kind === "work" ? "This Work only" : "Future Work only", profileBox, "profile-scope:0");
+		optionBox(c, sheet, 2, "Tests (when relevant)", target.kind === "work" ? "This Work only" : "Future Work only", tests, "create:0");
+	} else {
+		profileBox.add([` ${p.fg("muted", work ? "No profile scope selected." : "No current Work. Choose future defaults to edit them.")}`, ""]);
+		optionBox(c, sheet, 1, "Work profile", "Choose scope", profileBox, "profile-scope:0");
+	}
+	const config = c.permissions.config(ctx), permissionScopes: ConfigScope[] = ["session", ...(config.trusted ? ["project" as const] : []), "global"];
+	const permissionScope = s.permissionScope && permissionScopes.includes(s.permissionScope) ? s.permissionScope : config.trusted ? "project" : "session";
 	const policy = config.optionsFor(permissionScope), permissions = new Sheet();
-	setting(ic, permissions, "Save to", "permission-scope", scopes.map(scopeName), scopes.indexOf(permissionScope), (i) => { s.permissionScope = scopes[i]; });
+	setting(ic, permissions, "Save to", "permission-scope", permissionScopes.map(scopeName), permissionScopes.indexOf(permissionScope), (i) => { s.permissionScope = permissionScopes[i]; });
 	const update = (change: Partial<PermissionOptions>) => config.setOptions(permissionScope, change);
 	setting(ic, permissions, "Asks appear", "placement", ["Over the page", "In the prompt's place"], policy.askPlacement === "overlay" ? 0 : 1, (i) => update({ askPlacement: i ? "prompt" : "overlay" }), "Pi's prompt place is always used when Pair is closed.");
 	setting(ic, permissions, "Edit diffs", "review-edits", ["Review first", "Follow rules"], policy.reviewEdits ? 0 : 1, (i) => update({ reviewEdits: i === 0 }));
@@ -51,7 +72,7 @@ function optionsPage(c: Ctx, nav: Nav): Sheet {
 	optionBox(c, sheet, 3, "Permissions", scopeName(permissionScope), permissions, "permission-scope:0");
 	const memory = new Sheet();
 	chips(ic, memory, ["Manage memory"], () => showMemory(c, nav), { noKeys: true, id: "memory" });
-	memory.add([...wrap(p.fg("dim", "Optional user-wide observations, separate from lesson history. Inspect, correct, forget or transfer your data."), ic.w - 2).map((line) => ` ${line}`), ""]);
+	memory.add([...wrap(p.fg("dim", "Optional user-wide observations, separate from this Work's learning profile and evidence. Inspect, correct, forget or transfer your data."), ic.w - 2).map((line) => ` ${line}`), ""]);
 	optionBox(c, sheet, 4, "Learning memory", "User-wide", memory, "memory:Manage memory");
 	chips(c, sheet, ["Close"], () => nav.close(), { keys: { Close: "esc" }, id: "options" });
 	return sheet;

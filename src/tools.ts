@@ -89,12 +89,12 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		name: "pair_ask",
 		label: QUESTION_TITLE,
 		description: "Open an explicit Pair question for a real user decision, not a question hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options. Set a recommended index only when you recommend an option; otherwise mark none. The user can also type an answer or skip. "
-			+ "Wait for essential answers. On skip or cancel, explain the blocked action and wait; do not reopen it. Never ask what inspecting code can answer or re-ask settled decisions. An active human-driven lesson may use purpose: probe for ungraded initial reasoning probes, without recommended answers.",
+			+ "Wait for essential answers. On skip or cancel, explain the blocked action and wait; do not reopen it. Never ask what inspecting code can answer or re-ask settled decisions. An active Work learning request under either driver may use purpose: probe for ungraded initial reasoning probes, without recommended answers.",
 		parameters: askParameters,
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_ask");
-			if (params.purpose === "probe" && (!run.lesson || !shell.canTeach(ctx.cwd, run) || params.questions.some((question) => question.recommended !== undefined))) throw new Error("Ungraded probes require this request's active human-driven lesson and no recommended answers.");
+			if (params.purpose === "probe" && (!run.lesson || !shell.canTeach(ctx.cwd, run) || params.questions.some((question) => question.recommended !== undefined))) throw new Error("Ungraded probes require this request's active Work learning scope and no recommended answers.");
 			if (params.questions.some((question) => question.recommended !== undefined && question.recommended >= question.options.length)) throw new Error("A recommendation must name one of the offered options.");
 			if (!ctx.hasUI) throw new Error("No interactive Pair question UI is available. Ask one clearly labelled Pair question in text and wait for the user's reply; do not claim a dialog appeared.");
 			if (questionOpen) throw new Error("A Pair question is already open. Wait for its answer.");
@@ -118,10 +118,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		},
 	});
 
-	// --- the human-driven lesson path/question; never model submission or advancement ---
+	// --- Work-local practice; never model submission or advancement ---
 	registerPairTool({
-		name: "pair_lesson", label: "Save lesson step",
-		description: "In an active human-driven Lesson/Deep only: plan from saved user reasoning, teach the current step, or prepare its single-attempt question. For plan give basis, evidence ids and steps; only future material changes. For teach give content. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, create a real guidance note then link it with action code and note. Only a UI-started code-check request may use action assess with passed and feedback; it remains provisional until that request finishes. Never advance. Only when request context explicitly enables memory, action remember with observation may propose compact evidence for user review/edit/rejection. Supply a real saved evidence id, concept, conceptual context, summary, kind and outcome; never private project material or assumed independence. Action recall with query {concept, context} reads at most six dated historical hypotheses matching both labels exactly and grounded in the captured local topic, once per request. It never grants evidence, progress or authority, and always requires current application rechecks. Global saves still require review.",
+		name: "pair_lesson", label: "Save learning step",
+		description: "In an active Work learning request under either driver: save requested practice from real user reasoning, teach the current step, or prepare its single-attempt question. Explain has no mandatory gates; checked practice requires answer/code steps, not unchecked reading. Teaching never authorizes implementation or proves learner achievement from model artifacts. For plan give basis, evidence ids and steps; only future material changes. For teach give content. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, create a real guidance note then link it with action code and note. Only a UI-started code-check request may use action assess with passed and feedback; it remains provisional until that request finishes. Never advance. Only when request context explicitly enables memory, action remember with observation may propose compact evidence for user review/edit/rejection. Supply a real saved evidence id, concept, conceptual context, summary, kind and outcome; never private project material or assumed independence. Action recall with query {concept, context} reads at most six dated historical hypotheses matching both labels exactly and grounded in the captured local topic, once per request. It never grants evidence, progress or authority, and always requires current application rechecks. Global saves still require review.",
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("plan"), Type.Literal("teach"), Type.Literal("question"), Type.Literal("code"), Type.Literal("assess"), Type.Literal("remember"), Type.Literal("recall")]),
 			query: Type.Optional(memoryQuerySchema),
@@ -137,7 +137,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		}, { additionalProperties: false }), executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_lesson"), subject = run.scope.subject, token = run.lesson && { ...run.lesson };
-			if (!subject || !token || !shell.canTeach(ctx.cwd, run)) throw new Error("This request does not own an active human-driven lesson step.");
+			if (!subject || !token || !shell.canTeach(ctx.cwd, run)) throw new Error("This request does not own an active Work learning step.");
 			if (run.codeCheck ? params.action !== "assess" : params.action === "assess") throw new Error("Only the UI-started code check can assess its saved source; it cannot prepare or advance a step.");
 			const fields = { plan: ["basis", "evidence", "steps"], teach: ["content"], question: ["question"], code: ["note"], assess: ["passed", "feedback"], remember: ["observation"], recall: ["query"] }[params.action];
 			if (fields.some((key) => params[key as keyof typeof params] === undefined) || Object.keys(params).some((key) => key !== "action" && params[key as keyof typeof params] !== undefined && !fields.includes(key))) throw new Error("Supply only the required fields for the lesson action.");

@@ -8,7 +8,7 @@ import { filterBox, matching, openThenClosed, HOME_CLOSED } from "./library.ts";
 
 export function homePage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell, ctx } = c, sheet = new Sheet(), all = entries(ctx.cwd), subject = subjectOf(c), ws = widths(w - 1, 3);
-	const counts = `${all.filter((item) => item.onPlan).length} plans · ${all.filter((item) => !item.onPlan && item.kind === "work").length} works and ${all.filter((item) => !item.onPlan && item.kind === "lesson").length} lessons without one`;
+	const counts = `${all.filter((item) => item.kind === "plan").length} plans · ${all.filter((item) => item.kind === "work").length} work items`;
 	sheet.add([spread(` ${p.grad(all.length ? "Welcome back" : "Welcome to Pair", "text", "accent")}`, p.fg("muted", counts), w), ""]);
 	const none = (what: string, which: (item: typeof all[number]) => boolean) => [p.fg("muted", `No ${what} in this session`), p.fg("dim", `${all.filter((item) => item.open && which(item)).length} open to choose from`)];
 	let planInfo = "";
@@ -16,7 +16,7 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	const doors = [
 		{ place: "plan" as const, title: "Plan", body: subject?.onPlan ? [p.fg("text", safeText(subject.title)), p.fg("muted", planInfo)] : none("plan", (item) => item.onPlan) },
 		{ place: "work" as const, title: "Work", body: subject?.kind === "work" ? [p.fg("text", safeText(displayTitle(subject))), p.fg("warning", shell.label(ctx.cwd) ?? "not started")] : none("work", (item) => item.kind === "work") },
-		{ place: "learn" as const, title: "Learn", body: subject?.kind === "lesson" ? [p.fg("text", safeText(displayTitle(subject))), p.fg("muted", safeText(subject.note))] : none("lesson", (item) => item.kind === "lesson") },
+		{ place: "learn" as const, title: "Learn", body: subject?.kind === "work" && subject.learning ? [p.fg("text", safeText(displayTitle(subject))), p.fg("muted", safeText(subject.note))] : none("Work with learning", (item) => item.kind === "work" && !!item.learning) },
 	];
 	let x = 1;
 	const y = sheet.lines.length, boxes = doors.map(({ place, title, body }, i) => {
@@ -27,6 +27,6 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	sheet.add([""]);
 	filterBox(c, sheet, nav, "Library", openThenClosed(c, nav, all, HOME_CLOSED, w - 4), matching(all, filterOf(s).query).length, all.length, w);
 	sheet.add([""]);
-	chips(c, sheet, ["New plan", "New work", "New lesson"], (label) => label === "New plan" ? nav.newPlan() : label === "New work" ? nav.newWork() : nav.newLesson());
+	chips(c, sheet, ["New plan", "New work"], (label) => label === "New plan" ? nav.newPlan() : nav.newWork());
 	return sheet;
 }

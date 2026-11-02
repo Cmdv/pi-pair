@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { LearningMemory, type ObservationDraft } from "../src/core/memory.ts";
-import * as store from "../src/core/store.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -30,7 +29,7 @@ function seed(memory: LearningMemory) { return memory.approve(memory.setEnabled(
 test("Options exposes optional memory without auto-reading/creating user data or running the model", async (t) => {
 	const { h, memory } = await setup(t), before = h.plan().revision;
 	open(h); assert.equal(existsSync(memory.defaultDirectory), false);
-	assert.match(h.text(), /Disabled/); assert.match(h.text(), /explicitly recall matching/); assert.match(h.text(), /Deleting lessons/);
+	assert.match(h.text(), /Disabled/); assert.match(h.text(), /explicitly recall matching/); assert.match(h.text(), /Deleting Work/);
 	pick(h, "Enable memory"); assert.equal(memory.snapshot().enabled, false); pick(h, "Cancel");
 	pick(h, "Enable memory"); pick(h, "Confirm"); assert.equal(memory.snapshot().enabled, true);
 	pick(h, "Disable memory"); pick(h, "Confirm"); assert.equal(memory.snapshot().enabled, false);
@@ -54,7 +53,7 @@ test("cancelling native path input and stopping Pair cannot apply its pending ac
 	pick(h, "Change location"); await h.turn(); await h.command("/pair:stop");
 	assert.deepEqual(memory.snapshot(), original); assert.equal(h.shown(), false); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
-test("inspect/correct/forget work while disabled and never mutate local lesson or plan state", async (t) => {
+test("inspect/correct/forget work while disabled and never mutate local Work or Plan state", async (t) => {
 	const { h, memory } = await setup(t), s = seed(memory); memory.setEnabled(s, false); const work = h.work(), plan = h.plan();
 	open(h); pick(h, "Inspect observations"); pick(h, "Closures"); assert.match(h.text(), /independent/);
 	pick(h, "Correct summary"); await h.turn(); await h.session.prompt("Needed one hint to explain captured state."); await h.turn();
@@ -79,15 +78,18 @@ test("reviewed export/import and Forget topic/all preserve independent backups a
 test("fresh Pi sessions inspect the same user record without original transcript or restored execution authority", async (t) => {
 	const { h, memory } = await setup(t), saved = seed(memory); const old = h.session.sessionManager.getSessionFile();
 	open(h); pick(h, "Inspect observations"); assert.match(h.text(), /Closures/); h.key(KEY.esc); h.key(KEY.esc);
-	await h.command(`/pair:start --session ${JSON.stringify({ id: "plan:flow" })}`); h.key(KEY.focus); if (old) rmSync(old, { force: true });
+	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key(KEY.focus); if (old) rmSync(old, { force: true });
 	open(h); pick(h, "Inspect observations"); assert.match(h.text(), /Closures/); assert.deepEqual(memory.snapshot(), saved); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
-test("lesson deletion explains global retention and leaves observations for explicit Forget", async (t) => {
-	const { h, memory } = await setup(t), saved = seed(memory);
-	const item = store.createLesson(h.cwd, "Delete this lesson", "Learn closures", { ...h.work().settings, driver: "user", learning: "lesson" });
-	h.key("l"); pick(h, "Delete this lesson"); pick(h, "Delete lesson");
-	assert.match(h.text().replace(/[│\n]/g, " ").replace(/\s+/g, " "), /Global learning observations are kept/); assert.match(h.text(), /Forget/);
-	pick(h, "Delete lesson"); assert.equal(store.entryOf(h.cwd, item.id), undefined); assert.deepEqual(memory.snapshot(), saved);
+test("Work deletion discloses independent global retention and leaves observations for explicit Forget", async (t) => {
+	const { h, memory } = await setup(t), saved = seed(memory), original = structuredClone(h.record());
+	const item = await h.edit(async (storage) => (await storage.createWork({ title: "Delete this Work", profile: { ...h.record().profile, learning: { enabled: true, approach: "checked" } } })).value);
+	h.key("h"); pick(h, item.title); pick(h, "Delete work");
+	assert.match(h.text().replace(/[│\s]+/g, " "), /global memory are kept/);
+	h.key(KEY.enter); assert.ok(h.snapshot().works[item.id], "Cancel is first");
+	h.key("h"); pick(h, item.title); pick(h, "Delete work"); await h.pick("Delete work");
+	assert.equal(h.snapshot().works[item.id], undefined); assert.deepEqual(h.record(), original); assert.deepEqual(memory.snapshot(), saved);
+	open(h); pick(h, "Forget everything"); pick(h, "Confirm"); assert.equal(memory.snapshot().observations.length, 0);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 test("memory controls stay keyboard-accessible and width-safe in narrow/short layouts", async (t) => {

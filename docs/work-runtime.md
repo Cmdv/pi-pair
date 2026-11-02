@@ -2,9 +2,10 @@
 
 The live UI and workflow tools now use the fresh V2 workspace. There is no old
 record loader or migration. See [storage](workspace-storage.md) and the reviewed
-[contract](work-and-learning-contract.md). Existing setup/list vocabulary remains
-an integration seam for the later setup, learning and navigation tasks; this is
-not their completion or a live-editor acceptance record.
+[contract](work-and-learning-contract.md). Task 4 adds the unified
+[Work setup and profile options](work-setup.md). Task 5 connects
+[teaching, practice and reviewed memory](work-learning.md) to the same Work.
+Navigation redesign remains separate; this is not a live-editor acceptance record.
 
 ## Identity and explicit actions
 
@@ -90,7 +91,8 @@ Plan deletion, historical continuation and provisional assessment settlement.
 Storage tests also cover corruption, lease/atomic-publication faults and guards.
 
 These automated fixtures are not a manual Pi/editor walkthrough or validation on
-the minimum Node 22.19 runtime. Full setup/profile unification, broader learning
-integration, list redesign, guarded shared append and complete journey acceptance
-remain separate tasks. Scoped note dismissal currently refuses rather than
-orphaning saved learning evidence; marking a note done remains available.
+the minimum Node 22.19 runtime. Task 5's focused learning validation and broader
+failure classification are recorded in [Work learning](work-learning.md). List
+redesign, guarded shared append and complete journey acceptance remain separate
+tasks. Scoped note dismissal currently refuses rather than orphaning saved
+learning evidence; marking a note done remains available.

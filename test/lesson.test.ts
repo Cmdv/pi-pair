@@ -1,72 +1,51 @@
+/** Learning is an optional Work profile, never a separate storage/activity kind. */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test, type TestContext } from "node:test";
-import { addTasks, approveTask, writeTask } from "../src/core/plan.ts";
-import { defaultSettings, lessonDepth } from "../src/core/settings.ts";
-import * as store from "../src/core/store.ts";
-import { checkWork, emptyWork } from "../src/core/work.ts";
-import { matching } from "../src/view/library.ts";
+import { test } from "node:test";
+import { appendHistory } from "../src/core/history.ts";
+import { checked } from "../src/core/lesson.ts";
+import { localDelta, projectWork } from "../src/core/runtime-store.ts";
+import { defaultProfile, lessonDepth } from "../src/core/settings.ts";
+import { fixture, richEvidence, scope } from "./workspace-fixtures.ts";
 
-const project = (t: TestContext) => { const cwd = mkdtempSync(join(tmpdir(), "pair-lesson-")); t.after(() => rmSync(cwd, { recursive: true, force: true })); return cwd; };
-const settings = () => ({ ...defaultSettings(), driver: "user" as const, learning: "lesson" as const });
-function ready(cwd: string) {
-	const entry = store.createPlan(cwd, "Original plan", "Keep this outcome");
-	let plan = writeTask(addTasks(store.loadPlan(cwd, entry.id), ["First"]), "1", { text: "The task text.", brief: "Implement and check it." });
-	plan = approveTask(plan, "1"); store.savePlan(cwd, entry.id, plan, 0); return entry;
-}
-
-test("lesson setup is validated, persists real data, and does not invent journey progress", (t) => {
-	const cwd = project(t), defaults = structuredClone(store.defaults(cwd));
-	for (const [title, goal] of [["", "Goal"], ["x".repeat(41), "Goal"], ["Valid", "  "]]) assert.throws(() => store.createLesson(cwd, title, goal, settings()));
-	for (const driver of ["user", "model"] as const) for (const learning of ["off", "explain", "lesson", "deep"] as const) {
-		const profile = { ...defaultSettings(), driver, learning }, active = driver === "user" && (learning === "lesson" || learning === "deep");
-		assert.equal(lessonDepth(profile), active ? learning : undefined);
-		if (!active) assert.throws(() => store.createLesson(cwd, "Rejected", "Goal", profile), /You write and Lesson or Deep/);
-	}
-	assert.deepEqual(store.entries(cwd), []);
-	const entry = store.createLesson(cwd, "  Foundations  ", "  Understand values  ", { ...settings(), learning: "deep" });
-	assert.match(entry.id, /^lesson:/); assert.equal(entry.onPlan, false); assert.equal(store.displayTitle(entry), "Foundations");
-	assert.match(store.workFileOf(cwd, entry.id), /no-plan\/lessons/);
-	const saved = store.loadWork(cwd, entry.id);
-	assert.deepEqual(saved.lesson, { goal: "Understand values", depth: "deep" });
-	assert.deepEqual(saved.progress, {}); assert.equal(saved.styleChosen, true);
-	assert.deepEqual(store.defaults(cwd), defaults);
-	assert.deepEqual(JSON.parse(readFileSync(store.workFileOf(cwd, entry.id), "utf8")), saved);
-	assert.throws(() => checkWork({ ...saved, lesson: { goal: "Goal", depth: "explain" } }), /Work state/);
-	assert.throws(() => checkWork({ ...saved, lesson: { ...saved.lesson, completed: true } }), /Work state/);
-	assert.deepEqual(checkWork(emptyWork()), emptyWork(), "existing metadata-less work and lesson history remain valid");
+for (const driver of ["user", "model"] as const) for (const approach of ["explain", "checked"] as const) test(`${driver}/${approach}: Work learning projects the profile without inventing a journey or evidence`, async (t) => {
+	const { store } = fixture(t); store.acquire();
+	const work = (await store.createWork({ title: "Conceptual work", intent: "Distinguish values and bindings", profile: { ...defaultProfile(), driver, learning: { enabled: true, approach } } })).value;
+	const view = projectWork(work);
+	assert.equal(view.settings.driver, driver); assert.equal(!!lessonDepth(view.settings), approach === "checked"); assert.equal(checked(view), approach === "checked");
+	assert.equal(view.lesson!.goal, work.intent); assert.equal(view.lesson!.paths, undefined);
+	assert.deepEqual(work.evidence, {}); assert.deepEqual(work.history, []); assert.deepEqual(work.notes, {});
+	assert.deepEqual(localDelta(view, view), {}); assert.equal(work.contexts[work.selectedContextId].progress, "idle");
 });
 
-test("an attached lesson keeps the plan and its existing Pair data without changing approval revisions", (t) => {
-	const cwd = project(t), parent = ready(cwd), before = readFileSync(store.planFile(cwd, parent.id), "utf8");
-	const original = { ...store.loadWork(cwd, parent.id), selection: "1", progress: { "1": { started: true as const } },
-		history: [{ id: "prior", kind: "message" as const, who: "You" as const, text: "Keep the discussion", time: 1, channel: "learn" as const, task: "1" }] };
-	store.saveWork(cwd, parent.id, original);
-	const lesson = store.createLesson(cwd, "Separate lesson name", "Learn the outcome", settings(), parent.id);
-	assert.equal(lesson.id, parent.id); assert.equal(lesson.kind, "lesson"); assert.equal(lesson.onPlan, true);
-	assert.equal(lesson.title, "Original plan"); assert.equal(store.displayTitle(lesson), "Separate lesson name");
-	assert.equal(readFileSync(store.planFile(cwd, parent.id), "utf8"), before);
-	const work = store.loadWork(cwd, parent.id);
-	for (const key of ["selection", "progress", "notes", "history", "tracked"] as const) assert.deepEqual(work[key], original[key]);
-	store.saveWork(cwd, parent.id, work);
-	assert.equal(store.displayTitle(store.entryOf(cwd, parent.id)!), "Separate lesson name");
-	assert.equal(matching(store.entries(cwd), "Separate lesson").length, 1);
-	assert.equal(matching(store.entries(cwd), "Original plan").length, 1);
-	assert.throws(() => store.createLesson(cwd, "Second lesson", "No", settings(), parent.id), /no longer available/);
-	assert.equal(readFileSync(store.planFile(cwd, parent.id), "utf8"), before);
+test("canonical evidence distinguishes learner reasoning, model delivery and skipped actions", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	const work = (await store.createWork({ title: "Reasoning", profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
+	const before = projectWork(work); let next = before;
+	for (const [id, who, text, extra] of [
+		["model", "Model", "Here is the answer", {}],
+		["action", "You", "Continue", { action: true }],
+		["skip", "You", "Why?\n→ Skipped (no decision).", { kind: "answer", probe: true }],
+		["user", "You", "Assignment changes a binding, not the existing value.", {}],
+		["delivery", "Model", "Delivered the implementation", { report: { status: "implemented", summary: "Delivered", changes: [] as { path: string; why: string }[], checks: "Checked", commitMessage: "feat: deliver" } }],
+	] as const) next = appendHistory(next, { id, time: 1, channel: "learn", kind: "message", who, text, ...extra });
+	const delta = localDelta(before, next);
+	assert.deepEqual(delta.evidence!.map(({ historyId, kind, authorship, assistance }) => ({ historyId, kind, authorship, assistance })), [
+		{ historyId: "user", kind: "reasoning", authorship: "user", assistance: "unknown" },
+		{ historyId: "delivery", kind: "delivery", authorship: "model", assistance: "unknown" },
+	]);
+	await store.saveLocal(scope(store, work.id), delta);
+	assert.equal(Object.keys(store.inspect()!.works[work.id].evidence).length, 2);
 });
 
-test("lesson ownership rejects unfinished, closed and already claimed plans without changing them", (t) => {
-	const cwd = project(t), draft = store.createPlan(cwd, "Draft", "Goal"), closed = ready(cwd), work = store.createWork(cwd, "Existing work");
-	store.updateEntry(cwd, closed.id, { open: false });
-	for (const id of [draft.id, closed.id, work.id, "plan:missing"]) {
-		const index = structuredClone(store.readIndex(cwd));
-		assert.throws(() => store.createLesson(cwd, "Cannot claim", "Goal", settings(), id), /Approve every task|no longer available/);
-		assert.deepEqual(store.readIndex(cwd), index);
+test("changing learning settings preserves the originating checked path without reviving authority", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	let work = (await store.createWork({ title: "Preserve learning", profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
+	await store.saveLocal(scope(store, work.id), richEvidence(work)); work = store.inspect()!.works[work.id];
+	const saved = structuredClone(work.contexts), epoch = work.authorityEpoch;
+	for (const enabled of [false, true]) {
+		work = (await store.updateWork({ workId: work.id, revision: work.revision }, { profile: { ...work.profile, learning: { enabled, approach: "explain" } } })).value;
+		const view = projectWork(work);
+		assert.equal(view.settings.learning, enabled ? "explain" : "off"); assert.equal(view.lesson!.depth, "deep"); assert.equal(checked(view), true);
+		assert.deepEqual(work.contexts, saved); assert.ok(work.authorityEpoch > epoch);
 	}
-	store.updateEntry(cwd, closed.id, { open: true, kind: "work", workTitle: "Claimed" });
-	assert.throws(() => store.createLesson(cwd, "Cannot share", "Goal", settings(), closed.id), /no longer available/);
-	assert.equal(store.entryOf(cwd, closed.id)!.kind, "work");
 });

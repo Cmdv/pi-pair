@@ -6,8 +6,9 @@ import { isDeepStrictEqual } from "node:util";
 import { defaultProfile, type Profile, type Settings } from "./settings.ts";
 import type { Plan } from "./plan.ts";
 import { emptyWork, type Work } from "./work.ts";
-import { fingerprint, localEvidence, type LocalContext, type PlanRecord, type ScopedHistory, type ScopedJourney, type ScopedNote, type Workspace, type WorkRecord } from "./workspace-model.ts";
-import { WorkspaceStore, type LocalDelta } from "./workspace-store.ts";
+import { reasoningFor } from "./lesson.ts";
+import { fingerprint, localEvidence, type Goal, type LocalContext, type PlanRecord, type ScopedHistory, type ScopedJourney, type ScopedNote, type Workspace, type WorkRecord } from "./workspace-model.ts";
+import { WorkspaceStore, type LocalDelta, type PlanToken } from "./workspace-store.ts";
 export const WORK_TASK = "work";
 export const MAX_WORK_TITLE = 40;
 export type Entry = { id: string; kind: "plan" | "work" | "lesson"; title: string; created: string; changed: string; open: boolean; note: string; onPlan: boolean; planId?: string; workTitle?: string; lessonTitle?: string; sessions: string[]; used?: boolean; status?: WorkRecord["status"]; learning?: boolean };
@@ -17,7 +18,7 @@ export const snapshot = (cwd: string) => repository(cwd).inspect();
 export function entries(cwd: string): Entry[] {
 	const state = snapshot(cwd); if (!state) return [];
 	return [...Object.values(state.plans).map((plan): Entry => ({ id: plan.id, kind: "plan", title: plan.title, created: plan.created, changed: plan.created, open: !plan.closed, onPlan: true, planId: plan.id, used: !!plan.usedAt, sessions: [], note: `${plan.tasks.filter((task) => task.done).length}/${plan.tasks.length} accepted` })),
-		...Object.values(state.works).map((work): Entry => ({ id: work.id, kind: "work", title: work.title, created: work.created, changed: work.created, open: work.status !== "closed", status: work.status, onPlan: !!work.planId, ...(work.planId ? { planId: work.planId } : {}), sessions: [...new Set(work.sessionProvenance.map((entry) => entry.sessionId))], learning: work.profile.learning.enabled, note: `${work.status}${work.planId ? ` · ${state.plans[work.planId].title}` : ""}` }))];
+		...Object.values(state.works).map((work): Entry => ({ id: work.id, kind: "work", title: work.title, created: work.created, changed: work.created, open: work.status !== "closed", status: work.status, onPlan: !!work.planId, ...(work.planId ? { planId: work.planId } : {}), sessions: [...new Set(work.sessionProvenance.map((entry) => entry.sessionId))], learning: work.profile.learning.enabled || Object.values(work.contexts).some((context) => !!context.path), note: `${work.status}${work.planId ? ` · ${state.plans[work.planId].title}` : ""}` }))];
 }
 export const entryOf = (cwd: string, id: string) => entries(cwd).find((entry) => entry.id === id);
 export const displayTitle = (entry: Entry) => entry.title;
@@ -45,10 +46,11 @@ export function projectWork(record: WorkRecord, contextId = record.selectedConte
 	const path = context.path, journey = path && (({ id: _id, workId: _workId, contextId: _contextId, approach: _approach, ...journey }) => ({ ...journey, evidence: path.evidence.map((id) => record.evidence[id].historyId) }))(path);
 	return { ...emptyWork(settingsOf(record.profile)), origin: { record, contextId: context.id }, styleChosen: true, ...(task ? { selection: task } : {}), notes, history, tracked: record.tracked,
 		progress: { [key]: context.progress === "idle" ? {} : { started: true, outcome: context.progress === "handed-back" || context.progress === "finished" ? "ready" : "paused" } },
-		...(record.profile.learning.enabled || journey ? { lesson: { goal: record.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text).join("; ") || record.intent || record.title, depth: record.profile.learning.approach === "checked" ? "lesson" : "deep", ...(journey ? { paths: { [task ?? "0"]: journey } } : {}) } } : {}) };
+		...(record.profile.learning.enabled || journey ? { lesson: { goal: record.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text).join("; ") || record.intent || record.title, depth: (path?.approach ?? record.profile.learning.approach) === "checked" ? "deep" : "lesson", ...(journey ? { paths: { [task ?? "0"]: journey } } : {}) } } : {}) };
 }
 /** Convert only changed local fields into owned deltas. Never publish the presentation or recapture its authority. */
-export function localDelta(before: WorkView, next: Work): LocalDelta {
+export type CodeAttribution = { authorship: "user" | "model" | "mixed" | "unknown"; contribution?: string };
+export function localDelta(before: WorkView, next: Work, attribution?: CodeAttribution): LocalDelta {
 	const origin = before.origin; if (!origin) throw new Error("Plan presentation is not a mutable Work.");
 	const work = origin.record, context = work.contexts[origin.contextId], owner = { workId: work.id, contextId: context.id }, task = contextTask(context), key = task ?? WORK_TASK;
 	if (!isDeepStrictEqual(before.settings, next.settings) || before.selection !== next.selection) throw new Error("Profile and selection require explicit Work control operations.");
@@ -57,7 +59,17 @@ export function localDelta(before: WorkView, next: Work): LocalDelta {
 	const pathId = context.path?.id ?? (journey ? randomUUID() : undefined);
 	const scope = (entry: { step?: string; check?: string }) => entry.step || entry.check ? { pathId } : {};
 	const history: ScopedHistory[] = (next.history ?? []).filter((entry) => !(before.history ?? []).some((old) => old.id === entry.id)).map(({ task: _task, ...entry }) => ({ ...entry, ...owner, ...scope(entry) }));
-	const evidence = history.filter((entry) => entry.channel === "learn" && entry.who === "You" && !entry.action && entry.kind === "message").map((entry) => localEvidence({ ...owner, id: randomUUID(), kind: "reasoning", outcome: "reported", historyId: entry.id, authorship: "user", assistance: "unknown" }));
+	const reasoningIds = new Set(reasoningFor(next, task).map((entry) => entry.id));
+	const evidence = history.flatMap((entry) => {
+		const refs = { ...owner, ...(entry.pathId ? { pathId: entry.pathId } : {}), ...(entry.step ? { step: entry.step } : {}), ...(entry.check ? { check: entry.check } : {}), historyId: entry.id };
+		if (!entry.check && reasoningIds.has(entry.id)) return [localEvidence({ ...refs, kind: "reasoning", outcome: "reported", authorship: "user" })];
+		const step = journey?.steps.find((step) => step.id === entry.step);
+		if (entry.id === `${step?.check?.id}:answer` && step?.check?.attempt) return [localEvidence({ ...refs, kind: "question", outcome: step.check.attempt.correct ? "demonstrated" : "difficulty", authorship: "user" })];
+		const attempt = step?.code?.attempts.find((attempt) => entry.id === `${attempt.id}:result` && ["passed", "failed"].includes(attempt.state));
+		if (attempt) return [localEvidence({ ...refs, kind: "code", outcome: attempt.state === "passed" ? "demonstrated" : "difficulty", authorship: attribution?.authorship ?? "unknown", ...(attribution?.contribution ? { contribution: attribution.contribution } : {}) })];
+		if (entry.who === "Model" && entry.report) return [localEvidence({ ...refs, kind: "delivery", outcome: entry.report.status, authorship: "model" })];
+		return [];
+	});
 	const savedEvidence = [...Object.values(work.evidence), ...evidence];
 	let path: ScopedJourney | undefined;
 	if (journey && !isDeepStrictEqual(journey, previous)) {
@@ -72,11 +84,12 @@ export function localDelta(before: WorkView, next: Work): LocalDelta {
 		...(!isDeepStrictEqual(progress, oldProgress) ? { progress: progress?.outcome === "ready" ? "handed-back" : progress?.started ? "active" : "idle" } : {}),
 		...(!isDeepStrictEqual(next.tracked, before.tracked) ? { tracked: next.tracked } : {}) };
 }
-async function write<T>(cwd: string, edit: (store: WorkspaceStore) => Promise<T>) { const store = repository(cwd); store.acquire(); try { return await edit(store); } finally { await store.release(); } }
+async function write<T>(cwd: string, edit: (store: WorkspaceStore) => Promise<T>, guard = () => {}) { const store = new WorkspaceStore(cwd, { guard }); store.acquire(); try { return await edit(store); } finally { await store.release(); } }
 export async function createPlan(cwd: string, title: string, goal: string) { const receipt = await write(cwd, (store) => store.createPlan({ title, goal })); return entryOf(cwd, receipt.value.id)!; }
-export async function createWork(cwd: string, title: string, input: { intent?: string; profile?: Profile; planId?: string; learningGoal?: string } = {}) {
-	const plan = input.planId ? planRecord(cwd, input.planId) : undefined;
-	const receipt = await write(cwd, (store) => store.createWork({ title, ...(input.intent ? { intent: input.intent } : {}), ...(input.profile ? { profile: input.profile } : {}), ...(plan ? { plan: { planId: plan.id, revision: plan.revision } } : {}), ...(input.learningGoal ? { learningGoals: [{ id: randomUUID(), text: input.learningGoal, status: "active", origin: "explicit", evidenceIds: [] }] } : {}) })); return entryOf(cwd, receipt.value.id)!;
+export async function createWork(cwd: string, title: string, input: { intent?: string; profile?: Profile; planId?: string; plan?: PlanToken; learningGoals?: Goal[] } = {}, guard = () => {}) {
+	const record = !input.plan && input.planId ? planRecord(cwd, input.planId) : undefined;
+	const plan = input.plan ?? (record ? { planId: record.id, revision: record.revision } : undefined);
+	const receipt = await write(cwd, (store) => store.createWork({ title, ...(input.intent?.trim() ? { intent: input.intent.trim() } : {}), ...(input.profile ? { profile: input.profile } : {}), ...(plan ? { plan } : {}), ...(input.learningGoals ? { learningGoals: input.learningGoals } : {}) }), guard); return entryOf(cwd, receipt.value.id)!;
 }
 export async function saveDefaults(cwd: string, settings: Settings) { const state = snapshot(cwd); return write(cwd, (store) => store.updateDefaults(state?.defaults.revision ?? 0, profileOf(settings, state?.defaults.profile))); }
 export async function savePlan(cwd: string, id: string, plan: Plan, revision: number, guard = () => {}) {

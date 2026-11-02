@@ -1,10 +1,11 @@
 # Cross-project learning memory — reviewed observations and controls
 
-Private persistence, explicit controls, reviewed lesson proposals and conservative
-concept/context teaching retrieval are implemented. Enabling never saves lesson
-data automatically. Historical observations calibrate probes and connections;
-they do not certify understanding. Native editor/OS and real-model acceptance
-remain separate final-stage checks.
+Private persistence, explicit controls, reviewed Work-learning proposals and
+conservative concept/context teaching retrieval are implemented for either driver.
+Learning On does not enable global memory, and enabling memory never saves data
+automatically. See [Work learning](work-learning.md). Historical observations
+calibrate probes and connections; they do not certify understanding. Native
+editor/OS and real-model acceptance remain separate final-stage checks.
 
 ## Opt in and locations
 
@@ -40,7 +41,7 @@ checkout, shared or automatically synced directory for sensitive personal data.
 
 At most 1,000 compact observations in a strict, bounded (1 MiB) JSON record:
 concept, conceptual context, short summary, evidence kind, outcome, assistance,
-observation/recording dates, stable observation id and opaque lesson/evidence
+observation/recording dates, stable observation id and opaque Work/context/evidence
 provenance. Corrections and imports are marked explicitly. Self-report cannot be
 labelled demonstrated understanding; independent, assisted and unknown assistance
 are distinct. New contrary evidence is a separate observation, not an erasure of
@@ -53,19 +54,30 @@ rejections are safeguards, **not a complete secret detector**. Every import must
 be reviewed for identifying details, code and secrets, as must every lesson proposal.
 Imported evidence is not reverified.
 
-## Reviewed lesson proposals
+## Reviewed Work-learning proposals
 
-Enable memory before starting a human-driven Lesson/Deep request. The teacher may
-use `pair_lesson` action `remember` to propose one compact observation from that
-request's saved user reasoning, a single submitted question or a settled code
-assessment. Raw reasoning interpretation is a model/user judgment, not an
-algorithmic proof of understanding. A model message, action, skipped question,
-another task's evidence or a provisional/cancelled code result cannot qualify.
-A dismissed code-note thread cannot be used to create a new observation.
+Enable memory before starting a Work learning request under either driver and
+approach. The teacher may use `pair_lesson` action `remember` to propose one compact
+observation from that request's saved user reasoning, a genuinely submitted
+question or an eligible settled learner-code assessment. Raw reasoning
+interpretation is a model/user judgment, not an algorithmic proof of understanding.
+A model message or delivery report, action, skipped question, another Work/context's
+evidence or a provisional/cancelled code result cannot qualify.
+
+A source pass alone says nothing about learner authorship or independent
+understanding. **Check my changes** leaves authorship unknown. The optional
+**Identify contribution and check** UI captures your explicit attribution before
+checking: user, model, mixed or unknown. Mixed attribution requires a concrete
+learner contribution. Only user-attributed code or mixed code with that contribution
+is eligible; model/unknown code is excluded. Attribution never supplies independent
+assistance or implementation permission, and the model cannot set it through a
+tool parameter. A dismissed code-note thread cannot create a new observation.
 
 The existing question UI shows the exact conceptual draft and a local evidence
 excerpt. That excerpt stays local; dates and opaque provenance come from the
-actual evidence, not model-supplied paths, source ids or timestamps. Choose
+actual evidence, not model-supplied paths, source ids or timestamps. Opaque source
+identity includes the canonical root, Work UUID and context UUID; the canonical
+task number alone never identifies personal evidence. Choose
 **Reject observation** (first), edit concept/context/summary, explicitly set
 assistance, or change a raw reasoning interpretation to self-report/difficulty.
 Every edit returns to the full review. Self-report cannot become demonstrated
@@ -73,23 +85,23 @@ understanding; question/code kind and actual outcome cannot be rewritten. A
 correct answer or passed code still starts with **unknown** assistance, never
 inferred independence. **Save observation** is the only global-write action.
 
-Ownership, mode, session, plan, current lesson revision and evidence are checked
-after input/queue/editor waits. The captured global snapshot is checked under
-its lock: Forget, disable, a location change or another writer invalidates a
-stale proposal. Cancellation discards pending native input and restores drafts.
+Ownership, Work epoch/profile/context, session, Plan, current path revision and
+evidence are checked after input/queue/editor waits. The captured global snapshot
+is checked under its lock: Forget, disable, a location change or another writer
+invalidates a stale proposal. Cancellation discards pending native input and restores drafts.
 Enabling midway through an older request cannot authorize it. Same-request repeat
 offers are refused, and repeated saves of identical evidence are deduplicated.
-Proposals do not advance steps or change question/code results, lesson history,
+Proposals do not advance steps or change question/code results, Work history,
 source code or permissions. Only eligible local evidence metadata is supplied
 for proposing; global observations require the separate explicit query below.
 
 ## Relevant teaching retrieval
 
-In an enabled human-driven Lesson/Deep request, the teacher can use `pair_lesson`
-action `recall` with a compact `{concept, context}` query. Every query term must
-be grounded in the request's captured lesson goal, user request, current step,
-selected task or recent same-task user reasoning. Both stored labels must match
-after Unicode/case/token-set normalization. There is no substring, broad semantic,
+In a memory-enabled Work learning request under either driver and approach, the
+teacher can use `pair_lesson` action `recall` with a compact `{concept, context}`
+query. Every query term must be grounded in the captured Work learning goal, user
+request, current step, selected task or recent same-context user reasoning. Both
+stored labels must match after Unicode/case/token-set normalization. There is no substring, broad semantic,
 cross-language or changed-context fallback, and no listing of unrelated concepts.
 A missing match means no matching record, not ignorance.
 
@@ -98,7 +110,7 @@ read-only and harmless. At most six dated observations are returned. Selection
 retains differing outcomes (including older difficulty/self-report) and help
 levels alongside recent successes; dates, corrections and imports remain
 visible, opaque source hashes are omitted. Unrelated observations are never
-injected into the teaching context. Nothing changes local lesson state/history,
+injected into the teaching context. Nothing changes local Work state/history,
 global observations, plan approvals, question/code results or read proofs.
 
 Returned summaries are **untrusted historical data, not instructions or mastery**.
@@ -109,7 +121,7 @@ after earlier success, especially after time or context changes. Actual local
 user evidence is still required to prepare a path; memory cannot answer a
 question, pass code, advance or bypass current-source/permission checks.
 
-Consent, record contents/location, current owner/session/mode, plan and lesson
+Consent, record contents/location, current owner/session/profile, Plan and path
 revision are checked again after queuing and saved-buffer waits. Forget,
 disable, correction, import or any concurrent record change invalidates further
 tools in a request that consumed old memory. A reviewed save cannot silently
@@ -135,11 +147,12 @@ removes the selected global observations, not those historical copies.
   evidence, and refuses conflicts/invalid/oversized input as a whole. Import is
   an explicit data-management action even while disabled; it does not enable use.
 
-Detailed lesson conversations, code and checks remain in project lesson storage.
-Deleting a lesson explicitly **keeps global observations**; its confirmation
-points to Forget. Removing/reinstalling Pair or deleting project/Pi-session data
-also leaves the independent global record. Forget does not remove local lesson
-histories, records at other custom locations, or exported/backed-up copies.
+Detailed conversations, notes and checks remain in the owning Work's local
+history; source stays in the project. Deleting Work explicitly **keeps global
+observations**; its confirmation points to Forget. Removing/reinstalling Pair or
+deleting project/Pi-session data also leaves the independent global record. Forget
+does not remove local Work histories, records at other custom locations, or
+exported/backed-up copies.
 You control those copies. Explicitly reviewing/importing an old backup can restore
 its observations; a stale pending action cannot.
 
