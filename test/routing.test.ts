@@ -11,7 +11,7 @@ test("a message's home is fixed from its page; lists, Options and Chat belong to
 	assert.equal(homeOf({ ...at, place: "notes", subject: { ...at.subject!, kind: "work" } }).key, "work");
 	for (const place of ["plan", "task"] as const) assert.equal(homeOf({ ...at, place, subject: { ...at.subject!, kind: "work" } }), TALK, "attached plans are read only");
 	assert.equal(homeOf({ ...at, place: "plan" }).key, "plan");
-	assert.equal(homeOf({ ...at, place: "learn", subject: { ...at.subject!, kind: "lesson" } }).key, "learn");
+	assert.equal(homeOf({ ...at, place: "learn", subject: { ...at.subject!, kind: "work", learning: true } }).key, "learn");
 	assert.equal(sendsTo(at, "/model"), "Pi (a command)");
 	assert.equal(sendsTo(at, "a reply", "Answer Q1"), "Answer Q1");
 	assert.equal(sendsTo({ place: "home" }, "hello"), "Chat (opens it)");

@@ -1,7 +1,7 @@
 /** Name/plan and profile stay drafts until the final profile action; no extra confirmation screen. */
 import { Input, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import type { Settings } from "../core/settings.ts";
-import { MAX_WORK_TITLE, type Entry } from "../core/store.ts";
+import { MAX_WORK_TITLE, type Entry } from "../core/runtime-store.ts";
 import { Sheet, chip } from "./shared.ts";
 import { profileSections } from "./profile.ts";
 import { safeText, W, wrap } from "./paint.ts";
@@ -16,7 +16,7 @@ export type WorkSetup = {
 	error: string; committed: boolean; controls: { label: string; act: () => unknown }[]; rects: Rect[];
 	validate: (name: string, plan?: Entry) => void;
 	selectPlan: (plan: Entry) => Settings;
-	done: (name: string, settings: Settings, plan?: Entry) => void;
+	done: (name: string, settings: Settings, plan?: Entry) => void | Promise<void>;
 	cancel: () => void;
 };
 export function setupStep(s: State, m: WorkSetup, step: Step) {
@@ -47,7 +47,7 @@ export function setupCard(c: Ctx, width: number): Sheet {
 		m.validate(name, m.mode === "plan" ? m.plan : undefined);
 		return name;
 	};
-	lines(m.lesson ? "Name → learning goal → plan choice → profile. You write the code; creating a lesson does not send a model request." : m.profileOnly ? "Choose the profile for your first work request." : "Name → plan choice → profile. Save setup, then choose a task if this work has a plan."); body.add([""]);
+	lines(m.lesson ? "Name → learning goal → plan choice → profile. Learning and driver are independent; creation sends no model request." : m.profileOnly ? "Choose the profile for your first work request." : "Name → plan choice → profile. Save setup, then choose a task if this work has a plan."); body.add([""]);
 	if (m.step === "details") {
 		lines(`${m.lesson ? "Lesson" : "Work"} name · up to ${MAX_WORK_TITLE} characters`, "text");
 		m.name.focused = s.modalSel === 0;
@@ -70,7 +70,7 @@ export function setupCard(c: Ctx, width: number): Sheet {
 		}
 		body.add([""]); control("Continue to profile", () => { validate(); next("profile"); });
 	} else if (m.step === "profile") {
-		const sections = profileSections({ ...c, w: tw }, m.settings, (change) => { m.settings = { ...m.settings, ...change }; }, s.modalSel, !!m.lesson);
+		const sections = profileSections({ ...c, w: tw }, m.settings, (change) => { m.settings = { ...m.settings, ...change }; }, s.modalSel);
 		for (const [label, section] of [["Pairing", sections.pairing], ["Tests", sections.tests]] as const) {
 			body.add([` ${p.fg("accent", `── ${label} ${"─".repeat(Math.max(0, tw - label.length - 4))}`)}`, ""]);
 			const y = body.lines.length, base = m.controls.length;
@@ -78,10 +78,10 @@ export function setupCard(c: Ctx, width: number): Sheet {
 			for (const [i, rect] of section.rects.entries()) { m.controls.push({ label: rect.id, act: () => rect.act?.() }); body.rects[base + i].id = `opt:${base + i}`; }
 		}
 		if (!m.profileOnly) control("Back to name and plan", () => next("details"));
-		control(m.lesson ? "Create lesson" : m.profileOnly ? "Save profile" : "Start work", () => {
+		control(m.lesson ? "Create lesson" : m.profileOnly ? "Save profile" : "Create Work", async () => {
 			if (m.committed) return;
 			const name = validate(); m.committed = true;
-			try { m.done(name, structuredClone(m.settings), m.mode === "plan" ? m.plan : undefined); }
+			try { await m.done(name, structuredClone(m.settings), m.mode === "plan" ? m.plan : undefined); }
 			catch (error) { m.committed = false; throw error; }
 		});
 	}
@@ -98,7 +98,7 @@ export function chooseSetup(s: State, i: number) {
 	const m = s.modal;
 	if (m?.kind !== "work-setup" || m.committed) return;
 	s.modalSel = i;
-	try { m.error = ""; m.controls[i]?.act(); } catch (error) { m.error = error instanceof Error ? error.message : String(error); }
+	try { m.error = ""; const result = m.controls[i]?.act(); if (result instanceof Promise) void result.catch((error) => { m.error = error instanceof Error ? error.message : String(error); }); } catch (error) { m.error = error instanceof Error ? error.message : String(error); }
 }
 export function setupKey(s: State, data: string) {
 	const m = s.modal;

@@ -27,9 +27,11 @@ function ordinaryOps(id: string, tool: "edit" | "write", params: unknown, signal
 				signal?.throwIfAborted(); permissions.assertCall(id, tool, params, target);
 				await shell.editor.requireSaved([target, (params as { path: string }).path], "This file");
 				signal?.throwIfAborted();
-				permissions.assertCall(id, tool, params, target, content);
-				if (tool === "write") mkdirSync(resolve(target, ".."), { recursive: true });
-				writeFileSync(target, content, "utf-8");
+				await shell.sourceEffect(ctx.cwd, run, async () => {
+					permissions.assertCall(id, tool, params, target, content);
+					if (tool === "write") mkdirSync(resolve(target, ".."), { recursive: true });
+					writeFileSync(target, content, "utf-8");
+				});
 			},
 		};
 	}
@@ -51,17 +53,16 @@ function guardedOps(ctx: ExtensionContext, run: Run, tool: "edit" | "write", pat
 				const root = realpathSync.native(ctx.cwd), name = relative(root, first);
 				// The editor knows unsaved buffers by path: project-relative inside, absolute for a target outside the project.
 				await shell.editor.requireSaved(within(root, first) ? [...new Set([name, live().targets.get(first)!])] : [first], name);
-				const slice = live(); // Stopped, handed back or superseded while the editor answered.
-				const final = checkWrite(slice, target); // Nothing is awaited from here to the write.
-				permissions.assertCall(id, tool, params, final, content);
-				// Replacing a file needs the version the model last read: a save made since is the user's work and is never overwritten.
-				if (tool === "write") requireReadVersion(run, final, name);
-				if (tool === "write") mkdirSync(resolve(final, ".."), { recursive: true });
-				writeFileSync(final, content, "utf-8");
-				recordWrite(slice, final, content);
-				const digest = sha256(Buffer.from(content, "utf-8"));
-				run.reads.set(final, digest);
-				if (tool === "write") run.saw(final, digest, 1, content.split("\n").length);
+				if (!run.binding) throw new Error("No captured Work authority for this source effect.");
+				await shell.runtime(ctx.cwd).sourceEffect(run.binding, run.controller, async () => {
+					const slice = live(), final = checkWrite(slice, target);
+					permissions.assertCall(id, tool, params, final, content);
+					if (tool === "write") requireReadVersion(run, final, name);
+					if (tool === "write") mkdirSync(resolve(final, ".."), { recursive: true });
+					writeFileSync(final, content, "utf-8"); recordWrite(slice, final, content);
+					const digest = sha256(Buffer.from(content, "utf-8")); run.reads.set(final, digest);
+					if (tool === "write") run.saw(final, digest, 1, content.split("\n").length);
+				});
 			},
 		};
 	}

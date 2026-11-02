@@ -38,25 +38,26 @@ export default function (pi: ExtensionAPI) {
 		void shell.editor.connection.then(view.refresh);
 		void shell.returnCheck(ctx);
 	}
-	function stopPair(ctx: ExtensionContext) {
+	async function stopPair(ctx: ExtensionContext) {
 		if (!shell.active) return;
 		if (!ctx.isIdle()) ctx.abort();
 		permissions.reset();
 		const checking = shell.runs.serving;
-		if (checking?.codeCheck) void shell.finishLessonCode(ctx, checking, true).catch(view.error);
-		shell.settled(ctx, true); shell.runs.clear(); shell.queue.clear(); shell.nextInput = undefined;
+		if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, true).catch(view.error);
+		await shell.settled(ctx, true); shell.runs.clear(); shell.queue.clear(); shell.nextInput = undefined;
+		await shell.dispose();
 		shell.active = shell.on = false; shell.checking = false; shell.generation++; startingUser = undefined;
 		view.stop(); shell.editor.reset();
 		enableTools(false); sync(ctx); shell.persist();
 	}
-	pi.on("session_start", (_event, ctx) => {
+	pi.on("session_start", async (_event, ctx) => {
 		startingUser = undefined; permissions.reset();
-		shell.restore(ctx); view.attach(ctx);
+		await shell.restore(ctx); view.attach(ctx);
 		if (ctx.mode === "tui" && pi.getFlag("pair") === true) view.show();
 		sync(ctx);
 	});
-	pi.on("session_tree", (_event, ctx) => { startingUser = undefined; permissions.reset(false); shell.editor.reset(); shell.restore(ctx); enableTools(false); view.attach(ctx); sync(ctx); });
-	pi.on("session_shutdown", () => { unsubscribePermissions(); permissions.reset(); view.dispose(); shell.runs.clear(); shell.queue.clear(); shell.editor.reset(); });
+	pi.on("session_tree", async (_event, ctx) => { startingUser = undefined; permissions.reset(false); shell.editor.reset(); await shell.restore(ctx); enableTools(false); view.attach(ctx); sync(ctx); });
+	pi.on("session_shutdown", async () => { unsubscribePermissions(); permissions.reset(); view.dispose(); shell.runs.clear(); shell.queue.clear(); shell.editor.reset(); await shell.dispose(); });
 	pi.on("ui_prompt_start", () => { if (shell.active) view.dialog(true); });
 	pi.on("ui_prompt_end", () => { if (shell.active) view.dialog(false); });
 	pi.on("before_agent_start", async (event, ctx) => {
@@ -71,32 +72,28 @@ export default function (pi: ExtensionAPI) {
 		startingUser = event.messageType === "user" ? shell.runs.pending.find((run) => !run.custom)?.id : undefined;
 		if (shell.on || shell.runs.pending.length || shell.runs.serving) event.systemPromptOptions.selectedTools = pi.getActiveTools();
 	});
-	pi.on("input", (event, ctx) => {
+	pi.on("input", async (event, ctx) => {
 		if (!shell.active) return;
 		if (event.source !== "extension" && view.typed(event.text)) return { action: "handled" as const };
 		const queued = shell.nextInput; shell.nextInput = undefined;
 		const target: Home = queued?.home ?? (shell.on ? view.home() : TALK);
 		if (!shell.on && !queued) { shell.route(TALK); return; }
 		const purpose = queued?.purpose ?? shell.purposeFor(ctx.cwd, target), scope = queued?.scope ?? shell.scopeFor(ctx.cwd, target, purpose);
-		if (["work", "guide"].includes(purpose) && view.beforeWork(() => {
-			shell.nextInput = { home: target, purpose: shell.purposeFor(ctx.cwd, target), scope };
-			pi.sendUserMessage(event.images?.length ? [{ type: "text", text: event.text }, ...event.images] : event.text, { expandPromptTemplates: true });
-		}, () => {
-			// shortcut: Pi's public editor API restores text, not images; reattach them after cancelling this first-style ask.
-			ctx.ui.setEditorText(event.text);
-		})) return { action: "handled" as const };
-		if (!ctx.isIdle() || shell.runs.pending.length) { shell.queueInput(event.text, { home: target, purpose, scope }, event.images); view.sent(target); return { action: "handled" as const }; }
-		const run = shell.newRun(ctx.cwd, event.text, target, purpose, scope);
-		shell.route(target, run.scope); view.sent(target); sync(ctx);
+		try {
+			const run = queued ?? await shell.newRun(ctx.cwd, event.text, target, purpose, scope);
+			if (shell.refusal(ctx.cwd, run)) throw new Error(shell.refusal(ctx.cwd, run));
+			if (!ctx.isIdle() || shell.runs.pending.some((pending) => pending !== run && pending.open)) { shell.queueInput(event.text, run, event.images); view.sent(target); return { action: "handled" as const }; }
+			run.queued = false; shell.route(target, run.scope); view.sent(target); sync(ctx);
+		} catch (error) { view.error(error); return { action: "handled" as const }; }
 	});
-	pi.on("message_start", (event, ctx) => {
+	pi.on("message_start", async (event, ctx) => {
 		if (!shell.active) return;
 		const message = event.message;
 		if (message.role !== "user" && !(message.role === "custom" && message.customType === ENTRY)) return;
 		const id = message.role === "custom" ? (message.details as { run?: number } | undefined)?.run : startingUser;
 		if (message.role === "user") startingUser = undefined;
 		const run = shell.runs.deliver({ id, text: "content" in message ? contentText(message.content) : "" });
-		shell.runs.serve(run); shell.conversation.scope = run?.scope; if (run) shell.delivered(ctx, run); sync(ctx);
+		shell.runs.serve(run); shell.conversation.scope = run?.scope; if (run) await shell.delivered(ctx, run); sync(ctx);
 	});
 	pi.on("message_update", (event) => { if (shell.active) { shell.conversation.update(event.message); shell.changed(); } });
 	pi.on("message_end", async (event, ctx) => {
@@ -127,7 +124,7 @@ export default function (pi: ExtensionAPI) {
 		const content = state === false ? event.content : [{ type: "text" as const, text: `Pair: ${state ? `${path} has unsaved changes in the editor` : `could not check the editor for unsaved changes to ${path}`}; this is the saved file.` }, ...event.content];
 		return { content: await withLineCount(target, content) ?? content };
 	});
-	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run.home); sync(ctx); shell.next(ctx); });
+	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = await shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run.home); sync(ctx); shell.next(ctx); });
 	pi.on("model_select", (event) => { if (shell.active && event.source !== "restore") shell.conversation.event(`Model · ${event.model.provider}/${event.model.id}`); });
 	pi.on("session_compact", () => { if (shell.active) shell.conversation.event("Context compacted"); });
 }

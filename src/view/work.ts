@@ -1,7 +1,8 @@
 /** Work library → task overview → full-width task conversation. */
 import { approved } from "../core/plan.ts";
 import { historyFor } from "../core/history.ts";
-import { WORK_TASK } from "../core/store.ts";
+import { WORK_TASK, workRecord, planRecord } from "../core/runtime-store.ts";
+import { eligibility } from "../core/lifecycle.ts";
 import { SPIN, wrap, safeText, type Status } from "./paint.ts";
 import { Sheet, cards, chips, section } from "./shared.ts";
 import { showsItem, subjectOf, workDetail, type Ctx, type Nav } from "./state.ts";
@@ -19,11 +20,14 @@ export function workActions(c: Ctx): string[] {
 	if (!entry.open || task?.done) return [...(changes ? ["Review changes"] : []), task?.done ? "Reopen task" : "Reopen work", ...navigation];
 	if (task && !approved(task)) return ["View task plan", ...navigation];
 	const work = shell.work(ctx.cwd), progress = work.progress[task?.id ?? WORK_TASK], model = shell.settings(ctx.cwd).driver === "model";
+	const record = workRecord(ctx.cwd, entry.id), context = record.contexts[record.selectedContextId], plan = entry.onPlan ? planRecord(ctx.cwd, entry.id) : undefined;
+	const unavailable = eligibility(record, { ...context, participates: true }, plan, model ? "implement" : "guide");
 	// Follow-up turns may be paused without undoing an earlier task handback. This exposes
 	// the user's acceptance action only; saved reports never grant model/tool authority.
 	const handedBack = progress?.outcome === "ready" || historyFor(work, "work", task?.id).some((item) =>
 		item.kind === "message" && item.who === "Model" && !item.note && item.report?.status === "implemented");
 	const finish = task ? "Mark task complete" : "Close work";
+	if (unavailable) return [...(changes ? ["Review changes"] : []), ...(record.status === "paused" ? ["Resume work"] : record.status === "finished" ? ["Reopen work"] : plan?.closed ? ["Reopen plan"] : []), ...(handedBack && task ? [finish] : []), ...navigation];
 	if (!progress?.started && !handedBack) return ["Write first prompt", ...navigation];
 	if (handedBack) return [changes ? "Review changes" : "Check progress", "Continue", finish, ...navigation];
 	if (model) return ["Continue", ...(changes ? ["View changes"] : []), ...navigation];
@@ -44,7 +48,7 @@ function taskOverview(c: Ctx, nav: Nav): Sheet {
 	sheet.add([` ${p.fg("text", `${total ? Math.round(done / total * 100) : 0}% complete`)}  ${p.meter(done, total, 10)}`,
 		` ${p.fg("muted", `${done} of ${total} tasks complete`)}`, "",
 		...wrap(p.fg("muted", safeText(plan.goal)), w - 2).map((line) => ` ${line}`), "",
-		section(c, "Tasks", "Enter opens a task · unstarted tasks begin automatically")]);
+		section(c, "Tasks", "Enter opens a task · Start or a prompt begins work")]);
 	if (!total) sheet.add([` ${p.fg("dim", "No tasks. Add tasks in Plan first.")}`]);
 	cards(c, sheet, plan.tasks.map((task) => {
 		const running = [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === entry.id && run.scope.task === task.id && ["work", "guide", "feedback"].includes(run.purpose));
@@ -57,7 +61,7 @@ function taskOverview(c: Ctx, nav: Nav): Sheet {
 		return { id: `work-task:${task.id}`, title: `${task.id}  ${task.name}`, status, text: task.text, act: () => nav.workTask(task.id) };
 	}), w - 1);
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["View plan", ...(!workBusy(c) ? [entry.open ? "Close work" : "Reopen work"] : []), "Back"], (label) => label === "Back" ? nav.back() : nav.work(label), { plain: true, focusable: true, keys: { Back: ctx.isIdle() ? "esc" : "b" } });
+	chips(c, sheet.fixed, ["View plan", ...(!workBusy(c) ? [entry.status === "open" ? "Finish work" : entry.status === "paused" ? "Resume work" : "Reopen work", ...(entry.status === "open" ? ["Pause work"] : []), ...(entry.open ? ["Close work", "Detach plan"] : [])] : []), "Back"], (label) => label === "Back" ? nav.back() : nav.work(label), { plain: true, focusable: true, keys: { Back: ctx.isIdle() ? "esc" : "b" } });
 	return sheet;
 }
 export function workPage(c: Ctx, nav: Nav): Sheet {

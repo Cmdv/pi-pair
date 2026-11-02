@@ -30,7 +30,7 @@ test("a model rewrite refreshes open questions but cannot replace, drop or renum
 	assert.throws(() => answerQuestions(plan, "1", { Q1: " " }), /blank/);
 });
 
-test("approval covers the text, brief and decisions; completion is independent and all-done closes the plan", () => {
+test("approval covers the text, brief and decisions; accepting or reopening tasks never changes Plan closure", () => {
 	const plan = ready();
 	assert.equal(approved(findTask(plan, "1")!), true);
 	assert.equal(workable(plan), false);
@@ -47,9 +47,9 @@ test("approval covers the text, brief and decisions; completion is independent a
 	assert.equal(approved(findTask(reopened, "1")!), true);
 	assert.equal(approved(findTask(writeTask(reopened, "1", { text: "Explicitly reopened" }), "1")!), false);
 	const second = approveTask(writeTask(plan, "2", { text: "Second", brief: "Its brief" }), "2");
-	const closed = completeTask(completeTask(second, "1"), "2");
-	assert.equal(closed.closed, true);
-	assert.equal(reopenTask(closed, "1").closed, undefined);
+	const accepted = completeTask(completeTask(second, "1"), "2");
+	assert.equal(accepted.closed, undefined);
+	assert.equal(reopenTask({ ...accepted, closed: true }, "1").closed, true);
 });
 
 test("appending complete tasks preserves existing approvals, answers and completion and is atomic", () => {

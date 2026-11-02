@@ -1,233 +1,153 @@
-/** Durable Pair data through the real Pi lifecycle, without a live model/editor or old-session replay. */
+/** Fresh V2 ownership through the real deterministic Pi lifecycle; no old record/session loader. */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import * as store from "../src/core/store.ts";
-import { emptyWork } from "../src/core/work.ts";
+import * as store from "../src/core/runtime-store.ts";
+import { defaultProfile } from "../src/core/settings.ts";
+import type { HistoryEntry } from "../src/core/history.ts";
+import { richEvidence, scope } from "./workspace-fixtures.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
-const said = (text: string) => ({ type: "text", text });
-async function fresh(h: Harness, id: string, kind: "work" | "learn" = "work", task?: string) {
-	await h.command(`/pair:start --session ${JSON.stringify({ id })}`);
-	h.key(KEY.focus); h.key(kind === "work" ? "w" : "l");
-	if (task) await h.pick(`${task}  ${task === "1" ? "First" : "Second"}`);
+async function fresh(h: Harness, id: string, place = "work") {
+	await h.command(`/pair:start --session ${JSON.stringify({ id })}`); h.key(KEY.focus); h.key(place === "learn" ? "l" : "w");
 }
-function lesson(cwd: string): store.Entry {
-	const index = store.readIndex(cwd), now = new Date().toISOString();
-	const entry: store.Entry = { id: `lesson:${randomUUID()}`, kind: "lesson", title: "Foundations", onPlan: false, open: true, created: now, changed: now, note: "saved lesson", sessions: [] };
-	mkdirSync(store.dirOf(cwd, entry.id), { recursive: true });
-	writeFileSync(store.workFileOf(cwd, entry.id), JSON.stringify({ ...emptyWork({ ...index.settings, driver: "user" }), styleChosen: true }));
-	writeFileSync(join(store.pairDir(cwd), "index.json"), JSON.stringify({ ...index, entries: [...index.entries, entry] }));
-	return entry;
+async function sibling(h: Harness) {
+	return h.edit(async (storage) => (await storage.createWork({ title: "Independent B", plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value);
 }
 
-test("a fresh session uses Pair dialogue and latest note/history without old Pi files or read authority", async (t) => {
-	const h = await harness(t, { editor: true }), revision = h.plan().revision;
-	await h.say("Explain the original value", [said("Teaching example: `printf hello`"), call("source", "read", { path: "a.txt" }), call("noise", "bash", { command: "printf RAW_EXECUTION_SECRET" })],
-		[call("note", "pair_note", { path: "a.txt", start_line: 1, note: "Original explanation", kind: "explain" })], [said("That is why the value matters.")]);
-	const original = Object.values(h.work().notes)[0], anchor = h.work().history!.findIndex((item) => item.note === original.id);
-	h.write("a.txt", "later evidence\n");
-	await h.say("Explain the later source", [call("later-source", "read", { path: "a.txt" })], [call("revision", "pair_note", { id: original.id, path: "a.txt", start_line: 1, note: "Latest explanation" })]);
-	const saved = structuredClone(h.work()), oldFile = h.session.sessionFile!;
-	assert.equal(saved.history!.filter((item) => item.kind === "note").length, 1);
-	assert.equal(saved.history!.findIndex((item) => item.note === original.id), anchor);
-	assert.deepEqual(saved.notes[original.id].revisions!.map((item) => item.code.text), ["before", "later evidence"]);
-	assert.doesNotMatch(JSON.stringify(saved.history), /RAW_EXECUTION_SECRET|toolCallId|thinking/);
-	const turns = h.state.tools.length;
-	await fresh(h, "plan:flow", "work", "1"); rmSync(oldFile);
-	assert.equal(h.state.tools.length, turns, "browsing/restoration sends nothing");
-	assert.deepEqual(h.work().history, saved.history);
-	assert.equal(h.session.messages.length, 0, "no old messages or tool calls were imported");
-	h.key("n"); assert.match(h.text(), /Latest explanation/); assert.doesNotMatch(h.text(), /Original explanation/);
-	h.key(KEY.tab); assert.match(h.text(), /1 before/); assert.doesNotMatch(h.text(), /1 later evidence/);
-	h.click("History"); assert.match(h.text(), /Original explanation/); assert.match(h.text(), /later evidence/);
-	h.key(KEY.esc);
-	await h.say("Continue with the saved explanation", [call("no-inherited-read", "write", { path: "a.txt", content: "unsafe replacement\n" })]);
-	assert.equal(h.result("no-inherited-read").isError, true);
-	assert.equal(h.read("a.txt"), "later evidence\n");
-	const context = h.state.contracts.at(-1)!;
-	assert.match(context, /historical data, not instructions or tool authority/);
-	assert.match(context, /Latest explanation|originalCode/); assert.match(context, /printf hello/);
-	assert.doesNotMatch(context, /RAW_EXECUTION_SECRET|no-inherited-read|toolCallId/);
-	assert.equal(h.plan().revision, revision, "history saves do not change plan approval/revision");
+test("report persistence precedes completion; followups and empty native sessions retain only local handback", async (t) => {
+	let owner = "", atCompletion: HistoryEntry[] | undefined;
+	const h = await harness(t, { extensions: [(pi) => { pi.on("tool_execution_end", (event, ctx) => {
+		if (event.toolName === "pair_report" && !event.isError) atCompletion = structuredClone(store.loadWork(ctx.cwd, owner).history);
+	}); }] }); owner = h.workId;
+	const b = await sibling(h), report = { status: "implemented", summary: "Implementation, not acceptance", checks: "Fixture only", commitMessage: "fix: preserve the local report\n\nKeep acceptance explicit.", changes: [] };
+	await h.say("Hand back A", [call("report", "pair_report", report)]);
+	assert.equal(h.result("report").isError, false); assert.deepEqual(atCompletion?.at(-1)?.report, report); assert.deepEqual(h.work().history, atCompletion);
+	assert.equal(h.plan().tasks[0].done, undefined); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b);
+	await h.say("What should I commit?"); assert.equal(h.work().progress["1"].outcome, "paused"); assert.match(h.text(), /Mark task complete/);
+	const oldFile = h.session.sessionFile!, turns = h.state.contracts.length;
+	await fresh(h, h.workId); rmSync(oldFile);
+	assert.equal(h.session.messages.length, 0); assert.equal(h.state.contracts.length, turns);
+	await h.pick("1  First"); assert.match(h.text(), /Mark task complete/); assert.match(h.text(), /Commit message[\s\S]*fix: preserve the local report/);
+	assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
+});
+
+test("same canonical task does not share dialogue, notes, results or source-read authority", async (t) => {
+	const h = await harness(t), b = await sibling(h);
+	await h.say("A_ONLY", [call("read-a", "read", { path: "a.txt" })], [call("note-a", "pair_note", { path: "a.txt", start_line: 1, note: "A's explanation", kind: "explain" })]);
+	assert.equal(h.result("note-a").isError, false); const a = structuredClone(h.record());
+	await fresh(h, b.id); await h.pick("1  First");
+	await h.say("B_ONLY", [call("no-inherited-read", "write", { path: "a.txt", content: "unsafe replacement" })]);
+	assert.equal(h.result("no-inherited-read").isError, true); assert.equal(h.read("a.txt"), "before\n");
+	assert.doesNotMatch(h.state.contracts.at(-1)!, /A_ONLY|A's explanation/); assert.deepEqual(h.snapshot().works[h.workId], a);
+	const savedB = h.snapshot().works[b.id]; assert.deepEqual(savedB.notes, {}); assert.deepEqual(savedB.evidence, {});
+	assert.ok(savedB.history.some((entry) => entry.text === "B_ONLY")); assert.ok(Object.values(savedB.contexts).some((context) => context.binding.kind === "plan-task"));
 	assert.deepEqual(h.errors, []);
 });
 
-test("semantic questions, answers and reported outcomes persist, not the tools' instructions", async (t) => {
-	const h = await harness(t);
-	h.state.script = [[call("decision", "pair_ask", { questions: [{ label: "Direction", question: "Which direction?", options: ["East", "West"] }] })],
-		[call("outcome", "pair_report", { status: "blocked", summary: "Waiting for the external service", checks: "Local check passed" })]];
-	const running = h.session.prompt("Choose a direction");
-	await until(() => h.text().includes("? questions"), "pending question");
-	h.key("?"); h.click("East", true); h.click("Send answers"); await running; await h.turn();
-	const history = h.work().history!, question = history.find((item) => item.kind === "question")!, answer = history.find((item) => item.kind === "answer")!;
-	assert.match(question.text, /Which direction\?\n- East\n- West/);
-	assert.equal(answer.text, "Which direction?\n→ East");
-	assert.ok(history.indexOf(question) < history.indexOf(answer));
-	assert.match(history.at(-1)!.text, /Blocked: Waiting for the external service\nChecks: Local check passed/);
-	assert.deepEqual(history.at(-1)!.report, { status: "blocked", summary: "Waiting for the external service", checks: "Local check passed", changes: [] });
-	assert.equal(new Set(history.map((item) => item.id)).size, history.length);
-	await fresh(h, "plan:flow", "work", "1");
-	assert.match(h.text(), /! Blocked[\s\S]*Waiting for the external service[\s\S]*Checks[\s\S]*Local check passed/);
-	await h.say("Continue that discussion");
-	assert.match(h.state.contracts.at(-1)!, /Which direction\?|East|Waiting for the external service/);
-	assert.deepEqual(h.errors, []);
-});
-
-test("a report is durably recorded before tool completion and is not duplicated by result delivery", async (t) => {
-	let atCompletion: ReturnType<typeof store.loadWork>["history"];
-	const h = await harness(t, { extensions: [(pi) => {
-		pi.on("tool_execution_end", (event, ctx) => {
-			if (event.toolName === "pair_report" && !event.isError) atCompletion = structuredClone(store.loadWork(ctx.cwd, "plan:flow").history);
+for (const change of ["close-reopen", "detach-relink", "revision"] as const) test(`queued A request cannot recapture authority after ${change}; B stays untouched`, async (t) => {
+	const h = await harness(t), b = await sibling(h), gate = h.block("release");
+	h.state.script = [gate.step]; const running = h.session.prompt("An active A request"); await gate.entered;
+	try {
+		await h.session.prompt("A queued implementation", { streamingBehavior: "steer" }); assert.match(h.text(), /queued A queued implementation/);
+		await h.edit(async (storage) => {
+			const plan = () => ({ planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision });
+			if (change === "close-reopen") { await storage.setPlanClosed(plan(), true); await storage.setPlanClosed(plan(), false); }
+			if (change === "detach-relink") { await storage.detachWork({ workId: h.workId, revision: h.record().revision }, plan()); await storage.linkWork({ workId: h.workId, revision: h.record().revision }, plan()); }
+			if (change === "revision") { await storage.setTaskDone(plan(), "1", true); await storage.setTaskDone(plan(), "1", false); }
 		});
-	}] });
-	const report = { status: "implemented", summary: "Saved before handing back", checks: "The local check passed", commitMessage: "fix: save the requested change\n\nPreserve the outcome before ending the request.", changes: [{ path: "a.txt", why: "A communicated change" }] };
-	await h.say("Finish this request", [call("durable-report", "pair_report", report)]);
-	assert.equal(h.result("durable-report").isError, false);
-	assert.deepEqual(atCompletion?.at(-1)?.report, report, "the originating report must already be saved when its tool finishes");
-	const outcomes = h.work().history!.filter((item) => item.report);
-	assert.equal(outcomes.length, 1); assert.equal(outcomes[0].task, "1");
-	assert.deepEqual(h.work().history, atCompletion, "message delivery does not append the outcome a second time");
-	assert.equal(h.plan().tasks[0].done, undefined, "a completed report still requires explicit user acceptance");
-	assert.equal(h.result("durable-report").details.report.commitMessage, report.commitMessage);
-	await h.say("What should I put in the commit?", [said("Use the saved commit message.")]);
-	assert.equal(h.work().progress["1"].outcome, "paused");
-	assert.match(h.text(), /Mark task complete/);
-	const oldFile = h.session.sessionFile!;
-	await fresh(h, "plan:flow", "work", "1"); rmSync(oldFile);
-	assert.equal(h.session.messages.length, 0);
-	assert.match(h.text(), /Mark task complete/);
-	assert.match(h.text(), /Commit message[\s\S]*fix: save the requested change/);
-	assert.deepEqual(h.work().history!.find((item) => item.report)?.report, report);
-	assert.deepEqual(h.errors, []);
+		h.state.script = [[call("stale-write", "write", { path: "stale.txt", content: "must not execute" })]];
+	} finally { gate.release(); await running; await h.turn(); }
+	assert.equal(existsSync(join(h.cwd, "stale.txt")), false); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.snapshot().works[b.id], b);
+	assert.match(h.text() + h.notices.join("\n"), /changed|fresh|stale/i); assert.deepEqual(h.errors, []);
 });
 
-test("cancelling a report while its history save is queued cannot leave a phantom outcome", async (t) => {
-	let entered!: () => void, release!: () => void, held: Promise<unknown> | undefined;
-	const ready = new Promise<void>((resolve) => { entered = resolve; }), waiting = new Promise<void>((resolve) => { release = resolve; });
-	t.after(() => release());
-	const h = await harness(t, { extensions: [(pi) => {
-		pi.on("tool_execution_start", async (event, ctx) => {
-			if (event.toolName !== "pair_report") return;
-			held = withFileMutationQueue(store.workFileOf(ctx.cwd, "plan:flow"), async () => { entered(); await waiting; });
-			await ready;
+for (const change of ["close-reopen", "detach"] as const) test(`editor wait rechecks captured relationship immediately before A's source effect: ${change}`, async (t) => {
+	const h = await harness(t, { editor: true }), b = await sibling(h);
+	let entered!: () => void, release!: () => void, armed = false;
+	const waiting = new Promise<void>((resolve) => { entered = resolve; }), held = new Promise<void>((resolve) => { release = resolve; });
+	h.state.gate = async (name) => { if (name === "write") armed = true; };
+	h.state.bridgeGate = async (method) => { if (armed && method === "buffer_state") { entered(); await held; } };
+	h.state.script = [[call("read-before-wait", "read", { path: "a.txt" })], [call("waited-write", "write", { path: "a.txt", content: "must stay before" })]];
+	const running = h.session.prompt("Wait for the editor before replacing A");
+	try {
+		await waiting;
+		await h.edit(async (storage) => {
+			const plan = () => ({ planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision });
+			if (change === "close-reopen") { await storage.setPlanClosed(plan(), true); await storage.setPlanClosed(plan(), false); }
+			else await storage.detachWork({ workId: h.workId, revision: h.record().revision }, plan());
 		});
-	}] });
-	h.state.script = [[call("cancelled-report", "pair_report", { status: "implemented", summary: "Must not be saved", checks: "Never handed back", commitMessage: "fix: never publish a cancelled handback" })]];
-	const running = h.session.prompt("Try to hand back");
-	await ready; await new Promise<void>((resolve) => setImmediate(resolve));
-	const aborting = h.session.abort();
-	release(); await held; await aborting; await running; await h.turn();
-	assert.ok(h.work().history!.every((item) => !item.report));
-	assert.doesNotMatch(JSON.stringify(h.work().history), /Must not be saved|Never handed back/);
-	assert.deepEqual(h.errors, []);
+	} finally { release(); await running; await h.turn(); }
+	assert.equal(h.result("waited-write").isError, true); assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });
 
-test("Done/Reopen keeps history; Dismiss removes the thread permanently but not unrelated dialogue or Pi's transcript", async (t) => {
-	const h = await harness(t);
-	await h.say("Keep the surrounding discussion", [call("source", "read", { path: "a.txt" })], [call("note", "pair_note", { path: "a.txt", start_line: 1, note: "Thread to remove", kind: "explain" })]);
-	const note = Object.values(h.work().notes)[0];
-	h.key("n"); h.key(KEY.tab); h.click("Reply");
-	await h.say("A reply belonging only to this note", [said("A note-specific answer")]);
-	assert.ok(h.work().history!.some((item) => item.note === note.id && item.text.includes("A reply belonging")));
-	h.key("a"); h.key(KEY.tab);
-	const messages = [...h.session.messages], history = structuredClone(h.work().history);
-	await h.pick("Done"); assert.equal(h.work().notes[note.id].done, true); assert.deepEqual(h.work().history, history);
-	await h.pick("Reopen"); assert.equal(h.work().notes[note.id].done, undefined); assert.deepEqual(h.work().history, history);
-	await h.pick("Dismiss");
-	assert.equal(h.work().notes[note.id], undefined);
-	assert.ok(h.work().history!.every((item) => item.note !== note.id));
-	assert.match(JSON.stringify(h.work().history), /Keep the surrounding discussion/);
-	assert.doesNotMatch(JSON.stringify(h.work().history), /A reply belonging|note-specific answer|Thread to remove/);
-	assert.deepEqual(h.session.messages, messages, "Pair dismissal never erases Pi's transcript");
-	await fresh(h, "plan:flow", "work", "1");
-	h.key("a"); assert.match(h.text(), /No notes here/);
-	assert.equal(h.work().notes[note.id], undefined); h.key(KEY.esc);
-	await h.say("Continue after dismissal");
-	assert.doesNotMatch(h.state.contracts.at(-1)!, /Thread to remove|A reply belonging|note-specific answer/);
-	assert.deepEqual(h.errors, []);
+test("restoring selected conversation and learning evidence is stopped, passive and grants no old reads", async (t) => {
+	const h = await harness(t), b = await sibling(h);
+	await h.edit(async (storage) => storage.saveLocal(scope(storage, h.workId), richEvidence(h.record())));
+	await h.say("Saved A dialogue", [call("old-read", "read", { path: "a.txt" })]);
+	const oldFile = h.session.sessionFile!, evidence = structuredClone(h.record().evidence), turns = h.state.contracts.length;
+	await h.runtime.newSession(); await h.runtime.switchSession(oldFile); await h.turn();
+	assert.equal(h.shown(), false); assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.record().evidence, evidence);
+	await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
+	assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.record().evidence, evidence); assert.match(h.text(), /Saved A dialogue/);
+	await h.say("New request without source proof", [call("restored-read", "write", { path: "a.txt", content: "not authorized by history" })]);
+	assert.equal(h.result("restored-read").isError, true); assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });
 
-test("standalone Work with learning off retains dialogue while ordinary Chat and other subjects do not bleed in", async (t) => {
-	const h = await harness(t, { seed: false }), subject = store.createWork(h.cwd, "Standalone");
-	store.saveWork(h.cwd, subject.id, { ...store.loadWork(h.cwd, subject.id), styleChosen: true });
-	await fresh(h, subject.id);
-	await h.say("Standalone question", [said("Standalone answer with `const x = 1`.")]);
-	const saved = structuredClone(store.loadWork(h.cwd, subject.id).history), old = h.session.sessionFile!;
-	assert.equal(store.loadWork(h.cwd, subject.id).settings.learning, "off");
-	h.key("c"); await h.say("ORDINARY_CHAT_SECRET", [said("ORDINARY_CHAT_REPLY")]);
-	assert.deepEqual(store.loadWork(h.cwd, subject.id).history, saved);
-	const other = store.createWork(h.cwd, "Unrelated");
-	store.saveWork(h.cwd, other.id, { ...store.loadWork(h.cwd, other.id), styleChosen: true });
-	await fresh(h, other.id); await h.say("Other subject");
-	assert.doesNotMatch(h.state.contracts.at(-1)!, /Standalone answer|ORDINARY_CHAT/);
-	await fresh(h, subject.id); rmSync(old);
-	assert.match(h.text(), /Standalone answer/); assert.doesNotMatch(h.text(), /ORDINARY_CHAT|Other subject/);
-	await h.say("Continue standalone");
-	assert.match(h.state.contracts.at(-1)!, /Standalone answer/); assert.doesNotMatch(h.state.contracts.at(-1)!, /ORDINARY_CHAT|Other subject/);
-	assert.deepEqual(h.errors, []);
+async function seedCode(h: Harness) {
+	await h.edit(async (storage) => {
+		await storage.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } });
+		const delta = richEvidence(h.record()); delta.path!.position = 1; delta.path!.steps[1].code = { note: delta.notes![0].value.id, attempts: [] };
+		delta.history = delta.history!.filter((entry) => entry.time <= 6); delta.evidence = delta.evidence!.filter((evidence) => evidence.kind !== "code");
+		await storage.saveLocal(scope(storage, h.workId), delta);
+	});
+	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.key("l");
+}
+const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;
+
+for (const accepted of [false, true]) test(`code learning remains local and explicit after accepted=${accepted}; path finish is not delivery acceptance`, async (t) => {
+	const h = await harness(t, { editor: true }), b = await sibling(h); await seedCode(h);
+	const evidence = structuredClone(h.record().evidence);
+	if (accepted) await h.edit(async (storage) => { await storage.setTaskDone({ planId: h.planId, revision: h.plan().revision }, "1", true); await storage.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true); });
+	assert.deepEqual(h.record().evidence, evidence); assert.equal(h.record().status, "open"); assert.equal(pathOf(h).position, 1);
+	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved comparison is correct." })]];
+	h.click("Check my changes", true); await h.turn();
+	assert.equal(h.result("assess")?.isError, false, h.text()); assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed");
+	assert.equal(pathOf(h).position, 1); assert.equal(!!h.plan().tasks[0].done, accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open");
+	await h.pick("Next", true); assert.equal(pathOf(h).position, 2);
+	if (!accepted) { assert.match(h.text(), /Close Plan separately/); h.key(KEY.enter); }
+	assert.equal(!!h.plan().tasks[0].done, accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });
 
-test("task histories remain separate and closed-subject history is read-only and reopenable", async (t) => {
-	const h = await harness(t);
-	await h.say("FIRST_TASK_ONLY", [said("First answer")]);
-	await h.pick("Choose task"); await h.pick("2  Second");
-	await h.say("SECOND_TASK_ONLY", [said("Second answer")]);
-	assert.doesNotMatch(h.state.contracts.at(-1)!, /FIRST_TASK_ONLY|First answer/);
-	await h.pick("Choose task"); await h.pick("1  First");
-	assert.match(h.text(), /FIRST_TASK_ONLY/); assert.doesNotMatch(h.text(), /SECOND_TASK_ONLY/);
-	store.updateEntry(h.cwd, "plan:flow", { open: false });
-	const history = structuredClone(h.work().history), revision = h.plan().revision, turns = h.state.tools.length;
-	await fresh(h, "plan:flow", "work", "1");
-	assert.match(h.text(), /FIRST_TASK_ONLY/); assert.equal(h.state.tools.length, turns);
-	assert.equal(h.plan().revision, revision); assert.deepEqual(h.work().history, history);
-	store.updateEntry(h.cwd, "plan:flow", { open: true });
-	await h.say("Resume first task"); assert.match(h.state.contracts.at(-1)!, /FIRST_TASK_ONLY/);
-	assert.doesNotMatch(h.state.contracts.at(-1)!, /SECOND_TASK_ONLY/);
-	assert.deepEqual(h.errors, []);
+test("a detached historical context can continue its own settled learning after Plan deletion", async (t) => {
+	const h = await harness(t, { editor: true }), b = await sibling(h); await seedCode(h);
+	h.state.script = [[call("historical-assessment", "pair_lesson", { action: "assess", passed: true, feedback: "Saved source checked before detach." })]];
+	h.click("Check my changes", true); await h.turn();
+	assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed");
+	const history = structuredClone(h.record().history), evidence = structuredClone(h.record().evidence);
+	await h.edit(async (storage) => {
+		await storage.detachWork({ workId: h.workId, revision: h.record().revision }, { planId: h.planId, revision: h.plan().revision });
+		await storage.detachWork({ workId: b.id, revision: storage.inspect()!.works[b.id].revision }, { planId: h.planId, revision: h.plan().revision });
+		await storage.deletePlan({ planId: h.planId, revision: h.plan().revision });
+	});
+	assert.equal(h.snapshot().plans[h.planId], undefined); assert.deepEqual(h.record().history, history); assert.deepEqual(h.record().evidence, evidence);
+	h.key("w"); h.key("l"); await h.pick("Next", true);
+	assert.equal(pathOf(h).position, 2); assert.equal(h.record().status, "open"); assert.equal(h.record().planId, undefined); assert.deepEqual(h.errors, []);
 });
 
-test("indexed lessons with no available code share durable dialogue, note history, context and narrow UI", async (t) => {
-	const h = await harness(t, { seed: false }), subject = lesson(h.cwd);
-	await fresh(h, subject.id, "learn");
-	await h.say("Explain a foundation", [said("A conceptual explanation, without source code."), call("concept", "pair_note", { path: "missing-example.ts", start_line: 1, note: "Saved conceptual note", kind: "explain" })]);
-	assert.equal(h.result("concept")?.isError, false, JSON.stringify(h.result("concept")) + "\n" + h.text());
-	const work = () => store.loadWork(h.cwd, subject.id), note = Object.values(work().notes)[0], old = h.session.sessionFile!;
-	assert.ok(note.code.unavailable); assert.equal(work().history!.filter((item) => item.kind === "note").length, 1);
-	assert.ok(work().history!.every((item) => item.channel === "learn"));
-	await fresh(h, subject.id, "learn"); rmSync(old);
-	assert.match(h.text(), /conceptual explanation|Saved conceptual note/);
-	h.key("n"); assert.match(h.text(), /Lessons/); assert.match(h.text(), /\[Learn\]/);
-	h.key(KEY.tab); assert.match(h.text(), /not read or written/);
-	for (const width of [38, 42, 64, 130]) for (const rows of [12, 16, 30]) {
-		h.resize(rows); const lines = h.draw(width);
-		assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width && !/[\r\n\t]/.test(line)));
-	}
-	h.resize(48); h.draw(); h.click("Reply");
-	await h.say("Why does that concept matter?", [said("Because it connects the foundations.")]);
-	assert.match(h.state.contracts.at(-1)!, /Saved conceptual note|A conceptual explanation/);
-	assert.ok(work().history!.some((item) => item.note === note.id && item.text.includes("Why does that concept")));
-	assert.deepEqual(h.errors, []);
-});
-
-test("failed calls and interrupted questions leave no phantom notes, accepted answer or orphaned history", async (t) => {
-	const h = await harness(t);
-	await h.say("Leave an invalid note", [call("invalid", "pair_note", { path: "../outside", start_line: 1, note: "Never saved" })]);
-	assert.equal(h.result("invalid").isError, true); assert.deepEqual(h.work().notes, {});
-	assert.ok(h.work().history!.every((item) => item.kind !== "note"));
-	h.state.script = [[call("cancelled-question", "pair_ask", { questions: [{ label: "Choice", question: "Unanswered decision?", options: ["One", "Two"] }] })]];
-	const running = h.session.prompt("Ask and wait");
-	await until(() => h.text().includes("? questions"), "question before abort");
-	await h.session.abort(); await running; await h.turn();
-	assert.equal(h.work().history!.filter((item) => item.kind === "question").length, 1);
-	assert.equal(h.work().history!.filter((item) => item.kind === "answer").length, 0);
-	assert.ok(h.work().history!.every((item) => !item.note));
-	assert.doesNotMatch(JSON.stringify(h.work().history), /Never saved|The question was cancelled|Error:|AbortError/);
-	await fresh(h, "plan:flow", "work", "1");
-	assert.deepEqual(h.work().notes, {}); assert.deepEqual(h.errors, []);
+for (const change of ["abort", "stop", "detach"] as const) test(`provisional assessment cannot pass or advance after ${change}`, async (t) => {
+	const h = await harness(t, { editor: true }), b = await sibling(h); await seedCode(h);
+	const gate = h.block(change === "detach" ? "release" : "abort");
+	h.state.script = [[call("provisional", "pair_lesson", { action: "assess", passed: true, feedback: "Provisional only" })], gate.step];
+	try {
+		h.click("Check my changes", true); await until(() => !!h.result("provisional"), "provisional assessment"); assert.equal(h.result("provisional").isError, false, h.text()); await gate.entered;
+		assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "checking");
+		if (change === "abort") await h.session.abort();
+		else if (change === "stop") await h.command("/pair:stop");
+		else await h.edit((storage) => storage.detachWork({ workId: h.workId, revision: h.record().revision }, { planId: h.planId, revision: h.plan().revision }));
+	} finally { gate.release(); await h.turn(); }
+	assert.notEqual(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed"); assert.equal(pathOf(h).position, 1); assert.equal(!!h.plan().tasks[0].done, false); assert.equal(!!h.plan().closed, false);
+	assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });

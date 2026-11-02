@@ -1,5 +1,5 @@
 /** Home: the session's doors, then the indexed Library, open and closed. */
-import { displayTitle, entries } from "../core/store.ts";
+import { displayTitle, entries } from "../core/runtime-store.ts";
 import { approved, stateOf } from "../core/plan.ts";
 import { spread, safeText } from "./paint.ts";
 import { Sheet, chips, widths } from "./shared.ts";

@@ -5,7 +5,7 @@ import { currentStep, expectRevision } from "./core/lesson.ts";
 import { proposeObservation, type MemoryProposal } from "./core/lesson-memory.ts";
 import { LearningMemory, validateObservationDraft } from "./core/memory.ts";
 import { MEMORY_RECALL_GUIDANCE, recallObservations, type MemoryQuery } from "./core/memory-recall.ts";
-import * as store from "./core/store.ts";
+import * as store from "./core/runtime-store.ts";
 import type { Permissions } from "./permissions/index.ts";
 import type { Run } from "./run.ts";
 import type { Shell } from "./shell.ts";

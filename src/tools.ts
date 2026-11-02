@@ -1,10 +1,11 @@
 /** Every tool Pair provides or guards. A refused or failed call is that call's error and nothing more: it closes no request and blocks nothing else. */
 import { constants, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
 import { relative } from "node:path";
 import { Type } from "typebox";
 import {
-	createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile, withFileMutationQueue,
+	createBashToolDefinition, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition, detectSupportedImageMimeTypeFromFile,
 	type ExtensionAPI, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { isProjectPath } from "../protocol/paths.ts";
@@ -17,8 +18,8 @@ import { memoryProposalSchema } from "./core/lesson-memory.ts";
 import { recallLearningMemory, reviewLearningMemory } from "./lesson-memory.ts";
 import { memoryQuerySchema } from "./core/memory-recall.ts";
 import { addNote, codeChunk, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
-import { addTasks, appendTasks, approveTask, findTask, taskText, writeTask } from "./core/plan.ts";
-import * as store from "./core/store.ts";
+import { addTasks, approveTask, findTask, taskHash, taskText, writeTask } from "./core/plan.ts";
+import * as store from "./core/runtime-store.ts";
 import { within } from "./effects.ts";
 import { landing } from "./permissions/path/target.ts";
 import type { Run } from "./run.ts";
@@ -66,7 +67,8 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	pi.registerTool({ ...bash(process.cwd()), async execute(id, params, signal, update, ctx) {
 		if (!permissions.guards(id)) return bash(ctx.cwd).execute(id, params, signal, update, ctx);
 		const approved = permissions.assertCall(id, "bash", params);
-		return bash(ctx.cwd).execute(id, params, signal ? AbortSignal.any([signal, approved]) : approved, update, ctx);
+		const run = shell.runs.ownerOf(id), execute = () => bash(ctx.cwd).execute(id, params, signal ? AbortSignal.any([signal, approved]) : approved, update, ctx);
+		return shell.sourceEffect(ctx.cwd, run, async () => { permissions.assertCall(id, "bash", params); return execute(); });
 	} });
 
 	for (const [name, define] of [["edit", createEditToolDefinition], ["write", createWriteToolDefinition]] as const) {
@@ -142,7 +144,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			signal?.throwIfAborted();
 			if (params.action === "remember") return text(await reviewLearningMemory(shell, permissions, ctx, run, id, params.observation!, signal));
 			if (params.action === "recall") return text(await recallLearningMemory(shell, permissions, ctx, run, id, params.query!, signal));
-			return withFileMutationQueue(store.workFileOf(ctx.cwd, subject), async () => {
+			return (async () => {
 				if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.canTeach(ctx.cwd, run)) throw new Error("This lesson request has ended or changed.");
 				signal?.throwIfAborted();
 				let work = shell.work(ctx.cwd, subject);
@@ -167,10 +169,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				if (["plan", "teach", "code"].includes(params.action)) next = appendHistory(next, { id: key, time: Date.now(), channel: "learn", kind: "message", who: "Model", step: currentStep(saved)!.id, ...(run.scope.task ? { task: run.scope.task } : {}),
 					...(params.action === "code" ? { note: params.note } : {}),
 					text: params.action === "code" ? "Code step linked to its guidance note. Write and save your changes, then choose Check my changes." : params.action === "teach" ? params.content!.trim() : `Learning path: ${saved.basis}\n${saved.steps.map((step, i) => `${i + 1}. ${step.title} (${step.expectation})`).join("\n")}` });
-				shell.saveWork(ctx.cwd, next, subject);
+				await shell.saveWork(ctx.cwd, next, subject, run);
 				run.lesson = { revision: saved.revision, step: currentStep(saved)?.id };
 				return text(JSON.stringify({ saved: params.action, journey: viewJourney(saved) }));
-			});
+			})();
 		},
 	});
 
@@ -197,7 +199,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			if (run.scope.subject && store.entryOf(ctx.cwd, run.scope.subject)?.onPlan && !run.scope.task) throw new Error("There is no approved task selected to report on.");
 			const changes = params.changes ?? [];
 			if (changes.some((change) => !isProjectPath(change.path))) throw new Error("Report changed files by project-relative path.");
-			const finish = () => {
+			const finish = async () => {
 				if (permissions.requireRun(ctx.cwd, id, "pair_report") !== run) throw new Error("This report request has ended.");
 				signal?.throwIfAborted();
 				const report = { status: params.status, summary: params.summary, checks: params.checks, changes, ...(commitMessage ? { commitMessage } : {}) };
@@ -209,13 +211,13 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 					const next = appendHistory(work, { id: `${run.historyId}:${id}:report`, time: Date.now(), channel, kind: "message", who: "Model",
 						text: `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}\nChecks: ${report.checks}\n${outcome}`, report,
 						...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.note ? { note: run.scope.note } : {}) });
-					if (next !== work) shell.saveWork(ctx.cwd, next, subject);
+					if (next !== work) await shell.saveWork(ctx.cwd, { ...next, progress: { ...next.progress, [run.scope.task ?? store.WORK_TASK]: { started: true, outcome: params.status === "implemented" ? "ready" : "paused" } } }, subject, run);
 				}
 				run.report = report;
 				run.close(); // Save the outcome under its originating scope before ending this request's writes.
 				return text(`${outcome}\nRecorded for the user's review.`, { terminate: true, details: { report } });
 			};
-			return run.scope.subject ? withFileMutationQueue(store.workFileOf(ctx.cwd, run.scope.subject), async () => finish()) : finish();
+			return finish();
 		},
 	});
 
@@ -257,7 +259,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			if (target && known) try { bytes = await readFile(target); } catch { /* A missing file must not fabricate a saved chunk. */ }
 			const code = codeChunk(at, bytes, known);
 			signal?.throwIfAborted();
-			return withFileMutationQueue(store.workFileOf(ctx.cwd, run.scope.subject), async () => {
+			return (async () => {
 			if (permissions.requireRun(ctx.cwd, id, "pair_note") !== run) throw new Error("This note request has ended.");
 			signal?.throwIfAborted();
 			const work = shell.work(ctx.cwd, run.scope.subject);
@@ -276,16 +278,17 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				run.group ??= nextGroup(notes);
 				({ notes, note } = addNote(notes, { kind, ...(run.scope.task ? { task: run.scope.task } : {}), group: run.group, prompt: promptLabel(run.text), path: params.path,
 					start_line: params.start_line, end_line: end, text: params.note, code, files, ...(kind === "guidance" ? { baselines: baselines(ctx.cwd, run, files) } : {}) }));
+				delete notes[note.id]; note = { ...note, id: randomUUID() }; notes[note.id] = note;
 			}
 			let next = { ...work, notes };
 			if ((run.home.key === "work" || run.home.key === "learn") && !work.history?.some((entry) => entry.kind === "note" && entry.note === note.id)) {
 				next = appendHistory(next, { id: `${run.historyId}:note:${note.id}`, kind: "note", who: "Model", text: "", note: note.id,
 					channel: run.home.key, time: Date.now(), ...(note.task ? { task: note.task } : {}), ...(run.lesson?.step ? { step: run.lesson.step } : {}) });
 			}
-			shell.saveWork(ctx.cwd, next, run.scope.subject);
+			await shell.saveWork(ctx.cwd, next, run.scope.subject, run);
 			run.notesUpdated.add(note.id);
-			return text(`Recorded note ${note.id} in ${run.home.key === "learn" ? "Lesson" : "Work"}'s Notes.`, { details: { note, ...(params.id ? { code } : {}) } });
-			});
+			return text(`Recorded note ${note.id} in ${run.home.key === "learn" ? "Learning" : "Work"}'s Notes.`, { details: { note, ...(params.id ? { code } : {}) } });
+			})();
 		},
 	});
 
@@ -316,30 +319,8 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		}, { additionalProperties: false }), { minItems: 1, maxItems: 20 }) }, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
-			const run = permissions.requireRun(ctx.cwd, id, "pair_add_tasks"), subject = run.scope.subject;
-			const requireWorkPlan = () => {
-				const entry = subject && store.entryOf(ctx.cwd, subject);
-				if (!entry || shell.subject !== subject || entry.kind !== "work" || !entry.onPlan) throw new Error("Appending tasks requires the plan attached to this Work request.");
-			};
-			requireWorkPlan();
-			signal?.throwIfAborted();
-			return withFileMutationQueue(shell.file(ctx.cwd, subject!), async () => {
-				permissions.requireRun(ctx.cwd, id, "pair_add_tasks");
-				await shell.requireSavedPlan(subject!);
-				if (permissions.requireRun(ctx.cwd, id, "pair_add_tasks") !== run) throw new Error("This append request has ended.");
-				signal?.throwIfAborted(); requireWorkPlan();
-				const plan = shell.load(ctx.cwd, subject!);
-				if (plan.revision !== run.revision) throw new Error("The plan changed since this request began. Nothing was saved; ask the user to send the request again.");
-				const selected = shell.selectedTask(ctx.cwd)?.id;
-				const next = appendTasks(plan, params.tasks), added = next.tasks.slice(plan.tasks.length);
-				const saved = store.savePlan(ctx.cwd, subject!, next, plan.revision);
-				if (shell.subject === subject && !shell.selection && selected) shell.selectTask(ctx, selected);
-				run.revision = saved.plan.revision;
-				const finished = run.purpose === "plan" && run.scope.step === "append";
-				if (finished) run.close();
-				shell.changed();
-				return text(`Added approved tasks: ${added.map((task) => `${task.id}: ${task.name}`).join("; ")}. Existing tasks and the current selection are unchanged; no task was started.${saved.warning ? ` ${saved.warning}` : ""}`, { terminate: finished });
-			});
+			permissions.requireRun(ctx.cwd, id, "pair_add_tasks"); signal?.throwIfAborted();
+			throw new Error("Shared append is unavailable until the shared-impact confirmation guard is implemented. Nothing was saved.");
 		},
 	});
 
@@ -374,7 +355,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			if (step !== "approve" && params.brief !== undefined) throw new Error("The brief is written when the user approves the task.");
 			if (params.kind === "task" && params.id) { run.planWritten.delete(params.id); shell.changed(); }
 			signal?.throwIfAborted();
-			return withFileMutationQueue(file, async () => {
+			return (async () => {
 				permissions.requireRun(ctx.cwd, id, "pair_plan_write");
 				await shell.requireSavedPlan(subject);
 				if (permissions.requireRun(ctx.cwd, id, "pair_plan_write") !== run) throw new Error("This plan request has ended.");
@@ -389,13 +370,17 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 					if (step === "approve") next = approveTask(next, params.id);
 					said = `Saved task ${params.id}${step === "approve" ? "; approved and ready to work" : ""}.`;
 				}
-				const saved = store.savePlan(ctx.cwd, subject, next, plan.revision);
-				run.revision = saved.plan.revision;
+				const saved = await store.savePlan(ctx.cwd, subject, next, plan.revision, () => { signal?.throwIfAborted(); permissions.requireRun(ctx.cwd, id, "pair_plan_write"); });
+				run.revision = saved.receipt.value.revision;
+				if (run.binding?.planSnapshot) {
+					run.binding.planSnapshot.revision = saved.receipt.value.revision;
+					if (run.binding.planSnapshot.taskId) run.binding.planSnapshot.taskHash = taskHash(saved.receipt.value.tasks.find((task) => task.id === run.binding!.planSnapshot!.taskId)!);
+				}
 				if (params.kind === "task" && params.id) run.planWritten.add(params.id);
 				shell.changed();
 				if (step === "approve") run.close();
 				return text(said + (saved.warning ? ` ${saved.warning}` : ""), { terminate: step === "approve" });
-			});
+			})();
 		},
 	});
 	return (enabled: boolean) => {

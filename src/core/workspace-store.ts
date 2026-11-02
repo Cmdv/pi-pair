@@ -1,10 +1,12 @@
-/** New workspace persistence, intentionally not wired to legacy UI/tools. All writes are queued deltas. */
+/** Canonical workspace persistence. All writes and source-effect admissions share one process-owned queue. */
 import { randomUUID } from "node:crypto";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { approved, markdown, taskHash, type Task } from "./plan.ts";
 import type { Profile } from "./settings.ts";
+import { codeChunk } from "./notes.ts";
+import type { Snapshot } from "./precheck.ts";
 import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, parseWorkspace, type Goal, type LocalContext, type PlanRecord, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedNote, type WorkRecord, type Workspace } from "./workspace-model.ts";
 
 export class StaleWorkspaceWrite extends Error {
@@ -24,7 +26,9 @@ export type StoreOptions = {
 	/** Fault injection only. Production callers must not perform effects or waits here. */
 	fault?: (point: PublishPoint) => void;
 };
-type Lease = { nonce: string; identity: string; directory: string; owners: Set<WorkspaceStore>; queue: Promise<void> };
+export type EffectOwner = { workId: string; planId?: string; contextId?: string; noteIds?: string[] };
+type SourceEffect = EffectOwner & { id: string; drained: Promise<void> };
+type Lease = { nonce: string; identity: string; directory: string; owners: Set<WorkspaceStore>; queue: Promise<void>; effect?: SourceEffect };
 const leases = new Map<string, Lease>();
 const identity = (stat: { dev: number; ino: number }) => `${stat.dev}:${stat.ino}`;
 const clone = <T>(value: T): T => structuredClone(value);
@@ -85,8 +89,22 @@ function changeEpoch(work: WorkRecord) { work.authorityEpoch = nextRevision(work
 function onlyFields(value: object, allowed: string[]) {
 	for (const key of Object.keys(value)) if (!allowed.includes(key)) throw new Error(`Unsupported storage delta field: ${key}`);
 }
+/** Settlement may append source evidence, never revise the guidance or its recorded history. */
+function assessedGuidance(noteId: string, snapshot: Snapshot, notes: WorkRecord["notes"], updates: LocalDelta["notes"]): boolean {
+	const before = notes[noteId], change = updates?.find(({ value }) => value.id === noteId);
+	if (!before || !change || change.expected !== fingerprint(before)) return false;
+	const { revisions: prior, ...original } = before, { revisions: after, ...updated } = change.value;
+	if (!after || !isDeepStrictEqual(original, updated)) return false;
+	const revision = (value: typeof after[number]) => ({ text: value.text, path: value.path, start_line: value.start_line, end_line: value.end_line, code: value.code });
+	const at = { text: before.text, path: before.path, start_line: before.start_line, end_line: before.end_line };
+	if (prior) {
+		if (after.length !== prior.length + 1 || !isDeepStrictEqual(after.slice(0, prior.length), prior)) return false;
+	} else if (after.length < 1 || after.length > 2 || !isDeepStrictEqual(revision(after[0]), { ...at, code: before.code })) return false;
+	const source = snapshot[before.path], chunk = codeChunk(before, source?.text == null ? null : Buffer.from(source.text), source?.digest ?? undefined);
+	return isDeepStrictEqual(revision(after.at(-1)!), { ...at, code: chunk });
+}
 /** A new revision may teach/settle/continue, but may not rewrite already recorded teaching or results. */
-function preservePath(previous: ScopedJourney, next: ScopedJourney) {
+function preservePath(previous: ScopedJourney, next: ScopedJourney, notes: WorkRecord["notes"], updates: LocalDelta["notes"]) {
 	const preserve = (condition: boolean) => { if (!condition) throw new StaleWorkspaceWrite("Saved teaching, attempts and outcomes cannot be rewritten."); };
 	preserve(next.position >= previous.position);
 	for (const [index, step] of previous.steps.entries()) {
@@ -104,7 +122,7 @@ function preservePath(previous: ScopedJourney, next: ScopedJourney) {
 			for (const [index, attempt] of step.code.attempts.entries()) {
 				const current = after.code?.attempts[index];
 				preserve(!!current && (attempt.state !== "checking" ? isDeepStrictEqual(attempt, current) :
-					attempt.id === current.id && attempt.guidance === current.guidance && isDeepStrictEqual(attempt.snapshot, current.snapshot) && (!attempt.result || isDeepStrictEqual(attempt.result, current.result))));
+					attempt.id === current.id && (attempt.guidance === current.guidance || (current.state === "passed" || current.state === "failed") && assessedGuidance(step.code.note, attempt.snapshot, notes, updates)) && isDeepStrictEqual(attempt.snapshot, current.snapshot) && (!attempt.result || isDeepStrictEqual(attempt.result, current.result))));
 			}
 		}
 	}
@@ -170,6 +188,7 @@ export class WorkspaceStore {
 	/** Call only after the runtime has cancelled requests/effects; this drains saved mutations, not external effects. */
 	async release(): Promise<void> {
 		const lease = this.lease; if (!lease) return;
+		if (lease.effect && lease.owners.size === 1) throw new WorkspaceLeaseError("Stop and drain the guarded source effect before releasing the workspace.");
 		this.releasing = true; await lease.queue;
 		try {
 			this.assertLease();
@@ -179,6 +198,34 @@ export class WorkspaceStore {
 			if (!lease.owners.size && leases.get(this.root) === lease) leases.delete(this.root);
 			this.lease = undefined;
 		}
+	}
+	/** Only tiny synchronous validation/registration runs here; never hold this queue across an external wait. */
+	coordinate<T>(check: (state: Workspace | undefined) => T): Promise<T> {
+		if (this.releasing) return Promise.reject(new WorkspaceLeaseError("This store is releasing its writer lease."));
+		const lease = this.assertLease();
+		const pending = lease.queue.then(() => { this.assertLease(); this.options.guard?.(); return check(this.inspect()); });
+		lease.queue = pending.then(() => undefined, () => undefined); return pending;
+	}
+	/** Admission and revoking commits are atomic with each other, but the effect executes outside the writer queue. */
+	async sourceEffect<T>(owner: EffectOwner, check: (state: Workspace | undefined) => void, execute: () => Promise<T>): Promise<T> {
+		const lease = this.assertLease(), id = randomUUID(); let drained!: () => void;
+		const done = new Promise<void>((resolve) => { drained = resolve; });
+		await this.coordinate((state) => {
+			check(state);
+			if (lease.effect) throw new WorkspaceLeaseError("A guarded source mutation is executing. Stop and drain it, then make a fresh request.");
+			lease.effect = { ...owner, id, drained: done };
+		});
+		try { this.assertLease(); check(this.inspect()); return await execute(); }
+		finally { if (lease.effect?.id === id) delete lease.effect; drained(); }
+	}
+	hasEffect(workId?: string, planId?: string): boolean { const effect = leases.get(this.root)?.effect; return !!effect && (!workId || effect.workId === workId) && (!planId || effect.planId === planId); }
+	async drainEffects(): Promise<void> { await leases.get(this.root)?.effect?.drained; }
+	private checkEffect(before: Workspace | undefined, state: Workspace) {
+		const effect = this.lease?.effect; if (!effect) return;
+		const old = before?.works[effect.workId], work = state.works[effect.workId];
+		const planChanged = effect.planId && !isDeepStrictEqual(before?.plans[effect.planId], state.plans[effect.planId]);
+		const localChanged = effect.contextId && !isDeepStrictEqual(old?.contexts[effect.contextId]?.path, work?.contexts[effect.contextId]?.path) || effect.noteIds?.some((id) => !isDeepStrictEqual(old?.notes[id], work?.notes[id]));
+		if (planChanged || localChanged || old && (!work || old.authorityEpoch !== work.authorityEpoch)) throw new WorkspaceLeaseError("This control affects an executing source effect. Stop and drain it, then make a fresh control action; nothing was saved.");
 	}
 	private mutate<T>(delta: (state: Workspace) => T): Promise<Commit<T>> {
 		if (this.releasing) return Promise.reject(new WorkspaceLeaseError("This store is releasing its writer lease."));
@@ -196,7 +243,7 @@ export class WorkspaceStore {
 				if (!old) work.revision = 1;
 				else if (!isDeepStrictEqual(old, work)) work.revision = nextRevision(old.revision);
 			}
-			state.revision = nextRevision(before?.revision ?? 0); checkWorkspace(state);
+			state.revision = nextRevision(before?.revision ?? 0); checkWorkspace(state); this.checkEffect(before, state);
 			this.options.fault?.("before-temp");
 			const temporary = join(this.dir, `.state-${randomUUID()}.tmp`); let fd: number | undefined;
 			try {
@@ -205,7 +252,7 @@ export class WorkspaceStore {
 				writeFileSync(fd, JSON.stringify(state, null, 2) + "\n"); closeSync(fd); fd = undefined;
 				this.options.fault?.("after-temp");
 				this.options.fault?.("before-replace");
-				this.assertLease(); this.options.guard?.();
+				this.assertLease(); this.options.guard?.(); this.checkEffect(before, state);
 				// Detect replacement/tampering during publication hooks, even though cooperating writers hold one lease.
 				if (!isDeepStrictEqual(this.inspect(), before)) throw new StaleWorkspaceWrite("Authoritative workspace changed before publication.");
 				renameSync(temporary, this.stateFile); // The only commit point. No exception after this is a retry signal.
@@ -383,7 +430,7 @@ export class WorkspaceStore {
 			if (frozen.path) {
 				owning(frozen.path);
 				if (context.path ? frozen.path.id !== context.path.id || frozen.path.revision !== nextRevision(context.path.revision) || frozen.path.approach !== context.path.approach : frozen.path.revision !== 1) throw new StaleWorkspaceWrite("Path identity/revision changed.");
-				if (context.path) preservePath(context.path, frozen.path);
+				if (context.path) preservePath(context.path, frozen.path, work.notes, frozen.notes);
 				context.path = frozen.path;
 			}
 			for (const entry of frozen.history ?? []) { owning(entry); if (work.history.some((old) => old.id === entry.id)) throw new StaleWorkspaceWrite("History id already exists; do not replay an uncertain commit."); work.history.push(entry); }

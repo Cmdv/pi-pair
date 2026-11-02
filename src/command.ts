@@ -1,7 +1,7 @@
 /** Two discoverable slash commands; named plans and session choices remain arguments to /pair:start. */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { PairView } from "./view/view.ts";
-export function registerCommand(pi: ExtensionAPI, view: PairView, stop: (ctx: ExtensionContext) => void) {
+export function registerCommand(pi: ExtensionAPI, view: PairView, stop: (ctx: ExtensionContext) => void | Promise<void>) {
 	pi.registerCommand("pair:start", {
 		description: "Start Pair",
 		handler: async (args, ctx) => {
@@ -15,7 +15,7 @@ export function registerCommand(pi: ExtensionAPI, view: PairView, stop: (ctx: Ex
 		description: "Stop Pair and return to normal Pi",
 		handler: async (_args, ctx) => {
 			try {
-				stop(ctx); ctx.ui.notify("Pair stopped. Use /pair:start to turn it on again.", "info");
+				await stop(ctx); ctx.ui.notify("Pair stopped. Use /pair:start to turn it on again.", "info");
 			} catch (error) { view.error(error); }
 		},
 	});

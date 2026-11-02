@@ -8,7 +8,18 @@ import { isProjectPath } from "../../protocol/paths.ts";
 import type { Snapshot } from "./precheck.ts";
 import type { Work } from "./work.ts";
 
-export const guidanceVersion = (note: Note) => sha256(Buffer.from(JSON.stringify(note)));
+/** Projecting scoped notes must not invalidate evidence merely by reordering JSON keys. */
+function ordered(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(ordered);
+	if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, ordered(item)]));
+	return value;
+}
+export const guidanceVersion = (note: Note) => {
+	// Ownership is checked by codeGuidance and the captured Work/context binding. The
+	// pure-engine task alias disappears on detach; it is not a change to guidance.
+	const { task: _task, ...guidance } = note;
+	return sha256(Buffer.from(JSON.stringify(ordered(guidance))));
+};
 export function codeGuidance(work: Work, task: string | undefined, note: string): Note {
 	const value = work.notes[note];
 	if (!value || value.task !== task || value.kind !== "guidance" || value.done || value.code.text === undefined || !value.baselines || !relevantFiles(value).every((path) => Object.hasOwn(value.baselines!, path))) throw new Error("Use an open guidance note with observed source baselines in this lesson task.");

@@ -14,7 +14,11 @@ import pair from "../../src/index.ts";
 import type { UnifiedPermissionConfig } from "../../src/permissions/config/config-loader.ts";
 import { listenBridge } from "../../protocol/bridge.ts";
 import { addTasks, answerQuestions, approveTask, writeTask } from "../../src/core/plan.ts";
-import * as store from "../../src/core/store.ts";
+import * as store from "../../src/core/store.ts"; // Only seedPlan below serves obsolete, explicitly legacy tests.
+import * as fresh from "../../src/core/runtime-store.ts";
+import { WorkspaceStore } from "../../src/core/workspace-store.ts";
+import { defaultProfile } from "../../src/core/settings.ts";
+import { task as canonicalTask } from "../workspace-fixtures.ts";
 import { contractModel } from "./contract-model.ts";
 
 initTheme("dark");
@@ -40,16 +44,24 @@ export function seedPlan(cwd: string, { approved = ["1", "2"], style = true } = 
 export async function harness(t: TestContext, { editor = false, bufferState = true, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { yoloMode: true, reviewEdits: false } as UnifiedPermissionConfig } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
 	const env = ["PI_PAIR_BRIDGE_ENDPOINT", "PI_PAIR_BRIDGE_TOKEN", "PI_PAIR_EDITOR", "PI_CODING_AGENT_DIR"];
+	let disposeRuntime: (() => Promise<void>) | undefined;
 	const previous = env.map((key) => process.env[key]);
 	for (const key of env) delete process.env[key];
-	t.after(() => { env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; }); rmSync(cwd, { recursive: true, force: true }); });
+	t.after(async () => { await disposeRuntime?.(); env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; }); rmSync(cwd, { recursive: true, force: true }); });
+	let planId = "", workId = "";
+	const edit = async <T>(fn: (storage: WorkspaceStore) => Promise<T>) => { const storage = new WorkspaceStore(cwd); storage.acquire(); try { return await fn(storage); } finally { await storage.release(); } };
 	if (seed) {
-		seedPlan(cwd, { approved, style });
-		// Plan authoring fixtures are not work items. Work fixtures exercise the read-only plan browser.
-		if (place === "plan") store.updateEntry(cwd, "plan:flow", { kind: "plan" });
+		await edit(async (storage) => {
+			const tasks = ["1", "2"].map((id) => { const value = { ...canonicalTask(id), name: id === "1" ? "First" : "Second" }; delete value.approved; return approved.includes(id) ? approveTask({ version: 1, title: "Flow", goal: "Do the flow.", created: new Date().toISOString(), revision: 0, tasks: [value] }, id).tasks[0] : value; });
+			const plan = (await storage.createPlan({ title: "Flow", goal: "Do the flow.", tasks })).value; planId = plan.id;
+			if (place !== "plan") {
+				const work = (await storage.createWork({ title: "Delivery A", plan: { planId, revision: plan.revision }, profile: defaultProfile() })).value; workId = work.id;
+				await storage.selectTask({ workId, revision: work.revision }, { planId, revision: storage.inspect()!.plans[planId].revision }, selection);
+			}
+		});
 	}
 	const manager = SessionManager.create(cwd, join(cwd, "sessions"));
-	manager.appendCustomEntry("pi-pair", { on: pairOn, ...(seed ? { subject: "plan:flow", selection } : {}) });
+	manager.appendCustomEntry("pi-pair", { ...(seed ? { subject: workId || planId, selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
 	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
 	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>();
@@ -120,7 +132,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		return { ...result, services, diagnostics: services.diagnostics };
 	};
 	const runtime = await createAgentSessionRuntime(createRuntime, { cwd, agentDir, sessionManager: manager });
-	t.after(() => runtime.dispose());
+	disposeRuntime = async () => { await runtime.dispose(); };
 	let session = runtime.session;
 	const bindSession = async () => {
 		session = runtime.session;
@@ -170,11 +182,11 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const draw = (width = 130) => compose(width).slice(0, chatHeight);
 	const text = (width = 130) => compose(width).map(stripTerminalSequences).join("\n");
 	const h = {
-		cwd, agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripTerminalSequences).join("\n"), get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
+		cwd, planId, workId, edit, snapshot: () => fresh.snapshot(cwd)!, record: () => fresh.workRecord(cwd, workId), agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripTerminalSequences).join("\n"), get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
 		draw, text, get pair() { return comp; }, nativeDock: (width = 130) => editorDock.render(width).map(stripTerminalSequences).join("\n"), shown: () => !hidden, mouse: (event: Pick<TuiMouseEvent, "type" | "x" | "y"> & Partial<TuiMouseEvent>) => comp?.handleMouse?.({ button: "none", screenX: event.x, screenY: event.y, width: 130, height: viewport, shift: false, alt: false, ctrl: false, ...event }),
 		read: (path: string) => readFileSync(join(cwd, path), "utf8"), write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
-		plan: () => store.loadPlan(cwd, "plan:flow"), work: () => store.loadWork(cwd, "plan:flow"),
-		setSettings: (change: object) => { const work = store.loadWork(cwd, "plan:flow"); store.saveWork(cwd, "plan:flow", { ...work, settings: { ...work.settings, ...change } }); },
+		plan: () => fresh.loadPlan(cwd, planId), work: () => fresh.loadWork(cwd, workId),
+		setSettings: async (change: object) => { const work = fresh.workRecord(cwd, workId); await edit((storage) => storage.updateWork({ workId, revision: work.revision }, { profile: fresh.profileOf({ ...fresh.settingsOf(work.profile), ...change }, work.profile) })); },
 		result: (id: string) => session.messages.find((message: any) => message.role === "toolResult" && message.toolCallId === id) as any,
 		turn: async () => { for (let i = 0; i < 4; i++) { await tick(); await session.waitForIdle(); } },
 		async say(message: string, ...script: Step[]) { state.script = script; await session.prompt(message); await h.turn(); },
@@ -200,10 +212,8 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		if (seed) {
 			key(place === "plan" ? "p" : "w");
 			if (place !== "plan" && !overview) {
-				// Mount the existing task reader without a synthetic model turn. Entry/start itself has separate coverage.
-				const before = h.work(); store.saveWork(cwd, "plan:flow", { ...before, progress: { ...before.progress, [selection]: { started: true } } });
+				// Opening is passive. The real explicit request path starts participation later.
 				h.click(`${selection}  ${h.plan().tasks.find((task) => task.id === selection)!.name}`); await h.turn();
-				store.saveWork(cwd, "plan:flow", { ...h.work(), progress: before.progress });
 			}
 		}
 	}

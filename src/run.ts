@@ -12,7 +12,7 @@ import { TALK, type Home } from "./view/routing.ts";
  * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
-export type Scope = { subject?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; note?: string; approvalRevision?: number };
+export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; note?: string; approvalRevision?: number };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[] };
 
 export class Run {
@@ -20,6 +20,10 @@ export class Run {
 	/** Stable delivery keys, not restored requests or execution authority. */
 	readonly historyId = randomUUID();
 	generation?: number;
+	binding?: import("./core/lifecycle.ts").RequestBinding;
+	unregister?: () => void;
+	/** Already captured by Pair's own queue, not an unbound future request. */
+	queued = false;
 	/** Captured lesson position; updated only by this request's successful guarded saves. */
 	lesson?: { revision: number; step?: string };
 	/** Captured consent/data revision, never restored or exposed as teaching context. */
@@ -73,10 +77,10 @@ export class Run {
 	/** Plan revision when this request began; a later change makes plan writes/appends stale. */
 	revision?: number;
 	constructor(id: number, purpose: Purpose, text: string, scope: Scope, settings: Settings, revision?: number) {
-		this.id = id; this.purpose = purpose; this.text = text; this.scope = scope; this.settings = settings; this.revision = revision;
+		this.id = id; this.purpose = purpose; this.text = text; this.scope = Object.freeze(structuredClone(scope)); this.settings = Object.freeze(structuredClone(settings)); this.revision = revision;
 	}
 	/** Nothing more may change, and anything waiting (a question, a write awaiting the editor) is cancelled. */
-	close() { if (this.open) { this.open = false; this.controller.abort(); } }
+	close() { if (this.open) { this.open = false; this.controller.abort(); this.unregister?.(); } }
 }
 
 /** Requests Pair has started or seen arrive, matched to the messages Pi delivers. Pi queues steering and follow-up messages,
@@ -111,7 +115,7 @@ export class Runs {
 		run?.close();
 		this.serving = undefined;
 		this.calls.clear(); // Nothing can execute once Pi has settled.
-		if (!stillQueued) for (const queued of this.pending.splice(0)) queued.close();
+		if (!stillQueued) { for (const queued of this.pending) if (!queued.queued) queued.close(); this.pending = this.pending.filter((queued) => queued.queued && queued.open); }
 		return run;
 	}
 	/** Pair turned off or the session changed. */

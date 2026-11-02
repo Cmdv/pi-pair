@@ -4,8 +4,8 @@ import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionContext, ToolCallEvent } from "@earendil-works/pi-coding-agent";
-import { defaultSettings } from "../src/core/settings.ts";
-import * as store from "../src/core/store.ts";
+import { defaultProfile, defaultSettings } from "../src/core/settings.ts";
+import { WorkspaceStore } from "../src/core/workspace-store.ts";
 import { Permissions } from "../src/permissions/index.ts";
 import { PAIR_TOOLS } from "../src/permissions/authority.ts";
 import { Run } from "../src/run.ts";
@@ -146,28 +146,28 @@ test("fail-closed floors, Yolo and path-bearing MCP tools preserve deny rules", 
 });
 
 for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass ${action} policy but not request authority; unknown pair_* tools stay gated`, async (t) => {
-	const cwd = directory(t), shell = new Shell({} as ExtensionAPI); shell.active = shell.on = true;
-	const permissions = new Permissions({} as ExtensionAPI, shell, join(cwd, "agent")); t.after(() => permissions.reset());
+	const cwd = mkdtempSync(join(tmpdir(), "pair-workflow-")), storage = new WorkspaceStore(cwd), shell = new Shell({} as ExtensionAPI); shell.active = shell.on = true;
+	const permissions = new Permissions({} as ExtensionAPI, shell, join(cwd, "agent"));
+	t.after(async () => { permissions.reset(); await shell.dispose(); await storage.release(); rmSync(cwd, { recursive: true, force: true }); });
+	storage.acquire(); const plan = (await storage.createPlan({ title: "Draft", goal: "Plan only" })).value;
+	const work = (await storage.createWork({ title: "Learning", profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
 	const ctx = { cwd, hasUI: false, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "workflow-test" }, ui: { notify() {} } } as unknown as ExtensionContext;
 	permissions.config(ctx).update("global", () => ({ permission: { "*": action } }));
 	const event = (toolName: string, toolCallId = toolName) => ({ type: "tool_call", toolName, toolCallId, input: {} }) as ToolCallEvent;
 	for (const tool of PAIR_TOOLS) {
-		const purpose = tool === "pair_plan_write" || tool === "pair_read_task" ? "plan" : tool === "pair_report" ? "work" : tool === "pair_note" ? "guide" : "ordinary";
-		if (tool === "pair_lesson") {
-			const lesson = store.createLesson(cwd, "Reasoning", "Learn from evidence", { ...defaultSettings(), driver: "user", learning: "lesson" });
-			shell.subject = lesson.id;
-		}
-		const run = tool === "pair_lesson" ? shell.newRun(cwd, "Learn from evidence", { key: "learn", label: "Lesson", place: "learn" }, "guide", { subject: shell.subject })
-			: new Run(1, purpose, "An authorized request", { subject: "plan:flow", task: "1", step: "discuss" }, defaultSettings());
+		const planning = tool === "pair_plan_write" || tool === "pair_read_task";
+		shell.subject = planning ? plan.id : work.id;
+		const home = planning ? { key: "plan", label: "Plan", place: "plan" as const } : tool === "pair_lesson" ? { key: "learn", label: "Learning", place: "learn" as const } : { key: "work", label: "Work", place: "work" as const };
+		const run = await shell.newRun(cwd, "An authorized request", home, planning ? "plan" : tool === "pair_lesson" || tool === "pair_note" ? "guide" : "work", { subject: shell.subject });
 		assert.equal(await permissions.authorize(event(tool), ctx, run), undefined, tool);
 		assert.equal(permissions.requireRun(cwd, tool, tool), run, "the auto-allow receipt keeps its originating request");
-		permissions.release(tool);
+		permissions.release(tool); run.close();
 	}
 	const planning = new Run(2, "plan", "Discuss it", { step: "discuss" }, defaultSettings());
-	assert.match((await permissions.authorize(event("pair_untrusted_extension"), ctx, planning))!.reason, /Permission.*(?:denied|interactive)/);
+	assert.match((await permissions.authorize(event("pair_untrusted_extension"), ctx, planning))!.reason, /Unknown extension effects/);
 	assert.ok((await permissions.authorize(event("pair_plan_write", "missing"), ctx))?.block);
-	const work = new Run(3, "work", "Implement it", {}, defaultSettings());
-	assert.match((await permissions.authorize(event("pair_plan_write", "wrong-purpose"), ctx, work))!.reason, /not available/);
+	const implementation = new Run(3, "work", "Implement it", {}, defaultSettings());
+	assert.match((await permissions.authorize(event("pair_plan_write", "wrong-purpose"), ctx, implementation))!.reason, /not available/);
 	planning.close(); assert.ok((await permissions.authorize(event("pair_plan_write", "ended"), ctx, planning))?.block);
 	assert.equal(permissions.count, 0);
 });

@@ -151,19 +151,17 @@ export function approveTask(plan: Plan, id: string): Plan {
 	if (!task.brief) throw new Error(`Task ${id} has no brief yet: the model writes it when you approve the task.`);
 	return withTask(plan, id, (t) => ({ ...t, approved: hashOf(t) }));
 }
-/** Done by your hand. The plan closes when every task is done. */
+/** Explicit canonical acceptance only. Work, learning and Plan closure are independent. */
 export function completeTask(plan: Plan, id: string): Plan {
 	const task = taskOf(plan, id);
 	if (task.done) throw new Error(`Task ${id} is already done.`);
 	if (!approved(task)) throw new Error(`Approve task ${id} before marking it done.`);
-	const next = withTask(plan, id, (t) => ({ ...t, done: true }));
-	return next.tasks.every((t) => t.done) ? { ...next, closed: true } : next;
+	return withTask(plan, id, (t) => ({ ...t, done: true }));
 }
-/** Undo done only: approval, answers and code stay as they are. A closed plan opens again. */
+/** Undo acceptance only; reopening a closed Plan is a separate explicit action. */
 export function reopenTask(plan: Plan, id: string): Plan {
 	if (!taskOf(plan, id).done) throw new Error(`Task ${id} is not done.`);
-	const { closed: _closed, ...open } = withTask(plan, id, ({ done: _done, ...rest }) => rest);
-	return open;
+	return withTask(plan, id, ({ done: _done, ...rest }) => rest);
 }
 export function setClosed(plan: Plan, closed: boolean): Plan {
 	const { closed: _closed, ...rest } = plan;

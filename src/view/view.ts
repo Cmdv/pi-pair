@@ -3,11 +3,11 @@ import { relative } from "node:path";
 import { getSelectListTheme, generateUnifiedPatch, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Editor, Input, Key, matchesKey, parseKey, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { open as openInEditor, openLocation, diff as showDiff, closeDiff, pairFocus } from "../adapter.ts";
-import { approved, answerQuestions, completeTask, findTask, openQuestions, reopenTask, setClosed, workable } from "../core/plan.ts";
-import * as store from "../core/store.ts";
+import { approved, answerQuestions, findTask, openQuestions, workable } from "../core/plan.ts";
+import * as store from "../core/runtime-store.ts";
 import { styleChosen } from "../core/work.ts";
 import { lessonDepth, type Settings } from "../core/settings.ts";
-import { reopened } from "../core/status.ts";
+import { planImpact } from "../runtime.ts";
 import { reviewChanges } from "../effects.ts";
 import { reviewDiff } from "../diff.ts";
 import { ENTRY, type Shell } from "../shell.ts";
@@ -143,26 +143,19 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		go("work"); s.reveal = true; toPrompt(false);
 	}
 	async function openWorkTask(id: string) {
-		const cwd = ctx!.cwd, entry = shell.entry(cwd), generation = shell.generation;
-		if (entry?.kind !== "work" || !entry.onPlan) throw new Error("Choose a work with a plan first.");
-		const task = findTask(shell.load(cwd), id);
-		if (!task) throw new Error("This task is no longer in the work.");
-		shell.selectTask(ctx!, id); s.workTask = true; s.sel.work = undefined;
-		go("work"); toPrompt(false);
-		if (task.done || !entry.open || shell.work(cwd).progress[id]?.started) return;
-		await shell.requireSavedPlan(entry.id);
-		if (shell.generation !== generation || shell.subject !== entry.id || s.place !== "work" || !s.workTask || shell.selection !== id || shell.work(cwd).progress[id]?.started) return;
-		if ([shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.task === id) || shell.queue.items.some((item) => item.task === id)) return;
-		await work("Start");
+		const cwd = ctx!.cwd, entry = shell.entry(cwd);
+		if (entry?.kind !== "work" || !entry.onPlan || !findTask(shell.load(cwd), id)) throw new Error("Choose an existing task in linked Work first.");
+		await shell.selectTask(ctx!, id); s.workTask = true; s.sel.work = undefined;
+		go("work"); toPrompt(false); // Selection is passive, never Start or Continue.
 	}
-	function setupWork(entry?: store.Entry, then?: () => unknown, cancel?: () => void, lesson = false) {
+	function setupWork(entry?: store.Entry, then?: () => unknown, cancel?: () => void, lesson = false, linkedPlan?: store.Entry) {
 		const owner = shell.subject, generation = shell.generation, before = { place: s.place, prompt: s.prompt }, cwd = ctx!.cwd;
 		let created: store.Entry | undefined;
 		const name = new Input(); name.setValue(entry ? store.displayTitle(entry) : "");
 		const goal = lesson ? new Input({ placeholder: "the outcome you want to reach" }) : undefined;
-		const lessonSettings = (settings: Settings): Settings => lesson ? { ...settings, driver: "user", learning: settings.learning === "deep" ? "deep" : "lesson" } : settings;
+		const lessonSettings = (settings: Settings): Settings => lesson ? { ...settings, learning: settings.learning === "deep" ? "deep" : "lesson" } : settings;
 		const modal: WorkSetup = { kind: "work-setup", step: entry ? "profile" : "details", profileOnly: !!entry, name, lesson: goal ? { goal } : undefined,
-			mode: entry ? entry.onPlan ? "plan" : "none" : undefined, plan: entry?.onPlan ? entry : undefined,
+			mode: linkedPlan || entry?.onPlan ? "plan" : entry ? "none" : undefined, plan: linkedPlan ?? (entry?.planId ? store.entryOf(cwd, entry.planId) : undefined),
 			plans: store.entries(cwd).filter((item) => item.onPlan && item.open && item.kind === "plan"),
 			settings: lessonSettings(structuredClone(entry ? shell.work(cwd, entry.id).settings : store.defaults(cwd))), error: "", committed: false, controls: [], rects: [],
 			validate(_name, plan) {
@@ -174,19 +167,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				}
 			},
 			selectPlan: (plan) => lessonSettings(shell.work(cwd, plan.id).settings),
-			done(title, settings, plan) {
+			async done(title, settings, plan) {
 				if (!entry && (!ctx!.isIdle() || lesson && (shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking))) throw new Error(`Finish or stop the model and queued requests before creating another ${lesson ? "lesson" : "work"}.`);
-				if (lesson) {
-					created ??= store.createLesson(cwd, title, goal!.getValue(), settings, plan?.id);
-					if (owner && owner !== created.id) { close(); toPrompt(false); session(created.id, false, false, true); return; }
-					startItem(created, "learn"); toPrompt(false); enterAfter = Date.now() + 500; return;
+				if (entry) {
+					await shell.saveWork(cwd, { ...shell.work(cwd, entry.id), settings, styleChosen: true }, entry.id);
+					close(); go(before.place); toPrompt(true); sync(ctx!); then?.(); return;
 				}
-				created ??= entry ?? plan ?? store.createWork(cwd, title);
-				shell.saveWork(cwd, { ...shell.work(cwd, created.id), settings, styleChosen: true }, created.id);
-				if (entry) { close(); go(before.place); toPrompt(true); sync(ctx!); then?.(); return; }
-				if (plan) created = store.updateEntry(cwd, created.id, { kind: "work", workTitle: title });
-				if (owner && owner !== created.id) { close(); toPrompt(false); session(created.id, false, false, true); return; }
-				startItem(created, "work"); ready();
+				created ??= await store.createWork(cwd, title, { profile: store.profileOf(settings), ...(plan ? { planId: plan.id } : {}), ...(lesson ? { learningGoal: goal!.getValue() } : {}) });
+				close();
+				if (owner && owner !== created.id) { toPrompt(false); session(created.id, false, false, true); return; }
+				startItem(created, lesson ? "learn" : "work"); if (!lesson) ready();
 			},
 			cancel() { close(); toPrompt(before.prompt); cancel?.(); },
 		};
@@ -201,19 +191,32 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		go(from && fits(from, item) ? from : item.kind === "work" ? "work" : item.kind === "lesson" ? "learn" : "plan"); sync(ctx!);
 	}
 	function session(id: string, last = false, start = false, ready = false, view?: "plan") { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id, last, start, ready, view })}`, { expandPromptTemplates: true }); }
+	function offerClosePlan() {
+		const cwd = ctx!.cwd, generation = shell.generation, state = store.snapshot(cwd), subject = shell.subject;
+		const planId = subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId), plan = planId && state?.plans[planId];
+		if (!plan || plan.closed) return;
+		const impact = planImpact(state!, plan.id), unfinished = plan.tasks.filter((task) => !task.done), siblings = Object.values(state!.works).filter((work) => work.planId === plan.id && work.id !== subject && work.status !== "closed");
+		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nUnfinished canonical tasks: ${unfinished.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nOpen linked siblings: ${siblings.map((work) => `${work.title} (${work.status})`).join(", ") || "none"}.\nClosing changes only the Plan. Work status and learning evidence remain unchanged; further implementation requires explicitly reopening it.`, options: [["Keep Plan open", () => {}], ["Close Plan", async () => {
+			if (ctx!.cwd !== cwd || generation !== shell.generation) throw new Error("Session changed during confirmation; ask again.");
+			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
+		}]] });
+	}
+	shell.offerClosePlan = () => offerClosePlan();
 	function deleteItem(item: store.Entry) {
-		const cwd = ctx!.cwd, generation = shell.generation;
+		const cwd = ctx!.cwd, generation = shell.generation, revision = item.kind === "plan" ? store.planRecord(cwd, item.id).revision : store.workRecord(cwd, item.id).revision;
 		const idle = () => {
 			if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error("Finish or stop the model and queued requests before deleting an item.");
 		};
 		idle();
 		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
-			text: `This permanently deletes ${item.onPlan ? "its plan and all attached work or learning data" : "its saved Pair data"}, including progress and notes. Source files and Pi conversations are kept.${item.kind === "lesson" ? " Global learning observations are kept; use Options → Learning memory → Forget to remove them." : ""} This cannot be undone.`,
-			options: [["Cancel", () => {}], [`Delete ${item.kind}`, () => {
+			text: item.kind === "plan" ? "Delete this canonical Plan only. Deletion is blocked while ANY Work remains linked; detach each explicitly first. Source files, native Pi conversations, detached historical evidence and global memory are kept." : "Delete only this Work and its own local history, notes and evidence. The Plan and sibling Work are not changed. Source files, native Pi conversations and global memory are kept. This cannot be undone.",
+			options: [["Cancel", () => {}], [`Delete ${item.kind}`, async () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The session changed. Choose the item again before deleting it.");
 				idle();
 				if (!store.entryOf(cwd, item.id)) throw new Error("This item is no longer here.");
-				store.removeEntry(cwd, item.id);
+				const runtime = shell.runtime(cwd);
+				if (item.kind === "plan") await runtime.deletePlan({ planId: item.id, revision });
+				else await runtime.deleteWork({ workId: item.id, revision });
 				if (shell.subject !== item.id) return;
 				shell.generation++; shell.subject = shell.selection = undefined;
 				shell.runs.clear(); shell.ledger.clear(); shell.returned = undefined; shell.nextInput = undefined;
@@ -229,9 +232,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		item = latest;
 		// Saved progress and notes are shared across sessions; chat history belongs to the linked Pi session.
 		const here = shell.subject === item.id || !shell.subject && !item.sessions.length, title = store.displayTitle(item);
-		const current = shell.entry(ctx!.cwd), history = item.sessions.length ? " Choose its last session to restore the chat history. A new session keeps progress and notes, but starts without that chat history." : "";
-		const sessions = (view?: "plan"): [string, () => unknown][] => [
-			["New session, from where it left off", () => session(item.id, false, false, false, view)], ...(item.sessions.length ? [["Its last session", () => session(item.id, true, false, false, view)] as [string, () => void]] : [])];
+		const current = shell.entry(ctx!.cwd), history = " Saved local history is available without restoring execution rights.";
+		const sessions = (view?: "plan"): [string, () => unknown][] => [["New session, from where it left off", () => session(item.id, false, false, false, view)]];
 		const options: [string, () => unknown][] = here ? [[`Open ${item.kind}`, () => startItem(item)]] : sessions();
 		if (item.onPlan && item.kind !== "plan") {
 			const view: [string, () => unknown] = ["View plan", () => {
@@ -247,10 +249,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function newPlan() {
 		if (!tui || !ctx) return;
 		const theme = ctx.ui.theme, goal = new Editor(tui, { borderColor: (text) => theme.fg("accent", text), selectList: getSelectListTheme() }, { paddingX: 0 });
-		askModal({ kind: "form", name: new Input({ placeholder: "a short name" }), goal, field: 0, error: "", done: (name, text) => {
-			const item = store.createPlan(ctx!.cwd, name, text); close();
+		askModal({ kind: "form", name: new Input({ placeholder: "a short name" }), goal, field: 0, error: "", done: async (name, text) => {
+			const item = await store.createPlan(ctx!.cwd, name, text); close();
 			if (shell.subject) return askModal({ kind: "choice", title: name, text: `This session is on ${shell.entry(ctx!.cwd)?.title}. The new plan waits in the Library.`, options: [["Open it in a new session", () => session(item.id, false, true)], ["Stay here", () => {}]] });
-			startItem(item, "plan"); dispatch(text, { key: "plan", label: `Plan · ${item.title}`, place: "plan" }, "plan", { subject: item.id, step: "discuss" }, "Outline the plan");
+			startItem(item, "plan"); // Creation does not send a model request.
 		} });
 	}
 	function newWork() { setupWork(); }
@@ -297,26 +299,34 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (action === "Write first prompt") { go("work"); toPrompt(true); return; }
 		if (action === "Back") return back();
 		if (!entry) throw new Error("Choose a plan or start a work first.");
-		if (["Close work", "Reopen work", "Mark task complete", "Reopen task"].includes(action) && workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
+		if (["Close work", "Reopen work", "Finish work", "Pause work", "Resume work", "Detach plan", "Mark task complete", "Reopen task"].includes(action) && workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
 		if (action === "Choose task") return workOverview();
 		if (action === "Show plan file") {
 			const connected = await shell.editor.require("open"); return openInEditor(connected.send, relative(ctx!.cwd, store.planMarkdown(ctx!.cwd, entry.id)), connected.signal);
 		}
-		if (["Delete plan", "Close plan", "Reopen plan", "Start work"].includes(action) && entry.kind !== "plan") return;
-		if (action === "Delete plan") return deleteItem(entry);
-		if (action === "Close plan" || action === "Reopen plan") { if (!ctx!.isIdle()) throw new Error("Finish or stop the model before closing the plan."); return shell.changePlan(ctx!, (plan) => setClosed(plan, action === "Close plan")); }
-		if (action === "Close work" || action === "Reopen work") { store.updateEntry(ctx!.cwd, entry.id, { open: action === "Reopen work" }); return; }
+		if (action === "Delete plan") { const plan = store.planRecord(ctx!.cwd, entry.id); return deleteItem(store.entryOf(ctx!.cwd, plan.id)!); }
+		if (action === "Start work") { const plan = store.planRecord(ctx!.cwd, entry.id); return setupWork(undefined, undefined, undefined, false, store.entryOf(ctx!.cwd, plan.id)); }
+		if (action === "Close plan") return offerClosePlan();
+		if (action === "Reopen plan") { const plan = store.planRecord(ctx!.cwd, entry.id); await shell.runtime(ctx!.cwd).closePlan({ planId: plan.id, revision: plan.revision }, false); return; }
+		if (["Close work", "Reopen work", "Finish work", "Pause work", "Resume work"].includes(action)) {
+			const record = store.workRecord(ctx!.cwd, entry.id), status = action === "Close work" ? "closed" : action === "Finish work" ? "finished" : action === "Pause work" ? "paused" : "open";
+			await shell.runtime(ctx!.cwd).controlWork({ workId: record.id, revision: record.revision }, { status });
+			if (status === "finished") offerClosePlan(); return;
+		}
+		if (action === "Detach plan") {
+			const record = store.workRecord(ctx!.cwd, entry.id), plan = store.planRecord(ctx!.cwd, entry.id), generation = shell.generation;
+			return askModal({ kind: "choice", title: "Detach Plan?", text: "Only this Work is detached. Historical task titles, progress, paths, notes and evidence remain owned here; implementation participation is cleared. The Plan and siblings are unchanged.", options: [["Cancel", () => {}], ["Detach this Work", async () => { if (generation !== shell.generation) throw new Error("Session changed; ask again."); await shell.runtime(ctx!.cwd).detach({ workId: record.id, revision: record.revision }, { planId: plan.id, revision: plan.revision }); shell.selection = undefined; shell.persist(); }]] });
+		}
 		if (action === "View plan") { s.listing.plan = false; return go("plan"); }
 		if (action === "View task plan") { s.listing.plan = false; s.task = task?.id; return go("task"); }
-		if (action === "Mark task complete") { if (!task) return; const id = task.id; await shell.changePlan(ctx!, (plan) => completeTask(plan, id)); workOverview(); return; }
-		if (action === "Reopen task") { if (!task) return; const id = task.id; await shell.changePlan(ctx!, (plan) => reopenTask(plan, id)); shell.progress(ctx!.cwd, entry.id, id, () => reopened()); return; }
+		if (action === "Mark task complete" || action === "Reopen task") { if (!task) return; const plan = store.planRecord(ctx!.cwd, entry.id); await shell.runtime(ctx!.cwd).acceptTask({ planId: plan.id, revision: plan.revision }, task.id, action === "Mark task complete"); workOverview(); return; }
 		if (action === "Review changes" || action === "View changes") return review();
 		if (action === "Check my changes") return shell.checkNotes(ctx!);
 		const target: Home = { key: "work", label: `Work · ${store.displayTitle(entry)}`, place: "work" };
 		if (action === "Check progress") return dispatch("Inspect the current code against the task. Report progress without changing anything.", target, "progress", { subject: entry.id, task: task?.id }, "Check progress");
 		if (!entry.open) throw new Error("This subject is closed. Reopen it before starting work.");
-		if (entry.onPlan && !workable(shell.load(ctx!.cwd))) throw new Error("Approve every task before starting work on the plan.");
-		if (action === "Start work" || entry.kind === "plan") return withStyle(() => { if (entry.kind === "plan") store.updateEntry(ctx!.cwd, entry.id, { kind: "work" }); ready(); });
+		if (entry.onPlan && entry.kind === "plan" && !workable(shell.load(ctx!.cwd))) throw new Error("Approve every task before creating linked Work.");
+		if (entry.kind === "plan") return setupWork(undefined, undefined, undefined, false, entry);
 		if (task?.done) throw new Error("Reopen the task before continuing it.");
 		go("work");
 		withStyle(() => dispatch(`${action === "Start" || action === "Start work" ? "Start" : "Continue"}${task ? ` task ${task.id}: ${task.name}` : " the work"}.`, target, undefined, { subject: entry.id, task: task?.id }));
@@ -348,7 +358,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (action === "Check my changes") return shell.checkNotes(ctx!, [id]);
 		if (action === "Reply") {
 			const subject = shell.subject!, title = store.displayTitle(shell.entry(ctx!.cwd)!), scope = { subject, task: selected.task, note: id };
-			const channel = shell.entry(ctx!.cwd)?.kind === "lesson" ? "learn" : "work";
+			const channel = s.place === "learn" ? "learn" : "work";
 			return nav.type(`Reply · ${noteAt(selected)}`, (text) => dispatch(text, { key: channel, label: `${channel === "work" ? "Work" : "Lesson"} · ${title}`, place: channel }, "guide", scope));
 		}
 		openNotes("all", id);
@@ -361,9 +371,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const settings = { ...shell.settings(ctx!.cwd), ...change }, depth = lessonDepth(settings);
 			if (shell.subject) {
 				const work = shell.work(ctx!.cwd);
-				shell.saveWork(ctx!.cwd, { ...work, settings, styleChosen: true, ...(work.lesson && depth ? { lesson: { ...work.lesson, depth } } : {}) });
-			} else store.saveDefaults(ctx!.cwd, settings);
-			sync(ctx!); redraw();
+				run(async () => { await shell.saveWork(ctx!.cwd, { ...work, settings, styleChosen: true, ...(work.lesson && depth ? { lesson: { ...work.lesson, depth } } : {}) }); sync(ctx!); redraw(); });
+			} else run(async () => { await store.saveDefaults(ctx!.cwd, settings); sync(ctx!); redraw(); });
 		},
 	};
 	function back(): boolean {
@@ -742,7 +751,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (!item) throw new Error("This subject is no longer in the Library.");
 				if (request.view === "plan" && !item.onPlan) throw new Error("This item has no plan to view.");
 				const open = `/pair:start${request.view === "plan" ? " --view-plan" : request.ready ? " --ready" : request.start ? " --start" : ""}`;
-				if (request.last && item.sessions.length) return command.switchSession(item.sessions.at(-1)!, { withSession: async (next) => { await next.sendUserMessage(request.view === "plan" ? open : "/pair:start", { expandPromptTemplates: true }); } });
+				// Native session references are provenance, not paths to switch or execution grants.
 				return command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(open, { expandPromptTemplates: true }); } });
 			}
 			show();
@@ -757,11 +766,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 			if (args === "--start" && shell.subject) {
 				const item = shell.entry(command.cwd)!; startItem(item);
-				if (item.onPlan) dispatch(shell.load(command.cwd).goal, { key: "plan", label: `Plan · ${item.title}`, place: "plan" }, "plan", { subject: item.id, step: "discuss" }, "Outline the plan");
+				// Opening a newly created Plan is passive; drafting requires an explicit prompt.
 				return;
 			}
 			if (args.trim()) {
-				const item = store.entries(command.cwd).find((item) => item.onPlan && (item.id === `plan:${store.slug(args)}` || item.title.toLowerCase() === args.toLowerCase()));
+				const item = store.entries(command.cwd).find((item) => item.onPlan && (item.id === args || item.title.toLowerCase() === args.toLowerCase()));
 				if (!item) throw new Error(`No plan called ${args}. Use New plan on Home.`);
 				pick(item, "plan");
 			} else go("home");

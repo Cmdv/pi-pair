@@ -1,5 +1,5 @@
 /** The same indexed rows, btop filter and open/closed lists for Home, each place and modal lists. */
-import { displayTitle, entries, type Entry } from "../core/store.ts";
+import { displayTitle, entries, type Entry } from "../core/runtime-store.ts";
 import { spread, W, safeText, type Tone } from "./paint.ts";
 import { Sheet, bar, chips, hot, section } from "./shared.ts";
 import { filterOf, fits, isOn, subjectOf, type Ctx, type Nav } from "./state.ts";
@@ -55,9 +55,9 @@ export function filterBox(c: Ctx, sheet: Sheet, nav: Nav, title: string, inner: 
 }
 export type Scope = "plan" | "work" | "learn";
 export const SCOPES: Record<Scope, { title: string; scope: (item: Entry) => boolean; closed: Group[] }> = {
-	plan: { title: "Plans", scope: (item) => item.onPlan, closed: [["Plans", () => true]] },
+	plan: { title: "Plans", scope: (item) => item.kind === "plan", closed: [["Plans", () => true]] },
 	work: { title: "Work", scope: (item) => item.kind === "work", closed: [["Work on a plan", (item) => item.onPlan], ["Work without a plan", (item) => !item.onPlan]] },
-	learn: { title: "Lessons", scope: (item) => item.kind === "lesson", closed: [["Lessons on a plan", (item) => item.onPlan], ["Lessons without a plan", (item) => !item.onPlan]] },
+	learn: { title: "Learning", scope: (item) => item.kind === "work" && !!item.learning, closed: [["Lessons on a plan", (item) => item.onPlan], ["Lessons without a plan", (item) => !item.onPlan]] },
 };
 export function placeList(c: Ctx, nav: Nav, place: Scope): Sheet {
 	const { p, s, w } = c, sheet = new Sheet(), sc = SCOPES[place], all = entries(c.ctx.cwd).filter(sc.scope), subject = subjectOf(c);

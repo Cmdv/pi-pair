@@ -12,7 +12,7 @@ import { learnPage } from "./learn.ts";
 import { talkPage } from "./talk.ts";
 import { modalCard } from "./modal.ts";
 import { scrollbar, scrollKey, scrolling } from "./navigation.ts";
-import { displayTitle } from "../core/store.ts";
+import { displayTitle } from "../core/runtime-store.ts";
 import { paletteFor } from "./palette.ts";
 
 export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {

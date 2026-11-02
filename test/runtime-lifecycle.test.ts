@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { WorkspaceRuntime, planImpact } from "../src/runtime.ts";
+import { eligibility } from "../src/core/lifecycle.ts";
+import { WorkspaceStore } from "../src/core/workspace-store.ts";
+import { defaultProfile } from "../src/core/settings.ts";
+import { linked, planToken, workToken, richEvidence, scope } from "./workspace-fixtures.ts";
+
+async function fixture(t: TestContext) {
+	const root = mkdtempSync(join(tmpdir(), "pair-runtime-")), storage = new WorkspaceStore(root), runtimes: WorkspaceRuntime[] = [];
+	const runtime = (id = randomUUID(), active = () => true, generation = () => 0) => { const value = new WorkspaceRuntime(root, id, active, generation); runtimes.push(value); return value; };
+	t.after(async () => { for (const value of runtimes) await value.dispose(); await storage.release(); rmSync(root, { recursive: true, force: true }); });
+	const { plan, first, second } = await linked(storage);
+	const select = async (id: string) => { const state = storage.inspect()!; return (await storage.selectTask(workToken(state.works[id]), planToken(state.plans[plan.id]), "1")).value; };
+	await select(first.id); await select(second.id);
+	const begin = async (id: string) => { const work = storage.inspect()!.works[id]; return (await storage.setParticipation(workToken(work), work.selectedContextId, true)).value; };
+	const capture = (rt: WorkspaceRuntime, id: string, operation: "implement" | "teach" | "assess" | "progress" = "implement") => rt.capture({ owner: { kind: "work", workId: id }, operation });
+	return { root, storage, runtime, planId: plan.id, a: first.id, b: second.id, begin, capture, state: () => storage.inspect()! };
+}
+function hold() { let release!: () => void, entered!: () => void; const waiting = new Promise<void>((resolve) => { entered = resolve; }), drained = new Promise<void>((resolve) => { release = resolve; }); return { release, waiting, execute: async () => { entered(); await drained; return "executed"; } }; }
+
+test("explicit participation and sibling-local controls never move canonical task or evidence", async (t) => {
+	const f = await fixture(t), rt = f.runtime(), before = f.state(), a = before.works[f.a], b = before.works[f.b];
+	assert.notEqual(a.id, f.planId); assert.notEqual(a.id, b.id); assert.equal(a.contexts[a.selectedContextId].participates, false);
+	assert.throws(() => f.capture(rt, f.a), /Begin work explicitly/);
+	await f.begin(f.a); const binding = f.capture(rt, f.a), controller = new AbortController();
+	await rt.local(binding, { history: [{ id: randomUUID(), time: 1, workId: f.a, contextId: binding.contextId!, channel: "work", kind: "message", who: "Model", text: "Only A" }], progress: "handed-back" }, controller);
+	const saved = f.state(); assert.deepEqual(saved.works[f.b], b); assert.deepEqual(saved.plans[f.planId], before.plans[f.planId]);
+	assert.equal(saved.works[f.a].history.length, 1); assert.equal(saved.plans[f.planId].tasks[0].done, undefined);
+	await assert.rejects(rt.local(binding, { history: [{ id: randomUUID(), time: 2, workId: f.b, contextId: b.selectedContextId, channel: "work", kind: "message", who: "Model", text: "Wrong owner" }] }), /different Work\/context/i);
+	assert.deepEqual(f.state().works[f.b], b);
+});
+
+test("accepted tasks and closed Plans allow fresh learning for either driver, never implementation", async (t) => {
+	for (const driver of ["user", "model"] as const) {
+		const f = await fixture(t), rt = f.runtime(); let work = f.state().works[f.a];
+		await rt.controlWork(workToken(work), { profile: { ...defaultProfile(), driver, learning: { enabled: true, approach: "checked" } } });
+		work = f.state().works[f.a]; await f.storage.saveLocal(scope(f.storage, f.a), richEvidence(work));
+		const evidence = structuredClone(f.state().works[f.a].evidence), context = structuredClone(f.state().works[f.a].contexts[work.selectedContextId]);
+		await rt.acceptTask(planToken(f.state().plans[f.planId]), "1");
+		assert.equal(f.state().plans[f.planId].closed, false); assert.equal(f.state().works[f.a].status, "open"); assert.equal(f.state().works[f.b].status, "open");
+		assert.deepEqual(f.state().works[f.a].evidence, evidence); assert.deepEqual(f.state().works[f.a].contexts[work.selectedContextId], context);
+		assert.throws(() => f.capture(rt, f.a), /accepted/);
+		await rt.closePlan(planToken(f.state().plans[f.planId]), true);
+		for (const id of [f.a]) for (const operation of ["teach", "assess"] as const) {
+			const binding = f.capture(rt, id, operation); rt.validate(binding);
+			await assert.rejects(rt.sourceEffect(binding, new AbortController(), async () => {}), /never grant implementation/);
+		}
+		work = f.state().works[f.a]; await rt.controlWork(workToken(work), { status: "finished" });
+		rt.validate(f.capture(rt, f.a, "teach")); assert.equal(f.state().plans[f.planId].closed, true);
+	}
+});
+
+for (const change of ["close", "detach", "selection", "profile", "accept"] as const) test(`captured requests stay stale after ${change}, even after reopening or relinking`, async (t) => {
+	const f = await fixture(t), rt = f.runtime(); await f.begin(f.a); const binding = f.capture(rt, f.a), sibling = structuredClone(f.state().works[f.b]);
+	if (change === "close") { await f.storage.setPlanClosed(planToken(f.state().plans[f.planId]), true); await f.storage.setPlanClosed(planToken(f.state().plans[f.planId]), false); }
+	if (change === "detach") { await rt.detach(workToken(f.state().works[f.a]), planToken(f.state().plans[f.planId])); await f.storage.linkWork(workToken(f.state().works[f.a]), planToken(f.state().plans[f.planId])); }
+	if (change === "selection") { const work = f.state().works[f.a], general = Object.values(work.contexts).find((context) => context.binding.kind === "work")!; await rt.controlWork(workToken(work), { selectedContextId: general.id }); }
+	if (change === "profile") await rt.controlWork(workToken(f.state().works[f.a]), { profile: { ...defaultProfile(), driver: "user" } });
+	if (change === "accept") { await rt.acceptTask(planToken(f.state().plans[f.planId]), "1"); await rt.acceptTask(planToken(f.state().plans[f.planId]), "1", false); }
+	assert.throws(() => rt.validate(binding), /changed|fresh/);
+	await assert.rejects(rt.sourceEffect(binding, new AbortController(), async () => { assert.fail("stale source effect executed"); }), /changed|fresh/);
+	assert.deepEqual(f.state().works[f.b], sibling);
+});
+
+test("close refuses live/queued implementation; an aborted executing effect must actually drain", async (t) => {
+	const f = await fixture(t), rt = f.runtime(); await f.begin(f.a); const binding = f.capture(rt, f.a), controller = new AbortController(), unregister = rt.register(binding, controller, () => true);
+	await assert.rejects(rt.closePlan(planToken(f.state().plans[f.planId]), true), /queued requests/);
+	const gate = hold(), effect = rt.sourceEffect(binding, controller, gate.execute); await gate.waiting;
+	try {
+		controller.abort();
+		await assert.rejects(rt.closePlan(planToken(f.state().plans[f.planId]), true), /executing source effect/);
+		await assert.rejects(rt.controlWork(workToken(f.state().works[f.a]), { status: "paused" }), /executing source effect/);
+		await assert.rejects(rt.acceptTask(planToken(f.state().plans[f.planId]), "1"), /executing source effect/);
+		await assert.rejects(rt.sourceEffect(binding, new AbortController(), async () => {}), /source mutation/);
+		const other = f.state().works[f.b]; await rt.controlWork(workToken(other), { title: "Independent sibling" });
+		await rt.local(binding, { history: [{ id: randomUUID(), time: 1, workId: f.a, contextId: binding.contextId!, kind: "message", channel: "work", who: "You", text: "History can settle without a control lock" }] });
+	} finally { gate.release(); await effect; unregister(); }
+	await rt.closePlan(planToken(f.state().plans[f.planId]), true); assert.equal(f.state().plans[f.planId].closed, true);
+});
+
+test("one live mutable owner, explicit transfer, and no transfer while an old source effect executes", async (t) => {
+	const f = await fixture(t), first = f.runtime(), second = f.runtime(); await f.begin(f.a);
+	const binding = f.capture(first, f.a), controller = new AbortController(); first.register(binding, controller, () => true);
+	assert.throws(() => f.capture(second, f.a), /Another live session/);
+	const gate = hold(), effect = first.sourceEffect(binding, controller, gate.execute); await gate.waiting;
+	try { await assert.rejects(second.transfer(f.a), /drain/); assert.equal(controller.signal.aborted, false); } finally { gate.release(); await effect; }
+	await second.transfer(f.a); assert.equal(controller.signal.aborted, true); assert.throws(() => first.validate(binding), /no longer owns/);
+	second.validate(f.capture(second, f.a));
+});
+
+test("all live links must be explicitly detached before Plan deletion; snapshots never rebind", async (t) => {
+	const f = await fixture(t), rt = f.runtime(); let work = f.state().works[f.a];
+	await f.storage.saveLocal(scope(f.storage, f.a), richEvidence(work)); const history = structuredClone(f.state().works[f.a].history);
+	await assert.rejects(rt.deletePlan(planToken(f.state().plans[f.planId])), /detach|linked/i);
+	await rt.detach(workToken(f.state().works[f.a]), planToken(f.state().plans[f.planId]));
+	const detached = f.state().works[f.a]; assert.equal(detached.planId, undefined); assert.deepEqual(detached.history, history); assert.equal(detached.contexts[work.selectedContextId].binding.kind, "historical-task");
+	await assert.rejects(rt.deletePlan(planToken(f.state().plans[f.planId])), /detach|linked/i);
+	await rt.detach(workToken(f.state().works[f.b]), planToken(f.state().plans[f.planId]));
+	await rt.deletePlan(planToken(f.state().plans[f.planId])); assert.equal(f.state().plans[f.planId], undefined); assert.deepEqual(f.state().works[f.a], detached);
+	assert.equal(eligibility(detached, detached.contexts[work.selectedContextId], undefined, "implement")?.includes("historical"), true);
+});
+
+test("request-owned publication rechecks its final source guard without a partial outcome", async (t) => {
+	const f = await fixture(t), rt = f.runtime(); await f.begin(f.a);
+	const binding = f.capture(rt, f.a), before = f.state(); let checks = 0;
+	await assert.rejects(rt.local(binding, { history: [{ id: randomUUID(), time: 1, workId: f.a, contextId: binding.contextId!, channel: "work", kind: "message", who: "Model", text: "Must not publish" }] }, undefined, false, () => {
+		if (++checks === 2) throw new Error("The assessed source changed before publication; make a fresh check.");
+	}), /assessed source changed before publication/);
+	assert.equal(checks, 2); assert.deepEqual(f.state(), before);
+});
+
+test("close confirmation compares current linked impact rather than only the Plan revision", async (t) => {
+	const f = await fixture(t), rt = f.runtime(), token = planToken(f.state().plans[f.planId]), impact = planImpact(f.state(), f.planId);
+	await f.storage.createWork({ title: "New link while confirming", plan: token });
+	await assert.rejects(rt.closePlan(token, true, impact), /Linked Work changed/); assert.equal(f.state().plans[f.planId].closed, false);
+});
+
+test("used Plans never become ordinary drafting targets and no restore-shaped data grants rights", async (t) => {
+	const f = await fixture(t), rt = f.runtime();
+	assert.throws(() => rt.capture({ owner: { kind: "plan", planId: f.planId }, operation: "plan-draft" }), /read-only/);
+	assert.throws(() => rt.capture({ owner: { kind: "plan", planId: f.planId }, operation: "implement" }), /never grants/);
+	await f.begin(f.a); let active = true, generation = 0; const session = f.runtime(undefined, () => active, () => generation), binding = f.capture(session, f.a);
+	active = false; assert.throws(() => session.validate(binding), /stopped/); active = true; generation++;
+	assert.throws(() => session.validate(binding), /generation changed/);
+	assert.equal(Object.keys(f.state().works[f.a]).some((key) => ["runs", "reads", "owner", "queue"].includes(key)), false);
+});

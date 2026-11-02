@@ -12,8 +12,8 @@ export const settingsSchema = Type.Object({
 }, { additionalProperties: false });
 export type Settings = Static<typeof settingsSchema>;
 
-/** Interactive lesson discussion is opt-in and only available while you write. */
-export const lessonDepth = (settings: Settings): "lesson" | "deep" | undefined => settings.driver === "user" && (settings.learning === "lesson" || settings.learning === "deep") ? settings.learning : undefined;
+/** Structured learning is opt-in and independent of the implementation driver. */
+export const lessonDepth = (settings: Settings): "lesson" | "deep" | undefined => (settings.learning === "lesson" || settings.learning === "deep") ? settings.learning : undefined;
 
 export const defaultSettings = (): Settings => ({ driver: "model", learning: "off", help: "hints", pauses: "small", create: "asked", run: "handback" });
 

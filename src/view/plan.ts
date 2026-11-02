@@ -37,8 +37,8 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		act: () => { s.task = task.id; nav.go("task"); } })), lw - 1);
 	sheet.fixed = new Sheet();
 	const actions: Record<string, string> = { Close: "Close plan", Reopen: "Reopen plan", Delete: "Delete plan", "Show file": "Show plan file" };
-	chips(left, sheet.fixed, readOnly ? [...(shell.entry(ctx.cwd)?.kind === "work" ? ["Add task"] : []), "Back to work", "Show file"] : [...(plan.closed ? [] : ["Add task", "Start work"]), plan.closed ? "Reopen" : "Close", "Delete", "Show file"], (label) => label === "Back to work" ? nav.go("work") : label === "Add task" ? nav.type("Add task", (text) => {
-		shell.dispatch(ctx, readOnly ? `Append a new task for this request, with complete text and an implementation brief. The addition is approved; preserve all existing tasks and do not start work on it:\n${text}` : `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: readOnly ? "append" : "discuss" }, `Add task · ${text}`);
+	chips(left, sheet.fixed, readOnly ? [...(shell.entry(ctx.cwd)?.kind === "work" ? ["Back to work"] : []), ...(plan.closed ? ["Reopen"] : ["Start work", "Close"]), "Delete", "Show file"] : [...(plan.closed ? [] : ["Add task", "Start work"]), plan.closed ? "Reopen" : "Close", "Delete", "Show file"], (label) => label === "Back to work" ? nav.go("work") : label === "Add task" ? nav.type("Add task", (text) => {
+		shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
 	}) : nav.work(actions[label] ?? label), { plain: true, focusable: true });
 	sheet.side = pane(c, nav, "plan", w - lw); sheet.split = lw;
 	return sheet;

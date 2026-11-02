@@ -16,7 +16,7 @@ export function learnPage(c: Ctx, nav: Nav): Sheet {
 		const depth = lessonDepth(work.settings);
 		const lines = (text: string, tone: "text" | "muted" | "dim" = "text") => wrap(safeText(text), c.w - 2).map((line) => ` ${c.p.fg(tone, line)}`);
 		sheet.add([` ${c.p.bold(c.p.fg("accent", "Learning goal"))}`, ...lines(lesson.goal),
-			...lines(depth ? `${depth === "deep" ? "Deep" : "Lesson"} · You write · setup saved` : "Lesson discussion paused. Choose You write and Lesson or Deep in Options to resume.", "muted"),
+			...lines(depth ? `${depth === "deep" ? "Deep" : "Lesson"} · ${work.settings.driver === "model" ? "Model drives" : "You drive"} · setup saved` : "Checked discussion paused. Enable structured learning in Options to resume.", "muted"),
 			...(task ? lines(`Task ${task.id} · ${task.name}`, "muted") : []),
 			...lines("Checks are evidence, not mastery. A passing code check waits for Next.", "dim"), ""]);
 		if (!journey) sheet.add(lines("No path yet. Start with your current reasoning, then build a small learning path.", "muted"));
@@ -56,7 +56,7 @@ export function learnPage(c: Ctx, nav: Nav): Sheet {
 		else if (label === "Choose task") nav.modal({ kind: "choice", title: "Choose lesson task", text: "Each task keeps its own path and dialogue.",
 			options: shell.load(ctx.cwd).tasks.map((item) => [`${item.id}  ${item.name}`, () => {
 				if (!ctx.isIdle() || shell.queue.length || shell.runs.pending.length) throw new Error("Finish or stop the current request before choosing another lesson task.");
-				shell.selectTask(ctx, item.id); nav.close(); delete c.s.scroll["learn:main"]; delete c.s.scroll["learn:main:end"];
+				void shell.selectTask(ctx, item.id).then(() => { nav.close(); delete c.s.scroll["learn:main"]; delete c.s.scroll["learn:main:end"]; }).catch(nav.error);
 			}]) });
 		else shell.dispatch(ctx, journey ? "Continue the current saved lesson step without advancing or claiming a check pass." : "Begin the lesson from my current understanding. Use a few ungraded initial reasoning probes before saving a small path.",
 			{ key: "learn", place: "learn", label: "Lesson" }, "guide", { subject: shell.subject, task: task?.id }, discussion);

@@ -1,7 +1,7 @@
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { PathNormalizer } from "./path/path-normalizer.ts";
 import { contentText } from "../core/conversation.ts";
-import { entryOf } from "../core/store.ts";
+import { entryOf } from "../core/runtime-store.ts";
 import type { Run } from "../run.ts";
 import type { Shell } from "../shell.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";
@@ -56,9 +56,12 @@ export class Permissions {
   refusal(cwd: string, tool: string, run: Run | undefined) {
     if (!run && !this.shell.on) return undefined;
     const extension = ![...READ_TOOLS, ...PAIR_TOOLS, "edit", "write"].includes(tool);
-    return refusal(run, tool, this.shell.settings(cwd).driver, extension)
+    return (run && !nativeChat(run) ? this.shell.refusal(cwd, run) : undefined)
+      ?? (extension && this.shell.active && !["bash", "compress", "decompress", "search_context", "acp_status", "acp_cache"].includes(tool) ? "Unknown extension effects are unavailable while Pair coordinates this workspace. Stop Pair to use native extension tools." : undefined)
+      ?? (tool === "bash" && !nativeChat(run) && run?.binding?.operation !== "implement" ? "Bash can mutate source; teaching and inspection use the read-only tools instead." : undefined)
+      ?? refusal(run, tool, this.shell.settings(cwd).driver, extension)
       ?? (run && !this.shell.memoryCurrent(run) ? "Recalled learning memory changed or was disabled. Start a new lesson request; old context grants no authority." : undefined)
-      ?? (tool === "pair_lesson" && (!run?.lesson || !this.shell.canTeach(cwd, run)) ? "This request does not own an active human-driven lesson step." : undefined);
+      ?? (tool === "pair_lesson" && (!run?.lesson || !this.shell.canTeach(cwd, run)) ? "This request does not own an eligible Work learning context." : undefined);
   }
   requireRun(cwd: string, id: string, tool: string): Run {
     if (!this.shell.active) throw new Error("Pair is stopped. Use /pair:start before using Pair tools.");
@@ -84,10 +87,10 @@ export class Permissions {
     if (!run || nativeChat(run)) { pi.setActiveTools(this.loadout!); return; }
     const wanted = [...READ_TOOLS, ...this.loadout!.filter((name) => ![...READ_TOOLS, "edit", "write"].includes(name))], purpose = run.purpose;
     if (purpose !== "progress") wanted.push("pair_ask");
-    if (run?.scope.subject?.startsWith("plan:")) wanted.push("pair_read_task");
+    if (run?.scope.planId) wanted.push("pair_read_task");
     if (purpose === "plan" && run.scope.step !== "append") wanted.push("pair_plan_write");
     const entry = run.scope.subject ? entryOf(ctx.cwd, run.scope.subject) : undefined;
-    if (entry?.kind === "work" && entry.onPlan && ["work", "guide", "ordinary", "plan"].includes(purpose) && (purpose !== "plan" || run.scope.step === "append")) wanted.push("pair_add_tasks");
+    // Shared append stays unavailable until its explicit shared-impact guard exists.
     if (["work", "guide", "feedback"].includes(purpose) || run?.scope.note) wanted.push("pair_note");
     if (run.lesson && shell.canTeach(ctx.cwd, run)) wanted.push("pair_lesson");
     if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");
