@@ -12,7 +12,7 @@ const question = Type.Object({
 	options: Type.Array(Type.String({ minLength: 1 })),
 	answer: Type.Optional(Type.String({ minLength: 1 })),
 }, { additionalProperties: false });
-const taskSchema = Type.Object({
+export const taskSchema = Type.Object({
 	id: Type.String({ pattern: "^[0-9]+$" }),
 	name: Type.String({ minLength: 1 }),
 	/** Paragraphs, separated by a blank line. */
@@ -53,7 +53,8 @@ export const newPlan = (title: string, goal: string, created = new Date().toISOS
 
 const clean = (text: string) => text.replace(/\r\n/g, "\n").replace(/[ \t]+$/gm, "").trim();
 export const paragraphs = (text: string) => clean(text).split(/\n\s*\n/).map((para) => para.trim()).filter(Boolean);
-const hashOf = (task: Task) => sha256(JSON.stringify([task.name, paragraphs(task.text), task.questions.map((q) => [q.id, q.q, q.answer ?? null]), clean(task.brief ?? ""), ...(task.research ? [clean(task.research)] : [])]));
+export const taskHash = (task: Task) => sha256(JSON.stringify([task.name, paragraphs(task.text), task.questions.map((q) => [q.id, q.q, q.answer ?? null]), clean(task.brief ?? ""), ...(task.research ? [clean(task.research)] : [])]));
+const hashOf = taskHash;
 
 export const openQuestions = (task: Task) => task.questions.filter((q) => q.answer === undefined);
 export const approved = (task: Task) => !!task.approved && task.approved === hashOf(task);

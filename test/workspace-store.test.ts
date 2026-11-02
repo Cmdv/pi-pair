@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+import { defaultProfile, effectiveRun } from "../src/core/settings.ts";
+import { approved, taskHash } from "../src/core/plan.ts";
+import { checkWorkspace, nextRevision, parseWorkspace } from "../src/core/workspace-model.ts";
+import { StaleWorkspaceWrite, WorkspaceLeaseError, WorkspaceStore, type PublishPoint } from "../src/core/workspace-store.ts";
+import { fixture, linked, planToken, richEvidence, scope, task, workToken } from "./workspace-fixtures.ts";
+
+const source = { title: "A Plan", goal: "An independent canonical record", tasks: [task()] };
+
+test("absent inspection is empty without initialization; writers must explicitly acquire", async (t) => {
+	const { root, store } = fixture(t);
+	assert.equal(store.inspect(), undefined); assert.equal(existsSync(join(root, ".pi")), false);
+	await assert.rejects(store.createPlan(source), WorkspaceLeaseError);
+	store.acquire(); assert.equal(store.inspect(), undefined); assert.equal(existsSync(store.stateFile), false);
+	const result = await store.createPlan(source);
+	assert.equal(result.committed, true); assert.equal(result.value.revision, 1);
+	assert.deepEqual(store.inspect()!.works, {}); assert.deepEqual(store.inspect()!.defaults.profile, defaultProfile());
+	assert.equal(store.inspect()!.plans[result.value.id].tasks[0].approved, source.tasks[0].approved);
+});
+
+test("one canonical Plan, two owned Work records and a standalone Work round-trip independently", async (t) => {
+	const { root, store } = fixture(t), { plan, first, second } = await linked(store);
+	const standalone = (await store.createWork({ title: "Standalone", intent: "Study revisions" })).value;
+	const profile = { ...defaultProfile(), driver: "user" as const, learning: { enabled: true, approach: "checked" as const }, help: "examples" as const, create: "tdd" as const, run: "asked" as const };
+	const untouched = store.inspect()!.works[second.id], definitions = structuredClone(plan.tasks);
+	let a = (await store.updateWork(workToken(first), { title: "Renamed / display only", profile })).value;
+	a = (await store.selectTask(workToken(a), planToken(plan), "1")).value;
+	let b = (await store.selectTask(workToken(second), planToken(plan), "1")).value;
+	assert.notEqual(a.selectedContextId, b.selectedContextId); assert.equal(a.contexts[a.selectedContextId].participates, false);
+	assert.deepEqual(store.inspect()!.plans[plan.id].tasks, definitions);
+	assert.deepEqual(store.inspect()!.works[standalone.id], standalone);
+	assert.equal(effectiveRun(a.profile), "each"); assert.equal(a.profile.run, "asked");
+	a = (await store.updateWork(workToken(a), { profile: { ...a.profile, learning: { ...a.profile.learning, enabled: false } } })).value;
+	assert.equal(a.profile.learning.approach, "checked"); assert.equal(a.profile.help, "examples");
+	a = (await store.updateWork(workToken(a), { status: "finished" })).value;
+	b = (await store.updateWork(workToken(b), { status: "closed" })).value;
+	await store.setPlanClosed(planToken(plan), true);
+	const loaded = new WorkspaceStore(root).inspect()!;
+	assert.equal(loaded.works[a.id].status, "finished"); assert.equal(loaded.works[b.id].status, "closed"); assert.equal(loaded.works[standalone.id].status, "open");
+	assert.equal(loaded.plans[plan.id].closed, true); assert.deepEqual(loaded.plans[plan.id].tasks, definitions);
+	assert.equal(Object.values(loaded.works).every((work) => !("tasks" in work)), true);
+	assert.equal(new Set([loaded.id, plan.id, a.id, b.id, standalone.id]).size, 5);
+	assert.equal(loaded.works[standalone.id].contexts[standalone.selectedContextId].binding.kind, "work");
+	assert.deepEqual(untouched.history, loaded.works[b.id].history);
+	await store.release(); const reopened = new WorkspaceStore(root); reopened.acquire();
+	try { assert.deepEqual(reopened.inspect(), loaded); assert.equal("request" in loaded.works[a.id], false); } finally { await reopened.release(); }
+});
+
+test("defaults are separate from saved profiles and no effective setting is substituted", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	const a = (await store.createWork({ title: "Already saved" })).value;
+	const profile = { ...defaultProfile(), driver: "user" as const, learning: { enabled: true, approach: "checked" as const }, run: "asked" as const, create: "tdd" as const };
+	await store.updateDefaults(0, profile);
+	const b = (await store.createWork({ title: "Future default" })).value;
+	assert.deepEqual(store.inspect()!.works[a.id], a); assert.deepEqual(b.profile, profile);
+	assert.equal(b.profile.run, "asked"); assert.equal(effectiveRun(b.profile), "each");
+	await assert.rejects(store.updateDefaults(0, defaultProfile()), StaleWorkspaceWrite);
+});
+
+test("canonical revisions reject stale writes without overwriting or automatic recapture", async (t) => {
+	const { store } = fixture(t), { plan, first, second } = await linked(store);
+	const captured = planToken(plan), changed = await store.editPlan(captured, { title: "New display title" });
+	const before = readFileSync(store.stateFile, "utf8");
+	assert.equal(changed.value.revision, plan.revision + 1); assert.equal(approved(changed.value.tasks[0]), true);
+	assert.equal(changed.value.tasks[0].approved, plan.tasks[0].approved); assert.equal(taskHash(changed.value.tasks[0]), taskHash(plan.tasks[0]));
+	await assert.rejects(store.setPlanClosed(captured, true), StaleWorkspaceWrite);
+	await assert.rejects(store.detachWork(workToken(first), captured), StaleWorkspaceWrite);
+	await assert.rejects(store.editPlan(planToken(changed.value), { goal: "Replace used goal" }), /Used Plan/);
+	await assert.rejects(store.editPlan(planToken(changed.value), { tasks: [...plan.tasks, task("2")] }), /shared append is not enabled/);
+	assert.equal(readFileSync(store.stateFile, "utf8"), before);
+	assert.deepEqual(store.inspect()!.works[second.id], second);
+});
+
+test("JS callers cannot smuggle relationship or approval-latch changes through ordinary edit deltas", async (t) => {
+	const { store } = fixture(t), { plan, first } = await linked(store);
+	const standalone = (await store.createWork({ title: "No implicit link" })).value, before = readFileSync(store.stateFile, "utf8");
+	await assert.rejects(store.updateWork(workToken(standalone), { planId: plan.id } as unknown as Parameters<WorkspaceStore["updateWork"]>[1]), /Unsupported storage delta field/);
+	await assert.rejects(store.editPlan(planToken(plan), { usedAt: undefined } as unknown as Parameters<WorkspaceStore["editPlan"]>[1]), /Unsupported storage delta field/);
+	await assert.rejects(store.saveLocal(scope(store, first.id), { planId: plan.id } as unknown as Parameters<WorkspaceStore["saveLocal"]>[1]), /Unsupported storage delta field/);
+	assert.equal(readFileSync(store.stateFile, "utf8"), before);
+});
+
+test("local deltas merge on latest state; history does not invalidate its own request", async (t) => {
+	const { root, store } = fixture(t); store.acquire();
+	const work = (await store.createWork({ title: "Local owner" })).value, sibling = (await store.createWork({ title: "Other owner" })).value;
+	const captured = scope(store, work.id), revision = store.inspect()!.revision;
+	const entry = (text: string) => ({ id: randomUUID(), workId: work.id, contextId: captured.contextId, time: 1, who: "You" as const, channel: "learn" as const, kind: "message" as const, text });
+	const a = entry("first"), b = entry("second");
+	const otherSession = new WorkspaceStore(root); otherSession.acquire();
+	await Promise.all([store.saveLocal(captured, { history: [a] }), otherSession.saveLocal(captured, { history: [b] }), store.updateWork(workToken(sibling), { title: "Other change" })]);
+	let saved = store.inspect()!;
+	assert.deepEqual(saved.works[work.id].history, [a, b]); assert.equal(saved.works[work.id].authorityEpoch, captured.authorityEpoch); assert.equal(saved.revision, revision + 3);
+	const snapshot = readFileSync(store.stateFile, "utf8");
+	await assert.rejects(store.saveLocal(captured, { history: [a] }), /do not replay/);
+	await assert.rejects(store.updateWork(workToken(work), { title: "Stale metadata" }), StaleWorkspaceWrite);
+	assert.equal(readFileSync(store.stateFile, "utf8"), snapshot);
+	await store.updateWork(workToken(saved.works[work.id]), { intent: "New explicit intent" });
+	await assert.rejects(store.saveLocal(captured, { history: [entry("late")] }), /authority changed/);
+	saved = store.inspect()!; assert.deepEqual(saved.works[work.id].history, [a, b]);
+	await otherSession.release();
+});
+
+test("detach snapshots preserve local history; relink never revives historical contexts; delete never cascades", async (t) => {
+	const { store } = fixture(t); let { plan, first, second } = await linked(store);
+	first = (await store.selectTask(workToken(first), planToken(plan), "1")).value;
+	first = (await store.updateTargets(workToken(first), first.selectedContextId, ["Explain captured revisions"])).value;
+	first = (await store.setParticipation(workToken(first), first.selectedContextId, true)).value;
+	first = (await store.saveLocal(scope(store, first.id), { ...richEvidence(first), progress: "active" })).value;
+	const oldContext = first.selectedContextId, savedContext = structuredClone(first.contexts[oldContext]), beforePlan = structuredClone(store.inspect()!.plans[plan.id]);
+	const sibling = structuredClone(store.inspect()!.works[second.id]);
+	await assert.rejects(store.deletePlan(planToken(plan)), /Detach every linked Work/);
+	first = (await store.detachWork(workToken(first), planToken(plan))).value;
+	assert.equal(first.planId, undefined); assert.equal(first.selectedContextId, oldContext);
+	assert.deepEqual(first.contexts[oldContext].path, savedContext.path); assert.deepEqual(first.history.length, 9);
+	assert.equal(savedContext.participates, true); assert.equal(first.contexts[oldContext].participates, false);
+	assert.equal(first.contexts[oldContext].progress, "active"); assert.deepEqual(first.contexts[oldContext].targets, savedContext.targets);
+	assert.deepEqual(first.notes, store.inspect()!.works[first.id].notes);
+	const historical = first.contexts[oldContext].binding;
+	assert.equal(historical.kind, "historical-task"); if (historical.kind !== "historical-task") throw Error("expected history");
+	assert.equal(historical.taskHash, taskHash(plan.tasks[0]));
+	assert.deepEqual(store.inspect()!.plans[plan.id], beforePlan); assert.deepEqual(store.inspect()!.works[second.id], sibling);
+	first = (await store.linkWork(workToken(first), planToken(plan))).value;
+	assert.equal(first.contexts[oldContext].binding.kind, "historical-task");
+	first = (await store.selectTask(workToken(first), planToken(plan), "1")).value;
+	assert.notEqual(first.selectedContextId, oldContext); assert.equal(first.contexts[first.selectedContextId].path, undefined);
+	first = (await store.detachWork(workToken(first), planToken(plan))).value;
+	await store.deleteWork(workToken(second));
+	assert.deepEqual(store.inspect()!.plans[plan.id], beforePlan);
+	await store.deletePlan(planToken(plan));
+	const remaining = checkWorkspace(store.inspect());
+	assert.deepEqual(remaining.works[first.id], first); assert.equal(remaining.plans[plan.id], undefined);
+	assert.deepEqual(remaining.works[first.id].contexts[oldContext].path, savedContext.path);
+});
+
+test("acceptance, Work completion and Plan closure are independent explicit deltas", async (t) => {
+	const { store } = fixture(t); let { plan, first, second } = await linked(store);
+	plan = (await store.setTaskDone(planToken(plan), "1", true)).value;
+	assert.equal(plan.closed, false); assert.equal(store.inspect()!.works[first.id].status, "open");
+	plan = (await store.setPlanClosed(planToken(plan), true)).value;
+	assert.deepEqual(store.inspect()!.works[second.id], second);
+	await assert.rejects(store.createWork({ title: "Closed link", plan: planToken(plan) }), /open, nonempty/);
+	await assert.rejects(store.setTaskDone(planToken(plan), "1", false), /Reopen the Plan explicitly/);
+	first = (await store.updateWork(workToken(first), { status: "finished" })).value;
+	assert.equal(store.inspect()!.plans[plan.id].closed, true);
+	await store.setPlanClosed(planToken(plan), false);
+	assert.deepEqual(store.inspect()!.works[first.id], first);
+});
+
+test("draft task IDs never reuse a deleted slot and cursor overflow refuses publication", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	let plan = (await store.createPlan({ ...source, tasks: [{ id: "1", name: "draft", text: "", questions: [] }, { id: "2", name: "draft two", text: "", questions: [] }] })).value;
+	plan = (await store.editPlan(planToken(plan), { tasks: [plan.tasks[0]] })).value;
+	assert.equal(plan.nextTaskId, 3);
+	const before = readFileSync(store.stateFile, "utf8");
+	await assert.rejects(store.editPlan(planToken(plan), { tasks: [...plan.tasks, { id: "2", name: "reused", text: "", questions: [] }] }), /never reused/);
+	await assert.rejects(store.createPlan({ ...source, tasks: [task(String(Number.MAX_SAFE_INTEGER))] }), /exhausted/);
+	assert.equal(readFileSync(store.stateFile, "utf8"), before); assert.throws(() => nextRevision(Number.MAX_SAFE_INTEGER), /exhausted/);
+});
+
+for (const point of ["before-temp", "after-temp", "before-replace"] as PublishPoint[]) test(`atomic first link: failure at ${point} leaves old JSON and sibling untouched`, async (t) => {
+	let fail: PublishPoint | undefined;
+	const { store } = fixture(t, { fault: (point) => { if (point === fail) throw new Error(`injected ${point}`); } }); store.acquire();
+	const plan = (await store.createPlan(source)).value;
+	await store.createWork({ title: "Unrelated standalone" });
+	const before = readFileSync(store.stateFile, "utf8"); fail = point;
+	await assert.rejects(store.createWork({ title: "New link", plan: planToken(plan) }), new RegExp(`injected ${point}`));
+	assert.equal(readFileSync(store.stateFile, "utf8"), before); assert.equal(store.inspect()!.plans[plan.id].usedAt, undefined);
+	assert.equal(readdirSync(store.dir).some((name) => name.endsWith(".tmp")), false);
+});
+
+test("actual rename failure is precommit, not a partial relationship save", async (t) => {
+	let removeTemp = false;
+	const { store } = fixture(t, { fault: (point) => { if (removeTemp && point === "before-replace") for (const file of readdirSync(store.dir).filter((name) => name.endsWith(".tmp"))) unlinkSync(join(store.dir, file)); } }); store.acquire();
+	const plan = (await store.createPlan(source)).value, before = readFileSync(store.stateFile, "utf8"); removeTemp = true;
+	await assert.rejects(store.createWork({ title: "Interrupted link", plan: planToken(plan) }), /ENOENT/);
+	assert.equal(readFileSync(store.stateFile, "utf8"), before);
+});
+
+for (const point of ["after-replace", "projection"] as PublishPoint[]) test(`failure at ${point} returns a committed receipt, not a retry signal`, async (t) => {
+	let fail: PublishPoint | undefined;
+	const { store } = fixture(t, { fault: (point) => { if (point === fail) throw new Error("injected presentation failure"); } }); store.acquire();
+	const plan = (await store.createPlan(source)).value; fail = point;
+	const result = await store.createWork({ title: "Committed link", plan: planToken(plan) });
+	assert.equal(result.committed, true); assert.match(result.warnings.join(" "), /Committed/);
+	assert.equal(store.inspect()!.works[result.value.id].planId, plan.id); assert.ok(store.inspect()!.plans[plan.id].usedAt);
+	await assert.rejects(store.createWork({ title: "Never replay", plan: planToken(plan) }), StaleWorkspaceWrite);
+	assert.equal(Object.keys(store.inspect()!.works).length, 1);
+});
+
+test("JSON is authoritative; dirty generated Markdown is neither imported nor overwritten", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	let plan = (await store.createPlan(source)).value;
+	const file = join(store.dir, "exports", "plans", `${plan.id}.md`), generated = readFileSync(file, "utf8");
+	assert.match(generated, /v2\/state.json/); assert.match(generated, /Implementation brief/); assert.match(generated, /Research/);
+	writeFileSync(file, "user edits, not canonical tasks\n");
+	assert.deepEqual(store.inspect()!.plans[plan.id], plan);
+	const receipt = await store.editPlan(planToken(plan), { title: "JSON rename" }); plan = receipt.value;
+	assert.match(receipt.warnings.join(" "), /dirty generated Markdown/); assert.equal(readFileSync(file, "utf8"), "user edits, not canonical tasks\n");
+	assert.deepEqual(plan.tasks, source.tasks);
+	unlinkSync(file);
+	plan = (await store.editPlan(planToken(plan), { title: "Regenerated from JSON" })).value;
+	assert.match(readFileSync(file, "utf8"), /Regenerated from JSON/); assert.equal(approved(plan.tasks[0]), true);
+});
+
+test("corrupt/unknown/duplicate-key data is not empty and is left intact", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	await store.createPlan(source);
+	const good = readFileSync(store.stateFile, "utf8");
+	for (const bad of ["{broken", good.replace('"version": 2', '"version": 99'), good.replace('"version": 2', '"version": 2, "version": 2')]) {
+		writeFileSync(store.stateFile, bad);
+		assert.throws(() => store.inspect(), /Invalid workspace/);
+		await assert.rejects(store.createWork({ title: "No reset" }), /Invalid workspace/);
+		assert.equal(readFileSync(store.stateFile, "utf8"), bad);
+	}
+	writeFileSync(store.stateFile, good); assert.ok(parseWorkspace(good));
+});
+
+test("single process queue shares lease; another process may inspect but cannot acquire", async (t) => {
+	const { root, store } = fixture(t); store.acquire(); await store.createPlan(source);
+	const module = new URL("../src/core/workspace-store.ts", import.meta.url).href;
+	const child = spawnSync(process.execPath, ["--input-type=module", "-e", `import { WorkspaceStore } from ${JSON.stringify(module)}; const s = new WorkspaceStore(${JSON.stringify(root)}); if (!s.inspect()) process.exit(2); try { s.acquire(); process.exit(3); } catch (e) { console.log(e.message); }`], { encoding: "utf8" });
+	assert.equal(child.status, 0, child.stderr); assert.match(child.stdout, /never stolen by age or PID/);
+	assert.equal(lstatSync(store.stateFile).mode & 0o777, 0o600); assert.equal(lstatSync(store.lockFile).mode & 0o777, 0o600);
+});
+
+test("lease nonce is rechecked before publication and foreign locks are never unlinked", async (t) => {
+	let sabotage = false;
+	const { store } = fixture(t, { fault: (point) => { if (sabotage && point === "before-replace") writeFileSync(store.lockFile, JSON.stringify({ nonce: "foreign", pid: 1 })); } }); store.acquire();
+	await store.createPlan(source); const before = readFileSync(store.stateFile, "utf8"); sabotage = true;
+	await assert.rejects(store.createWork({ title: "Lost writer" }), /nonce\/ownership changed/); assert.equal(readFileSync(store.stateFile, "utf8"), before);
+	await assert.rejects(store.release(), /nonce\/ownership changed/); assert.equal(JSON.parse(readFileSync(store.lockFile, "utf8")).nonce, "foreign");
+});
+
+test("publication rechecks cancellation/editor guard without a partial save", async (t) => {
+	let blocked = false, sabotage = false;
+	const { store } = fixture(t, { guard: () => { if (blocked) throw new Error("editor/cancellation changed"); }, fault: (point) => { if (sabotage && point === "before-replace") blocked = true; } }); store.acquire();
+	await store.createPlan(source); const before = readFileSync(store.stateFile, "utf8"); sabotage = true;
+	await assert.rejects(store.createWork({ title: "Late cancellation" }), /editor\/cancellation changed/); assert.equal(readFileSync(store.stateFile, "utf8"), before);
+});
+
+for (const segment of [".pi", ".pi/pi-pair", ".pi/pi-pair/v2"]) test(`symlinked storage directory ${segment} fails without escaping the canonical project`, async (t) => {
+	const { root, store } = fixture(t); const outside = join(root, "outside"); mkdirSync(outside);
+	const parts = segment.split("/"); if (parts.length > 1) mkdirSync(join(root, ...parts.slice(0, -1)), { recursive: true });
+	symlinkSync(outside, join(root, segment));
+	assert.throws(() => store.inspect(), /Unsafe workspace directory/); assert.throws(() => store.acquire(), /Unsafe workspace directory/);
+	assert.deepEqual(readdirSync(outside), []);
+});
+
+test("state-file symlinks and replaced storage targets fail closed", async (t) => {
+	const { root, store } = fixture(t); store.acquire(); await store.createPlan(source);
+	const original = readFileSync(store.stateFile, "utf8"), outside = join(root, "outside.json"); writeFileSync(outside, original);
+	unlinkSync(store.stateFile); symlinkSync(outside, store.stateFile);
+	assert.throws(() => store.inspect(), /Unsafe workspace file/); await assert.rejects(store.createWork({ title: "No escape" }), /Unsafe workspace file/); assert.equal(readFileSync(outside, "utf8"), original);
+	unlinkSync(store.stateFile); writeFileSync(store.stateFile, original);
+	renameSync(store.dir, `${store.dir}-moved`); mkdirSync(store.dir); writeFileSync(store.lockFile, "{}");
+	await assert.rejects(store.createWork({ title: "No target refresh" }), /storage target changed/);
+	renameSync(store.dir, `${store.dir}-foreign`); renameSync(`${store.dir}-moved`, store.dir);
+});

@@ -18,4 +18,16 @@ export const lessonDepth = (settings: Settings): "lesson" | "deep" | undefined =
 export const defaultSettings = (): Settings => ({ driver: "model", learning: "off", help: "hints", pauses: "small", create: "asked", run: "handback" });
 
 /** Before implementation (TDD) fixes running to after each change while selected; the saved choice returns when it is not. */
-export const effectiveRun = (settings: Settings): Settings["run"] => settings.create === "tdd" ? "each" : settings.run;
+export const effectiveRun = (settings: Pick<Settings, "create" | "run">): Settings["run"] => settings.create === "tdd" ? "each" : settings.run;
+
+/** Fresh Work profile. Driver and optional learning are independent; hidden choices remain saved. */
+export const profileSchema = Type.Object({
+	driver: settingsSchema.properties.driver,
+	learning: Type.Object({ enabled: Type.Boolean(), approach: Type.Union([Type.Literal("explain"), Type.Literal("checked")]) }, { additionalProperties: false }),
+	help: settingsSchema.properties.help,
+	pauses: settingsSchema.properties.pauses,
+	create: settingsSchema.properties.create,
+	run: settingsSchema.properties.run,
+}, { additionalProperties: false });
+export type Profile = Static<typeof profileSchema>;
+export const defaultProfile = (): Profile => ({ driver: "model", learning: { enabled: false, approach: "explain" }, help: "hints", pauses: "small", create: "asked", run: "handback" });
