@@ -6,10 +6,14 @@ in Pi. This add-on does not use or require `pi.el`.
 
 ## Setup
 
-Requires Emacs 29.1+, Ghostel 0.59.0+ with its working native module, and Pi with
-the pi-pair extension installed. Keep your existing Ghostel/Evil configuration.
+Requires Emacs 29.1+ with dynamic module support, Ghostel 0.59.0+, and Pi with
+the pi-pair extension installed. Pair arranges a missing native module on first
+launch using Ghostel's setup. Keep your existing Ghostel/Evil configuration.
 
-Put this in Doom's `config.el` (adjust the checkout path):
+Install the backend using the [root instructions](../../README.md#install).
+All four Lisp libraries are also included in the backend npm artifact; a
+checkout is not required when using that installed package. Put this in Doom's
+`config.el` (adjust the path to your checkout or installed backend):
 
 ```elisp
 (add-to-list 'load-path "/absolute/path/to/pi-pair/editors/emacs")
@@ -30,13 +34,40 @@ adapter is already loaded, restart Emacs; `/reload` reloads Pi, not Lisp.
 Install all four libraries together: `pi-pair-terminal.el`, `pi-pair-bridge.el`,
 `pi-pair-code.el`, `pi-review.el`.
 
+### First-launch native module
+
+`M-x pi-pair` checks the local project and Pi executable before preparing Ghostel.
+If its native module is missing, Pair invokes Ghostel 0.59.0's own setup path
+before creating a Pair buffer, bridge listener or launch credentials. With
+Ghostel's default `ghostel-module-auto-install` value of `ask`, choose download,
+compile or skip in Ghostel's prompt. Successful setup continues into Pair; a
+working module does not need this extra setup step.
+
+Pair honours Ghostel's `download`, `compile` and nil settings too; it does not
+change your configuration, choose binaries/URLs, or implement another downloader.
+Downloads depend on Ghostel's available platform releases; compiling requires
+Ghostel's build prerequisites, including Zig. Loading `pi-pair-terminal` alone
+never starts setup, downloads anything or launches Pi.
+
+If you skip, cancel or setup fails, no Pair terminal or listener is started.
+Setup errors retain the underlying detail and recovery instructions; fix the
+reported prerequisite and retry `M-x pi-pair`. Normal `C-g` cancellation is
+preserved; retry the same command when you are ready.
+For manual setup, use `M-x ghostel-download-module`, or
+`M-x ghostel-module-compile` and wait for the build to finish, then retry.
+Emacs without dynamic module support needs a module-enabled build. An older
+Ghostel lacking the setup API needs updating. Follow Ghostel's restart advice
+if you replace a native module already loaded into Emacs; Pair never restarts
+Emacs or reinstalls the Ghostel package for you.
+
 ## Keys and the Emacs leader
 
-Pair terminals open in Pi's prompt, ready to type. **`i`** returns to that prompt
-from navigation; **Shift+Esc** returns to Pair navigation, keeping the unsent draft. Sending keeps prompt focus until Shift+Esc. The prompt stays the same size,
-but its text/borders are muted and its cursor highlight disappears while Pair
-owns the keys. Pair stays fully coloured while composing. Plain Escape retains
-Pi's stop/cancel behaviour.
+Pair opens in navigation. **`i`** enters the prompt;
+**Esc / Shift+Esc** returns to navigation, keeping the unsent draft.
+Sending keeps prompt focus. In navigation, Escape goes back without
+aborting the model. **Ctrl+C** stops active work and returns to the prompt without
+clearing its draft or exiting Pair; modal and text-selection controls keep their
+own handling. Stopped/hidden Pair leaves native Pi keys alone.
 
 In Pair navigation, Emacs intercepts its leader **before** Ghostel forwards input:
 **SPC** by default, or Doom's configured `doom-leader-key`. This reuses Doom's
@@ -92,6 +123,14 @@ only; remote/TRAMP launches are not supported. Secure randomness currently uses
 `node --test test/emacs.test.ts` runs real Emacs against the Node bridge client,
 without a model or pi.el. It checks authentication/root scope, dirty aliases,
 snapshots, cancellation/close identities, session replacement and launch cleanup.
-The Ghostel launch seam is stubbed in batch; these checks do **not** establish
-actual Doom/graphical rendering or native-module startup. Batch checks cover
-navigation-only leader keymaps, custom leaders, source return and session switching.
+The Ghostel setup/launch seams are stubbed in batch. Eight first-launch checks
+cover an existing module, setup success, skip/policy preservation, failed or
+cancelled setup followed by retry, unavailable APIs/prerequisites, library loading
+without setup, and subsequent launches. They assert no Pair resources or source
+changes on failure. Other batch checks cover navigation-only leader keymaps,
+custom leaders, source return and session switching.
+
+These checks do **not** establish real native-module installation, actual
+Doom/graphical rendering or live editor acceptance. See the
+[acceptance record](../../docs/acceptance.md) for separately recorded results and
+remaining walkthroughs.

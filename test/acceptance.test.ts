@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { backgroundAnsi, foregroundAnsi, rgbColor } from "@earendil-works/pi-tui";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
-import { addTasks, findTask, writeTask } from "../src/core/plan.ts";
+import { addTasks, approveTask, findTask, writeTask } from "../src/core/plan.ts";
 import * as store from "../src/core/store.ts";
 import { painter, SPIN } from "../src/view/paint.ts";
 
@@ -89,31 +89,85 @@ test("a connection error over Other preserves both the question and the unsent a
 	assert.deepEqual(h.errors, []);
 });
 
-test("approved is green, For the model is collapsed, and Tab—not Enter—expands research and implementation", async (t) => {
-	const h = await harness(t, { place: "plan" });
+test("approved is green, and research and implementation brief expand independently with Tab or a click—not Enter", async (t) => {
+	const h = await harness(t, { place: "plan" }), research = "Reuse the saved adapter finding.";
+	const plan = h.plan(); store.savePlan(h.cwd, "plan:flow", approveTask(writeTask(plan, "1", { research }), "1"), plan.revision);
+	const before = h.plan();
 	assert.ok(h.draw().join("\n").includes(h.theme.fg("success", "◆ approved · ready to work")));
-	h.click("1  First"); assert.match(h.text(), /For the model/); assert.doesNotMatch(h.text(), /Brief 1/);
-	h.key(KEY.enter); assert.doesNotMatch(h.text(), /Brief 1/);
-	h.key(KEY.tab); assert.match(h.text(), /Brief 1/);
-	h.key(KEY.tab); assert.doesNotMatch(h.text(), /Brief 1/);
+	h.click("1  First"); assert.match(h.text(), /Research.*saved/); assert.match(h.text(), /Implementation brief.*saved/);
+	assert.doesNotMatch(h.text(), /For the model|Reuse the saved adapter finding|Brief 1/);
+	h.key(KEY.enter); assert.doesNotMatch(h.text(), /Reuse the saved adapter finding/);
+	h.key(KEY.tab); assert.match(h.text(), /Reuse the saved adapter finding/); assert.doesNotMatch(h.text(), /Brief 1/);
+	h.key(KEY.tab); h.key(KEY.down); h.key(KEY.enter); assert.doesNotMatch(h.text(), /Brief 1/);
+	h.key(KEY.tab); assert.match(h.text(), /Brief 1/); assert.doesNotMatch(h.text(), /Reuse the saved adapter finding/);
+	h.click("Research"); assert.match(h.text(), /Reuse the saved adapter finding/); assert.match(h.text(), /Brief 1/);
+	h.click("Implementation brief"); assert.match(h.text(), /Reuse the saved adapter finding/); assert.doesNotMatch(h.text(), /Brief 1/);
+	assert.deepEqual(h.plan(), before); assert.deepEqual(h.errors, []);
 });
 
-test("approval animates in For the model even before delivery, explains the wait, and replaces the loader with the collapsed brief", async (t) => {
+test("research-only drafts show a pending brief, and missing research is explicit", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] }), research = "An investigation already completed.";
+	let plan = h.plan(); store.savePlan(h.cwd, "plan:flow", writeTask(plan, "1", { research, brief: "" }), plan.revision);
+	h.click("1  First"); assert.match(h.text(), /Research.*saved/); assert.match(h.text(), /Implementation brief.*pending approval/);
+	h.click("Research"); assert.match(h.text(), /An investigation already completed/);
+	assert.equal(h.state.contracts.length, 0, "reading research does not request a brief");
+	h.click("Next task"); assert.match(h.text(), /Research.*none saved/); assert.match(h.text(), /Implementation brief.*saved/);
+	plan = h.plan(); store.savePlan(h.cwd, "plan:flow", writeTask(plan, "2", { brief: "" }), plan.revision);
+	assert.match(h.text(), /Research.*none saved/); assert.match(h.text(), /Implementation brief.*pending approval/);
+	assert.doesNotMatch(h.text(), /For the model/); assert.deepEqual(h.errors, []);
+});
+
+test("approval animates only the implementation brief while saved research remains readable", async (t) => {
 	let entered!: () => void, release!: () => void;
 	const waiting = new Promise<void>((resolve) => { entered = resolve; }), gate = new Promise<void>((resolve) => { release = resolve; });
 	const h = await harness(t, { place: "plan", approved: [], extensions: [(pi) => { pi.on("before_agent_start", async () => { entered(); await gate; }); }] });
-	h.click("1  First"); h.state.script = [[call("brief", "pair_plan_write", { kind: "task", id: "1", brief: "A newly built brief." })]];
+	const research = "Reuse this saved finding without investigating again.", plan = h.plan();
+	store.savePlan(h.cwd, "plan:flow", writeTask(plan, "1", { research, brief: "" }), plan.revision);
+	h.click("1  First"); h.click("Research"); h.state.script = [[call("brief", "pair_plan_write", { kind: "task", id: "1", brief: "A newly built brief." })]];
 	h.click("Approve");
 	try {
 		await waiting;
 		const before = h.text(), renders = h.state.renders;
-		assert.match(before, /For the model.*building/); assert.match(before.split("\n").map((line) => line.split("│")[0]).join(" ").replace(/\s+/g, " "), /answers, research and conversation/);
+		assert.match(before, /Research.*saved/); assert.match(before, /Reuse this saved finding without investigating again/);
+		assert.match(before, /Implementation brief.*building/); assert.match(before.split("\n").map((line) => line.split("│")[0]).join(" ").replace(/\s+/g, " "), /answers, saved research and conversation/);
+		h.click("Research"); assert.doesNotMatch(h.text(), /Reuse this saved finding without investigating again/);
+		h.click("Research"); assert.match(h.text(), /Reuse this saved finding without investigating again/);
 		assert.ok([...SPIN].every((ch) => !h.text().split("\n").slice(0, 3).join("").includes(ch)), "no redundant header spinner");
 		await new Promise((resolve) => setTimeout(resolve, 160));
 		assert.ok(h.state.renders > renders, "pending delivery requests animated redraws"); assert.notEqual(h.text(), before);
 	} finally { release(); await h.turn(); }
 	assert.equal(h.result("brief").isError, false);
-	assert.doesNotMatch(h.text(), /building|A newly built brief/); assert.match(h.text(), /For the model/);
+	assert.doesNotMatch(h.text(), /building|A newly built brief/); assert.match(h.text(), /Implementation brief.*saved/);
+	assert.match(h.text(), /Reuse this saved finding without investigating again/);
+	h.click("Implementation brief"); assert.match(h.text(), /A newly built brief/);
+	assert.equal(findTask(h.plan(), "1")!.research, research);
+	assert.deepEqual(h.errors, []);
+});
+
+test("queued approval keeps saved details readable and its brief status belongs only to the queued task", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	let plan = writeTask(h.plan(), "1", { research: "First task findings." });
+	plan = writeTask(plan, "2", { research: "Second task findings." });
+	store.savePlan(h.cwd, "plan:flow", plan, plan.revision);
+	h.click("1  First");
+	const discussing = h.block("release", [said("Discussion finished.")]);
+	const building = h.block("release", [call("queued-brief", "pair_plan_write", { kind: "task", id: "2", brief: "The queued implementation brief." })]);
+	h.state.script = [discussing.step, building.step];
+	const running = h.session.prompt("Discuss the first task");
+	try {
+		await discussing.entered; h.click("Next task"); h.click("Research"); h.click("Approve");
+		assert.match(h.text(), /Implementation brief.*queued/); assert.doesNotMatch(h.text(), /Implementation brief.*building/);
+		assert.match(h.text(), /Second task findings/);
+		h.click("Implementation brief"); assert.match(h.text(), /Brief 2/);
+		h.click("Next task"); assert.match(h.text(), /Implementation brief.*saved/); assert.doesNotMatch(h.text(), /Implementation brief.*queued|Second task findings|Brief 2/);
+		h.click("Research"); assert.match(h.text(), /First task findings/);
+		h.click("Next task"); assert.match(h.text(), /Second task findings/); assert.match(h.text(), /Brief 2/);
+		discussing.release(); await building.entered;
+		assert.match(h.text(), /Implementation brief.*building/); assert.match(h.text(), /Second task findings/);
+	} finally { discussing.release(); building.release(); await running; await h.turn(); }
+	assert.equal(h.result("queued-brief").isError, false);
+	assert.equal(findTask(h.plan(), "2")!.research, "Second task findings.");
+	assert.match(h.text(), /Implementation brief.*saved/); assert.doesNotMatch(h.text(), /Implementation brief.*building|Implementation brief.*queued/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -181,7 +235,7 @@ test("ordinary questions on an approved task say working, not building, and repl
 	const block = h.block("release", [said("An answer to the new question.")]);
 	h.state.script = [block.step]; const running = h.session.prompt("Another question about this approved task");
 	try {
-		await block.entered; assert.match(h.text(), /working/); assert.doesNotMatch(h.text(), /building the task|For the model.*building/);
+		await block.entered; assert.match(h.text(), /working/); assert.doesNotMatch(h.text(), /building brief|Implementation brief.*building/);
 		h.key("w");
 	} finally { block.release(); await running; await h.turn(); }
 	assert.doesNotMatch(h.text().split("\n").at(-1)!, /The model replied|An answer|Task 1/);

@@ -82,6 +82,24 @@ test("task footers wrap within narrow terminals and PageDown scrolls text withou
 	assert.deepEqual(h.errors, []);
 });
 
+test("expanded research and implementation brief wrap within narrow task panes without moving navigation", async (t) => {
+	const h = await harness(t, { place: "plan" }), plan = h.plan();
+	store.savePlan(h.cwd, "plan:flow", writeTask(plan, "1", {
+		research: "Saved finding: café 界🙂 ".repeat(12), brief: "Implementation steps: verify the adapter. ".repeat(10),
+	}), plan.revision);
+	h.click("1  First"); h.click("Implementation brief"); h.click("Research");
+	assert.match(h.text(), /Saved finding/); assert.match(h.text(), /Implementation steps/);
+	for (const width of [38, 42, 64, 80, 130]) for (const height of [12, 16, 30]) {
+		h.resize(height); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n");
+		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
+		assert.match(text, /Next task/); assert.match(text, /Back/);
+	}
+	h.resize(24); h.draw(); const footer = footerAt(h);
+	h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });
+	assert.match(h.text(), /Implementation steps/); assert.equal(footerAt(h), footer);
+	assert.deepEqual(h.errors, []);
+});
+
 test("live model questions use the fixed dock and release its space after answering", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First"); h.resize(24);
 	h.state.script = [[call("waiting", "pair_ask", { questions: [{ label: "Decision", question: "Keep this live question pinned?", options: ["Yes", "No"] }] })]];

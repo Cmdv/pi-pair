@@ -1,5 +1,5 @@
 /** Plan's list, task cards, and the task's text beside its conversation. */
-import { approved, changedSinceApproval, findTask, modelText, openQuestions, paragraphs, stateOf, type Task } from "../core/plan.ts";
+import { approved, changedSinceApproval, findTask, openQuestions, paragraphs, stateOf, type Task } from "../core/plan.ts";
 import { SPIN, W, wave, spread, wrap, safeText, type Status } from "./paint.ts";
 import { Sheet, back, cards, chips, section, statusText } from "./shared.ts";
 import { isOn, readOnlyPlan, showsItem, type Ctx, type Nav } from "./state.ts";
@@ -10,7 +10,7 @@ export function taskStatus(c: Ctx, task: Task): Status {
 	const run = c.shell.runs.serving ?? c.shell.runs.pending[0], queued = c.shell.queue.items.filter((item) => item.task === task.id || item.home.key === `task:${task.id}`).length;
 	const drafting = stateOf(task) === "drafting", planning = run?.purpose === "plan";
 	if (run?.open && run.scope.task === task.id && (!planning || !run.planWritten.has(task.id))) return {
-		glyph: planning ? wave(c.s.frame) : SPIN[c.s.frame % 10], word: `${run.scope.step === "approve" ? "building task" : drafting ? "drafting" : "working"}${queued ? ` · ⏳ ${queued} queued` : ""}`, tone: "warning" };
+		glyph: planning ? wave(c.s.frame) : SPIN[c.s.frame % 10], word: `${run.scope.step === "approve" ? "building brief" : drafting ? "drafting" : "working"}${queued ? ` · ⏳ ${queued} queued` : ""}`, tone: "warning" };
 	if (drafting && run?.open && planning && run.scope.subject === c.shell.subject && (!run.scope.task || run.scope.task === task.id)) return { glyph: wave(c.s.frame), word: "drafting", tone: "warning" };
 	if (queued) return { glyph: "⏳", word: `${queued} queued`, tone: "warning" };
 	if (c.s.unread.has(`task:${task.id}`)) return { glyph: "●", word: "new reply", tone: "notice" };
@@ -59,13 +59,17 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	if (!task.text) sheet.add([` ${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""]);
 	const preparing = [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.task === task.id && run.scope.step === "approve");
 	const queuedApproval = shell.queue.items.some((item) => item.task === task.id && item.approval);
-	if (preparing || queuedApproval) {
-		sheet.add([section(c, "For the model", `${preparing ? wave(s.frame) : "⏳"} ${preparing ? "building" : "queued"}`),
-			...wrap(p.fg("muted", "Building the rest of this task from your answers, research and conversation."), lw - 4).map((line) => `   ${line}`), ""]);
-	} else if (modelText(task)) {
-		const id = `brief:${task.id}`, expanded = s.open.has(id);
-		sheet.add([` ${p.fg(isOn(c, id) ? "focus" : "muted", expanded ? "▾" : "▸")} ${p.bold(p.fg("accent", "For the model"))} ${p.fg("dim", "⇥ research & implementation")}`,
-			...(expanded ? wrap(p.fg("muted", safeText(modelText(task))), lw - 4).map((line) => `   ${line}`) : []), ""], id, undefined, () => nav.toggle(id));
+	const briefStatus = preparing ? `${wave(s.frame)} building` : queuedApproval ? "⏳ queued" : task.brief ? "saved" : "pending approval";
+	for (const [key, title, text, status] of [
+		["research", "Research", task.research, task.research ? "saved" : "none saved"],
+		["brief", "Implementation brief", task.brief, briefStatus],
+	] as const) {
+		const id = `${key}:${task.id}`, expanded = s.open.has(id);
+		const heading = text ? ` ${p.fg(isOn(c, id) ? "focus" : "muted", expanded ? "▾" : "▸")} ${p.bold(p.fg("accent", title))} ${p.fg("dim", `${status} · ⇥ ${expanded ? "collapse" : "expand"}`)}` : section(c, title, status);
+		sheet.add([...wrap(heading, lw - 1),
+			...(text && expanded ? wrap(p.fg("muted", safeText(text)), lw - 4).map((line) => `   ${line}`) : []),
+			...(key === "brief" && (preparing || queuedApproval) ? wrap(p.fg("muted", `${preparing ? "Building" : "Queued to build"} the implementation brief using your answers, saved research and conversation.`), lw - 4).map((line) => `   ${line}`) : []), ""],
+			text ? id : undefined, undefined, text ? () => nav.toggle(id) : undefined);
 	}
 	if (readOnly && task.questions.length) sheet.add([section(c, "Questions & answers"), "",
 		...task.questions.flatMap((q) => [...wrap(p.bold(p.fg("text", safeText(`${q.id} · ${q.q}`))), lw - 4).map((line) => `  ${line}`),

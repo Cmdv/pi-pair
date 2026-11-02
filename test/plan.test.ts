@@ -75,6 +75,21 @@ test("malformed saved plans are rejected instead of conferring task authority", 
 	assert.equal(openQuestions(findTask(drafted(), "1")!).length, 2);
 });
 
+test("task text and generated Markdown name research and implementation brief separately", () => {
+	for (const research of ["", "Saved findings."]) for (const brief of ["", "Do the implementation."]) {
+		const plan = writeTask(outline(), "1", { text: "Task outcome.", research, brief }), before = structuredClone(plan);
+		const task = findTask(plan, "1")!, text = taskText(task), md = markdown(plan), details = modelText(task);
+		for (const output of [text, md, details]) {
+			assert.doesNotMatch(output, /For the model/i);
+			assert.equal(output.includes(research || "Research:"), !!research);
+			assert.equal(output.includes(brief || "Implementation brief:"), !!brief);
+		}
+		assert.equal(/^Research:$/m.test(text), !!research); assert.equal(/^### Research$/m.test(md), !!research);
+		assert.equal(/^Implementation brief:$/m.test(text), !!brief); assert.equal(/^### Implementation brief$/m.test(md), !!brief);
+		assert.deepEqual(plan, before, "labels do not change saved task content or approval");
+	}
+});
+
 test("task research survives rewrites and persistence, reaches implementation context, and is covered by approval", () => {
 	const notes = "src/flow.ts owns the flow. The adapter already handles retries. npm test passed while investigating.";
 	let plan = writeTask(ready(), "1", { research: notes });

@@ -154,12 +154,28 @@ checkpoint is not a task handback.
 - Review dialogs use the same completion/continue eligibility. No completion or
   close/reopen action is offered while a run is active or queued.
 
+## Plan task details
+
+Task pages show **Research** and **Implementation brief** as separate sections.
+Saved sections start collapsed; Tab or a click expands each independently. Enter
+on a section does not expand it or start work. Missing research says **none
+saved**; a missing brief says **pending approval**. Approving task text generates
+its implementation brief using the recorded answers, saved research and
+conversation; it does not replace the research.
+
+Only the Implementation brief section shows **queued** or **building** during
+approval. Saved research remains readable and independently expandable throughout.
+When generation finishes, the brief shows **saved** and is available to expand.
+Generated plan Markdown and task text use the same Research and Implementation
+brief headings.
+
 ## Attached plan browsing
 
 Once a plan is used by Work, its existing content is read-only. Plan and task
 screens retain the goal, task list, task text, saved questions/answers, expandable
-model brief, Next task/Back navigation, and Show file. They do not offer Ask,
-Answer, Approve, Start work, editing, deletion or plan close/reopen controls.
+Research and Implementation brief sections, Next task/Back navigation, and Show
+file. They do not offer Ask, Answer, Approve, Start work, editing, deletion or plan
+close/reopen controls.
 The normal prompt routes to ordinary Chat, with no planning-tool authority.
 **Back to work** returns to the existing Work view without starting another turn.
 

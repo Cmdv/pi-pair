@@ -13,7 +13,7 @@ editor reply composer.
   SSH, WSL, dev containers, browser and virtual workspaces are unsupported.
 - A trusted workspace with a local folder.
 - An external [Pi installation](https://pi.dev/docs/latest/quickstart) and the
-  Pair backend installed/enabled separately. This checkout targets Pi **1.3.0**;
+  Pair backend installed/enabled separately. This checkout targets Pi **1.4.0**;
   the companion bundles no agent, credentials, permission package or installer.
 - On macOS, `terminal.integrated.macOptionIsMeta` enables Pi's Alt shortcuts.
   **Pi Pair: Start** offers to enable it; nothing changes without your consent.
@@ -52,10 +52,12 @@ not in the bottom terminal panel. Its title shows the resolved Pi version, not a
 compatibility guarantee. The launcher passes `--pair`; it never types a command
 or prompt into a terminal draft, parses terminal output or starts a second agent.
 
-Pair opens ready to type. **Shift+Esc** returns to Pair navigation without losing
-the draft; **i** returns to the prompt. The modified Escape binding applies only
-to this companion's terminals. Plain terminal Escape retains Pi's stop/cancel
-behaviour; other terminals are unchanged.
+Pair opens in navigation. **i** enters the prompt; **Esc / Shift+Esc** returns
+to navigation without losing the draft. In navigation, Escape goes back
+without aborting the model; **Ctrl+C** stops active work and returns to the
+prompt without clearing its draft or exiting Pair. Modal/text-selection controls
+keep their own handling. The modified Escape binding applies only to this
+companion's terminals; stopped/hidden Pair and other terminals retain native keys.
 
 Passive source opening, highlights and diff previews preserve terminal focus.
 Explicit navigation from Pi's Notes uses `open_location` to focus the current
@@ -150,4 +152,6 @@ assumptions, so it is not retained as a misleading acceptance command.
 
 Full live Pi/editor/model, current permission and native-platform acceptance
 remains Stage 6, separate from implementation completion. Source/diff smoke and
-package inspection are not substitutes for that walkthrough.
+package inspection are not substitutes for that walkthrough. See the
+[acceptance record](../../docs/acceptance.md) for exact artifacts, environments,
+commands and unperformed/blocked steps.

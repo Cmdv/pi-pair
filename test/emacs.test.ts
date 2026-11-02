@@ -18,13 +18,14 @@ function hasEmacs() {
 	return process.platform !== "win32" && !!match && (+match[1] > 29 || +match[1] === 29 && +match[2] >= 1);
 }
 
-test("Emacs review ownership, navigation-only leader and existing-terminal switching", (t) => {
+test("Emacs review ownership, first-launch setup, navigation-only leader and terminal switching", (t) => {
 	if (!hasEmacs()) { t.skip("requires Emacs 29.1+ on macOS/Linux"); return; }
 	const result = spawnSync(emacs, ["-Q", "--batch", "-L", addon,
 		"-l", fileURLToPath(new URL("./emacs-review.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-review-bridge.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-bridge-filter.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-focus.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-setup.el", import.meta.url)),
 		"-f", "ert-run-tests-batch-and-exit"], { encoding: "utf8", timeout: 15000 });
 	assert.equal(result.status, 0, result.stdout + result.stderr);
 });

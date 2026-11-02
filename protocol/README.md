@@ -200,4 +200,9 @@ Existing deterministic checks exercise the real authenticated transport and
 retained method composition with mocked editor APIs. The isolated VS Code
 `check:editor`/`check:vsix` smoke uses a credential-free Pi stub. Neither artifact
 inspection nor mocked checks establish full native Pi/editor/model/permission
-acceptance; that walkthrough belongs to Stage 6.
+acceptance. The [Stage 6 acceptance record](../docs/acceptance.md) lists actual
+artifacts, environments and results separately from unperformed walkthroughs.
+The backend npm package ships the runtime contract and four Emacs libraries;
+the VS Code companion is distributed separately as a VSIX. Loading either
+component is not implicit Pair start: ordinary Pi stays off, the launchers use
+`--pair`, and `/pair:start` / `/pair:stop` control Pair's explicit lifecycle.

@@ -10,14 +10,30 @@
   "pi": {
     "extensions": ["./src/index.ts"]
   },
-  "files": ["src/", "protocol/", "editors/", "docs/", "README.md", "LICENSE"],
+  "files": [
+    "src/",
+    "protocol/",
+    "editors/emacs/pi-pair-terminal.el",
+    "editors/emacs/pi-pair-bridge.el",
+    "editors/emacs/pi-pair-code.el",
+    "editors/emacs/pi-review.el",
+    "editors/emacs/README.md",
+    "editors/vscode/README.md",
+    "editors/zed/README.md",
+    "docs/permissions.md",
+    "docs/work-ui.md",
+    "docs/learning-memory.md",
+    "docs/acceptance.md",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node --test test/*.test.ts",
     "check": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "1.3.0",
-    "@earendil-works/pi-tui": "1.3.0",
+    "@earendil-works/pi-coding-agent": "1.4.0",
+    "@earendil-works/pi-tui": "1.4.0",
     "typebox": "*"
   },
   "dependencies": {
@@ -26,8 +42,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.3.0",
-    "@earendil-works/pi-tui": "1.3.0",
+    "@earendil-works/pi-coding-agent": "1.4.0",
+    "@earendil-works/pi-tui": "1.4.0",
     "@types/node": "22.19.19",
     "@types/vscode": "1.140.0",
     "typebox": "1.3.27",

@@ -6,6 +6,7 @@
 (require 'project)
 (require 'pi-pair-bridge)
 (declare-function ghostel-exec "ghostel" (buffer program &optional args identity))
+(declare-function ghostel--load-module "ghostel-module-install" (&optional prompt-user))
 (declare-function evil-insert-state "evil-states" (&optional arg))
 (declare-function which-key-add-keymap-based-replacements "which-key" (keymap key replacement &rest more))
 (defvar doom-leader-key)
@@ -102,26 +103,49 @@ text while composing or answering a Pi dialog."
   (pi-pair-bridge-stop pi-pair-terminal--bridge)
   (setq pi-pair-terminal--bridge nil))
 
+(defun pi-pair-terminal--prepare-ghostel ()
+  "Arrange Ghostel's native module before allocating Pair launch resources."
+  (unless (and (require 'ghostel nil t) (fboundp 'ghostel-exec))
+    (user-error "Install or update Ghostel to 0.59.0 or newer, then retry M-x pi-pair"))
+  (unless (fboundp 'ghostel--new)
+    (unless (fboundp 'module-load)
+      (user-error "Ghostel needs Emacs with dynamic module support; use a module-enabled Emacs, then retry M-x pi-pair"))
+    (unless (fboundp 'ghostel--load-module)
+      (user-error "Update Ghostel to 0.59.0 or newer with native module setup support, then retry M-x pi-pair"))
+    ;; This is Ghostel 0.59.0's own interactive setup path, also used by
+    ;; `ghostel-exec'. It honours ghostel-module-auto-install and owns the
+    ;; download/build, platform and version decisions. Never override it.
+    (condition-case err
+        (ghostel--load-module t)
+      (error
+       (user-error "Ghostel module setup failed: %s; fix Ghostel setup, then retry M-x pi-pair"
+                   (error-message-string err))))
+    (unless (fboundp 'ghostel--new)
+      (user-error "Ghostel native module is not ready; run M-x ghostel-download-module or M-x ghostel-module-compile, then retry M-x pi-pair"))))
+
 ;;;###autoload
 (defun pi-pair (&optional directory)
   "Launch Pi in a fresh Ghostel terminal for DIRECTORY or the current project.
-With a prefix argument, choose the directory. Pair's UI and decisions stay
-in Pi; Emacs only displays source, snapshots and unsaved-buffer state."
+With a prefix argument, choose the directory. Missing native modules use
+Ghostel's setup before launch. Pair's UI and decisions stay in Pi; Emacs
+only displays source, snapshots and unsaved-buffer state."
   (interactive (list (when current-prefix-arg (read-directory-name "Pair project: "))))
-  (require 'ghostel)
-  (unless (fboundp 'ghostel-exec) (user-error "Update Ghostel to 0.59.0 or newer"))
   (when (featurep 'pi-pair) (user-error "Remove the old pi.el Pair add-on and restart Emacs"))
   (unless (and (stringp pi-pair-command) (cl-every #'stringp pi-pair-arguments)) (user-error "Invalid Pi command or arguments"))
   (let* ((project (and (not directory) (project-current nil)))
-         (root (file-name-as-directory (file-truename (or directory (and project (project-root project)) default-directory))))
+         (root (or directory (and project (project-root project)) default-directory))
          (program (executable-find (substitute-in-file-name pi-pair-command)))
          (process-environment (copy-sequence process-environment))
          (source (or pi-pair-terminal--source (current-buffer)))
-         (buffer (generate-new-buffer (format "*Pair %s*" (file-name-nondirectory (directory-file-name root)))))
-         bridge started)
+         buffer bridge started)
+    (when (file-remote-p root) (user-error "Pair needs a local project"))
+    (setq root (file-name-as-directory (file-truename root)))
+    (unless (file-directory-p root) (user-error "Pair root is not a directory"))
+    (unless program (user-error "Cannot find Pi; set pi-pair-command to its executable path"))
+    (pi-pair-terminal--prepare-ghostel)
     (unwind-protect
         (progn
-          (unless program (user-error "Cannot find Pi; set pi-pair-command to its executable path"))
+          (setq buffer (generate-new-buffer (format "*Pair %s*" (file-name-nondirectory (directory-file-name root)))))
           (setq bridge (pi-pair-bridge-start root buffer))
           (setenv "PI_PAIR_EDITOR" nil)
           (setenv "PI_PAIR_BRIDGE_ENDPOINT" (pi-pair-bridge-endpoint bridge))

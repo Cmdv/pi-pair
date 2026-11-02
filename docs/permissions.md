@@ -322,9 +322,11 @@ Pi owns a native dialog; the native dialog/loader still controls its redraws.
 
 ## Editor-preview failures
 
-For the intermittent Emacs/Ghostel edit-review freeze, see the
-[retry checklist, one-line probe, and investigation notes](permission-freeze.md).
-The cause is not yet confirmed.
+An intermittent Emacs/Ghostel edit-review freeze remains under investigation;
+its cause is not confirmed. If a prompt stalls, avoid repeatedly pressing Enter
+or disabling save guards. Record sanitized review timings and which pane had
+focus. The [acceptance record](acceptance.md) keeps this separate from passing
+automated checks; local investigation notes are not part of the npm artifact.
 
 The editor's diff is a visual copy, not an approval authority. When it opens,
 permission and review dialogs show the file summary and choices without duplicating
