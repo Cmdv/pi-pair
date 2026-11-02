@@ -1,4 +1,4 @@
-/** A plan: its goal and its tasks, as plan.json holds them. Pure functions; saving is store.ts.
+/** A plan: its goal and its tasks. Pure functions; canonical saving is workspace-store.ts.
  * A task is one text the model refines with you, the questions still open, your answers, and once approved what the model
  * needs to do it (its brief), with research retained from drafting. Approval is derived: its name, text, answers, research and brief hash to what
  * you approved. Your answers are yours: a model write can refresh or withdraw an open question, never change an answered one. */

@@ -118,8 +118,9 @@ command. VS Code source focus uses `open_location`.
   or restore disposed presentations. Trust, ownership and source guards remain
   independent of UI removal. Opening or closing a view is never approval.
 
-Notes, checks, Done/Dismiss, discussion drafts and lesson progression belong to
-Pi's Notes/Learn views and Pair-owned history. No editor-side history store or
+Notes, checks, Done/Dismiss, discussion drafts and personal path progression belong
+to Pi's Work-owned Notes/Learning panels and Pair-owned history. Learning works
+under either driver; browsing a Plan/task never starts implementation. No editor-side history store or
 comment/reply interface is needed. Source presentation failures fall back to
 textual locations in Pi; they do not manufacture fresh-read proof or permission.
 
@@ -151,7 +152,8 @@ runner also depended on a removed backend and external permission-package
 assumptions, so it is not retained as a misleading acceptance command.
 
 Full live Pi/editor/model, current permission and native-platform acceptance
-remains Stage 6, separate from implementation completion. Source/diff smoke and
+remains separately pending in the current evidence ledger, not implied by root
+suite success or implementation completion. Source/diff smoke and
 package inspection are not substitutes for that walkthrough. See the
 [acceptance record](../../docs/acceptance.md) for exact artifacts, environments,
 commands and unperformed/blocked steps.

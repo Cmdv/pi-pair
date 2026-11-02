@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,6 +48,34 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	assert.equal(calls[1], calls[3]);
 	assert.notEqual(calls[0], calls[2]);
 	assert.deepEqual(closed, [calls[0]]);
+});
+
+test("bridge accepts only v1 authentication and handshake without letting unsupported peers replace its owner", async (t) => {
+	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-bridge-version-")));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	let calls = 0;
+	const bridge = await listenBridge({ root, editor: "fixture", methods: {
+		clear: async () => { calls++; return { ok: true }; },
+	} });
+	t.after(() => bridge.dispose());
+	const client = await connectBridge({ endpoint: bridge.endpoint, token: bridge.token, root });
+	t.after(() => client.dispose());
+	for (const version of [0, 2, 99]) {
+		assert.deepEqual(await client.send("handshake", { version, coreVersion: "test" }), { ok: false, error: "Invalid or incompatible handshake." });
+	}
+	assert.deepEqual(await client.send("clear", { all: true }), { ok: false, error: "Handshake required." });
+	assert.deepEqual(await client.send("handshake", { version: 1, coreVersion: "test" }), { version: 1, editor: "fixture", capabilities: ["clear"] });
+	for (const version of [0, 2, 99]) {
+		const socket = connect(Number(bridge.endpoint.split(":")[1]), "127.0.0.1");
+		await once(socket, "connect");
+		const closed = once(socket, "close");
+		const body = Buffer.from(JSON.stringify({ type: "hello", version, token: bridge.token, session: randomUUID(), root }));
+		const header = Buffer.alloc(4); header.writeUInt32BE(body.length);
+		socket.write(Buffer.concat([header, body]));
+		await closed;
+	}
+	await clear(client.send, { all: true });
+	assert.equal(calls, 1, "unsupported versions never dispatch effects or replace the valid owner");
 });
 
  test("bridge bounds invalid input and exposes no command or write authority", async (t) => {

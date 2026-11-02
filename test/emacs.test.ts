@@ -56,7 +56,10 @@ test("standalone Emacs bridge: launch argv, authentication, dirty aliases, sourc
 	const config = { ...json("ready.json"), root: cwd };
 	let disconnected = false;
 	const first = await connectBridge({ ...config, onDisconnect: () => { disconnected = true; } }); t.after(() => first.dispose());
-	const hello = await first.send("handshake", { version: 2, coreVersion: "test" }) as any;
+	assert.equal((await first.send("handshake", { version: 2, coreVersion: "unsupported" }) as any).ok, false);
+	assert.deepEqual(await first.send("pair_focus", { navigation: true }), { ok: false, error: "Handshake required" });
+	const hello = await first.send("handshake", { version: 1, coreVersion: "test" }) as any;
+	assert.equal(hello.version, 1);
 	assert.deepEqual(hello.capabilities, ["buffer_state", "open", "open_location", "show", "clear", "diff", "diff_close", "pair_focus"]);
 	assert.equal(hello.editor, "emacs");
 	assert.deepEqual(await first.send("pair_focus", { navigation: true }), { ok: true });
@@ -98,7 +101,7 @@ test("standalone Emacs bridge: launch argv, authentication, dirty aliases, sourc
 	const second = await connectBridge(config); t.after(() => second.dispose());
 	await until(() => disconnected && json("state.json")?.overlays === 0 && json("state.json")?.navigation === false);
 	assert.deepEqual(await second.send("open", { path: "code.txt" }), { ok: false, error: "Handshake required" });
-	await second.send("handshake", { version: 2, coreVersion: "test" });
+	await second.send("handshake", { version: 1, coreVersion: "test" });
 	assert.deepEqual(await second.send("open", { path: "code.txt" }), { ok: true });
 	writeFileSync(join(cwd, "clean.txt"), "new disk version\n");
 	assert.deepEqual(await second.send("open", { path: "clean.txt" }), { ok: true });

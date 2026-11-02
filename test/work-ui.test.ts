@@ -1,4 +1,4 @@
-/** Fresh V2 Work footer, independent profile and explicit handback acceptance. */
+/** Fresh Work footer, independent profile and explicit handback acceptance. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -18,10 +18,10 @@ for (const driver of ["model", "user"] as const) test(`${driver} footer uses the
 	assert.deepEqual(h.errors, []);
 });
 
-test("linked Plan browsing is read-only and exposes no unguarded shared append", async (t) => {
+test("linked Plan browsing is passive and ordinary Chat has no shared-append grant", async (t) => {
 	const h = await harness(t), before = structuredClone(h.plan()), history = h.work().history;
-	h.click("View plan"); assert.match(h.text(), /Read only/); assert.match(h.text(), /Back to work/);
-	assert.doesNotMatch(h.text(), /Add task|Send to Plan/);
+	h.click("View plan"); assert.match(h.text(), /Read only/); assert.match(h.text(), /Back/);
+	assert.match(h.text(), /Add task/); assert.doesNotMatch(h.text(), /Send to Plan/);
 	h.click(`1  ${before.tasks[0].name}`); assert.match(h.text(), /Questions & answers/);
 	assert.doesNotMatch(h.text(), /Send to Task|Approve task|Answer questions/);
 	const delivered = h.state.contracts.length;

@@ -59,7 +59,7 @@ Use one new authoritative envelope rather than splitting live relationships over
 several mutable files:
 
 ```text
-<canonical-project>/.pi/pi-pair/v2/
+<canonical-project>/.pi/pi-pair/v1/
   state.json                    authoritative workspace envelope
   writer.lock                   exclusive live-process lease; never a grant
   exports/plans/<plan-uuid>.md   generated, nonauthoritative projection
@@ -74,7 +74,7 @@ introduce a database, multi-file transaction claim or immutable-manifest/garbage
 collection subsystem for this redesign. Large-workspace performance is an explicit
 limitation to measure before changing this boundary, not a scaling promise.
 
-Existing files outside `v2/` are not loaded, changed or removed. An absent envelope
+Existing files outside `v1/` are not loaded, changed or removed. An absent envelope
 is not created by reading/browsing. Its first explicit creation operation writes a
 complete valid envelope. An invalid or unsupported existing envelope is an error,
 not permission to initialize another empty one.
@@ -103,7 +103,7 @@ type Profile = {
 };
 
 type Workspace = {
-  version: 2;
+  version: 1;
   id: UUID;
   revision: number;
   defaults: { revision: number; profile: Profile };
@@ -631,8 +631,9 @@ home; deliberately switching the working owner requires the session/stop boundar
 
 ## 10. Downstream acceptance matrix
 
-These are required future proofs, **not passed checks**. Data/UI observations and
-authority assertions are distinct. Task 8 records actual automated and separately
+This is the design's required proof matrix, **not itself a record of passed
+checks**. Data/UI observations and authority assertions are distinct. The current
+[acceptance ledger](acceptance.md) records actual automated and separately
 observed live evidence, including unavailable checks and blockers.
 
 | Check | Decisions | Expected data / UI outcome | Authority assertion | Proving task(s) |
@@ -656,7 +657,7 @@ observed live evidence, including unavailable checks and blockers.
 | C17 Real interaction | D04, D09, D14 | Actual Pi keyboard/mouse, small/large terminal, conceptual and code paths, saved/dirty configured-editor flows; no unreachable actions. | UI and underlying tools enforce the same operation/owner gates; no view-only protection. | 8, using 3–7 |
 | C18 Evidence ledger | All | Trace every row to actual revision/dirty changes, Node/Pi/model/editor/terminal metadata, expected/observed outcome and artifact. Docs describe implemented behaviour. | No automated/headless result presented as live/model acceptance; no unrun minimum-version claim or dev/global reset. | 8 |
 
-### Implementation handoff and seams
+### Historical implementation handoff and seams
 
 - **Task 2:** strict fresh envelope/record APIs, relationships, permanent used latch,
   scoped evidence validation, revisions/lease/publication, derived projections and
@@ -675,8 +676,9 @@ observed live evidence, including unavailable checks and blockers.
 - **Task 8:** trace C01–C18, focused automated checks and separately observed live
   journeys; update user documentation only to match what actually exists.
 
-Current source anchors explain why these are changes rather than relabeling:
-`src/core/store.ts` currently combines attached identity and storage;
+At the Task 1 design baseline, these source anchors explained why the proposal
+required implementation rather than relabeling (they are not current-code claims):
+the now-removed combined-record store joined attached identity and storage;
 `src/core/atomic.ts` replaces one file, not a transaction/coordination system;
 `src/core/plan.ts` owns approval hashing and currently auto-closes all-done Plans;
 `src/core/work.ts` cross-validates evidence; `src/run.ts`, `src/shell.ts` and
@@ -690,7 +692,7 @@ Current source anchors explain why these are changes rather than relabeling:
 `src/index.ts` already separates inactive restore from activation. These findings
 are design inputs, not permission to bypass existing safety while replacing them.
 
-Reuse or replace relevant fixtures in `test/store.test.ts`, `test/plan.test.ts`,
+Relevant fixtures are in `test/workspace-store.test.ts`, `test/plan.test.ts`,
 `test/item-delete.test.ts`, `test/lifecycle.test.ts`, `test/routing.test.ts`,
 `test/conversation-restore.test.ts`, `test/work-setup.test.ts`,
 `test/work-navigation.test.ts`, `test/library-navigation.test.ts`,

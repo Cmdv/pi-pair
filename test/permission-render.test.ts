@@ -3,16 +3,16 @@ import { test, type TestContext } from "node:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import * as store from "../src/core/store.ts";
+import { saveLocal } from "./fixtures/records.ts";
 import { call, harness, until } from "./fixtures/shell.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function reviewing(t: TestContext) {
 	const h = await harness(t, { editor: true, permissionConfig: { permission: { "*": "allow" }, yoloMode: false, reviewEdits: true } });
-	store.saveWork(h.cwd, "plan:flow", { ...h.work(), history: Array.from({ length: 100 }, (_, i) => ({
+	await saveLocal(h, (work) => ({ ...work, history: Array.from({ length: 100 }, (_, i) => ({
 		id: `render-${i}`, time: i, channel: "work" as const, task: "1", kind: "message" as const, who: i % 2 ? "Model" as const : "You" as const,
 		text: `Reasoning ${i}. ` + "A saved conversation stays readable behind the native permission prompt. ".repeat(4),
-	})) });
+	})) }));
 	h.state.script = [[call("review-render", "edit", { path: "a.txt", oldText: "before", newText: "after" })]];
 	const pending = h.session.prompt("Replace before with after in a.txt.");
 	await until(() => h.dialogText().includes("⚠ asking"), "native permission dialog");
@@ -52,10 +52,9 @@ test("a native dialog's cached underlay still follows width and external saved-h
 		const first = h.pair!.render(130), narrow = h.pair!.render(80);
 		assert.notStrictEqual(narrow, first);
 		assert.strictEqual(h.pair!.render(80), narrow);
-		const work = h.work();
-		store.saveWork(h.cwd, "plan:flow", { ...work, history: [...work.history!, {
+		await saveLocal(h, (work) => ({ ...work, history: [...work.history!, {
 			id: "external-render", time: Date.now(), channel: "work", task: "1", kind: "message", who: "You", text: "Externally saved discussion remains visible.",
-		}] });
+		}] }));
 		const changed = h.pair!.render(80);
 		assert.notStrictEqual(changed, narrow, "stat-validated work changes invalidate the cache without a UI event");
 		assert.match(changed.map(stripTerminalSequences).join("\n"), /Externally saved discussion/);

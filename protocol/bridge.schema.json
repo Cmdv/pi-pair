@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Pi Pair terminal bridge v2 envelopes",
-  "$comment": "One UTF-8 JSON object per length-prefixed frame. Payloads use v2.schema.json. Decisions and note conversations stay in Pi.",
+  "title": "Pi Pair terminal bridge v1 envelopes",
+  "$comment": "One UTF-8 JSON object per length-prefixed frame. Payloads use v1.schema.json. Decisions and note conversations stay in Pi.",
   "oneOf": [
     { "$ref": "#/$defs/hello" },
     { "$ref": "#/$defs/ready" },
@@ -16,7 +16,7 @@
       "type": "object",
       "properties": {
         "type": { "const": "hello" },
-        "version": { "const": 2 },
+        "version": { "const": 1 },
         "token": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "session": { "$ref": "#/$defs/session" },
         "root": { "type": "string", "minLength": 1 }

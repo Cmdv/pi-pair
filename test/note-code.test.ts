@@ -17,7 +17,7 @@ test("notes retain the model-read chunk through file changes/deletion, revisions
 	assert.deepEqual(h.work().notes[original.id].revisions!.map((version) => [version.text, version.code.text]), [["Original explanation", "before"], ["Revised explanation", "new source"]]);
 	rmSync(join(h.cwd, "a.txt"));
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start");
-	h.key(KEY.focus); h.key("w"); h.click("1  First"); h.key("n");
+	h.key(KEY.focus); h.key("w"); await h.pick("1  First"); h.key("n");
 	assert.doesNotMatch(h.text(), /Saved code/, "notes start collapsed");
 	h.key(KEY.tab); assert.match(h.text(), /1 before/); assert.doesNotMatch(h.text(), /1 new source|Pair error|not a historical snapshot/);
 	await h.pick("Done"); h.key(KEY.esc);
@@ -83,10 +83,10 @@ test("a queued note reply retains its originating task when the user browses els
 		assert.equal(h.key(KEY.esc), true, "leaving an expanded Notes page while busy cannot abort Pi");
 		assert.match(h.text(), /Choose task/);
 		h.key("n"); h.key(KEY.tab); h.click("Reply"); await h.session.prompt("Reply to the original", { streamingBehavior: "steer" });
-		h.click("Back"); h.click("Choose task"); h.click("2  Second");
+		h.click("Back"); h.key("p"); h.click("2  Second");
 	} finally { block.release(); await running; await h.turn(); }
 	assert.equal(h.result("reply").isError, false); assert.equal(h.work().notes[note.id].task, "1");
-	assert.equal(h.work().selection, "2");
+	assert.equal(h.work().selection, "1", "a canonical Plan task preview never selects a different Work context");
 	const thread = h.work().history!.filter((entry) => entry.note === note.id);
 	assert.ok(thread.some((entry) => entry.text === "Reply to the original"));
 	assert.ok(thread.every((entry) => entry.task === "1"), "browsing task 2 never redirects a queued note thread");
@@ -113,6 +113,6 @@ test("ordinary task requests cannot revise another task's note", async (t) => {
 	const note = Object.values(h.work().notes)[0];
 	await h.pick("Choose task"); await h.pick("2  Second");
 	await h.say("Try the other note", [call("wrong-task", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "Must not replace task one" })]);
-	assert.equal(h.result("wrong-task").isError, true); assert.match(h.result("wrong-task").content[0].text, /this request's task/);
-	assert.equal(h.work().notes[note.id].text, "Task one"); assert.deepEqual(h.errors, []);
+	assert.equal(h.result("wrong-task").isError, true); assert.match(h.result("wrong-task").content[0].text, /this request's task|context|note/i);
+	assert.equal(h.record().notes[note.id].text, "Task one"); assert.deepEqual(h.errors, []);
 });

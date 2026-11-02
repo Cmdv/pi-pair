@@ -146,7 +146,7 @@ test("valid payloads under invalid map keys and invalid record identities/revisi
 test("strict new format rejects unknown/authority fields, unsafe integers, IDs and noncanonical paths", async () => {
 	const state = emptyWorkspace(); assert.ok(checkWorkspace(state));
 	for (const change of [
-		(copy: Record<string, unknown>) => { copy.version = 1; },
+		(copy: Record<string, unknown>) => { copy.version = 2; },
 		(copy: Record<string, unknown>) => { copy.request = {}; },
 		(copy: Record<string, unknown>) => { copy.queue = []; },
 		(copy: Record<string, unknown>) => { copy.revision = Number.MAX_SAFE_INTEGER + 1; },

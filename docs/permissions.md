@@ -29,9 +29,10 @@ existing tasks/goal and every Work, and ends the single-use grant on success or
 refusal. No captured implementation scope is refreshed. General
 `pair_plan_write` remains unavailable in Work or append operations.
 
-`pair_lesson` additionally requires the captured active human-driven Learn
-request, its open subject/task, unchanged plan revision, and current saved path
-revision/step. It saves a path, current teaching, one prepared question or a link
+`pair_lesson` additionally requires the captured active Work-learning operation
+under either driver, its eligible Work/context, unchanged relevant Plan revision,
+and current saved path revision/step. Explain offers optional practice; checked
+learning uses explicit assessment. Neither approach grants implementation rights. It saves a path, current teaching, one prepared question or a link
 to real code guidance with semantic history; it cannot submit an answer for you,
 advance or edit source. Only the captured UI-started code-check request can save
 a provisional assessment of its exact source snapshot. Settlement publishes a
@@ -45,11 +46,11 @@ task, mode, generation, plan/path revision and idle ownership after queuing.
 Question keys/feedback are not displayed before submission; saved question and
 assessment evidence are scoped to their step in the same Pair history. Queued
 model saves also recheck ownership and cancellation guards. `pair_ask`'s optional `purpose: probe` is
-limited to that lesson context and rejects recommendations; ordinary decision
+limited to active Work learning and rejects recommendations; ordinary decision
 questions retain their existing behaviour. A skipped initial probe needs new
 user reasoning before a path can be planned.
 
-Learning-memory `recall` reuses that exact lesson authority; it is a bounded,
+Learning-memory `recall` reuses that exact Work-learning authority; it is a bounded,
 read-only concept/context query, not a new tool exemption or global-data writer.
 The captured consent/record, session, task, mode, plan and lesson position are
 revalidated after queuing and saved-buffer waits. Returned historical claims
@@ -194,6 +195,13 @@ and tools registered later are included. Task requests must omit
 export is not native guarded editing. An approved extension (including one that
 launches other agents) runs its own implementation: Pair is a decision gate,
 **not a sandbox**, and cannot supply native file guarantees inside that code.
+
+Active Work, teaching and assessment requests also enforce operation/effect
+classification. A generic extension allow rule cannot grant an unclassified
+side effect, source editing during teaching, or model implementation while You
+drives. Recognized context-only tools still follow their configured policy.
+Active native Chat source effects share the workspace effect coordinator without
+acquiring Work authority; stopped Pair leaves ordinary Pi behavior alone.
 
 ### Shell aliases and command effects
 

@@ -1,4 +1,4 @@
-/** Fresh V2 ownership through the real deterministic Pi lifecycle; no old record/session loader. */
+/** Fresh Work ownership through the real deterministic Pi lifecycle; no old record/session loader. */
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -113,7 +113,7 @@ for (const accepted of [false, true]) test(`code learning remains local and expl
 	if (accepted) await h.edit(async (storage) => { await storage.setTaskDone({ planId: h.planId, revision: h.plan().revision }, "1", true); await storage.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true); });
 	assert.deepEqual(h.record().evidence, evidence); assert.equal(h.record().status, "open"); assert.equal(pathOf(h).position, 1);
 	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved comparison is correct." })]];
-	h.click("Check my changes", true); await h.turn();
+	h.click("Check my changes", true); await until(() => !!h.result("assess"), "actual assessment tool result"); await h.turn();
 	assert.equal(h.result("assess")?.isError, false, h.text()); assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed");
 	assert.equal(pathOf(h).position, 1); assert.equal(!!h.plan().tasks[0].done, accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open");
 	await h.pick("Next", true); assert.equal(pathOf(h).position, 2);
@@ -124,7 +124,7 @@ for (const accepted of [false, true]) test(`code learning remains local and expl
 test("a detached historical context can continue its own settled learning after Plan deletion", async (t) => {
 	const h = await harness(t, { editor: true }), b = await sibling(h); await seedCode(h);
 	h.state.script = [[call("historical-assessment", "pair_lesson", { action: "assess", passed: true, feedback: "Saved source checked before detach." })]];
-	h.click("Check my changes", true); await h.turn();
+	h.click("Check my changes", true); await until(() => !!h.result("historical-assessment"), "actual historical assessment tool result"); await h.turn();
 	assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed");
 	const history = structuredClone(h.record().history), evidence = structuredClone(h.record().evidence);
 	await h.edit(async (storage) => {

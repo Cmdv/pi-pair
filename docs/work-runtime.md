@@ -1,6 +1,6 @@
 # Linked Work runtime (Task 3)
 
-The live UI and workflow tools now use the fresh V2 workspace. There is no old
+The live UI and workflow tools now use the fresh v1 workspace. There is no old
 record loader or migration. See [storage](workspace-storage.md) and the reviewed
 [contract](work-and-learning-contract.md). Task 4 adds the unified
 [Work setup and profile options](work-setup.md). Task 5 connects
@@ -93,11 +93,13 @@ source-effect draining/ownership transfer, separate closure choices, all-links
 Plan deletion, historical continuation and provisional assessment settlement.
 Storage tests also cover corruption, lease/atomic-publication faults and guards.
 
-These automated fixtures are not a manual Pi/editor walkthrough or validation on
-the minimum Node 22.19 runtime. Task 5's focused learning validation and broader
+These automated fixtures are not a manual Pi/editor walkthrough. The current
+[acceptance ledger](acceptance.md) records fresh full-suite runtime versions and
+separately pending live checks. Task 5's focused learning validation and broader
 failure classification are recorded in [Work learning](work-learning.md).
 [Task 6 navigation](work-navigation.md) records the focused collection, routing and
 layout checks. [Task 7 shared append](shared-append.md) records its focused route,
-publication and scope checks. Complete journey acceptance remains Task 8.
+publication and scope checks. Task 8's ledger maps complete journeys to actual
+automated results without promoting fixtures to live acceptance.
 Scoped note dismissal currently refuses rather than orphaning saved
 learning evidence; marking a note done remains available.

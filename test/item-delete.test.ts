@@ -11,12 +11,12 @@ for (const close of [false, true]) test(`delete only the current ${close ? "clos
 	const sibling = await h.edit(async (storage) => (await storage.createWork({ title: "Sibling", plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value);
 	if (close) await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { status: "closed" }));
 	h.write("global-memory-sentinel.json", "Kept outside the workspace envelope\n"); h.state.editorText = "retained draft";
-	h.key(KEY.focus); h.key("h"); if (close) h.click("Plans");
+	h.key(KEY.focus); h.key("h");
 	h.click("Delivery A", true); h.click("Delete work");
 	assert.match(h.text().replace(/[│\s]+/g, " "), /Plan and sibling Work are not changed/);
 	h.key(KEY.enter); assert.ok(h.snapshot().works[h.workId]);
-	h.key("h"); if (close) h.click("Plans"); h.click("Delivery A", true); h.click("Delete work"); h.key(KEY.esc); assert.ok(h.snapshot().works[h.workId]);
-	h.key("h"); if (close) h.click("Plans"); h.click("Delivery A", true); h.click("Delete work"); await h.pick("Delete work");
+	h.key("h"); h.click("Delivery A", true); h.click("Delete work"); h.key(KEY.esc); assert.ok(h.snapshot().works[h.workId]);
+	h.key("h"); h.click("Delivery A", true); h.click("Delete work"); await h.pick("Delete work");
 	assert.equal(h.snapshot().works[h.workId], undefined); assert.deepEqual(h.plan(), plan); assert.deepEqual(h.snapshot().works[sibling.id], sibling);
 	assert.equal(h.session.sessionFile, file); assert.deepEqual(h.session.messages, messages); assert.ok(existsSync(file));
 	assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.read("global-memory-sentinel.json"), "Kept outside the workspace envelope\n"); assert.equal(h.state.editorText, "retained draft");
@@ -52,6 +52,6 @@ test("a link created while Delete confirmation is open is rechecked immediately 
 test("deletion is idle-only, even for an unrelated Work", async (t) => {
 	const h = await harness(t), target = await h.edit(async (storage) => (await storage.createWork({ title: "Unrelated" })).value), gate = h.block("release");
 	h.state.script = [gate.step]; const running = h.session.prompt("An ongoing implementation");
-	try { await gate.entered; h.key(KEY.focus); h.key("h"); h.click(target.title); h.click("Delete work"); assert.match(h.text(), /Finish or stop/); assert.deepEqual(h.snapshot().works[target.id], target); }
+	try { await gate.entered; h.key(KEY.focus); h.key("h"); h.click(target.title); h.click("Delete work"); await new Promise((resolve) => setTimeout(resolve, 0)); assert.match(h.text(), /Finish or stop/); assert.deepEqual(h.snapshot().works[target.id], target); }
 	finally { gate.release(); await running; await h.turn(); }
 });

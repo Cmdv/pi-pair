@@ -1,4 +1,4 @@
-/** Explicit session opt-in, captured V2 owners and Work-local semantic history. */
+/** Explicit session opt-in, captured owners and Work-local semantic history. */
 import { randomUUID } from "node:crypto";
 import { explicitAddition } from "./core/append.ts";
 import { readFileSync, realpathSync } from "node:fs";

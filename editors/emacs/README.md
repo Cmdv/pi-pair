@@ -2,7 +2,10 @@
 
 Pair runs in **Pi's terminal UI through Ghostel**. Emacs shows source, highlights,
 read-only diffs and unsaved-buffer state. Questions and permission decisions stay
-in Pi. This add-on does not use or require `pi.el`.
+in Pi. Work has an optional **Learning** panel under either driver; Plans are
+independent reusable records, not editor-side tasks or a separate Learn frontend.
+Browsing or selecting a task does not start a model turn. Global learning memory
+requires its own opt-in. This add-on does not use or require `pi.el`.
 
 ## Setup
 

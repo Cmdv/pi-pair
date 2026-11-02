@@ -13,8 +13,7 @@ import type { CustomEditor } from "@earendil-works/pi-coding-agent";
 import pair from "../../src/index.ts";
 import type { UnifiedPermissionConfig } from "../../src/permissions/config/config-loader.ts";
 import { listenBridge } from "../../protocol/bridge.ts";
-import { addTasks, answerQuestions, approveTask, writeTask } from "../../src/core/plan.ts";
-import * as store from "../../src/core/store.ts"; // Only seedPlan below serves obsolete, explicitly legacy tests.
+import { approveTask } from "../../src/core/plan.ts";
 import * as fresh from "../../src/core/runtime-store.ts";
 import { WorkspaceStore } from "../../src/core/workspace-store.ts";
 import { defaultProfile } from "../../src/core/settings.ts";
@@ -28,19 +27,6 @@ export const KEY = { up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 
-export function seedPlan(cwd: string, { approved = ["1", "2"], style = true } = {}) {
-	const entry = store.createPlan(cwd, "Flow", "Do the flow.");
-	let plan = addTasks(store.loadPlan(cwd, entry.id), ["First", "Second"]);
-	for (const id of ["1", "2"]) {
-		plan = writeTask(plan, id, { text: `Text ${id}.`, questions: [{ q: "Which way?", options: ["a", "b"] }] });
-		plan = answerQuestions(plan, id, { Q1: "a" }); plan = writeTask(plan, id, { brief: `Brief ${id}.` });
-		if (approved.includes(id)) plan = approveTask(plan, id);
-	}
-	store.savePlan(cwd, entry.id, plan, 0);
-	store.updateEntry(cwd, entry.id, { kind: "work" });
-	if (style) store.saveWork(cwd, entry.id, { ...store.loadWork(cwd, entry.id), styleChosen: true });
-	return entry;
-}
 export async function harness(t: TestContext, { editor = false, bufferState = true, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { yoloMode: true, reviewEdits: false } as UnifiedPermissionConfig } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
 	const env = ["PI_PAIR_BRIDGE_ENDPOINT", "PI_PAIR_BRIDGE_TOKEN", "PI_PAIR_EDITOR", "PI_CODING_AGENT_DIR"];

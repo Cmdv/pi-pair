@@ -8,16 +8,19 @@ permission.
 
 ## Files and ownership
 
-`src/core/workspace-model.ts` defines and validates the strict version-2 envelope.
+`src/core/workspace-model.ts` defines and validates the strict version-1 envelope.
 `src/core/workspace-store.ts` applies narrow operations to the latest validated
 state. There is no old-record loader, conversion, mutable relationship index or
 whole-snapshot save API.
 
 All paths are relative to the canonical project root:
 
-- `.pi/pi-pair/v2/state.json`: the sole authoritative envelope.
-- `.pi/pi-pair/v2/writer.lock`: process-owned nonce, never automatically stolen.
-- `.pi/pi-pair/v2/exports/plans/<plan-uuid>.md`: generated, non-authoritative.
+- `.pi/pi-pair/v1/state.json`: the sole authoritative envelope.
+- `.pi/pi-pair/v1/writer.lock`: process-owned nonce, never automatically stolen.
+- `.pi/pi-pair/v1/exports/plans/<plan-uuid>.md`: generated, non-authoritative.
+
+This is the project's first, unreleased format. Only version 1 is accepted; no
+older store, alternate version directory or migration path is supported.
 
 `Work.planId` is the only link. Plans own definitions, approval hashes and explicit
 acceptance/closure; Works own their profile, lifecycle, contexts, evidence and
@@ -91,5 +94,6 @@ publication paths reject symlink escapes and are rechecked before replacement.
 This promises process-crash atomic publication on a cooperating local filesystem,
 not fsync/power-loss durability, network-filesystem locking or a sandbox against
 an arbitrary hostile filesystem writer. Source mutations are outside the storage
-queue. Automated tests run on the available Node version do not establish the
-minimum Node 22.19 runtime or live Pi/editor acceptance.
+queue. The [acceptance ledger](acceptance.md) records which Node/Pi versions
+actually ran the full suite; a passing storage fixture does not establish live
+Pi/editor acceptance or filesystem behavior on other operating systems.

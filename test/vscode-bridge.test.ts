@@ -36,7 +36,7 @@ async function fixture(t: TestContext) {
 	t.after(() => { for (const client of clients) client.dispose(); bridge.dispose(); source.dispose(); diffs.dispose(); rmSync(root, { recursive: true, force: true }); });
 	const connect = async () => {
 		const client = await connectBridge({ endpoint: bridge.endpoint, token: bridge.token, root }); clients.push(client);
-		const hello = await client.send("handshake", { version: 2, coreVersion: "test" }) as any;
+		const hello = await client.send("handshake", { version: 1, coreVersion: "test" }) as any;
 		assert.deepEqual(hello.capabilities, ["open", "open_location", "buffer_state", "diff", "diff_close", "show", "clear"]);
 		return client;
 	};
@@ -66,7 +66,7 @@ test("composed VS Code bridge preserves dirty source, explicit focus, highlights
 	assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 0);
 	for (const [method, args] of [["open_location", { path: "../escape", start_line: 1, end_line: 1 }],
 		["show", ranges("a.ts/child")], ["diff_close", { id: value.id, approved: true }],
-		["diff", { ...value, approved: true }], ["handshake", { version: 1, coreVersion: "old" }]] as const) {
+		["diff", { ...value, approved: true }], ["handshake", { version: 2, coreVersion: "unsupported" }]] as const) {
 		assert.equal((await client.send(method, args) as any).ok, false);
 	}
 	assert.equal(doc.getText(), "my unsaved version\r\n"); assert.equal(doc.isDirty, true);

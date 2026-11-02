@@ -21,10 +21,11 @@ export function savedHome(value: unknown): Home {
 /** Display provenance only. Never restore a Run, planning step, approval or source-read authority. */
 const displayScope = (value: unknown): Scope | undefined => {
 	if (!value || typeof value !== "object") return;
-	const { subject, task, note } = value as Scope;
+	const { subject, task, note, workId, contextId, planId } = value as Scope;
 	if (typeof subject !== "string" || !subject || task !== undefined && (typeof task !== "string" || !/^[0-9]+$/.test(task))
-		|| note !== undefined && (typeof note !== "string" || !note)) return;
-	return { subject, ...(task ? { task } : {}), ...(note ? { note } : {}) };
+		|| note !== undefined && (typeof note !== "string" || !note)
+		|| [workId, contextId, planId].some((id) => id !== undefined && (typeof id !== "string" || !id))) return;
+	return { subject, ...(task ? { task } : {}), ...(note ? { note } : {}), ...(workId ? { workId } : {}), ...(contextId ? { contextId } : {}), ...(planId ? { planId } : {}) };
 };
 const scopedHome = (home: Home, scope?: Scope) => home.key === "talk" ? undefined : scope;
 const activity = (name: string, args: Record<string, unknown>) => {

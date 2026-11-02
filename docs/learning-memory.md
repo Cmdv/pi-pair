@@ -5,7 +5,9 @@ conservative concept/context teaching retrieval are implemented for either drive
 Learning On does not enable global memory, and enabling memory never saves data
 automatically. See [Work learning](work-learning.md). Historical observations
 calibrate probes and connections; they do not certify understanding. Native
-editor/OS and real-model acceptance remain separate final-stage checks.
+editor/OS and real-model acceptance remain separate checks in the
+[current evidence ledger](acceptance.md); deterministic model/bridge fixtures
+are not live acceptance.
 
 ## Opt in and locations
 
@@ -51,7 +53,7 @@ No transcript/code/question fields, permissions, plan approvals, read proofs,
 request state, knowledge graph, agents, cloud service or model-weight training
 are part of this boundary. Strict field/size checks and basic sensitive-text
 rejections are safeguards, **not a complete secret detector**. Every import must
-be reviewed for identifying details, code and secrets, as must every lesson proposal.
+be reviewed for identifying details, code and secrets, as must every Work-learning proposal.
 Imported evidence is not reverified.
 
 ## Reviewed Work-learning proposals
@@ -173,9 +175,11 @@ stale lock after **all Pair processes using it have stopped**. Keep a backup
 before manual recovery. Do not delete a live lock to bypass another writer.
 
 Automated checks cover isolated homes, deterministic Pi UI/session lifecycle and
-two real writer processes. An isolated offline npm install → uninstall →
-reinstall probe (lifecycle scripts disabled) verified byte-identical learner-file
-retention. Fresh processes loaded the installed memory module through Pi's
+two real writer processes. Current root-suite evidence is recorded in
+[acceptance](acceptance.md), including the tested Node/Pi versions. A historical
+isolated offline npm install → uninstall → reinstall probe (lifecycle scripts
+disabled) verified byte-identical learner-file retention; it is not a fresh
+Task 8 installed-host result. Fresh processes loaded the installed memory module through Pi's
 TypeScript loader and recovered consent/observations; export, Forget and reviewed
 import preserved opt-in semantics. This is not an uninstall of your live setup
 or a full clean-host/editor acceptance test. Native Windows/Linux UI/ACL behaviour

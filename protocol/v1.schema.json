@@ -1,16 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "pi-pair v2 source-and-diff payloads (select a $defs entry)",
+  "title": "pi-pair v1 source-and-diff payloads (select a $defs entry)",
   "$defs": {
     "handshakeRequest": {
       "type": "object",
-      "properties": { "version": { "const": 2 }, "coreVersion": { "type": "string", "minLength": 1 } },
+      "properties": { "version": { "const": 1 }, "coreVersion": { "type": "string", "minLength": 1 } },
       "required": ["version", "coreVersion"], "additionalProperties": false
     },
     "handshakeReply": {
       "type": "object",
       "properties": {
-        "version": { "const": 2 }, "editor": { "type": "string", "minLength": 1 },
+        "version": { "const": 1 }, "editor": { "type": "string", "minLength": 1 },
         "capabilities": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
       },
       "required": ["version", "editor", "capabilities"], "additionalProperties": false

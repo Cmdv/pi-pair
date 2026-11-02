@@ -1,138 +1,233 @@
-# Stage 6 acceptance record
+# Unified Work acceptance ledger — Task 8
 
-**Stage 6 is in progress, not live-accepted.** This record distinguishes automated
-checks, native startup fixtures and human editor/terminal walkthroughs. A passing
-fixture is not a release or a completed walkthrough. The current declared target
-is **Pi SDK/TUI 1.4.0**, pinned exactly after your latest-stable decision. Earlier
-1.3.0 results below are historical, not evidence for the new target.
+**Automated integration passed; live terminal/model/editor acceptance is pending.**
+This is evidence for the fresh Work/Plan implementation, not a release declaration
+or inherited acceptance. A pending row is not a pass. User acceptance and a Git
+commit remain separate.
 
-## Historical Ghostel setup slice
+## Revision, environment and isolation
 
-- Baseline: `3b3a735` (completed VS Code bridge-only trim).
-- Under test for this first slice: that baseline plus the uncommitted Ghostel
-  first-launch preflight.
-- Environment: macOS arm64, Emacs 29.4, Ghostel 0.59.0 and its real native module.
-- Scope: prepare a missing module before creating Pair resources, preserve
-  Ghostel's setup policy, and leave an available module alone. Setup errors,
-  skip and cancellation have recovery without a broken Pair launch.
-- This first slice did not upgrade dependencies or the SDK, publish anything, or
-  change your Emacs configuration. The later packaging slice upgrades the SDK.
+Recorded **2026-11-02**, against checkout base **`4274a06`** plus the Task 8 dirty
+changes and the greenfield **v1 normalization** below. Implemented prerequisites
+were checked in the current source, not inferred from approved briefs: workspace
+storage/runtime, unified profiles, existing learning engines, independent
+collections/routes and the guarded append coordinator.
+Task 7 is committed at that base; Task 6 is `c49bc6f`, Task 5 `4e30078`.
 
-### Automated evidence for the first slice
+Relevant runtime changes and format normalization:
 
-All results below were run by the assistant, not reported as human acceptance.
+- `src/view/view.ts`: compare saved canonical content for **presentation-only**
+  underlay reuse instead of fresh projection object identity. External changes
+  still invalidate it; no permission/request binding uses this cache.
+- `src/core/conversation.ts`: retain validated Work/context/Plan display IDs in
+  restored tool activity, but no Run, approval, queue, step or execution grant.
+- `src/index.ts`: a later queued Run no longer blocks replay of an earlier queued
+  input. Captured-binding refusal still precedes delivery; no authority refresh.
+- The current workspace is the first, unreleased **version-1** envelope at
+  `.pi/pi-pair/v1/state.json`; the editor bridge's hello and capability handshake
+  also use **version 1**, with payloads in `protocol/v1.schema.json`. Unsupported
+  versions fail closed. The unused combined-record store and its three tests were
+  removed; pure Plan/Work algorithm projections remain. Existing development
+  records were left untouched: no fallback reader, conversion or migration.
+- Current-contract fixtures and cross-feature tests, public docs and the backend
+  documentation file list. No dependency version or lockfile change. Restart Pi
+  and reload the updated editor companion together before live walkthroughs.
 
-| Check | Result | Boundary |
-| --- | --- | --- |
-| `emacs -Q --batch -L editors/emacs -l test/emacs-setup.el -f ert-run-tests-batch-and-exit` | 8/8 passed | Setup/exec are stubbed; real Pair listeners and cleanup. Covers success, policy/skip, failures, quit, unavailable API/module support, invalid launch, retry and subsequent launch. |
-| `node --test test/emacs.test.ts` | 2/2 passed | Includes existing Emacs review, focus/leader, source/diff, authentication and dirty-buffer checks plus the setup tests. Does not establish graphical UI acceptance. |
-| `npm run check` | Passed | Historical root TypeScript check against SDK 1.3.0. |
-| `npm test` | 584/584 passed in 21.926s | Full automated suite, including the batch setup coverage. Run under a 60s process-group watchdog. |
-| Launcher byte-compilation | Passed | Batch Emacs with `byte-compile-error-on-warn` enabled and a temporary output destination; no compiled file left in the checkout. |
-| Diff, whitespace and documentation checks | Passed | `git diff --check`, final newlines/whitespace for all seven slice files, Markdown links/fences and `sh -n` for the native-fixture example. Includes the untracked files. |
-| Opt-in native fixture, module initially missing | Passed in a fresh Emacs | Real Ghostel installer/loader, real native module and PTY execution. Download bytes are seeded from an installed local library; prompt choice is automated. |
-| Opt-in native fixture, module already available | Passed in a separate fresh Emacs | No setup prompt/download. Both native cases launch two independent terminals, verify literal argv through a fixture executable, and retire their listeners. |
+The unrelated `.gitignore` edit, development records, local handoff/investigation
+files and global configuration were not reset. Tests create temporary projects,
+sessions and isolated configuration; memory cases isolate the user-data directory.
+No live global memory was enabled. No credentials, tokens or unrelated source
+are included in this ledger or its recorded summaries.
 
-The native checks use a fixture Pi executable, not real Pi or a model. They copy
-the module only into a temporary directory and do not use the live Emacs bridge.
-They prove neither an actual network download/build nor graphical rendering,
-interactive setup consent, or the complete Pair UI. Mocked failures do not prove
-unsupported platforms have been exercised on real machines.
+| Field | Actual automated environment / boundary |
+| --- | --- |
+| Host | macOS, Darwin arm64 |
+| Minimum runtime | Node **22.19.0**, obtained in an ephemeral npm-exec installation; repository dependencies unchanged |
+| Other runtime | Node **26.5.1**, npm **11.17.0** |
+| Pi | CLI **1.4.0**; installed SDK and TUI **1.4.0**, exact peer/development pins verified with `npm ls` |
+| Model | Local provider `pair-fixture`, model `fixture` (`test/fixtures/contract-model.ts`); scripted callbacks, **no network or real LLM** |
+| Terminal | Deterministic real-Pi component/TUI input fixtures; layout cases include widths **38/42/64/80/130** and heights **12/16/24/30**. Not an observed interactive terminal. |
+| Editor | Authenticated transport and controlled `buffer_state`/source/diff fixtures, plus batch Emacs checks; **no fresh configured graphical-editor walkthrough** |
+| Live model identity | **Not collected: no live model exchange was performed.** |
+| Live terminal/editor versions and dimensions | **Not collected: no isolated live walkthrough was performed.** Existing bridge environment variables do not establish a scratch-project connection. |
 
-### Repeating the native fixture
+## Commands and artifacts
 
-From the checkout, set `GHOSTEL_LISP` to the installed Ghostel Lisp directory,
-`COMPAT_LISP` to its installed compat dependency, and `GHOSTEL_NATIVE` to an
-existing native library. These are test inputs, not Pair configuration. No
-personal path is embedded in the fixture or installation instructions.
+All current command results below were run by the assistant, not reported by the
+user. Logs are local temporary artifacts; the result summaries here are the
+persistent evidence record. No test count from an older design is a requirement.
+
+| Artifact | Command / observed result |
+| --- | --- |
+| **A22** | After v1 normalization, under verified Node **v22.19.0**, `npm run check` passed; `npm test` passed **651/651**, 0 failed/cancelled/skipped, **82519.310583 ms**. Logs: `/tmp/pi-pair-v1-node22-check.log`, `/tmp/pi-pair-v1-node22-tests.log`. |
+| **A26** | After v1 normalization, under Node **v26.5.1**, `npm run check` passed; `npm test` passed **651/651**, 0 failed/cancelled/skipped, **74513.715167 ms**. Logs: `/tmp/pi-pair-v1-node26-check.log`, `/tmp/pi-pair-v1-node26-tests.log`. |
+| **P** | Backend documentation manifest/artifact inspection is recorded below. No registry publication or new installed-host live acceptance is implied. |
+| **D** | Final documentation/link/whitespace review is recorded below. Tests do not themselves verify prose or live usability. |
+
+The minimum-runtime command used a temporary PATH, not a dependency/config edit:
 
 ```sh
+NODE22="$(cd /tmp && npm exec --yes --package=node@22.19.0 -- node -p process.execPath)"
 (
-  for state in missing available; do
-    PAIR_TEST_MODULE_STATE="$state" \
-    PAIR_TEST_GHOSTEL_MODULE="${GHOSTEL_NATIVE:?Set the installed native library path}" \
-      emacs -Q --batch \
-        -L "${COMPAT_LISP:?Set the installed compat Lisp directory}" \
-        -L "${GHOSTEL_LISP:?Set the installed Ghostel Lisp directory}" \
-        -L editors/emacs -l test/emacs-native.el \
-        -f ert-run-tests-batch-and-exit || exit "$?"
-  done
+  export PATH="$(dirname "$NODE22"):$PATH"
+  node --version  # v22.19.0 was observed, not inferred from a directory name
+  npm run check
+  npm test
 )
+# Original shell PATH: v26.5.1
+npm run check
+npm test
 ```
 
-Each case needs a **fresh Emacs process**: a loaded native module cannot be
-unloaded to simulate first use. The recorded runs used a 25s process-group
-watchdog per process. The fixture deliberately does not join the default suite,
-which must not depend on a developer's Ghostel installation.
+These are full root commands, not a selected passing subset. Final prose,
+packaging evidence and this ledger may be recorded afterward; they do not change
+the tested runtime/test sources. The current native/backend/editor acceptance
+boundary is explicit below.
 
-## Current packaging and Pi 1.4.0 evidence
+## C01–C18 trace
 
-Baseline `3b3a735` plus the uncommitted Task 4 changes. These results were run by
-the assistant on macOS arm64, not reported as human acceptance. No release was
-published and no changes were staged or committed for this slice.
+**Passed — automated** means the stated code/fixture observations passed in both
+A22 and A26. It does not promote an observation to a real-model or live-editor
+result. Every row gives a procedure, expected invariant, observed result, status
+and artifact/source pointer. C17 is deliberately pending.
 
-- SDK/TUI peer and development pins are exactly **1.4.0**, checked against npm's
-  stable tags. The lockfile and installed dependency graph match; unrelated
-  dependency resolutions were preserved. There is no floating-latest range or
-  compatibility layer for the old target.
-- Root/editor/protocol guides now describe indexed Plan/Work/Learn, explicit
-  startup and stop, current permissions and the source/diff-only companions.
-  Zed is explicitly unimplemented. Local investigation notes are not distributed.
-- Backend npm files are limited to runtime/protocol sources, all four Emacs
-  libraries, public guides and licenses. The VS Code companion remains a separate
-  VSIX; its build/test scaffolding is not shipped in the backend.
+| Invariant / procedure | Expected result | Observed result | Status | Artifact / proving tests |
+| --- | --- | --- | --- | --- |
+| **C01 Identity** — create Plan alone, two linked Works and standalone Work; compare records and foreign references. | Independent UUIDs, titles, profiles and contexts; one canonical task collection; no sibling evidence transfer. | Fresh round trips and cross-feature sibling comparisons pass; invalid owner/context/step references refuse. | **Passed — automated** | A22/A26; `test/workspace-store.test.ts`, `test/workspace-evidence.test.ts`, `test/acceptance.test.ts` |
+| **C02 Publication** — inspect the common writer/lease path, inject pre/post-replacement faults, race guarded writes. | Old or whole new envelope; no half-link, stale overwrite, lock theft or replayable postcommit failure. | First-link and append fault probes, actual rename failure, lease/guard/symlink/corruption checks pass; narrow create/detach round trips and compatible history preserve siblings. Projection failures return committed warnings. | **Passed — automated** | A22/A26; `test/workspace-store.test.ts`, `test/workspace-append.test.ts`, `test/runtime-lifecycle.test.ts` |
+| **C03 Used Plan** — first link, detach/delete, try ordinary definition replacement. | Permanent first-use latch; definitions/answers/hashes retained; acceptance distinct from editing. | Used definitions remain read-only after links disappear; guarded append alone can add complete tasks. | **Passed — automated** | A22/A26; `test/workspace-store.test.ts`, `test/append-tasks.test.ts` |
+| **C04 Passive restore/start** — create/select/browse, restore actual Pi sessions and render saved tool rows. | No hidden turn; stopped restoration restores display, never live execution/queues/read proofs. | Startup/flag/restore counts and before/after records pass; saved write/edit rows retain Work/context display provenance; explicit activation remains required. | **Passed — automated** | A22/A26; `test/acceptance.test.ts`, `test/conversation-restore.test.ts`, `test/lifecycle.test.ts` |
+| **C05 Participation** — open task/learning, then append and inspect captured scope/queue. | No implicit Begin, added-task pickup, scope expansion or Work selection change. | Passive selection and append leave participation/selection/queue unchanged; actual delivered/queued implementation bindings become stale, not enlarged. | **Passed — automated** | A22/A26; `test/work-navigation.test.ts`, `test/workspace-append.test.ts`, `test/runtime-lifecycle.test.ts` |
+| **C06 Stale delivery/waits** — hold model/editor/dialog responses across profile, relationship, lifecycle and ownership changes; contend source effects. | Old writes/settlement refused; executing effects prevent partial revocation until drained; no reopen revival or rebase. | New cross-feature late profile/detach/pause-resume cases compare all Works/source; effect-admission, ownership and post-wait suites pass. | **Passed — automated** | A22/A26; `test/acceptance.test.ts`, `test/runtime-lifecycle.test.ts`, `test/append-tasks.test.ts`, `test/permissions-gate.test.ts` |
+| **C07 Endpoints** — deliver report, accept canonical task, finish Work/path separately; submit incorrect answer then Continue. | No model/test/answer auto-acceptance or fabricated learning/Plan closure. | Report/acceptance/path/Work remain distinct; learning continues after delivery acceptance, including the differently profiled sibling case. | **Passed — automated** | A22/A26; `test/acceptance.test.ts`, `test/work-navigation.test.ts`, `test/lesson-grade-lifecycle.test.ts`, `test/workspace-store.test.ts` |
+| **C08 Closure** — skip/cancel/accept separate Plan-close choice; test queued/executing/closed eligibility. | Only explicit Plan closure; no sibling finish or automatic reopen; eligible learning remains available. | Lifecycle/closure choices and closed-Plan learning pass; stale requests cannot revive after reopen. | **Passed — automated** | A22/A26; `test/work-navigation.test.ts`, `test/runtime-lifecycle.test.ts`, `test/lesson-path-lifecycle.test.ts` |
+| **C09 Detach/delete** — retain history/provenance, reject Plan deletion with any link, explicitly detach, relink/delete. | No cascade; historical references grant nothing; closed siblings still block deletion. | Cross-feature canonical acceptance/history/provenance equality and fresh historical-context checks pass, including closed-link refusal and independent memory retention. | **Passed — automated** | A22/A26; `test/acceptance.test.ts`, `test/item-delete.test.ts`, `test/workspace-store.test.ts`, `test/memory-ui.test.ts` |
+| **C10 Setup/profile** — both drivers × Off/Explain/Checked; edit goals, cancel, change current/default scopes and TDD. | No hidden turn/classification/goal approval or memory opt-in; preferences retained and current changes invalidate old grants. | Real-Pi setup/Options cases and saved-profile comparisons pass; standalone/non-code setup and defaults isolation are covered. | **Passed — automated** | A22/A26; `test/work-setup.test.ts`, `test/lesson-setup.test.ts`, `test/acceptance.test.ts` |
+| **C11 Journey** — reuse paths/probes, stable shuffled question, one Submit, feedback/repair/Continue and pause/resume under both drivers. | Hidden keys before submission; no retry/mastery fabrication, unchecked checked advancement or authorship substitution. | Conceptual/mixed paths and actual answer/evidence comparisons pass; Model delivery is not learner-code evidence. | **Passed — automated** | A22/A26; `test/acceptance.test.ts`, `test/lesson-flow.test.ts`, `test/lesson-path-lifecycle.test.ts`, `test/lesson-grade-lifecycle.test.ts` |
+| **C12 Source settlement** — hold provisional code checks across source, note, owner, path/profile, stop and editor changes; then explicit Next. | Only exact owning settlement publishes a pass; no configured-editor fallback; code-free work needs no source. | Saved-source/editor/guidance guards and independent Next pass; stale/dirty/missing-capability/disconnected checks refuse. Pure conceptual journeys create no code notes/results. | **Passed — automated** | A22/A26; `test/lesson-code-lifecycle.test.ts`, `test/history-lifecycle.test.ts`, `test/acceptance.test.ts` |
+| **C13 Memory** — default Off, review actual eligible evidence, reject/edit/save, bounded exact recall; mutate consent/content/location. | No model-code achievement, inferred independence, stale snapshot refresh or automatic enable/save. | Both-driver proposal/recall, unknown assistance, explicit contribution attribution, ≤6 dated observations and deletion/Forget boundaries pass in isolated homes. | **Passed — automated** | A22/A26; `test/lesson-memory-lifecycle.test.ts`, `test/memory-recall-lifecycle.test.ts`, `test/memory-ui.test.ts`, `test/lesson-memory.test.ts` |
+| **C14 Lists/routes** — all badge/filter states, canonical totals, rename/search/refresh/delete, keyboard/mouse/Unicode sizes and late sibling reply. | Readable stable owner-ID routes/focus; current On/Off filter; passive browsing never changes owner. | Wrapped rows/profile expansion, paused-under-Off, linked counts including closed Works and captured reply ownership pass at fixture sizes. | **Passed — automated** | A22/A26; `test/library-navigation.test.ts`, `test/routing.test.ts`, `test/view.test.ts`, `test/conversation-selection.test.ts` |
+| **C15 Append parity** — Plan action, Work chat and actual bound tool × both drivers × single/shared × open/closed; zero/all-status links. | One finalized approved batch, one shared-impact consent where needed, preserved tasks/hashes/goal/Works; no execution gain. | 24 surface-matrix cases plus zero/finished/closed-link proofs pass; scope/binding/whole-Work equality and durable IDs verified. | **Passed — automated** | A22/A26; `test/append-tasks.test.ts`, `test/workspace-append.test.ts` |
+| **C16 Append refusal/races** — hold consent/editor wait; change exact links, owner/Plan, payload, dirtiness/capability; cancel/deny; inject faults/effect contention. | Stale/refused batch saves nothing; no fallback retry; committed warning is not safe to repeat. | Equal-count link replacement, origin/target guards, malformed SDK attempts, real abort cancellation, editor waits and source drainage pass; cross-feature closed append changes only Plan or refuses. | **Passed — automated** | A22/A26; `test/acceptance.test.ts`, `test/append-tasks.test.ts`, `test/workspace-append.test.ts` |
+| **C17 Real interaction** — observed actual Pi keyboard/mouse, narrow/short terminal, real teaching and saved/dirty configured-editor flow. | Reachable controls and persisted ownership agree with UI and underlying gates. | Not performed. Scripted provider, TUI input fixtures, batch Emacs and controlled bridge results are not substitutes. See separate live blockers below. | **Pending — live access/observation** | No live transcript/screenshot/result claimed; L1–L4 below |
+| **C18 Ledger/docs** — reconcile current source, tests, versions, expected/observed outcomes, public docs and package contents. | Every row has evidence or explicit blocker; no inherited baseline/live/minimum-version claim. | This trace records both fresh full passes, discovered fixes, current metadata and unperformed live cases; docs distinguish implemented behavior from acceptance. Final package/doc checks are recorded below. | **Passed — ledger recorded**, with C17 pending | A22/A26, P/D below; this document and current README/Work UI/memory/permission/editor guides |
 
-| Check | Result | Boundary |
+## Separately required live walkthroughs
+
+**No L-row is accepted.** A real, visually observed interaction in an isolated
+scratch project is needed; the current API session cannot establish keyboard,
+mouse or configured graphical-editor behavior. No live project/global settings
+were modified merely to manufacture evidence. An existing bridge endpoint is
+not evidence that it is safely scoped to such a scratch launch.
+
+| Live procedure | Expected / record after interaction | Observed result, status and exact blocker |
 | --- | --- | --- |
-| `npm ci --ignore-scripts --no-audit --no-fund` | Passed | Installs the reviewed lockfile with SDK/TUI 1.4.0. |
-| `npm run check` and `npm --prefix editors/vscode run check` | Passed | Root and companion TypeScript checks on the new target. |
-| `npm test` | 584/584 passed in 22.059s | Full automated suite under a 70s process-group watchdog covering the combined checks/build command. Not graphical acceptance. |
-| `npm --prefix editors/vscode run package` | Passed | Clean build; actual VSIX has 19 ZIP entries, reported as 40.79 KB. Manifest has only Start and temporary-highlight dismissal; no retired frontend modules/assets or reverse-note callers. |
-| Actual `npm pack --json --ignore-scripts --pack-destination …` and artifact inspection | Passed | Inspected 149 files, 399,417 compressed bytes. Required entry point, protocol, four Lisp libraries, public docs and licenses present; no local plans, backups, sessions, logs, tests, VSIX or obsolete frontend output. Built before this evidence entry was added. |
-| Backend tarball installation in a fresh prefix | Passed | Runtime dependencies installed without development dependencies or another Pi host. No checkout imports. |
-| Separate Pi 1.4.0 installation and `pi install <installed-backend>` | Passed | Independent host prefix, home, agent configuration and workspace. Actual CLI reports 1.4.0 and registers the installed backend path. |
-| Installed SDK lifecycle probe | Passed | Normal resource discovery loads installed `src/index.ts`. Ordinary startup and session restoration stay off; explicit start/stop/resume and pair-flag binding work; ask policy, unsent draft and native tools are preserved. Headless UI bindings only. |
-| Installed Emacs libraries in `emacs -Q --batch` | Passed | All four installed libraries load without the checkout and without initializing Ghostel. This is not an installed graphical launch. |
-| `git diff --check` | Passed before this ledger update | No unchanged project checks were rerun merely to prepare this record. |
+| **L1 Actual Pi terminal — keyboard and mouse** | Create fresh Plan and differently profiled Works; passive browse, explicit start/continue/cancel; finish/accept/close separately; restore stopped. Compare persisted records and late reply owner. Record actual Pi/Node/model/terminal identity. | **Pending.** No isolated, visually observed real terminal session with human keyboard/mouse input was available through this agent interface. Input-injection/component fixtures passed, but no live transcript is claimed. |
+| **L2 Narrow/short terminal** | Repeat creation, filters/profile expansion, questions, decisions and footer navigation at measured small and large dimensions; no unreachable actions. | **Pending.** No observed physical terminal resize/mouse walkthrough; fixture dimensions above are automated only. Capture actual dimensions and sanitized screenshots/records when performed. |
+| **L3 Real model teaching/assessment** | At least one genuine conceptual reasoning/feedback exchange plus eligible source practice where relevant; compare actual evidence, authorship and explicit advancement. Record provider/model identity and non-secret settings. | **Pending.** No real provider exchange was invoked or observed. The scripted `pair-fixture/fixture` responses cannot establish model teaching quality or behavior. Use a deliberately chosen live model in the isolated session, without publishing credentials. |
+| **L4 Configured editor saved/dirty** | Launch the actual companion into the scratch project; inspect saved-code checks/Next and exact read-only diff decisions; then dirty buffer, disconnect/cancel and refuse without editor-free fallback. Record editor/version, bridge mode, terminal, timing and before/after source. | **Pending.** No freshly isolated configured graphical-editor connection was exercised. Current bridge environment alone is insufficient and was not used to operate on unrelated development buffers. Existing Emacs/Ghostel preview limitation also needs observation. |
 
-The backend installed offline from its tarball. A completely offline **host**
-installation was not established: npm's cache lacked a host dependency, so the
-separate Pi host was installed from the registry in a fresh prefix.
+Emacs/Doom + Ghostel and VS Code need their **own** actual version/connection
+records; one integration passing cannot accept the other or Linux/Windows.
+Zed has no implemented companion and no acceptance claim. No tmux/native-platform
+walkthrough is implied. Do not replace missing records with a new Work to make
+restoration appear successful: restore is intentionally stopped, then requires
+explicit activation and fresh eligible requests.
 
-The installed SDK probe used fake UI bindings and separate UI contexts per
-session, not a terminal renderer. A provider-call tripwire remained unused: no
-model calls or provider credentials were involved. It did not exercise actual
-keys, graphical rendering, editor connections or edit approvals. The real native
-module evidence above remains separate from this installed-library load check.
-This ledger entry was added after the artifact/runtime checks; it changes only
-documentation, not the tested runtime or manifests.
+## Failures found and reruns
 
-## Live acceptance ledger
+The first bounded fresh baseline was **660 tests: 609 passed, 50 failed, 1 cancelled**
+(`/tmp/pi-pair-task8-baseline.log`). Most failures used obsolete combined identities,
+unawaited settings, implicit starts or old menus. Those fixtures were replaced or
+adapted to current contracts, not maintained as a legacy regression matrix.
 
-No live walkthrough has been recorded for this revision. Version/platform fields
-must be collected from the actual session before a row can pass.
+Three genuine integration defects were corrected and covered:
 
-| Surface | Package/revision and environment | Steps actually exercised | Live result / blocker |
-| --- | --- | --- | --- |
-| Emacs / Doom + Ghostel | `3b3a735` + Task 4 changes; macOS arm64 / Emacs 29.4 / Ghostel 0.59.0 for automated/native checks; Doom session not measured | Native fixtures and installed-library batch load only; no real-user UI walkthrough | **Not performed.** Needs the installed add-on, real Pi 1.4.0, default permission configuration and interactive first-use setup. |
-| VS Code | Companion 0.1.0 built from the current working tree; actual installed VS Code/editor versions not collected | Fresh VSIX built and inspected; no graphical installed-companion walkthrough | **Not performed.** Artifact checks are not editor acceptance. |
-| Plain terminal, no editor bridge | Backend 0.1.0 / separate Pi 1.4.0 install on macOS arm64 for the headless probe | Installed SDK control flow only; no real-terminal walkthrough | **Not performed.** Must exercise the real terminal, launch/start/stop/resume and unavailable editor capabilities. |
+1. Projection reference comparison prevented static underlay reuse. Current
+   `test/prompt-render.test.ts` verifies identity reuse and external-save,
+   geometry/theme/navigation invalidation without changing authority.
+2. Restored tool rows lost Work/context display IDs and vanished under correct
+   owner filtering. `test/conversation-restore.test.ts` now checks real-Pi restored
+   writes/edits, stopped state and captured-context separation, plus invalid
+   metadata refusing ownership. No execution state is restored.
+3. Multiple queued inputs could block each other's replay. The three-home queue
+   case in `test/shell.test.ts` now verifies actual delivered SDK messages and
+   channel ownership. Stale Plan/profile/context checks remain mandatory.
 
-Zed has no implemented companion and is not presented as accepted or supported
-by this ledger. There is no tmux walkthrough.
+Intermediate failures are not hidden: `Error: Timed out waiting for all queued
+replies delivered` exposed the queue defect. Another fixture expected
+`captured Plan changed` instead of the actual `The captured Plan revision changed.
+Make a fresh explicit request; a reopened record does not revive this request.`
+The initial minimum-Node full run was **652/653**, with an assessment fixture
+reading its result before asynchronous dispatch (`undefined` versus `false`).
+Waiting for the actual assessment tool result fixed that fixture; the focused
+minimum-runtime history suite passed **14/14**, then the pre-normalization Task 8
+full suites passed **653/653** on both runtimes. Logs: `/tmp/pi-pair-task8-updated-2.log`,
+`/tmp/pi-pair-task8-shell-final.log`, `/tmp/pi-pair-task8-node22-tests.log`,
+`/tmp/pi-pair-task8-node22-history.log`. These failed runs are diagnostic history,
+not current passes.
 
-## Remaining Stage 6 work
+Older 584/588-test counts, seeded native-module fixtures, previous installed-host
+probes and package results are historical only. None supplies a missing live
+result, minimum-runtime check or fresh installed-artifact result for this tree.
+The test count changed because obsolete fixtures were replaced, not to meet an
+inherited numerical baseline. The subsequent v1 normalization removed three
+unused combined-store tests and added one strict wire-version regression,
+leaving **651**. Its first focused run found only a new test's non-canonical macOS
+`/var` path expectation; using the store's canonical root corrected it. A22/A26
+are fresh full runs after that correction, including Emacs and composed VS Code
+bridge checks, not inherited results.
 
-- With you, complete installed-companion and plain-terminal walkthroughs; record
-  actual editor/runtime versions and platform rather than inferring acceptance
-  from the headless checks. Interactive Ghostel setup, including real download or
-  compilation where required, is not established by the seeded native fixture.
-- Record launch, focus/keys and retained drafts; navigation;
-  notes/history across a fresh session without the originating Pi file;
-  source viewing/highlights; read-only diff approval/rejection; dirty-buffer,
-  disconnection and cancellation safety; and the learning journey.
-- Include deletion, saved task Waves, quarter-step approval progress, pinned
-  controls, overflow/narrow layouts, explicit code-check Next and single-attempt
-  grading in those live walkthroughs. None is marked live-accepted here.
-- Recheck the separately documented focus-sensitive permission freeze if it
-  recurs. This setup change does not establish that freeze is fixed.
+## Package and documentation checks
+
+**P — Passed, artifact inspection.** Ran `npm pack --json --ignore-scripts
+--pack-destination "$PACK_DIR"` into a temporary directory and inspected the real
+archive: **164 entries**, **22 required public files present**, **0 missing** and
+**0 forbidden development/private artifacts**. The seven newly listed Work/Plan
+contract, storage/runtime/setup, learning/navigation/shared-append guides are
+included. Local Pair/Git data, dependencies/tests, experimental UI, VSIX/bundle/log
+files, handoff/smoke files and the local permission-freeze investigation are not.
+Archive metadata and its temporary location are recorded in
+`/tmp/pi-pair-v1-pack.json` and `/tmp/pi-pair-v1-pack-directory.txt`.
+The current archive includes `protocol/v1.schema.json` and no retired schema or
+combined-record storage module.
+The archive is regenerated after this evidence entry; its size/digest stay in
+external metadata to avoid a self-referential ledger hash.
+
+**D — Passed, local documentation checks.** Reviewed the changed public guides
+against current source, fixture observations and the explicit live blockers.
+Checked **16 shipped Markdown files**, **70 local links/heading targets**, balanced
+code fences, `git diff --check` and `git diff --cached --check`: no errors.
+External URLs were not fetched. No backend install, registry release or
+installed-host walkthrough is claimed by P or D.
+
+**V — Passed, VS Code build/transport artifact checks.** Ran the companion's
+`check`, `build` and `package -- --out <temporary-path>` scripts. The **19-entry**
+VSIX's emitted CommonJS bridge uses v1 for authentication and handshake; an
+isolated loopback round trip with the current backend accepted v1, rejected an
+unsupported version before method access, and completed a harmless method call.
+The companion deliberately compiles shared transport code, not the backend JSON
+payload schema. An initial inspection incorrectly required that unused schema in
+the VSIX; inspecting and exercising its actual emitted bridge passed. Artifact:
+`/tmp/pi-pair-v1-vsix.8RCp6d/pi-pair-vscode-0.1.0.vsix`; build log:
+`/tmp/pi-pair-v1-vsix-package.log`. This is not a VS Code host or L4 acceptance.
+
+## Known limitations
+
+- The focus-sensitive Emacs/Ghostel permission-preview freeze remains unresolved;
+  no current root cause or live fix is established. Historical preview timing
+  and headless cache tests are not terminal paint or editor acceptance. If it
+  recurs, stop repeated approval attempts and collect sanitized stage timings,
+  focus, connection/editor versions and source state. The user's local
+  investigation is intentionally not distributed in the npm artifact.
+- Expected-editor buffer/capability/timeouts fail closed; do not disable guards
+  to turn a blocked walkthrough into a pass. A preview is not permission.
+- Process-crash atomic local publication is not fsync/power-loss durability,
+  network-filesystem locking, a hostile-writer sandbox or Windows ACL acceptance.
+- Learning observations and successful code are not proof of lasting mastery,
+  independent authorship or measured learning improvement.
+
+See [Work UI](work-ui.md), [learning memory](learning-memory.md),
+[permissions](permissions.md), [storage](workspace-storage.md) and the
+[contract matrix](work-and-learning-contract.md#10-downstream-acceptance-matrix)
+for implemented boundaries and the expected invariants behind this record.

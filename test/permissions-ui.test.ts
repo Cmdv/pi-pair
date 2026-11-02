@@ -21,7 +21,7 @@ async function hiddenPair(t: Parameters<typeof harness>[0], options: Parameters<
 const request = (): PermissionRequest => ({ tool: "bash", what: "printf hello", home: "Task 4", task: true, why: "Check it.", input: { command: "printf hello" }, parts: [], trusted: true, count: () => 1,
 	checks: [{ surface: "bash", value: "printf hello", patterns: ["printf hello"], result: { toolName: "bash", state: "ask", source: "bash", origin: "global", matchedPattern: "*" } }] });
 
-test("ACP and other extension tools use JSON policy regardless of provenance; native writes and ACP file exports stay guarded", async (t) => {
+test("active Work refuses unclassified extensions; ordinary Chat still applies JSON policy regardless of provenance", async (t) => {
 	for (const action of ["allow", "deny"] as const) await t.test(action, async (t) => {
 		const executions: string[] = [];
 		const h = await harness(t, { permissionConfig: { permission: { "*": "allow", compress: action }, yoloMode: true }, extensions: [(pi) => {
@@ -34,17 +34,16 @@ test("ACP and other extension tools use JSON policy regardless of provenance; na
 			pi.on("session_start", source);
 			pi.registerCommand("add-acp-context-tool", { description: "Late ACP registration", handler: async () => { register("search_context"); source(); } });
 		}] });
-		h.setSettings({ driver: "user" });
+		await h.setSettings({ driver: "user" });
 		await h.say("Manage context while I write", [call("context", "compress"), call("restore", "decompress"), call("status", "acp_status"),
 			call("export", "decompress", { toFile: "a.txt" }), call("delegate", "acp_delegate"), call("unknown", "unclassified_tool"), call("edit", "write", { path: "a.txt", content: "Overwritten" })]);
 		assert.equal(h.result("context").isError, action === "deny");
-		if (action === "deny") assert.match(JSON.stringify(h.result("context")), /Permission denied: compress/);
-		assert.equal(h.result("restore").isError, false); assert.equal(h.result("status").isError, false);
-		for (const id of ["export", "edit"]) assert.equal(h.result(id).isError, true);
-		for (const id of ["delegate", "unknown"]) assert.equal(h.result(id).isError, false);
-		assert.match(JSON.stringify(h.result("export")), /omit toFile/);
-		assert.equal(h.read("a.txt"), "before\n");
-		assert.deepEqual(executions, [...(action === "allow" ? ["compress"] : []), "decompress", "acp_status", "acp_delegate", "unclassified_tool"]);
+		for (const id of ["restore", "status"]) assert.equal(h.result(id).isError, false);
+		for (const id of ["export", "edit", "delegate", "unknown"]) assert.equal(h.result(id).isError, true);
+		assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(executions, action === "deny" ? ["decompress", "acp_status"] : ["compress", "decompress", "acp_status"], "only recognized context operations execute; unclassified effects and exports remain blocked");
+		h.key("c");
+		await h.say("Ordinary Chat context", [call("chat-context", "compress"), call("chat-status", "acp_status")]);
+		assert.equal(h.result("chat-context").isError, action === "deny"); assert.equal(h.result("chat-status").isError, false);
 		assert.ok(h.state.tools[0].includes("compress")); assert.ok(h.state.tools[0].includes("decompress"));
 		assert.ok(h.state.tools[0].includes("acp_delegate")); assert.ok(h.state.tools[0].includes("unclassified_tool"));
 		assert.equal(h.notices.some((text) => text.startsWith("Pair compatibility warning")), false);
@@ -55,7 +54,7 @@ test("ACP and other extension tools use JSON policy regardless of provenance; na
 	});
 });
 
-test("unconfigured extension tools ask rather than block, including late registrations; explicit denies and Pair stop still apply", async (t) => {
+test("unconfigured Chat extension tools ask, including late registrations; explicit denies and Pair stop still apply", async (t) => {
 	let executions = 0;
 	const notifications: string[] = [];
 	const h = await harness(t, { pairOn: false, permissionConfig: { reviewEdits: false, promptNotifications: ["bell", "osc9", "osc777"] }, extensions: [(pi) => {
@@ -67,7 +66,7 @@ test("unconfigured extension tools ask rather than block, including late registr
 	h.screen.terminal.write = (data: string) => notifications.push(data);
 	await h.say("Ordinary Pi", [call("ordinary-context", "compress")]);
 	assert.equal(h.result("ordinary-context").isError, false); assert.equal(notifications.length, 0);
-	await h.command("/pair:start"); h.key(KEY.focus); h.key("w");
+	await h.command("/pair:start"); h.key(KEY.focus); h.key("c");
 	for (const [id, name, approve] of [["asked-context", "compress", true], ["declined-context", "compress", false], ["late-context", "search_context", true]] as const) {
 		if (name === "search_context") await h.command("/add-context-tool");
 		h.state.script = [[call(id, name)]];
@@ -95,7 +94,7 @@ test("Talk keeps ordinary Pi tools and diff approvals without a task contract or
 			execute: async () => { executions++; return { content: [{ type: "text", text: "Context managed." }], details: undefined }; } });
 	}] });
 	h.state.bridgeGate = async (method) => { if (method === "diff_close") throw new Error("Bridge request timed out."); };
-	h.key("c"); h.setSettings({ driver: "user" });
+	h.key("c"); await h.setSettings({ driver: "user" });
 	h.state.script = [[call("talk-context", "compress"), call("talk-write", "write", { path: "a.txt", content: "Talk edit\n" })], [said("Finished.")]];
 	const pending = h.session.prompt("Make a change from Talk");
 	await until(() => h.dialogText().includes("⚠ asking"));

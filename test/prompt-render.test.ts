@@ -1,9 +1,7 @@
 /** Editor-only input must stay on Pi's immediate-render path, not rebuild static Pair history. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { writeFileSync } from "node:fs";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import * as store from "../src/core/store.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -26,11 +24,12 @@ test("editor-only frames reuse Pair's page but geometry, external saves, invalid
 	}
 	const narrow = render(60); assert.notEqual(narrow, first); assert.ok(narrow.every((line: string) => visibleWidth(line) <= 60));
 	h.resize(24); h.draw(); const shorter = render(); assert.notEqual(shorter, first); assert.equal(shorter, render());
-	h.setSettings({ driver: "user" }); const work = render(); assert.notEqual(work, shorter); assert.equal(work, render());
+	await h.setSettings({ driver: "user" }); const work = render(); assert.notEqual(work, shorter); assert.equal(work, render());
 	// A direct editor save need not touch the index or emit shell.changed.
-	writeFileSync(store.planFile(h.cwd, "plan:flow"), JSON.stringify({ ...h.plan(), goal: "Externally edited goal" }));
+	await h.edit((storage) => storage.editPlan({ planId: h.planId, revision: h.plan().revision }, { title: "Renamed Plan" }));
 	const plan = render(); assert.notEqual(plan, work); assert.equal(plan, render());
-	store.updateEntry(h.cwd, "plan:flow", { title: "Renamed externally" }); const index = render(); assert.notEqual(index, plan); assert.equal(index, render());
+	await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { title: "Renamed Work" }));
+	const index = render(); assert.notEqual(index, plan); assert.equal(index, render());
 	h.pair!.invalidate(); const invalidated = render(); assert.notEqual(invalidated, index); assert.equal(invalidated, render());
 	h.key(KEY.esc); const navigation = render(); assert.notEqual(navigation, invalidated);
 	h.key("i"); assert.notEqual(render(), navigation); assert.equal(h.state.editorText, "Draft 19");

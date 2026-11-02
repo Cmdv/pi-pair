@@ -1,4 +1,4 @@
-/** V2-only repository and ephemeral presentation for the existing pure task/note/journey algorithms.
+/** Repository and ephemeral presentation for the existing pure task/note/journey algorithms.
  * No legacy files are read, imported or written. A presentation is never a saveable workspace snapshot. */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";

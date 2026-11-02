@@ -61,7 +61,7 @@ function readRegular(path: string): string | undefined {
 }
 function planMarkdown(plan: PlanRecord): string {
 	return markdown({ version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), tasks: plan.tasks })
-		.replace("from plan.json", "from v2/state.json");
+		.replace("from plan.json", "from v1/state.json");
 }
 function planAt(state: Workspace, token: PlanToken): PlanRecord {
 	const plan = state.plans[token.planId];
@@ -148,7 +148,7 @@ export class WorkspaceStore {
 	private releasing = false;
 	private readonly options: StoreOptions;
 	constructor(root: string, options: StoreOptions = {}) {
-		this.root = realpathSync(root); this.dir = join(this.root, ".pi", "pi-pair", "v2");
+		this.root = realpathSync(root); this.dir = join(this.root, ".pi", "pi-pair", "v1");
 		this.stateFile = join(this.dir, "state.json"); this.lockFile = join(this.dir, "writer.lock"); this.options = options;
 	}
 	private directories(create: boolean): boolean {

@@ -93,7 +93,7 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 	});
 	options.signal?.addEventListener("abort", abort, { once: true });
 	socket.once("connect", () => {
-		try { wire.send({ type: "hello", version: 2, token: options.token, session, root }); } catch { wire.dispose(); }
+		try { wire.send({ type: "hello", version: 1, token: options.token, session, root }); } catch { wire.dispose(); }
 	});
 	await connected;
 	const send: BridgeSend = async (method, args, signal, timeout = TIMEOUT) => {
@@ -139,7 +139,7 @@ export async function listenBridge(options: { root: string; editor: string; meth
 		const timer = setTimeout(() => wire.dispose(), TIMEOUT);
 		const wire = channel(socket, (message) => {
 			if (!owner) {
-				if (!keys(message, ["type", "version", "token", "session", "root"]) || message.type !== "hello" || message.version !== 2 || !sessionId(message.session)
+				if (!keys(message, ["type", "version", "token", "session", "root"]) || message.type !== "hello" || message.version !== 1 || !sessionId(message.session)
 					|| typeof message.token !== "string" || !/^[a-f0-9]{64}$/.test(message.token)
 					|| !timingSafeEqual(Buffer.from(token), Buffer.from(message.token)) || typeof message.root !== "string" || !isAbsolute(message.root)) return wire.dispose();
 				let project: string;
@@ -168,13 +168,13 @@ export async function listenBridge(options: { root: string; editor: string; meth
 			last = id;
 			const reply = (result: unknown) => wire.send({ type: "response", session: owner!.id, id, result });
 			if (message.method === "handshake") {
-				if (!object(message.args) || !keys(message.args, ["version", "coreVersion"]) || message.args.version !== 2 || typeof message.args.coreVersion !== "string" || !message.args.coreVersion) {
+				if (!object(message.args) || !keys(message.args, ["version", "coreVersion"]) || message.args.version !== 1 || typeof message.args.coreVersion !== "string" || !message.args.coreVersion) {
 					reply(failure("Invalid or incompatible handshake."));
 					return;
 				}
 				const first = !negotiated;
 				negotiated = true;
-				reply({ version: 2, editor: options.editor, capabilities: Object.keys(methods) });
+				reply({ version: 1, editor: options.editor, capabilities: Object.keys(methods) });
 				if (first) options.onHandshake?.(owner);
 				return;
 			}

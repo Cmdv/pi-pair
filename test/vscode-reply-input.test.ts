@@ -79,7 +79,7 @@ test("actual VS Code activation launches owned bridges; terminal closure and rel
 		assert.equal(f.terminals.length, i + 1); assert.deepEqual(f.errors, []);
 		const { env } = f.terminals[i].options;
 		const client = await connectBridge({ endpoint: env.PI_PAIR_BRIDGE_ENDPOINT, token: env.PI_PAIR_BRIDGE_TOKEN, root: f.root }); clients.push(client);
-		assert.deepEqual((await client.send("handshake", { version: 2, coreVersion: "test" }) as any).capabilities, capabilities);
+		assert.deepEqual((await client.send("handshake", { version: 1, coreVersion: "test" }) as any).capabilities, capabilities);
 	}
 	assert.equal(f.contexts.get("piPair.terminal"), true);
 	for (const method of ["annotate", "present", "note_upsert", "notes_show", "reply_enable"]) {

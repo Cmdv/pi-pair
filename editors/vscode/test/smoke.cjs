@@ -92,8 +92,8 @@ exports.run = async () => {
 			assert.equal(typeof cwd, "string");
 			const client = await connectBridge({ endpoint: env.PI_PAIR_BRIDGE_ENDPOINT, token: env.PI_PAIR_BRIDGE_TOKEN, root: cwd });
 			clients.push(client);
-			assert.deepEqual(await client.send("handshake", { version: 2, coreVersion: "smoke" }), {
-				version: 2, editor: `VS Code ${vscode.version}`, capabilities: ["open", "open_location", "buffer_state", "diff", "diff_close", "show", "clear"],
+			assert.deepEqual(await client.send("handshake", { version: 1, coreVersion: "smoke" }), {
+				version: 1, editor: `VS Code ${vscode.version}`, capabilities: ["open", "open_location", "buffer_state", "diff", "diff_close", "show", "clear"],
 			});
 		}
 		const spec = await vscode.workspace.openTextDocument(vscode.Uri.file(specPath));
@@ -147,7 +147,7 @@ exports.run = async () => {
 		[...launches.values()][0].dispose();
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		await assert.rejects(clients[0].send("clear", { all: true }), /closed/i);
-		assert.equal((await clients[1].send("handshake", { version: 2, coreVersion: "smoke" })).version, 2);
+		assert.equal((await clients[1].send("handshake", { version: 1, coreVersion: "smoke" })).version, 1);
 		assert.equal(diffTabs().length, 1, "disconnect closes only its owner's diff");
 		assert.deepEqual(await clients[1].send("diff_close", { id: reviews[1].id }), { ok: true });
 		assert.equal(diffTabs().length, 0);

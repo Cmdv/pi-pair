@@ -28,7 +28,7 @@ function fixture() {
 		make("thinking", work, "Private reasoning detail", { kind: "thinking", toolState: "running" }));
 	const visits: string[] = [];
 	const c = { p: painter(theme, true), t: theme, s: { frame: 0, place: "work", workTask: true, task: "1", listing: {}, open: new Set(), sel: {} }, ctx: { cwd: "." }, shell: {
-		subject: "flow", entry: () => ({ kind: "work", onPlan: true }), selectedTask: () => ({ id: "1" }), page: (_cwd: string, key: string) => messages.page(key), conversation: messages, runs: { pending: [] }, queue: new Queue(),
+		subject: "flow", entry: () => ({ id: "flow", kind: "work", onPlan: true }), selectedTask: () => ({ id: "1" }), page: (_cwd: string, key: string) => messages.page(key), conversation: messages, runs: { pending: [] }, queue: new Queue(),
 	} } as unknown as Ctx;
 	const nav = { go(place: string) { visits.push(place); }, toggle(id: string) { if (!c.s.open.delete(id)) c.s.open.add(id); } } as unknown as Nav;
 	return { c, visits, render: (width = 127, key = "work") => conversation(c, nav, key, width) };
@@ -207,6 +207,7 @@ test("Plan and task activity is a trailing row; Learn keeps its existing scoped 
 	const { c, render } = fixture();
 	for (const key of ["plan", "task:1"]) {
 		c.s.place = key === "plan" ? "plan" : "task";
+		Object.assign(c.shell, { entry: () => ({ id: "flow", kind: "plan", onPlan: true }) });
 		Object.assign(c.shell.runs, { serving: { open: true, home: { ...plan, key }, purpose: "plan", scope: { subject: "flow", step: "approve" } } });
 		assert.match(stripTerminalSequences(render(100, key).lines.at(-1)!), /^ ⠋ Building task…/);
 		assert.doesNotMatch(plain(render(100, key === "plan" ? "task:1" : "plan").lines), /Building task/);

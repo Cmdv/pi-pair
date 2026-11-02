@@ -82,7 +82,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			const run = queued ?? await shell.newRun(ctx.cwd, event.text, target, purpose, scope);
 			if (shell.refusal(ctx.cwd, run)) throw new Error(shell.refusal(ctx.cwd, run));
-			if (!ctx.isIdle() || shell.runs.pending.some((pending) => pending !== run && pending.open)) { shell.queueInput(event.text, run, event.images); view.sent(target); return { action: "handled" as const }; }
+			if (!ctx.isIdle() || shell.runs.pending.some((pending) => pending !== run && pending.open && !pending.queued)) { shell.queueInput(event.text, run, event.images); view.sent(target); return { action: "handled" as const }; }
 			run.queued = false; shell.route(target, run.scope); view.sent(target); sync(ctx);
 		} catch (error) { view.error(error); return { action: "handled" as const }; }
 	});

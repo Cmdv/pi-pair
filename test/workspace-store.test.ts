@@ -19,6 +19,10 @@ test("absent inspection is empty without initialization; writers must explicitly
 	store.acquire(); assert.equal(store.inspect(), undefined); assert.equal(existsSync(store.stateFile), false);
 	const result = await store.createPlan(source);
 	assert.equal(result.committed, true); assert.equal(result.value.revision, 1);
+	assert.equal(store.dir, join(store.root, ".pi", "pi-pair", "v1"));
+	assert.equal(store.stateFile, join(store.dir, "state.json"));
+	assert.equal(store.inspect()!.version, 1);
+	assert.deepEqual(readdirSync(join(root, ".pi", "pi-pair")), ["v1"]);
 	assert.deepEqual(store.inspect()!.works, {}); assert.deepEqual(store.inspect()!.defaults.profile, defaultProfile());
 	assert.equal(store.inspect()!.plans[result.value.id].tasks[0].approved, source.tasks[0].approved);
 });
@@ -71,7 +75,7 @@ test("canonical revisions reject stale writes without overwriting or automatic r
 	await assert.rejects(store.setPlanClosed(captured, true), StaleWorkspaceWrite);
 	await assert.rejects(store.detachWork(workToken(first), captured), StaleWorkspaceWrite);
 	await assert.rejects(store.editPlan(planToken(changed.value), { goal: "Replace used goal" }), /Used Plan/);
-	await assert.rejects(store.editPlan(planToken(changed.value), { tasks: [...plan.tasks, task("2")] }), /shared append is not enabled/);
+	await assert.rejects(store.editPlan(planToken(changed.value), { tasks: [...plan.tasks, task("2")] }), /guarded append operation/);
 	assert.equal(readFileSync(store.stateFile, "utf8"), before);
 	assert.deepEqual(store.inspect()!.works[second.id], second);
 });
@@ -196,7 +200,7 @@ test("JSON is authoritative; dirty generated Markdown is neither imported nor ov
 	const { store } = fixture(t); store.acquire();
 	let plan = (await store.createPlan(source)).value;
 	const file = join(store.dir, "exports", "plans", `${plan.id}.md`), generated = readFileSync(file, "utf8");
-	assert.match(generated, /v2\/state.json/); assert.match(generated, /Implementation brief/); assert.match(generated, /Research/);
+	assert.match(generated, /v1\/state.json/); assert.match(generated, /Implementation brief/); assert.match(generated, /Research/);
 	writeFileSync(file, "user edits, not canonical tasks\n");
 	assert.deepEqual(store.inspect()!.plans[plan.id], plan);
 	const receipt = await store.editPlan(planToken(plan), { title: "JSON rename" }); plan = receipt.value;
@@ -211,7 +215,7 @@ test("corrupt/unknown/duplicate-key data is not empty and is left intact", async
 	const { store } = fixture(t); store.acquire();
 	await store.createPlan(source);
 	const good = readFileSync(store.stateFile, "utf8");
-	for (const bad of ["{broken", good.replace('"version": 2', '"version": 99'), good.replace('"version": 2', '"version": 2, "version": 2')]) {
+	for (const bad of ["{broken", good.replace('"version": 1', '"version": 2'), good.replace('"version": 1', '"version": 99'), good.replace('"version": 1', '"version": 1, "version": 1')]) {
 		writeFileSync(store.stateFile, bad);
 		assert.throws(() => store.inspect(), /Invalid workspace/);
 		await assert.rejects(store.createWork({ title: "No reset" }), /Invalid workspace/);
@@ -243,7 +247,7 @@ test("publication rechecks cancellation/editor guard without a partial save", as
 	await assert.rejects(store.createWork({ title: "Late cancellation" }), /editor\/cancellation changed/); assert.equal(readFileSync(store.stateFile, "utf8"), before);
 });
 
-for (const segment of [".pi", ".pi/pi-pair", ".pi/pi-pair/v2"]) test(`symlinked storage directory ${segment} fails without escaping the canonical project`, async (t) => {
+for (const segment of [".pi", ".pi/pi-pair", ".pi/pi-pair/v1"]) test(`symlinked storage directory ${segment} fails without escaping the canonical project`, async (t) => {
 	const { root, store } = fixture(t); const outside = join(root, "outside"); mkdirSync(outside);
 	const parts = segment.split("/"); if (parts.length > 1) mkdirSync(join(root, ...parts.slice(0, -1)), { recursive: true });
 	symlinkSync(outside, join(root, segment));

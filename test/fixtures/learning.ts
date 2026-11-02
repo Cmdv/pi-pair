@@ -1,4 +1,4 @@
-/** Fresh V2 Work fixtures; the existing Pi harness remains the only runtime oracle. */
+/** Fresh Work fixtures; the existing Pi harness remains the only runtime oracle. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";

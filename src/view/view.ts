@@ -655,9 +655,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		// while Pi owns the dialog, but still observe width/theme and external saves.
 		let key: unknown[] | undefined;
 		if ((composing() || foreign) && !native()) {
-			const index = store.readIndex(ctx.cwd), entry = index.entries.find((item) => item.id === shell.subject);
-			key = [width, last.h, ctx.ui.theme.colors, ctx.ui.theme.appearance, ctx.ui.theme.getColorMode(), index, shell.subject,
-				shell.subject ? shell.work(ctx.cwd) : undefined, entry?.onPlan ? shell.load(ctx.cwd) : undefined];
+			// Repository reads deliberately return fresh projections. Compare saved content, not
+			// projection references; this cache is presentation only, never authority.
+			key = [width, last.h, ctx.ui.theme.colors, ctx.ui.theme.appearance, ctx.ui.theme.getColorMode(),
+				JSON.stringify(store.snapshot(ctx.cwd)), shell.subject];
 			const prior = rendered;
 			if (prior && key.length === prior.key.length && key.every((value, i) => value === prior.key[i])) return prior.lines;
 		}

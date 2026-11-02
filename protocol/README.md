@@ -5,7 +5,7 @@ decisions in Pi. Editor companions provide current-source navigation, temporary
 highlights, unsaved-buffer checks and read-only diff snapshots. They do not own
 Pair history or an alternative comment/reply interface.
 
-[`v2.schema.json`](v2.schema.json) is the canonical payload schema. Select a
+[`v1.schema.json`](v1.schema.json) is the canonical payload schema. Select a
 `$defs` entry; the root is a schema collection. [`bridge.schema.json`](bridge.schema.json)
 defines the transport envelopes. The shared TypeScript implementation is
 [`bridge.ts`](bridge.ts); the Emacs server is
@@ -51,18 +51,19 @@ frames are supported; stdout and terminal input are not transport channels.
 The first frame, within five seconds, authenticates the launch:
 
 ```json
-{"type":"hello","version":2,"token":"<64 lowercase hex characters>","session":"<fresh UUID>","root":"<absolute Pi cwd>"}
+{"type":"hello","version":1,"token":"<64 lowercase hex characters>","session":"<fresh UUID>","root":"<absolute Pi cwd>"}
 ```
 
 The server compares the token in constant time, validates the canonical root and
 returns `{"type":"ready","session":"<same UUID>"}`. An invalid peer is closed
 without replacing a valid owner or performing editor operations.
 
-Authentication is followed by a version-2 capability handshake:
+Authentication is followed by a version-1 capability handshake. This is the
+first unreleased protocol; other version numbers are rejected, not negotiated:
 
 ```json
-{"type":"request","session":"<UUID>","id":1,"method":"handshake","args":{"version":2,"coreVersion":"0.1.0"}}
-{"type":"response","session":"<UUID>","id":1,"result":{"version":2,"editor":"example","capabilities":["show","clear"]}}
+{"type":"request","session":"<UUID>","id":1,"method":"handshake","args":{"version":1,"coreVersion":"0.1.0"}}
+{"type":"response","session":"<UUID>","id":1,"result":{"version":1,"editor":"example","capabilities":["show","clear"]}}
 ```
 
 Only implemented methods are advertised. VS Code implements `open`,
@@ -200,7 +201,7 @@ Existing deterministic checks exercise the real authenticated transport and
 retained method composition with mocked editor APIs. The isolated VS Code
 `check:editor`/`check:vsix` smoke uses a credential-free Pi stub. Neither artifact
 inspection nor mocked checks establish full native Pi/editor/model/permission
-acceptance. The [Stage 6 acceptance record](../docs/acceptance.md) lists actual
+acceptance. The [current acceptance ledger](../docs/acceptance.md) lists actual
 artifacts, environments and results separately from unperformed walkthroughs.
 The backend npm package ships the runtime contract and four Emacs libraries;
 the VS Code companion is distributed separately as a VSIX. Loading either

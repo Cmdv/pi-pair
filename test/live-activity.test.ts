@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { Conversation } from "../src/core/conversation.ts";
-import * as store from "../src/core/store.ts";
 import type { Scope } from "../src/run.ts";
 import { liveActivity } from "../src/view/activity.ts";
 import { TALK, type Home } from "../src/view/routing.ts";
@@ -59,7 +58,7 @@ function fixture() {
 	const log = new Conversation(), scope: Scope = { subject: "flow", task: "1" };
 	const run = { home: { ...work }, scope, open: true, purpose: "work" };
 	const c = { s: { place: "work", workTask: true, listing: {}, task: "1" }, ctx: { cwd: "." }, shell: {
-		subject: "flow", conversation: log, selectedTask: () => ({ id: "1" }), entry: () => ({ kind: "work", onPlan: true }), runs: { serving: run, pending: [] },
+		subject: "flow", conversation: log, selectedTask: () => ({ id: "1" }), entry: () => ({ id: "flow", kind: "work", onPlan: true }), runs: { serving: run, pending: [] },
 	} } as unknown as Ctx;
 	log.scope = scope; log.toolStart(start("unsafe", "bash", { command: "echo\n\u001b[31mhello\u001b[0m\tthere" }), work, scope);
 	return { c, log, run };
@@ -79,6 +78,7 @@ test("conversation activity is sanitized and scoped to the visible work task, ne
 
 test("Plan and task share live activity and approval fallback, not other tasks or stale scopes", () => {
 	const { c, log, run } = fixture(); log.settle(); run.purpose = "plan"; run.scope.step = "approve";
+	Object.assign(c.shell, { entry: () => ({ id: "flow", kind: "plan", onPlan: true }) });
 	for (const [place, key] of [["plan", "plan"], ["task", "task:1"]] as const) {
 		c.s.place = place; Object.assign(run.home, { key, place });
 		assert.equal(liveActivity(c), "Building task…");
@@ -101,11 +101,12 @@ for (const task of [false, true]) test(`real Pi shows one transient conversation
 			assert.ok(h.text(width).split("\n").every((line) => visibleWidth(line) <= width));
 			assert.equal(h.draw(width).filter((line) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(stripTerminalSequences(line))).length, 1);
 		}
-		h.click(task ? "Back" : "1  First"); assert.doesNotMatch(h.text(), /Reading a.txt/, "other page never borrows the activity");
-		h.click(task ? "1  First" : "Back"); assert.match(h.text(), /Reading a.txt/);
+		h.key("h"); assert.doesNotMatch(h.text(), /Reading a.txt/, "Home never borrows the activity");
+		h.key("p"); if (h.text().includes("Browse without starting")) h.click("Flow");
+		if (task && !h.text().includes("Task 1")) h.click("1  First"); assert.match(h.text(), /Reading a.txt/);
 	} finally { gate.release(); await running; }
 	assert.equal(h.state.workingMessage, undefined); assert.doesNotMatch(h.text(), /Reading a.txt/);
-	assert.ok((h.work().history ?? []).every((item) => !/Reading a.txt/.test(item.text)));
+	assert.equal(Object.keys(h.snapshot().works).length, 0, "Plan-only activity creates no Work or semantic history");
 	assert.match(h.text(), /Context checked/); assert.deepEqual(h.errors, []);
 });
 
@@ -124,8 +125,8 @@ test("Work clears/restores its conversation row on navigation and native-chat de
 });
 
 test("Learn retains its existing native generic status and conversation behaviour", async (t) => {
-	const h = await harness(t); store.updateEntry(h.cwd, "plan:flow", { kind: "lesson" });
-	h.key("l"); h.key(KEY.enter); h.key(KEY.enter);
+	const h = await harness(t); await h.setSettings({ learning: "explain" });
+	h.key("l");
 	const block = h.block("release"); h.state.script = [block.step];
 	const running = h.session.prompt("Explain this"); await block.entered;
 	try { assert.equal(h.state.workingMessage, undefined); assert.match(h.text(), /working/); }

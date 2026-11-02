@@ -1,6 +1,6 @@
 # Work and Plan navigation (Task 6)
 
-Plans and Work are independent collections over the V2 workspace. This builds on
+Plans and Work are independent collections over the v1 workspace. This builds on
 [storage](workspace-storage.md), [runtime ownership](work-runtime.md),
 [Work setup](work-setup.md) and [integrated learning](work-learning.md).
 There is no old-record loader, combined-kind label or compatibility route.
@@ -81,7 +81,7 @@ not controls; stacking does not turn the whole page into a chat keyboard target.
 
 Relevant tests passed across targeted local runs:
 
-- `test/library-navigation.test.ts`: 11 fresh V2 cases, including two similarly
+- `test/library-navigation.test.ts`: 11 fresh workspace cases, including two similarly
   named linked Work items, a standalone item, contrasting profiles, independent
   history/provenance, Plan/Work renames, counts, filters, detach/close/delete refresh,
   held delivery/cancellation, inactive restore and explicit linked creation.

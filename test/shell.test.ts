@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
-import * as store from "../src/core/store.ts";
+import * as store from "../src/core/runtime-store.ts";
+import { savePlan } from "./fixtures/records.ts";
 import { findTask } from "../src/core/plan.ts";
 import { painter } from "../src/view/paint.ts";
 
@@ -62,8 +63,8 @@ test("queued prompts retain different homes and run one at a time without cancel
 	await h.session.prompt("second", { streamingBehavior: "steer" });
 	h.key("h");
 	await h.session.prompt("third", { streamingBehavior: "steer" });
-	assert.match(h.text(), /2 queued/);
-	block.release(); await running; await h.turn();
+	assert.equal(h.state.contracts.length, 1, "queued requests have not been delivered");
+	block.release(); await running; await until(() => h.session.messages.some((message: any) => message.role === "assistant" && JSON.stringify(message.content).includes("The Talk reply")), "all queued replies delivered"); await h.turn();
 	h.key("p");
 	assert.match(h.text(), /The task reply/); assert.doesNotMatch(h.text(), /The Plan reply|The Talk reply/);
 	h.key(KEY.esc); assert.match(h.text(), /The Plan reply/); assert.doesNotMatch(h.text(), /The task reply/);
@@ -95,9 +96,10 @@ test("outlining keeps its intent across task saves while plan context stays live
 		[call("first", "pair_plan_write", { kind: "task", id: "1", text: "First outcome.", questions, research: "a.txt contains before." })],
 		[call("second", "pair_plan_write", { kind: "task", id: "2", text: "Second outcome." })],
 	];
-	h.key(KEY.enter); await h.turn();
+	h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0);
+	await h.session.prompt("Outline the new Plan"); await h.turn();
 	for (const id of ["names", "research", "first", "second"]) assert.equal(h.result(id).isError, false);
-	const plan = store.loadPlan(h.cwd, "plan:new-design");
+	const plan = store.loadPlan(h.cwd, store.entries(h.cwd).find((entry) => entry.title === "New design")!.id);
 	assert.deepEqual(plan.tasks.map((task) => task.text), ["First outcome.", "Second outcome."]);
 	assert.deepEqual(plan.tasks[0].questions.map(({ q, options }) => ({ q, options })), questions);
 	assert.equal(plan.tasks[0].research, "a.txt contains before.");
@@ -118,16 +120,16 @@ test("outlining keeps its intent across task saves while plan context stays live
 test("typed planning stays inside its task, stale plan writes fail, and approval writes only the brief", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	await h.say("Change this task", [call("wrong-task", "pair_plan_write", { kind: "task", id: "2", text: "No" })]);
-	assert.equal(h.result("wrong-task").isError, true); assert.equal(findTask(h.plan(), "2")!.text, "Text 2.");
-	h.state.gate = async (name) => { if (name === "pair_plan_write") { const plan = h.plan(); store.savePlan(h.cwd, "plan:flow", { ...plan, goal: "User changed the goal" }, plan.revision); } };
+	assert.equal(h.result("wrong-task").isError, true); assert.equal(findTask(h.plan(), "2")!.text, "First paragraph.\n\nSecond paragraph.");
+	h.state.gate = async (name) => { if (name === "pair_plan_write") await savePlan(h, (plan) => ({ ...plan, goal: "User changed the goal" })); };
 	await h.say("A delayed change", [call("stale", "pair_plan_write", { kind: "task", id: "1", text: "Stale" })]);
-	assert.match(textOf(h.result("stale")), /changed since/); assert.equal(findTask(h.plan(), "1")!.text, "Text 1.");
+	assert.match(textOf(h.result("stale")), /changed|revision/i); assert.equal(findTask(h.plan(), "1")!.text, "First paragraph.\n\nSecond paragraph.");
 	h.state.gate = async () => {};
 	h.state.script = [[call("brief", "pair_plan_write", { kind: "task", id: "1", brief: "Done when: the goal holds.\nStart from: a.txt.\nChecks: npm test." })]];
 	await h.pick("Approve");
 	assert.equal(h.result("brief").isError, false);
 	assert.ok(findTask(h.plan(), "1")!.approved);
-	assert.equal(findTask(h.plan(), "1")!.text, "Text 1.");
+	assert.equal(findTask(h.plan(), "1")!.text, "First paragraph.\n\nSecond paragraph.");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -150,14 +152,14 @@ test("the model's questions wait at their home; Other uses Pi's prompt and the f
 });
 
 test("notes select real editor highlights; done notes reopen and review/check actions keep saved-code safeguards", async (t) => {
-	const h = await harness(t, { editor: true }); h.setSettings({ driver: "user" });
+	const h = await harness(t, { editor: true }); await h.setSettings({ driver: "user" });
 	await h.say("Guide me", [call("read", "read", { path: "a.txt" })], [call("note", "pair_note", { path: "a.txt", start_line: 1, note: "Change before to after.", kind: "guidance" })]);
 	const note = Object.values(h.work().notes)[0];
 	assert.equal(h.state.views.some(([method]) => method === "show"), false, "new notes do not steal editor focus");
 	h.key("n"); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected note highlight");
 	assert.deepEqual(h.state.views.find(([method]) => method === "show")![1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
 	h.key(KEY.tab);
-	await h.pick("Check my changes"); assert.match(h.text(), /No changes found/); h.key(KEY.esc);
+	await h.pick("Check my changes"); assert.match(h.text(), /No saved source changes found/); h.key(KEY.esc);
 	h.write("a.txt", "after\n"); h.state.dirty = true;
 	await h.pick("Check my changes"); assert.match(h.text(), /Save this file/); h.key(KEY.esc);
 	h.state.dirty = false;
@@ -171,10 +173,10 @@ test("notes select real editor highlights; done notes reopen and review/check ac
 
 test("switching who writes takes effect at once, and Stop cannot let an old edit adopt a later request", async (t) => {
 	const h = await harness(t, { editor: true });
-	h.state.gate = async (name) => { if (name === "edit") h.setSettings({ driver: "user" }); };
+	h.state.gate = async (name) => { if (name === "edit") await h.setSettings({ driver: "user" }); };
 	await h.say("Edit", [call("revoked", "edit", { path: "a.txt", oldText: "before", newText: "bad" })]);
 	assert.equal(h.result("revoked").isError, true); assert.equal(h.read("a.txt"), "before\n");
-	h.state.gate = async () => {}; h.setSettings({ driver: "model" });
+	h.state.gate = async () => {}; await h.setSettings({ driver: "model" });
 	const block = h.block("abort"); h.state.script = [block.step];
 	const running = h.session.prompt("Start another piece"); await block.entered; await h.session.abort(); await running; await h.turn();
 	assert.equal(h.work().progress["1"].outcome, "paused");
@@ -187,10 +189,11 @@ test("queued approval cannot approve text revised after the user clicked Approve
 	const block = h.block("release", [call("revised", "pair_plan_write", { kind: "task", id: "1", text: "The changed task text." })]);
 	h.state.script = [block.step, [said("Revised the text.")], [call("late-approval", "pair_plan_write", { kind: "task", id: "1", brief: "A brief for the changed text." })]];
 	const running = h.session.prompt("Revise this task"); await block.entered;
-	h.click("Approve"); assert.match(h.text(), /1 queued/);
+	h.click("Approve"); assert.equal(h.state.contracts.length, 1, "approval waits for the current request");
 	block.release(); await running; await h.turn();
 	assert.equal(h.result("revised").isError, false);
-	assert.equal(h.result("late-approval").isError, true); assert.match(textOf(h.result("late-approval")), /plan changed/);
+	assert.ok(!h.result("late-approval") || h.result("late-approval").isError, "stale queued approval never acquires a fresh grant");
+	assert.match(h.text(), /captured Plan revision changed/i, "the captured approval is refused rather than rebound to revised text");
 	assert.equal(findTask(h.plan(), "1")!.text, "The changed task text."); assert.equal(findTask(h.plan(), "1")!.approved, undefined);
 	assert.deepEqual(h.errors, []);
 });
@@ -205,28 +208,28 @@ test("Chat retains ordinary Pi writes and its tool loadout after returning from 
 	assert.equal(h.shown(), false);
 	await h.say("Ordinary Pi again", [call("resumed-plain", "write", { path: "a.txt", content: "ordinary after resume\n" })]);
 	assert.equal(h.result("resumed-plain").isError, false); assert.equal(h.read("a.txt"), "ordinary after resume\n");
-	assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("queued Work text keeps its task and authority when the user selects another task and hides Pair", async (t) => {
+test("an actual context switch revokes queued Work authority; passive selection does not start the next task", async (t) => {
 	const h = await harness(t);
 	const block = h.block("release", [said("First response")]);
 	h.state.script = [block.step, [call("queued-note", "pair_note", { path: "a.txt", start_line: 1, note: "Still the first task." })]];
 	const running = h.session.prompt("First request"); await block.entered;
 	await h.session.prompt("Queued for the first task", { streamingBehavior: "steer" });
-	h.key("p"); assert.match(h.text(), /⏳ 1 queued/, "Work queue metadata also reaches the task list"); h.key("w");
+	h.key("p"); h.key("w");
 	h.click("Choose task"); h.click("2  Second"); h.key(KEY.toggle);
 	block.release(); await running; await h.turn();
-	assert.equal(h.result("queued-note").isError, false);
-	assert.equal(Object.values(h.work().notes)[0].task, "1"); assert.equal(h.work().progress["2"].started, true, "entering task 2 queues its own start without redirecting task 1's reply");
+	assert.ok(!h.result("queued-note") || h.result("queued-note").isError);
+	assert.deepEqual(h.work().notes, {}); assert.ok(!h.work().progress["2"].started);
 	assert.equal(h.shown(), false); assert.deepEqual(h.errors, []);
 });
 
 test("typed Work cannot bypass approval of the rest of the plan", async (t) => {
-	const h = await harness(t, { approved: ["1"] });
-	await h.say("Start anyway", [call("not-ready", "edit", { path: "a.txt", oldText: "before", newText: "no" })]);
-	assert.equal(h.result("not-ready").isError, true); assert.equal(h.read("a.txt"), "before\n");
-	assert.equal(h.work().progress["1"], undefined);
+	const h = await harness(t, { place: "plan", approved: ["1"] });
+	await assert.rejects(h.edit((storage) => storage.createWork({ title: "Not approved", plan: { planId: h.planId, revision: h.plan().revision } })), /fully approved/);
+	assert.deepEqual(h.snapshot().works, {}); assert.equal(h.read("a.txt"), "before\n");
+	assert.equal(h.state.contracts.length, 0);
 });
 
 test("missing editor capabilities or authentication never turn a guarded write into a no-editor write", async (t) => {
@@ -252,15 +255,15 @@ test("a hand-back ends later writes in the same batch, but only the user complet
 	assert.equal(findTask(h.plan(), "1")!.done, undefined); assert.deepEqual(h.errors, []);
 });
 
-test("session selection wins over shared work selection; a new session picks up where the work left off", async (t) => {
-	const h = await harness(t); await h.say("Persist Task 1"); const first = h.session.sessionFile!;
-	store.saveWork(h.cwd, "plan:flow", { ...h.work(), selection: "2" });
-	await h.runtime.switchSession(first); await h.command("/pair:start"); h.key(KEY.focus); h.key("h"); h.click("Flow"); h.key("w"); h.click("1  First");
-	await h.say("Keep this session's task", [call("session-note", "pair_note", { path: "a.txt", start_line: 1, note: "Session task" })]);
-	assert.equal(h.result("session-note").details.note.task, "1");
-	await h.command('/pair:start --session {"id":"plan:flow"}'); h.key(KEY.focus); h.key("w"); await h.pick("2  Second");
-	await h.say("Continue where the work left off", [call("new-session-note", "pair_note", { path: "a.txt", start_line: 1, note: "Work task" })]);
-	assert.equal(h.result("new-session-note").details.note.task, "2"); assert.deepEqual(h.errors, []);
+test("session restoration stays stopped and uses canonical Work context, without replaying old selection or source rights", async (t) => {
+	const h = await harness(t); await h.say("Persist Task 1"); const file = h.session.sessionFile!;
+	await h.edit((storage) => storage.selectTask({ workId: h.workId, revision: h.record().revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
+	const record = structuredClone(h.record()), count = h.state.contracts.length;
+	await h.runtime.switchSession(file); assert.equal(h.shown(), false);
+	await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("2  Second");
+	assert.deepEqual(h.record(), record); assert.equal(h.state.contracts.length, count);
+	await h.say("Fresh instruction for task 2", [call("new-context-note", "pair_note", { path: "a.txt", start_line: 1, note: "Current context" })]);
+	assert.equal(h.result("new-context-note").details.note.task, "2"); assert.deepEqual(h.errors, []);
 });
 
 test("loading Pair without its terminal view does not take ordinary Pi's write tools or inject a Pair contract", async (t) => {

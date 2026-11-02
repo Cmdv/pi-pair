@@ -43,7 +43,7 @@ async function call(send: Send, method: string, args: unknown, signal?: AbortSig
 }
 
 export async function handshake(send: Send, coreVersion: string, signal?: AbortSignal): Promise<{ capabilities: Set<string> }> {
-	const args = checked(handshakeRequestSchema, { version: 2, coreVersion }, "Invalid editor handshake request.");
+	const args = checked(handshakeRequestSchema, { version: 1, coreVersion }, "Invalid editor handshake request.");
 	const reply = checked(handshakeReplySchema, await call(send, "handshake", args, signal),
 		"Invalid or incompatible editor handshake reply. Update the editor integration and restart Pi.");
 	return { capabilities: new Set(reply.capabilities) };

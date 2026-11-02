@@ -57,7 +57,7 @@ export const workRecordSchema = Type.Object({ id: uuidSchema, revision: integer(
 	contexts: Type.Record(uuidSchema, contextSchema), history: Type.Array(scopedHistorySchema), notes: Type.Record(uuidSchema, scopedNoteSchema),
 	evidence: Type.Record(uuidSchema, scopedEvidenceSchema), tracked: Type.Record(Type.String(), fileFactSchema), sessionProvenance: Type.Array(sessionSchema),
 }, strict);
-export const workspaceSchema = Type.Object({ version: Type.Literal(2), id: uuidSchema, revision: integer(),
+export const workspaceSchema = Type.Object({ version: Type.Literal(1), id: uuidSchema, revision: integer(),
 	defaults: Type.Object({ revision: integer(), profile: profileSchema }, strict), plans: Type.Record(uuidSchema, planRecordSchema), works: Type.Record(uuidSchema, workRecordSchema),
 }, strict);
 export type Workspace = Static<typeof workspaceSchema>;
@@ -78,7 +78,7 @@ export function nextRevision(value: number): number {
 	if (!Number.isSafeInteger(value) || value < 0 || value === Number.MAX_SAFE_INTEGER) throw new InvalidWorkspace("revision/cursor exhausted.");
 	return value + 1;
 }
-export const emptyWorkspace = (): Workspace => ({ version: 2, id: randomUUID(), revision: 0, defaults: { revision: 0, profile: defaultProfile() }, plans: {}, works: {} });
+export const emptyWorkspace = (): Workspace => ({ version: 1, id: randomUUID(), revision: 0, defaults: { revision: 0, profile: defaultProfile() }, plans: {}, works: {} });
 /** No inferred learner independence, including when the artifact was produced by the model. */
 export const localEvidence = (input: Omit<ScopedEvidence, "id" | "authorship" | "assistance"> & Partial<Pick<ScopedEvidence, "id" | "authorship" | "assistance">>): ScopedEvidence =>
 	({ ...input, id: input.id ?? randomUUID(), authorship: input.authorship ?? "unknown", assistance: input.assistance ?? "unknown" });

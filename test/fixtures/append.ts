@@ -1,4 +1,4 @@
-/** Fresh V2 append subjects and the real underlying tool entry, without legacy records. */
+/** Fresh append subjects and the real underlying tool entry, without legacy records. */
 import type { TestContext } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
