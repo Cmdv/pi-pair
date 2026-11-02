@@ -10,7 +10,6 @@ import { boundSelection, nativeInputFocused } from "../src/view/pi-layout.ts";
 import { Queue, type Home } from "../src/view/routing.ts";
 import type { ChatSelection, Ctx, Nav } from "../src/view/state.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
-import * as store from "../src/core/store.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check: () => boolean) { for (let i = 0; i < 100; i++) { if (check()) return; await sleep(10); } assert.fail("native selection did not scroll"); }
@@ -57,7 +56,7 @@ function fixture(t: TestContext, { side = 0, copyOnSelect = true, width = 80 } =
 for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} exposes the scrolled conversation, not fixed UI, to native selection`, async (t) => {
 	const h = await harness(t, { place: place === "task" ? "plan" : place === "learn" ? "work" : place });
 	if (place === "task") h.click("1  First");
-	if (place === "learn") { store.updateEntry(h.cwd, "plan:flow", { kind: "lesson" }); h.key("l"); h.key(KEY.enter); h.key(KEY.enter); }
+	if (place === "learn") { await h.setSettings({ learning: "explain" }); h.key("l"); }
 	await h.say("Discuss the task", [{ type: "text", text: Array.from({ length: 65 }, (_, i) => `Paragraph ${i} | keep this text`).join("\n") }]);
 	h.resize(24);
 	const snapshot = (width = 130) => {
@@ -77,7 +76,10 @@ for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} 
 				const text = box.scrollContentLines[box.scrollView.scrollTop + row];
 				if (text) assert.ok(stripTerminalSequences(lines[box.rect.y + row]).includes(text), "copy rows align with the rendered conversation after composition");
 			}
-			const previous = box.scrollView.scrollTop; assert.ok(previous >= 5);
+			// A narrow stacked Plan opens at its controls, not at the dialogue tail.
+			// Move the native viewport explicitly before testing its edge-scroll bridge.
+			if (box.scrollView.scrollTop < 5) box.scrollView.scrollBy(10);
+			const previous = snapshot(width).box.scrollView.scrollTop; assert.ok(previous >= 5);
 			box.scrollView.scrollBy(-5);
 			assert.equal(snapshot(width).box.scrollView.scrollTop, previous - 5, "native edge scrolling changes Pair's real scroll position");
 		}

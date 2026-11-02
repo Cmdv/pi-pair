@@ -1,6 +1,6 @@
 /** Shared movement by position and scroll calculations. Offscreen targets stay in navigation, not mouse hit-testing. */
 import { compositeTuiLine, sliceByColumn } from "@earendil-works/pi-tui";
-import { listy, type Ctx, type Rect, type State } from "./state.ts";
+import { listy, ownsView, routeOf, type Ctx, type Rect, type State } from "./state.ts";
 import { height, fitTo } from "./paint.ts";
 import { Scrollbar } from "./scrollbar.ts";
 export const scrollbar = (c: Pick<Ctx, "s">, key: string) => c.s.scrollbars[key] ??= new Scrollbar();
@@ -12,7 +12,10 @@ export function scrollTo(c: Ctx, key: string, top: number) {
 	c.s.reveal = false;
 	if (c.s.scroll[key] !== before) scrollbar(c, key).activity();
 }
-export const scrollKey = (c: Ctx, lane = "main") => `${c.s.place}${listy(c) ? ":list" : ""}:${lane}`;
+export const scrollKey = (c: Ctx, lane = "main") => {
+	const route = routeOf(c), identity = !listy(c) && !ownsView(c) && route ? route.kind === "work" ? `:${route.workId}:${route.contextId}` : `:${route.planId}:${c.s.task ?? ""}` : "";
+	return `${c.s.place}${listy(c) ? ":list" : identity}:${lane}`;
+};
 export const hit = (rects: Rect[], x: number, y: number) => [...rects].reverse().find((r) => r.w > 0 && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
 export function scrollTop(top: number, chosen: number, rows: number, total: number) {
 	return Math.max(0, Math.min(chosen < top ? chosen : chosen >= top + rows ? chosen - rows + 1 : top, total - rows));
@@ -31,10 +34,16 @@ export function scrolling(lines: string[], top: number, rows: number, width: num
 		return compositeTuiLine(content, `${style}\x1b]8;;\x07${marker}`, width - 1, 1, width);
 	});
 }
-export function move(s: State, dir: "up" | "down" | "left" | "right") {
+export function move(s: State, dir: "up" | "down" | "left" | "right", linear = false) {
 	s.reveal = true;
 	const items = s.navRects.filter((r) => r.region === "page" && r.w > 0 && !r.mouseOnly), cur = items.find((r) => r.id === s.sel[s.place]) ?? items[0];
 	if (!cur) return;
+	// Collection rows follow document order, including offscreen rows before the fixed footer.
+	if (linear && (dir === "up" || dir === "down")) {
+		const next = (items.indexOf(cur) + (dir === "up" ? items.length - 1 : 1)) % items.length;
+		s.sel[s.place] = items[next].id;
+		return;
+	}
 	const cx = cur.x + cur.w / 2, cy = cur.y + cur.h / 2, others = items.filter((r) => r !== cur);
 	const level = (r: Rect) => r.y < cur.y + cur.h && r.y + r.h > cur.y;
 	// Distance between the edges, not the centres: a full-width row is right under a card above it.

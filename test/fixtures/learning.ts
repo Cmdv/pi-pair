@@ -47,7 +47,7 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	return { ...env, h, id, task, profile, work, record, path, step, save, reason };
 }
 export type Learning = Awaited<ReturnType<typeof learning>>;
-export async function open(h: Harness, id: string) { await h.command(`/pair:start --session ${JSON.stringify({ id })}`); h.key(KEY.focus); h.key("l"); }
+export async function open(h: Harness, id: string) { await h.command(`/pair:start --session ${JSON.stringify({ id })}`); h.key(KEY.focus); h.key("w"); h.key("l"); }
 export async function prepare(e: Learning, expectation: StepDraft["expectation"] = "answer", question = true) {
 	const evidence = await e.reason();
 	await e.save((w) => planPath(w, e.task, 0, "Apply the actual binding distinction", [evidence], [{ title: "Predict assignment", expectation }, { title: "Explain the repair", expectation: "answer" }]) as store.WorkView);

@@ -22,6 +22,16 @@ test("a message's home is fixed from its page; lists, Options and Chat belong to
 	assert.equal(unreadPlace(new Set(["task:4"]), "work"), false);
 });
 
+test("captured homes include Work/context identity and previews cannot borrow implementation routing", () => {
+	const subject = { id: "work-A", title: "Same title", kind: "work" as const, onPlan: true, learning: true };
+	const a = homeOf({ place: "learn", subject, contextId: "context-A" });
+	assert.deepEqual(a, { key: "learn", label: "Learning · Same title", place: "learn", subject: "work-A", contextId: "context-A" });
+	assert.equal(homeOf({ place: "learn", subject: { ...subject, id: "work-B" }, contextId: "context-B", preview: true }), TALK);
+	const queue = new Queue(); queue.push({ home: a, label: "A only", run() {} });
+	assert.deepEqual(queue.next()!.home, a);
+	assert.equal(homeOf({ place: "task", subject: { id: "plan-B", title: "Canonical", kind: "plan", onPlan: true }, task: { id: "1", name: "Shared" }, preview: true }), TALK);
+});
+
 test("queued actions keep their own home and run in order, including two messages with the same words", () => {
 	const queue = new Queue(), done: string[] = [], task = homeOf(at);
 	queue.push({ home: task, label: "same", run: () => done.push("task") });

@@ -1,0 +1,34 @@
+/** Fresh canonical collections, including siblings sharing task 1 but never local state. */
+import { randomUUID } from "node:crypto";
+import type { TestContext } from "node:test";
+import { defaultProfile, type Profile } from "../../src/core/settings.ts";
+import { entries } from "../../src/core/runtime-store.ts";
+import { scope, richEvidence } from "../workspace-fixtures.ts";
+import { harness, KEY } from "./shell.ts";
+export { KEY, until, call } from "./shell.ts";
+export const profile = (enabled: boolean, approach: Profile["learning"]["approach"] = "explain", driver: Profile["driver"] = "model"): Profile => ({ ...defaultProfile(), driver, learning: { enabled, approach }, help: "examples" });
+export async function navigation(t: TestContext) {
+	const h = await harness(t);
+	const records = await h.edit(async (s) => {
+		const state = () => s.inspect()!;
+		await s.editPlan({ planId: h.planId, revision: state().plans[h.planId].revision }, { title: "Shimmer plugin" });
+		await s.updateWork({ workId: h.workId, revision: state().works[h.workId].revision }, { title: "Sketch alpha", profile: profile(false) });
+		const make = async (title: string, settings: Profile, linked = false) => (await s.createWork({ title, profile: settings, ...(linked ? { plan: { planId: h.planId, revision: state().plans[h.planId].revision } } : {}) })).value;
+		let beta = await make("Sketch beta", profile(true, "explain", "user"), true);
+		beta = (await s.selectTask({ workId: beta.id, revision: beta.revision }, { planId: h.planId, revision: state().plans[h.planId].revision }, "1")).value;
+		await s.saveLocal(scope(s, beta.id), { history: [{ id: randomUUID(), workId: beta.id, contextId: beta.selectedContextId, time: 1, who: "You", channel: "work", kind: "message", text: "Beta's independently saved draft discussion." }], sessionProvenance: [{ sessionId: "opaque-beta-native-session", contextId: beta.selectedContextId }] });
+		await s.updateWork({ workId: beta.id, revision: state().works[beta.id].revision }, { status: "finished" });
+		const solo = await make("Standalone 界", profile(true, "checked"));
+		const paused = await make("Paused study", profile(false, "checked", "user"));
+		await s.saveLocal(scope(s, paused.id), richEvidence(paused));
+		await s.updateWork({ workId: paused.id, revision: state().works[paused.id].revision }, { status: "paused" });
+		const closed = await make("Closed work", profile(false), true);
+		await s.updateWork({ workId: closed.id, revision: closed.revision }, { status: "closed" });
+		const otherPlan = (await s.createPlan({ title: "Unused plan", goal: "Independent canonical definitions" })).value;
+		return { beta: beta.id, solo: solo.id, paused: paused.id, closed: closed.id, otherPlan: otherPlan.id };
+	});
+	const list = (place: "plan" | "work") => { h.key(place === "plan" ? "p" : "w"); for (let i = 0; i < 3 && !h.text().includes("Browse without starting"); i++) h.key(KEY.esc); };
+	const search = (text: string) => { h.key("f"); h.key(KEY.esc); h.key("f"); for (const ch of text) h.key(ch); h.key(KEY.enter); h.text(); };
+	const entry = (id: string) => entries(h.cwd).find((item) => item.id === id)!;
+	return { h, ...records, list, search, entry };
+}

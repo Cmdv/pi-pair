@@ -2,7 +2,7 @@
 import { compositeTuiLine, truncateToWidth } from "@earendil-works/pi-tui";
 import { LOGO, painter, spread, fitTo, height, W, safeText } from "./paint.ts";
 import { CHAT_TEXT_INSET, Sheet, hot } from "./shared.ts";
-import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, isListModal, type Ctx, type Nav, type Rect } from "./state.ts";
+import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, isListModal, subjectOf, ownsView, routeOf, type Ctx, type Nav, type Rect } from "./state.ts";
 import { pageKey, unreadPlace, type At } from "./routing.ts";
 import { homePage } from "./home.ts";
 import { planPage, taskPage } from "./plan.ts";
@@ -12,19 +12,19 @@ import { learnPage } from "./learn.ts";
 import { talkPage } from "./talk.ts";
 import { modalCard } from "./modal.ts";
 import { scrollbar, scrollKey, scrolling } from "./navigation.ts";
-import { displayTitle } from "../core/runtime-store.ts";
+import { displayTitle, loadPlan } from "../core/runtime-store.ts";
 import { paletteFor } from "./palette.ts";
 
 export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
-	const subject = c.shell.entry(c.ctx.cwd), task = subject?.onPlan ? c.s.place === "task" ? c.shell.load(c.ctx.cwd).tasks.find((task) => task.id === c.s.task)
-		: c.s.place === "work" && c.s.workTask ? c.shell.selectedTask(c.ctx.cwd) : undefined : undefined;
+	const subject = subjectOf(c), route = routeOf(c), task = subject?.planId ? c.s.place === "task" ? loadPlan(c.ctx.cwd, subject.planId).tasks.find((task) => task.id === c.s.task)
+		: c.s.place === "work" && c.s.workTask && ownsView(c) ? c.shell.selectedTask(c.ctx.cwd) : undefined : undefined;
 	const overview = c.s.place === "work" && subject?.kind === "work" && subject.onPlan && !c.s.workTask;
-	return { place: c.s.place, ...(subject ? { subject } : {}), ...(task ? { task: { id: task.id, name: task.name } } : {}), listing: c.s.listing[c.s.place] || overview };
+	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: route.contextId } : {}), preview: !ownsView(c), ...(task ? { task: { id: task.id, name: task.name } } : {}), listing: c.s.listing[c.s.place] || overview };
 }
 /** One plain page heading below the logo, not another coloured header band. */
 function breadcrumb(c: Ctx, width: number): string {
-	const { s } = c, at = atPage(c), subject = c.shell.entry(c.ctx.cwd), root = s.place === "plan" || s.place === "task" ? "Plans" : s.place === "learn" ? "Learn" : PLACES.find(([place]) => place === (PARENT[s.place] ?? s.place))?.[1] ?? "Home";
-	const leaf = s.place === "notes" ? s.notesMode === "all" ? "All notes" : "Open notes" : at.task ? `Task ${at.task.id}` : s.place === "work" && showsItem(c) && subject?.onPlan ? "Tasks" : undefined;
+	const { s } = c, at = atPage(c), subject = subjectOf(c), root = s.place === "plan" || s.place === "task" ? "Plans" : PLACES.find(([place]) => place === (PARENT[s.place] ?? s.place))?.[1] ?? "Home";
+	const leaf = s.place === "learn" ? "Learning" : s.place === "notes" ? s.notesMode === "all" ? "All notes" : "Open notes" : at.task ? `Task ${at.task.id}` : s.place === "work" && showsItem(c) && subject?.onPlan ? "Tasks" : undefined;
 	const title = subject && (showsItem(c) || s.place === "notes" || s.place === "task")
 		? safeText(s.place === "plan" || s.place === "task" ? subject.title : displayTitle(subject)) : undefined;
 	const ends = [root, ...(leaf ? [leaf] : [])], room = width - W(ends.join(" › ")) - 3;
@@ -42,10 +42,10 @@ export function frame(c: Ctx, nav: Nav, h: number, native?: string[]): string[] 
 	const footerH = s.place === "talk" && s.nativeChat && !s.modal && !filterOf(s).typing ? 0 : 1, pageH = h - headerH - footerH;
 	const p = painter(t, !s.modal), pc = { ...c, p, w: Math.max(1, w - (chatPage(c) ? 0 : 3)), h: Math.max(1, pageH) }, rects: Rect[] = [];
 	if (h < 12 || w < 38) { actual.rects = []; actual.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
-	if (!s.modal && !c.permissions.count && (s.place === "talk" || s.place === "task" || s.place === "notes" || showsItem(pc) && (s.place !== "work" || workDetail(pc)))) s.unread.delete(s.place === "notes" && shell.entry(ctx.cwd)?.kind === "lesson" ? "learn" : pageKey(s.place, s.task));
+	if (!s.modal && !c.permissions.count && (s.place === "talk" || ownsView(pc) && (s.place === "task" || s.place === "notes" || showsItem(pc) && (s.place !== "work" || workDetail(pc))))) s.unread.delete(pageKey(s.place, s.task));
 	const pages = PLACES.filter(([place]) => place !== "options");
 	const parts = pages.map(([place, label], i) => {
-		const selected = s.place === place || (s.place === "notes" && shell.entry(ctx.cwd)?.kind === "lesson" ? place === "learn" : PARENT[s.place] === place);
+		const selected = s.place === place || PARENT[s.place] === place;
 		return { place, text: unreadPlace(s.unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${hot(pc, label, 0, "muted")}${i < pages.length - 1 ? " " : ""}` };
 	});
 	const tabs = parts.map((part) => part.text).join(" ");
@@ -55,9 +55,9 @@ export function frame(c: Ctx, nav: Nav, h: number, native?: string[]): string[] 
 	const tools = utilities.map((item) => hot(pc, item.label, 0, "muted")).join("  ");
 	let toolX = w - 2 - W(tools);
 	for (const item of utilities) { const size = W(item.label); rects.push({ id: `utility:${item.id}`, x: toolX, y: 1, w: size, h: 1, region: "place", act: item.act }); toolX += size + 2; }
-	const subject = shell.entry(ctx.cwd);
+	const subject = subjectOf(pc);
 	const count = notesOf(pc).filter((note) => !note.done).length;
-	const noteLinks = subject && (workDetail(pc) || s.place === "notes" || s.place === "learn" && showsItem(pc))
+	const noteLinks = subject && ownsView(pc) && (workDetail(pc) || s.place === "notes" || s.place === "learn" && showsItem(pc))
 		? [{ key: "n", label: `Open notes (${count})`, mode: "open" as const }, { key: "a", label: "All notes", mode: "all" as const }] : [];
 	const logo = `  ${p.grad(LOGO[1], "accent", "success")}`, available = w - 4;
 	if (W(noteLinks.map((link) => link.label).join("  ")) > available - 15) {
@@ -123,9 +123,11 @@ export function frame(c: Ctx, nav: Nav, h: number, native?: string[]): string[] 
 			}
 		}
 		s.scroll[key] = first = Math.max(0, Math.min(first, last)); s.scroll[`${key}:end`] = last; s.scroll[`${key}:left`] = left; s.scroll[`${key}:rows`] = rows;
-		if (part.chat && part.copy.size && width > CHAT_TEXT_INSET) actual.chatSelection = {
+		// Stacked narrow Plan views also contain conversation rows. Their copy map
+		// leaves controls blank; exporting it must not turn the whole page into chat.
+		if (part.copy.size && width > CHAT_TEXT_INSET) actual.chatSelection = {
 			key: [shell.subject, s.place, s.task, s.place === "work" ? shell.selection : "", area].join(":"), scroll: key,
-			x: left, y: top, w: width, h: rows, top: first, lines: part.lines.map((_, row) => part.copy.get(row) ?? ""),
+			x: left + (part.chat ? 0 : 1), y: top, w: width - (part.chat ? 0 : 1), h: rows, top: first, lines: part.lines.map((_, row) => part.copy.get(row) ?? ""),
 		};
 		for (const r of part.rects) {
 			const hit: Rect = { ...r, x: r.x + left, y: r.y - first + top, w: Math.min(r.w, width - r.x), ...(name === "side" ? { lane: "side" } : {}), scroll: key };

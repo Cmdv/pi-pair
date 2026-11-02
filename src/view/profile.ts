@@ -40,6 +40,6 @@ export function setting(c: Ctx, sheet: Sheet, label: string, id: string, values:
 }
 export function profileSummary(profile: Profile): string[] {
 	return [profile.driver === "user" ? `You drive · ${profile.help}` : `Model drives · pauses after ${profile.pauses === "small" ? "a small change" : "the task"}`,
-		`Learning: ${profile.learning.enabled ? approachLabel(profile.learning.approach) : "Off"}`, `Create tests: ${profile.create === "asked" ? "only when asked" : profile.create === "with" ? "with changes" : "before implementation (TDD)"}`,
+		`Learning: ${profile.learning.enabled ? approachLabel(profile.learning.approach) : "Off"}`, ...(!profile.learning.enabled ? [`Saved approach: ${approachLabel(profile.learning.approach)}`] : []), `Help level: ${profile.help}`, `Create tests: ${profile.create === "asked" ? "only when asked" : profile.create === "with" ? "with changes" : "before implementation (TDD)"}`,
 		`Run tests: ${effectiveRun(profile) === "asked" ? "only when asked" : effectiveRun(profile) === "handback" ? "before task hand-back" : "after each change"}`];
 }

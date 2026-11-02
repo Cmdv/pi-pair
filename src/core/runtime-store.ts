@@ -11,14 +11,16 @@ import { fingerprint, localEvidence, type Goal, type LocalContext, type PlanReco
 import { WorkspaceStore, type LocalDelta, type PlanToken } from "./workspace-store.ts";
 export const WORK_TASK = "work";
 export const MAX_WORK_TITLE = 40;
-export type Entry = { id: string; kind: "plan" | "work" | "lesson"; title: string; created: string; changed: string; open: boolean; note: string; onPlan: boolean; planId?: string; workTitle?: string; lessonTitle?: string; sessions: string[]; used?: boolean; status?: WorkRecord["status"]; learning?: boolean };
+export type Entry = { id: string; kind: "plan" | "work"; title: string; created: string; changed: string; open: boolean; note: string; onPlan: boolean; planId?: string; planTitle?: string; sessions: string[]; used?: boolean; status?: WorkRecord["status"]; learning?: boolean; hasPath?: boolean; profile?: Profile; taskTotal?: number; acceptedTotal?: number; linkedCount?: number };
 export type WorkView = Work & { origin?: { record: WorkRecord; contextId: string } };
 export const repository = (cwd: string) => new WorkspaceStore(cwd);
 export const snapshot = (cwd: string) => repository(cwd).inspect();
 export function entries(cwd: string): Entry[] {
 	const state = snapshot(cwd); if (!state) return [];
-	return [...Object.values(state.plans).map((plan): Entry => ({ id: plan.id, kind: "plan", title: plan.title, created: plan.created, changed: plan.created, open: !plan.closed, onPlan: true, planId: plan.id, used: !!plan.usedAt, sessions: [], note: `${plan.tasks.filter((task) => task.done).length}/${plan.tasks.length} accepted` })),
-		...Object.values(state.works).map((work): Entry => ({ id: work.id, kind: "work", title: work.title, created: work.created, changed: work.created, open: work.status !== "closed", status: work.status, onPlan: !!work.planId, ...(work.planId ? { planId: work.planId } : {}), sessions: [...new Set(work.sessionProvenance.map((entry) => entry.sessionId))], learning: work.profile.learning.enabled || Object.values(work.contexts).some((context) => !!context.path), note: `${work.status}${work.planId ? ` · ${state.plans[work.planId].title}` : ""}` }))];
+	return [...Object.values(state.plans).map((plan): Entry => {
+		const acceptedTotal = plan.tasks.filter((task) => task.done).length, linkedCount = Object.values(state.works).filter((work) => work.planId === plan.id).length;
+		return { id: plan.id, kind: "plan", title: plan.title, created: plan.created, changed: plan.created, open: !plan.closed, onPlan: true, planId: plan.id, used: !!plan.usedAt, sessions: [], taskTotal: plan.tasks.length, acceptedTotal, linkedCount, note: `${acceptedTotal}/${plan.tasks.length} accepted · ${linkedCount} linked work` };
+	}), ...Object.values(state.works).map((work): Entry => ({ id: work.id, kind: "work", title: work.title, created: work.created, changed: work.created, open: work.status !== "closed", status: work.status, onPlan: !!work.planId, ...(work.planId ? { planId: work.planId, planTitle: state.plans[work.planId].title } : {}), sessions: [...new Set(work.sessionProvenance.map((entry) => entry.sessionId))], profile: structuredClone(work.profile), learning: work.profile.learning.enabled, hasPath: Object.values(work.contexts).some((context) => !!context.path), note: `${work.status} · ${work.planId ? `Plan: ${state.plans[work.planId].title}` : "No plan"}` }))];
 }
 export const entryOf = (cwd: string, id: string) => entries(cwd).find((entry) => entry.id === id);
 export const displayTitle = (entry: Entry) => entry.title;

@@ -18,7 +18,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: a source pass 
 	assert.equal(e.record().history.filter((x) => x.id.endsWith(":next")).length, 1); assert.deepEqual(h.snapshot().works[b.id], b); assert.ok(!h.plan().tasks[0].done); assert.deepEqual(h.errors, []);
 });
 test("a separate Model implementation and delivery report never become learner achievement; teaching/assessment cannot write", async (t) => {
-	const e = await learning(t, { driver: "model", editor: true }), { h } = e; await prepare(e, "code"); h.key("w");
+	const e = await learning(t, { driver: "model", editor: true }), { h } = e; await prepare(e, "code"); h.click("Conversation", true);
 	await h.say("Implement this explicitly", [call("source", "read", { path: "a.txt" })], [call("implementation", "write", { path: "a.txt", content: "model artifact\n" })], [call("report", "pair_report", { status: "implemented", summary: "Changed the artifact.", checks: "Fixture only.", commitMessage: "fix: apply binding" })], []);
 	assert.equal(h.result("implementation")?.isError, false); assert.equal(h.read("a.txt"), "model artifact\n"); assert.ok(Object.values(e.record().evidence).some((x) => x.kind === "delivery" && x.authorship === "model")); h.key("l");
 	await h.say("Explain, never inherit implementation authority", [call("read-guide", "read", { path: "a.txt" })], [call("guide-write", "write", { path: "a.txt", content: "no\n" })], []); assert.ok(h.result("guide-write")?.isError);

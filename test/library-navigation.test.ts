@@ -1,91 +1,120 @@
-/** Box focus goes straight to rows; plan-backed work has an explicit read-only entrance. */
+/** Current Work/Plan navigation, not continuity with the removed combined record UI. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import * as store from "../src/core/store.ts";
-import { paletteFor } from "../src/view/palette.ts";
-import { harness, KEY, seedPlan, until } from "./fixtures/shell.ts";
+import { entries } from "../src/core/runtime-store.ts";
+import { learningBadge, matching } from "../src/view/library.ts";
+import { navigation, KEY, call, until } from "./fixtures/navigation.ts";
 
-type Harness = Awaited<ReturnType<typeof harness>>;
-function boxFocus(h: Harness, lines: string[], title: string, on = true) {
-	const line = lines.find((line) => stripTerminalSequences(line).includes(`╭─ ${title} `));
-	assert.ok(line, `Missing ${title} box`);
-	assert.equal(line.includes(h.theme.style("╭─", { fg: paletteFor(h.theme).focusBorder })), on, `${title} border ${on ? "keeps" : "releases"} focus`);
-}
-const selected = (lines: string[], title: string) => assert.ok(lines.map(stripTerminalSequences).some((line) => line.includes("▌") && line.includes(title)), `${title} must be selected`);
+const selected = (text: string, title: string) => assert.ok(text.split("\n").some((line) => line.includes("▌") && line.includes(title)), `Missing selected ${title}:\n${text}`);
 
-for (const [key, title, kind] of [["p", "Plans", "plan"], ["w", "Work", "work"], ["l", "Lessons", "lesson"]] as const) test(`${title} opens on its first row and keeps cyan around row/group focus`, async (t) => {
-	const h = await harness(t, { seed: false });
-	const make = (name: string) => kind === "plan" ? store.createPlan(h.cwd, name, "A goal") : store.updateEntry(h.cwd, store.createWork(h.cwd, name).id, { kind });
-	make("First item"); make("Second item"); const closed = make("Closed item"); store.updateEntry(h.cwd, closed.id, { open: false });
-	const [first, second] = store.entries(h.cwd).filter((item) => item.open);
-	h.key(key);
-	// Check the very first paint: no extra key or repaint should be needed to show focus.
-	const initial = h.draw(); selected(initial, first.title); boxFocus(h, initial, title);
-	h.key(KEY.down); const next = h.draw(); selected(next, second.title); boxFocus(h, next, title);
-	h.key(KEY.down); const group = h.draw(); selected(group, kind === "plan" ? "Plans" : kind === "work" ? "Work without a plan" : "Lessons without a plan"); boxFocus(h, group, title);
-	h.key(KEY.up); const back = h.draw(); selected(back, second.title); boxFocus(h, back, title);
-	h.key("f"); for (const ch of first.title) h.key(ch);
-	const filtering = h.draw(); boxFocus(h, filtering, title);
-	h.key(KEY.enter); boxFocus(h, h.draw(), title);
-	h.key(KEY.esc); // Clear the query without leaving the list.
-	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
-	assert.deepEqual(h.errors, []);
+test("collections derive current badges, canonical totals and all-status link counts from stable identities", async (t) => {
+	const e = await navigation(t), { h } = e, all = entries(h.cwd), plan = e.entry(h.planId);
+	assert.equal(plan.taskTotal, 2); assert.equal(plan.acceptedTotal, 0); assert.equal(plan.linkedCount, 3);
+	assert.equal(learningBadge(e.entry(e.beta)), "Learning"); assert.equal(learningBadge(e.entry(e.solo)), "Learning");
+	assert.equal(learningBadge(e.entry(e.paused)), "Learning paused"); assert.equal(learningBadge(e.entry(h.workId)), "");
+	assert.equal(all.filter((item) => item.kind === "plan").length, 2); assert.equal(all.filter((item) => item.kind === "work").length, 5);
+	e.list("work"); assert.match(h.text(), /All work[\s\S]*Learning on[\s\S]*Learning off/);
+	assert.match(h.text(), /Sketch alpha[\s\S]*Plan: Shimmer plugin/); assert.match(h.text(), /paused · You drive · Learning paused/);
+	assert.doesNotMatch(h.text(), /plan·work|plan·lesson|Lessons/);
+	e.search("Sketch beta"); await h.pick("Profile · Tab"); assert.match(h.text(), /Explain as we go/); assert.match(h.text(), /Help level: examples/);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("Home moves directly from a door to Library rows, keeping the enclosing border active", async (t) => {
-	const h = await harness(t, { seed: false });
-	store.createWork(h.cwd, "First work"); store.createWork(h.cwd, "Second work");
-	const [first, second] = store.entries(h.cwd);
-	h.key("h"); boxFocus(h, h.draw(), "Library", false);
-	h.key(KEY.down); const initial = h.draw(); selected(initial, first.title); boxFocus(h, initial, "Library");
-	h.key(KEY.down); const next = h.draw(); selected(next, second.title); boxFocus(h, next, "Library");
-	h.key(KEY.up); selected(h.draw(), first.title);
-	h.key(KEY.up); boxFocus(h, h.draw(), "Library", false);
-	assert.deepEqual(h.errors, []);
+test("Learning filters use the current setting, including saved-path Off and closed work", async (t) => {
+	const e = await navigation(t), { h } = e; e.list("work"); h.key("1");
+	assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Closed work/);
+	h.key("2"); assert.match(h.text(), /Paused study/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Closed work/); assert.doesNotMatch(h.text(), /Sketch beta|Standalone/);
+	const beta = h.snapshot().works[e.beta];
+	await h.edit((s) => s.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: true, approach: "checked" } } }));
+	h.text(); assert.doesNotMatch(h.text(), /Sketch alpha/); h.key("1"); assert.match(h.text(), /Sketch alpha/);
+	assert.deepEqual(h.snapshot().works[e.beta], beta); h.key("0"); assert.match(h.text(), /Closed work/);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("Plans menu defaults to View plan, preserves the active work task, and offers Open work separately", async (t) => {
-	const h = await harness(t), calls = h.state.contracts.length, work = h.work();
-	h.key("p"); h.key(KEY.esc); // Plans library, not the attached plan detail.
-	const initial = h.draw(); selected(initial, "Flow"); boxFocus(h, initial, "Plans");
-	h.key(KEY.enter); assert.match(h.text(), /View plan/); assert.match(h.text(), /Open work/);
-	h.key(KEY.enter); assert.match(h.text(), /Read only/); assert.match(h.text(), /Do the flow/); assert.match(h.text(), /Add task/);
-	h.click("Back to work"); assert.match(h.text(), /Work › Flow › Task 1/);
-	assert.deepEqual(h.work(), work); assert.equal(h.state.contracts.length, calls);
-	h.key("p"); h.key(KEY.esc); h.key(KEY.enter); await h.pick("Open work");
-	assert.match(h.text(), /Work › Flow › Tasks/); assert.doesNotMatch(h.text(), /Read only/);
-	assert.equal(h.state.contracts.length, calls); assert.deepEqual(h.errors, []);
+test("independent renames update relationships and search without redirecting similarly named rows", async (t) => {
+	const e = await navigation(t), { h } = e, before = h.snapshot().works[e.beta];
+	await h.edit(async (s) => { await s.editPlan({ planId: h.planId, revision: h.plan().revision }, { title: "Renamed canonical" }); await s.updateWork({ workId: e.beta, revision: before.revision }, { title: "Sketch aardvark" }); });
+	const current = entries(h.cwd); assert.equal(matching(current, "Sketch aardvark")[0].id, e.beta); assert.equal(matching(current, "Shimmer").length, 0);
+	assert.equal(matching(current, "Renamed canonical").filter((item) => item.kind === "work").length, 3);
+	e.list("work"); e.search("Sketch aardvark"); selected(h.text(), "Sketch aardvark"); h.key(KEY.enter);
+	assert.match(h.text(), /Browsing saved state only/); assert.match(h.text(), /Beta's independently saved draft discussion/); assert.match(h.text(), /Plan: Renamed canonical/);
+	assert.equal(h.record().id, h.workId); assert.equal(h.snapshot().works[e.beta].selectedContextId, before.selectedContextId);
+	h.key(KEY.esc); selected(h.text(), "Sketch aardvark"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("View plan can adopt an unlinked work item without starting a task", async (t) => {
-	const h = await harness(t, { seed: false }); seedPlan(h.cwd);
-	h.key("p"); h.key(KEY.enter); h.key(KEY.enter);
-	assert.match(h.text(), /Read only/); assert.match(h.text(), /Do the flow/);
-	assert.deepEqual(h.work().progress, {}); assert.equal(h.state.contracts.length, 0);
-	assert.deepEqual(h.errors, []);
+test("Plan details list linked Work once and create another without consuming or renaming the Plan", async (t) => {
+	const e = await navigation(t), { h } = e, plan = h.plan(); e.list("plan"); e.search("Shimmer"); h.key(KEY.enter);
+	assert.match(h.text(), /2 canonical tasks/); assert.match(h.text(), /3 linked work/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Closed work/);
+	await h.pick("Start another work item"); h.key("Gamma delivery"); h.click("Continue to profile"); await h.pick("Create Work"); await h.turn();
+	const gamma = Object.values(h.snapshot().works).find((work) => work.title === "Gamma delivery")!;
+	assert.ok(gamma); assert.equal(gamma.planId, h.planId); assert.equal(h.plan().title, "Shimmer plugin"); assert.deepEqual(h.plan().tasks, plan.tasks);
+	assert.equal(e.entry(h.planId).linkedCount, 4); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("View plan from the Library is safe during the current work run", async (t) => {
-	const h = await harness(t), block = h.block("release"); h.state.script = [block.step];
-	const running = h.session.prompt("Keep working"); await block.entered;
+for (const ending of ["deliver", "cancel"] as const) test(`browsing Plan and sibling Work cannot retarget a held A response (${ending})`, async (t) => {
+	const e = await navigation(t), { h } = e, beta = h.snapshot().works[e.beta], ownerContext = h.record().selectedContextId;
+	const hold = h.block(ending === "cancel" ? "abort" : "release", [call("a-report", "pair_report", { status: "implemented", summary: "A scoped delivery", checks: "Fixture only", commitMessage: "feat: A delivery" })]);
+	h.state.script = [hold.step]; const running = h.session.prompt("Work explicitly on alpha"); await hold.entered;
 	try {
-		h.key("h"); h.click("Flow", true); assert.match(h.text(), /View plan/);
-		h.click("View plan"); assert.match(h.text(), /Read only/); assert.match(h.text(), /Do the flow/);
-		h.click("Back to work"); assert.match(h.text(), /Work › Flow › Task 1/);
-		assert.equal(h.state.contracts.length, 1);
-	} finally { block.release(); await running; await h.turn(); }
+		h.state.editorText = "Unsent alpha draft 界"; e.list("plan"); e.search("Shimmer"); h.click("Shimmer plugin"); assert.match(h.text(), /Read only/);
+		e.list("work"); e.search("Sketch beta"); h.click("Sketch beta", true); assert.match(h.text(), /Browsing saved state only/);
+		h.click("Learning", true); assert.match(h.text(), /Saved learning/); assert.equal(h.state.editorText, "Unsent alpha draft 界");
+		assert.equal(h.record().selectedContextId, ownerContext); assert.deepEqual(h.snapshot().works[e.beta], beta);
+		if (ending === "cancel") await h.session.abort(); else hold.release(); await running; await h.turn();
+		assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.snapshot().works[e.beta], beta); assert.equal(h.state.editorText, "Unsent alpha draft 界");
+		assert.doesNotMatch(h.text(), /A scoped delivery/);
+		if (ending === "deliver") { assert.match(JSON.stringify(h.record().history), /A scoped delivery/); assert.equal(h.result("a-report").isError, false); }
+		const calls = h.state.contracts.length;
+		await h.command(`/pair:start --session ${JSON.stringify({ id: e.beta })}`); h.key(KEY.focus); h.key("w");
+		assert.equal(h.state.contracts.length, calls); assert.equal(Object.keys(h.snapshot().works).length, 5); assert.deepEqual(h.snapshot().works[e.beta], beta);
+	} finally { hold.release(); await h.session.abort(); await running; }
 	assert.deepEqual(h.errors, []);
 });
 
-for (const last of [false, true]) test(`View plan in ${last ? "its last" : "a new"} session opens the plan, not Work or Home`, async (t) => {
-	const h = await harness(t); await h.say("Save the original conversation");
-	const first = h.session.sessionFile, other = store.createWork(h.cwd, "Other work");
-	await h.command(`/pair:start --session ${JSON.stringify({ id: other.id })}`);
-	const away = h.session.sessionFile, calls = h.state.contracts.length;
-	h.key(KEY.focus); h.key("p"); h.key(KEY.enter); h.click("View plan");
-	h.click(last ? "Its last session" : "New session, from where it left off");
-	await until(() => h.session.sessionFile !== away && h.text().includes("Read only"), "read-only plan session"); await h.turn();
-	assert.equal(h.session.sessionFile === first, last); assert.match(h.text(), /Plans › Flow/); assert.match(h.text(), /Do the flow/);
-	assert.equal(h.state.contracts.length, calls); assert.deepEqual(h.errors, []);
+test("task details, sibling contexts and integrated learning are passive and expansion never activates a row", async (t) => {
+	const e = await navigation(t), { h } = e, a = h.record(), b = h.snapshot().works[e.beta];
+	e.list("plan"); e.search("Shimmer"); h.key(KEY.enter); await h.pick("1  First");
+	assert.match(h.text(), /Research/); assert.match(h.text(), /Implementation brief/); h.key(KEY.tab); assert.equal(h.state.contracts.length, 0);
+	e.list("work"); e.search("Sketch beta"); await h.pick("Profile · Tab"); assert.match(h.text(), /Explain as we go/); assert.match(h.text(), /Browse without starting/);
+	h.click("Sketch beta", true); h.click("General work"); h.click("Learning", true); assert.match(h.text(), /Saved learning/); h.key(KEY.esc);
+	assert.deepEqual(h.record(), a); assert.deepEqual(h.snapshot().works[e.beta], b); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+test("removing a focused row refreshes focus without activating the newly substituted control", async (t) => {
+	const e = await navigation(t), { h } = e; e.list("work"); e.search("Sketch beta"); selected(h.text(), "Sketch beta");
+	await h.edit((s) => s.deleteWork({ workId: e.beta, revision: h.snapshot().works[e.beta].revision }));
+	h.key(KEY.enter); assert.match(h.text(), /Browse without starting/); assert.doesNotMatch(h.text(), /Name this Work|Work setup/);
+	h.key(KEY.esc); h.text(); h.key(KEY.down); h.key(KEY.up); assert.equal(h.state.contracts.length, 0); assert.equal(h.record().id, h.workId); assert.deepEqual(h.errors, []);
+});
+
+test("closed and detached refreshes retain independent record identity and current relationships", async (t) => {
+	const e = await navigation(t), { h } = e, beta = h.snapshot().works[e.beta];
+	await h.edit((s) => s.detachWork({ workId: e.beta, revision: beta.revision }, { planId: h.planId, revision: h.plan().revision }));
+	assert.equal(e.entry(e.beta).planId, undefined); assert.equal(e.entry(h.planId).linkedCount, 2);
+	e.list("work"); e.search("Sketch beta"); h.key(KEY.enter); assert.match(h.text(), /No plan/); assert.match(h.text(), /historical/);
+	assert.equal(h.snapshot().works[e.beta].id, beta.id); assert.deepEqual(h.record().evidence, {}); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+test("Home has two collection doors; opening either does not adopt a record", async (t) => {
+	const e = await navigation(t), { h } = e; h.key("h");
+	assert.doesNotMatch(h.text().split("\n")[0], /Learn/); h.key(KEY.enter); assert.match(h.text(), /Browse without starting/);
+	h.key("h"); h.key(KEY.down); h.key(KEY.enter); assert.match(h.text(), /All work/); assert.equal(h.state.contracts.length, 0); assert.equal(h.record().id, h.workId);
+	assert.deepEqual(h.errors, []);
+});
+
+test("long Unicode rows, relationships and actions remain reachable at narrow and short dimensions", async (t) => {
+	const e = await navigation(t), { h } = e;
+	await h.edit((s) => s.updateWork({ workId: e.beta, revision: h.snapshot().works[e.beta].revision }, { title: "Sketch beta 界 — long independent title" }));
+	for (const width of [38, 42, 64, 80, 130]) for (const rows of [12, 16, 24, 30]) {
+		h.resize(rows); e.list("work"); e.search("Sketch beta"); let reached = "";
+		for (let i = 0; i < 8; i++) { const lines = h.draw(width); assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width)); reached += lines.map(stripTerminalSequences).join("\n"); h.key(KEY.down); }
+		assert.match(reached, /Plan:/); assert.match(reached, /Shimmer/); assert.match(reached, /Learning/); assert.match(reached, /New work/);
+		// Mouse activation uses this rendered width, not the fixture's default 130-column helper.
+		h.resize(30); e.list("plan"); e.search("Shimmer"); const lines = h.draw(width).map(stripTerminalSequences), y = lines.findLastIndex((line, y) => y >= 3 && line.includes("Shimmer"));
+		assert.ok(y >= 3); const x = visibleWidth(lines[y].slice(0, lines[y].indexOf("Shimmer"))) + 2;
+		h.mouse({ type: "click", button: "left", x, y, width, height: 30 });
+		for (const line of h.draw(width)) assert.ok(visibleWidth(line) <= width);
+	}
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

@@ -162,7 +162,7 @@ test("the overlay follows Pi's chat rows and empty spacer, survives narrow/short
 
 test("a fresh project's New plan form makes real indexed tasks; filters belong to their lists and Escape clears them", async (t) => {
 	const h = await harness(t, { seed: false });
-	assert.match(h.text(), /Nothing open yet/); assert.equal(store.entries(h.cwd).length, 0);
+	assert.match(h.text(), /Nothing here yet/); assert.equal(store.entries(h.cwd).length, 0);
 	h.click("New plan");
 	for (const ch of "New design") h.key(ch);
 	h.key(KEY.tab);
@@ -176,7 +176,7 @@ test("a fresh project's New plan form makes real indexed tasks; filters belong t
 	h.click("1  Real task"); assert.match(h.text(), /Use the actual data/); assert.match(h.text(), /Keep a question/);
 	h.key(KEY.esc); h.key(KEY.esc); h.key("f");
 	for (const ch of "missing") h.key(ch);
-	assert.match(h.text(), /Nothing open matches/);
+	assert.match(h.text(), /No matches/);
 	h.key(KEY.esc); assert.match(h.text(), /New design/);
 	h.key("h"); assert.doesNotMatch(h.text(), /filter: missing/);
 	assert.deepEqual(h.errors, []);
@@ -243,23 +243,23 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	assert.deepEqual(h.errors, []);
 });
 
-test("closed lists keep their own filter and wheel does not wrap", async (t) => {
+test("inline closed rows keep their collection filter and wheel does not wrap", async (t) => {
 	const h = await harness(t, { seed: false });
 	await h.edit(async (storage) => { for (let i = 0; i < 40; i++) { const work = (await storage.createWork({ title: `Extra ${String(i).padStart(2, "0")}` })).value; await storage.updateWork({ workId: work.id, revision: work.revision }, { status: "closed" }); } });
-	h.resize(16); h.draw();
-	h.key("1"); assert.match(h.text(), /of 40/);
-	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); const bottom = h.text();
+	h.resize(16); h.key("w"); assert.match(h.text(), /Closed\s+40/);
+	h.key(KEY.down); h.key(KEY.down); assert.match(h.text(), /Extra 01/, "keyboard follows document rows before the fixed footer");
+	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); const bottom = h.text(); assert.match(bottom, /Extra 39/, "wheel reaches the final inline row");
 	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); assert.equal(h.text(), bottom);
-	h.key("f"); for (const ch of "extra 17 work") h.key(ch);
-	assert.match(h.text(), /Extra 17/); assert.match(h.text(), /of 1/);
-	h.key(KEY.esc); assert.match(h.text(), /of 40/); h.key(KEY.esc);
-	assert.match(h.text(), /Work without a plan/); assert.deepEqual(h.errors, []);
+	h.key("f"); for (const ch of "extra 17 work") h.key(ch); h.key(KEY.enter);
+	assert.match(h.text(), /Extra 17/); assert.match(h.text(), /1 of 40/);
+	h.key(KEY.esc); h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: -1000 }); assert.match(h.text(), /Closed\s+40/); h.key("h");
+	assert.match(h.text(), /Collections/); assert.deepEqual(h.errors, []);
 });
 
 test("a different subject uses a fresh session; returning restores local dialogue without native-session authority", async (t) => {
 	const h = await harness(t); await h.say("Keep the original conversation"); const first = h.session.sessionFile!, saved = structuredClone(h.record());
 	const other = await store.createPlan(h.cwd, "Other", "Only the other plan.");
-	h.key("h"); h.click("Other"); h.click("New session, from where it left off");
+	h.key("h"); h.click("Other"); assert.equal(h.session.sessionFile, first, "previewing does not adopt the Plan"); h.click("Open plan session");
 	await until(() => h.session.sessionFile !== first && h.shown(), "new subject session"); await h.turn();
 	h.key(KEY.focus); h.key("p"); assert.match(h.text(), /Only the other plan/); await h.say("Discuss the other plan");
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key(KEY.focus); h.key("w"); await h.pick("1  First");

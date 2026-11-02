@@ -3,8 +3,8 @@ import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { Editor, Input, ScrollView } from "@earendil-works/pi-tui";
 import type { Answers, Question } from "../ask.ts";
 import type { Shell } from "../shell.ts";
-import type { Entry } from "../core/runtime-store.ts";
-import type { Home, Place } from "./routing.ts";
+import { entryOf, loadPlan, snapshot, type Entry } from "../core/runtime-store.ts";
+import type { Home, Place, Route } from "./routing.ts";
 import type { Paint } from "./paint.ts";
 import type { Scrollbar } from "./scrollbar.ts";
 
@@ -23,6 +23,9 @@ export type Modal = (Ask
 	| { kind: "form"; name: Input; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
 	| { kind: "keys"; here: [string, string][] }) & { returnOptions?: OptionsModal };
 export type State = {
+	/** Browsed identities never replace Shell.subject or its captured requests. */
+	routes?: { plan?: Extract<Route, { kind: "plan" }>; work?: Extract<Route, { kind: "work" }> };
+	workFilter?: "all" | "on" | "off";
 	place: Place; task?: string; workTask?: true; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
 	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; scrollbars: Record<string, Scrollbar>; filters: Partial<Record<Place, Filter>>;
 	/** Chat message focus is separate from the last selected task/footer control. */
@@ -51,20 +54,23 @@ export type Ctx = { redraw(): void; p: Paint; t: Theme; s: State; w: number; h?:
 export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
-	pick(item: Entry, from?: Place): void; newPlan(): void; newWork(): void; editWork(): void;
+	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void;
 	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; note(action: string, id?: string): void;
 	notes(mode: "open" | "all", id?: string): void;
 	profile(profile: import("../core/settings.ts").Profile, target: import("./profile.ts").ProfileTarget): void;
 };
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" }> => modal?.kind === "list" || modal?.kind === "rules";
-export const PLACES: [Place, string][] = [["home", "Home"], ["plan", "Plan"], ["work", "Work"], ["learn", "Learn"], ["talk", "Chat"], ["options", "Options"]];
-export const PARENT: Partial<Record<Place, Place>> = { task: "plan", notes: "work" };
+export const PLACES: [Place, string][] = [["home", "Home"], ["plan", "Plans"], ["work", "Work"], ["talk", "Chat"], ["options", "Options"]];
+export const PARENT: Partial<Record<Place, Place>> = { task: "plan", notes: "work", learn: "work" };
 export const filterOf = (s: State) => s.filters[s.place] ??= { query: "", typing: false };
 export const isOn = (c: Ctx, id: string) => c.s.modal?.kind === "options" ? c.s.sel.options === id : !c.s.modal && !c.s.chatFocus && c.s.sel[c.s.place] === id;
-export const subjectOf = (c: Ctx) => c.shell.entry(c.ctx.cwd);
-export const readOnlyPlan = (c: Ctx) => { const item = subjectOf(c); return item?.kind !== "plan" || !!item.used || !item.open; };
-export const fits = (place: Place, item: Entry) => place === "plan" ? item.onPlan : place === "work" ? item.kind === "work" : place === "learn" ? item.kind === "work" && !!item.learning : false;
+export const routeOf = (c: Pick<Ctx, "s">) => c.s.place === "plan" || c.s.place === "task" ? c.s.routes?.plan : ["work", "learn", "notes"].includes(c.s.place) ? c.s.routes?.work : undefined;
+export const subjectOf = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const route = routeOf(c); return route ? entryOf(c.ctx.cwd, route.kind === "plan" ? route.planId : route.workId) : c.shell.entry(c.ctx.cwd); };
+export const ownsView = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const item = subjectOf(c), route = routeOf(c); return !!item && item.id === c.shell.subject && (route?.kind !== "work" || snapshot(c.ctx.cwd)?.works[item.id]?.selectedContextId === route.contextId); };
+export const planOf = (c: Ctx) => { const item = subjectOf(c); if (!item?.planId) throw new Error("Choose an existing Plan."); return loadPlan(c.ctx.cwd, item.planId); };
+export const readOnlyPlan = (c: Ctx) => { const item = subjectOf(c); return !ownsView(c) || item?.kind !== "plan" || !!item.used || !item.open; };
+export const fits = (place: Place, item: Entry) => place === "plan" ? item.kind === "plan" : place === "work" ? item.kind === "work" : place === "learn" ? item.kind === "work" : false;
 export const showsItem = (c: Ctx, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(place, item) && !c.s.listing[place]; };
 export const workDetail = (c: Ctx) => c.s.place === "work" && showsItem(c) && (!subjectOf(c)?.onPlan || !!c.s.workTask);
-export const chatPage = (c: Ctx) => c.s.place === "talk" || workDetail(c) || c.s.place === "learn" && showsItem(c);
-export const listy = (c: Ctx) => c.s.place === "home" || ["plan", "work", "learn"].includes(c.s.place) && !showsItem(c);
+export const chatPage = (c: Ctx) => c.s.place === "talk" || ownsView(c) && (workDetail(c) || c.s.place === "learn" && showsItem(c));
+export const listy = (c: Ctx) => c.s.place === "home" || ["plan", "work"].includes(c.s.place) && !showsItem(c);
