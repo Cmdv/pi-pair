@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import { isProjectPath } from "../../protocol/paths.ts";
 import { historyEntrySchema } from "./history.ts";
 import { sha256 } from "./hash.ts";
-import { checkJourney, feedbackFor, journeySchema } from "./lesson.ts";
+import { cardIds, checkJourney, feedbackFor, journeySchema } from "./lesson.ts";
 import { codeFeedback } from "./lesson-code.ts";
 import { checkNote, noteSchema } from "./notes.ts";
 import { approved, taskSchema } from "./plan.ts";
@@ -39,12 +39,19 @@ export const scopedEvidenceSchema = Type.Object({ id: uuidSchema, ...scope, ...r
 export const goalSchema = Type.Object({ id: uuidSchema, text, origin: Type.Union([Type.Literal("explicit"), Type.Literal("suggested")]),
 	status: Type.Union([Type.Literal("active"), Type.Literal("finished")]), evidenceIds: Type.Array(uuidSchema, { uniqueItems: true }),
 }, strict);
+/** Learn: the user learns by writing this task's listed pieces. Build: the task is delivered without a learning path. */
+export const focusSchema = Type.Union([Type.Literal("learn"), Type.Literal("build")]);
+/** One proposal for the whole Work, made before any task starts. A draft grants nothing; accepting copies it into goals and contexts. */
+export const routeSchema = Type.Object({ status: Type.Union([Type.Literal("draft"), Type.Literal("accepted"), Type.Literal("skipped")]),
+	basis: Type.String(), goals: Type.Array(text, { maxItems: 6 }), targets: Type.Array(text, { maxItems: 6 }), planRevision: Type.Optional(integer(1)),
+	tasks: Type.Array(Type.Object({ taskId, focus: focusSchema, targets: Type.Array(text, { maxItems: 6 }) }, strict), { maxItems: 100 }),
+}, strict);
 export const contextSchema = Type.Object({ id: uuidSchema, binding: Type.Union([
 	Type.Object({ kind: Type.Literal("work") }, strict),
 	Type.Object({ kind: Type.Literal("plan-task"), planId: uuidSchema, taskId }, strict),
 	Type.Object({ kind: Type.Literal("historical-task"), formerPlanId: uuidSchema, taskId, planTitle: text, taskTitle: text, taskHash: digest }, strict),
 ]), participates: Type.Boolean(), progress: Type.Union([Type.Literal("idle"), Type.Literal("active"), Type.Literal("handed-back"), Type.Literal("finished")]),
-	targets: Type.Array(text), path: Type.Optional(scopedJourneySchema),
+	targets: Type.Array(text), focus: Type.Optional(focusSchema), path: Type.Optional(scopedJourneySchema),
 }, strict);
 export const planRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), title: text, goal: Type.String(), created: date,
 	closed: Type.Boolean(), usedAt: Type.Optional(date), nextTaskId: integer(1), tasks: Type.Array(taskSchema),
@@ -56,6 +63,7 @@ export const workRecordSchema = Type.Object({ id: uuidSchema, revision: integer(
 	planId: Type.Optional(uuidSchema), profile: profileSchema, learningGoals: Type.Array(goalSchema), selectedContextId: uuidSchema,
 	contexts: Type.Record(uuidSchema, contextSchema), history: Type.Array(scopedHistorySchema), notes: Type.Record(uuidSchema, scopedNoteSchema),
 	evidence: Type.Record(uuidSchema, scopedEvidenceSchema), tracked: Type.Record(Type.String(), fileFactSchema), sessionProvenance: Type.Array(sessionSchema),
+	route: Type.Optional(routeSchema),
 }, strict);
 export const workspaceSchema = Type.Object({ version: Type.Literal(1), id: uuidSchema, revision: integer(),
 	defaults: Type.Object({ revision: integer(), profile: profileSchema }, strict), plans: Type.Record(uuidSchema, planRecordSchema), works: Type.Record(uuidSchema, workRecordSchema),
@@ -69,6 +77,8 @@ export type ScopedNote = Static<typeof scopedNoteSchema>;
 export type ScopedJourney = Static<typeof scopedJourneySchema>;
 export type ScopedEvidence = Static<typeof scopedEvidenceSchema>;
 export type Goal = Static<typeof goalSchema>;
+export type Route = Static<typeof routeSchema>;
+export type Focus = Static<typeof focusSchema>;
 
 export class InvalidWorkspace extends Error {
 	constructor(message: string) { super(`Invalid workspace: ${message}`); this.name = "InvalidWorkspace"; }
@@ -153,7 +163,9 @@ function checkPath(work: WorkRecord, context: LocalContext) {
 			// A dismissed note may leave historical assessments, never a current Next grant.
 			if (!note && !entries.length) continue;
 			const checking = entries.find((entry) => entry.id === `${attempt.id}:checking`), result = entries.find((entry) => entry.id === `${attempt.id}:result`), next = entries.find((entry) => entry.id === `${attempt.id}:next`);
-			requireValid(entries.every((entry) => entry.channel === "learn" && entry.note === step.code!.note) && checking?.who === "You" && checking.kind === "message" && checking.action && checking.text === "Check my saved code changes", "code checking history missing or inconsistent.");
+			requireValid(entries.every((entry) => entry.channel === "learn" && entry.note === step.code!.note) && checking?.kind === "message"
+				// Check my changes, or the model judging code captured with the user's message on the card.
+				&& (checking.who === "You" && checking.action && checking.text === "Check my saved code changes" || checking.who === "Model" && !checking.action && checking.text === "Checking your saved changes."), "code checking history missing or inconsistent.");
 			requireValid(attempt.state === "checking" ? !result : result?.who === "Model" && result.kind === "message" && !result.action && result.text === codeFeedback(attempt) && entries.indexOf(checking) < entries.indexOf(result), "code result history missing or inconsistent.");
 			const continued = step.code.continued && attempt === step.code.attempts.at(-1);
 			requireValid(continued ? next?.who === "You" && next.action && next.text === "Next after the code check" && entries.indexOf(result!) < entries.indexOf(next) : !next, "code Next history missing or inconsistent.");
@@ -207,6 +219,7 @@ export function checkWorkspace(value: unknown): Workspace {
 			requireValid(entry.kind !== "note" || entry.note, "note history needs a note.");
 			requireValid(!entry.note || note && sameScope(entry, note) && (!note.pathId || note.pathId === entry.pathId && note.step === entry.step), "orphaned or incorrectly scoped history note.");
 			requireValid(!entry.step || entry.channel === "learn", "step history must be in Learn.");
+			requireValid(!entry.card || !!entry.step && cardIds(work.contexts[entry.contextId]?.path?.steps.find((step) => step.id === entry.step) ?? { id: "", title: "", expectation: "read" }).includes(entry.card), "orphaned lesson card history.");
 			for (const id of entry.evidenceIds ?? []) requireValid(work.evidence[id] && sameScope(entry, work.evidence[id]), "orphaned history evidence.");
 		}
 		for (const note of Object.values(work.notes)) {
@@ -216,6 +229,7 @@ export function checkWorkspace(value: unknown): Workspace {
 		}
 		for (const evidence of Object.values(work.evidence)) { unique(evidence.id); requireValid(evidence.workId === work.id, "evidence Work owner mismatch."); checkEvidence(work, evidence); }
 		for (const context of Object.values(work.contexts)) checkPath(work, context);
+		if (work.route) requireValid(new Set(work.route.tasks.map((task) => task.taskId)).size === work.route.tasks.length && (!work.route.tasks.length || !!work.planId), "invalid learning route.");
 		for (const goal of work.learningGoals) { unique(goal.id); for (const id of goal.evidenceIds) requireValid(work.evidence[id], "orphaned goal evidence."); }
 		for (const file of Object.keys(work.tracked)) requireValid(isProjectPath(file), "tracked file must be project-relative.");
 		for (const session of work.sessionProvenance) requireValid(work.contexts[session.contextId], "orphaned session provenance context.");
@@ -224,7 +238,10 @@ export function checkWorkspace(value: unknown): Workspace {
 }
 
 /** JSON.parse alone silently accepts duplicate map keys. Reject them before semantic validation. */
+/** The last text that passed every check. Validation depends only on the text, so the same saved bytes skip straight to a fresh parse. */
+let checked: string | undefined;
 export function parseWorkspace(text: string): Workspace {
+	if (text === checked) return JSON.parse(text) as Workspace;
 	let value: unknown;
 	try {
 		value = JSON.parse(text);
@@ -246,5 +263,6 @@ export function parseWorkspace(text: string): Workspace {
 		};
 		scan();
 	} catch (error) { throw new InvalidWorkspace(`unreadable JSON: ${(error as Error).message}`); }
-	return checkWorkspace(value);
+	const workspace = checkWorkspace(value); checked = text;
+	return workspace;
 }

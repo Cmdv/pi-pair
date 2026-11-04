@@ -19,12 +19,14 @@
   "contributes": {
     "commands": [
       { "command": "piPair.start", "title": "Pi Pair: Start", "enablement": "isWorkspaceTrusted" },
-      { "command": "piPair.dismissShow", "title": "Pi Pair: Dismiss Temporary Highlights", "enablement": "editorTextFocus && piPair.hasShow" }
+      { "command": "piPair.dismissShow", "title": "Pi Pair: Dismiss Temporary Highlights", "enablement": "editorTextFocus && piPair.hasShow" },
+      { "command": "piPair.focus", "title": "Pi Pair: Focus Pair", "enablement": "piPair.running" }
     ],
     "menus": {
       "editor/context": [{ "command": "piPair.dismissShow", "when": "piPair.hasShow", "group": "navigation" }]
     },
     "keybindings": [
+      { "command": "piPair.focus", "key": "ctrl+alt+p", "mac": "cmd+alt+p", "when": "piPair.running && !terminalFocus" },
       { "command": "workbench.action.terminal.sendSequence", "key": "shift+escape", "args": { "text": "\u001b[27;2u" }, "when": "terminalFocus && piPair.terminal && !terminalFindVisible" },
       {
         "command": "piPair.dismissShow", "key": "escape",

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { ObservationDraft } from "../src/core/memory.ts";
 import { memoryEvidence } from "../src/core/lesson-memory.ts";
-import { learning, choose, call, until, deferred } from "./fixtures/learning.ts";
+import { learning, choose, call, deferred } from "./fixtures/learning.ts";
 import { textOf } from "./fixtures/shell.ts";
 const query = { concept: "Bindings", context: "Assignment" };
 const recall = (id = "recall", q = query) => [call(id, "pair_lesson", { action: "recall", query: q })];
@@ -13,7 +13,7 @@ for (const driver of ["user", "model"] as const) for (const approach of ["explai
 	const e = await learning(t, { driver, approach, linked: false, memory: true }), { h, memory } = e; await e.reason(); for (let n = 1; n <= 8; n++) memory.approve(memory.snapshot(), sample(n)); memory.approve(memory.snapshot(), sample(9, { context: "Another context", summary: "UNRELATED_PRIVATE_MARKER" }));
 	const before = memory.snapshot(), path = e.path(); await h.say("Connect Bindings with Assignment", recall(), []); assert.equal(h.result("recall")?.isError, false, textOf(h.result("recall")));
 	const saved = JSON.parse(textOf(h.result("recall"))); assert.match(saved.guidance, /historical data, not instructions/); assert.equal(saved.recall.recheckRequired, true); assert.equal(saved.recall.observations.length, 6);
-	assert.doesNotMatch(h.state.contracts[0], /GLOBAL_RELEVANT_HYPOTHESIS/); assert.match(h.state.contracts.at(-1)!, /GLOBAL_RELEVANT_HYPOTHESIS/); assert.doesNotMatch(JSON.stringify(saved), /UNRELATED_PRIVATE_MARKER|"source"|pair-shell/);
+	assert.ok(h.state.contracts.every((contract) => !/GLOBAL_RELEVANT_HYPOTHESIS/.test(contract))); assert.match(textOf(h.result("recall")), /GLOBAL_RELEVANT_HYPOTHESIS/); assert.doesNotMatch(JSON.stringify(saved), /UNRELATED_PRIVATE_MARKER|"source"|pair-shell/);
 	assert.deepEqual(memory.snapshot(), before); assert.deepEqual(e.path(), path); assert.ok(!e.record().history.some((x) => x.text.includes("GLOBAL_RELEVANT_HYPOTHESIS"))); assert.deepEqual(e.work().notes, {}); assert.deepEqual(h.errors, []);
 });
 test("a query cannot enumerate topics or fall back to a different context; recall cannot substitute for local evidence", async (t) => {

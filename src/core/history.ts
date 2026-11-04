@@ -11,6 +11,8 @@ export const historyEntrySchema = Type.Object({
 	/** Saved learning discussion/check association, never request authority. */
 	step: Type.Optional(Type.String({ minLength: 1 })),
 	check: Type.Optional(Type.String({ minLength: 1 })),
+	/** The lesson card (note, question or code guidance) whose conversation this belongs to. */
+	card: Type.Optional(Type.String({ minLength: 1 })),
 	kind: Type.Union([Type.Literal("message"), Type.Literal("note"), Type.Literal("question"), Type.Literal("answer")]),
 	who: Type.Union([Type.Literal("You"), Type.Literal("Model")]),
 	text: Type.String(),

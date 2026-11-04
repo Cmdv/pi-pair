@@ -27,7 +27,7 @@ writing this contract. They supersede Task 1's older brief saying they were open
 
 There are no remaining essential product questions for this contract. The storage,
 revision and routing choices below are design recommendations, not historical
-product promises. Target Pi 1.4.0 and Node.js 22.19+; keep the existing frontend,
+product promises. Target Pi 1.5.0 and Node.js 22.19+; keep the existing frontend,
 permission/editor boundaries and dependencies. Preserve unrelated checkout changes.
 
 ## 2. Invariants, ownership and failures

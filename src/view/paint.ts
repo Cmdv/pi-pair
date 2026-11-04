@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, backgroundAnsi, mixColors, rgbColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { paletteFor } from "./palette.ts";
-export type Tone = "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText";
+export type Tone = "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription";
 export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 export const WAVE = ["▁▃▅", "▃▅▇", "▅▇▅", "▇▅▃", "▅▃▁", "▃▁▃"];
@@ -48,10 +48,25 @@ export function painter(theme: Theme, active: boolean) {
 		if (tone === "focus") return theme.style(text, { fg: palette.edge });
 		if (tone === "key") return theme.style(text, { fg: palette.key });
 		if (tone === "buttonText") return theme.style(text, { fg: palette.buttonText });
+		if (tone === "selection") return theme.style(text, { fg: palette.control.selection });
+		if (tone === "controlFocus") return theme.style(text, { fg: palette.control.focus });
+		if (tone === "controlBorder") return theme.style(text, { fg: palette.control.border });
+		if (tone === "controlText") return theme.style(text, { fg: palette.control.text });
+		if (tone === "controlDescription") return theme.style(text, { fg: palette.control.description });
 		return theme.fg(tone, text);
 	};
 	const mix = (from: Parameters<Theme["fg"]>[0] | "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg",
 		to: typeof from, amount: number) => mixColors(theme.colors[from], theme.colors[to], amount);
+	const box = (lines: string[], width: number, rows: number, o: { title?: string; right?: string; bottom?: string; tone?: "border" | "borderAccent" | "borderMuted" | "accent" | "focus" | "selection" | "controlFocus" | "controlBorder" | "warning"; corners?: string } = {}) => {
+		const [tl, tr, bl, br, h, v] = [...(o.corners ?? "╭╮╰╯─│")];
+		// Keyboard focus is amber on every outlined box, the same as buttons, so the cursor is never mistaken for "current".
+		const edge = (text: string) => active && o.tone === "focus" ? theme.style(text, { fg: palette.control.focus }) : fg(o.tone ?? "border", text);
+		const inner = Math.max(0, width - 2);
+		const top = o.title || o.right ? edge(tl + h) + (o.title ?? "") + edge(h.repeat(Math.max(0, inner - 1 - W(o.title ?? "") - W(o.right ?? "") - (o.right ? 1 : 0)))) + (o.right ? (o.right + edge(h)) : "") + edge(tr)
+			: edge(tl + h.repeat(inner) + tr);
+		const bottom = o.bottom ? edge(bl + h) + o.bottom + edge(h.repeat(Math.max(0, inner - 1 - W(o.bottom)))) + edge(br) : edge(bl + h.repeat(inner) + br);
+		return [top, ...height(lines, Math.max(0, rows - 2)).map((line) => edge(v) + fitTo(line, inner) + edge(v)), bottom];
+	};
 	return {
 		active, fg, bold: (text: string) => theme.bold(text),
 		notice: (text: string) => foregroundAnsi(rgbColor(24, 24, 24), mode) + backgroundAnsi(ORANGE, mode) + theme.bold(text.replace(/[a-z]/i, (letter) => foregroundAnsi(rgbColor(255, 255, 255), mode) + letter + foregroundAnsi(rgbColor(24, 24, 24), mode))) + "\x1b[39;49m",
@@ -76,14 +91,9 @@ export function painter(theme: Theme, active: boolean) {
 			if (!active) return theme.fg("dim", "█".repeat(full) + "░".repeat(width - full));
 			return [...Array(width)].map((_, i) => i < full ? foregroundAnsi(mix("success", "accent", i / Math.max(1, width - 1)), mode) + "█" : theme.fg("borderMuted", "░")).join("") + "\x1b[39m";
 		},
-		box: (lines: string[], width: number, rows: number, o: { title?: string; right?: string; bottom?: string; tone?: "border" | "borderAccent" | "borderMuted" | "accent" | "focus"; corners?: string } = {}) => {
-			const [tl, tr, bl, br, h, v] = [...(o.corners ?? "╭╮╰╯─│")];
-			const edge = (text: string) => active && o.tone === "focus" ? theme.style(text, { fg: palette.focusBorder }) : fg(o.tone ?? "border", text);
-			const inner = Math.max(0, width - 2);
-			const top = o.title || o.right ? edge(tl + h) + (o.title ?? "") + edge(h.repeat(Math.max(0, inner - 1 - W(o.title ?? "") - W(o.right ?? "") - (o.right ? 1 : 0)))) + (o.right ? (o.right + edge(h)) : "") + edge(tr)
-				: edge(tl + h.repeat(inner) + tr);
-			const bottom = o.bottom ? edge(bl + h) + o.bottom + edge(h.repeat(Math.max(0, inner - 1 - W(o.bottom)))) + edge(br) : edge(bl + h.repeat(inner) + br);
-			return [top, ...height(lines, Math.max(0, rows - 2)).map((line) => edge(v) + fitTo(line, inner) + edge(v)), bottom];
-		},
+		box,
+		/** Buttons, answers and choice cards: a rounded outline with no fill. Chosen is blue; keyboard focus is amber. */
+		control: (lines: string[], width: number, selected = false, focused = false) => box(lines, width, lines.length + 2,
+			{ tone: focused ? "controlFocus" : selected ? "selection" : "controlBorder" }),
 	};
 }

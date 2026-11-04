@@ -67,13 +67,9 @@ A model message or delivery report, action, skipped question, another Work/conte
 evidence or a provisional/cancelled code result cannot qualify.
 
 A source pass alone says nothing about learner authorship or independent
-understanding. **Check my changes** leaves authorship unknown. The optional
-**Identify contribution and check** UI captures your explicit attribution before
-checking: user, model, mixed or unknown. Mixed attribution requires a concrete
-learner contribution. Only user-attributed code or mixed code with that contribution
-is eligible; model/unknown code is excluded. Attribution never supplies independent
-assistance or implementation permission, and the model cannot set it through a
-tool parameter. A dismissed code-note thread cannot create a new observation.
+understanding. **Check my changes** leaves authorship unknown, so a code
+result is not eligible; the model cannot set authorship through a tool
+parameter. A dismissed code-note thread cannot create a new observation.
 
 The existing question UI shows the exact conceptual draft and a local evidence
 excerpt. That excerpt stays local; dates and opaque provenance come from the

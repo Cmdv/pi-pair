@@ -3,7 +3,7 @@ import { profileSections, setting } from "./profile.ts";
 import { isOn, type Ctx, type Nav } from "./state.ts";
 import { snapshot } from "../core/runtime-store.ts";
 import { defaultProfile } from "../core/settings.ts";
-import { wrap, safeText } from "./paint.ts";
+import { wrap, safeText, W } from "./paint.ts";
 import type { ConfigScope, PermissionOptions, PermissionRule } from "../permissions/config/store.ts";
 import { Sheet, chips } from "./shared.ts";
 import { showMemory } from "./memory.ts";
@@ -46,7 +46,7 @@ function optionsPage(c: Ctx, nav: Nav): Sheet {
 			const detail = `Work: ${work!.title}${work!.intent ? ` · Intent: ${work!.intent}` : ""}`;
 			profileBox.add(wrap(p.fg("muted", safeText(detail)), ic.w - 2).map((line) => ` ${line}`));
 			for (const goal of work!.learningGoals) profileBox.add(wrap(p.fg("muted", safeText(`${goal.origin === "suggested" ? "Suggested" : "Your objective"}: ${goal.text}`)), ic.w - 2).map((line) => ` ${line}`));
-			chips(ic, profileBox, ["Edit intent and goals"], () => nav.editWork(), { noKeys: true }); profileBox.add([""]);
+			chips(ic, profileBox, ["Edit intent and goals"], () => nav.editWork(), { keys: { "Edit intent and goals": "e" } }); profileBox.add([""]);
 		}
 		optionBox(c, sheet, 1, "Work profile", target.kind === "work" ? "This Work only" : "Future Work only", profileBox, "profile-scope:0");
 		optionBox(c, sheet, 2, "Tests (when relevant)", target.kind === "work" ? "This Work only" : "Future Work only", tests, "create:0");
@@ -63,7 +63,7 @@ function optionsPage(c: Ctx, nav: Nav): Sheet {
 	setting(ic, permissions, "Edit diffs", "review-edits", ["Review first", "Follow rules"], policy.reviewEdits ? 0 : 1, (i) => update({ reviewEdits: i === 0 }));
 	const yolos: PermissionOptions["yolo"][] = ["off", "on", "diffs"];
 	setting(ic, permissions, "Yolo", "yolo", ["Off", "On", "On, with diffs"], yolos.indexOf(policy.yolo), (i) => update({ yolo: yolos[i] }), "On skips asks, not explicit denies. With diffs, only edits/writes ask.");
-	chips(ic, permissions, ["Rules", "Add rule"], (label) => label === "Rules" ? showRules(c, nav, permissionScope) : addRule(c, nav, permissionScope), { noKeys: true });
+	chips(ic, permissions, ["Rules", "Add rule"], (label) => label === "Rules" ? showRules(c, nav, permissionScope) : addRule(c, nav, permissionScope), { keys: { Rules: "r", "Add rule": "a" } });
 	const current = config.options;
 	permissions.add(["", ...wrap(p.fg("dim", `Active now: ${current.askPlacement === "overlay" ? "over page" : "prompt"} · ${current.reviewEdits ? "review edits" : "edits follow rules"} · yolo ${current.yolo}. Global → trusted directory → session.`), ic.w - 2).map((line) => ` ${line}`),
 		...wrap(p.fg("dim", permissionScope === "session" ? "These changes disappear when this Pi session closes." : safeText(config.path(permissionScope))), ic.w - 2).map((line) => ` ${line}`),
@@ -71,10 +71,10 @@ function optionsPage(c: Ctx, nav: Nav): Sheet {
 		...config.issues.flatMap((issue) => wrap(p.fg("warning", safeText(issue)), ic.w - 2).map((line) => ` ${line}`)), ""]);
 	optionBox(c, sheet, 3, "Permissions", scopeName(permissionScope), permissions, "permission-scope:0");
 	const memory = new Sheet();
-	chips(ic, memory, ["Manage memory"], () => showMemory(c, nav), { noKeys: true, id: "memory" });
+	chips(ic, memory, ["Manage memory"], () => showMemory(c, nav), { keys: { "Manage memory": "m" }, id: "memory" });
 	memory.add([...wrap(p.fg("dim", "Optional user-wide observations, separate from this Work's learning profile and evidence. Inspect, correct, forget or transfer your data."), ic.w - 2).map((line) => ` ${line}`), ""]);
 	optionBox(c, sheet, 4, "Learning memory", "User-wide", memory, "memory:Manage memory");
-	chips(c, sheet, ["Close"], () => nav.close(), { keys: { Close: "esc" }, id: "options" });
+	chips(c, sheet, ["Close"], () => nav.close(), { keys: { Close: "esc" }, id: "options", plain: true, focusable: true });
 	return sheet;
 }
 const scopeName = (scope: ConfigScope) => scope === "project" ? "This directory" : scope === "global" ? "Global" : "This session";
@@ -96,8 +96,9 @@ async function addRule(c: Ctx, nav: Nav, scope: ConfigScope) {
 function optionBox(c: Ctx, sheet: Sheet, n: number, title: string, scope: string, inner: Sheet, first: string) {
 	const { p, s, w } = c, y = sheet.lines.length, on = inner.rects.some((r) => isOn(c, r.id)), lines = ["", ...inner.lines.slice(0, -1)];
 	const num = p.active ? p.bold(p.fg("key", String(n))) : p.fg("dim", String(n));
-	sheet.add(p.box(lines.map((l) => ` ${l}`), w - 1, lines.length + 2, { title: ` ${num} ${p.bold(p.fg("accent", title))} `, right: ` ${p.fg("dim", scope)} `, tone: on ? "focus" : "borderMuted" }).map((l) => ` ${l}`));
+	const heading = ` ${num} ${p.bold(p.fg("accent", title))} `, context = ` ${p.fg("dim", scope)} `;
+	sheet.add(p.box(lines.map((l) => ` ${l}`), w - 1, lines.length + 2, { title: heading, right: W(heading) + W(context) + 5 <= w - 1 ? context : undefined, tone: on ? "focus" : "borderMuted" }).map((l) => ` ${l}`));
 	sheet.take(inner, 3, y + 2, w - 4);
-	sheet.rects.push({ id: `section:${n}`, x: 0, y, w: 0, h: 1, region: "page", key: String(n), act: () => { s.sel.options = first; s.scroll.modal = y + 1; } });
+	sheet.rects.push({ id: `section:${n}`, x: 0, y, w: 0, h: 1, region: "page", key: String(n), act: () => { s.sel.options = first; s.scroll.modal = y + 1; delete s.scroll.modalChoice; } });
 	sheet.add([""]);
 }

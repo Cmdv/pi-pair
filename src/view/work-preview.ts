@@ -19,8 +19,9 @@ export function workHeading(c: Ctx, sheet: Sheet, nav: Nav) {
 	if (expanded && entry.profile) sheet.add(profileSummary(entry.profile).flatMap(lines));
 	sheet.add([""]);
 }
+/** Panel buttons belong to the page's unbanded area, never its action footer. */
 export function workPanels(c: Ctx, sheet: Sheet, nav: Nav) {
-	chips(c, sheet, [c.s.place === "learn" ? "Conversation" : "Learning"], (label) => nav.go(label === "Learning" ? "learn" : "work"), { plain: true, keys: { Learning: "l" } });
+	chips(c, sheet.aboveFooter ??= new Sheet(), [c.s.place === "learn" ? "Conversation" : "Learning"], (label) => nav.go(label === "Learning" ? "learn" : "work"), { plain: true, bordered: true, keys: { Learning: "l", Conversation: "r" } });
 }
 export function previewWork(c: Ctx, nav: Nav): Sheet {
 	const entry = subjectOf(c)!, record = workRecord(c.ctx.cwd, entry.id), route = routeOf(c), contextId = route?.kind === "work" ? route.contextId : record.selectedContextId;
@@ -43,7 +44,7 @@ export function previewWork(c: Ctx, nav: Nav): Sheet {
 		else {
 			sheet.add(lines(`Path position ${journey.position} of ${journey.steps.length} · ${context.path!.approach === "checked" ? "Teach, practise and check" : "Explain as we go"}`));
 			for (const [i, step] of journey.steps.entries()) {
-				sheet.add(["", ...lines(`${i + 1}. ${step.title} · ${step.expectation}`), ...lines(step.content ?? "Not taught yet.")]);
+				sheet.add(["", ...lines(`${i + 1}. ${step.title} · ${step.expectation}`), ...(step.notes?.length ? step.notes.flatMap((note) => lines(`${note.title}\n${note.body}`)) : lines("Not written yet."))]);
 				if (step.check) sheet.add(lines(step.check.attempt ? feedbackFor(step.check) : "Saved question · not submitted"));
 				if (step.code) sheet.add(lines(`Code check: ${step.code.attempts.at(-1)?.state ?? "not checked"}`));
 			}
@@ -53,7 +54,7 @@ export function previewWork(c: Ctx, nav: Nav): Sheet {
 	const history = record.history.filter((item) => item.contextId === contextId && item.channel === (c.s.place === "learn" ? "learn" : "work"));
 	if (!history.length) sheet.add(lines("No saved dialogue in this panel."));
 	for (const item of history) sheet.add(["", ...lines(`${item.who} · ${new Date(item.time).toISOString()}`), ...lines(item.text)]);
-	sheet.fixed = new Sheet(); workPanels(c, sheet.fixed, nav);
+	sheet.fixed = new Sheet(); workPanels(c, sheet, nav);
 	chips(c, sheet.fixed, ["Open work session", "Delete work", "Back"], (label) => label === "Open work session" ? nav.openItem(entry) : label === "Delete work" ? nav.work(label) : nav.back(), { plain: true });
 	return sheet;
 }

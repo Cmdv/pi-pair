@@ -1,6 +1,6 @@
 /** Scoped Pair conversations. Work keeps words, notes and expandable file changes; Pi owns full Chat. */
-import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { Markdown, sliceByColumn, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { sliceByColumn, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { markdown as render } from "./lesson-cards.ts";
 import { fileChange, type Said } from "../core/conversation.ts";
 import type { Report } from "../run.ts";
 import { fitTo, wrap, SPIN, safeText } from "./paint.ts";
@@ -34,7 +34,7 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 	const legacy = item.who === "Model" ? /^(Handed back|Blocked): ([\s\S]*)$/.exec(item.text) : null;
 	const [summary, checks] = legacy?.[2].split("\nChecks: ") ?? [];
 	const report: Report | undefined = item.report ?? (legacy ? { status: legacy[1] === "Handed back" ? "implemented" : "blocked", summary, checks, changes: [] } : undefined);
-	const markdown = (text: string) => new Markdown(safeText(text), 0, 0, getMarkdownTheme()).render(Math.max(1, w - 4)).map((line) => ` ${line}`);
+	const markdown = (text: string) => render(text, w - 4).map((line) => ` ${line}`);
 	if (report) {
 		const title = report.status === "implemented" ? "✓ Handed back" : "! Blocked", tone = report.status === "implemented" ? "success" : "warning";
 		return messageBlock(c, item, [` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`, "",
@@ -47,7 +47,7 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 				...wrap(safeText(report.commitMessage), w - 4).map((line) => ` ${line}`)] : [])], w);
 	}
 	return messageBlock(c, item, [` ${c.p.bold(item.who)} ${time}`, "",
-		...wrap(safeText(item.text), w - 4).map((line) => ` ${line}`)], w);
+		...(item.who === "Model" ? markdown(item.text) : wrap(safeText(item.text), w - 4).map((line) => ` ${line}`))], w);
 }
 type PaintedMessage = {
 	text: string; who: Said["who"]; time: Said["time"]; severity: Said["severity"]; report: string | undefined;
@@ -99,8 +99,12 @@ function activityLine(c: Ctx, item: Said, w: number): string {
 	const line = ` ${c.t.style(icon, { fg })} ${arrow} ${c.p.fg("text", label)}`;
 	return ` ${c.p.surface(fitTo(line, w - 1), w - 1, bg)}`;
 }
-export function conversation(c: Ctx, nav: Nav, key: string, w: number): Sheet {
-	const { p, s, shell } = c, sheet = new Sheet(), items = shell.page(c.ctx.cwd, key).filter((item) => item.note || words(item) || key === "work" && fileChange(item) && item.toolState !== "running");
+/** KEYS merges homes into one time-ordered conversation (a task's Work and Learning history); storage stays per home. */
+/** CARD keeps a lesson card's conversation on that card: a card id shows only its thread, null hides every card's thread. */
+export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null): Sheet {
+	const homes = typeof keys === "string" ? [keys] : keys, key = homes[0];
+	const { p, s, shell } = c, sheet = new Sheet(), items = homes.flatMap((home) => shell.page(c.ctx.cwd, home)).sort((a, b) => a.time - b.time).filter((item) => item.note || words(item) || homes.includes("work") && fileChange(item) && item.toolState !== "running")
+		.filter((item) => card === undefined || !item.check && (item.card ?? item.scope?.card ?? null) === card);
 	const cache = painted.get(s) ?? new Map<string, PaintedMessage>(); painted.set(s, cache);
 	const ids = new Set(items.filter(words).map((item) => item.id));
 	for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
@@ -108,7 +112,7 @@ export function conversation(c: Ctx, nav: Nav, key: string, w: number): Sheet {
 		const top = sheet.lines.length - lines.length;
 		for (const [i, line] of text.entries()) sheet.copy.set(top + i, line);
 	};
-	if (!items.length) sheet.add([` ${p.fg("dim", "Nothing said yet.")}`, ""]);
+	if (!items.length) sheet.add([...wrap(p.fg("dim", card ? "Ask about this card in the prompt. Pair replies here and improves the card itself when it was unclear." : "Nothing said yet."), w - 2).map((line) => ` ${line}`), ""]);
 	const seenNotes = new Set<string>();
 	for (const item of items) {
 		if (item.note) {
@@ -147,21 +151,21 @@ export function conversation(c: Ctx, nav: Nav, key: string, w: number): Sheet {
 	}
 	const running = shell.runs.serving ?? shell.runs.pending[0];
 	// Leave Learn's unfinished activity UI unchanged.
-	if (key !== "work" && key !== "plan" && !key.startsWith("task:") && running?.open && running.home.key === key) {
+	if (key !== "work" && key !== "plan" && !key.startsWith("task:") && running?.open && homes.includes(running.home.key)) {
 		const text = `${SPIN[s.frame % 10]} working${running.purpose === "plan" && running.scope.step === "approve" ? " · building the task from your answers and conversation" : "…"}`;
 		sheet.add(wrap(p.fg("warning", text), w - 2).map((line) => ` ${line}`));
 	}
-	for (const item of shell.queue.for(key)) sheet.add([` ${p.fg("warning", "⏳ queued")} ${p.fg("muted", safeText(item.label))}`]);
+	for (const item of homes.flatMap((home) => shell.queue.for(home))) sheet.add([` ${p.fg("warning", "⏳ queued")} ${p.fg("muted", safeText(item.label))}`]);
 	// Paint, don't append to history. This is always the last row, even after queued messages.
-	const activity = shell.runs.serving?.home.key === key ? liveActivity(c) : undefined;
+	const activity = homes.includes(shell.runs.serving?.home.key ?? "") ? liveActivity(c) : undefined;
 	if (activity) sheet.add([fitTo(` ${p.fg("warning", SPIN[s.frame % 10])} ${p.fg("muted", activity)}`, w)]);
 	for (const rect of sheet.rects) rect.mouseOnly = true;
 	sheet.bottom = true;
 	return sheet;
 }
-export function pane(c: Ctx, nav: Nav, key: string, w: number): Sheet {
-	const sheet = new Sheet(); sheet.add([section(c, "Conversation"), ""]);
-	const body = conversation(c, nav, key, w);
+export function pane(c: Ctx, nav: Nav, key: string | string[], w: number, card?: string | null, title = "Conversation"): Sheet {
+	const sheet = new Sheet(); sheet.add([section(c, title), ""]);
+	const body = conversation(c, nav, key, w, card);
 	sheet.add(body.lines); sheet.take(body, 0, 2, w); sheet.bottom = true; sheet.chat = true;
 	return sheet;
 }

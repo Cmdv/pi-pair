@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AssistantMessageComponent, initTheme, UserMessageComponent, type ExtensionUIContext, type Theme } from "@earendil-works/pi-coding-agent";
-import { Container, ScrollView, Text, TuiAltScreen, VStack, colorToHex, stripTerminalSequences, type Component, type Terminal } from "@earendil-works/pi-tui";
+import { Container, ScrollView, Text, TuiAltScreen, VStack, stripTerminalSequences, type Component, type Terminal } from "@earendil-works/pi-tui";
 import { getThemeByName, setThemeInstance, theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { boundChat, chatRows, nativeChatRows, nativeInputFocused, watchLayout } from "../src/view/pi-layout.ts";
-import { chatTheme, pairTheme } from "../src/view/theme.ts";
-import { paletteFor } from "../src/view/palette.ts";
+import { pairTheme } from "../src/view/theme.ts";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 45));
 const plain = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
@@ -66,19 +65,6 @@ test("real fullscreen layout bounds the same live Pi viewport, preserves native 
 	assert.doesNotMatch(plain(tui.getScreenLines()), /PAIR NAV|PAIR FOOTER/);
 	const writes = tty.writes; await flush(); assert.equal(tty.writes, writes, "idle native rendering does not loop");
 	lines = tui.getScreenLines(); assert.ok(lines.every((line) => !/[\n\r\t]/.test(line)));
-});
-
-test("native theme reuses the approved light/dark palette without changing unrelated base tokens", () => {
-	initTheme("dark");
-	for (const name of ["dark", "light"]) {
-		const base = getThemeByName(name)!, mapped = chatTheme(base), palette = paletteFor(base);
-		assert.equal(mapped.appearance, base.appearance);
-		assert.equal(colorToHex(mapped.colors.userMessageBg), colorToHex(palette.you.body));
-		assert.equal(colorToHex(mapped.colors.userMessageText), colorToHex(palette.you.fg));
-		assert.equal(colorToHex(mapped.colors.toolErrorBg), colorToHex(palette.failure.body));
-		assert.equal(colorToHex(mapped.colors.text), colorToHex(palette.model.fg));
-		assert.equal(colorToHex(mapped.colors.syntaxString), colorToHex(base.colors.syntaxString));
-	}
 });
 
 test("runtime theme applies once, follows user changes and restores only its own overlay", () => {

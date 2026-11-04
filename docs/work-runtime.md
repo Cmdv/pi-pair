@@ -62,6 +62,30 @@ the saved driver is Model. Provisional assessment results settle only into the
 owning context; saved source/connection guards run again immediately before
 publication. A cancelled or stale result cannot become a passing result or Next.
 
+## What the model is told
+
+Pair's standing rules (`RULES` in `src/prompt.ts`) are one section of Pi's
+system prompt, the same text for every request, so the provider caches it once
+per session. Each request's own data — its job, the Work's profile, testing
+policy, Plan goal and task, lesson position — is a **brief** (`brief()`): a
+hidden custom message Pi saves right after the request's message when the
+request starts. It is written once and never re-sent on later model calls of
+the same request; tool results confirm what the model saved instead. Only the
+latest brief is in force. Saved Pair dialogue and notes go into a brief only the
+first time a session talks about that Work, mode and task; afterwards the brief
+lists the task's notes by id and the session already holds the conversation.
+If Pi compacts the brief away mid-request, the same text goes back after the
+request's message or the compaction summary for the rest of that request.
+Check my changes is the exception: one call that sees only its own lean brief and
+keeps its usual tools except context tools (`compress`, `acp_status`): its few
+messages have nothing to fold. They stay available in every other request. A request that writes a lesson step brings the files it
+builds on in its brief (read by Pair and counted as read in that request), and
+ends once the step's question, code card or reading cards are saved.
+
+Tool lists still change with each request's purpose. Pi records those changes
+in the session as additions and removals, so they don't invalidate the cached
+prefix on providers that support it (OpenAI Codex/Responses, Anthropic).
+
 ## Independent lifecycles
 
 - A completed model report is a handback, **not task acceptance**.

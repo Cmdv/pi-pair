@@ -34,15 +34,17 @@ under either driver, its eligible Work/context, unchanged relevant Plan revision
 and current saved path revision/step. Explain offers optional practice; checked
 learning uses explicit assessment. Neither approach grants implementation rights. It saves a path, current teaching, one prepared question or a link
 to real code guidance with semantic history; it cannot submit an answer for you,
-advance or edit source. Only the captured UI-started code-check request can save
-a provisional assessment of its exact source snapshot. Settlement publishes a
+advance or edit source. Only Check my changes, or a reply on the code card that
+carries a capture of the saved code, can save a provisional assessment of that
+exact source snapshot; the assessment ends the request. Settlement publishes a
 pass only if request, source, guidance and editor ownership remain valid. Separate
-UI Next rechecks everything after queuing, including unsaved buffers and the
-plan, before advancing once; no persisted assessment restores tool authority.
+Finishing the step after a pass rechecks everything after the request settles,
+including unsaved buffers and the plan, before advancing once; no persisted
+assessment restores tool authority.
 Original note code/baselines remain immutable; assessed source is later evidence.
-Only explicit UI Submit records the single question result, and a
-separate Continue advances afterward. Both actions recheck captured subject,
-task, mode, generation, plan/path revision and idle ownership after queuing.
+Only explicit UI Submit records the single question result and finishes that
+step. Submit rechecks the subject, task, mode, generation, plan/path revision and
+idle ownership captured when the choice was made.
 Question keys/feedback are not displayed before submission; saved question and
 assessment evidence are scoped to their step in the same Pair history. Queued
 model saves also recheck ownership and cancellation guards. `pair_ask`'s optional `purpose: probe` is

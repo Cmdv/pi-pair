@@ -14,7 +14,7 @@ function taught(task?: string, expectation: "answer" | "code" = "answer"): Work 
 	const base: Work = { ...emptyWork({ ...defaultSettings(), driver: "user", learning: "deep" }), lesson: { goal: "Understand bindings", depth: "deep" },
 		history: [{ id: "reason", time: 1, channel: "learn", task, kind: "message", who: "You", text: "A binding points to a value." }] };
 	const planned = planPath(base, task, 0, "Build on the binding distinction", ["reason"], [{ title: "Predict assignment", expectation }, { title: "Apply it", expectation: "code" }]);
-	return teachStep(planned, task, 1, currentStep(journeyFor(planned, task))!.id, "Assignment changes the left-hand binding.");
+	return teachStep(planned, task, 1, currentStep(journeyFor(planned, task))!.id, [{ title: "Lesson", body: "Assignment changes the left-hand binding." }]);
 }
 function asked(task?: string) { const work = taught(task); return questionStep(work, task, 2, currentStep(journeyFor(work, task))!.id, draft); }
 const step = (work: Work, task?: string) => currentStep(journeyFor(work, task))!;

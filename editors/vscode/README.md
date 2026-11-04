@@ -13,7 +13,7 @@ editor reply composer.
   SSH, WSL, dev containers, browser and virtual workspaces are unsupported.
 - A trusted workspace with a local folder.
 - An external [Pi installation](https://pi.dev/docs/latest/quickstart) and the
-  Pair backend installed/enabled separately. This checkout targets Pi **1.4.0**;
+  Pair backend installed/enabled separately. This checkout targets Pi **1.5.0**;
   the companion bundles no agent, credentials, permission package or installer.
 - On macOS, `terminal.integrated.macOptionIsMeta` enables Pi's Alt shortcuts.
   **Pi Pair: Start** offers to enable it; nothing changes without your consent.
@@ -117,6 +117,10 @@ command. VS Code source focus uses `open_location`.
 - Cancelled, superseded and disconnected requests cannot install late highlights
   or restore disposed presentations. Trust, ownership and source guards remain
   independent of UI removal. Opening or closing a view is never approval.
+
+**Pi Pair: Focus Pair** (`Cmd+Alt+P` / `Ctrl+Alt+P` outside a terminal) moves
+focus back to the newest Pair terminal after you save, so Enter there runs Check
+my changes. It sends Pair nothing; the bridge stays one-way.
 
 Notes, checks, Done/Dismiss, discussion drafts and personal path progression belong
 to Pi's Work-owned Notes/Learning panels and Pair-owned history. Learning works

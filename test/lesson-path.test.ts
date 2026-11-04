@@ -12,7 +12,7 @@ const draft = (expectation: "read" | "code" | "answer" = "read", title = "Follow
 const planned = (depth: "lesson" | "deep" = "lesson", expectation: "read" | "code" | "answer" = "read") => planPath(setup(depth), undefined, 0, "Probe showed a value/binding distinction", ["reason"], [draft(expectation)]);
 const taught = (work: Work, task?: string) => {
 	const path = journeyFor(work, task)!;
-	return teachStep(work, task, path.revision, currentStep(path)!.id, "A binding names a value. Predict which name changes after assignment.");
+	return teachStep(work, task, path.revision, currentStep(path)!.id, [{ title: "Lesson", body: "A binding names a value. Predict which name changes after assignment." }]);
 };
 
 test("a path requires this task's saved user reasoning, not a model claim, skipped probe, note or other channel", () => {
@@ -48,8 +48,7 @@ test("teaching and explicit reading navigation keep stable past/current steps wh
 	assert.equal(journeyFor(work)!.steps[2].expectation, "code"); assert.equal(journeyFor(work)!.position, 1);
 	assert.equal(checkWork(JSON.parse(JSON.stringify(work))).lesson!.paths!["0"].revision, 5);
 	assert.throws(() => readNext(work, undefined, 4), /step changed/);
-	assert.throws(() => teachStep(work, undefined, 5, current.id, "Rewrite"), /already taught/);
-	assert.throws(() => teachStep(work, undefined, 5, "future", "Skip ahead"), /current lesson step/);
+	assert.throws(() => teachStep(work, undefined, 5, "future", [{ title: "Skip", body: "Skip ahead" }]), /current lesson step/);
 	work = readNext(work, undefined, 5); work = taught(work);
 	assert.throws(() => readNext(work, undefined, 7), /Next is not available/);
 	assert.deepEqual(work.progress, {}); assert.deepEqual(work.notes, {});

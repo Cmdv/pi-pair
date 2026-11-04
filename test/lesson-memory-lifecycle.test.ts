@@ -26,13 +26,12 @@ test("editing assistance and interpretation requires a return to full review; re
 	const saved = memory.snapshot().observations[0]; assert.equal(saved.assistance, "assisted"); assert.equal(saved.kind, "self-report"); assert.equal(saved.outcome, "reported"); assert.equal(h.state.editorText, "Unsent teaching question");
 	h.state.script = [remember(e, "reject"), remember(e, "repeat"), []]; running = h.session.prompt("Review at most once"); await choose(h, 0); await running; await h.turn(); assert.ok(h.result("repeat")?.isError); assert.equal(memory.snapshot().observations.length, 1); assert.deepEqual(h.errors, []);
 });
-for (const change of ["forget", "disable", "relocate", "import", "profile", "context", "plan", "path", "pause-resume", "cancel", "stop"] as const) test(`an open memory review refuses stale ${change} before saving`, async (t) => {
+// Which relationship changes make a captured request stale is runtime-lifecycle's job; profile stands in for them here.
+for (const change of ["forget", "disable", "relocate", "import", "profile", "path", "cancel", "stop"] as const) test(`an open memory review refuses stale ${change} before saving`, async (t) => {
 	const e = await learning(t, { memory: true }), { h, memory } = e; await e.reason(); const b = await sibling(e), running = start(e); await until(() => h.text().includes("? questions"));
 	if (change === "forget") memory.forget(memory.snapshot()); else if (change === "disable") memory.setEnabled(memory.snapshot(), false); else if (change === "relocate") memory.setDirectory(memory.snapshot(), join(e.home, "other"));
 	else if (change === "import") { const other = memory.approve(memory.snapshot(), { concept: "Old concept", context: "Other context", summary: "A prior observation.", kind: "self-report", outcome: "reported", assistance: "unknown", observedAt: new Date(2).toISOString(), source: { lesson: "a".repeat(64), evidence: "b".repeat(64) } }).observations[0]; memory.forget(memory.snapshot()); memory.importReviewed(memory.snapshot(), [other]); }
-	else if (change === "profile" || change === "pause-resume") { await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, change === "profile" ? { profile: { ...e.profile, driver: "model" } } : { status: "paused" })); if (change === "pause-resume") await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { status: "open" })); }
-	else if (change === "context") await h.edit((s) => s.selectTask({ workId: e.id, revision: e.record().revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
-	else if (change === "plan") await h.edit((s) => s.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true));
+	else if (change === "profile") await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, driver: "model" } }));
 	else if (change === "path") await e.save((w) => planPath(w, e.task, 0, "New path during review", reasoningFor(w, e.task).map((x) => x.id), [{ title: "Apply", expectation: "answer" }]) as WorkView);
 	else if (change === "cancel") { await h.session.abort(); await running; await h.turn(); assert.equal(memory.snapshot().observations.length, 0); return; }
 	else { await h.session.prompt("/pair:stop"); await running; await h.turn(); assert.equal(memory.snapshot().observations.length, 0); return; }

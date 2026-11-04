@@ -11,7 +11,7 @@ import { PermissionConfig, type ConfigScope, type PermissionRule } from "./confi
 import { askPermission, type PermissionAnswer, type PermissionRequest } from "./prompt.ts";
 import { fileVersion, inputDigest, propose, verifyProposal, type Proposal } from "./proposal.ts";
 import type { Rule, Ruleset } from "./policy/rule.ts";
-import { READ_TOOLS, PAIR_TOOLS, refusal, nativeChat } from "./authority.ts";
+import { CONTEXT_TOOLS, READ_TOOLS, PAIR_TOOLS, refusal, nativeChat } from "./authority.ts";
 import { fileOperations, requireReadVersion } from "./files.ts";
 
 export const PERMISSION_ENTRY = "pair-permission";
@@ -85,11 +85,14 @@ export class Permissions {
     const loadout = [...new Set([...(this.loadout ?? []), ...pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name))])];
     if (!this.loadout || loadout.length !== this.loadout.length) { this.loadout = loadout; shell.tools = loadout; shell.persist(); }
     if (!run || nativeChat(run)) { pi.setActiveTools(this.loadout!); return; }
-    const wanted = [...READ_TOOLS, ...this.loadout!.filter((name) => ![...READ_TOOLS, "edit", "write"].includes(name))], purpose = run.purpose;
+    // Check my changes sees only its own few messages, so context tools have nothing to fold: they would only add a silent turn.
+    const check = !!run.codeCheck && run.purpose === "feedback";
+    const wanted = [...READ_TOOLS, ...this.loadout!.filter((name) => ![...READ_TOOLS, "edit", "write", ...(check ? CONTEXT_TOOLS : [])].includes(name))], purpose = run.purpose;
     if (purpose !== "progress") wanted.push("pair_ask");
     if (run?.scope.planId) wanted.push("pair_read_task");
     if (purpose === "plan" && run.scope.step !== "append") wanted.push("pair_plan_write");
     if (run.append && run.binding?.operation === "append") wanted.push("pair_add_tasks");
+    if (run.scope.route) { pi.setActiveTools([...new Set([...wanted, "pair_route"])]); return; }
     if (["work", "guide", "feedback"].includes(purpose) || run?.scope.note) wanted.push("pair_note");
     if (run.lesson && shell.canTeach(ctx.cwd, run)) wanted.push("pair_lesson");
     if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");
@@ -161,7 +164,11 @@ export class Permissions {
     if (!this.shell.active) return;
     this.calls.add(event.toolCallId);
     const audit = { call: event.toolCallId, tool: event.toolName, session: ctx.sessionManager.getSessionId() };
-    const blocked = (reason: string) => { this.log(ctx, "review", { ...audit, decision: "deny", reason }); return { block: true as const, reason }; };
+    const blocked = (reason: string, halted = false) => {
+      this.log(ctx, "review", { ...audit, decision: "deny", reason });
+      if (halted) this.shell.conversation.halt(event.toolCallId);
+      return { block: true as const, reason };
+    };
     const generation = this.generation;
     const signal = AbortSignal.any([this.lifetime.signal, ...(ctx.signal ? [ctx.signal] : []), ...(run ? [run.controller.signal] : [])]);
     let stage = "checking request authority";
@@ -259,7 +266,8 @@ export class Permissions {
           return answer;
         });
         signal.throwIfAborted();
-        if (answer.kind === "no" || answer.kind === "reason" || answer.kind === "timeout") return blocked(answer.kind === "timeout" ? "Nobody answered the permission prompt before it timed out." : deniedReason?.trim() ? `The user declined: ${deniedReason.trim().replace(/\s+/g, " ")}` : "The user declined this operation.");
+        if (answer.kind === "timeout") return blocked("Nobody answered the permission prompt before it timed out.", true);
+        if (answer.kind === "no" || answer.kind === "reason") return blocked(deniedReason?.trim() ? `The user declined: ${deniedReason.trim().replace(/\s+/g, " ")}` : "The user declined this operation.");
         if (proposal) verifyProposal(proposal);
         config.refresh();
         if (!review) {
@@ -276,7 +284,7 @@ export class Permissions {
       this.receipts.set(event.toolCallId, { tool: event.toolName, input: hash, cwd: ctx.cwd, target: target ?? undefined, proposal, version, signal, run });
       return;
     } catch (error) {
-      return blocked(signal.aborted ? "The permission request was cancelled." : `Permission check failed while ${stage} (not a user denial): ${error instanceof Error ? error.message : String(error)}`);
+      return signal.aborted ? blocked("The permission request was cancelled.", true) : blocked(`Permission check failed while ${stage} (not a user denial): ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   assertCall(id: string, tool: string, input: unknown, path?: string, content?: string) {

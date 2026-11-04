@@ -100,6 +100,15 @@ export class WorkspaceRuntime {
 		if (receipt.value.authorityEpoch !== epoch) this.cancel(token.workId);
 		return receipt;
 	}
+	/** Saved by the route request itself, so it stays bound to that request's captured authority. */
+	async draftRoute(binding: RequestBinding, controller: AbortController, draft: Parameters<WorkspaceStore["draftRoute"]>[1]) {
+		if (binding.owner.kind !== "work") throw new Error("A learning route belongs to a Work.");
+		const workId = binding.owner.workId; return this.guard(() => this.validate(binding, controller), (store) => store.draftRoute(workId, draft));
+	}
+	async settleRoute(token: WorkToken, decision: Parameters<WorkspaceStore["settleRoute"]>[1]) {
+		const receipt = await this.guard(() => { if (!this.idle(token.workId)) throw new Error("Finish or stop the model before changing the learning route."); }, (store) => store.settleRoute(token, decision));
+		this.cancel(token.workId); return receipt;
+	}
 	async begin(token: WorkToken, contextId: string) { return this.guard(() => {}, (store) => store.setParticipation(token, contextId, true)); }
 	async acceptTask(token: PlanToken, taskId: string, done = true) { const receipt = await this.guard(() => {}, (store) => store.setTaskDone(token, taskId, done)); this.cancel(undefined, token.planId); return receipt; }
 	async selectTask(token: WorkToken, plan: PlanToken, taskId: string) { const receipt = await this.guard(() => {}, (store) => store.selectTask(token, plan, taskId)); this.cancel(token.workId); return receipt; }

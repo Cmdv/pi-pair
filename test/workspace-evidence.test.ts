@@ -117,7 +117,7 @@ test("already taught content and settled source assessments are immutable across
 	const { store, saved } = await populated(t), token = scope(store, saved.id), before = readFileSync(store.stateFile, "utf8");
 	const original = saved.contexts[token.contextId].path!;
 	for (const change of [
-		(path: typeof original) => { path.steps[0].content = "Rewritten teaching"; },
+		(path: typeof original) => { path.steps[0].notes = [{ ...path.steps[0].notes![0], id: "replaced" }]; },
 		(path: typeof original) => { path.steps[1].code!.attempts[0].snapshot["src/example.ts"].text = "Rewritten source"; },
 		(path: typeof original) => { path.steps[0].check!.options[0].feedback = "Rewritten feedback"; },
 	]) {

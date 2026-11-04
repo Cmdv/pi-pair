@@ -52,7 +52,8 @@ test("thinking never registers in the conversation, including multiple blocks, c
 	const message = { role: "assistant", content: Array.from({ length: 6 }, () => ({ type: "thinking", thinking: "Private reasoning" })), timestamp: 1 } as any;
 	log.update(message); assert.equal(log.page("work").length, 1);
 	log.end(message); log.end({ ...message, stopReason: "aborted" });
-	assert.equal(log.items.length, 1); assert.equal(log.all().some((item) => item.kind === "thinking"), false);
+	assert.equal(log.all().some((item) => item.kind === "thinking"), false);
+	assert.deepEqual(log.items.map((item) => item.interruption ? "notice" : item.who), ["You", "notice"], "only the abort leaves a notice; the thinking never does");
 });
 
 test("real Pi keeps execution noise out of Work and expands file writes inline", async (t) => {

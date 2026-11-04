@@ -1,7 +1,7 @@
 /** Independent, identity-keyed Work and Plan collections. No relationship is inferred from a label. */
 import { entries, type Entry } from "../core/runtime-store.ts";
-import { spread, wrap, safeText } from "./paint.ts";
-import { Sheet, bar, chips, hot, section } from "./shared.ts";
+import { spread, wrap, safeText, W } from "./paint.ts";
+import { Sheet, bar, chips, choiceCards, hot, section } from "./shared.ts";
 import { profileSummary } from "./profile.ts";
 import { filterOf, isOn, type Ctx, type Nav } from "./state.ts";
 import type { Place } from "./routing.ts";
@@ -30,7 +30,39 @@ export function addItem(c: Ctx, sheet: Sheet, nav: Nav, item: Entry, w: number, 
 	sheet.add([""]);
 }
 export type Group = [string, (item: Entry) => boolean];
-export const HOME_CLOSED: Group[] = [["Work", (item) => item.kind === "work"], ["Plans", (item) => item.kind === "plan"]];
+const HOME_GROUPS: Group[] = [["Plans", (item) => item.kind === "plan"], ["Work", (item) => item.kind === "work"]];
+const date = (iso: string) => { const days = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return days <= 0 ? "today" : days === 1 ? "yesterday" : new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
+/** Home is an index, not the expanded collection editor: one row per open identity. */
+export function homeLibrary(c: Ctx, nav: Nav, all: Entry[], w: number): Sheet {
+	const { p, s } = c, sheet = new Sheet(), query = filterOf(s).query, list = matching(all, query);
+	sheet.add([section(c, "Open")]);
+	const open = list.filter((item) => item.open), grouped = HOME_GROUPS.every(([, which]) => open.some(which));
+	for (const [name, which] of HOME_GROUPS) {
+		const items = open.filter(which).sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+		if (!items.length) continue;
+		if (grouped) sheet.add([`  ${p.bold(p.fg("text", name))} ${p.fg("dim", String(items.length))} ${p.fg("borderMuted", "─".repeat(Math.max(0, w - W(name) - String(items.length).length - 5)))}`]);
+		for (const item of items) {
+			const detail = item.kind === "plan" ? item.note : [item.status, learningBadge(item), relationship(item)].filter(Boolean).join(" · ");
+			const text = `${p.fg(item.kind === "plan" ? "accent" : "warning", label(item).padEnd(6))} ${p.fg("text", safeText(item.title).replace(/[\t\r\n]+/g, " "))}  ${p.fg("muted", safeText(detail).replace(/[\t\r\n]+/g, " "))}${item.id === c.shell.subject ? p.fg("accent", " · this session") : ""}`;
+			sheet.add([`${bar(c, item.id)} ${spread(text, p.fg("dim", date(item.changed)), w - 2)}`], item.id, () => nav.pick(item));
+		}
+	}
+	if (!open.length) sheet.add([`  ${p.fg("dim", query ? "No matches." : "Nothing here yet.")}`]);
+	const closed = all.filter((item) => !item.open);
+	if (closed.length) {
+		sheet.add(["", section(c, "Closed", "Enter opens the whole list")]);
+		let count = 0;
+		for (const [name, which] of HOME_GROUPS) {
+			const items = closed.filter(which), hits = matching(items, query);
+			if (!hits.length) continue;
+			const id = `closed:${name}`, key = String(++count), show = () => nav.modal({ kind: "list", title: name, items, filter: { query, typing: false }, top: 0, rows: 10 });
+			sheet.add([`${bar(c, id)} ${redKey(c, key)} ${p.fg("accent", "▸")} ${p.fg("text", name)}  ${p.fg("muted", query ? `${hits.length} of ${items.length}` : String(items.length))}`], id, show, show);
+			sheet.rects.at(-1)!.key = key;
+		}
+		if (!count) sheet.add([`  ${p.fg("dim", "No matches.")}`]);
+	}
+	return sheet;
+}
 export function openThenClosed(c: Ctx, nav: Nav, all: Entry[], groups: Group[], w: number, from?: Place): Sheet {
 	const sheet = new Sheet(), list = matching(all, filterOf(c.s).query);
 	for (const [name, which] of groups) {
@@ -64,12 +96,14 @@ export function placeList(c: Ctx, nav: Nav, place: Scope): Sheet {
 	sheet.add(wrap(p.fg("muted", "Browse without starting a request. Open a session explicitly to work on another item."), w - 2).map((line) => ` ${line}`));
 	if (place === "work") {
 		const filters = ["All work", "Learning on", "Learning off"], chosen = s.workFilter === "on" ? 1 : s.workFilter === "off" ? 2 : 0;
-		chips(c, sheet, filters.map((label, i) => `${i === chosen ? "● " : ""}${label}`), (label) => { s.workFilter = label.endsWith("on") ? "on" : label.endsWith("off") ? "off" : "all"; delete s.scroll["work:main"]; }, { keys: Object.fromEntries(filters.map((label, i) => [`${i === chosen ? "● " : ""}${label}`, String(i)])) });
+		const descriptions = ["Show every Work.", "Show Work with teaching enabled.", "Show Work with teaching paused or off."];
+		choiceCards(c, sheet, filters.map((label, i) => ({ id: `filter:${i}`, label, description: descriptions[i], selected: i === chosen, key: String(i),
+			act: () => { s.workFilter = i === 1 ? "on" : i === 2 ? "off" : "all"; delete s.scroll["work:main"]; } })));
 		for (const rect of sheet.rects) rect.mouseOnly = true;
 	}
 	sheet.add([""]);
 	filterBox(c, sheet, nav, sc.title, openThenClosed(c, nav, shown, sc.closed, w - 4, place), matching(shown, filterOf(s).query).length, all.length, w);
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, [place === "plan" ? "New plan" : "New work"], () => place === "plan" ? nav.newPlan() : nav.newWork());
+	chips(c, sheet.fixed, [place === "plan" ? "New plan" : "New work"], () => place === "plan" ? nav.newPlan() : nav.newWork(), { plain: true, focusable: true });
 	return sheet;
 }

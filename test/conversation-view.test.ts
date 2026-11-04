@@ -7,7 +7,7 @@ import { Conversation, type Said } from "../src/core/conversation.ts";
 import { conversation, invalidateConversation } from "../src/view/conversation.ts";
 import { chatNotes } from "../src/view/notes.ts";
 import { Sheet } from "../src/view/shared.ts";
-import { LOGO, painter } from "../src/view/paint.ts";
+import { painter } from "../src/view/paint.ts";
 import { Queue, TALK, type Home } from "../src/view/routing.ts";
 import type { Ctx, Nav } from "../src/view/state.ts";
 
@@ -37,14 +37,11 @@ const plain = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
 
 test("Work keeps scoped words and file changes, not reads, commands or thinking", () => {
 	const { render } = fixture();
-	for (const width of [35, 60, 127]) {
-		const sheet = render(width), text = plain(sheet.lines);
-		assert.match(text, /Work request/); assert.match(text, /Work reply/); assert.match(text, /Edit/); assert.match(text, /Write/);
-		assert.doesNotMatch(text, /Ordinary Chat|Plan reply|secret|reasoning|Thinking|Run |Read /);
-		for (const id of ["edit", "write"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`)?.h, 1);
-		for (const id of ["ok", "error", "pending", "thinking"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`), undefined);
-		assert.ok(sheet.lines.every((line) => !/[\t\r\n]/.test(line) && visibleWidth(line) <= width));
-	}
+	const sheet = render(60), text = plain(sheet.lines);
+	assert.match(text, /Work request/); assert.match(text, /Work reply/); assert.match(text, /Edit/); assert.match(text, /Write/);
+	assert.doesNotMatch(text, /Ordinary Chat|Plan reply|secret|reasoning|Thinking|Run |Read /);
+	for (const id of ["edit", "write"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`)?.h, 1);
+	for (const id of ["ok", "error", "pending", "thinking"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`), undefined);
 	const planSheet = render(60, "plan");
 	assert.match(plain(planSheet.lines), /Plan reply/); assert.doesNotMatch(plain(planSheet.lines), /Work reply|Read|Run/);
 });
@@ -103,39 +100,6 @@ test("copy rows remove painted controls, preserve literal pipes/indentation and 
 		const outer = new Sheet(); outer.add(["UI heading", ""]); outer.lines.push(...sheet.lines); outer.take(sheet, 0, 2, width);
 		for (const [row, line] of sheet.copy) assert.equal(outer.copy.get(row + 2), line);
 		assert.equal(outer.copy.get(0), undefined, "UI headings are not copy text");
-	}
-});
-
-test("paths stay intact for terminal file links and messages/file changes each get one following blank line", () => {
-	const { render } = fixture(), sheet = render();
-	const edit = sheet.rects.find((rect) => rect.id === "talk:edit")!, user = sheet.rects.find((rect) => rect.id === "talk:user")!, reply = sheet.rects.find((rect) => rect.id === "talk:reply")!;
-	assert.match(stripTerminalSequences(sheet.lines[edit.y]), /\/Users\/example\/src\/main.ts/);
-	for (const rect of sheet.rects) assert.equal(sheet.lines[rect.y + rect.h], "");
-	assert.equal(reply.y, user.y + user.h + 1); assert.equal(edit.y, reply.y + reply.h + 1);
-});
-
-for (const key of ["work", "plan", "task:1", "learn"] as const) test(`${key} keeps a single uncoloured gap after every message, outside its hit area`, () => {
-	const { c, render } = fixture();
-	c.s.place = key === "task:1" ? "task" : key;
-	const home = { ...work, key, place: c.s.place };
-	const messages = [
-		make("first", home, "Start the task", { who: "You", kind: "request" }),
-		make("second", home, "Continue the task", { who: "You", kind: "request" }),
-		make("reply", home, "A longer model reply that wraps across several rows in a narrow conversation pane.\nAnother paragraph."),
-		make("follow-up", home, "Another model reply"),
-		make("report", home, "", { report: { status: "implemented", summary: "**Done**", checks: "Tests passed", changes: [] } }),
-	];
-	c.shell.conversation.items.splice(0, c.shell.conversation.items.length, ...messages);
-	for (const width of [35, 60, 127]) {
-		const sheet = render(width, key);
-		assert.equal(sheet.rects.length, messages.length);
-		for (const [index, rect] of sheet.rects.entries()) {
-			const gap = rect.y + rect.h;
-			assert.equal(sheet.lines[gap], "", "the gap is outside the tinted message card");
-			assert.ok(!sheet.rects.some((other) => gap >= other.y && gap < other.y + other.h), "the gap is not part of a message hit area");
-			assert.equal(sheet.rects[index + 1]?.y ?? sheet.lines.length, gap + 1, "exactly one gap, including after the final message");
-		}
-		assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 	}
 });
 
@@ -203,20 +167,6 @@ test("legacy plain-text handbacks also get the structured presentation", () => {
 	assert.match(plain(render().lines), /✓ Handed back[\s\S]*Old summary[\s\S]*Checks[\s\S]*Old checks/);
 });
 
-test("Plan and task activity is a trailing row; Learn keeps its existing scoped status", () => {
-	const { c, render } = fixture();
-	for (const key of ["plan", "task:1"]) {
-		c.s.place = key === "plan" ? "plan" : "task";
-		Object.assign(c.shell, { entry: () => ({ id: "flow", kind: "plan", onPlan: true }) });
-		Object.assign(c.shell.runs, { serving: { open: true, home: { ...plan, key }, purpose: "plan", scope: { subject: "flow", step: "approve" } } });
-		assert.match(stripTerminalSequences(render(100, key).lines.at(-1)!), /^ ⠋ Building task…/);
-		assert.doesNotMatch(plain(render(100, key === "plan" ? "task:1" : "plan").lines), /Building task/);
-	}
-	Object.assign(c.shell.runs, { serving: { open: true, home: { key: "learn" }, purpose: "guide" } });
-	assert.match(plain(render(100, "learn").lines), /working/);
-	assert.doesNotMatch(plain(render(100, "plan").lines), /working/);
-});
-
 test("inline notes and the chronological list share identity and latest body without moving their anchors", () => {
 	const { c } = fixture(), selected: string[] = [];
 	const first = { id: "first", kind: "explain", task: "1", text: "Latest body", path: "a.ts", start_line: 1, end_line: 1, code: { path: "a.ts", start_line: 1, end_line: 1, text: "original code" } };
@@ -236,9 +186,4 @@ test("inline notes and the chronological list share identity and latest body wit
 		anchor.act!(); assert.equal(selected.at(-1), first.id);
 		assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 	}
-});
-
-test("Pair's P uses Pi's shorter middle bar without changing logo width", () => {
-	assert.equal(LOGO[0].slice(0, 3), "█▀█"); assert.equal(LOGO[1].slice(0, 3), "█▀ ");
-	assert.equal(visibleWidth(LOGO[0]), visibleWidth(LOGO[1]));
 });

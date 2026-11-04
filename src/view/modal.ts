@@ -1,13 +1,37 @@
 /** Shared modal layer: choices, lists, New plan, keys and the model's questions. All text outside a form/filter is typed in Pi's prompt. */
-import { Key, matchesKey } from "@earendil-works/pi-tui";
+import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Key, Markdown, matchesKey } from "@earendil-works/pi-tui";
 import { labelled } from "../ask.ts";
-import { wrap, W, safeText } from "./paint.ts";
-import { Sheet, chip, diff } from "./shared.ts";
+import { wrap, W, safeText, spread } from "./paint.ts";
+import { Sheet, chip, choiceCards, hot, diff } from "./shared.ts";
 import { matchesText, matching, itemRow } from "./library.ts";
 import { scrollbar, scrolling, scrollTop } from "./navigation.ts";
 import { isListModal, type Ctx, type Modal, type Nav, type State } from "./state.ts";
 import { optionsCard, ruleLabel } from "./options.ts";
 import { chooseSetup, setupCard } from "./work-setup.ts";
+
+const readingBodies = new WeakMap<Modal, { theme: Ctx["t"]; text: string; body: Markdown }>();
+/** Reference readers keep their heading and close action outside the scrolling Markdown body. */
+function readingCard(c: Ctx, m: Extract<Modal, { kind: "choice" }>, width: number, maxH: number): Sheet {
+	let cached = readingBodies.get(m);
+	if (!cached || cached.theme !== c.t || cached.text !== m.text) {
+		cached = { theme: c.t, text: m.text, body: new Markdown(safeText(m.text), 0, 0, getMarkdownTheme()) };
+		readingBodies.set(m, cached);
+	}
+	const { p } = c, sheet = new Sheet(), innerW = width - 2;
+	const rendered = cached.body.render(Math.max(1, width - 4));
+	const body = (rendered.length ? rendered : [""]).map((line) => ` ${line}`);
+	const close = ` ${chip(c, "Close", true, undefined, "esc", true)}`;
+	const actions = spread(close, p.fg("dim", "↑↓ scroll · PgUp/PgDn "), innerW);
+	const lines = p.box(["", ...body, p.fg("borderMuted", "─".repeat(innerW)), actions], width, body.length + 5,
+		{ title: ` ${p.bold(p.fg("accent", safeText(m.title)))} `, tone: "accent" });
+	const compact = maxH < 7;
+	sheet.sticky = lines.slice(0, compact ? 1 : 2);
+	sheet.lines = lines.slice(2, -3);
+	sheet.fixed = new Sheet(); sheet.fixed.lines = lines.slice(compact ? -2 : -3);
+	sheet.fixed.place("opt:0", compact ? 0 : 1, 1, W(close), 1);
+	return sheet;
+}
 
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
 
@@ -19,6 +43,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	const { p, s } = c, m = s.modal!, sheet = new Sheet(), tw = Math.max(1, width - 4);
 	if (m.kind === "options") return optionsCard(c, nav, width);
 	if (m.kind === "work-setup") return setupCard(c, width);
+	if (m.kind === "choice" && m.reading) return readingCard(c, m, width, maxH);
 	if (isListModal(m)) {
 		const count = modalOptions(m).length, rows = Math.max(1, Math.min(Math.max(count, 1), maxH - 5));
 		s.modalSel = Math.max(0, Math.min(s.modalSel, count - 1));
@@ -42,19 +67,22 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 		const goal = m.field === 1 ? m.goal.render(tw) : [p.fg("borderMuted", "─".repeat(tw)), ...wrap(p.fg("text", m.goal.getText() || "what the plan is for"), tw), p.fg("borderMuted", "─".repeat(tw))];
 		const lines = [label("Name", 0), ` ${name}`, "", label("What do you want to work on?", 1), ...goal.map((line) => ` ${line}`), ""];
 		sheet.place("field:0", 1, 1, width - 2, 2); sheet.place("field:1", 4, 1, width - 2, goal.length + 1);
-		sheet.place("opt:0", 1 + lines.length, 1, W(chip(c, "Create plan", false)) + 1, 1);
-		lines.push(` ${chip(c, "Create plan", m.field === 2)}`, ...(m.error ? ["", ` ${p.fg("warning", m.error)}`] : []), "", ...wrap(p.fg("dim", "⇥ next field · ⏎ next, or create · ⇧⏎ new line · esc cancels"), tw).map((line) => ` ${line}`));
+		const create = p.control([` ${p.fg("controlText", "Create plan")} `], 15, false, m.field === 2);
+		sheet.place("opt:0", 1 + lines.length, 1, 15, 3);
+		lines.push(...create.map((line) => ` ${line}`), ...(m.error ? ["", ` ${p.fg("warning", m.error)}`] : []), "", ...wrap(p.fg("dim", "⇥ next field · ⏎ next, or create · ⇧⏎ new line · esc cancels"), tw).map((line) => ` ${line}`));
 		sheet.add(p.box(lines, width, lines.length + 2, { title: ` ${p.bold(p.fg("accent", "New plan"))} `, tone: "accent" }));
 		return sheet;
 	}
 	if (m.kind === "grade") {
 		const lines = [` ${p.bold(p.fg("accent", safeText(m.title)))}`, "", ...wrap(safeText(m.question), tw).map((line) => ` ${p.fg("text", line)}`), "",
 			...wrap("Choose an answer, then Submit. One attempt; Escape leaves it unanswered.", tw).map((line) => ` ${p.fg("dim", line)}`), ""];
-		modalOptions(m).forEach((label, i) => {
-			const rows = wrap(safeText(label), Math.max(1, tw - 2));
-			sheet.place(`opt:${i}`, 1 + lines.length, 1, width - 2, rows.length);
-			lines.push(...rows.map((line, row) => ` ${p.fg(s.modalSel === i ? "accent" : "text", `${s.modalSel === i && row === 0 ? "▸ " : "  "}${line}`)}`), "");
-		});
+		const choices = new Sheet();
+		choiceCards({ ...c, w: tw + 1 }, choices, m.options.map((option, i) => ({ id: `opt:${i}`, label: option.text, selected: option.id === m.selected, focused: s.modalSel === i })), 1);
+		if (m.selected) {
+			const submit = p.control([` ${p.fg("controlText", "Submit answer")} `], 17, false, s.modalSel === m.options.length);
+			choices.add(submit.map((line) => ` ${line}`), `opt:${m.options.length}`);
+		}
+		sheet.take(choices, 0, 1 + lines.length, width - 2); lines.push(...choices.lines);
 		sheet.add(p.box(lines, width, lines.length + 2, { tone: "accent" })); return sheet;
 	}
 	let inner: string[];
@@ -69,8 +97,21 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 		else inner.push(...wrap(p.fg("text", p.bold(safeText(m.questions[m.tab].question))), tw).map((line) => ` ${line}`), "");
 	}
 	const options = modalOptions(m);
-	options.forEach((_, i) => sheet.place(`opt:${i}`, 1 + inner.length + i, 1, width - 2, 1));
-	const lines = [...inner, ...options.map((label, i) => ` ${chip(c, label, s.modalSel === i)}`), "",
+	const keys = m.kind === "choice" ? m.keys : undefined;
+	const actions = new Sheet();
+	if (m.kind === "ask" && m.tab < m.questions.length) {
+		choiceCards({ ...c, w: tw + 1 }, actions, options.map((label, i) => ({ id: `opt:${i}`, label, focused: s.modalSel === i,
+			selected: m.answers[m.tab]?.answer === m.questions[m.tab].options[i] })), 1);
+	} else options.forEach((label, i) => {
+		const key = keys?.[label], at = key ? label.toLowerCase().indexOf(key) : -1;
+		const text = ` ${at < 0 && key ? `${p.fg("key", key)} ` : ""}${hot(c, label, at >= 0 ? at : undefined, "controlText")} `;
+		const drawn = m.kind === "keys" ? [chip(c, label, s.modalSel === i, undefined, undefined, true)]
+			: p.control([text], Math.min(W(text) + 2, tw), false, s.modalSel === i);
+		actions.place(`opt:${i}`, actions.lines.length, 1, W(drawn[0]), drawn.length); actions.rects.at(-1)!.key = key;
+		actions.add(drawn.map((line) => ` ${line}`));
+	});
+	sheet.take(actions, 0, 1 + inner.length, width - 2);
+	const lines = [...inner, ...actions.lines, "",
 		...(m.kind === "ask" ? wrap(p.fg("dim", "←→ question · Other… types in the prompt"), tw).map((line) => ` ${line}`) : [])];
 	sheet.add(p.box(lines, width, lines.length + 2, { tone: "accent" }));
 	return sheet;

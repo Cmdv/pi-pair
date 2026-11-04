@@ -60,7 +60,7 @@ function fixture(t: TestContext) {
 
 test("VS Code activation and manifest expose launch/highlight dismissal, never locations, comments or reply input", (t) => {
 	const f = fixture(t); activateCompanion(f.host, f.context);
-	assert.deepEqual([...f.commands.keys()].sort(), ["piPair.dismissShow", "piPair.start"]);
+	assert.deepEqual([...f.commands.keys()].sort(), ["piPair.dismissShow", "piPair.focus", "piPair.start"]);
 	const manifest = JSON.parse(readFileSync(new URL("../editors/vscode/package.json", import.meta.url), "utf8"));
 	assert.deepEqual(manifest.activationEvents, ["onStartupFinished"]);
 	assert.deepEqual(manifest.contributes.commands.map((command: any) => command.command).sort(), [...f.commands.keys()].sort());
@@ -81,7 +81,9 @@ test("actual VS Code activation launches owned bridges; terminal closure and rel
 		const client = await connectBridge({ endpoint: env.PI_PAIR_BRIDGE_ENDPOINT, token: env.PI_PAIR_BRIDGE_TOKEN, root: f.root }); clients.push(client);
 		assert.deepEqual((await client.send("handshake", { version: 1, coreVersion: "test" }) as any).capabilities, capabilities);
 	}
-	assert.equal(f.contexts.get("piPair.terminal"), true);
+	assert.equal(f.contexts.get("piPair.terminal"), true); assert.equal(f.contexts.get("piPair.running"), true);
+	// Focus Pair only moves focus back to the newest Pair terminal; it sends Pair nothing.
+	f.activationState.terminal = undefined; f.commands.get("piPair.focus")!(); assert.equal(f.activationState.terminal, f.terminals[1]); assert.deepEqual(f.errors, []);
 	for (const method of ["annotate", "present", "note_upsert", "notes_show", "reply_enable"]) {
 		assert.deepEqual(await clients[1].send(method, {}), { ok: false, error: "Unsupported bridge method." });
 	}

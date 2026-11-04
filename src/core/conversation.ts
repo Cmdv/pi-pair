@@ -6,7 +6,7 @@ import { TALK, type Home } from "../view/routing.ts";
 
 export const ROUTE = "pair-home";
 export type Message = MessageStartEvent["message"];
-export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; input?: Record<string, unknown>; output?: string; report?: Report; toolState?: "running" | "success" | "error" | "cancelled"; toolName?: string; progress?: string; severity?: "warning" | "error"; note?: string; scope?: Scope };
+export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; input?: Record<string, unknown>; output?: string; report?: Report; toolState?: "running" | "success" | "error" | "cancelled"; toolName?: string; progress?: string; severity?: "warning" | "error"; interruption?: true; note?: string; card?: string; /** A saved question, answer or code check: shown on its lesson card, not in the conversation. */ check?: string; scope?: Scope };
 export type Activity = { text: string; home: Home; scope?: Scope };
 export const fileChange = (item: Said) => item.kind === "tool" && (item.toolName === "edit" || item.toolName === "write");
 export const contentText = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.map((part) => part.type === "image" ? "[image]" : part.text ?? "").filter(Boolean).join("\n");
@@ -39,19 +39,22 @@ const liveTool = (name: string, args: Record<string, unknown>) => {
 	return `${verb}${target ? ` ${String(target).slice(0, 240)}` : "…"}`;
 };
 const progress = (content: Parameters<typeof contentText>[0]) => contentText(content).split("\n").filter((line) => line.trim()).at(-1)?.slice(0, 240);
+const interruptionText = (operation: string, reason: string) => `${operation} did not complete.${reason ? `\n\n${reason.slice(0, 1600)}` : ""}\n\nWhat would you like to do next?\n\nReply in this task's prompt to continue or clarify. This result alone does not identify who stopped it; this notice does not retry anything.`;
 export class Conversation {
 	items: Said[] = [];
 	scope?: Scope;
 	private home: Home = TALK;
 	private pending: Home = TALK;
 	private calls = new Map<string, Said>();
+	/** Calls whose permission prompt was cancelled or went unanswered: the only failed results that earn a notice. */
+	private halted = new Set<string>();
 	/** Only execution-started calls, not tool calls still being generated or waiting their turn. */
 	private executing = new Map<string, Said>();
 	private live?: Message;
 	private serial = 0;
 	restore(branch: SessionEntry[]) {
 		this.scope = undefined;
-		this.items = []; this.calls.clear(); this.executing.clear(); this.live = undefined; this.home = this.pending = TALK; this.serial = 0;
+		this.items = []; this.calls.clear(); this.halted.clear(); this.executing.clear(); this.live = undefined; this.home = this.pending = TALK; this.serial = 0;
 		let selected: Scope | undefined, pendingScope: Scope | undefined, requestScope: Scope | undefined;
 		for (const entry of branch) {
 			if (entry.type === "custom" && entry.customType === "pi-pair") {
@@ -105,8 +108,16 @@ export class Conversation {
 			: part?.type === "toolCall" ? `Preparing · ${activity(part.name, part.arguments)}` : "Working…";
 		return { text, home: this.home, scope: this.scope };
 	}
-	/** Work shows file changes, not an execution log. The view paints live activity without storing it here. */
-	page(key: string) { return this.all().filter((item) => item.home.key === key && (item.kind === "said" || item.kind === "request" || item.note || key === "work" && fileChange(item))); }
+	/** Work hides successful inspection logs, not interruptions. A notice marks a call that was cancelled or whose permission prompt went
+	 * unanswered; ordinary failures (a test run exiting non-zero, a refused tool) are the model's to handle. Never output-text guesses. */
+	page(key: string): Said[] {
+		return this.all().filter((item) => item.home.key === key).flatMap((item): Said[] => {
+			const visible = item.kind === "said" || item.kind === "request" || item.note || key === "work" && fileChange(item);
+			const interrupted = (key === "work" || key === "learn") && item.kind === "tool" && item.toolState === "cancelled";
+			return [...(visible ? [item] : []), ...(interrupted ? [{ ...item, id: `${item.id}:interruption`, kind: "said" as const, who: "Pi" as const, severity: "warning" as const, interruption: true as const,
+				text: interruptionText(item.toolName ?? "Operation", item.output ?? item.progress ?? "No completion result was received.") }] : [])];
+		});
+	}
 	toolStart(event: ToolExecutionStartEvent, home?: Home, scope = this.scope) {
 		let call = this.calls.get(event.toolCallId);
 		if (!call) {
@@ -122,8 +133,11 @@ export class Conversation {
 	toolEnd(event: ToolExecutionEndEvent) {
 		this.executing.delete(event.toolCallId);
 		const call = this.calls.get(event.toolCallId);
-		if (call) { call.toolState = event.isError ? "error" : "success"; call.progress = progress(event.result?.content); call.output = contentText(event.result?.content ?? []); }
+		if (call) { call.toolState = this.state(event.toolCallId, event.isError); call.progress = progress(event.result?.content); call.output = contentText(event.result?.content ?? []); }
 	}
+	/** Pair's permission gate stopped this call: cancelled, or nobody answered. */
+	halt(id: string) { this.halted.add(id); const call = this.calls.get(id); if (call && call.toolState !== "running") call.toolState = "cancelled"; }
+	private state(id: string, error: boolean): NonNullable<Said["toolState"]> { return this.halted.has(id) ? "cancelled" : error ? "error" : "success"; }
 	settle() {
 		this.live = undefined; this.executing.clear();
 		for (const call of this.calls.values()) if (call.toolState === "running") call.toolState = "cancelled";
@@ -150,19 +164,20 @@ export class Conversation {
 				}
 				return [];
 			});
-			// Cancellation is a warning, not a failure; use Pi's stop reason, never message-text guesses.
-			if (message.errorMessage) items.push({ ...item("said", "Pi", message.errorMessage), severity: message.stopReason === "aborted" ? "warning" : "error" });
+			// Neither an aborted request nor an error establishes who stopped it or grants retry authority.
+			if (message.errorMessage || message.stopReason === "aborted") items.push({ ...item("said", "Pi", interruptionText("Request", message.errorMessage ?? "The request was interrupted."), undefined, `${id}:interruption`),
+				severity: message.stopReason === "aborted" ? "warning" : "error", interruption: true });
 			return items;
 		}
 		if (message.role === "toolResult") {
 			this.executing.delete(message.toolCallId);
 			const call = this.calls.get(message.toolCallId), output = contentText(message.content);
-			if (call) { call.output = output; call.detail = `${call.detail ?? ""}\n\n${message.isError ? "Error: " : ""}${output}`; call.toolState = message.isError ? "error" : "success"; call.progress = progress(message.content); }
+			if (call) { call.output = output; call.detail = `${call.detail ?? ""}\n\n${message.isError ? "Error: " : ""}${output}`; call.toolState = this.state(message.toolCallId, message.isError); call.progress = progress(message.content); }
 			const note = !message.isError && message.toolName === "pair_note" ? (message.details as { note?: { id?: unknown } } | undefined)?.note : undefined;
 			if (call && typeof note?.id === "string") call.note = note.id;
 			const report = (message.details as { report?: Report } | undefined)?.report;
 			if (!message.isError && message.toolName === "pair_report" && report) return [{ ...item("said", "Model", `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`), report }];
-			return call ? [] : [{ ...item("tool", "Model", message.toolName, output, message.toolCallId), toolName: message.toolName, toolState: message.isError ? "error" : "success", ...(typeof note?.id === "string" ? { note: note.id } : {}) }];
+			return call ? [] : [{ ...item("tool", "Model", message.toolName, output, message.toolCallId), toolName: message.toolName, toolState: this.state(message.toolCallId, message.isError), ...(typeof note?.id === "string" ? { note: note.id } : {}) }];
 		}
 		if (message.role === "bashExecution") return [{ ...item("event", "You", `$ ${message.command}`, message.output), home: TALK }];
 		if (message.role === "branchSummary" || message.role === "compactionSummary") return [{ ...item("event", "Pi", message.role === "branchSummary" ? "Branch summary" : "Context compacted", message.summary), home: TALK }];

@@ -15,7 +15,7 @@ function setup(task?: string, expectation: "answer" | "code" = "answer") {
 	let work: Work = { ...emptyWork({ ...defaultSettings(), driver: "user", learning: "deep" }), lesson: { goal: "Distinguish bindings and values", depth: "deep" } };
 	work = appendHistory(work, { id: "reason", time: 1, channel: "learn", task, kind: "message", who: "You", text: "Assignment rebinds a name; it does not mutate the old value." });
 	work = planPath(work, task, 0, "Apply that reasoning", ["reason"], [{ title: "Apply assignment", expectation }]);
-	return teachStep(work, task, 1, currentStep(journeyFor(work, task))!.id, "Apply the binding distinction.");
+	return teachStep(work, task, 1, currentStep(journeyFor(work, task))!.id, [{ title: "Lesson", body: "Apply the binding distinction." }]);
 }
 test("proposals retain compact provenance/dates and unknown assistance without copying local evidence", () => {
 	const work = setup(), before = structuredClone(work), { draft } = proposeObservation(work, undefined, "/private/project lesson", proposal());

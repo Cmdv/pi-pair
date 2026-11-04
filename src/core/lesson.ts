@@ -27,8 +27,27 @@ export const codeSchema = Type.Object({ note: Type.String({ minLength: 1 }), att
 	id: Type.String({ minLength: 1 }), guidance: Type.String(), snapshot: sourceSchema,
 	state: Type.Union([Type.Literal("checking"), Type.Literal("failed"), Type.Literal("passed"), Type.Literal("cancelled")]),
 	result: Type.Optional(Type.Object({ passed: Type.Boolean(), feedback: Type.String({ minLength: 1, maxLength: 16000 }) }, { additionalProperties: false })),
-}, { additionalProperties: false })), continued: Type.Optional(Type.Literal(true)) }, { additionalProperties: false });
-const stepSchema = Type.Object({ ...stepDraftSchema.properties, id: Type.String({ minLength: 1 }), content: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })), check: Type.Optional(checkSchema), code: Type.Optional(codeSchema) }, { additionalProperties: false });
+}, { additionalProperties: false })), continued: Type.Optional(Type.Literal(true)),
+	/** The answer key: what passing code does. Check my changes compares against it; the user never sees it. */
+	expect: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 300 }), { minItems: 1, maxItems: 12 })),
+	/** Files already changed when the step was written, by digest, so a check can tell which files the user changed since. */
+	start: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]))),
+}, { additionalProperties: false });
+/** A lesson note: one short card of teaching, optionally pointing at code. The model improves it in place; only the result is kept. */
+export const noteDraftSchema = Type.Object({
+	title: Type.String({ minLength: 1, maxLength: 120 }),
+	body: Type.String({ minLength: 1, maxLength: 16000 }),
+	at: Type.Optional(Type.Object({ path: Type.String({ minLength: 1 }), start_line: Type.Integer({ minimum: 1 }), end_line: Type.Integer({ minimum: 1 }) }, { additionalProperties: false })),
+}, { additionalProperties: false });
+const lessonNoteSchema = Type.Object({ ...noteDraftSchema.properties, id: Type.String({ minLength: 1 }),
+	/** The card whose conversation asked for this note (a lesson note, question or code guidance id in the same step). */
+	from: Type.Optional(Type.String({ minLength: 1 })), edited: Type.Optional(Type.Literal(true)) }, { additionalProperties: false });
+const stepSchema = Type.Object({ ...stepDraftSchema.properties, id: Type.String({ minLength: 1 }),
+	/** Pair added this step to ask again about an idea the previous step's question missed. */
+	review: Type.Optional(Type.Literal(true)),
+	notes: Type.Optional(Type.Array(lessonNoteSchema, { minItems: 1, maxItems: 12 })), check: Type.Optional(checkSchema), code: Type.Optional(codeSchema) }, { additionalProperties: false });
+export type NoteDraft = Static<typeof noteDraftSchema>;
+export type LessonNote = Static<typeof lessonNoteSchema>;
 export type QuestionDraft = Static<typeof questionDraftSchema>;
 export type Check = Static<typeof checkSchema>;
 export const journeySchema = Type.Object({
@@ -40,34 +59,44 @@ export const journeySchema = Type.Object({
 }, { additionalProperties: false });
 export type Journey = Static<typeof journeySchema>;
 export type StepDraft = Static<typeof stepDraftSchema>;
+export type Step = Journey["steps"][number];
+export const taught = (step?: Step) => !!step?.notes?.length;
+/** A step's cards in reading order: its notes, its question, the code you write, then notes its conversations asked for. */
+export const cardIds = (step: Step) => [...(step.notes ?? []).filter((note) => !note.from).map((note) => note.id), ...(step.check ? [step.check.id] : []), ...(step.code ? [step.code.note] : []), ...(step.notes ?? []).filter((note) => note.from).map((note) => note.id)];
+export const stepOfCard = (journey: Journey | undefined, card: string) => journey?.steps.findIndex((step) => cardIds(step).includes(card)) ?? -1;
 export const journeyFor = (work: Work, task?: string): Journey | undefined => work.lesson?.paths?.[task ?? "0"];
 export const currentStep = (journey?: Journey) => journey?.steps[journey.position];
-export const canReadNext = (journey?: Journey) => !!currentStep(journey)?.content && currentStep(journey)?.expectation === "read";
+export const canReadNext = (journey?: Journey) => taught(currentStep(journey)) && currentStep(journey)?.expectation === "read";
 /** The projected path retains its originating policy even if the current approach is Explain. */
 export const checked = (work: Work) => !!lessonDepth(work.settings) || work.lesson?.depth === "deep";
 
 export function checkJourney(journey: Journey) {
 	if (!Value.Check(journeySchema, journey)) throw new Error("Invalid lesson path data.");
-	const checks = journey.steps.flatMap((step) => step.check ? [step.check.id] : []);
+	const checks = journey.steps.flatMap((step) => step.check ? [step.check.id] : []), notes = journey.steps.flatMap((step) => step.notes?.map((note) => note.id) ?? []);
+	if (new Set(notes).size !== notes.length || journey.steps.some((step) => step.notes?.some((note) => !note.title.trim() || !note.body.trim() || note.at && note.at.end_line < note.at.start_line || note.from && (note.from === note.id || !cardIds(step).includes(note.from))))) throw new Error("Invalid lesson notes.");
 	if (!journey.basis.trim() || new Set(journey.evidence).size !== journey.evidence.length || journey.position > journey.steps.length || new Set(journey.steps.map((step) => step.id)).size !== journey.steps.length || new Set(checks).size !== checks.length
-		|| journey.steps.some((step, i) => !step.title.trim() || step.content !== undefined && (!step.content.trim() || i > journey.position)
-			|| step.check && (!step.content || step.expectation !== "answer" || i > journey.position || !step.check.text.trim()
+		|| journey.steps.some((step, i) => !step.title.trim() || step.notes !== undefined && i > journey.position
+			|| step.check && (!taught(step) || step.expectation !== "answer" || i > journey.position || !step.check.text.trim()
 				|| new Set(step.check.options.map((option) => option.id)).size !== step.check.options.length
 				|| new Set(step.check.options.map((option) => option.text.trim())).size !== step.check.options.length
 				|| step.check.options.some((option) => !option.text.trim() || !option.feedback.trim())
 				|| !step.check.options.some((option) => option.id === step.check!.correct)
 				|| step.check.attempt && (!step.check.options.some((option) => option.id === step.check!.attempt!.choice) || step.check.attempt.correct !== (step.check.attempt.choice === step.check.correct))
 				|| step.check.continued && (!step.check.attempt || i >= journey.position))
-			|| step.code && (!step.content || step.expectation !== "code" || i > journey.position || new Set(step.code.attempts.map((attempt) => attempt.id)).size !== step.code.attempts.length
+			|| step.code && (!taught(step) || step.expectation !== "code" || i > journey.position || new Set(step.code.attempts.map((attempt) => attempt.id)).size !== step.code.attempts.length
 				|| step.code.attempts.some((attempt, index) => !Object.keys(attempt.snapshot).length || attempt.state === "checking" && index !== step.code!.attempts.length - 1
 					|| ["passed", "failed"].includes(attempt.state) && (!attempt.result || attempt.result.passed !== (attempt.state === "passed")))
 				|| step.code.continued && (i >= journey.position || step.code.attempts.at(-1)?.state !== "passed"))
-			|| i < journey.position && (!step.content || !(step.expectation === "read" || step.expectation === "answer" && step.check?.continued || step.expectation === "code" && step.code?.continued)))) throw new Error("Invalid lesson path or reading position.");
+			|| i < journey.position && (!taught(step) || !(step.expectation === "read" || step.expectation === "answer" && step.check?.continued || step.expectation === "code" && step.code?.continued)))) throw new Error("Invalid lesson path or reading position.");
 }
 export const feedbackFor = (check: Check) => check.attempt ? `${check.attempt.correct ? "Correct." : "Not correct."} ${check.options.find((option) => option.id === check.attempt!.choice)!.feedback}\nAnswer: ${check.options.find((option) => option.id === check.correct)!.text}` : "";
 /** No answer keys or per-choice feedback in displayed context/tool results before submission. */
-export function viewJourney(journey?: Journey) {
-	return journey && { ...journey, steps: journey.steps.map(({ check, ...step }) => {
+/** Compact for the model: it wrote these cards and has them in its own conversation. Full cards only for the steps in `full`
+ * (default: the current one); others keep titles. Code steps keep their key and each check's outcome, never the saved source. */
+export function viewJourney(journey?: Journey, full: number[] = journey ? [journey.position] : []) {
+	return journey && { ...journey, steps: journey.steps.map(({ check, ...whole }, i) => {
+		const step = { ...whole, ...(whole.notes && !full.includes(i) ? { notes: whole.notes.map(({ id, title }) => ({ id, title })) } : {}),
+			...(whole.code ? { code: { note: whole.code.note, ...(whole.code.expect ? { expect: whole.code.expect } : {}), checks: whole.code.attempts.map((attempt) => ({ state: attempt.state, ...(attempt.result ? { feedback: attempt.result.feedback } : {}) })) } } : {}) };
 		if (!check) return step;
 		const { correct, options, attempt, ...question } = check;
 		return { ...step, check: { ...question, options: options.map(({ id, text }) => ({ id, text })), ...(attempt ? { correct, attempt: { ...attempt, feedback: feedbackFor(check) } } : {}) } };
@@ -100,17 +129,33 @@ export function planPath(work: Work, task: string | undefined, revision: number,
 	observed(work, task, basis, evidence);
 	if (!drafts.length || drafts.some((step) => !Value.Check(stepDraftSchema, step) || !step.title.trim())) throw new Error("Give the path at least one concrete step.");
 	if (checked(work) && drafts.some((step) => step.expectation === "read")) throw new Error("Checked practice needs an answer or code check, not unchecked reading.");
+	// A task the accepted route says the user writes is learnt by writing it: its path has code steps and ends with one.
+	const origin = (work as Work & { origin?: { record: { contexts: Record<string, { focus?: string; targets: string[] }> }; contextId: string } }).origin, local = origin?.record.contexts[origin.contextId];
+	if (task && local?.focus === "learn" && local.targets.length && work.settings.driver === "user" && drafts.at(-1)!.expectation !== "code")
+		throw new Error(`The route has the user write ${local.targets.join(", ")}. Slice that into code steps with guidance, and end the path with a code step.`);
 	const kept = current ? current.steps.slice(0, Math.min(current.steps.length, current.position + 1)) : [];
 	if (current && !currentStep(current)) throw new Error("This path has ended; do not append more steps to completed reading.");
 	if (kept.length + drafts.length > 20) throw new Error("Keep the path to at most 20 steps.");
 	return save(work, task, { revision: revision + 1, basis: basis.trim(), evidence: [...new Set(evidence)], position: current?.position ?? 0,
 		steps: [...kept, ...drafts.map((step) => ({ ...step, title: step.title.trim(), id: randomUUID() }))] });
 }
-export function teachStep(work: Work, task: string | undefined, revision: number, step: string, content: string): Work {
-	const journey = expectRevision(work, task, revision), current = currentStep(journey);
-	if (!journey || !current || current.id !== step) throw new Error("Teach only this request's current lesson step.");
-	if (current.content || !content.trim()) throw new Error("This step is already taught, or its teaching is empty. Continue its discussion instead.");
-	return save(work, task, { ...journey, revision: revision + 1, steps: journey.steps.map((item) => item.id === step ? { ...item, content: content.trim() } : item) });
+/** Notes for the current step, or (with from) notes a card's conversation asked for, kept in that card's step. */
+export function teachStep(work: Work, task: string | undefined, revision: number, step: string, drafts: NoteDraft[], from?: string): Work {
+	const journey = expectRevision(work, task, revision);
+	const index = from ? stepOfCard(journey, from) : journey ? journey.position : -1, owner = journey?.steps[index];
+	if (!journey || !owner || index > journey.position || !from && owner.id !== step) throw new Error(from ? "Add follow-up notes only to a card of this path." : "Teach only this request's current lesson step.");
+	if (!drafts.length || drafts.some((note) => !Value.Check(noteDraftSchema, note) || !note.title.trim() || !note.body.trim() || note.at && note.at.end_line < note.at.start_line)) throw new Error("Give each note a title and a body; a code location needs start_line ≤ end_line.");
+	if ((owner.notes?.length ?? 0) + drafts.length > 12) throw new Error("Keep a step to at most 12 notes. Improve an existing note instead of adding another.");
+	const added = drafts.map((note) => ({ ...note, title: note.title.trim(), body: note.body.trim(), id: randomUUID(), ...(from ? { from } : {}) }));
+	return save(work, task, { ...journey, revision: revision + 1, steps: journey.steps.map((item) => item.id === owner.id ? { ...item, notes: [...item.notes ?? [], ...added] } : item) });
+}
+/** The model improves a note in place when its conversation shows it was unclear; the learner sees the result, not the drafts. */
+export function reviseNote(work: Work, task: string | undefined, revision: number, card: string, change: Partial<Pick<NoteDraft, "title" | "body">>): Work {
+	const journey = expectRevision(work, task, revision), index = stepOfCard(journey, card), owner = journey?.steps[index], note = owner?.notes?.find((note) => note.id === card);
+	if (!journey || !owner || !note) throw new Error("Only a lesson note can be revised; questions and code checks keep their saved evidence.");
+	const next = { ...note, ...(change.title?.trim() ? { title: change.title.trim() } : {}), ...(change.body?.trim() ? { body: change.body.trim() } : {}), edited: true as const };
+	if (!Value.Check(lessonNoteSchema, next) || next.title === note.title && next.body === note.body) throw new Error("Give the note a changed title or body.");
+	return save(work, task, { ...journey, revision: revision + 1, steps: journey.steps.map((item) => item.id === owner.id ? { ...item, notes: item.notes!.map((value) => value.id === card ? next : value) } : item) });
 }
 /** Reading navigation never marks code, answers, notes, plan tasks or understanding as passed. */
 export function readNext(work: Work, task: string | undefined, revision: number): Work {
@@ -119,13 +164,19 @@ export function readNext(work: Work, task: string | undefined, revision: number)
 	return save(work, task, { ...journey, revision: revision + 1, position: journey.position + 1 });
 }
 
+/** Fisher–Yates over crypto randomness, so a model's habitual "correct answer first" never shows through. */
+export function shuffled<T>(items: readonly T[]): T[] {
+	const out = [...items];
+	for (let i = out.length - 1; i > 0; i--) { const j = randomInt(i + 1); [out[i], out[j]] = [out[j], out[i]]; }
+	return out;
+}
+
 /** The model may prepare a question, never choose or grade on the user's behalf. */
 export function questionStep(work: Work, task: string | undefined, revision: number, step: string, draft: QuestionDraft, historyId?: string): Work {
 	const journey = expectRevision(work, task, revision), current = currentStep(journey);
-	if (!journey || !current || current.id !== step || current.expectation !== "answer" || !current.content || current.check) throw new Error("Save one question for the current taught answer step only.");
+	if (!journey || !current || current.id !== step || current.expectation !== "answer" || !taught(current) || current.check) throw new Error("Save one question for the current taught answer step only.");
 	if (!Value.Check(questionDraftSchema, draft) || !draft.text.trim() || draft.correct >= draft.options.length || draft.options.some((option) => !option.text.trim() || !option.feedback.trim()) || new Set(draft.options.map((option) => option.text.trim())).size !== draft.options.length) throw new Error("Give distinct choices, a valid correct option and feedback for every choice; no recommendations.");
-	const options = draft.options.map((option) => ({ ...option, id: randomUUID() })), correct = options[draft.correct].id;
-	for (let i = options.length - 1; i > 0; i--) { const j = randomInt(i + 1); [options[i], options[j]] = [options[j], options[i]]; }
+	const ided = draft.options.map((option) => ({ ...option, id: randomUUID() })), correct = ided[draft.correct].id, options = shuffled(ided);
 	const check: Check = { id: randomUUID(), text: draft.text.trim(), options, correct };
 	const next = save(work, task, { ...journey, revision: revision + 1, steps: journey.steps.map((item) => item.id === step ? { ...item, check } : item) });
 	return appendHistory(next, { id: historyId ?? `${check.id}:question`, time: Date.now(), channel: "learn", task, step, check: check.id, kind: "question", who: "Model", text: `${check.text}\n${options.map((option) => `- ${option.text}`).join("\n")}` });
@@ -140,10 +191,19 @@ export function submitAnswer(work: Work, task: string | undefined, revision: num
 	next = appendHistory(next, { id: `${check.id}:answer`, time: Date.now(), channel: "learn", task, step, check: check.id, kind: "answer", who: "You", text: `${check.text}\n→ ${selected.text}` });
 	return appendHistory(next, { id: `${check.id}:feedback`, time: Date.now(), channel: "learn", task, step, check: check.id, kind: "message", who: "Model", text: feedbackFor(assessed) });
 }
-/** Both outcomes leave feedback visible until this separate user action. An incorrect answer is never mastery. */
+/** Feedback stays on the question card. A missed question is followed by another one on the same idea once this step is done. */
 export function continueAnswer(work: Work, task: string | undefined, revision: number, step: string, question: string): Work {
 	const journey = expectRevision(work, task, revision), current = currentStep(journey), check = current?.check;
-	if (!journey || current?.id !== step || !check || check.id !== question || !check.attempt || check.continued) throw new Error("Submit once and read the feedback before Continue.");
-	const next = save(work, task, { ...journey, revision: revision + 1, position: journey.position + 1, steps: journey.steps.map((item) => item.id === step ? { ...item, check: { ...check, continued: true } } : item) });
+	if (!journey || current?.id !== step || !check || !check.attempt || check.continued) throw new Error("Submit once and read the feedback before Continue.");
+	const again = !check.attempt.correct && !current.review && journey.steps.length < 20
+		? [{ id: randomUUID(), title: `Try again: ${current.title}`.slice(0, 120), expectation: "answer" as const, review: true as const }] : [];
+	const steps = journey.steps.map((item) => item.id === step ? { ...item, check: { ...check, continued: true as const } } : item);
+	const next = save(work, task, { ...journey, revision: revision + 1, position: journey.position + 1, steps: [...steps.slice(0, journey.position + 1), ...again, ...steps.slice(journey.position + 1)] });
 	return appendHistory(next, { id: `${check.id}:continue`, time: Date.now(), channel: "learn", task, step, check: check.id, kind: "message", who: "You", action: true, text: "Continue after question feedback" });
+}
+/** One submission: the feedback is saved on the card and the path moves on, so the next step's notes can be written. */
+export function answerAndContinue(work: Work, task: string | undefined, revision: number, step: string, question: string, choice: string): Work {
+	// One saved revision for both, as the store accepts exactly one revision step per save.
+	const next = continueAnswer(submitAnswer(work, task, revision, step, question, choice), task, revision + 1, step, question);
+	return save(next, task, { ...journeyFor(next, task)!, revision: revision + 1 });
 }

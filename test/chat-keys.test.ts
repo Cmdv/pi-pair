@@ -11,7 +11,7 @@ test("Work chat navigates messages and scrolls long replies without selecting fo
 	await h.say("A long conversation", [{ type: "text", text: Array.from({ length: 70 }, (_, i) => `Conversation line ${i}`).join("\n\n") }]);
 	h.key("w");
 	assert.match(h.text(), /Conversation line 69/, "chat opens at the bottom");
-	h.mouse({ type: "wheel", x: 25, y: 10, wheelDelta: -15 });
+	h.mouse({ type: "wheel", x: 100, y: 10, wheelDelta: -15 });
 	h.key("\x1b[A"); // Anchor focus in the visible long message, not an offscreen tail item.
 	const reading = content(h.text());
 	assert.doesNotMatch(reading, /Conversation line 69/);

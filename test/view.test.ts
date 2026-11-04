@@ -50,10 +50,10 @@ test("launch starts in Pair; native Chat preserves routing, prompt focus and nat
 	assert.deepEqual(h.errors, []);
 });
 
-test("Chat's c key takes priority over actions; Close moves to e", async (t) => {
+test("Chat's c key takes priority over actions; Close plan has a shortcut inside More", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	h.key("c"); assert.match(h.text(), /\[Chat\]/); assert.notEqual(h.plan().closed, true);
-	h.key("p"); h.key("e"); await h.turn(); await h.pick("Close Plan", true); assert.equal(h.plan().closed, true);
+	h.key("p"); h.key("m"); assert.match(h.text(), /Plan actions/); h.key("e"); await h.turn(); await h.pick("Close Plan", true); assert.equal(h.plan().closed, true);
 });
 
 test("native tool content has no duplicate Pair expansion controls or body mouse capture", async (t) => {
@@ -246,20 +246,20 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 test("inline closed rows keep their collection filter and wheel does not wrap", async (t) => {
 	const h = await harness(t, { seed: false });
 	await h.edit(async (storage) => { for (let i = 0; i < 40; i++) { const work = (await storage.createWork({ title: `Extra ${String(i).padStart(2, "0")}` })).value; await storage.updateWork({ workId: work.id, revision: work.revision }, { status: "closed" }); } });
-	h.resize(16); h.key("w"); assert.match(h.text(), /Closed\s+40/);
+	h.resize(18); h.key("w"); assert.match(h.text(), /Closed\s+40/);
 	h.key(KEY.down); h.key(KEY.down); assert.match(h.text(), /Extra 01/, "keyboard follows document rows before the fixed footer");
 	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); const bottom = h.text(); assert.match(bottom, /Extra 39/, "wheel reaches the final inline row");
 	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); assert.equal(h.text(), bottom);
 	h.key("f"); for (const ch of "extra 17 work") h.key(ch); h.key(KEY.enter);
 	assert.match(h.text(), /Extra 17/); assert.match(h.text(), /1 of 40/);
 	h.key(KEY.esc); h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: -1000 }); assert.match(h.text(), /Closed\s+40/); h.key("h");
-	assert.match(h.text(), /Collections/); assert.deepEqual(h.errors, []);
+	assert.match(h.text(), /Library/); assert.deepEqual(h.errors, []);
 });
 
 test("a different subject uses a fresh session; returning restores local dialogue without native-session authority", async (t) => {
 	const h = await harness(t); await h.say("Keep the original conversation"); const first = h.session.sessionFile!, saved = structuredClone(h.record());
 	const other = await store.createPlan(h.cwd, "Other", "Only the other plan.");
-	h.key("h"); h.click("Other"); assert.equal(h.session.sessionFile, first, "previewing does not adopt the Plan"); h.click("Open plan session");
+	h.key("h"); h.click("Other"); assert.equal(h.session.sessionFile, first, "previewing does not adopt the Plan"); h.click("Edit plan");
 	await until(() => h.session.sessionFile !== first && h.shown(), "new subject session"); await h.turn();
 	h.key(KEY.focus); h.key("p"); assert.match(h.text(), /Only the other plan/); await h.say("Discuss the other plan");
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key(KEY.focus); h.key("w"); await h.pick("1  First");

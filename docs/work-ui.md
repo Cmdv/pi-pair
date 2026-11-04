@@ -120,9 +120,7 @@ unfinished checked step as unchecked reading.
   until settlement; a pass waits for explicit **Next**, which checks source,
   guidance, scope and editor again. Failure, cancellation, dismissal or changed
   evidence never unlocks it. Original note code remains immutable.
-- Default code authorship is unknown. **Identify contribution and check** records
-  explicit user/model/mixed/unknown attribution; mixed needs a concrete learner
-  contribution. Model delivery is not a learner achievement.
+- Code authorship stays unknown. Model delivery is not a learner achievement.
 
 Existing journey, question and source-settlement engines are retained inside
 Work. See [Work learning](work-learning.md).

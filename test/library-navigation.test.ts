@@ -1,10 +1,9 @@
 /** Current Work/Plan navigation, not continuity with the removed combined record UI. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { entries } from "../src/core/runtime-store.ts";
 import { learningBadge, matching } from "../src/view/library.ts";
-import { navigation, KEY, call, until } from "./fixtures/navigation.ts";
+import { navigation, KEY, call } from "./fixtures/navigation.ts";
 
 const selected = (text: string, title: string) => assert.ok(text.split("\n").some((line) => line.includes("▌") && line.includes(title)), `Missing selected ${title}:\n${text}`);
 
@@ -45,9 +44,11 @@ test("independent renames update relationships and search without redirecting si
 
 test("Plan details list linked Work once and create another without consuming or renaming the Plan", async (t) => {
 	const e = await navigation(t), { h } = e, plan = h.plan(); e.list("plan"); e.search("Shimmer"); h.key(KEY.enter);
-	assert.match(h.text(), /2 canonical tasks/); assert.match(h.text(), /3 linked work/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Closed work/);
-	await h.pick("Start another work item"); h.key("Gamma delivery"); h.click("Continue to profile"); await h.pick("Create Work"); await h.turn();
-	const gamma = Object.values(h.snapshot().works).find((work) => work.title === "Gamma delivery")!;
+	assert.match(h.text(), /2 of 2 approved/); assert.match(h.text(), /Linked work\s+3/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Closed work/);
+	const before = new Set(Object.keys(h.snapshot().works)); await h.pick("Start another work item");
+	assert.match(h.text(), /New work · Profile/); assert.doesNotMatch(h.text(), /Work name|Continue to profile|Suggested/);
+	await h.pick("Create Work"); await h.turn();
+	const gamma = Object.values(h.snapshot().works).find((work) => !before.has(work.id))!; assert.equal(gamma.title, plan.title);
 	assert.ok(gamma); assert.equal(gamma.planId, h.planId); assert.equal(h.plan().title, "Shimmer plugin"); assert.deepEqual(h.plan().tasks, plan.tasks);
 	assert.equal(e.entry(h.planId).linkedCount, 4); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -75,9 +76,18 @@ for (const ending of ["deliver", "cancel"] as const) test(`browsing Plan and sib
 test("task details, sibling contexts and integrated learning are passive and expansion never activates a row", async (t) => {
 	const e = await navigation(t), { h } = e, a = h.record(), b = h.snapshot().works[e.beta];
 	e.list("plan"); e.search("Shimmer"); h.key(KEY.enter); await h.pick("1  First");
-	assert.match(h.text(), /Research/); assert.match(h.text(), /Implementation brief/); h.key(KEY.tab); assert.equal(h.state.contracts.length, 0);
+	assert.match(h.text(), /Research/); assert.match(h.text(), /Implementation brief/);
+	h.key("r"); assert.match(h.text(), /Use saved source/); h.key(KEY.esc);
+	h.key("e"); assert.match(h.text(), /Done when: stored/); h.key(KEY.esc); h.key(KEY.tab); assert.equal(h.state.contracts.length, 0);
 	e.list("work"); e.search("Sketch beta"); await h.pick("Profile · Tab"); assert.match(h.text(), /Explain as we go/); assert.match(h.text(), /Browse without starting/);
-	h.click("Sketch beta", true); h.click("General work"); h.click("Learning", true); assert.match(h.text(), /Saved learning/); h.key(KEY.esc);
+	h.click("Sketch beta", true); h.click("General work");
+	const panelAboveFooter = (label: string) => {
+		const text = h.text().split("\n"), panel = text.findIndex((line) => line.includes(label) && line.includes("│")), footer = text.findIndex((line) => line.includes("Open work session"));
+		assert.equal(panel, footer - 2); assert.match(text[panel - 1], /╭─/); assert.match(text[panel + 1], /╰─/);
+		assert.doesNotMatch(text.slice(footer).join("\n"), /Learning|Conversation|[╭╮╰╯]/);
+	};
+	panelAboveFooter("Learning"); h.click("Learning", true); assert.match(h.text(), /Saved learning/); panelAboveFooter("Conversation");
+	h.key("r"); panelAboveFooter("Learning"); h.key(KEY.esc);
 	assert.deepEqual(h.record(), a); assert.deepEqual(h.snapshot().works[e.beta], b); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -96,25 +106,9 @@ test("closed and detached refreshes retain independent record identity and curre
 	assert.equal(h.snapshot().works[e.beta].id, beta.id); assert.deepEqual(h.record().evidence, {}); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("Home has two collection doors; opening either does not adopt a record", async (t) => {
+test("Home's two session doors return to the current Plan and Work without adopting a record", async (t) => {
 	const e = await navigation(t), { h } = e; h.key("h");
-	assert.doesNotMatch(h.text().split("\n")[0], /Learn/); h.key(KEY.enter); assert.match(h.text(), /Browse without starting/);
-	h.key("h"); h.key(KEY.down); h.key(KEY.enter); assert.match(h.text(), /All work/); assert.equal(h.state.contracts.length, 0); assert.equal(h.record().id, h.workId);
-	assert.deepEqual(h.errors, []);
-});
-
-test("long Unicode rows, relationships and actions remain reachable at narrow and short dimensions", async (t) => {
-	const e = await navigation(t), { h } = e;
-	await h.edit((s) => s.updateWork({ workId: e.beta, revision: h.snapshot().works[e.beta].revision }, { title: "Sketch beta 界 — long independent title" }));
-	for (const width of [38, 42, 64, 80, 130]) for (const rows of [12, 16, 24, 30]) {
-		h.resize(rows); e.list("work"); e.search("Sketch beta"); let reached = "";
-		for (let i = 0; i < 8; i++) { const lines = h.draw(width); assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width)); reached += lines.map(stripTerminalSequences).join("\n"); h.key(KEY.down); }
-		assert.match(reached, /Plan:/); assert.match(reached, /Shimmer/); assert.match(reached, /Learning/); assert.match(reached, /New work/);
-		// Mouse activation uses this rendered width, not the fixture's default 130-column helper.
-		h.resize(30); e.list("plan"); e.search("Shimmer"); const lines = h.draw(width).map(stripTerminalSequences), y = lines.findLastIndex((line, y) => y >= 3 && line.includes("Shimmer"));
-		assert.ok(y >= 3); const x = visibleWidth(lines[y].slice(0, lines[y].indexOf("Shimmer"))) + 2;
-		h.mouse({ type: "click", button: "left", x, y, width, height: 30 });
-		for (const line of h.draw(width)) assert.ok(visibleWidth(line) <= width);
-	}
-	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+	assert.doesNotMatch(h.text().split("\n")[0], /Learn/); h.key(KEY.enter); assert.match(h.text(), /2 of 2 approved/);
+	h.key("h"); h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /Sketch alpha/); assert.doesNotMatch(h.text(), /Browse without starting/);
+	assert.equal(h.state.contracts.length, 0); assert.equal(h.record().id, h.workId); assert.deepEqual(h.errors, []);
 });

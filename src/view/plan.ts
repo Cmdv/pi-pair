@@ -1,11 +1,24 @@
 /** Plan's list, task cards, and the task's text beside its conversation. */
-import { approved, changedSinceApproval, findTask, openQuestions, paragraphs, stateOf, type Task } from "../core/plan.ts";
+import { approved, changedSinceApproval, findTask, openQuestions, paragraphs, stateOf, workable, type Plan, type Task } from "../core/plan.ts";
 import { entries } from "../core/runtime-store.ts";
 import { SPIN, W, wave, spread, wrap, safeText, type Status } from "./paint.ts";
 import { Sheet, back, cards, chips, section, statusText } from "./shared.ts";
 import { isOn, ownsView, planOf, subjectOf, readOnlyPlan, showsItem, type Ctx, type Nav } from "./state.ts";
 import { addItem, placeList, redKey } from "./library.ts";
 import { pane } from "./conversation.ts";
+import { workBusy } from "./work.ts";
+
+/** Approval belongs to the Plan; delivery progress belongs to each independent Work. */
+function approvalProgress(c: Ctx, plan: Plan, w: number): string[] {
+	const count = plan.tasks.filter((task) => task.done || approved(task)).length;
+	const label = c.p.fg("muted", `${count} of ${plan.tasks.length} approved`), meter = c.p.meter(count, plan.tasks.length, 10);
+	return (W(label) + 11 <= w - 2 ? [`${label} ${meter}`] : [...wrap(label, w - 2), meter]).map((line) => ` ${line}`);
+}
+function planNotice(c: Ctx): string[] {
+	const item = subjectOf(c)!;
+	const notice = !item.open ? "Plan closed" : item.used ? "Read only · plan in use" : !ownsView(c) ? "Preview" : undefined;
+	return notice ? wrap(c.p.fg("dim", notice), c.w - 2).map((line) => ` ${line}`) : [];
+}
 
 export function taskStatus(c: Ctx, task: Task): Status {
 	const own = ownsView(c), run = own ? c.shell.runs.serving ?? c.shell.runs.pending[0] : undefined, queued = own ? c.shell.queue.items.filter((item) => item.task === task.id || item.home.key === `task:${task.id}`).length : 0;
@@ -15,8 +28,7 @@ export function taskStatus(c: Ctx, task: Task): Status {
 	if (drafting && run?.open && planning && run.scope.subject === c.shell.subject && (!run.scope.task || run.scope.task === task.id)) return { glyph: wave(c.s.frame), word: "drafting", tone: "warning" };
 	if (queued) return { glyph: "⏳", word: `${queued} queued`, tone: "warning" };
 	if (own && c.s.unread.has(`task:${task.id}`)) return { glyph: "●", word: "new reply", tone: "notice" };
-	if (task.done) return { glyph: "✓", word: "done", tone: "success" };
-	if (approved(task)) return { glyph: "◆", word: "approved · ready to work", tone: "success" };
+	if (task.done || approved(task)) return { glyph: "✓", word: "task approved", tone: "success" };
 	const count = openQuestions(task).length;
 	if (changedSinceApproval(task)) return { glyph: "○", word: "changed · approve again", tone: "muted" };
 	return drafting ? { glyph: "○", word: "waiting for draft", tone: "muted" }
@@ -27,14 +39,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell, ctx } = c, entry = subjectOf(c)!, plan = planOf(c), sheet = new Sheet(), lw = ownsView(c) && w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, left = { ...c, w: lw };
 	const linked = entries(ctx.cwd).filter((item) => item.kind === "work" && item.planId === entry.id);
 	const readOnly = readOnlyPlan(c);
-	if (readOnly) sheet.add(wrap(p.fg("muted", `Read only · ${plan.closed ? "Plan closed" : entry.used ? "Plan in use by Work" : "browsing; session owner unchanged"}`), lw - 2).map((line) => ` ${line}`));
-	sheet.add(wrap(p.fg("text", safeText(plan.title)), lw - 2).map((line) => ` ${line}`));
-	sheet.add(wrap(p.fg("muted", `${plan.tasks.length} canonical tasks · ${plan.tasks.filter((task) => task.done).length} accepted · ${linked.length} linked work`), lw - 2).map((line) => ` ${line}`));
-	const ready = plan.tasks.filter((task) => task.done || approved(task)).length, drafted = plan.tasks.filter((task) => stateOf(task) !== "drafting").length;
-	const count = p.fg("muted", `${ready} of ${plan.tasks.length} approved`), meter = p.meter(ready, plan.tasks.length, 10);
-	const progress = W(count) + 11 <= lw - 2 ? [`${count} ${meter}`] : [...wrap(count, lw - 2), meter];
-	sheet.add([...progress.map((line) => ` ${line}`),
-		...wrap(p.fg("dim", `${drafted} drafted · ${ready} ready to work`), lw - 2).map((line) => ` ${line}`),
+	sheet.add([...approvalProgress(c, plan, lw), ...planNotice(left), "",
 		...wrap(p.fg("muted", safeText(plan.goal)), lw - 2).map((line) => ` ${line}`), "", section(c, "Tasks", "Enter opens a task")]);
 	if (!plan.tasks.length) sheet.add([` ${p.fg("warning", shell.runs.serving?.open ? `${wave(s.frame)} The model is outlining tasks from what you wrote.` : "No tasks yet. Talk about the plan in the prompt.")}`, ""]);
 	cards(c, sheet, plan.tasks.map((task) => ({ id: `task:${task.id}`, title: `${task.id}  ${task.name}`, status: taskStatus(c, task), text: task.text,
@@ -43,8 +48,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	if (!linked.length) sheet.add([` ${p.fg("dim", "No linked work yet.")}`]);
 	for (const item of linked) addItem(left, sheet, nav, item, lw, "plan");
 	sheet.fixed = new Sheet();
-	const actions: Record<string, string> = { Close: "Close plan", Reopen: "Reopen plan", Delete: "Delete plan", "Show file": "Show plan file" };
-	const start = linked.length ? "Start another work item" : "Start work";
+	const busy = workBusy(c) || shell.checking, start = linked.length ? "Start another work item" : "Start work";
 	const addTask = () => {
 		const origin = shell.subject, generation = shell.generation, owner = shell.entry(ctx.cwd);
 		const originBinding = entry.used && owner ? shell.runtime(ctx.cwd).capture({ owner: owner.kind === "work" ? { kind: "work", workId: owner.id } : { kind: "plan", planId: owner.id }, operation: "progress" }) : undefined;
@@ -56,7 +60,23 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 			else shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
 		});
 	};
-	chips(left, sheet.fixed, [...(!ownsView(c) ? ["Open plan session"] : []), ...(!readOnly || entry.used ? ["Add task"] : []), ...(plan.closed ? ["Reopen"] : [start, "Close"]), "Delete", "Show file", "Back"], (label) => label === "Open plan session" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "Add task" ? addTask() : nav.work(actions[label] ?? label), { plain: true, focusable: true });
+	const canAdd = !readOnly || entry.used && !!shell.entry(ctx.cwd);
+	const more = () => {
+		const options: [string, () => unknown][] = [["View plan file", () => nav.work("Show plan file")]];
+		// Used-Plan additions retain their separate, explicit reopen disclosure.
+		if (plan.closed && canAdd) options.push(["Add task", addTask]);
+		if (!plan.closed && !busy) options.push(["Close plan", () => nav.work("Close plan")]);
+		if (!linked.length && !busy) options.push(["Delete plan", () => nav.work("Delete plan")]);
+		nav.modal({ kind: "choice", title: "Plan actions", text: "", options, keys: { "View plan file": "v", "Add task": "a", "Close plan": "e", "Delete plan": "d" } });
+	};
+	const labels = [
+		...(!busy ? plan.closed ? ["Reopen plan"] : workable(plan) ? [start] : [] : []),
+		...(!plan.closed && !entry.used && !ownsView(c) && !busy ? ["Edit plan"] : []),
+		...(!plan.closed && canAdd ? ["Add task"] : []),
+		"More…", "Back",
+	];
+	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "More…" ? more() : label === "Add task" ? addTask() : nav.work(label),
+		{ keys: { [start]: "s", "Edit plan": "e", "Add task": "a", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true, focusable: true });
 	attachConversation(c, nav, sheet, "plan", lw);
 	return sheet;
 }
@@ -75,29 +95,26 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell, ctx } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet();
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); back(c, sheet, nav, [], () => {}); return sheet; }
 	const lw = ownsView(c) && w >= 80 ? w - Math.floor(w * 0.42) - 2 : w, open = openQuestions(task), readOnly = readOnlyPlan(c) || !!task.done;
-	if (readOnly) sheet.add([` ${p.fg("muted", task.done ? "Read only · completed task" : "Read only · plan in use by Work")}`, ""]);
-	sheet.add([spread(` ${p.fg("text", safeText(task.name))}`, `${statusText(c, taskStatus(c, task))} `, lw), "",
-		...paragraphs(task.text).flatMap((para, i) => [...wrap(p.fg("text", safeText(para)), lw - 3).map((line) => `${task.added?.includes(i) ? p.fg("success", " ▌") : "  "}${line}`), ""])]);
-	if (!task.text) sheet.add([` ${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""]);
+	const title = p.fg("text", safeText(task.name)), status = statusText(c, taskStatus(c, task));
+	const heading = W(title) + W(status) + 3 <= lw ? [spread(` ${title}`, `${status} `, lw)] : [...wrap(title, lw - 2).map((line) => ` ${line}`), ` ${status}`];
+	sheet.sticky = [...approvalProgress(c, plan, lw), ...planNotice({ ...c, w: lw }), "", ...heading, ""];
+	const description = `description:${task.id}`, cursor = isOn(c, description) ? p.fg("focus", " ▌") : "  ";
+	sheet.add(task.text ? paragraphs(task.text).flatMap((para, i) => [...wrap(p.fg("text", safeText(para)), lw - 3).map((line) => `${task.added?.includes(i) ? p.fg("success", " ▌") : cursor}${line}`), ""])
+		: [`${cursor}${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""], description);
+	sheet.rects.at(-1)!.reading = true;
 	const preparing = ownsView(c) && [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === subjectOf(c)?.id && run.scope.task === task.id && run.scope.step === "approve");
 	const queuedApproval = ownsView(c) && shell.queue.items.some((item) => item.task === task.id && item.approval);
-	const briefStatus = preparing ? `${wave(s.frame)} building` : queuedApproval ? "⏳ queued" : task.brief ? "saved" : "pending approval";
-	for (const [key, title, text, status] of [
-		["research", "Research", task.research, task.research ? "saved" : "none saved"],
-		["brief", "Implementation brief", task.brief, briefStatus],
-	] as const) {
-		const id = `${key}:${task.id}`, expanded = s.open.has(id);
-		const heading = text ? ` ${p.fg(isOn(c, id) ? "focus" : "muted", expanded ? "▾" : "▸")} ${p.bold(p.fg("accent", title))} ${p.fg("dim", `${status} · ⇥ ${expanded ? "collapse" : "expand"}`)}` : section(c, title, status);
-		sheet.add([...wrap(heading, lw - 1),
-			...(text && expanded ? wrap(p.fg("muted", safeText(text)), lw - 4).map((line) => `   ${line}`) : []),
-			...(key === "brief" && (preparing || queuedApproval) ? wrap(p.fg("muted", `${preparing ? "Building" : "Queued to build"} the implementation brief using your answers, saved research and conversation.`), lw - 4).map((line) => `   ${line}`) : []), ""],
-			text ? id : undefined, undefined, text ? () => nav.toggle(id) : undefined);
-	}
 	if (readOnly && task.questions.length) sheet.add([section(c, "Questions & answers"), "",
 		...task.questions.flatMap((q) => [...wrap(p.bold(p.fg("text", safeText(`${q.id} · ${q.q}`))), lw - 4).map((line) => `  ${line}`),
 			...wrap(p.fg("muted", safeText(q.answer ?? "Not answered")), lw - 4).map((line) => `  ${line}`), ""])]);
-	const labels = readOnly || plan.closed ? ["Next task"] : [...(approved(task) || preparing || queuedApproval ? [] : open.length ? ["Answer"] : ["Approve"]), "Ask", "Next task"];
+	const next = plan.tasks.length > 1 ? ["Next task"] : [];
+	const labels = readOnly || plan.closed ? next : approved(task) ? [...next, "Ask"] : [...(preparing || queuedApproval ? [] : open.length ? ["Answer"] : task.text.trim() ? ["Approve"] : []), "Ask", ...next];
 	sheet.fixed = new Sheet();
+	const references = ([["Research", task.research], ["Implementation brief", task.brief]] as const).filter(([, text]) => text?.trim());
+	if (references.length) chips({ ...c, w: lw }, sheet.aboveFooter = new Sheet(), references.map(([title]) => title), (title) => {
+		const text = references.find(([label]) => label === title)?.[1];
+		if (text) nav.modal({ kind: "choice", title, text, reading: true, options: [["Close", () => {}]], keys: { Close: "esc" } });
+	}, { id: "reference", keys: { Research: "r", "Implementation brief": "e" }, plain: true, bordered: true });
 	back({ ...c, w: lw }, sheet.fixed, nav, labels, (label) => label === "Answer" ? nav.answer() : label === "Approve" ? nav.approve() : label === "Ask" ? nav.type(`Task ${task.id} · ${task.name}`, (text) => shell.dispatch(ctx, text, { key: `task:${task.id}`, label: `Task ${task.id} · ${task.name}`, place: "task" }, "plan", { subject: shell.subject, task: task.id, step: "discuss" }))
 		: (() => { const next = plan.tasks[(plan.tasks.indexOf(task) + 1) % plan.tasks.length]; s.task = next.id; s.sel.task = undefined; delete s.scroll["task:main"]; delete s.scroll["task:side"]; delete s.scroll["task:side:fixed"]; })());
 	const chatW = lw < w ? w - lw : w, side = pane(c, nav, `task:${task.id}`, chatW);

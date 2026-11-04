@@ -65,8 +65,8 @@ export function notesPage(c: Ctx, nav: Nav): Sheet {
 	const { p, w, s } = c, sheet = new Sheet(), notes = visibleNotes(c), shown = selectedNote(c);
 	const cardW = Math.max(8, w - 1), innerW = cardW - 4;
 	const footer = new Sheet(), toggleLabel = shown && s.open.has(`note:${shown.id}`) ? "Collapse" : "Expand";
-	chips(c, footer, ["Back", ...(shown ? [toggleLabel, "Open in editor"] : [])], (label) => label === "Back" ? nav.back() : nav.note(label === toggleLabel ? "Toggle" : "Show in editor", shown!.id),
-		{ keys: { Back: c.ctx.isIdle() ? "esc" : "b", [toggleLabel]: "tab", "Open in editor": "enter" }, plain: true });
+	chips(c, footer, [...(shown ? ["Edit file", toggleLabel] : []), "Back"], (label) => label === "Back" ? nav.back() : nav.note(label === toggleLabel ? "Toggle" : "Edit file", shown!.id),
+		{ keys: { Back: c.ctx.isIdle() ? "esc" : "b", [toggleLabel]: "tab", "Edit file": "enter" }, plain: true });
 	sheet.fixed = footer;
 	sheet.add([""]);
 	if (!shown || !s.open.has(`note:${shown.id}`)) { s.noteViewport?.view.setScrollbar("hidden"); s.noteViewport = undefined; }
@@ -93,7 +93,7 @@ export function notesPage(c: Ctx, nav: Nav): Sheet {
 			body = scrolling(content, view.scrollTop, rows, innerW, (text) => c.t.fg("scrollbarThumb", text), (text) => c.t.fg("scrollbarTrack", text), view.isScrollbarVisible);
 		}
 		const lines = [...body.map((line) => ` ${line} `), ...(expanded ? [p.fg("borderMuted", "─".repeat(cardW - 2)), ...actions.lines.map((line) => ` ${line} `)] : [])];
-		sheet.add(p.box(lines, cardW, lines.length + 2, options).map((line) => ` ${line}`), id, () => nav.note("Show in editor", note.id), toggle);
+		sheet.add(p.box(lines, cardW, lines.length + 2, options).map((line) => ` ${line}`), id, () => nav.note("Edit file", note.id), toggle);
 		sheet.take(actions, 3, y + body.length + 2, innerW);
 		if (expanded && s.noteViewport?.view.isScrollbarVisible) sheet.place(`note-scroll:${note.id}`, y + 1, cardW - 2, 1, body.length);
 	}

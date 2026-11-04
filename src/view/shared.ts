@@ -6,6 +6,10 @@ const RESERVED = ["h", "p", "w", "l", "o", "c", "f", "b", "x", "i", "j", "k"];
 export const CHAT_TEXT_INSET = 3;
 export class Sheet {
 	lines: string[] = []; rects: Rect[] = []; side?: Sheet; fixed?: Sheet; split = 0; bottom = false; chat = false;
+	/** Static, unbanded content below the main lane and above the action footer. */
+	aboveFooter?: Sheet;
+	/** Noninteractive heading rows pinned above this lane's scrollable content. */
+	sticky: string[] = [];
 	/** Text-only selection rows, without the conversation inset or UI-only rows. */
 	copy = new Map<number, string>();
 	add(lines: string[], id?: string, act?: () => void, expand?: () => void) { if (id) this.rects.push({ id, x: 0, y: this.lines.length, w: 999, h: lines.length, region: "page", act, expand }); this.lines.push(...lines); }
@@ -36,39 +40,64 @@ export const statusText = (c: Ctx, st: Status) => c.p.fg(st.tone, `${st.glyph ? 
 export const section = (c: Ctx, title: string, info = "") => ` ${c.p.bold(c.p.fg("accent", title))}  ${c.p.fg("muted", info)}`;
 /** The same unified diff colours serve reviews and, in the permissions commit, edit asks. */
 export const diff = (c: Pick<Ctx, "p" | "w">, text: string, w = c.w) => text.split("\n").flatMap((line) => wrap(c.p.fg(line.startsWith("+") ? "success" : line.startsWith("-") ? "error" : "dim", line), w));
-/** PLAIN makes footer links; FOCUSABLE keeps links in arrow-key navigation. CHOSEN marks a radio (● ○); LEAD labels the row. */
-export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean } = {}) {
+/** Content actions are compact bordered buttons; PLAIN keeps footer navigation flat. */
+export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; bordered?: boolean } = {}) {
 	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !opts.keys?.[l]), [...(opts.reserved ?? []), ...Object.values(opts.keys ?? {})]);
-	const focusable = opts.focusable ?? !opts.plain;
+	const focusable = opts.focusable ?? !opts.plain, bordered = opts.bordered ?? !opts.plain, rows = bordered ? 3 : 1;
 	const lead = opts.lead ? fitTo(` ${c.p.fg("muted", opts.lead)}`, 12) : " ";
-	let x = W(lead), line = lead;
+	const padded = W(lead) + labels.reduce((n, label) => n + W(label) + 4, 0) + labels.length - 1;
+	const pad = bordered && padded > c.w && padded - 2 * labels.length <= c.w ? "" : " ";
+	let x = W(lead), lines = [lead, ...Array(rows - 1).fill(" ".repeat(W(lead)))];
 	for (const label of labels) {
 		const key = opts.keys?.[label], found = key ? label.toLowerCase().indexOf(key) : auto.get(label) ?? -1, id = `${opts.id ?? "a"}:${label}`;
 		const mark = opts.chosen === undefined ? "" : label === opts.chosen ? "● " : "○ ";
-		const text = chip(c, `${mark}${label}`, focusable && isOn(c, id), found >= 0 ? found + mark.length : undefined, found < 0 ? key : undefined, opts.plain);
-		const width = Math.min(W(text), c.w - W(lead));
-		if (x > W(lead) && x + width > c.w) { sheet.add([line]); line = " ".repeat(W(lead)); x = W(lead); }
-		sheet.place(id, sheet.lines.length, x, Math.min(W(text), width), 1, () => act(label));
+		const on = focusable && isOn(c, id), external = found < 0 && key ? `${c.p.fg("key", key)} ` : "";
+		const text = bordered ? `${pad}${external}${mark}${hot(c, label, found >= 0 ? found : undefined, "controlText")}${pad}`
+			: chip(c, `${mark}${label}`, on, found >= 0 ? found + mark.length : undefined, found < 0 ? key : undefined, opts.plain);
+		const width = Math.min(W(text) + (bordered ? 2 : 0), c.w - W(lead));
+		if (x > W(lead) && x + width > c.w) { sheet.add(lines); lines = Array(rows).fill(" ".repeat(W(lead))); x = W(lead); }
+		const drawn = bordered ? c.p.control([text], width, opts.chosen === label, on) : [fitTo(text, width)];
+		sheet.place(id, sheet.lines.length, x, width, rows, () => act(label));
 		sheet.rects.at(-1)!.key = key ?? (found >= 0 ? label[found].toLowerCase() : undefined);
 		if (!focusable) sheet.rects.at(-1)!.mouseOnly = true;
-		line += `${fitTo(text, width)} `; x += width + 1;
+		lines = lines.map((line, i) => line + `${drawn[i]} `); x += width + 1;
 	}
-	sheet.add([line]);
+	sheet.add(lines.map((line) => fitTo(line.trimEnd(), c.w)));
+}
+export type ChoiceCard = { id: string; label: string; description?: string; selected?: boolean; focused?: boolean; key?: string; act?: () => void };
+/** Responsive choices share selection/focus colours, wrapping and full-card hit targets. */
+export function choiceCards(c: Ctx, sheet: Sheet, choices: ChoiceCard[], columns = 3) {
+	const cols = Math.min(choices.length, columns, Math.max(1, Math.floor(c.w / 23))), ws = widths(c.w - 1, Math.max(1, cols)), xs = lefts(ws);
+	for (let i = 0; i < choices.length; i += cols) {
+		const row = choices.slice(i, i + cols), y = sheet.lines.length;
+		const content = row.map((choice, j) => {
+			const title = `${choice.selected ? "✓" : "○"} ${choice.key ? `${choice.key} ` : ""}${safeText(choice.label)}`, innerW = Math.max(1, ws[j] - 4);
+			return [...wrap(c.p.bold(hot(c, title, choice.key ? 2 : undefined, choice.selected ? "selection" : "controlText")), innerW),
+				...(choice.description ? ["", ...wrap(c.p.fg("controlDescription", safeText(choice.description)), innerW)] : [])].map((line) => ` ${line}`);
+		});
+		const rows = Math.max(...content.map((lines) => lines.length));
+		const boxes = row.map((choice, j) => {
+			sheet.place(choice.id, y, xs[j], ws[j], rows + 2, choice.act); sheet.rects.at(-1)!.key = choice.key;
+			return c.p.control(height(content[j], rows), ws[j], choice.selected, choice.focused ?? isOn(c, choice.id));
+		});
+		sheet.add(Array.from({ length: rows + 2 }, (_, r) => ` ${boxes.map((box) => box[r]).join(" ")}`));
+	}
 }
 export const back = (c: Ctx, sheet: Sheet, nav: Nav, labels: string[], act: (label: string) => void, reserved: string[] = []) => chips(c, sheet, [...labels, "Back"], (l) => l === "Back" ? nav.back() : act(l), { keys: { Back: c.ctx.isIdle() ? "esc" : "b" }, reserved, plain: true, focusable: true });
 /** N widths, one apart, filling TOTAL columns exactly (so a row of boxes ends on the page's right edge). */
 export const widths = (total: number, n: number) => Array.from({ length: n }, (_, i) => Math.floor((total - n + 1) / n) + (i < (total - n + 1) % n ? 1 : 0));
 export const lefts = (ws: number[]) => ws.map((_, j) => 1 + ws.slice(0, j).reduce((a, b) => a + b + 1, 0));
-export function cards(c: Ctx, sheet: Sheet, items: { id: string; title: string; status: Status; text: string; act: () => void }[], w: number, lines = 2) {
+export function cards(c: Ctx, sheet: Sheet, items: { id: string; title: string; status: Status; text: string; act: () => void; muted?: boolean; current?: boolean }[], w: number, lines = 2) {
 	const cols = w >= 110 ? 3 : w >= 64 ? 2 : 1, ws = widths(w - 1, cols), xs = lefts(ws), ch = lines + 3;
 	for (let i = 0; i < items.length; i += cols) {
 		const row = items.slice(i, i + cols), y = sheet.lines.length;
 		const boxes = row.map((it, j) => {
-			const cw = ws[j], title = ` ${c.p.fg("text", c.p.bold(safeText(it.title)))}`, st = statusText(c, it.status), text = wrap(c.p.fg("muted", safeText(it.text || "")), cw - 4).map((l) => ` ${l}`);
+			// Waiting cards are greyed but still selectable; the current one carries the accent border.
+			const cw = ws[j], title = ` ${it.muted ? c.p.fg("dim", safeText(it.title)) : c.p.fg("text", c.p.bold(safeText(it.title)))}`, st = statusText(c, it.status), text = wrap(c.p.fg(it.muted ? "dim" : "muted", safeText(it.text || "")), cw - 4).map((l) => ` ${l}`);
 			// The status sits beside the title when both fit, else under it in place of the text's first line.
 			const body = W(title) + W(st) + 2 <= cw - 2 ? [spread(title, `${st} `, cw - 2), ...height(text.slice(0, lines), lines)] : [title, ` ${st}`, ...height(text.slice(0, lines - 1), lines - 1)];
 			sheet.place(it.id, y, xs[j], cw, ch, it.act);
-			return c.p.box(body, cw, ch, { tone: isOn(c, it.id) ? "focus" : "borderMuted" });
+			return c.p.box(body, cw, ch, { tone: isOn(c, it.id) ? "focus" : it.current ? "accent" : "borderMuted" });
 		});
 		sheet.add(Array.from({ length: ch }, (_, r) => ` ${boxes.map((b) => b[r]).join(" ")}`));
 	}
@@ -80,4 +109,10 @@ export function minibox(c: Ctx, sheet: Sheet, id: string, title: string, key: st
 	sheet.add(c.p.box(lines.map((l) => ` ${l}`), w, lines.length + 2, { title: ` ${label} `, tone: isOn(c, id) ? "focus" : "borderMuted" }));
 	sheet.place(id, y, 0, w, lines.length + 2, act);
 	sheet.rects.at(-1)!.key = key;
+}
+/** A titled box around another sheet, keeping its places. */
+export function panel(c: Pick<Ctx, "p" | "w">, sheet: Sheet, title: string, inner: Sheet, tone: "accent" | "borderMuted" = "accent") {
+	const y = sheet.lines.length, w = c.w - 1;
+	sheet.add(c.p.box(inner.lines.map((line) => ` ${line}`), w, inner.lines.length + 2, { title: ` ${c.p.bold(c.p.fg("accent", title))} `, tone: tone === "accent" ? "accent" : "borderMuted" }).map((line) => ` ${line}`));
+	sheet.take(inner, 3, y + 1, w - 4); sheet.add([""]);
 }

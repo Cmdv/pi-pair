@@ -19,6 +19,7 @@ import { WorkspaceStore } from "../../src/core/workspace-store.ts";
 import { defaultProfile } from "../../src/core/settings.ts";
 import { task as canonicalTask } from "../workspace-fixtures.ts";
 import { contractModel } from "./contract-model.ts";
+import { RULES } from "../../src/prompt.ts";
 
 initTheme("dark");
 export const call = (id: string, name: string, args: object = {}) => ({ type: "toolCall", id, name, arguments: args });
@@ -49,7 +50,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const manager = SessionManager.create(cwd, join(cwd, "sessions"));
 	manager.appendCustomEntry("pi-pair", { ...(seed ? { subject: workId || planId, selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
-	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], seen: [] as number[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
 	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>();
 	const ok = { ok: true };
 	let ready = () => {};
@@ -106,7 +107,9 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 			extensionFactories: [...extensions, (pi) => {
 				pair(pi);
 				contractModel(pi, async (messages, signal, tools) => {
-					state.tools.push(tools); const contract = messages.map(textOf).filter((text: string) => text.startsWith("Pair request ")).at(-1); if (contract) state.contracts.push(contract);
+					state.tools.push(tools); state.seen.push(messages.length); // The request in force: its brief follows the user's message, so it is the latest user-role text; the standing rules and the request itself come with it.
+					const users = messages.filter((message: any) => message.role === "user"), contract = users.length ? textOf(users.at(-1)) : undefined, asked = users.length > 1 ? textOf(users.at(-2)) : "";
+					if (contract?.startsWith("Pair request ")) state.contracts.push(/chose Check my changes/.test(contract) ? contract : `${contract}\n\n${asked}\n\n${RULES}`);
 					const next = state.script.shift(); return typeof next === "function" ? next(signal) : next ?? [{ type: "text", text: "Finished." }];
 				});
 				pi.on("tool_call", async (event) => state.gate(event.toolName, event.input));

@@ -13,7 +13,7 @@ function setup() {
 	work = appendHistory(work, { id: "reason", time: 1, channel: "learn", kind: "message", who: "You", text: "I can explain the distinction." });
 	work = planPath(work, undefined, 0, "Apply the reasoning", ["reason"], [{ title: "Apply it", expectation: "code" }, { title: "Explain it", expectation: "answer" }]);
 	const id = currentStep(journeyFor(work))!.id;
-	work = teachStep(work, undefined, 1, id, "Make the code demonstrate the distinction.");
+	work = teachStep(work, undefined, 1, id, [{ title: "Lesson", body: "Make the code demonstrate the distinction." }]);
 	const at = { path: "a.txt", start_line: 1, end_line: 1 }, before = Buffer.from("before\n");
 	const added = addNote({}, { id: "guidance", kind: "guidance", ...at, text: "Change this case", files: ["a.txt"], baselines: { "a.txt": sha256(before) }, code: codeChunk(at, before, sha256(before)) });
 	work = linkCode({ ...work, notes: added.notes }, undefined, 2, id, "guidance");

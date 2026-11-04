@@ -29,7 +29,7 @@ test("generated calls do not displace the tool that is actually executing; only 
 	log.toolStart(start("later", "bash", { command: "npm test" })); assert.equal(log.activity(work)?.text, "Running npm test");
 	log.toolEnd(end("later", true)); assert.equal(log.activity(work)?.text, "Reading a.ts", "resume an earlier still-running parallel call");
 	log.toolEnd(end("first")); assert.equal(log.activity(work), undefined);
-	assert.equal(log.page("work").length, 1, "none of these activities is a transcript entry");
+	assert.deepEqual(log.page("work").map((item) => item.interruption ? "notice" : item.who), ["You"], "activities are not transcript entries, and a failed command is the model's to handle");
 });
 
 test("thinking, replying and preparing are transient generic descriptions, not private content", () => {

@@ -10,6 +10,8 @@ type Location = {
 };
 type Presentation = {
 	owner: Owner; lifetime: AbortController; revision: number; shown: Location[]; column?: VSCode.ViewColumn;
+	/** A tab Pair opened only for this highlight, and the document version it was opened at. */
+	temporary?: { uri: VSCode.Uri; version: number };
 };
 
 /** Session-owned source highlights only. Notes, discussion and learning belong to Pi. */
@@ -53,6 +55,17 @@ export function presentationMethods(vscode: typeof VSCode) {
 		void vscode.commands.executeCommand("setContext", "piPair.hasShow", vscode.workspace.isTrusted && !!active && [...states.values()].some((value) =>
 			value.shown.some((entry) => key(entry.uri) === key(active.document.uri))));
 	}
+	const tabsOf = (uri: VSCode.Uri) => (vscode.window.tabGroups?.all ?? []).flatMap((group) => group.tabs)
+		.filter((tab) => tab.input instanceof vscode.TabInputText && key(tab.input.uri) === key(uri));
+	/** Highlights borrow a preview tab. It closes when the highlight moves on, unless the user kept it, edited it or pinned it (Edit file pins). */
+	async function release(value: Presentation, keep?: VSCode.Uri) {
+		const temporary = value.temporary; if (!temporary || keep && key(keep) === key(temporary.uri)) return;
+		value.temporary = undefined;
+		const doc = vscode.workspace.textDocuments.find((item) => key(item.uri) === key(temporary.uri));
+		if (doc && (doc.isDirty || doc.version !== temporary.version)) return;
+		const tabs = tabsOf(temporary.uri);
+		if (tabs.length && tabs.every((tab) => tab.isPreview && !tab.isDirty)) await vscode.window.tabGroups.close(tabs, true);
+	}
 	async function prepare(owner: Owner, source: Range): Promise<Location> {
 		const doc = await projectDocument(vscode, owner, source.path);
 		const range = documentRange(vscode, doc, source.start_line, source.end_line);
@@ -77,10 +90,13 @@ export function presentationMethods(vscode: typeof VSCode) {
 		};
 		const entries: Location[] = [];
 		for (const source of sources) { entries.push(await prepare(owner, source)); live(); }
-		// Validate the whole batch before revealing anything. Never focus, pin, close or save source tabs.
+		// Validate the whole batch before revealing anything. Never focus, pin or save source tabs; only a tab opened for a highlight closes again.
 		const first = entries[0], doc = await validate(owner, first); live();
 		const column = value.column ?? vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "file")?.viewColumn ?? vscode.ViewColumn.One;
+		const opened = !tabsOf(doc.uri).length;
+		await release(value, doc.uri);
 		const editor = await vscode.window.showTextDocument(doc, { preserveFocus: true, preview: true, viewColumn: column, selection: first.range });
+		if (opened) value.temporary = { uri: doc.uri, version: doc.version };
 		live();
 		if (key(editor.document.uri) !== key(first.uri)) throw new Error("The source editor did not open the requested location.");
 		for (const entry of entries) { await validate(owner, entry); live(); }
@@ -97,7 +113,7 @@ export function presentationMethods(vscode: typeof VSCode) {
 		show: method(show),
 		clear: method(async (args, owner) => {
 			checkClear(args);
-			const value = state(owner); ++value.revision; value.shown = []; paint();
+			const value = state(owner); ++value.revision; value.shown = []; paint(); await release(value);
 		}),
 	};
 	const subscriptions = [

@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { appendHistory } from "./history.ts";
 import { sha256 } from "./hash.ts";
-import { checkJourney, currentStep, expectRevision, save, type Journey } from "./lesson.ts";
+import { checkJourney, currentStep, expectRevision, save, taught, type Journey } from "./lesson.ts";
 import { codeChunk, relevantFiles, updateNote, type Note } from "./notes.ts";
 import { isProjectPath } from "../../protocol/paths.ts";
 import type { Snapshot } from "./precheck.ts";
@@ -22,12 +22,15 @@ export const guidanceVersion = (note: Note) => {
 };
 export function codeGuidance(work: Work, task: string | undefined, note: string): Note {
 	const value = work.notes[note];
-	if (!value || value.task !== task || value.kind !== "guidance" || value.done || value.code.text === undefined || !value.baselines || !relevantFiles(value).every((path) => Object.hasOwn(value.baselines!, path))) throw new Error("Use an open guidance note with observed source baselines in this lesson task.");
+	// Pinned where the user writes: read code, or a file they have yet to create (recorded as absent when the note was written).
+	const pinned = value && (value.code.text !== undefined || value.baselines?.[value.path] === null);
+	if (!value || value.task !== task || value.kind !== "guidance" || value.done || !pinned || !value.baselines) throw new Error("Use an open guidance note in this lesson task, pinned on code you read in this request or on a file the user has yet to create.");
+	// A file without a baseline counts as changed at every check, so naming files later never hides the user's changes.
 	return value;
 }
 function at(work: Work, task: string | undefined, revision: number, step: string) {
 	const journey = expectRevision(work, task, revision), current = currentStep(journey);
-	if (!journey || current?.id !== step || current.expectation !== "code" || !current.content) throw new Error("This request does not own the current taught code step.");
+	if (!journey || current?.id !== step || current.expectation !== "code" || !taught(current)) throw new Error("This request does not own the current taught code step.");
 	return { journey, current };
 }
 function update(work: Work, task: string | undefined, journey: Journey, step: string, code: NonNullable<Journey["steps"][number]["code"]>, advance = false, cancellation = false) {
@@ -39,12 +42,12 @@ function update(work: Work, task: string | undefined, journey: Journey, step: st
 function history(work: Work, task: string | undefined, step: string, note: string, check: string, suffix: string, text: string, user = false): Work {
 	return appendHistory(work, { id: `${check}:${suffix}`, time: Date.now(), channel: "learn", task, step, note, check, kind: "message", who: user ? "You" : "Model", ...(user ? { action: true as const } : {}), text });
 }
-export function linkCode(work: Work, task: string | undefined, revision: number, step: string, note: string): Work {
+export function linkCode(work: Work, task: string | undefined, revision: number, step: string, note: string, expect?: string[], start?: Record<string, string | null>): Work {
 	const { journey, current } = at(work, task, revision, step);
 	codeGuidance(work, task, note);
 	if (current.code && work.notes[current.code.note]) throw new Error("This step already has guidance; revise its existing note instead.");
 	if (Object.values(work.lesson!.paths ?? {}).some((path) => path.steps.some((item) => item.id !== step && item.code?.note === note))) throw new Error("Guidance belongs to one code step only.");
-	return update(work, task, journey, step, { note, attempts: [] });
+	return update(work, task, journey, step, { note, attempts: [], ...(expect ? { expect } : {}), ...(start ? { start } : {}) });
 }
 export function checkCodeEvidence(work: Work) {
 	for (const [taskKey, journey] of Object.entries(work.lesson?.paths ?? {})) for (const step of journey.steps) {
@@ -62,11 +65,13 @@ export function checkCodeEvidence(work: Work) {
 }
 export type CodeAttempt = NonNullable<Journey["steps"][number]["code"]>["attempts"][number];
 export const codeFeedback = (attempt: CodeAttempt) => attempt.state === "cancelled" ? "The code check did not finish; no pass was recorded." : `${attempt.state === "passed" ? "Code check passed. Ready for Next." : "Code check needs changes."} ${attempt.result!.feedback}`;
-export function beginCode(work: Work, task: string | undefined, revision: number, step: string, snapshot: Snapshot): Work {
+/** `asked` is the user's Check my changes; otherwise the model checked the capture sent with the user's message on the card. */
+export function beginCode(work: Work, task: string | undefined, revision: number, step: string, snapshot: Snapshot, asked = true): Work {
 	const { journey, current } = at(work, task, revision, step), code = current.code;
 	if (!code) throw new Error("Link the code step to its guidance note first.");
 	const note = codeGuidance(work, task, code.note);
-	if (JSON.stringify(Object.keys(snapshot).sort()) !== JSON.stringify(relevantFiles(note).sort())) throw new Error("Check every file recorded for this guidance.");
+	// Every file the guidance names, plus any other file the user changed since the step was written.
+	if (!relevantFiles(note).every((path) => Object.hasOwn(snapshot, path))) throw new Error("Check every file recorded for this guidance.");
 	let next = work;
 	const attempts = code.attempts.map((attempt) => {
 		if (attempt.state !== "checking") return attempt;
@@ -75,7 +80,7 @@ export function beginCode(work: Work, task: string | undefined, revision: number
 	});
 	const attempt: CodeAttempt = { id: randomUUID(), guidance: guidanceVersion(note), snapshot, state: "checking" };
 	next = update(next, task, journey, step, { ...code, attempts: [...attempts, attempt] });
-	return history(next, task, step, code.note, attempt.id, "checking", "Check my saved code changes", true);
+	return history(next, task, step, code.note, attempt.id, "checking", asked ? "Check my saved code changes" : "Checking your saved changes.", asked);
 }
 export function recordCode(work: Work, task: string | undefined, revision: number, step: string, id: string, passed: boolean, feedback: string): Work {
 	const { journey, current } = at(work, task, revision, step), code = current.code, attempt = code?.attempts.at(-1);

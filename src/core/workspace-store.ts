@@ -8,7 +8,7 @@ import { allocatedAdditions, checkAppend, validateAdditions, type AppendBatch } 
 import type { Profile } from "./settings.ts";
 import { codeChunk } from "./notes.ts";
 import type { Snapshot } from "./precheck.ts";
-import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, parseWorkspace, type Goal, type LocalContext, type PlanRecord, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedNote, type WorkRecord, type Workspace } from "./workspace-model.ts";
+import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, parseWorkspace, type Focus, type Goal, type LocalContext, type Route, type PlanRecord, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedNote, type WorkRecord, type Workspace } from "./workspace-model.ts";
 
 export class StaleWorkspaceWrite extends Error {
 	constructor(message = "The captured record changed; make a fresh explicit request.") { super(message); this.name = "StaleWorkspaceWrite"; }
@@ -109,9 +109,11 @@ function preservePath(previous: ScopedJourney, next: ScopedJourney, notes: WorkR
 	const preserve = (condition: boolean) => { if (!condition) throw new StaleWorkspaceWrite("Saved teaching, attempts and outcomes cannot be rewritten."); };
 	preserve(next.position >= previous.position);
 	for (const [index, step] of previous.steps.entries()) {
-		if (index >= previous.position && !step.content && !step.check && !step.code) continue;
-		const after = next.steps[index];
-		preserve(!!after && after.id === step.id && after.title === step.title && after.expectation === step.expectation && (!step.content || step.content === after.content));
+		if (index >= previous.position && !step.notes && !step.check && !step.code) continue;
+		// A missed question inserts a fresh step after it; everything already reached keeps its place.
+		const after = index > previous.position ? next.steps.find((item) => item.id === step.id) : next.steps[index];
+		// Notes are improved in place (the learner keeps the result), never removed or reordered.
+		preserve(!!after && after.id === step.id && after.title === step.title && after.expectation === step.expectation && (step.notes ?? []).every((note, i) => after.notes?.[i]?.id === note.id && after.notes[i].from === note.from));
 		if (!after) continue;
 		if (step.check) {
 			const { attempt, continued, ...question } = step.check, current = after.check;
@@ -382,6 +384,38 @@ export class WorkspaceStore {
 			let context = Object.values(work.contexts).find((context) => context.binding.kind === "plan-task" && context.binding.planId === plan.id && context.binding.taskId === taskId);
 			if (!context) { const id = randomUUID(); context = { id, binding: { kind: "plan-task", planId: plan.id, taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
 			if (work.selectedContextId !== context.id) { work.selectedContextId = context.id; changeEpoch(work); } return work;
+		});
+	}
+	/** A proposed route is only a draft: it changes no goal, context or authority until the user accepts it. */
+	draftRoute(workId: string, draft: Omit<Route, "status" | "planRevision">): Promise<Commit<WorkRecord>> {
+		const frozen = clone(draft);
+		return this.mutate((state) => {
+			const work = state.works[workId], plan = work?.planId ? state.plans[work.planId] : undefined;
+			if (!work || work.status === "closed" || !work.profile.learning.enabled) throw new Error("A learning route needs this open Work with Learning On.");
+			if (plan ? frozen.tasks.some((task) => !plan.tasks.some((item) => item.id === task.taskId)) || frozen.targets.length : frozen.tasks.length) throw new Error(plan ? "Route the Plan's own tasks; put what the user writes on each task." : "Without a Plan, list what the user writes in targets, not tasks.");
+			work.route = { status: "draft", ...frozen, ...(plan ? { planRevision: plan.revision } : {}) }; return work;
+		});
+	}
+	/** Accepting copies the route into the Work's goals and per-task contexts; skipping keeps learning task by task. */
+	settleRoute(token: WorkToken, decision: { status: "accepted"; focus: Record<string, Focus> } | { status: "skipped" }): Promise<Commit<WorkRecord>> {
+		const captured = clone(token), frozen = clone(decision);
+		return this.mutate((state) => {
+			const work = workAt(state, captured), plan = work.planId ? state.plans[work.planId] : undefined;
+			if (work.status === "closed") throw new Error("Reopen Work before changing its learning route.");
+			if (frozen.status === "skipped") { work.route = { status: "skipped", basis: "", goals: [], targets: [], tasks: [] }; return work; }
+			const route = work.route;
+			if (route?.status !== "draft") throw new Error("There is no proposed route to accept.");
+			if (plan && route.planRevision !== plan.revision) throw new Error("The Plan changed since this route was proposed. Ask again for a fresh route.");
+			for (const item of route.tasks) {
+				item.focus = frozen.focus[item.taskId] ?? item.focus;
+				let context = Object.values(work.contexts).find((context) => context.binding.kind === "plan-task" && context.binding.taskId === item.taskId);
+				if (!context) { const id = randomUUID(); context = { id, binding: { kind: "plan-task", planId: plan!.id, taskId: item.taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
+				context.focus = item.focus; context.targets = item.focus === "learn" ? item.targets : [];
+			}
+			if (!plan) Object.values(work.contexts).find((context) => context.binding.kind === "work")!.targets = route.targets;
+			const known = new Set(work.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text.trim().toLowerCase()));
+			for (const text of route.goals) if (!known.has(text.trim().toLowerCase())) work.learningGoals.push({ id: randomUUID(), text: text.trim(), origin: "explicit", status: "active", evidenceIds: [] });
+			route.status = "accepted"; changeEpoch(work); return work;
 		});
 	}
 	updateTargets(token: WorkToken, contextId: string, targets: string[]): Promise<Commit<WorkRecord>> {

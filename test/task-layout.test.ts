@@ -1,156 +1,89 @@
-/** Fixed task controls/questions leave independently scrollable reading areas, including on small terminals. */
+/** Task page brief links open read-only modals; Plan and task meters count approvals. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { addTasks, approveTask, completeTask, writeTask } from "../src/core/plan.ts";
 import { savePlan } from "./fixtures/records.ts";
-import { call, harness, KEY, until } from "./fixtures/shell.ts";
+import { harness, KEY } from "./fixtures/shell.ts";
 
-const said = (text: string) => ({ type: "text", text });
 const pageUp = "\x1b[5~", pageDown = "\x1b[6~";
 type Harness = Awaited<ReturnType<typeof harness>>;
 const rows = (h: Harness) => h.draw().map(stripTerminalSequences);
 const footerAt = (h: Harness) => rows(h).findIndex((line) => line.includes("Next task"));
 const withoutBars = (text: string) => text.replace(/[┃│]/g, " ");
-async function draft(h: Harness, count = 1) {
-	await savePlan(h, (plan) => writeTask(plan, "1", {
-		text: Array.from({ length: 90 }, (_, i) => `Task paragraph ${i}.`).join("\n\n"),
-		questions: Array.from({ length: count }, (_, i) => ({ q: `Decision ${i + 1}?`, options: ["Yes", "No"] })),
-	}));
-}
-
-test("task actions and questions stay pinned while either reading pane scrolls and replies arrive", async (t) => {
-	const h = await harness(t, { place: "plan", approved: [] }); await draft(h);
-	h.click("1  First"); h.resize(28);
-	await h.say("Discuss this task", [said(Array.from({ length: 65 }, (_, i) => `Discussion line ${i}.`).join("\n"))]);
-	const footer = footerAt(h), question = rows(h).findIndex((line) => line.includes("Decision 1?"));
-	const dock = rows(h).findIndex((line) => line.includes("For you"));
-	assert.equal(footer, h.draw().length - 1); assert.ok(question > dock && dock > 5);
-	const left = () => withoutBars(rows(h).slice(3, footer).map((line) => line.slice(0, 73)).join("\n"));
-	const right = () => withoutBars(rows(h).slice(3, dock).map((line) => line.slice(75)).join("\n"));
-	const firstLeft = left(), firstRight = right();
-	h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 12 });
-	assert.notEqual(left(), firstLeft); assert.equal(right(), firstRight);
-	assert.equal(footerAt(h), footer); assert.equal(rows(h).findIndex((line) => line.includes("Decision 1?")), question);
-	const scrolledLeft = left();
-	h.mouse({ type: "wheel", x: 120, y: 5, wheelDelta: -12 });
-	assert.notEqual(right(), firstRight); assert.equal(left(), scrolledLeft);
-	assert.equal(footerAt(h), footer); assert.equal(rows(h).findIndex((line) => line.includes("Decision 1?")), question);
-	const thumbs = rows(h).flatMap((line, y) => line.at(-1) === "┃" ? [y] : []);
-	assert.ok(thumbs.length > 0); assert.ok(thumbs.every((y) => y >= 3 && y < dock), "conversation scrollbar stops above the question dock");
-	await h.say("More discussion", [said("A later reply must not move the controls.")]);
-	assert.equal(footerAt(h), footer); assert.equal(rows(h).findIndex((line) => line.includes("Decision 1?")), question);
-	h.click("Answer"); assert.match(h.text(), /The model asks/); h.key(KEY.esc);
-	h.click("Ask"); assert.match(h.text(), /Task 1 · First/); h.key(KEY.esc);
-	h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /First paragraph\./, "plain footer links keep arrow-key activation");
-	assert.deepEqual(h.errors, []);
-});
-
-test("an overflowing question dock scrolls independently, retains keyboard controls and resets on Next task", async (t) => {
-	const h = await harness(t, { place: "plan", approved: [] }); await draft(h, 12);
-	h.click("1  First"); h.resize(20);
-	await h.say("A task discussion", [said("The conversation stays in its own viewport.")]);
-	const footer = footerAt(h);
-	const dock = rows(h).findIndex((line) => line.includes("For you")); assert.ok(dock > 3);
-	const conversation = () => withoutBars(rows(h).slice(3, dock).map((line) => line.slice(75)).join("\n"));
-	const before = conversation();
-	h.mouse({ type: "wheel", x: 120, y: dock + 2, wheelDelta: 1000 });
-	assert.match(h.text(), /Decision 12\?/); assert.equal(conversation(), before); assert.equal(footerAt(h), footer);
-	h.click("Decision 12?"); assert.match(h.text(), /The model asks/); h.key(KEY.esc);
-	h.key(pageUp); assert.doesNotMatch(h.text(), /Decision 12\?/); assert.equal(conversation(), before);
-	h.mouse({ type: "wheel", x: 120, y: dock + 2, wheelDelta: -1000 });
-	h.click("Decision 1?"); h.key(KEY.esc); h.key(KEY.down); h.key(KEY.enter);
-	assert.match(h.text(), /The model asks/, "question controls must not be mistaken for conversation focus"); h.key(KEY.esc);
-	h.click("Next task"); assert.match(h.text(), /First paragraph\./); assert.doesNotMatch(h.text(), /For you/);
-	h.click("Next task"); assert.match(h.text(), /Decision 1\?/); assert.doesNotMatch(h.text(), /Decision 12\?/);
-	assert.deepEqual(h.errors, []);
-});
-
-test("task footers wrap within narrow terminals and PageDown scrolls text without moving them", async (t) => {
-	const h = await harness(t, { place: "plan", approved: [] }); await draft(h, 3); h.click("1  First");
-	for (const width of [38, 42, 64, 80, 130]) for (const height of [12, 16, 30]) {
-		h.resize(height); const lines = h.draw(width);
-		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
-		const text = lines.map(stripTerminalSequences).join("\n");
-		assert.match(text, /Next task/); assert.match(text, /Back/);
-		if (width === 130 && height === 30) assert.match(text, /For you/);
-	}
-	h.resize(28); h.draw(); h.click("Ask"); h.key(KEY.esc);
-	const footer = footerAt(h), first = h.text(); h.key(pageDown);
-	assert.notEqual(h.text(), first); assert.equal(footerAt(h), footer);
-	h.key(pageUp); assert.equal(footerAt(h), footer); assert.match(h.text(), /Task paragraph 0\./);
-	assert.deepEqual(h.errors, []);
-});
-
-test("expanded research and implementation brief wrap within narrow task panes without moving navigation", async (t) => {
+test("static Research and Implementation brief links open read-only modals without moving the task", async (t) => {
 	const h = await harness(t, { place: "plan" });
-	await savePlan(h, (plan) => writeTask(plan, "1", {
-		research: "Saved finding: café 界🙂 ".repeat(12), brief: "Implementation steps: verify the adapter. ".repeat(10),
-	}));
-	h.click("1  First"); h.click("Implementation brief"); h.click("Research");
-	assert.match(h.text(), /Saved finding/); assert.match(h.text(), /Implementation steps/);
+	await savePlan(h, (plan) => writeTask(writeTask(plan, "1", {
+		text: Array.from({ length: 90 }, (_, i) => `Task paragraph ${i}.`).join("\n\n"),
+		research: "## Saved finding\n\nUse **measured feedback** and `process()`.\n\n- Check the feedback path.\n- Source: café 界🙂\n\n```rust\nlet feedback = 0.5;\n```\n\n" + "Saved finding: café 界🙂 ".repeat(80) + "\n\nLast research paragraph.",
+		brief: "## Implementation steps\n\n1. **Build** the adapter.\n2. Run `cargo test`.\n\n" + "Implementation steps: verify the adapter. ".repeat(70),
+	}), "2", { research: "", brief: "" }));
+	h.click("1  First"); h.resize(24);
+	const referenceRow = rows(h).findIndex((line) => line.includes("Research")), footer = footerAt(h);
+	assert.equal(referenceRow, footer - 2);
+	assert.match(rows(h)[referenceRow - 1], /╭─/, "in-screen actions use compact bordered buttons");
+	assert.doesNotMatch(sliceByColumn(h.draw()[referenceRow], 0, 1, true), /\x1b\[48;/, "the space above the footer is not a footer band");
+	assert.doesNotMatch(rows(h)[referenceRow], /[0-9]/, "reference actions retain letter shortcuts, not numbers");
+	assert.match(h.draw()[footer], /\x1b\[48;/); assert.doesNotMatch(rows(h)[footer], /Research|Implementation brief/);
+	assert.doesNotMatch(h.text(), /Saved finding|Implementation steps|none saved|pending approval|⇥ expand|⇥ collapse/);
+	h.key(KEY.down); h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });
+	assert.equal(rows(h).findIndex((line) => line.includes("Research")), referenceRow); assert.equal(footerAt(h), footer);
+	const reading = () => withoutBars(rows(h).slice(4, referenceRow).map((line) => line.slice(0, 73)).join("\n")), scrolled = reading();
+	h.key("r"); assert.match(h.text(), /Saved finding/); assert.doesNotMatch(h.text(), /Implementation steps/);
+	assert.match(h.text(), /measured feedback/); assert.doesNotMatch(h.text(), /\*\*measured feedback\*\*|`process\(\)`/);
+	assert.doesNotMatch(rows(h).find((line) => line.includes("measured feedback"))!, /\.\.\./, "the inside scrollbar must not add truncation markers");
+	const codeStyle = getMarkdownTheme().code("process()").match(/^\x1b\[[\d;]*m/)?.[0];
+	assert.ok(codeStyle && h.draw().find((line) => stripTerminalSequences(line).includes("measured feedback"))?.includes(codeStyle), "inline code uses native Markdown styling");
+	const first = withoutBars(h.text()); h.key(KEY.down); assert.notEqual(withoutBars(h.text()), first); h.key(KEY.up);
+	h.key(KEY.esc); assert.equal(reading(), scrolled); assert.doesNotMatch(h.text(), /Saved finding/);
+	h.key("e"); assert.match(h.text(), /Implementation steps/);
+	const brief = withoutBars(h.text()); h.key(pageDown); assert.notEqual(withoutBars(h.text()), brief); h.key(pageUp);
+	h.key(KEY.enter); assert.equal(reading(), scrolled); assert.doesNotMatch(h.text(), /Implementation steps/);
+	h.click("Research"); assert.match(h.text(), /Saved finding/); h.key(KEY.esc); assert.equal(reading(), scrolled);
+	h.resize(48); h.draw(); const pairFooter = footerAt(h); h.key("r");
+	const top = rows(h).findIndex((line) => line.includes("╭") && line.includes("Research"));
+	const bottom = rows(h).findIndex((line, i) => i > top && line.includes("╰"));
+	assert.equal(top, 4); assert.equal(bottom, pairFooter - 1, "the modal fills only the space between Pair's header and footer");
+	const title = rows(h)[top], close = rows(h)[bottom - 1], firstBody = withoutBars(rows(h)[top + 2]); assert.match(close, /esc Close/);
+	h.mouse({ type: "wheel", x: 65, y: top + 3, wheelDelta: 1000 });
+	assert.match(h.text(), /Last research paragraph/); assert.equal(rows(h)[top], title); assert.equal(rows(h)[bottom - 1], close);
+	const right = visibleWidth(title.slice(0, title.indexOf("╮") + 1)) - 1, lastBody = rows(h)[bottom - 3];
+	assert.equal(sliceByColumn(lastBody, right - 1, 1), "┃", "scrollbar is in the last cell inside the border");
+	assert.equal(sliceByColumn(lastBody, right, 1), "│", "right border remains intact");
+	h.mouse({ type: "click", button: "left", x: right - 1, y: top + 2 });
+	assert.equal(withoutBars(rows(h)[top + 2]), firstBody, "the inside-border scrollbar is clickable");
+	h.click("Close"); assert.doesNotMatch(h.text(), /Last research paragraph|measured feedback/);
 	for (const width of [38, 42, 64, 80, 130]) for (const height of [12, 16, 30]) {
 		h.resize(height); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n");
 		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
-		assert.match(text, /Next task/); assert.match(text, /Back/);
+		for (const label of ["Research", "Implementation brief", "Next task", "Back"]) assert.ok(text.includes(label), `${label} at ${width}×${height}`);
+		h.key("r"); const modal = h.draw(width), modalRows = modal.map(stripTerminalSequences); assert.match(modalRows.join("\n"), /Saved finding/);
+		assert.deepEqual(modalRows.slice(0, 4), lines.slice(0, 4).map(stripTerminalSequences), `Pair header remains visible at ${width}×${height}`);
+		assert.equal(modalRows.at(-1), lines.map(stripTerminalSequences).at(-1), `Pair footer remains visible at ${width}×${height}`);
+		assert.ok(modal.length <= height); assert.ok(modal.every((line) => visibleWidth(line) <= width), `modal at ${width}×${height}`); h.key(KEY.esc);
 	}
-	h.resize(24); h.draw(); const footer = footerAt(h);
-	h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });
-	assert.match(h.text(), /Implementation steps/); assert.equal(footerAt(h), footer);
-	assert.deepEqual(h.errors, []);
+	h.resize(24); h.draw(); h.click("Next task"); assert.doesNotMatch(h.text(), /Research|Implementation brief|none saved|pending approval/);
+	assert.equal(h.state.contracts.length, 0, "reference links only display saved content"); assert.deepEqual(h.errors, []);
 });
 
-test("live model questions use the fixed dock and release its space after answering", async (t) => {
-	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First"); h.resize(24);
-	h.state.script = [[call("waiting", "pair_ask", { questions: [{ label: "Decision", question: "Keep this live question pinned?", options: ["Yes", "No"] }] })]];
-	const running = h.session.prompt("Ask one question about this task");
-	try {
-		await until(() => h.text().includes("Keep this live question pinned?"), "live task question");
-		const footer = footerAt(h), question = rows(h).findIndex((line) => line.includes("Keep this live question pinned?"));
-		h.mouse({ type: "wheel", x: 120, y: 4, wheelDelta: -100 });
-		assert.equal(footerAt(h), footer); assert.equal(rows(h).findIndex((line) => line.includes("Keep this live question pinned?")), question);
-		h.key("1"); h.click("Yes"); h.click("Send answers"); await running; await h.turn();
-		assert.doesNotMatch(h.text(), /For you/); assert.equal(footerAt(h), footer); assert.equal(h.result("waiting").isError, false);
-	} finally { await h.session.abort(); await running; }
-	assert.deepEqual(h.errors, []);
-});
-
-test("plan actions stay in the footer while tasks and conversation scroll, including closed plans and narrow layouts", async (t) => {
-	const h = await harness(t, { place: "plan" });
-	await savePlan(h, (plan) => addTasks(plan, Array.from({ length: 18 }, (_, i) => `Extra task ${i}`)));
-	h.resize(24);
-	await h.say("Discuss this plan", [said(Array.from({ length: 60 }, (_, i) => `Plan discussion ${i}.`).join("\n"))]);
-	const footer = () => rows(h).findIndex((line) => line.includes("Show file")), bottom = h.draw().length - 1;
-	assert.equal(footer(), bottom); assert.match(rows(h)[bottom], /Add task.*Start work.*Close.*Delete.*Show file/);
-	const first = withoutBars(rows(h).slice(3, bottom).map((line) => line.slice(0, 81)).join("\n"));
-	h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 18 });
-	const scrolled = withoutBars(rows(h).slice(3, bottom).map((line) => line.slice(0, 81)).join("\n"));
-	assert.notEqual(scrolled, first); assert.equal(footer(), bottom);
-	h.mouse({ type: "wheel", x: 120, y: 5, wheelDelta: -18 });
-	assert.equal(withoutBars(rows(h).slice(3, bottom).map((line) => line.slice(0, 81)).join("\n")), scrolled); assert.equal(footer(), bottom);
-	h.key("e"); await h.turn(); assert.equal(h.plan().closed, undefined);
-	await h.pick("Close Plan", true); assert.equal(h.plan().closed, true); assert.match(rows(h)[bottom], /Reopen.*Delete.*Show file/);
-	h.key("r"); await h.turn(); assert.equal(h.plan().closed, undefined); assert.equal(footer(), bottom);
-	for (const width of [38, 42, 64, 80, 130]) for (const height of [12, 16, 30]) {
-		h.resize(height); const lines = h.draw(width), text = lines.map(stripTerminalSequences);
-		assert.equal(text.findIndex((line) => line.includes("Show file")), lines.length - 1);
-		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width));
-		for (const label of ["Add task", "Start work", "Close", "Delete"]) assert.ok(text.some((line) => line.includes(label)), `${label} at ${width}×${height}`);
-	}
-	assert.deepEqual(h.errors, []);
-});
-
-test("the plan meter counts approvals, not completed drafts, and completed work retains its approval credit", async (t) => {
+test("Plan and task meters count approvals, not drafts or per-Work completion, and approved tasks keep their checkmark", async (t) => {
 	const h = await harness(t, { place: "plan", approved: ["1"] });
 	let plan = addTasks(h.plan(), ["Third", "Fourth"]);
 	for (const id of ["3", "4"]) plan = writeTask(plan, id, { text: `Draft ${id}.`, brief: `Brief ${id}.` });
 	plan = await savePlan(h, () => plan);
-	assert.match(h.text(), /1 of 4 approved/); assert.match(h.text(), /4 drafted/); assert.match(h.text(), /███░{7}/);
+	assert.match(h.text(), /1 of 4 approved/); assert.doesNotMatch(h.text(), /canonical tasks|ready to work|\d+ completed|\d+ drafted/); assert.match(h.text(), /███░{7}/);
+	h.click("1  First"); assert.match(rows(h)[2], /Plans › Flow › Task 1/); assert.equal(rows(h)[3].trim(), ""); assert.match(rows(h)[4], /1 of 4 approved/);
+	assert.match(h.text(), /✓ task approved/); assert.doesNotMatch(h.text(), /✓ done/); h.key("b");
 	plan = await savePlan(h, (current) => approveTask(current, "2"));
 	assert.match(h.text(), /2 of 4 approved/); assert.match(h.text(), /█{5}░{5}/);
 	plan = await savePlan(h, (current) => writeTask(current, "2", { text: "Changed since approval." }));
 	assert.match(h.text(), /1 of 4 approved/); assert.match(h.text(), /███░{7}/);
 	await savePlan(h, (current) => completeTask(current, "1"));
 	assert.match(h.text(), /1 of 4 approved/); assert.match(h.text(), /███░{7}/);
+	h.click("1  First"); assert.match(h.text(), /1 of 4 approved/); assert.match(h.text(), /✓ task approved/); assert.doesNotMatch(h.text(), /✓ done|completed task/);
+	h.resize(12); const pinned = rows(h).slice(4, 6).map((line) => line.slice(0, 73));
+	h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });
+	assert.deepEqual(rows(h).slice(4, 6).map((line) => line.slice(0, 73)), pinned); assert.match(h.text(), /✓ task approved/);
 	assert.deepEqual(h.errors, []);
 });

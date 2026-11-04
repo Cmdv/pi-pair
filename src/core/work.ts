@@ -3,7 +3,7 @@
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { historyEntrySchema } from "./history.ts";
-import { checkJourney, feedbackFor, journeySchema, reasoningFor } from "./lesson.ts";
+import { cardIds, checkJourney, feedbackFor, journeySchema, reasoningFor } from "./lesson.ts";
 import { checkCodeEvidence } from "./lesson-code.ts";
 import { checkNote, noteSchema } from "./notes.ts";
 import { defaultSettings, settingsSchema, type Settings } from "./settings.ts";
@@ -63,6 +63,7 @@ export function checkWork(value: unknown): Work {
 		ids.add(entry.id);
 		if (entry.kind === "note" && !entry.note || entry.note && (!value.notes[entry.note] || value.notes[entry.note].task !== entry.task)) throw new Error("Orphaned or incorrectly scoped Pair history note.");
 		const step = entry.step ? value.lesson?.paths?.[entry.task ?? "0"]?.steps.find((step) => step.id === entry.step) : undefined;
+		if (entry.card && (!step || !cardIds(step).includes(entry.card))) throw new Error("Orphaned lesson card history.");
 		if (entry.step && (entry.channel !== "learn" || !step) || entry.check && (!step || step.check?.id !== entry.check && !step.code?.attempts.some((attempt) => attempt.id === entry.check))) throw new Error("Orphaned or incorrectly scoped lesson history step/check.");
 	}
 	return value;

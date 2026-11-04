@@ -22,11 +22,95 @@ in [Work runtime](work-runtime.md). There is no legacy-record loader or migratio
   without changing its activity type.
 
 Creating/opening/restoring Work and viewing a path never start a turn. Begin,
-practice requests, Submit and Next/Continue remain explicit actions. Turning
+practice requests, Submit, Check my changes and Next step remain explicit
+actions; finishing a step then asks for the next step's cards by itself. Turning
 learning off retains the saved path and evidence. Changing profile, context or
 relationship invalidates affected operations; turning it back on cannot revive
 an old request. An originating checked path retains its answer/code gates even
 when the current approach changes to Explain.
+
+## Learning route, task order and the task page
+
+- A learning Work's overview first offers **Work out my route** (or Skip route).
+  It is one explicit request that only reads, asks a few `pair_ask` questions and
+  saves one proposal with `pair_route`. It cannot teach, write notes, start a task
+  or change participation; `pair_route` is refused in any other request.
+- Until the route is accepted or skipped every task is greyed and waits; opening
+  one only explains why and offers the two choices.
+- The proposal is a draft on the Work (the Plan stays learner-independent). The
+  review shows "What Pair heard" (the basis, one or two sentences to you), your
+  goals and, per task, **Learn** (you write it, listed as short pieces) or
+  **Build** (built for you), with Accept / Ask again / Skip held above the footer. Accept copies the goals in as explicit goals and
+  the focus/targets onto each task's context. A route proposed against an older
+  Plan revision cannot be accepted; "Plan changed · Update route" asks again.
+  Skipping keeps per-task scoping. Manage… can redo the route at any time.
+- Detailed paths are still built lazily when a task's learning starts. When the
+  accepted route has you write a task and you drive, that path must contain code
+  steps and end with one. With Model drives, steps are **Explain it back**
+  questions about the code the model wrote; **I'll write this one** hands a
+  single step to you without changing the profile. Setup and Options show a
+  nudge when Model drives and Learning On are chosen together.
+- Learning Work follows plan order: later, unbegun tasks wait (preview only) until
+  you **Skip ahead**. The Next card on the overview says Start learning, Start
+  task or Continue task; lifecycle actions live under Manage….
+- Each task is one page with a **Now** panel above the footer that always names
+  the one thing that moves learning on. Work mode (on the task's Steps page) and
+  Learn mode switch which requests the prompt sends (Learn and Work history stay
+  stored separately). Inside a step or card the footer only moves through the
+  lesson and goes Back; choosing another task or viewing the Plan starts from
+  the Tasks page.
+
+## Steps are cards
+
+Learning has three levels, each opened with Enter and left with Back:
+
+1. **The path** (`… › Tasks › Steps`): the task's steps as outlined tiles
+   (✓ done, ▶ now, ○ later; the right side says what each asks and how its check
+   went).
+2. **A step** (`… › Steps › Step 2`): its cards in reading order.
+   **Previous step** (`<`) and **Next step** (`>`) in the footer move between
+   the steps you have reached; later steps stay closed. Notes come
+   first, then the step's question (**Answer question**, or **Explain it back**
+   when Model drives) or the code you write (**Write the code**), then follow-up
+   notes indented under the card they came from.
+3. **A card** (`… › Step 2 › Card 3`): its whole markdown text with its own
+   conversation beside it. **Previous card** (`<`) and **Next card** (`>`) in
+   the footer move through the step's cards. Each card's text sits in a framed
+   box named for what it is (Note, Question, You write); a question's answers
+   and a code check's result sit in the same box. Typing while a card is open
+   asks about that card;
+   Pair answers there and improves the card in place (`pair_lesson revise`), so
+   later you only see its best version. A new card ("from your question on
+   card 3") appears only for a new code place or idea.
+
+By default the path and a step don't show a conversation (their tiles take the
+width) and a wide card shows its own thread beside it. Every Learning page has
+**Show conversation** / **Hide conversation** (`v`); once chosen it holds on
+every Learning page until you leave Pair or `/reload`, and typing a question
+shows it. The task's own conversation (starting questions, the path being made,
+asking to change the path) is there on the path and steps. While it is hidden,
+what Pair is doing for the task, or why its last request stopped, shows above
+**Now**. A card reopens scrolled to where you left it, unless Pair's width
+changed since (the text wraps differently, so it starts at the top). Each level opens on its topmost tile,
+outlined amber like every keyboard selection; what is still to do is marked ▶
+and named by **Now**, not by another outline colour.
+
+- The model saves a step as 1–3 note cards (`pair_lesson teach` with `notes`:
+  title, markdown body, optional `at` for real code). Moving through cards that
+  point at code highlights it in the editor in a temporary buffer/tab, released
+  when you move on; **Edit file** opens the real file and leaves it open.
+- Finishing a step asks for the next step's cards at once: **Next step** on a
+  reading step, **Submit answer** on a question (one attempt; the result and
+  feedback stay on the card), or a code check that passes and is revalidated.
+- A missed question is not retried. The next step is a review step inserted by
+  Pair: one note repairing the misconception and a fresh question on the same
+  idea. A missed review question does not add another.
+- A choice keeps the authority it was made under; a Plan, profile or task change
+  before Submit makes the submission refuse.
+- Once a code step's guidance exists, its card notes files you changed since the
+  guidance or the last check; nothing is checked on save.
+- Button order is the same everywhere: what moves the step on first, then actions
+  on this card, then navigation; footers end with Back.
 
 ## Existing journey mechanics, owned results
 
@@ -37,16 +121,33 @@ cannot replace another Work's state or overwrite unrelated newer fields.
 
 Question choices receive stable identities and are shuffled once. The answer key
 and feedback stay hidden until one genuine UI submission. The saved result and
-feedback precede a separate Continue; the model cannot submit or advance for you.
+feedback stay on the question card; the model cannot submit or advance for you.
 An incorrect answer is difficulty calling for repair, not a score or mastery.
-Repeated Submit/Continue or a reading-only Next cannot manufacture attempts or
+Repeated Submit or a reading-only Next step cannot manufacture attempts or
 reasoning. Reading steps are optional Explain practice, not checked assessment.
 
-A real code step links actual guidance to saved source. Check my changes captures
-the source and editor connection; the assessment tool supplies only a provisional
+A real code step links guidance pinned where you write (on code the model read,
+or line 1 of a file you have yet to create) with a short answer key the model
+writes when it links the step; the key is never shown to you. **Check my changes**
+is one lean model request: the card, its key, earlier feedback, what was said on
+the card since, and your saved files: the card's files plus every file git shows
+you changed since the step was written. It leaves the session's history out, has
+no context tools (billion-context's compress/acp_status), reads other code only
+when the verdict depends on it, saves one verdict and stops. The feedback opens the card's conversation: reply there to
+argue a result or ask for help, and when you ask the model to check, your saved
+code goes with the message so it can pass the step from the conversation. Asking
+never moves or rewrites the code card.
+
+Writing the next step starts with the files it builds on: up to three files this
+task's cards point to (the step's own, then earlier ones, including the code you
+wrote), each under 24 KB, with line numbers. Pair reads them for that request, so
+the model can pin notes on them without reading them again; it reads anything else
+it needs together in one turn. The request ends as soon as the step is ready (its
+question saved, its code card linked, or a reading step's cards taught), so no
+chat message repeats what the cards already say. The assessment tool supplies only a provisional
 result. Settlement rechecks the owning request, source and guidance before saving
-a result. A passing result still waits for explicit Next, which independently
-revalidates source and guidance. Cancellation, dirty/changed source, lost editor
+a result. A passing result then finishes the step only after source and guidance
+are revalidated again; if that fails, Next step stays available. Cancellation, dirty/changed source, lost editor
 capability, changed profile/context/path/Plan or stopped ownership cannot publish
 or reuse a stale pass. External waits do not hold the workspace mutation queue.
 
@@ -66,14 +167,9 @@ A delivery report records what the model delivered, not learner understanding.
 Assistance starts **unknown**; a correct answer or source pass never implies
 independent understanding.
 
-Ordinary **Check my changes** also leaves code authorship unknown. The optional
-**Identify contribution and check** action captures user/model/mixed/unknown
-attribution directly from you before checking. Mixed attribution needs a concrete
-learner contribution. The model cannot set this through assessment parameters.
-Only user-attributed code or mixed code with that contribution can support a
-learner-code memory proposal; model/unknown code cannot. Attribution remains a
-claim, not proof of independent assistance. Settled source outcomes remain local
-regardless of memory eligibility.
+**Check my changes** leaves code authorship unknown, and the model cannot set
+it through assessment parameters. Unknown-authored code cannot support a
+learner-code memory proposal. Settled source outcomes remain local.
 
 [Global memory](learning-memory.md) is separately opt-in. **Learning On never
 enables it.** Eligible proposals show the actual local evidence and exact compact

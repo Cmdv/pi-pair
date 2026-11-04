@@ -7,8 +7,9 @@ import { contentText } from "./core/conversation.ts";
 import { registerCommand } from "./command.ts";
 import { within } from "./effects.ts";
 import { landing } from "./permissions/path/target.ts";
-import { contract } from "./prompt.ts";
-import { CONTRACT, ENTRY, Shell } from "./shell.ts";
+import { brief, RULES } from "./prompt.ts";
+import { BRIEF, CONTRACT, ENTRY, Shell } from "./shell.ts";
+import type { Run } from "./run.ts";
 import { registerTools } from "./tools.ts";
 import { Permissions } from "./permissions/index.ts";
 import { previewProposal } from "./permissions/proposal.ts";
@@ -27,6 +28,17 @@ export default function (pi: ExtensionAPI) {
 	permissions.connect({ input: view.promptInput, preview: (_ctx, proposal, task, signal) => previewProposal(shell.editor, proposal, task, signal) });
 	registerCommand(pi, view, stopPair);
 	let otherPermissions = false;
+	/** The profile a request runs under: a switch to You drive applies at once, a switch to Model drives from the next request. */
+	const settingsFor = (ctx: ExtensionContext, run: Run) => { const live = shell.settings(ctx.cwd); return { ...live, driver: live.driver === "user" ? "user" as const : run.settings.driver }; };
+	/** A Work conversation (Work or Learn, per task) the session already holds from an earlier brief, unless Pi compacted it away. */
+	const talkOf = (run: Run) => run.scope.workId && (run.home.key === "work" || run.home.key === "learn") ? `${run.scope.workId}:${run.home.key}:${run.scope.task ?? ""}` : undefined;
+	const told = (ctx: ExtensionContext, talk?: string) => !!talk && ctx.sessionManager.buildContextEntries().some((entry) => entry.type === "custom_message" && entry.customType === BRIEF && (entry.details as { talk?: string } | undefined)?.talk === talk);
+	/** Written once as a request starts and kept in the session after its message, so every later call reuses the cache instead of paying for it again. */
+	function writeBrief(ctx: ExtensionContext, run: Run) {
+		const talk = talkOf(run);
+		run.brief = { text: brief(run, settingsFor(ctx, run), shell.contextFor(ctx.cwd, run, !told(ctx, talk))), stamp: Date.now() };
+		return { customType: BRIEF, content: run.brief.text, display: false, details: { run: run.id, stamp: run.brief.stamp, ...(talk ? { talk } : {}) } };
+	}
 	const unsubscribePermissions = pi.events.on("permissions:ready", () => { otherPermissions = true; });
 	function startPair(ctx: ExtensionContext) {
 		if (shell.active) return;
@@ -71,6 +83,15 @@ export default function (pi: ExtensionAPI) {
 		// Input precedes Pi's skill/template and image expansion; delivery is bound by id, not by the expanded words.
 		startingUser = event.messageType === "user" ? shell.runs.pending.find((run) => !run.custom)?.id : undefined;
 		if (shell.on || shell.runs.pending.length || shell.runs.serving) event.systemPromptOptions.selectedTools = pi.getActiveTools();
+		// The same rules for every request, so Pi sends them once and they stay cached; each request's own data is its brief.
+		(event.systemPromptOptions.sections ??= {}).pair = RULES;
+		const id = event.messageType === "custom" ? event.message.customType === ENTRY ? (event.message.details as { run?: number } | undefined)?.run : undefined : startingUser;
+		const run = id === undefined ? undefined : shell.runs.pending.find((item) => item.id === id);
+		if (!run || nativeChat(run) || run.codeCheck && run.purpose === "feedback") return;
+		await shell.supplyFiles(ctx.cwd, run).catch(() => undefined); // Without them the model reads the files itself.
+		if (!shell.active || generation !== shell.generation) return;
+		shell.claimFacts(run);
+		return { message: writeBrief(ctx, run) };
 	});
 	pi.on("input", async (event, ctx) => {
 		if (!shell.active) return;
@@ -82,8 +103,8 @@ export default function (pi: ExtensionAPI) {
 		try {
 			const run = queued ?? await shell.newRun(ctx.cwd, event.text, target, purpose, scope);
 			if (shell.refusal(ctx.cwd, run)) throw new Error(shell.refusal(ctx.cwd, run));
-			if (!ctx.isIdle() || shell.runs.pending.some((pending) => pending !== run && pending.open && !pending.queued)) { shell.queueInput(event.text, run, event.images); view.sent(target); return { action: "handled" as const }; }
-			run.queued = false; shell.route(target, run.scope); view.sent(target); sync(ctx);
+			if (!ctx.isIdle() || shell.runs.pending.some((pending) => pending !== run && pending.open && !pending.queued)) { shell.queueInput(event.text, run, event.images); view.sent(target, true); return { action: "handled" as const }; }
+			run.queued = false; shell.route(target, run.scope); view.sent(target, true); sync(ctx);
 		} catch (error) { view.error(error); return { action: "handled" as const }; }
 	});
 	pi.on("message_start", async (event, ctx) => {
@@ -93,6 +114,7 @@ export default function (pi: ExtensionAPI) {
 		const id = message.role === "custom" ? (message.details as { run?: number } | undefined)?.run : startingUser;
 		if (message.role === "user") startingUser = undefined;
 		const run = shell.runs.deliver({ id, text: "content" in message ? contentText(message.content) : "" });
+		if (run) run.entry = message.timestamp;
 		shell.runs.serve(run); shell.conversation.scope = run?.scope; if (run) await shell.delivered(ctx, run); sync(ctx);
 	});
 	pi.on("message_update", (event) => { if (shell.active) { shell.conversation.update(event.message); shell.changed(); } });
@@ -111,8 +133,16 @@ export default function (pi: ExtensionAPI) {
 	pi.on("context", (event, ctx) => {
 		const messages = event.messages.filter((message) => message.role !== "custom" || message.customType !== CONTRACT), run = shell.runs.serving;
 		if (!shell.active || !run || nativeChat(run)) return { messages };
-		const live = shell.settings(ctx.cwd), settings = { ...live, driver: live.driver === "user" ? "user" as const : run.settings.driver };
-		messages.push({ role: "custom", customType: CONTRACT, display: false, content: contract(run, settings, shell.contextFor(ctx.cwd, run)), timestamp: Date.now() });
+		// Check my changes carries all it needs in its contract; the session's history would only cost time and tokens.
+		if (run.codeCheck && run.purpose === "feedback") { const at = messages.findIndex((message) => message.role === "custom" && message.customType === ENTRY && (message.details as { run?: number } | undefined)?.run === run.id); if (at > 0) messages.splice(0, at); }
+		if (run.codeCheck && run.purpose === "feedback") { messages.push({ role: "custom", customType: CONTRACT, display: false, content: brief(run, settingsFor(ctx, run), shell.contextFor(ctx.cwd, run)), timestamp: Date.now() }); return { messages }; }
+		const stamp = run.brief?.stamp, kept = stamp !== undefined && messages.some((message) => message.role === "custom" && message.customType === BRIEF && (message.details as { stamp?: number } | undefined)?.stamp === stamp);
+		if (kept) return { messages };
+		// Never written (no run started for it) or compacted away: the same text goes back right after the request's message, or after the summary.
+		if (!run.brief) { shell.claimFacts(run); writeBrief(ctx, run); }
+		let at = messages.findLastIndex((message) => message.timestamp === run.entry && (message.role === "user" || message.role === "custom" && message.customType === ENTRY));
+		if (at < 0) at = messages.findLastIndex((message) => message.role === "compactionSummary");
+		messages.splice(at < 0 ? messages.length : at + 1, 0, { role: "custom", customType: CONTRACT, display: false, content: run.brief!.text, timestamp: run.brief!.stamp });
 		return { messages };
 	});
 	pi.on("tool_call", (event, ctx) => permissions.authorize(event, ctx));
@@ -124,7 +154,7 @@ export default function (pi: ExtensionAPI) {
 		const content = state === false ? event.content : [{ type: "text" as const, text: `Pair: ${state ? `${path} has unsaved changes in the editor` : `could not check the editor for unsaved changes to ${path}`}; this is the saved file.` }, ...event.content];
 		return { content: await withLineCount(target, content) ?? content };
 	});
-	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = await shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run.home); sync(ctx); shell.next(ctx); });
+	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = await shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run.home); sync(ctx); await shell.advancePassed(ctx); shell.next(ctx); });
 	pi.on("model_select", (event) => { if (shell.active && event.source !== "restore") shell.conversation.event(`Model · ${event.model.provider}/${event.model.id}`); });
 	pi.on("session_compact", () => { if (shell.active) shell.conversation.event("Context compacted"); });
 }

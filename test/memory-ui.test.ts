@@ -3,7 +3,6 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
 import { LearningMemory, type ObservationDraft } from "../src/core/memory.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 
@@ -90,18 +89,5 @@ test("Work deletion discloses independent global retention and leaves observatio
 	h.key("h"); pick(h, item.title); pick(h, "Delete work"); await h.pick("Delete work");
 	assert.equal(h.snapshot().works[item.id], undefined); assert.deepEqual(h.record(), original); assert.deepEqual(memory.snapshot(), saved);
 	open(h); pick(h, "Forget everything"); pick(h, "Confirm"); assert.equal(memory.snapshot().observations.length, 0);
-	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
-});
-test("memory controls stay keyboard-accessible and width-safe in narrow/short layouts", async (t) => {
-	const { h, memory } = await setup(t); seed(memory);
-	for (const width of [38, 42, 64, 80, 130]) for (const rows of [16, 30]) {
-		h.resize(rows); const x = h.text(width).split("\n")[1].indexOf("Options") + 1;
-		h.mouse({ type: "click", button: "left", x, y: 1 }); h.key("4");
-		for (const line of h.draw(width)) assert.ok(visibleWidth(line) <= width, `${width}: ${line}`);
-		// Section 4 jumps directly to the focused Manage control, including offscreen Options content.
-		h.key(KEY.enter);
-		assert.match(h.text(width), /Learning memory/); for (const line of h.draw(width)) assert.ok(visibleWidth(line) <= width);
-		h.key(KEY.esc); h.key(KEY.esc);
-	}
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

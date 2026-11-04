@@ -44,26 +44,34 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	const reason = async (text = "Assignment rebinds a name, rather than mutating its previous value.") => {
 		const historyId = randomUUID(); await save((w) => appendHistory(w, { id: historyId, task, time: 1, channel: "learn", kind: "message", who: "You", text }) as store.WorkView); return historyId;
 	};
-	return { ...env, h, id, task, profile, work, record, path, step, save, reason };
+	// Learning opens one level at a time: the path's current step, then the card that needs the user.
+	const go = (...labels: string[]) => { for (const label of labels) if (h.text().includes(label)) h.click(label, true); h.draw(); };
+	const answer = () => go("Next step", "Open step", profile.driver === "model" ? "Explain it back" : "Answer question");
+	const code = () => go("Open step", "Write the code");
+	return { ...env, h, id, task, profile, work, record, path, step, save, reason, answer, code, go };
 }
 export type Learning = Awaited<ReturnType<typeof learning>>;
 export async function open(h: Harness, id: string) { await h.command(`/pair:start --session ${JSON.stringify({ id })}`); h.key(KEY.focus); h.key("w"); h.key("l"); }
-export async function prepare(e: Learning, expectation: StepDraft["expectation"] = "answer", question = true) {
+export async function prepare(e: Learning, expectation: StepDraft["expectation"] = "answer", question = true, start?: Record<string, string | null>) {
 	const evidence = await e.reason();
 	await e.save((w) => planPath(w, e.task, 0, "Apply the actual binding distinction", [evidence], [{ title: "Predict assignment", expectation }, { title: "Explain the repair", expectation: "answer" }]) as store.WorkView);
-	await e.save((w) => teachStep(w, e.task, 1, e.step().id, "Assignment changes the left-hand binding. Predict the result and explain why.") as store.WorkView);
+	await e.save((w) => teachStep(w, e.task, 1, e.step().id, [{ title: "Assignment rebinds", body: "Assignment changes the left-hand binding. Predict the result and explain why." }]) as store.WorkView);
 	if (expectation === "answer" && question) await e.save((w) => questionStep(w, e.task, 2, e.step().id, draft) as store.WorkView);
 	if (expectation === "code") {
 		const id = randomUUID(), at = { path: "a.txt", start_line: 1, end_line: 1 }, bytes = Buffer.from(e.h.read("a.txt"));
 		await e.save((w) => appendHistory({ ...w, notes: addNote(w.notes, { id, task: e.task, kind: "guidance", ...at, text: "Apply the distinction and handle the edge case.", files: [at.path], baselines: { [at.path]: sha256(bytes) }, code: codeChunk(at, bytes, sha256(bytes)) }).notes }, { id: randomUUID(), time: 2, task: e.task, step: e.step().id, channel: "learn", kind: "note", who: "Model", note: id, text: "Apply the distinction and handle the edge case." }) as store.WorkView);
-		await e.save((w) => linkCode(w, e.task, 2, e.step().id, id) as store.WorkView);
+		await e.save((w) => linkCode(w, e.task, 2, e.step().id, id, ["Changes one binding and keeps the other."], start) as store.WorkView);
 	}
 }
 export async function submit(e: Learning, correct = true) {
-	const check = e.step().check!, option = check.options.find((option) => (option.id === check.correct) === correct)!;
-	e.h.key("q"); e.h.click(`○ ${option.text}`); assert.equal(e.step().check!.attempt, undefined);
-	e.h.click("Submit answer", true); await until(() => !!e.step().check!.attempt, "saved answer"); await e.h.turn();
+	const id = e.step().id, check = e.step().check!, option = check.options.find((option) => (option.id === check.correct) === correct)!;
+	const saved = () => e.path()!.steps.find((step) => step.id === id)!.check!;
+	e.answer(); e.h.click(`○ ${option.text}`); assert.equal(saved().attempt, undefined);
+	e.h.click("Submit answer", true); await until(() => !!saved().attempt, "saved answer"); await e.h.turn();
+	return saved();
 }
+/** An assessment ends its request; a companion call keeps the loop going so a test can hold the check between its result and settlement. */
+export const held = (passed = true) => [...assess(passed), call("hold", "read", { path: "a.txt" })];
 export const assess = (passed = true, id = "assess") => [call(id, "pair_lesson", { action: "assess", passed, feedback: passed ? "The saved artifact applies the distinction." : "Repair the edge case before continuing." })];
 export async function choose(h: Harness, index: number) { await until(() => h.text().includes("? questions"), "review prompt"); h.key("?"); for (let i = 0; i < index; i++) h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); }
 export async function sibling(e: Learning, driver: Profile["driver"] = "model") {

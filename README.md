@@ -7,12 +7,12 @@ another chat, learning or permission frontend.
 
 ## Install
 
-This checkout targets **Pi 1.4.0** and **Node.js 22.19+**. SDK dependencies are pinned
-to 1.4.0. See the [acceptance record](docs/acceptance.md) for actual runtimes and
+This checkout targets **Pi 1.5.0** and **Node.js 22.19+**. SDK dependencies are pinned
+to 1.5.0. See the [acceptance record](docs/acceptance.md) for actual runtimes and
 results; automated tests do not establish live terminal/model/editor acceptance.
 
 ```sh
-npm install -g @earendil-works/pi-coding-agent@1.4.0
+npm install -g @earendil-works/pi-coding-agent@1.5.0
 pi
 # Configure your provider in Pi, for example with /login.
 ```
@@ -166,8 +166,8 @@ that would revoke their authority can commit.
 by default. Learning On does not enable it. Either-driver teaching can propose a
 compact observation from actual local reasoning, a submitted question or an
 eligible settled learner-code result. Reject is first; only your reviewed
-**Save observation** writes globally. Code authorship defaults unknown; explicit
-user/mixed contribution attribution is required for eligible learner-code evidence.
+**Save observation** writes globally. Checked code stays unknown-authored, so a
+code check alone never becomes learner-code evidence.
 Model code/reports cannot become independent learner achievement.
 
 Recall is one grounded exact concept/context query per request, at most six dated

@@ -123,6 +123,15 @@ text while composing or answering a Pi dialog."
     (unless (fboundp 'ghostel--new)
       (user-error "Ghostel native module is not ready; run M-x ghostel-download-module or M-x ghostel-module-compile, then retry M-x pi-pair"))))
 
+(defun pi-pair-terminal--environment (environment bridge)
+  "ENVIRONMENT with BRIDGE's launch variables, as a fresh list."
+  (with-temp-buffer
+    (let ((process-environment (copy-sequence environment)))
+      (setenv "PI_PAIR_EDITOR" nil)
+      (setenv "PI_PAIR_BRIDGE_ENDPOINT" (pi-pair-bridge-endpoint bridge))
+      (setenv "PI_PAIR_BRIDGE_TOKEN" (pi-pair-bridge-token bridge))
+      process-environment)))
+
 ;;;###autoload
 (defun pi-pair (&optional directory)
   "Launch Pi in a fresh Ghostel terminal for DIRECTORY or the current project.
@@ -135,7 +144,10 @@ only displays source, snapshots and unsaved-buffer state."
   (let* ((project (and (not directory) (project-current nil)))
          (root (or directory (and project (project-root project)) default-directory))
          (program (executable-find (substitute-in-file-name pi-pair-command)))
-         (process-environment (copy-sequence process-environment))
+         ;; The caller's environment (it may be buffer-local, as direnv makes
+         ;; it). Never let-bind it here: launching from a Pair terminal binds
+         ;; that buffer's local value, which the new terminal cannot see.
+         (environment (copy-sequence process-environment))
          (source (or pi-pair-terminal--source (current-buffer)))
          buffer bridge started)
     (when (file-remote-p root) (user-error "Pair needs a local project"))
@@ -147,16 +159,16 @@ only displays source, snapshots and unsaved-buffer state."
         (progn
           (setq buffer (generate-new-buffer (format "*Pair %s*" (file-name-nondirectory (directory-file-name root)))))
           (setq bridge (pi-pair-bridge-start root buffer))
-          (setenv "PI_PAIR_EDITOR" nil)
-          (setenv "PI_PAIR_BRIDGE_ENDPOINT" (pi-pair-bridge-endpoint bridge))
-          (setenv "PI_PAIR_BRIDGE_TOKEN" (pi-pair-bridge-token bridge))
+          (setq environment (pi-pair-terminal--environment environment bridge))
           (with-current-buffer buffer (setq default-directory root))
           (pop-to-buffer buffer)
-          (ghostel-exec buffer program (cons "--pair" pi-pair-arguments) `((kind . pi-pair) (root . ,root)))
+          (with-current-buffer buffer
+            (let ((process-environment environment))
+              (ghostel-exec buffer program (cons "--pair" pi-pair-arguments) `((kind . pi-pair) (root . ,root)))))
           (with-current-buffer buffer
             (setq-local pi-pair-terminal--bridge bridge)
             (setq-local pi-pair-terminal--source source)
-            (setq-local process-environment (copy-sequence process-environment))
+            (setq-local process-environment environment)
             (add-hook 'kill-buffer-hook #'pi-pair-terminal--stop nil t))
           (setq started t)
           buffer)

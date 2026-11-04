@@ -12,6 +12,9 @@
 (defvar-local pi-pair-code--preview-args nil)
 (defvar-local pi-pair-code--preview-index 0)
 (defvar-local pi-pair-code--owner nil)
+(defvar-local pi-pair-code--temporary nil
+  "(BUFFER . TICK) for buffers Pair opened only to highlight a note.
+They close when the highlight moves on, unless edited or opened with Edit file.")
 
 (defun pi-pair-code--get (object key) (alist-get key object nil nil #'equal))
 (defun pi-pair-code--keys (value keys)
@@ -41,7 +44,7 @@
 
 (defun pi-pair-code-reset ()
   "Clear only the code views owned by the current terminal."
-  (pi-pair-code--clear) (pi-pair-code--close))
+  (pi-pair-code--clear) (pi-pair-code--release) (pi-pair-code--close))
 
 (defun pi-pair-code--display (buffer &optional position)
   (save-current-buffer
@@ -50,13 +53,30 @@
                                             (inhibit-same-window . t)))))
         (when (and window position) (set-window-point window position))))))
 
-(defun pi-pair-code--visit (path)
+(defun pi-pair-code--visit (path &optional temporary)
   (let* ((enable-local-eval nil) (enable-local-variables :safe)
-         (buffer (or (find-buffer-visiting path) (find-file-noselect path))))
+         (existing (find-buffer-visiting path))
+         (buffer (or existing (find-file-noselect path))))
+    (when (and temporary (not existing))
+      (push (cons buffer (buffer-chars-modified-tick buffer)) pi-pair-code--temporary))
     (with-current-buffer buffer
       (when (and (not (buffer-modified-p)) (file-exists-p path) (not (verify-visited-file-modtime buffer)))
         (revert-buffer t t t)))
     buffer))
+
+(defun pi-pair-code--release (&optional keep)
+  "Close highlight-only buffers that are not in KEEP.
+A buffer the user edited since Pair opened it stays open and becomes theirs."
+  (setq pi-pair-code--temporary
+        (cl-remove-if-not
+         (lambda (entry)
+           (let ((buffer (car entry)))
+             (cond ((not (buffer-live-p buffer)) nil)
+                   ((memq buffer keep) t)
+                   ((or (buffer-modified-p buffer)
+                        (/= (cdr entry) (buffer-chars-modified-tick buffer))) nil)
+                   (t (kill-buffer buffer) nil))))
+         pi-pair-code--temporary)))
 
 (defun pi-pair-code--buffers (root args)
   (let ((paths (pi-pair-code--get args 'paths)))
@@ -75,7 +95,7 @@
               (append paths nil)))))))
 
 (defun pi-pair-code--show (root args)
-  (let ((ranges (pi-pair-code--get args 'ranges)) prepared overlays)
+  (let ((ranges (pi-pair-code--get args 'ranges)) prepared overlays shown)
     (unless (and (pi-pair-code--keys args '(ranges)) (vectorp ranges) (> (length ranges) 0)) (error "Invalid ranges"))
     (dolist (range (append ranges nil))
       (let ((start (pi-pair-code--get range 'start_line)) (end (pi-pair-code--get range 'end_line)))
@@ -86,7 +106,8 @@
         (progn
           (dolist (range (nreverse prepared))
             (pcase-let ((`(,path ,start ,end) range))
-              (let ((buffer (pi-pair-code--visit path)))
+              (let ((buffer (pi-pair-code--visit path t)))
+                (push buffer shown)
                 (with-current-buffer buffer
                   (save-excursion
                     (goto-char (point-min)) (forward-line (1- start))
@@ -96,7 +117,8 @@
                       (push overlay overlays)
                       (pi-pair-code--display buffer begin)))))))
           (pi-pair-code--clear)
-          (setq pi-pair-code--overlays overlays overlays nil))
+          (setq pi-pair-code--overlays overlays overlays nil)
+          (pi-pair-code--release shown))
       (mapc #'delete-overlay overlays)))
   '((ok . t)))
 
@@ -109,6 +131,7 @@
     (let* ((path (pi-pair-code--path root (pi-pair-code--get args 'path)))
            (_ (unless (file-regular-p path) (error "The source file is unavailable on disk")))
            (buffer (pi-pair-code--visit path))
+           (_ (setq pi-pair-code--temporary (assq-delete-all buffer pi-pair-code--temporary)))
            (position (with-current-buffer buffer
                        (save-restriction
                          (widen)
@@ -201,7 +224,7 @@
      (pi-pair-code--display (pi-pair-code--visit (pi-pair-code--path root (pi-pair-code--get args 'path)))) '((ok . t)))
     ("clear"
      (unless (and (pi-pair-code--keys args '(all)) (eq (pi-pair-code--get args 'all) t)) (error "Invalid clear"))
-     (pi-pair-code--clear)
+     (pi-pair-code--clear) (pi-pair-code--release)
      '((ok . t)))
     ("diff" (pi-pair-code--diff root args))
     ("diff_close" (unless (and (pi-pair-code--keys args '(id)) (pi-pair-code--uuid-p (pi-pair-code--get args 'id))) (error "Invalid diff_close"))

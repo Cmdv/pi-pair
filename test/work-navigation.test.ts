@@ -8,13 +8,13 @@ const report = { status: "implemented", summary: "Delivery is implemented, not a
 test("linked Work creation retains canonical Plan identity and never starts a request", async (t) => {
 	const h = await harness(t, { place: "plan" }), original = h.plan();
 	h.state.editorText = "Keep this unsent draft"; h.click("Start work");
-	// Existing setup is reused; Task 4 owns its unified presentation.
-	assert.match(h.text(), /Name|name/);
-	h.key("Delivery B");
-	h.click("Continue to profile"); await h.pick("Create Work");
+	assert.match(h.text(), /New work · Profile/); assert.match(h.text(), /Driving/); assert.match(h.text(), /Learning/); assert.match(h.text(), /Test style/);
+	assert.doesNotMatch(h.text(), /Work name|Continue to profile|Back to name|Suggested|Model pauses|Run tests/);
+	h.click("You drive"); h.click("On"); h.click("With changes"); await h.pick("Create Work");
 	await h.turn();
 	const state = h.snapshot(), works = Object.values(state.works);
-	assert.equal(works.length, 1); assert.notEqual(works[0].id, h.planId); assert.equal(works[0].planId, h.planId);
+	assert.equal(works.length, 1); assert.notEqual(works[0].id, h.planId); assert.equal(works[0].planId, h.planId); assert.equal(works[0].title, original.title);
+	assert.equal(works[0].profile.driver, "user"); assert.equal(works[0].profile.learning.enabled, true); assert.equal(works[0].profile.create, "with"); assert.deepEqual(works[0].learningGoals, []);
 	assert.deepEqual(h.plan().tasks, original.tasks); assert.equal(!!h.plan().closed, false);
 	assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "Keep this unsent draft");
 });
@@ -41,7 +41,7 @@ test("report, canonical acceptance and Work delivery finish are three distinct a
 
 for (const choice of ["keep", "escape", "close"] as const) test(`Finish work offers separate Plan closure: ${choice}`, async (t) => {
 	const h = await harness(t, { overview: true }), sibling = await h.edit(async (storage) => (await storage.createWork({ title: "Open sibling", plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value);
-	await h.pick("Finish work");
+	h.click("Manage…"); await h.pick("Finish work");
 	const text = h.text().replace(/[│\s]+/g, " "); assert.match(text, /Close Plan separately/); assert.match(text, /Unfinished canonical tasks: 1: First, 2: Second/); assert.match(text, /Open sibling/);
 	assert.equal(h.record().status, "finished"); assert.equal(!!h.plan().closed, false);
 	if (choice === "keep") h.key(KEY.enter); else if (choice === "escape") h.key(KEY.esc); else await h.pick("Close Plan", true);
@@ -61,6 +61,9 @@ test("closing the Plan requires a fresh explicit reopen before linked implementa
 
 test("task cards remain bounded; keyboard entry never sends a model turn", async (t) => {
 	const h = await harness(t, { overview: true });
-	for (const width of [38, 64, 130]) for (const rows of [12, 30]) { h.resize(rows); const lines = h.draw(width); assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width)); assert.match(lines.map(stripTerminalSequences).at(-1)!, /Back/); }
+	for (const width of [38, 64, 130]) for (const rows of [12, 30]) {
+		h.resize(rows); const lines = h.draw(width), text = lines.map(stripTerminalSequences);
+		assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width)); assert.match(text.at(-1)!, /Back/);
+	}
 	h.resize(48); h.text(); h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0); assert.ok(Object.values(h.work().progress).every((progress) => !progress.started));
 });

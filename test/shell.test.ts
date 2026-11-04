@@ -83,7 +83,7 @@ test("browsing while a reply streams never moves the page back; its home is mark
 	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")), false);
 });
 
-test("outlining keeps its intent across task saves while plan context stays live; the next request is discussion", async (t) => {
+test("outlining keeps its brief across task saves, whose results confirm them; the next request is discussion", async (t) => {
 	const h = await harness(t, { seed: false });
 	h.click("New plan");
 	for (const ch of "New design") h.key(ch);
@@ -106,11 +106,8 @@ test("outlining keeps its intent across task saves while plan context stays live
 	assert.ok(plan.tasks.every((task) => !task.brief && !task.approved));
 	const [initial, ...continuations] = h.state.contracts;
 	assert.equal(continuations.length, 4);
-	for (const next of continuations) {
-		assert.equal(next.split("\n")[0], initial.split("\n")[0], "saving task names or details must not change the request's job");
-		assert.ok(next.includes(plan.goal), "the current saved goal still reaches the model");
-		assert.ok(next.includes("1: First") && next.includes("2: Second"), "the current task list still reaches the model");
-	}
+	for (const next of continuations) assert.equal(next, initial, "saves never rewrite or re-send the request's brief");
+	assert.match(textOf(h.result("names")), /Saved the goal and task list/); assert.match(textOf(h.result("first")), /Saved task 1/);
 	const job = (contract: string) => contract.split("\n")[0].replace(/^Pair request \d+: /, "");
 	await h.say("Discuss the existing plan");
 	assert.notEqual(job(h.state.contracts.at(-1)!), job(initial), "a later request does not inherit the outline job");

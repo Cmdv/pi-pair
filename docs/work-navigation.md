@@ -77,6 +77,17 @@ viewport and clamps at its ends rather than moving focus or wrapping the collect
 Plan/task views stack at narrow widths. Their native copy maps include dialogue only,
 not controls; stacking does not turn the whole page into a chat keyboard target.
 
+A task page has four zones: step bar, notes, conversation and footer. On wide
+pages Tab/Shift+Tab moves between zones and each zone remembers its selection.
+Pages open on their topmost box (the first task card, step, card or note; the
+main button only when there is none), and keyboard focus is an amber outline on
+every box. Back lands on the box you came from. One click selects a note (the
+editor highlights it) and a second click opens it.
+Shortcut letters are part of their label and shown in red (Notes and All
+notes on a Work-mode task page, Choose task); a Learning card's footer starts
+with `<` Previous card and `>` Next card (a step's with `<` Previous step and
+`>` Next step), and those pages offer only Back besides; narrow pages stack the zones and keep the step bar above the footer.
+
 ## Automated validation and limits
 
 Relevant tests passed across targeted local runs:

@@ -14,7 +14,19 @@ export const MAX_WORK_TITLE = 40;
 export type Entry = { id: string; kind: "plan" | "work"; title: string; created: string; changed: string; open: boolean; note: string; onPlan: boolean; planId?: string; planTitle?: string; sessions: string[]; used?: boolean; status?: WorkRecord["status"]; learning?: boolean; hasPath?: boolean; profile?: Profile; taskTotal?: number; acceptedTotal?: number; linkedCount?: number };
 export type WorkView = Work & { origin?: { record: WorkRecord; contextId: string } };
 export const repository = (cwd: string) => new WorkspaceStore(cwd);
-export const snapshot = (cwd: string) => repository(cwd).inspect();
+/** One painted frame reads the saved workspace once. A frame is synchronous, so nothing can be saved part-way through it;
+ * pages may call these helpers many times while drawing and must treat what they get as read-only. Outside a frame every read is fresh. */
+let frame: Map<string, Workspace | undefined> | undefined;
+export function painting<T>(paint: () => T): T {
+	if (frame) return paint();
+	frame = new Map();
+	try { return paint(); } finally { frame = undefined; }
+}
+export const snapshot = (cwd: string): Workspace | undefined => {
+	if (!frame) return repository(cwd).inspect();
+	if (!frame.has(cwd)) frame.set(cwd, repository(cwd).inspect());
+	return frame.get(cwd);
+};
 export function entries(cwd: string): Entry[] {
 	const state = snapshot(cwd); if (!state) return [];
 	return [...Object.values(state.plans).map((plan): Entry => {
@@ -38,9 +50,17 @@ export const defaults = (cwd: string) => settingsOf(snapshot(cwd)?.defaults.prof
 export const contextTask = (context: LocalContext) => context.binding.kind === "plan-task" ? context.binding.taskId : undefined;
 export function loadWork(cwd: string, id: string, contextId?: string): WorkView {
 	const state = snapshot(cwd); if (state?.plans[id]) return emptyWork(defaults(cwd)); // Read-only Plan presentation, never a default Work record.
-	return projectWork(workRecord(cwd, id), contextId);
+	const record = workRecord(cwd, id), plan = record.planId ? state?.plans[record.planId] : undefined;
+	return projectWork(record, contextId, plan);
 }
-export function projectWork(record: WorkRecord, contextId = record.selectedContextId): WorkView {
+/** The learning goal names what is learnt: explicit goals, then intent, then the linked task and Plan goal; the title is the last resort. */
+export function goalOf(record: WorkRecord, context: LocalContext, plan?: PlanRecord): string {
+	const goals = record.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text).join("; ");
+	if (goals || record.intent) return goals || record.intent!;
+	const binding = context.binding, task = binding.kind === "plan-task" ? plan?.tasks.find((item) => item.id === binding.taskId)?.name : binding.kind === "historical-task" ? binding.taskTitle : undefined;
+	return [task, plan?.goal].filter(Boolean).join(" · ") || record.title;
+}
+export function projectWork(record: WorkRecord, contextId = record.selectedContextId, plan?: PlanRecord): WorkView {
 	const context = record.contexts[contextId]; if (!context) throw new Error("This context is not owned by the Work.");
 	const task = contextTask(context), scope = task ? { task } : {}, key = task ?? WORK_TASK;
 	const notes = Object.fromEntries(Object.values(record.notes).filter((note) => note.contextId === context.id).map(({ workId: _workId, contextId: _contextId, pathId: _pathId, step: _step, ...note }) => [note.id, { ...note, ...scope }]));
@@ -48,7 +68,7 @@ export function projectWork(record: WorkRecord, contextId = record.selectedConte
 	const path = context.path, journey = path && (({ id: _id, workId: _workId, contextId: _contextId, approach: _approach, ...journey }) => ({ ...journey, evidence: path.evidence.map((id) => record.evidence[id].historyId) }))(path);
 	return { ...emptyWork(settingsOf(record.profile)), origin: { record, contextId: context.id }, styleChosen: true, ...(task ? { selection: task } : {}), notes, history, tracked: record.tracked,
 		progress: { [key]: context.progress === "idle" ? {} : { started: true, outcome: context.progress === "handed-back" || context.progress === "finished" ? "ready" : "paused" } },
-		...(record.profile.learning.enabled || journey ? { lesson: { goal: record.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text).join("; ") || record.intent || record.title, depth: (path?.approach ?? record.profile.learning.approach) === "checked" ? "deep" : "lesson", ...(journey ? { paths: { [task ?? "0"]: journey } } : {}) } } : {}) };
+		...(record.profile.learning.enabled || journey ? { lesson: { goal: goalOf(record, context, plan), depth: (path?.approach ?? record.profile.learning.approach) === "checked" ? "deep" : "lesson", ...(journey ? { paths: { [task ?? "0"]: journey } } : {}) } } : {}) };
 }
 /** Convert only changed local fields into owned deltas. Never publish the presentation or recapture its authority. */
 export type CodeAttribution = { authorship: "user" | "model" | "mixed" | "unknown"; contribution?: string };

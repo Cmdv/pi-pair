@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { addTasks, checkPlan, markdown, newPlan, stateOf, workable, writeTask } from "../src/core/plan.ts";
-import { defaultSettings } from "../src/core/settings.ts";
 import { Shell } from "../src/shell.ts";
 import { WAVE } from "../src/view/paint.ts";
 import { taskStatus } from "../src/view/plan.ts";
@@ -52,19 +51,19 @@ test("outline cards animate independently, become readable after each save, and 
 	const requesting = h.session.prompt("Outline the requested flow explicitly");
 	try {
 		await first.entered;
-		assert.equal(h.result("names").isError, false); assert.match(h.text(), /0 drafted/); assert.match(h.text(), /0 of 2 approved/);
+		assert.equal(h.result("names").isError, false); assert.equal((h.text().match(/drafting/g) ?? []).length, 2); assert.match(h.text(), /0 of 2 approved/);
 		assert.ok(WAVE.some((glyph) => h.text().includes(glyph)));
 		const before = h.text(), renders = h.state.renders;
 		await new Promise((resolve) => setTimeout(resolve, 160));
 		assert.ok(h.state.renders > renders); assert.notEqual(h.text(), before);
 		first.release(); await second.entered;
-		assert.equal(h.result("first-draft").isError, false); assert.match(h.text(), /1 drafted/); assert.match(h.text(), /0 of 2 approved/);
+		assert.equal(h.result("first-draft").isError, false); assert.equal((h.text().match(/ready to discuss/g) ?? []).length, 1); assert.match(h.text(), /0 of 2 approved/);
 		h.click("1  First"); assert.match(h.text(), /ready to discuss/); assert.match(h.text(), /The first saved outcome/);
 		h.key("b"); assert.ok(WAVE.some((glyph) => h.text().includes(glyph)), "unfinished card keeps animating while the first is readable");
 		second.release(); await finish.entered;
-		assert.equal(h.result("second-draft").isError, false); assert.match(h.text(), /2 drafted/);
+		assert.equal(h.result("second-draft").isError, false); assert.equal((h.text().match(/ready to discuss/g) ?? []).length, 2);
 		assert.match(h.text(), /0 of 2 approved/); assert.match(h.text(), /░{10}/);
-		assert.match(h.text(), /0 ready to work/); assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)));
+		assert.doesNotMatch(h.text(), /Start work|✓ task approved/); assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)));
 		assert.equal(h.dialogText(), "", "Pair tools do not show permission prompts even with deny rules");
 	} finally { first.release(); second.release(); await h.session.abort(); await requesting; await h.turn(); }
 	h.click("1  First"); assert.match(h.text(), /ready to discuss/); assert.doesNotMatch(h.text(), /waiting for draft/);

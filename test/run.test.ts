@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultSettings } from "../src/core/settings.ts";
-import { Runs } from "../src/run.ts";
+import { Runs, type Run } from "../src/run.ts";
 import { refusal } from "../src/permissions/authority.ts";
 
 const settings = defaultSettings();
@@ -43,6 +43,10 @@ test("one refused call does not disable the rest, and live who-writes changes on
 	assert.equal(refusal(chat, "edit", "user"), undefined);
 	assert.equal(refusal(chat, "compress", "user"), undefined);
 	assert.equal(refusal(chat, "pair_ask", "user"), undefined);
+	// Context tools stay available everywhere except Check my changes, whose few messages have nothing to fold.
+	const check = Object.assign(runs.create("feedback", "x", {}, settings), { codeCheck: {} as NonNullable<Run["codeCheck"]> }), card = runs.create("guide", "x", { card: "c" }, settings);
+	for (const tool of ["compress", "acp_status"]) { assert.match(refusal(check, tool, "user", true)!, /no context to manage/); assert.equal(refusal(card, tool, "user", true), undefined); }
+	assert.equal(refusal(check, "read", "user"), undefined); assert.equal(refusal(check, "pair_lesson", "user"), undefined);
 	chat.close(); assert.match(refusal(chat, "edit", "model")!, /ended/);
 });
 

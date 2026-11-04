@@ -8,13 +8,22 @@ export function activateCompanion(vscode: typeof VSCode, context: VSCode.Extensi
 	const report = (error: unknown) => void vscode.window.showErrorMessage(`Pi Pair: ${(error as Error).message}`);
 	void Promise.resolve(closeStaleDiffTabs(vscode)).catch(report);
 	const launches = new Map<VSCode.Terminal, VSCode.Disposable>();
-	const activeTerminal = () => vscode.commands.executeCommand("setContext", "piPair.terminal", !!vscode.window.activeTerminal && launches.has(vscode.window.activeTerminal));
+	const activeTerminal = () => {
+		void vscode.commands.executeCommand("setContext", "piPair.running", launches.size > 0);
+		return vscode.commands.executeCommand("setContext", "piPair.terminal", !!vscode.window.activeTerminal && launches.has(vscode.window.activeTerminal));
+	};
 	void activeTerminal();
 	const lifetime = new AbortController(), presentation = presentationMethods(vscode);
 	context.subscriptions.push(
 		presentation,
 		vscode.commands.registerCommand("piPair.dismissShow", () => presentation.dismissShow().catch(report)),
 		vscode.window.onDidChangeActiveTerminal(() => { void activeTerminal(); }),
+		// The editor half of the edit/check loop: jump back to Pair after saving. It only moves focus; it sends Pair nothing.
+		vscode.commands.registerCommand("piPair.focus", () => {
+			const terminal = [...launches.keys()].at(-1);
+			if (!terminal) return report(new Error("Start Pi Pair first."));
+			terminal.show(false);
+		}),
 		vscode.commands.registerCommand("piPair.start", async () => {
 			// Optional settings offers must never delay or abort the actual launch.
 			void promptOptionAsMeta(vscode, context.globalState).catch(report);

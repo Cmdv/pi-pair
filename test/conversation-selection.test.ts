@@ -69,7 +69,7 @@ for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} 
 		for (const width of [42, 80, 130]) {
 			const { box, lines } = snapshot(width);
 			assert.ok(box, "the actual Pair frame has a selectable conversation");
-			assert.equal(box.rect.y, 3); assert.ok(box.rect.y + box.rect.height < lines.length, "selection ends before the fixed footer");
+			assert.ok(box.rect.y >= 3, "selection starts below Pair's header and any pinned heading"); assert.ok(box.rect.y + box.rect.height < lines.length, "selection ends before the fixed footer");
 			assert.match(box.scrollContentLines.join("\n"), /Paragraph 0[\s\S]*\|/);
 			assert.doesNotMatch(box.scrollContentLines.join("\n"), /▐|Choose task|View plan|Send answers/);
 			for (let row = 0; row < box.rect.height; row++) {

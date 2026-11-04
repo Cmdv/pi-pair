@@ -1,42 +1,67 @@
 /** One persisted Work profile, shared by setup and explicitly scoped Options. */
 import { effectiveRun, type Profile } from "../core/settings.ts";
 import { isOn, type Ctx } from "./state.ts";
-import { W, wrap, fitTo } from "./paint.ts";
-import { Sheet, chip } from "./shared.ts";
+import { fitTo, safeText, W, wrap } from "./paint.ts";
+import { Sheet } from "./shared.ts";
 export type ProfileTarget = { kind: "work"; workId: string; revision: number } | { kind: "defaults"; revision: number };
 export const approachLabel = (approach: Profile["learning"]["approach"]) => approach === "explain" ? "Explain as we go" : "Teach, practise and check";
-export function profileSections(c: Ctx, profile: Profile, update: (change: Partial<Profile>) => void, focused?: number): { pairing: Sheet; tests: Sheet } {
+/** Shown when the model writes while Learning is On: allowed, with a nudge. */
+export const NUDGE = "Bold move. Watching someone else lift won't build your muscles.";
+export function profileSections(c: Ctx, profile: Profile, update: (change: Partial<Profile>) => void, focused?: number, compact = false): { pairing: Sheet; tests: Sheet } {
 	const pairing = new Sheet(), tests = new Sheet(); let index = 0;
 	const row = (sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string) => {
 		setting(c, sheet, label, id, values, chosen, set, note, focused === undefined ? undefined : focused - index); index += values.length;
 	};
-	row(pairing, "Driving", "who", ["Model drives", "You drive"], profile.driver === "user" ? 1 : 0, (i) => update({ driver: i ? "user" : "model" }), "Who implements when you explicitly request implementation. Learning never changes this choice.");
-	row(pairing, "Learning", "learning", ["Off", "On"], profile.learning.enabled ? 1 : 0, (i) => update({ learning: { ...profile.learning, enabled: !!i } }), profile.learning.enabled ? "Optional teaching, independent of driving. This does not enable user-wide memory." : "Paused, not erased: saved paths, answers and evidence stay readable.");
+	row(pairing, "Driving", "who", ["You drive", "Model drives"], profile.driver === "user" ? 0 : 1, (i) => update({ driver: i ? "model" : "user" }));
+	row(pairing, "Learning", "learning", ["Off", "On"], profile.learning.enabled ? 1 : 0, (i) => update({ learning: { ...profile.learning, enabled: !!i } }));
+	if (profile.learning.enabled && profile.driver === "model") nudge(c, pairing);
 	if (profile.learning.enabled) row(pairing, "Approach", "approach", ["Explain as we go", "Teach, practise and check"], profile.learning.approach === "checked" ? 1 : 0,
-		(i) => update({ learning: { ...profile.learning, approach: i ? "checked" : "explain" } }), profile.learning.approach === "explain" ? "Relevant explanations; practice when requested, without mandatory understanding gates." : "Small teaching and practice steps with explicit checks; results are evidence, not mastery.");
+		(i) => update({ learning: { ...profile.learning, approach: i ? "checked" : "explain" } }));
 	if (profile.driver === "user" || profile.learning.enabled) {
 		const values: Profile["help"][] = ["hints", "examples", "solution"];
 		row(pairing, "Help level", "help", ["Hints", "Examples", "Solution"], values.indexOf(profile.help), (i) => update({ help: values[i] }));
 	}
-	if (profile.driver === "model") row(pairing, "Model pauses", "pauses", ["After a small change", "After the task"], profile.pauses === "small" ? 0 : 1, (i) => update({ pauses: i ? "task" : "small" }));
-	tests.add([...wrap(c.p.fg("dim", "These preferences apply only when code or tests are relevant to your request. Conceptual and non-code work needs neither."), Math.max(1, c.w - 2)).map((line) => ` ${line}`), ""]);
 	const creates: Profile["create"][] = ["asked", "with", "tdd"], runs: Profile["run"][] = ["asked", "handback", "each"];
+	if (compact) {
+		row(tests, "Test style", "create", ["Only when asked", "With changes", "Tests first (TDD)"], creates.indexOf(profile.create), (i) => update({ create: creates[i] }));
+		return { pairing, tests };
+	}
+	if (profile.driver === "model") row(pairing, "Model pauses", "pauses", ["After a small change", "After the task"], profile.pauses === "small" ? 0 : 1, (i) => update({ pauses: i ? "task" : "small" }));
 	row(tests, "Create tests", "create", ["Only when asked", "With changes", "Before implementation (TDD)"], creates.indexOf(profile.create), (i) => update({ create: creates[i] }));
 	row(tests, "Run tests", "run", ["Only when asked", "Before task hand-back", "After each change"], runs.indexOf(effectiveRun(profile)), (i) => { if (profile.create !== "tdd") update({ run: runs[i] }); }, profile.create === "tdd" ? "Fixed by TDD; your saved choice returns when TDD is off." : undefined);
+	tests.add([...wrap(c.p.fg("dim", "Only used when code or tests are relevant."), Math.max(1, c.w - 2)).map((line) => ` ${line}`), ""]);
 	return { pairing, tests };
 }
-export function setting(c: Ctx, sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string, focused?: number) {
-	const { p } = c, lead = c.w < 70 ? " " : ` ${p.fg("muted", label.padEnd(15))}`;
-	if (c.w < 70) sheet.add([` ${p.fg("muted", label)}`]);
-	let x = W(lead), line = lead;
+/** A boxed warning under Driving: it never blocks the choice. */
+function nudge(c: Ctx, sheet: Sheet) {
+	const { p } = c, at = labelColumn(c), w = Math.max(8, c.w - at - 1);
+	const text = [...wrap(p.bold(p.fg("warning", NUDGE)), w - 4), ...wrap(p.fg("text", "The model writes the code and you explain it back. Any step can be switched to \"I'll write this one\" when you feel ready."), w - 4)];
+	sheet.add(p.box(text.map((line) => ` ${line}`), w, text.length + 2, { tone: "warning" }).map((line) => `${" ".repeat(at)}${line}`));
+	sheet.add([""]);
+}
+/** Labels sit beside their options when there is room, else above them. */
+const LABEL = 15;
+const labelColumn = (c: Pick<Ctx, "w">) => c.w >= 52 ? LABEL + 1 : 2;
+/** One setting as a tab bar: a bold label, plain options and a thin bar under the chosen one (blue) or the focused one (amber). */
+/** `column` moves the options (default: after the label column); a column below LABEL puts the label on its own row. */
+export function setting(c: Ctx, sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string, focused?: number, column?: number) {
+	const { p, w } = c, at = column ?? labelColumn(c), title = p.bold(p.fg("text", safeText(label))), GAP = 3;
+	if (at < LABEL) sheet.add([` ${title}`]);
+	const blank = " ".repeat(at);
+	let text = at < LABEL ? blank : fitTo(` ${title}`, at), bars = blank, x = at;
 	for (const [i, value] of values.entries()) {
-		const on = focused === undefined ? isOn(c, `${id}:${i}`) : focused === i;
-		const text = `${chosen === i ? p.fg("focus", "●") : p.fg("dim", "○")}${chip(c, value, on)}`;
-		if (x > W(lead) && x + W(text) > c.w) { sheet.add([line]); line = " ".repeat(W(lead)); x = W(lead); }
-		const width = Math.min(W(text), Math.max(1, c.w - x));
-		sheet.place(`${id}:${i}`, sheet.lines.length, x, width, 1, () => set(i)); line += fitTo(text, width); x += width;
+		const picked = chosen === i, on = focused === undefined ? isOn(c, `${id}:${i}`) : focused === i;
+		// The tick's place is kept when not chosen, so options never shift as the choice changes.
+		const word = safeText(value), width = Math.min(W(word) + 2, Math.max(4, w - at));
+		if (x > at && x + width > w) { sheet.add([text.trimEnd(), bars.trimEnd()]); text = blank; bars = blank; x = at; }
+		sheet.place(`${id}:${i}`, sheet.lines.length, x, width, 1, () => set(i));
+		const shown = picked ? p.bold(p.fg("selection", `✓ ${word}`)) : `  ${p.fg(on ? "text" : "muted", word)}`;
+		const bar = picked || on ? p.fg(on ? "controlFocus" : "selection", "▔".repeat(width)) : " ".repeat(width);
+		const under = picked || !on ? bar : `  ${p.fg("controlFocus", "▔".repeat(width - 2))}`;
+		text += fitTo(shown, width) + " ".repeat(GAP); bars += under + " ".repeat(GAP); x += width + GAP;
 	}
-	sheet.add([line, ...(note ? wrap(p.fg("dim", note), Math.max(1, c.w - W(lead) - 1)).map((line) => `${" ".repeat(W(lead) + 1)}${line}`) : []), ""]);
+	sheet.add([text.trimEnd(), bars.trimEnd()]);
+	if (note) sheet.add([...wrap(p.fg("dim", note), Math.max(1, w - at - 1)).map((l) => `${blank}${l}`), ""]);
 }
 export function profileSummary(profile: Profile): string[] {
 	return [profile.driver === "user" ? `You drive · ${profile.help}` : `Model drives · pauses after ${profile.pauses === "small" ? "a small change" : "the task"}`,

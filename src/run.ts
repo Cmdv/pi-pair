@@ -12,7 +12,7 @@ import { TALK, type Home } from "./view/routing.ts";
  * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
-export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; note?: string; approvalRevision?: number; appendRevision?: number };
+export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; note?: string; approvalRevision?: number; appendRevision?: number; route?: true; /** A lesson card whose conversation this is. */ card?: string; /** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[] };
 
 export class Run {
@@ -45,7 +45,12 @@ export class Run {
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
 	feedback?: { notes: Note[]; snapshot: Snapshot };
 	/** Runtime ownership of a UI-requested saved-source lesson check; never restored. */
-	codeCheck?: { attempt: string; note: Note; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"]; attribution?: import("./core/runtime-store.ts").CodeAttribution };
+	codeCheck?: { attempt: string; note: Note; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"] };
+	/** The user's saved code, captured with their message on a code card. The model may judge it with assess, which then becomes a code check;
+	 * `why` says why nothing was captured (unchanged or unsaved files). */
+	capture?: { note: Note; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"] } | { why: string };
+	/** Files Pair read for a step request and put in its brief (null: not created yet); they count as read in this request. */
+	files?: { path: string; text: string | null }[];
 	readonly notesUpdated = new Set<string>();
 	/** Successfully saved tasks can stop their drafting loader before the rest of the model turn finishes. */
 	readonly planWritten = new Set<string>();
@@ -53,6 +58,10 @@ export class Run {
 	group?: number;
 	/** What moved on since Pair last looked at the plan's files, told to the model with this request. */
 	facts?: string[];
+	/** This request's brief, written once when it starts; `stamp` finds it again in the session. */
+	brief?: { text: string; stamp: number };
+	/** When the message that started this request arrived, so a brief Pi compacted away can go back right after it. */
+	entry?: number;
 	slice?: Slice;
 	/** Version observed by a successful read/write: the only version it may replace. */
 	readonly reads = new Map<string, string>();
