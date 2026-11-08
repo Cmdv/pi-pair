@@ -2,18 +2,24 @@
 
 Private persistence, explicit controls, reviewed Work-learning proposals and
 conservative concept/context teaching retrieval are implemented for either driver.
-Learning On does not enable global memory, and enabling memory never saves data
-automatically. See [Work learning](work-learning.md). Historical observations
+Memory is on by default, but a saved Off preference stays off. Learning On does
+not override it, and enabling memory never saves observations automatically. See [Work learning](work-learning.md). Historical observations
 calibrate probes and connections; they do not certify understanding. Native
 editor/OS and real-model acceptance remain separate checks in the
 [current evidence ledger](acceptance.md); deterministic model/bridge fixtures
 are not live acceptance.
 
-## Opt in and locations
+## Defaults, controls and locations
 
-Open **Options → 4 · Learning memory → Manage memory**. Memory is disabled until
-explicitly enabled. Merely opening Options/inspecting an absent record creates no
-data. Controls are available with mouse and keyboard; typed paths use Pi's native
+Open **Options → 4 · Learning memory → Manage memory**. With no saved preference,
+memory is enabled; an explicit Off preference is preserved. Creating Work with
+Learning On while memory is off asks **Enable memory** or **Keep memory off**.
+Either choice creates the Work; keeping memory off still allows local learning.
+Back and Cancel leave the preference unchanged. Enabling applies user-wide, not
+just to this Work, and uses the displayed location and current memory revision.
+A stale confirmation is refused rather than enabling a changed record.
+
+Merely opening Options/inspecting an absent record creates no data. Controls are available with mouse and keyboard; typed paths use Pi's native
 prompt, preserve its existing draft, and are literal text rather than model turns.
 Escape cancels. Stop/session/owner changes invalidate pending actions.
 
@@ -69,7 +75,7 @@ evidence or a provisional/cancelled code result cannot qualify.
 A source pass alone says nothing about learner authorship or independent
 understanding. **Check my changes** leaves authorship unknown, so a code
 result is not eligible; the model cannot set authorship through a tool
-parameter. A dismissed code-note thread cannot create a new observation.
+parameter. A dismissed code-card thread cannot create a new observation.
 
 The existing question UI shows the exact conceptual draft and a local evidence
 excerpt. That excerpt stays local; dates and opaque provenance come from the
@@ -86,7 +92,8 @@ inferred independence. **Save observation** is the only global-write action.
 Ownership, Work epoch/profile/context, session, Plan, current path revision and
 evidence are checked after input/queue/editor waits. The captured global snapshot
 is checked under its lock: Forget, disable, a location change or another writer
-invalidates a stale proposal. Cancellation discards pending native input and restores drafts.
+invalidates a stale proposal. Text edits use local, growing multiline fields;
+cancellation discards the dialog input without touching Pi's unsent chat draft.
 Enabling midway through an older request cannot authorize it. Same-request repeat
 offers are refused, and repeated saves of identical evidence are deduplicated.
 Proposals do not advance steps or change question/code results, Work history,
@@ -145,7 +152,7 @@ removes the selected global observations, not those historical copies.
   evidence, and refuses conflicts/invalid/oversized input as a whole. Import is
   an explicit data-management action even while disabled; it does not enable use.
 
-Detailed conversations, notes and checks remain in the owning Work's local
+Detailed conversations, cards and checks remain in the owning Work's local
 history; source stays in the project. Deleting Work explicitly **keeps global
 observations**; its confirmation points to Forget. Removing/reinstalling Pair or
 deleting project/Pi-session data also leaves the independent global record. Forget

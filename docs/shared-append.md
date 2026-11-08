@@ -23,7 +23,7 @@ Plan-writing request cannot acquire the append exception merely by calling it.
 The explicit addition request approves the complete additions. More than one
 linked Work requires **one shared-impact confirmation for the finalized batch**,
 with **Cancel additions first**. This is not another task-approval cycle. The
-impact includes every linked Work, including finished and closed records. With
+impact includes every linked Work, including finished records. With
 zero or one linked Work, the same explanation is inline instead of a second
 confirmation. Reopening a closed Plan is disclosed explicitly; it never reopens
 any Work or grants implementation rights.
@@ -75,7 +75,7 @@ A successful append changes only the target Plan and workspace bookkeeping:
   approval hashes, acceptance and the goal are preserved.
 - A closed target Plan reopens as disclosed. Existing tasks are not reopened.
 - Every Work remains value-identical: profile/status, selected context,
-  participation, progress, learning path, notes, evidence, history, tracked files
+  participation, progress, learning path, cards, evidence, history, tracked files
   and native-session provenance. Finished Work remains finished.
 
 New tasks become discoverable, not assigned or queued for implementation. The
@@ -104,7 +104,7 @@ Local checks used Node **26.5.1**, targeting Pi **1.4.0** and Node **22.19+**:
   Thus all 106 distinct focused cases passed across targeted runs, not one
   all-green combined run.
 - Coverage includes the 24 route × driver × single/shared × open/closed cases,
-  zero links, finished/closed impact, every Work's before/after snapshot,
+  zero links, finished-Work impact, every Work's before/after snapshot,
   confirmation/editor/owner/link/payload races, malformed SDK calls, cancellation
   without fallback, durable IDs, pre/post-publication faults, actual delivered
   and queued scopes, unrelated learning and executing-effect drainage.

@@ -7,13 +7,14 @@ export const historyEntrySchema = Type.Object({
 	time: Type.Number({ minimum: 0 }),
 	channel: Type.Union([Type.Literal("work"), Type.Literal("learn")]),
 	task: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
-	note: Type.Optional(Type.String({ minLength: 1 })),
+	/** The Work card (in the Work's cards) this entry left or is about. */
+	workCard: Type.Optional(Type.String({ minLength: 1 })),
 	/** Saved learning discussion/check association, never request authority. */
 	step: Type.Optional(Type.String({ minLength: 1 })),
 	check: Type.Optional(Type.String({ minLength: 1 })),
-	/** The lesson card (note, question or code guidance) whose conversation this belongs to. */
+	/** The lesson card (Read card, question or code guidance) whose conversation this belongs to. */
 	card: Type.Optional(Type.String({ minLength: 1 })),
-	kind: Type.Union([Type.Literal("message"), Type.Literal("note"), Type.Literal("question"), Type.Literal("answer")]),
+	kind: Type.Union([Type.Literal("message"), Type.Literal("card"), Type.Literal("question"), Type.Literal("answer")]),
 	who: Type.Union([Type.Literal("You"), Type.Literal("Model")]),
 	text: Type.String(),
 	/** A local UI action label, not a user demonstration or answer. */
@@ -33,22 +34,15 @@ export type HistoryEntry = Static<typeof historyEntrySchema>;
 
 /** Delivery order is authoritative; timestamps are display data, not a sorting key. */
 export function appendHistory(work: Work, entry: HistoryEntry): Work {
-	if (work.history?.some((item) => item.id === entry.id || entry.kind === "note" && item.kind === "note" && item.note === entry.note) || entry.note && !work.notes[entry.note]) return work;
+	if (work.history?.some((item) => item.id === entry.id || entry.kind === "card" && item.kind === "card" && item.workCard === entry.workCard) || entry.workCard && !work.cards[entry.workCard]) return work;
 	return { ...work, history: [...work.history ?? [], entry] };
 }
-export const historyFor = (work: Work, channel: HistoryEntry["channel"], task?: string, note?: string) =>
-	(work.history ?? []).filter((entry) => entry.channel === channel && entry.task === task && (!note || entry.note === note));
+export const historyFor = (work: Work, channel: HistoryEntry["channel"], task?: string, card?: string) =>
+	(work.history ?? []).filter((entry) => entry.channel === channel && entry.task === task && (!card || entry.workCard === card));
 
 /** Removing a thread does not remove the surrounding, unrelated discussion. */
 export function dismissThread(work: Work, id: string): Work {
-	const { [id]: _note, ...notes } = work.notes;
-	return { ...work, notes, ...(work.history ? { history: work.history.filter((entry) => entry.note !== id) } : {}) };
+	const { [id]: _card, ...cards } = work.cards;
+	return { ...work, cards, ...(work.history ? { history: work.history.filter((entry) => entry.workCard !== id) } : {}) };
 }
 
-/** Plain data only. These historical statements grant no tool, file or approval authority. */
-export function continuation(work: Work, channel: HistoryEntry["channel"], task?: string): string {
-	const entries = historyFor(work, channel, task);
-	const notes = Object.values(work.notes).filter((note) => note.task === task);
-	if (!entries.length && !notes.length) return "";
-	return JSON.stringify({ dialogue: entries, notes: notes.map(({ id, kind, text, done, code, revisions }) => ({ id, kind, text, done: !!done, originalCode: code, revisions })) });
-}

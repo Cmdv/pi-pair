@@ -13,7 +13,7 @@ for (const driver of ["user", "model"] as const) for (const approach of ["explai
 	const view = projectWork(work);
 	assert.equal(view.settings.driver, driver); assert.equal(!!lessonDepth(view.settings), approach === "checked"); assert.equal(checked(view), approach === "checked");
 	assert.equal(view.lesson!.goal, work.intent); assert.equal(view.lesson!.paths, undefined);
-	assert.deepEqual(work.evidence, {}); assert.deepEqual(work.history, []); assert.deepEqual(work.notes, {});
+	assert.deepEqual(work.evidence, {}); assert.deepEqual(work.history, []); assert.deepEqual(work.cards, {});
 	assert.deepEqual(localDelta(view, view), {}); assert.equal(work.contexts[work.selectedContextId].progress, "idle");
 });
 

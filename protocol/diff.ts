@@ -19,7 +19,7 @@ export type DiffFile = {
 	why?: string;
 };
 /** Read-only snapshots. A proposal has not been applied; its decision lives only in Pi. */
-export type Diff = { phase: "review" | "proposal"; id: string; request: number; task: string | null; partial: boolean; files: DiffFile[] };
+export type Diff = { phase: "review" | "proposal"; id: string; request: number; task: string | null; partial: boolean; files: DiffFile[]; focus?: boolean };
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const keys = (value: Record<string, unknown>, allowed: string[], required: string[]) =>
@@ -40,7 +40,8 @@ export function checkDiff(value: unknown): Diff {
 	const diff = value as Record<string, unknown>;
 	if (diff.phase !== "review" && diff.phase !== "proposal") return fail("unknown phase");
 	const fields = ["phase", "id", "request", "task", "partial", "files"];
-	if (!keys(diff, fields, fields)) return fail("unexpected or missing fields");
+	if (!keys(diff, [...fields, "focus"], fields)) return fail("unexpected or missing fields");
+	if (diff.focus !== undefined && typeof diff.focus !== "boolean") return fail("bad focus flag");
 	if (typeof diff.id !== "string" || !UUID.test(diff.id)) return fail("bad id");
 	if (!Number.isSafeInteger(diff.request) || (diff.request as number) < 1) return fail("bad request");
 	if (diff.task !== null && (typeof diff.task !== "string" || !diff.task || diff.task.length > 1024)) return fail("bad task");

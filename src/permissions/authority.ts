@@ -7,22 +7,22 @@ export const PERMISSION_GUIDANCE = "Tool permissions and edit/write diff decisio
 export const READ_TOOLS = ["read", "grep", "find", "ls"];
 /** billion-context's context tools. Available everywhere except Check my changes, whose few messages have nothing to fold. */
 export const CONTEXT_TOOLS = ["compress", "acp_status"];
-export const PAIR_TOOLS = ["pair_ask", "pair_note", "pair_report", "pair_read_task", "pair_plan_write", "pair_add_tasks", "pair_lesson", "pair_route"];
+export const PAIR_TOOLS = ["pair_ask", "pair_card", "pair_report", "pair_read_task", "pair_read", "pair_plan_write", "pair_add_tasks", "pair_lesson", "pair_route"];
 const EDIT_TOOLS = ["edit", "write"];
 export const nativeChat = (run?: Run) => run?.purpose === "ordinary" && run.home.key === "talk";
 const BY_PURPOSE: Record<Purpose, string[]> = {
-	plan: ["pair_plan_write", "pair_add_tasks", "pair_read_task", "pair_ask"],
-	work: [...EDIT_TOOLS, "pair_report", "pair_read_task", "pair_ask", "pair_note", "pair_add_tasks"],
-	guide: ["pair_note", "pair_read_task", "pair_ask", "pair_add_tasks", "pair_lesson", "pair_route"],
-	feedback: ["pair_note", "pair_read_task", "pair_ask"],
-	progress: ["pair_read_task"],
+	plan: ["pair_plan_write", "pair_add_tasks", "pair_read_task", "pair_read", "pair_ask"],
+	work: [...EDIT_TOOLS, "pair_report", "pair_read_task", "pair_read", "pair_ask", "pair_card", "pair_add_tasks"],
+	guide: ["pair_card", "pair_read_task", "pair_read", "pair_ask", "pair_add_tasks", "pair_lesson", "pair_route"],
+	feedback: ["pair_card", "pair_read_task", "pair_read", "pair_ask"],
+	progress: ["pair_read_task", "pair_read"],
 	ordinary: ["pair_ask", "pair_add_tasks"],
 };
 
 /** Rechecked after waiting and immediately before writing. A grant never revives a closed or user-driver request. */
 export function refusal(run: Run | undefined, tool: string, driver: Settings["driver"], outside = false): string | undefined {
 	if (tool === "pair_add_tasks" && (!run?.append || run.binding?.operation !== "append" || run.scope.step !== "append")) return "Append needs an explicit addition request bound to this operation; the current page or driver grants nothing.";
-	if (run?.append && ![...READ_TOOLS, "pair_read_task", "pair_ask", "pair_add_tasks"].includes(tool)) return "This append-only operation cannot edit source, rewrite a Plan, change Work or start another task.";
+	if (run?.append && ![...READ_TOOLS, "pair_read_task", "pair_read", "pair_ask", "pair_add_tasks"].includes(tool)) return "This append-only operation cannot edit source, rewrite a Plan, change Work or start another task.";
 	if (run?.codeCheck && run.purpose === "feedback" && CONTEXT_TOOLS.includes(tool)) return "Check my changes has only its own short brief; there is no context to manage. Record the verdict with pair_lesson action assess.";
 	if (nativeChat(run)) {
 		if (!run!.open) return "This request has ended; send another message before anything more can change.";
@@ -35,14 +35,14 @@ export function refusal(run: Run | undefined, tool: string, driver: Settings["dr
 			? "This step uses saved task data only; use Discuss task for source research." : undefined;
 	}
 	if (!run) return "This tool call does not belong to a Pair request, so only reading is available.";
-	if (!BY_PURPOSE[run.purpose].includes(tool) && !(tool === "pair_note" && run.scope.note) && !(tool === "pair_lesson" && run.purpose === "feedback" && run.codeCheck)) {
+	if (!BY_PURPOSE[run.purpose].includes(tool) && !(tool === "pair_card" && run.scope.workCard) && !(tool === "pair_lesson" && run.purpose === "feedback" && run.codeCheck)) {
 		return EDIT_TOOLS.includes(tool) ? "The model cannot edit files for this request; explain or suggest the change instead." : `${tool} is not available for this kind of request.`;
 	}
 	if (tool === "pair_route" && !run.scope.route) return "Only an explicit learning-route request can propose a route.";
-	if (run.scope.route && !["pair_route", "pair_ask", "pair_read_task"].includes(tool)) return "A learning-route request only reads, asks and proposes the route; teaching starts inside a task.";
+	if (run.scope.route && !["pair_route", "pair_ask", "pair_read_task", "pair_read"].includes(tool)) return "A learning-route request only reads, asks and proposes the route; teaching starts inside a task.";
 	if (tool === "pair_plan_write" && run.scope.step === "append") return "This request can only append new tasks; existing plan content cannot change.";
 	if (tool === "pair_add_tasks" && run.purpose === "plan" && run.scope.step !== "append") return "Use normal plan drafting before work starts; appending is a separate request for a plan already in Work.";
-	if (tool === "pair_read_task") return undefined;
+	if (tool === "pair_read_task" || tool === "pair_read") return undefined;
 	if (!run.open) return "This request has ended or its work was handed back; the user must send another before anything more can change.";
 	if (EDIT_TOOLS.includes(tool) && (run.settings.driver !== "model" || driver !== "model")) return "The user is writing the code; suggest the change instead of making it.";
 	return undefined;

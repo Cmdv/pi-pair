@@ -7,9 +7,10 @@ import { historyEntrySchema } from "./history.ts";
 import { sha256 } from "./hash.ts";
 import { cardIds, checkJourney, feedbackFor, journeySchema } from "./lesson.ts";
 import { codeFeedback } from "./lesson-code.ts";
-import { checkNote, noteSchema } from "./notes.ts";
+import { checkCard, cardSchema } from "./cards.ts";
 import { approved, taskSchema } from "./plan.ts";
 import { defaultProfile, profileSchema } from "./settings.ts";
+import { checkReview, savedReviewSchema } from "./reviews.ts";
 
 const strict = { additionalProperties: false } as const;
 export const uuidSchema = Type.String({ pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" });
@@ -22,8 +23,8 @@ const scope = { workId: uuidSchema, contextId: uuidSchema };
 const refs = { pathId: Type.Optional(uuidSchema), step: Type.Optional(text), check: Type.Optional(text) };
 const { task: _historyTask, ...historyPayload } = historyEntrySchema.properties;
 export const scopedHistorySchema = Type.Object({ ...historyPayload, ...scope, ...refs, evidenceIds: Type.Optional(Type.Array(uuidSchema, { uniqueItems: true })) }, strict);
-const { task: _noteTask, ...notePayload } = noteSchema.properties;
-export const scopedNoteSchema = Type.Object({ ...notePayload, id: uuidSchema, ...scope, pathId: refs.pathId, step: refs.step }, strict);
+const { task: _cardTask, ...cardPayload } = cardSchema.properties;
+export const scopedCardSchema = Type.Object({ ...cardPayload, id: uuidSchema, ...scope, pathId: refs.pathId, step: refs.step }, strict);
 export const scopedJourneySchema = Type.Object({ ...journeySchema.properties, id: uuidSchema, ...scope,
 	/** Origin of this path, not the current profile: changing modes must not rewrite saved checks. */
 	approach: Type.Union([Type.Literal("explain"), Type.Literal("checked")]), revision: integer(1),
@@ -59,21 +60,32 @@ export const planRecordSchema = Type.Object({ id: uuidSchema, revision: integer(
 const fileFactSchema = Type.Object({ mtimeMs: Type.Number({ minimum: 0 }), size: integer() }, strict);
 const sessionSchema = Type.Object({ sessionId: text, entryId: Type.Optional(text), contextId: uuidSchema }, strict);
 export const workRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), authorityEpoch: integer(), title: Type.String({ minLength: 1, maxLength: 40 }),
-	intent: Type.Optional(text), created: date, status: Type.Union([Type.Literal("open"), Type.Literal("paused"), Type.Literal("finished"), Type.Literal("closed")]),
+	intent: Type.Optional(text), created: date, status: Type.Union([Type.Literal("open"), Type.Literal("paused"), Type.Literal("finished")]),
 	planId: Type.Optional(uuidSchema), profile: profileSchema, learningGoals: Type.Array(goalSchema), selectedContextId: uuidSchema,
-	contexts: Type.Record(uuidSchema, contextSchema), history: Type.Array(scopedHistorySchema), notes: Type.Record(uuidSchema, scopedNoteSchema),
+	contexts: Type.Record(uuidSchema, contextSchema), history: Type.Array(scopedHistorySchema), cards: Type.Record(uuidSchema, scopedCardSchema),
 	evidence: Type.Record(uuidSchema, scopedEvidenceSchema), tracked: Type.Record(Type.String(), fileFactSchema), sessionProvenance: Type.Array(sessionSchema),
 	route: Type.Optional(routeSchema),
 }, strict);
+/** One saved message of a Plan's discussion: the whole Plan's (no task) or one task's. Kept beside the
+ * Plan, not in it, so talking never changes the Plan's revision. */
+export const planTalkSchema = Type.Object({ id: text, time: Type.Number({ minimum: 0 }), task: Type.Optional(taskId),
+	who: Type.Union([Type.Literal("You"), Type.Literal("Model")]), text: Type.String(), action: Type.Optional(Type.Literal(true)) }, strict);
 export const workspaceSchema = Type.Object({ version: Type.Literal(1), id: uuidSchema, revision: integer(),
 	defaults: Type.Object({ revision: integer(), profile: profileSchema }, strict), plans: Type.Record(uuidSchema, planRecordSchema), works: Type.Record(uuidSchema, workRecordSchema),
+	talk: Type.Optional(Type.Record(uuidSchema, Type.Array(planTalkSchema))),
+	/** Cards the user has read, per Work: ids of lesson cards and Work cards. Kept beside the Work, not in
+	 * it, so reading never changes the Work's revision or stales its requests. */
+	read: Type.Optional(Type.Record(uuidSchema, Type.Array(text))),
+	/** Review evidence is separate from Work history and never enters model context or execution state. */
+	reviews: Type.Optional(Type.Record(uuidSchema, Type.Array(savedReviewSchema))),
 }, strict);
+export type PlanTalk = Static<typeof planTalkSchema>;
 export type Workspace = Static<typeof workspaceSchema>;
 export type PlanRecord = Static<typeof planRecordSchema>;
 export type WorkRecord = Static<typeof workRecordSchema>;
 export type LocalContext = Static<typeof contextSchema>;
 export type ScopedHistory = Static<typeof scopedHistorySchema>;
-export type ScopedNote = Static<typeof scopedNoteSchema>;
+export type ScopedCard = Static<typeof scopedCardSchema>;
 export type ScopedJourney = Static<typeof scopedJourneySchema>;
 export type ScopedEvidence = Static<typeof scopedEvidenceSchema>;
 export type Goal = Static<typeof goalSchema>;
@@ -109,7 +121,7 @@ function reference(work: WorkRecord, value: { contextId: string; pathId?: string
 	requireValid(!value.check || step && (step.check?.id === value.check || step.code?.attempts.some((attempt) => attempt.id === value.check)), "orphaned check reference.");
 	return step;
 }
-function reasoning(entry: ScopedHistory) { return entry.channel === "learn" && entry.who === "You" && !entry.note && !entry.action && !!entry.text.trim() && (entry.kind === "message" || entry.kind === "answer" && answered(entry.text)); }
+function reasoning(entry: ScopedHistory) { return entry.channel === "learn" && entry.who === "You" && !entry.workCard && !entry.action && !!entry.text.trim() && (entry.kind === "message" || entry.kind === "answer" && answered(entry.text)); }
 function checkEvidence(work: WorkRecord, evidence: ScopedEvidence) {
 	const entry = work.history.find((entry) => entry.id === evidence.historyId);
 	requireValid(entry && sameScope(evidence, entry), "evidence must resolve to its owning Work/context history.");
@@ -148,22 +160,22 @@ function checkPath(work: WorkRecord, context: LocalContext) {
 			const question = entries.filter((entry) => entry.kind === "question" && entry.who === "Model" && !entry.action);
 			const answer = entries.find((entry) => entry.id === `${check.id}:answer`), feedback = entries.find((entry) => entry.id === `${check.id}:feedback`), continued = entries.find((entry) => entry.id === `${check.id}:continue`);
 			const selected = check.options.find((option) => option.id === check.attempt?.choice);
-			requireValid(entries.every((entry) => entry.channel === "learn" && !entry.note && !entry.probe) && question.length === 1 && question[0].text === `${check.text}\n${check.options.map((option) => `- ${option.text}`).join("\n")}`, "question history missing or inconsistent.");
+			requireValid(entries.every((entry) => entry.channel === "learn" && !entry.workCard && !entry.probe) && question.length === 1 && question[0].text === `${check.text}\n${check.options.map((option) => `- ${option.text}`).join("\n")}`, "question history missing or inconsistent.");
 			requireValid(check.attempt ? selected && answer?.who === "You" && answer.kind === "answer" && !answer.action && answer.text === `${check.text}\n→ ${selected.text}` && feedback?.who === "Model" && feedback.kind === "message" && !feedback.action && feedback.text === feedbackFor(check) && entries.indexOf(question[0]) < entries.indexOf(answer) && entries.indexOf(answer) < entries.indexOf(feedback) : !answer && !feedback && !continued, "question answer/feedback missing or inconsistent.");
 			requireValid(check.continued ? continued?.who === "You" && continued.kind === "message" && continued.action && continued.text === "Continue after question feedback" && entries.indexOf(feedback!) < entries.indexOf(continued) : !continued, "question Continue missing or inconsistent.");
 			requireValid(entries.length === 1 + (check.attempt ? 2 : 0) + (check.continued ? 1 : 0), "duplicate question evidence.");
 		}
 		if (!step.code) continue;
-		const note = work.notes[step.code.note];
-		requireValid(!note || note.contextId === context.id && note.kind === "guidance" && (!note.pathId || note.pathId === path.id && note.step === step.id), "code guidance owner mismatch.");
+		const card = work.cards[step.code.card];
+		requireValid(!card || card.contextId === context.id && card.kind === "guidance" && (!card.pathId || card.pathId === path.id && card.step === step.id), "code guidance owner mismatch.");
 		for (const attempt of step.code.attempts) {
 			requireValid(/^[a-f0-9]{64}$/.test(attempt.guidance), "invalid guidance fingerprint.");
 			for (const [file, source] of Object.entries(attempt.snapshot)) requireValid(isProjectPath(file) && (source.text === null ? source.digest === null : sha256(source.text) === source.digest), "invalid saved source digest/path.");
 			const entries = scoped.filter((entry) => entry.check === attempt.id);
-			// A dismissed note may leave historical assessments, never a current Next grant.
-			if (!note && !entries.length) continue;
+			// A dismissed card may leave historical assessments, never a current Next grant.
+			if (!card && !entries.length) continue;
 			const checking = entries.find((entry) => entry.id === `${attempt.id}:checking`), result = entries.find((entry) => entry.id === `${attempt.id}:result`), next = entries.find((entry) => entry.id === `${attempt.id}:next`);
-			requireValid(entries.every((entry) => entry.channel === "learn" && entry.note === step.code!.note) && checking?.kind === "message"
+			requireValid(entries.every((entry) => entry.channel === "learn" && entry.workCard === step.code!.card) && checking?.kind === "message"
 				// Check my changes, or the model judging code captured with the user's message on the card.
 				&& (checking.who === "You" && checking.action && checking.text === "Check my saved code changes" || checking.who === "Model" && !checking.action && checking.text === "Checking your saved changes."), "code checking history missing or inconsistent.");
 			requireValid(attempt.state === "checking" ? !result : result?.who === "Model" && result.kind === "message" && !result.action && result.text === codeFeedback(attempt) && entries.indexOf(checking) < entries.indexOf(result), "code result history missing or inconsistent.");
@@ -194,8 +206,26 @@ export function checkWorkspace(value: unknown): Workspace {
 			requireValid(!task.done || approved(task), "accepted task must retain a valid approval.");
 		}
 	}
+	for (const [planId, talk] of Object.entries(value.talk ?? {})) {
+		requireValid(value.plans[planId], "Plan discussion belongs to a missing Plan.");
+		requireValid(new Set(talk.map((entry) => entry.id)).size === talk.length, "duplicate Plan discussion id.");
+	}
+	for (const [workId, read] of Object.entries(value.read ?? {})) {
+		requireValid(value.works[workId], "Read cards belong to a missing Work.");
+		requireValid(new Set(read).size === read.length, "duplicate read card id.");
+	}
+	for (const [workId, reviews] of Object.entries(value.reviews ?? {})) {
+		const work = value.works[workId];
+		requireValid(work, "Reviews belong to a missing Work.");
+		requireValid(new Set(reviews.map((review) => review.id)).size === reviews.length, "duplicate review id.");
+		for (const review of reviews) {
+			requireValid(work.contexts[review.contextId], "Review belongs to a missing context.");
+			requireValid(!review.reportId || work.history.some((entry) => entry.contextId === review.contextId && entry.report && entry.id.startsWith(`${review.reportId}:`)), "Review handback belongs to another context or is missing.");
+			try { checkReview(review); } catch (error) { throw new InvalidWorkspace((error as Error).message); }
+		}
+	}
 	for (const work of Object.values(value.works)) {
-		unique(work.id); checkDate(work.created); mapped(work.contexts, "Context"); mapped(work.notes, "Note"); mapped(work.evidence, "Evidence");
+		unique(work.id); checkDate(work.created); mapped(work.contexts, "Context"); mapped(work.cards, "Card"); mapped(work.evidence, "Evidence");
 		requireValid(work.title.trim() && (!work.intent || work.intent.trim()), "Work title/intent is blank.");
 		requireValid(work.contexts[work.selectedContextId], "missing selected context.");
 		requireValid(!work.planId || value.plans[work.planId]?.usedAt, "missing linked Plan or used latch.");
@@ -215,17 +245,17 @@ export function checkWorkspace(value: unknown): Workspace {
 		for (const entry of work.history) {
 			requireValid(!histories.has(entry.id), "duplicate history id."); histories.add(entry.id);
 			requireValid(entry.workId === work.id, "history Work owner mismatch."); reference(work, entry);
-			const note = entry.note ? work.notes[entry.note] : undefined;
-			requireValid(entry.kind !== "note" || entry.note, "note history needs a note.");
-			requireValid(!entry.note || note && sameScope(entry, note) && (!note.pathId || note.pathId === entry.pathId && note.step === entry.step), "orphaned or incorrectly scoped history note.");
+			const card = entry.workCard ? work.cards[entry.workCard] : undefined;
+			requireValid(entry.kind !== "card" || entry.workCard, "card history needs a card.");
+			requireValid(!entry.workCard || card && sameScope(entry, card) && (!card.pathId || card.pathId === entry.pathId && card.step === entry.step), "orphaned or incorrectly scoped history card.");
 			requireValid(!entry.step || entry.channel === "learn", "step history must be in Learn.");
 			requireValid(!entry.card || !!entry.step && cardIds(work.contexts[entry.contextId]?.path?.steps.find((step) => step.id === entry.step) ?? { id: "", title: "", expectation: "read" }).includes(entry.card), "orphaned lesson card history.");
 			for (const id of entry.evidenceIds ?? []) requireValid(work.evidence[id] && sameScope(entry, work.evidence[id]), "orphaned history evidence.");
 		}
-		for (const note of Object.values(work.notes)) {
-			unique(note.id); requireValid(note.workId === work.id, "note Work owner mismatch."); reference(work, note);
-			try { checkNote(note); } catch (error) { throw new InvalidWorkspace((error as Error).message); }
-			for (const hash of Object.values(note.baselines ?? {})) requireValid(hash === null || /^[a-f0-9]{64}$/.test(hash), "invalid note baseline digest.");
+		for (const card of Object.values(work.cards)) {
+			unique(card.id); requireValid(card.workId === work.id, "card Work owner mismatch."); reference(work, card);
+			try { checkCard(card); } catch (error) { throw new InvalidWorkspace((error as Error).message); }
+			for (const hash of Object.values(card.baselines ?? {})) requireValid(hash === null || /^[a-f0-9]{64}$/.test(hash), "invalid card baseline digest.");
 		}
 		for (const evidence of Object.values(work.evidence)) { unique(evidence.id); requireValid(evidence.workId === work.id, "evidence Work owner mismatch."); checkEvidence(work, evidence); }
 		for (const context of Object.values(work.contexts)) checkPath(work, context);
@@ -237,11 +267,38 @@ export function checkWorkspace(value: unknown): Workspace {
 	return value;
 }
 
+/** Normalize v1 field renames before checking; the next save writes the new names.
+ * Work's former closed status becomes finished; Plan closure is unchanged. */
+function legacyWorkspaceFields(value: unknown): boolean {
+	const record = (item: unknown): item is Record<string, unknown> => !!item && typeof item === "object" && !Array.isArray(item);
+	let changed = false;
+	const rename = (item: Record<string, unknown>, from: string, to: string) => { if (from in item && !(to in item)) { item[to] = item[from]; delete item[from]; changed = true; } };
+	const works = record(value) && record(value.works) ? Object.values(value.works) : [];
+	for (const work of works) {
+		if (!record(work)) continue;
+		if (work.status === "closed") { work.status = "finished"; changed = true; }
+		rename(work, "notes", "cards");
+		for (const entry of Array.isArray(work.history) ? work.history : []) {
+			if (!record(entry)) continue;
+			rename(entry, "note", "workCard");
+			if (entry.kind === "note") { entry.kind = "card"; changed = true; }
+		}
+		for (const context of record(work.contexts) ? Object.values(work.contexts) : []) {
+			const steps = record(context) && record(context.path) && Array.isArray(context.path.steps) ? context.path.steps : [];
+			for (const step of steps) {
+				if (!record(step)) continue;
+				rename(step, "notes", "cards");
+				if (record(step.code)) rename(step.code, "note", "card");
+			}
+		}
+	}
+	return changed;
+}
 /** JSON.parse alone silently accepts duplicate map keys. Reject them before semantic validation. */
 /** The last text that passed every check. Validation depends only on the text, so the same saved bytes skip straight to a fresh parse. */
-let checked: string | undefined;
+let checked: string | undefined, migrated: string | undefined;
 export function parseWorkspace(text: string): Workspace {
-	if (text === checked) return JSON.parse(text) as Workspace;
+	if (text === checked) return JSON.parse(migrated ?? text) as Workspace;
 	let value: unknown;
 	try {
 		value = JSON.parse(text);
@@ -263,6 +320,6 @@ export function parseWorkspace(text: string): Workspace {
 		};
 		scan();
 	} catch (error) { throw new InvalidWorkspace(`unreadable JSON: ${(error as Error).message}`); }
-	const workspace = checkWorkspace(value); checked = text;
+	const renamed = legacyWorkspaceFields(value), workspace = checkWorkspace(value); checked = text; migrated = renamed ? JSON.stringify(workspace) : undefined;
 	return workspace;
 }

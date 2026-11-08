@@ -6,14 +6,24 @@ const outline = () => addTasks(newPlan("Flow", "Do the flow"), ["First", "Second
 const drafted = () => writeTask(outline(), "1", { text: "One outcome.\n\nOne constraint.", questions: [{ q: "Which way?", options: ["a", "b"] }, { q: "Which size?", options: ["small", "large"] }] });
 const ready = () => approveTask(writeTask(answerQuestions(drafted(), "1", { Q1: "a", Q2: "small" }), "1", { brief: "Done when: it flows.\nStart from: flow.ts.\nChecks: npm test." }), "1");
 
-test("a task write touches only that task; new paragraphs are marked and another task's approval is untouched", () => {
+test("a task write touches only that task; paragraphs a rewrite changed are marked and another task's approval is untouched", () => {
 	const plan = ready(), first = findTask(plan, "1")!;
 	const changed = writeTask(plan, "2", { text: "Second task.\n\nA real constraint." });
 	assert.deepEqual(findTask(changed, "1"), first);
 	assert.equal(approved(first), true);
-	assert.deepEqual(findTask(changed, "2")!.added, [0, 1]);
+	assert.equal(findTask(changed, "2")!.fresh, undefined, "a first draft is all new, so nothing is marked");
 	const revised = writeTask(changed, "2", { text: "Second task.\n\nA different constraint." });
-	assert.deepEqual(findTask(revised, "2")!.added, [1]);
+	assert.deepEqual(findTask(revised, "2")!.fresh, [1]);
+	const extended = writeTask(revised, "2", { text: "Second task.\n\nA different constraint.\n\nOne more line." });
+	assert.deepEqual(findTask(extended, "2")!.fresh, [2], "only the text new since the last change is marked");
+	const again = writeTask(changed, "2", { text: "Second task.\n\nA real constraint.\n\nMore." }, "");
+	assert.equal(findTask(again, "2")!.fresh, undefined, "writes within the request that drafted the text are still a first draft");
+	const agreed = approveTask(writeTask(extended, "2", { brief: "Do it." }), "2");
+	assert.equal(findTask(agreed, "2")!.fresh, undefined, "approval clears the marks");
+	const legacy = { ...changed, tasks: changed.tasks.map((task) => task.id === "2" ? { ...task, added: [0, 1] } : task) };
+	const kept = findTask(writeTask(legacy, "2", { brief: "Do it." }), "2")!;
+	assert.equal(kept.added, undefined, "marks saved under the old rule, which marked first drafts too, go with the next write");
+	assert.equal(kept.fresh, undefined, "and never become marks of their own");
 });
 
 test("a model rewrite refreshes open questions but cannot replace, drop or renumber recorded answers", () => {

@@ -29,3 +29,9 @@ export function reviewDiff(root: string, request: number, task: string | null, p
 	if (diff.files.length > MAX_FILES) throw new Error(`Review exceeds ${MAX_FILES} records; no editor diff was opened.`);
 	return checkDiff(diff);
 }
+
+/** The navigator's inventory is not a bridge batch. Bound each comparison separately, so a
+ * large review stays browsable without dropping records to fit one editor message. */
+export function reviewFiles(root: string, evidence: ReturnType<typeof reviewChanges>, why = new Map<string, string>()): DiffFile[] {
+	return evidence.map((file) => reviewDiff(root, 1, null, false, [file], why).files[0]);
+}

@@ -63,7 +63,7 @@ export async function open(send: Send, path: string, signal?: AbortSignal): Prom
 	checked(replySchema, await call(send, "open", { path }, signal), "Invalid editor open reply.");
 }
 
-/** Explicit navigation from a note: focus the real editor at its current source range. */
+/** Explicit navigation from a card: focus the real editor at its current source range. */
 export async function openLocation(send: Send, range: Range, signal?: AbortSignal): Promise<void> {
 	checked(openLocationSchema, range, "Invalid source location: use a project-relative path and positive lines.");
 	if (range.end_line < range.start_line) throw new Error("Range end_line must be >= start_line.");

@@ -116,16 +116,58 @@ Each row is (OLD-LINE-NUMBER NEW-LINE-NUMBER CHANGED); nil means spacer."
     (unless (= ni new-count) (error "Incomplete diff alignment"))
     (nreverse rows)))
 
-(defun pi-review--fontify (file text)
-  "Fontify TEXT for FILE without visiting it or executing file-local forms."
-  (with-temp-buffer
-    (insert text)
-    (let ((buffer-file-name file)
-          (enable-local-variables nil)
-          (enable-local-eval nil))
-      (delay-mode-hooks (set-auto-mode)))
-    (font-lock-ensure)
-    (buffer-string)))
+(defvar-local pi-review--source nil)
+(defvar-local pi-review--source-positions nil)
+
+(defun pi-review--source-buffer (file text)
+  "Keep pristine TEXT for on-demand syntax colouring, without visiting FILE."
+  (let ((buffer (generate-new-buffer " *pi review syntax*")))
+    (condition-case err
+        (with-current-buffer buffer
+          (insert text)
+          (let ((buffer-file-name file)
+                (enable-local-variables nil)
+                (enable-local-eval nil))
+            (delay-mode-hooks (set-auto-mode)))
+          (setq buffer-read-only t)
+          (set-buffer-modified-p nil)
+          buffer)
+      (error (kill-buffer buffer) (signal (car err) (cdr err))))))
+
+(defun pi-review--dispose-source ()
+  "Release only this preview's private syntax buffer."
+  (when (buffer-live-p pi-review--source) (kill-buffer pi-review--source)))
+
+(defun pi-review--fontify-visible (window)
+  "Colour newly visible rows from the pristine snapshot, never spacer text.
+Full snapshots remain available; opening does not fontify both entire files."
+  (with-current-buffer (window-buffer window)
+    (when (buffer-live-p pi-review--source)
+      (let ((source pi-review--source) spans)
+        (save-excursion
+          (goto-char (window-start window))
+          (dotimes (_ (+ 2 (window-body-height window)))
+            (when (< (point) (point-max))
+              (let ((start (point)) (number (get-text-property (point) 'pi-review-source-line)))
+                (forward-line 1)
+                (when (and number (not (get-text-property start 'pi-review-fontified)))
+                  (push (list start (point) (aref pi-review--source-positions (1- number))
+                              (aref pi-review--source-positions number)) spans))))))
+        (when spans
+          (setq spans (nreverse spans))
+          (with-current-buffer source
+            (font-lock-ensure (nth 2 (car spans)) (nth 3 (car (last spans))))))
+        (with-silent-modifications
+          (dolist (span spans)
+            (pcase-let ((`(,start ,end ,from ,to) span))
+              (let ((at from))
+                (while (< at to)
+                  (let* ((next (with-current-buffer source (next-single-property-change at 'face nil to)))
+                         (face (with-current-buffer source (get-text-property at 'face))))
+                    (when face
+                      (add-face-text-property (+ start (- at from)) (+ start (- next from)) face))
+                    (setq at next))))
+              (put-text-property start end 'pi-review-fontified t))))))))
 
 (defvar pi-review-mode-map
   (let ((map (make-sparse-keymap)))
@@ -137,7 +179,8 @@ Each row is (OLD-LINE-NUMBER NEW-LINE-NUMBER CHANGED); nil means spacer."
   (setq-local truncate-lines t
               display-line-numbers nil
               word-wrap nil)
-  (add-hook 'window-scroll-functions #'pi-review--sync-scroll nil t))
+  (add-hook 'window-scroll-functions #'pi-review--sync-scroll nil t)
+  (add-hook 'window-size-change-functions #'pi-review--fontify-visible nil t))
 (declare-function evil-set-initial-state "evil-core")
 (with-eval-after-load 'evil
   (evil-set-initial-state 'pi-review-mode 'emacs))
@@ -145,10 +188,20 @@ Each row is (OLD-LINE-NUMBER NEW-LINE-NUMBER CHANGED); nil means spacer."
 (defun pi-review--buffer (file text rows side &optional header)
   "Build a preview buffer for FILE and TEXT using ROWS and SIDE (0 or 1).
 HEADER, a mode-line string, replaces the default header line."
-  (let ((lines (vconcat (pi-review--lines (pi-review--fontify file text))))
+  (let ((lines (vconcat (pi-review--lines text)))
+        (source (pi-review--source-buffer file text))
         (buffer (generate-new-buffer (if (zerop side) "*pi current*" "*pi proposed*"))))
     (with-current-buffer buffer
       (pi-review-mode)
+      (setq pi-review--source source
+            pi-review--source-positions
+            (with-current-buffer source
+              (save-excursion
+                (goto-char (point-min))
+                (let ((positions (list (point))))
+                  (while (< (point) (point-max)) (forward-line 1) (push (point) positions))
+                  (vconcat (nreverse positions))))))
+      (add-hook 'kill-buffer-hook #'pi-review--dispose-source nil t)
       (pi-review--theme-highlights)
       (let ((ending (if (or (string-empty-p text) (string-suffix-p "\n" text))
                         "" " (no final newline)")))
@@ -200,7 +253,8 @@ first so redisplay never has to scroll the peer to keep its point visible."
             (unless (= (window-point peer) peer-point)
               (set-window-point peer peer-point))
             (unless (= (window-start peer) peer-start)
-              (set-window-start peer peer-start))))))))
+              (set-window-start peer peer-start))
+            (pi-review--fontify-visible peer)))))))
 
 (defun pi-review--settle (session window)
   "Re-align SESSION's panes to WINDOW and have them redrawn, after redisplay.
@@ -223,6 +277,7 @@ loop forever."
 
 (defun pi-review--sync-scroll (window start)
   "Keep the peers of WINDOW aligned with START, now and again after redisplay."
+  (pi-review--fontify-visible window)
   (when (and pi-review--session (not pi-review--scrolling))
     (let ((pi-review--scrolling t)
           (session pi-review--session))
@@ -311,7 +366,8 @@ PREVIOUS is replaced only after success, reusing its panes when still owned."
                        (with-selected-window window
                          (goto-char (point-min))
                          (forward-line first-change)
-                         (recenter 2)))
+                         (recenter 2)
+                         (pi-review--fontify-visible window)))
                      (list a b) (list left right))))
       (error
        (set-window-configuration configuration)

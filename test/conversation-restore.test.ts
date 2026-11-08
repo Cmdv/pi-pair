@@ -11,7 +11,7 @@ const entry = (type: string, fields: object) => ({ type, id: `restore:${++serial
 const message = (role: string, content: any, timestamp = 1) => entry("message", { message: { role, content, timestamp } });
 const route = (data: object = work) => entry("custom", { customType: ROUTE, data });
 const result = (id: string, name = "write") => entry("message", { message: { role: "toolResult", toolCallId: id, toolName: name, content: [said("Saved")], isError: false, timestamp: 3 } });
-const scope = { subject: "work-identity", workId: "work-identity", contextId: "context-one", planId: "plan-identity", task: "1", note: "n1" };
+const scope = { subject: "work-identity", workId: "work-identity", contextId: "context-one", planId: "plan-identity", task: "1", workCard: "n1" };
 
 test("restored operations retain owner/context display provenance but no planning, approval or execution grant", () => {
 	const log = new Conversation();
@@ -72,13 +72,18 @@ test("real Pi restores expandable writes without importing operational traces or
 test("queued edits retain their captured context across passive Plan browsing and stopped restoration", async (t) => {
 	const h = await harness(t), block = h.block("release", [said("First response")]); t.after(() => block.release());
 	h.state.script = [block.step, [call("queued-first", "write", { path: "queued-first.txt", content: "First task\n" })], [said("Queued first finished")], []];
-	const running = h.session.prompt("First request"); await block.entered;
-	await h.session.prompt("Queued for First", { streamingBehavior: "steer" });
+	const running = h.session.prompt("First request");
+	// Submit again before the first input handler finishes preparing, not only once the model is running.
+	await h.session.prompt("Queued for First", { streamingBehavior: "steer" }); await block.entered;
+	assert.equal(h.text().split("Queued for First").length - 1, 1, "queued input is not also echoed as sent");
+	assert.doesNotMatch(h.text(), /Pending delivery/);
 	h.key("p"); h.click("2  Second"); block.release(); await running; await h.turn();
 	assert.equal(h.result("queued-first").isError, false); assert.equal(h.work().selection, "1");
+	assert.equal(h.work().history!.filter((item) => item.text === "Queued for First").length, 1);
 	h.key("w"); h.click("Choose task"); await h.pick("2  Second");
 	await h.say("Save second task", [call("second", "write", { path: "second.txt", content: "Second task\n" })], [said("Second finished")]);
 	await resume(h, "2  Second"); assert.match(h.text(), /Write second.txt/); assert.doesNotMatch(h.text(), /Write queued-first.txt/);
 	h.click("Choose task"); await h.pick("1  First"); assert.match(h.text(), /Write queued-first.txt/); assert.doesNotMatch(h.text(), /Write second.txt/);
+	assert.equal(h.text().split("Queued for First").length - 1, 1, "restore does not revive the local echo");
 	assert.deepEqual(h.errors, []);
 });

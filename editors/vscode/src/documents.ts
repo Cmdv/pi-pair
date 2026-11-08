@@ -101,12 +101,12 @@ export function documentMethods(vscode: typeof VSCode): Record<"open" | "open_lo
 		}),
 		open_location: method(async (args, owner) => {
 			const range = checkRange(args), doc = await projectDocument(vscode, owner, range.path);
-			const selection = documentRange(vscode, doc, range.start_line, range.end_line);
+			const span = documentRange(vscode, doc, range.start_line, range.end_line), selection = new vscode.Range(span.start, span.start);
 			const visible = vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "file");
-			// Edit file: a real, kept tab (not a preview a later highlight would replace or close).
+			// Edit file: a real, kept tab (not a preview a later highlight would replace or close), the cursor at the start of the range.
 			const editor = await vscode.window.showTextDocument(doc, { preserveFocus: false, preview: false, viewColumn: visible?.viewColumn ?? vscode.ViewColumn.One, selection });
 			check(vscode, owner);
-			editor.revealRange(selection, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+			editor.revealRange(span, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
 			return { ok: true };
 		}),
 		buffer_state: method(async (args, owner) => {

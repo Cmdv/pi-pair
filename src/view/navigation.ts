@@ -1,4 +1,4 @@
-/** Shared movement by position and scroll calculations. Offscreen targets stay in navigation, not mouse hit-testing. */
+/** Reading-order control traversal, spatial panel movement and scrolling. Offscreen targets stay in navigation, not mouse hit-testing. */
 import { compositeTuiLine, sliceByColumn } from "@earendil-works/pi-tui";
 import { listy, ownsView, routeOf, type Ctx, type Rect, type State } from "./state.ts";
 import { height, fitTo } from "./paint.ts";
@@ -21,9 +21,9 @@ export function scrollTop(top: number, chosen: number, rows: number, total: numb
 	return Math.max(0, Math.min(chosen < top ? chosen : chosen >= top + rows ? chosen - rows + 1 : top, total - rows));
 }
 /** Pi's track/thumb; chat overlays the last cell without reserving a gutter. */
-export function scrolling(lines: string[], top: number, rows: number, width: number, thumbStyle: (text: string) => string, trackStyle: (text: string) => string, visible = false, overlay = false) {
+export function scrolling(lines: { length: number; slice(start: number, end: number): string[] }, top: number, rows: number, width: number, thumbStyle: (text: string) => string, trackStyle: (text: string) => string, visible = false, overlay = false) {
 	const thumb = Math.max(1, Math.round(rows * rows / Math.max(1, lines.length))), from = Math.round((rows - thumb) * top / Math.max(1, lines.length - rows));
-	return height(lines.slice(top), rows).map((line, i) => {
+	return height(lines.slice(top, top + rows), rows).map((line, i) => {
 		const content = fitTo(line, Math.max(0, width - (overlay ? 0 : 1)));
 		if (!visible || lines.length <= rows || width < 1) return overlay ? content : content + " ";
 		const marker = i >= from && i < from + thumb ? thumbStyle("┃") : trackStyle("│");
@@ -34,14 +34,36 @@ export function scrolling(lines: string[], top: number, rows: number, width: num
 		return compositeTuiLine(content, `${style}\x1b]8;;\x07${marker}`, width - 1, 1, width);
 	});
 }
+/** Setting rows are logical groups even when their choices wrap onto several screen lines. */
+export function moveRows<T extends { id: string; row?: string }>(controls: T[], current: string | undefined, dir: "up" | "down" | "left" | "right", memory: Record<string, string>): T | undefined {
+	const cur = controls.find((r) => r.id === current) ?? controls[0]; if (!cur) return;
+	const rows = new Map<string, T[]>();
+	for (const r of controls) { const key = r.row ?? r.id; if (!rows.has(key)) rows.set(key, []); rows.get(key)!.push(r); }
+	const key = cur.row ?? cur.id, mine = rows.get(key)!; memory[key] = cur.id;
+	let next: T;
+	if (dir === "up" || dir === "down") {
+		const keys = [...rows.keys()], at = keys.indexOf(key), to = keys[(at + (dir === "up" ? keys.length - 1 : 1)) % keys.length], there = rows.get(to)!;
+		next = there.find((r) => r.id === memory[to]) ?? there[0];
+	} else next = mine[Math.max(0, Math.min(mine.length - 1, mine.indexOf(cur) + (dir === "left" ? -1 : 1)))];
+	memory[next.row ?? next.id] = next.id; return next;
+}
 export function move(s: State, dir: "up" | "down" | "left" | "right", linear = false) {
 	s.reveal = true;
 	const items = s.navRects.filter((r) => r.region === "page" && r.w > 0 && !r.mouseOnly), cur = items.find((r) => r.id === s.sel[s.place]) ?? items[0];
 	if (!cur) return;
-	// Collection rows follow document order, including offscreen rows before the fixed footer.
-	if (linear && (dir === "up" || dir === "down")) {
-		const next = (items.indexOf(cur) + (dir === "up" ? items.length - 1 : 1)) % items.length;
-		s.sel[s.place] = items[next].id;
+	if (linear && items.some((r) => r.row)) {
+		const next = moveRows(items, cur.id, dir, (s.rowSel ??= {})[s.place] ??= {});
+		if (next) s.sel[s.place] = next.id;
+		return;
+	}
+	const panel = (r: Rect) => `${r.lane ?? "main"}|${r.scroll ?? ""}`, memory = s.panelSel ??= {}, remember = (r: Rect) => memory[`${s.place}|${panel(r)}`] = r.id;
+	remember(cur);
+	if (dir === "up" || dir === "down") {
+		// Sheets emit controls top-to-bottom, left-to-right. Keep that document order even when
+		// scrolling projects offscreen controls past a pinned action row. Up reverses Down.
+		const ordered = linear ? items : items.filter((r) => panel(r) === panel(cur));
+		const next = ordered[(ordered.indexOf(cur) + (dir === "up" ? ordered.length - 1 : 1)) % ordered.length];
+		s.sel[s.place] = next.id; remember(next);
 		return;
 	}
 	const cx = cur.x + cur.w / 2, cy = cur.y + cur.h / 2, others = items.filter((r) => r !== cur);
@@ -52,16 +74,19 @@ export function move(s: State, dir: "up" | "down" | "left" | "right", linear = f
 		const dx = gap(cur.x, cur.x + cur.w, r.x, r.x + r.w), dy = gap(cur.y, cur.y + cur.h, r.y, r.y + r.h), tie = Math.abs(r.x + r.w / 2 - cx) * 0.01 + Math.abs(r.y + r.h / 2 - cy) * 0.01;
 		return { r, score: (vertical ? dy + dx * 0.5 : dx + dy * 4) + tie };
 	}).sort((a, b) => a.score - b.score)[0]?.r;
-	const ahead = others.filter((r) => dir === "up" ? r.y + r.h <= cur.y : dir === "down" ? r.y >= cur.y + cur.h : dir === "left" ? r.x + r.w <= cur.x : r.x >= cur.x + cur.w);
-	// Up and down keep to the column when there is one (a board's cells), else the nearest.
-	const column = (r: Rect) => r.x < cur.x + cur.w && r.x + r.w > cur.x, mine = ahead.filter((r) => r.lane === cur.lane);
-	let best = dir === "up" || dir === "down" ? nearest(mine.filter(column), true) ?? nearest(mine, true) ?? nearest(ahead, true) : nearest(ahead.filter(level), false) ?? nearest(ahead.filter((r) => r.lane !== cur.lane), false);
+	const ahead = others.filter((r) => dir === "left" ? r.x + r.w <= cur.x : r.x >= cur.x + cur.w);
+	// Left/right stay spatial: move beside a control, then cross to an independently scrolling panel.
+	const mine = ahead.filter((r) => panel(r) === panel(cur));
+	let best = nearest(mine.filter(level), false);
 	if (!best) {
-		const lane = others.filter((r) => r.lane === cur.lane), line = others.filter(level);
-		if (dir === "down") best = nearest(lane.filter((r) => r.y === Math.min(...lane.map((x) => x.y))), true);
-		if (dir === "up") best = nearest(lane.filter((r) => r.y === Math.max(...lane.map((x) => x.y))), true);
-		if (dir === "right") best = line.sort((a, b) => a.x - b.x)[0];
-		if (dir === "left") best = line.sort((a, b) => b.x - a.x)[0];
+		// Across to the next panel that way, whatever row it starts on: its open row (the open task or card), else where you
+		// were in it last, else its row nearest yours. Past the last panel the arrow stays put; it never wraps round.
+		const across = ahead.filter((r) => panel(r) !== panel(cur)), dx = (r: Rect) => gap(cur.x, cur.x + cur.w, r.x, r.x + r.w), dy = (r: Rect) => gap(cur.y, cur.y + cur.h, r.y, r.y + r.h);
+		const next = across.sort((a, b) => dx(a) - dx(b) || dy(a) - dy(b))[0];
+		if (next) {
+			const there = items.filter((r) => panel(r) === panel(next));
+			best = there.find((r) => r.current) ?? there.find((r) => r.id === memory[`${s.place}|${panel(next)}`]) ?? nearest(there.filter(level), true) ?? nearest(there, true);
+		}
 	}
-	if (best) s.sel[s.place] = best.id;
+	if (best) { s.sel[s.place] = best.id; remember(best); }
 }

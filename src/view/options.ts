@@ -1,8 +1,9 @@
-/** Work/default profiles require an explicit scope; permission and memory scopes remain independent. */
+/** Options shows the current Work profile; permission and memory scopes remain independent. */
 import { profileSections, setting } from "./profile.ts";
-import { isOn, type Ctx, type Nav } from "./state.ts";
+import { isOn, type Ctx, type Nav, type State } from "./state.ts";
 import { snapshot } from "../core/runtime-store.ts";
-import { defaultProfile } from "../core/settings.ts";
+import { modalBox } from "./modal-frame.ts";
+import { moveRows } from "./navigation.ts";
 import { wrap, safeText, W } from "./paint.ts";
 import type { ConfigScope, PermissionOptions, PermissionRule } from "../permissions/config/store.ts";
 import { Sheet, chips } from "./shared.ts";
@@ -23,36 +24,37 @@ export function optionsCard(c: Ctx, nav: Nav, width: number): Sheet {
 	}
 	modal.jumps = body.rects.filter((rect) => rect.w === 0 && rect.key);
 	c.s.modalSel = Math.max(0, chosen);
-	const sheet = new Sheet();
-	sheet.add(c.p.box(body.lines, width, body.lines.length + 2, { title: ` ${c.p.bold(c.p.fg("accent", "Options"))} `, right: ` ${c.p.fg("dim", "esc closes")} `, tone: "accent" }));
-	modal.controls.forEach((rect, i) => sheet.place(`opt:${i}`, rect.y + 1, rect.x + 1, rect.w, rect.h));
+	const control = modal.controls[chosen];
+	if (control) (modal.rowSel ??= {})[control.row ?? control.id] = control.id;
+	const sheet = modalBox(c.p, body, width, { title: ` ${c.p.bold(c.p.fg("accent", "Options"))} `, right: ` ${c.p.fg("dim", "esc closes")} ` });
+	sheet.rects = modal.controls.map((rect, i) => ({ ...rect, id: `opt:${i}`, x: rect.x + 1 }));
 	return sheet;
+}
+/** Up/Down visit logical rows; Left/Right stay within that row, including wrapped choices. */
+export function moveOptions(s: State, dir: "up" | "down" | "left" | "right") {
+	const modal = s.modal;
+	if (modal?.kind !== "options" || !modal.controls.length) return;
+	const next = moveRows(modal.controls, s.sel.options, dir, modal.rowSel ??= {}); if (!next) return;
+	s.sel.options = next.id; s.modalSel = modal.controls.indexOf(next); s.reveal = true;
 }
 function optionsPage(c: Ctx, nav: Nav): Sheet {
 	const { p, w, shell, ctx, s } = c, sheet = new Sheet(), ic = { ...c, w: w - 4 }, modal = s.modal;
 	if (modal?.kind !== "options") throw new Error("Choose Options first.");
 	const state = snapshot(ctx.cwd), work = shell.subject ? state?.works[shell.subject] : undefined;
-	const scopes = [...(work ? ["work" as const] : []), "defaults" as const], selected = modal.profileScope;
-	const profileBox = new Sheet();
-	setting(ic, profileBox, "Profile scope", "profile-scope", scopes.map((scope) => scope === "work" ? "This Work" : "Future Work defaults"), selected ? scopes.indexOf(selected) : -1,
-		(i) => { modal.profileScope = scopes[i]; }, "Choose a scope before editing. Future defaults never rewrite saved Work or enable global learning memory.");
-	const target = selected === "work" && work ? { kind: "work" as const, workId: work.id, revision: work.revision } : selected === "defaults" ? { kind: "defaults" as const, revision: state?.defaults.revision ?? 0 } : undefined;
-	sheet.add([""]);
-	if (target) {
-		const profile = target.kind === "work" ? work!.profile : state?.defaults.profile ?? defaultProfile();
+	const profileBox = new Sheet(); sheet.add([""]);
+	if (work) {
+		const target = { kind: "work" as const, workId: work.id, revision: work.revision }, profile = work.profile;
 		const { pairing, tests } = profileSections(ic, profile, (change) => nav.profile({ ...profile, ...change }, target));
-		profileBox.add(pairing.lines); profileBox.take(pairing, 0, profileBox.lines.length - pairing.lines.length, ic.w);
-		if (target.kind === "work") {
-			const detail = `Work: ${work!.title}${work!.intent ? ` · Intent: ${work!.intent}` : ""}`;
-			profileBox.add(wrap(p.fg("muted", safeText(detail)), ic.w - 2).map((line) => ` ${line}`));
-			for (const goal of work!.learningGoals) profileBox.add(wrap(p.fg("muted", safeText(`${goal.origin === "suggested" ? "Suggested" : "Your objective"}: ${goal.text}`)), ic.w - 2).map((line) => ` ${line}`));
-			chips(ic, profileBox, ["Edit intent and goals"], () => nav.editWork(), { keys: { "Edit intent and goals": "e" } }); profileBox.add([""]);
-		}
-		optionBox(c, sheet, 1, "Work profile", target.kind === "work" ? "This Work only" : "Future Work only", profileBox, "profile-scope:0");
-		optionBox(c, sheet, 2, "Tests (when relevant)", target.kind === "work" ? "This Work only" : "Future Work only", tests, "create:0");
+		profileBox.add(pairing.lines); profileBox.take(pairing, 0, 0, ic.w);
+		const detail = `Work: ${work.title}${work.intent ? ` · Intent: ${work.intent}` : ""}`;
+		profileBox.add(wrap(p.fg("muted", safeText(detail)), ic.w - 2).map((line) => ` ${line}`));
+		for (const goal of work.learningGoals) profileBox.add(wrap(p.fg("muted", safeText(`${goal.origin === "suggested" ? "Suggested" : "Your objective"}: ${goal.text}`)), ic.w - 2).map((line) => ` ${line}`));
+		chips(ic, profileBox, ["Edit intent and goals"], () => nav.editWork(), { keys: { "Edit intent and goals": "e" } }); profileBox.add([""]);
+		optionBox(c, sheet, 1, "Work profile", "Current Work", profileBox, "who:0");
+		optionBox(c, sheet, 2, "Tests (when relevant)", "Current Work", tests, "create:0");
 	} else {
-		profileBox.add([` ${p.fg("muted", work ? "No profile scope selected." : "No current Work. Choose future defaults to edit them.")}`, ""]);
-		optionBox(c, sheet, 1, "Work profile", "Choose scope", profileBox, "profile-scope:0");
+		profileBox.add([` ${p.fg("muted", "No current Work. Choose a profile when you start a new Work.")}`, ""]);
+		optionBox(c, sheet, 1, "Work profile", "No current Work", profileBox, "permission-scope:0");
 	}
 	const config = c.permissions.config(ctx), permissionScopes: ConfigScope[] = ["session", ...(config.trusted ? ["project" as const] : []), "global"];
 	const permissionScope = s.permissionScope && permissionScopes.includes(s.permissionScope) ? s.permissionScope : config.trusted ? "project" : "session";
@@ -99,6 +101,6 @@ function optionBox(c: Ctx, sheet: Sheet, n: number, title: string, scope: string
 	const heading = ` ${num} ${p.bold(p.fg("accent", title))} `, context = ` ${p.fg("dim", scope)} `;
 	sheet.add(p.box(lines.map((l) => ` ${l}`), w - 1, lines.length + 2, { title: heading, right: W(heading) + W(context) + 5 <= w - 1 ? context : undefined, tone: on ? "focus" : "borderMuted" }).map((l) => ` ${l}`));
 	sheet.take(inner, 3, y + 2, w - 4);
-	sheet.rects.push({ id: `section:${n}`, x: 0, y, w: 0, h: 1, region: "page", key: String(n), act: () => { s.sel.options = first; s.scroll.modal = y + 1; delete s.scroll.modalChoice; } });
+	sheet.rects.push({ id: `section:${n}`, x: 0, y, w: 0, h: 1, region: "page", key: String(n), act: () => { s.sel.options = first; s.scroll.modal = y; delete s.scroll.modalChoice; } });
 	sheet.add([""]);
 }

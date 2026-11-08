@@ -42,9 +42,12 @@
 (ert-deftest pi-review-full-file-first-change-and-scroll ()
   (save-window-excursion
     (let* ((prefix (mapconcat (lambda (n) (format ";; line %d" n)) (number-sequence 1 50) "\n"))
-           (current (concat prefix "\n(message \"old\")\n;; tail\n"))
-           (proposed (concat prefix "\n(message \"new\")\n;; tail\n"))
-           (session (pi-review-show "example.el" current proposed)))
+           (tail (mapconcat (lambda (n) (format ";; tail %d" n)) (number-sequence 1 10000) "\n"))
+           (current (concat prefix "\n(message \"old\")\n" tail))
+           (proposed (concat prefix "\n(message \"new\")\n" tail))
+           (session (pi-review-show "example.el" current proposed))
+           (syntax (mapcar (lambda (buffer) (buffer-local-value 'pi-review--source buffer))
+                           (pi-review--session-buffers session))))
       (unwind-protect
           (let* ((buffers (pi-review--session-buffers session))
                  (windows (pi-review--session-windows session)))
@@ -55,8 +58,12 @@
                 (should-not (eq (key-binding (kbd "q")) #'pi-review-quit))
                 (should (string-search "Esc closes" header-line-format))
                 (should (= (line-number-at-pos) 51))
-                (should (string-match-p ";; tail" (buffer-string)))
-                (should (get-text-property (point-min) 'face))))
+                (should (string-match-p ";; tail 10000" (buffer-string)))
+                (should (get-text-property (point) 'pi-review-fontified))
+                (should-not (get-text-property (1- (point-max)) 'pi-review-fontified))
+                (with-current-buffer pi-review--source
+                  (should buffer-read-only)
+                  (should-not (get-text-property (1- (point-max)) 'face)))))
             (with-current-buffer (car buffers)
               (goto-char (point-min))
               (forward-line 10)
@@ -67,7 +74,8 @@
             ;; The peer follows both the start and point, so redisplay keeps the start.
             (with-current-buffer (cadr buffers)
               (should (= (line-number-at-pos (window-start (cadr windows))) 11))
-              (should (= (line-number-at-pos (window-point (cadr windows))) 15)))
+              (should (= (line-number-at-pos (window-point (cadr windows))) 15))
+              (should (get-text-property (window-start (cadr windows)) 'pi-review-fontified)))
             ;; Scrolling the peer back drives the first pane the same way.
             (with-current-buffer (cadr buffers)
               (set-window-start (cadr windows) (point-min))
@@ -75,6 +83,9 @@
               (pi-review--sync-scroll (cadr windows) (point-min)))
             (should (= (line-number-at-pos (window-start (car windows))) 1))
             (should (= (line-number-at-pos (window-point (car windows))) 1))
+            (dolist (buffer buffers)
+              (with-current-buffer buffer
+                (should (get-text-property (point-min) 'face))))
             ;; A peer that redisplay moved after the hook ran is caught by the
             ;; settle pass, which is scheduled by every sync and cancelled on quit.
             (should (timerp (pi-review--session-settle-timer session)))
@@ -92,7 +103,8 @@
             (should-not (pi-review--session-settle-timer session))
             (should (= (line-number-at-pos (window-start (cadr windows))) 1)))
         (with-current-buffer (car (pi-review--session-buffers session))
-          (call-interactively (key-binding (kbd "<escape>"))))))))
+          (call-interactively (key-binding (kbd "<escape>")))))
+      (should (cl-every (lambda (buffer) (not (buffer-live-p buffer))) syntax)))))
 
 (ert-deftest pi-ui-preview-close-preserves-replacement-windows-and-unsaved-source ()
   (save-window-excursion

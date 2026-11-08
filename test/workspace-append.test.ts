@@ -14,10 +14,10 @@ test("zero linked Work needs an inline explanation, not reusable shared consent"
 	assert.equal(f.confirmations.length, 0); assert.match(f.notices.join("\n"), /Visible to 0 linked Work/); assert.match(f.notices.join("\n"), /reopens only the closed Plan/); assert.deepEqual(f.store.inspect()!.works, before.works);
 });
 
-test("closed and finished siblings both count; Cancel is first and rendering cannot consume or repeat consent", async (t) => {
-	const f = await toolAppend(t), state = f.store.inspect()!, last = (await f.store.createWork({ title: "Closed sibling", plan: planToken(state.plans[f.planId]) })).value;
-	await f.store.updateWork(workToken(last), { status: "closed" }); const before = f.store.inspect()!;
-	await f.execute(); assert.equal(f.confirmations.length, 1); assert.equal(f.confirmations[0].options.length, 2); assert.equal(f.confirmations[0].options[0], "Cancel additions"); assert.match(f.confirmations[0].title, /all 3 linked Work/); assert.match(f.confirmations[0].title, /Closed sibling.*closed/); assert.match(f.confirmations[0].title, /Finished sibling.*finished/); assert.deepEqual(f.store.inspect()!.works, before.works);
+test("all finished siblings count; Cancel is first and rendering cannot consume or repeat consent", async (t) => {
+	const f = await toolAppend(t), state = f.store.inspect()!, last = (await f.store.createWork({ title: "Another finished sibling", plan: planToken(state.plans[f.planId]) })).value;
+	await f.store.updateWork(workToken(last), { status: "finished" }); const before = f.store.inspect()!;
+	await f.execute(); assert.equal(f.confirmations.length, 1); assert.equal(f.confirmations[0].options.length, 2); assert.equal(f.confirmations[0].options[0], "Cancel additions"); assert.match(f.confirmations[0].title, /all 3 linked Work/); assert.match(f.confirmations[0].title, /Another finished sibling.*finished/); assert.match(f.confirmations[0].title, /Finished sibling.*finished/); assert.deepEqual(f.store.inspect()!.works, before.works);
 });
 
 test("durable task cursor is used after a high draft ID was removed; prior approvals and answers stay byte-for-byte equal", async (t) => {

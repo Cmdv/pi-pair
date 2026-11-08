@@ -1,0 +1,75 @@
+// Saved conversation reaches a new Pi session as its latest messages plus pair_read for the rest, and Plan discussion is saved with its Plan.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { page, recent, RECENT, type Message } from "../src/core/saved.ts";
+import { call, harness, KEY } from "./fixtures/shell.ts";
+import { learning, prepare } from "./fixtures/learning.ts";
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+
+const said = (n: number): Message[] => Array.from({ length: n }, (_, i) => ({ who: i % 2 ? "Model" : "You", text: `message ${i + 1}`, time: i }));
+
+test("a brief shows the latest messages and says how to read back; pair_read pages back from any message", () => {
+	assert.equal(recent([]), "");
+	const brief = recent(said(12));
+	assert.match(brief, /^4 earlier messages are saved but not shown: pair_read what "messages" with before 5 reads them\./);
+	assert.equal(brief.split("\n").length, RECENT + 1); assert.match(brief, /#5 User: message 5\n/); assert.match(brief, /#12 Model: message 12$/);
+	assert.match(recent([{ who: "You", text: "x".repeat(2000), time: 0 }]), /… \(cut: pair_read the messages to see it whole\)$/);
+	const back = page(said(30), 25);
+	assert.match(back, /^#5 User: message 5\n/); assert.match(back, /#24 Model: message 24\nOlder: pair_read what "messages" with before 5\.$/);
+	assert.match(page(said(3)), /^#1 User: message 1\n#2 Model: message 2\n#3 User: message 3\nThat is the start of this conversation\.$/);
+});
+
+/** Opens another item from the Library: in a session that owns something else, that is a new Pi session. */
+async function open(h: Harness, place: "w" | "p", title: string) {
+	h.key(place); for (let i = 0; i < 3 && !h.text().includes(title); i++) h.key(KEY.esc);
+	h.click(title, true); await h.turn();
+	for (let i = 0; i < 50 && !h.text().includes(`› ${title}`); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+	h.key(KEY.focus);
+}
+
+test("a new Pi session gets the Work's latest saved messages once, and pair_read reads the older ones", async (t) => {
+	const h = await harness(t);
+	for (let i = 1; i <= 5; i++) await h.say(`Question ${i}`, [{ type: "text", text: `Answer ${i}` }]);
+	await h.edit((storage) => storage.createWork({ title: "Solo build" }));
+	const first = h.session.sessionManager.getSessionId();
+	await open(h, "w", "Solo build"); await open(h, "w", "Delivery A"); h.click("1  First"); await h.turn();
+	assert.notEqual(h.session.sessionManager.getSessionId(), first);
+	const before = h.state.contracts.length;
+	await h.say("What did we decide earlier?", [call("back", "pair_read", { what: "messages", before: 3 })], [{ type: "text", text: "We started with question 1." }]);
+	const brief = h.state.contracts[before];
+	assert.match(brief, /The latest saved messages of this conversation/); assert.match(brief, /2 earlier messages are saved but not shown/);
+	assert.match(brief, /#3 User: Question 2/); assert.match(brief, /#10 Model: Answer 5/); assert.doesNotMatch(brief, /#2 Model: Answer 1/);
+	assert.match(String(h.result("back").content[0].text), /^#1 User: Question 1\n#2 Model: Answer 1\nThat is the start/);
+	await h.say("And now?", [{ type: "text", text: "Same session." }]);
+	assert.doesNotMatch(h.state.contracts.at(-1)!, /The latest saved messages/, "once per Pi session");
+	assert.deepEqual(h.errors, []);
+});
+
+test("Plan discussion is saved with the Plan, never moves its revision, and comes back in a new Pi session", async (t) => {
+	const h = await harness(t, { place: "plan" }), revision = h.plan().revision;
+	await h.say("Should we split task 1?", [{ type: "text", text: "Keep it whole; it is small." }]);
+	assert.deepEqual((h.snapshot().talk?.[h.planId] ?? []).map((entry) => [entry.who, entry.text, entry.task]), [["You", "Should we split task 1?", undefined], ["Model", "Keep it whole; it is small.", undefined]]);
+	assert.equal(h.plan().revision, revision);
+	await h.edit((storage) => storage.createWork({ title: "Solo build" }));
+	const first = h.session.sessionManager.getSessionId();
+	await open(h, "w", "Solo build"); await open(h, "p", "Flow");
+	assert.notEqual(h.session.sessionManager.getSessionId(), first);
+	h.key("]"); assert.match(h.text(), /Keep it whole; it is small\./);
+	const before = h.state.contracts.length;
+	await h.say("Remind me what you said", [{ type: "text", text: "Keep task 1 whole." }]);
+	assert.match(h.state.contracts[before], /#2 Model: Keep it whole; it is small\./);
+	assert.equal(h.snapshot().talk?.[h.planId]?.length, 4);
+	assert.deepEqual(h.errors, []);
+});
+
+test("pair_read hands over a whole step and a whole card on request", async (t) => {
+	const e = await learning(t); await prepare(e);
+	const card = e.step().cards![0].id;
+	await e.h.say("What was step 1 about?", [call("step", "pair_read", { what: "step", step: 1 }), call("card", "pair_read", { what: "card", id: card })], [{ type: "text", text: "Assignment." }]);
+	const step = String(e.h.result("step").content[0].text), note = String(e.h.result("card").content[0].text);
+	assert.match(step, /^Step 1 of 2: Predict assignment · answer · current/); assert.match(step, /Assignment changes the left-hand binding/);
+	assert.match(step, /Question .*: After x = y, which binding changes\?/); assert.match(step, /\(the right answer\)/); assert.match(step, /Not answered yet\./);
+	assert.match(note, new RegExp(`^Card ${card} in step 1: Assignment rebinds`));
+	assert.deepEqual(e.h.errors, []);
+});

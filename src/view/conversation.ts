@@ -1,17 +1,20 @@
-/** Scoped Pair conversations. Work keeps words, notes and expandable file changes; Pi owns full Chat. */
+/** Scoped Pair conversations. Work keeps words, cards and expandable file changes; Pi owns full Chat. */
+import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { sliceByColumn, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { markdown as render } from "./lesson-cards.ts";
 import { fileChange, type Said } from "../core/conversation.ts";
-import type { Report } from "../run.ts";
+import { snapshot } from "../core/runtime-store.ts";
+import { reportLead, type Report } from "../run.ts";
 import { fitTo, wrap, SPIN, safeText } from "./paint.ts";
 import { CHAT_TEXT_INSET, Sheet, section } from "./shared.ts";
 import type { Ctx, Nav, State } from "./state.ts";
-import { noteAt } from "./notes.ts";
 import { paletteFor } from "./palette.ts";
 import { liveActivity } from "./activity.ts";
+import { cardAt, groupTone, groupsOf, meta } from "./work-cards.ts";
+import { ConversationWindow, type BlockRows, type ConversationBlock } from "./conversation-window.ts";
 
 export const words = (item: Said) => item.kind === "said" || item.kind === "request";
-const speakerColors = (c: Ctx, item: Said) => {
+export const speakerColors = (c: Ctx, item: Said) => {
 	const palette = paletteFor(c.t);
 	if (item.who === "You") return palette.you;
 	if (item.who === "Model") return palette.model;
@@ -37,40 +40,53 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 	const markdown = (text: string) => render(text, w - 4).map((line) => ` ${line}`);
 	if (report) {
 		const title = report.status === "implemented" ? "✓ Handed back" : "! Blocked", tone = report.status === "implemented" ? "success" : "warning";
+		const heading = (label: string) => ` ${c.p.bold(c.p.fg("accent", label))}`;
+		// The renderer supplies section gaps; Markdown's outer blank rows must not double them.
+		const prose = (text: string) => {
+			const lines = markdown(text);
+			while (lines.length && !stripTerminalSequences(lines[0]).trim()) lines.shift();
+			while (lines.length && !stripTerminalSequences(lines.at(-1)!).trim()) lines.pop();
+			return lines;
+		};
 		return messageBlock(c, item, [` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`, "",
-			...markdown(report.status === "implemented" ? "Task implementation: complete. Awaiting your acceptance." : "Task implementation: incomplete (blocked)."), "",
-			...markdown(report.summary),
-			...(report.checks ? ["", ` ${c.p.bold(c.p.fg("accent", "Checks"))}`, ...markdown(report.checks)] : []),
-			...(report.changes.length ? ["", ` ${c.p.bold(c.p.fg("accent", "Changes"))}`,
-				...report.changes.flatMap((change) => wrap(`${safeText(change.path)} · ${safeText(change.why)}`, w - 6).map((line) => `   ${line}`))] : []),
-			...(report.commitMessage ? ["", ` ${c.p.bold(c.p.fg("accent", "Commit message"))}`,
+			...prose(reportLead(report.status)), "", heading("Summary"), ...prose(report.summary),
+			...(report.checks ? ["", heading("Checks"), ...prose(report.checks)] : []),
+			...(report.changes.length ? ["", heading("Changes"),
+				...report.changes.flatMap((change) => wrap(`${c.p.bold(safeText(change.path))} · ${safeText(change.why)}`, w - 6)
+					.map((line, i) => `${i ? "   " : ` ${c.p.fg("dim", "•")} `}${line}`))] : []),
+			...(report.commitMessage ? ["", heading("Commit message"),
 				...wrap(safeText(report.commitMessage), w - 4).map((line) => ` ${line}`)] : [])], w);
 	}
-	return messageBlock(c, item, [` ${c.p.bold(item.who)} ${time}`, "",
+	const delivery = item.delivery === "pending" ? ` · ${c.p.fg("muted", "Pending delivery")}` : item.delivery === "failed" ? ` · ${c.p.fg("warning", "Not sent")}` : "";
+	return messageBlock(c, item, [` ${c.p.bold(item.who)} ${time}${delivery}`, "",
 		...(item.who === "Model" ? markdown(item.text) : wrap(safeText(item.text), w - 4).map((line) => ` ${line}`))], w);
 }
 type PaintedMessage = {
-	text: string; who: Said["who"]; time: Said["time"]; severity: Said["severity"]; report: string | undefined;
+	text: string; who: Said["who"]; time: Said["time"]; severity: Said["severity"]; delivery: Said["delivery"]; report: string | undefined;
 	width: number; active: boolean; colors: Ctx["t"]["colors"]; appearance: Ctx["t"]["appearance"]; mode: ReturnType<Ctx["t"]["getColorMode"]>;
 	lines: string[]; copy: string[];
 };
 const painted = new WeakMap<State, Map<string, PaintedMessage>>();
-export const invalidateConversation = (state: State) => { painted.delete(state); };
+const windows = new WeakMap<State, { key: string; rows: ConversationWindow }>();
+export const invalidateConversation = (state: State) => { painted.delete(state); windows.get(state)?.rows.invalidate(); };
 const copyLines = (lines: string[], width: number) => lines.map((line) => sliceByColumn(stripTerminalSequences(line), CHAT_TEXT_INSET, Math.max(0, width - CHAT_TEXT_INSET)).trimEnd());
 /** Shell.page recreates message objects; cache their material content, not object identity. */
 function paintedMessage(c: Ctx, item: Said, width: number, cache: Map<string, PaintedMessage>): PaintedMessage {
 	const report = item.report ? JSON.stringify(item.report) : undefined, mode = c.t.getColorMode(), prior = cache.get(item.id);
 	if (prior && prior.width === width && prior.active === c.p.active && prior.colors === c.t.colors && prior.appearance === c.t.appearance && prior.mode === mode &&
-		prior.text === item.text && prior.who === item.who && prior.time === item.time && prior.severity === item.severity && prior.report === report) return prior;
-	const lines = talkLines(c, item, width), next = { text: item.text, who: item.who, time: item.time, severity: item.severity, report,
+		prior.text === item.text && prior.who === item.who && prior.time === item.time && prior.severity === item.severity && prior.delivery === item.delivery && prior.report === report) return prior;
+	const lines = talkLines(c, item, width), next = { text: item.text, who: item.who, time: item.time, severity: item.severity, delivery: item.delivery, report,
 		width, active: c.p.active, colors: c.t.colors, appearance: c.t.appearance, mode, lines, copy: copyLines(lines, width) };
 	cache.set(item.id, next); return next;
 }
-/** Render actual write content / edit replacements, never JSON-escaped code. */
+/** Render actual write content / edit replacements using Pi's syntax palette, with separate diff markers. */
 function changeLines(c: Ctx, item: Said, w: number): string[] {
-	const input = item.input, lines: string[] = [];
+	const input = item.input, path = input?.path ?? input?.file_path, lines: string[] = [];
+	const language = typeof path === "string" ? getLanguageFromPath(path) : undefined;
 	const code = (text: string, prefix: string, tone: "success" | "error" | "text") => {
-		for (const line of safeText(text).replace(/\t/g, "  ").split("\n")) lines.push(...wrap(c.p.fg(tone, `${prefix}${line}`), w - 4).map((part) => `   ${part}`));
+		const source = safeText(text).replace(/\t/g, "  ");
+		const highlighted = c.p.active && language ? highlightCode(source, language) : source.split("\n");
+		for (const line of highlighted) lines.push(...wrap(`${c.p.fg(tone, prefix)}${c.p.fg("text", line)}`, w - 4).map((part) => `   ${part}`));
 	};
 	if (item.toolName === "write" && typeof input?.content === "string") code(input.content, "", "text");
 	if (item.toolName === "edit" && input) {
@@ -90,75 +106,111 @@ function changeLines(c: Ctx, item: Said, w: number): string[] {
 }
 function activityLine(c: Ctx, item: Said, w: number): string {
 	const colors = paletteFor(c.t), running = item.toolState === "running";
-	const bg = item.toolState === "error" ? colors.failure.body : running ? colors.button : colors.note;
+	const bg = item.toolState === "error" ? colors.failure.body : running ? colors.button : colors.card;
 	const fg = item.toolState === "error" ? colors.failure.edge : item.toolState === "cancelled" ? colors.warning.edge : running ? colors.focusBorder : colors.you.fg;
 	const icon = running ? SPIN[c.s.frame % 10] : item.toolState === "error" ? "✗" : item.toolState === "cancelled" ? "–" : "✓";
-	const detail = item.progress && !["read", "edit", "write", "pair_note"].includes(item.toolName ?? "") ? ` · ${item.progress}` : "";
+	const detail = item.progress && !["read", "edit", "write", "pair_card"].includes(item.toolName ?? "") ? ` · ${item.progress}` : "";
 	const label = safeText(`${item.text}${item.toolState === "cancelled" ? " · stopped" : detail}`).replace(/\s+/g, " ");
 	const arrow = c.s.open.has(`talk:${item.id}`) ? "▾" : "▸";
 	const line = ` ${c.t.style(icon, { fg })} ${arrow} ${c.p.fg("text", label)}`;
 	return ` ${c.p.surface(fitTo(line, w - 1), w - 1, bg)}`;
 }
+/** The stop an empty conversation's message cursor rests on: it is not a message, so it never counts as something said. */
+export const EMPTY = "talk:empty";
 /** KEYS merges homes into one time-ordered conversation (a task's Work and Learning history); storage stays per home. */
 /** CARD keeps a lesson card's conversation on that card: a card id shows only its thread, null hides every card's thread. */
-export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null): Sheet {
+/** EMPTY is what an empty conversation says it is for. */
+export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null, empty?: string, windowed = false): Sheet {
 	const homes = typeof keys === "string" ? [keys] : keys, key = homes[0];
-	const { p, s, shell } = c, sheet = new Sheet(), items = homes.flatMap((home) => shell.page(c.ctx.cwd, home)).sort((a, b) => a.time - b.time).filter((item) => item.note || words(item) || homes.includes("work") && fileChange(item) && item.toolState !== "running")
-		.filter((item) => card === undefined || !item.check && (item.card ?? item.scope?.card ?? null) === card);
-	const cache = painted.get(s) ?? new Map<string, PaintedMessage>(); painted.set(s, cache);
-	const ids = new Set(items.filter(words).map((item) => item.id));
-	for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
-	const copy = (lines: string[], text = copyLines(lines, w)) => {
-		const top = sheet.lines.length - lines.length;
-		for (const [i, line] of text.entries()) sheet.copy.set(top + i, line);
+	const { p, s, shell } = c, sheet = new Sheet(), items = homes.flatMap((home) => shell.page(c.ctx.cwd, home)).sort((a, b) => a.time - b.time).filter((item) => item.workCard || words(item) || homes.includes("work") && fileChange(item) && item.toolState !== "running")
+		.filter((item) => card === undefined || !item.check && (item.card ?? item.scope?.card ?? item.scope?.workCard ?? null) === card);
+	const cache = painted.get(s) ?? new Map<string, PaintedMessage>();
+	if (windowed) painted.delete(s);
+	else {
+		painted.set(s, cache);
+		const ids = new Set(items.filter(words).map((item) => item.id));
+		for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
+	}
+	const blocks: ConversationBlock[] = [];
+	const add = (id: string, version: readonly unknown[], draw: () => BlockRows, act?: () => unknown, expand?: () => unknown, message = true) => {
+		if (windowed) {
+			blocks.push({ id, version, message, gap: message, act, expand, draw: () => {
+				const rows = draw(); return message ? { lines: [...rows.lines, ""], copy: [...rows.copy, ""] } : rows;
+			} });
+		} else {
+			const rows = draw(), top = sheet.lines.length;
+			sheet.add(rows.lines, message ? id : undefined, act, expand);
+			for (const [i, text] of rows.copy.entries()) sheet.copy.set(top + i, text);
+			if (message) { sheet.rects.at(-1)!.message = true; sheet.add([""]); }
+		}
 	};
-	if (!items.length) sheet.add([...wrap(p.fg("dim", card ? "Ask about this card in the prompt. Pair replies here and improves the card itself when it was unclear." : "Nothing said yet."), w - 2).map((line) => ` ${line}`), ""]);
-	const seenNotes = new Set<string>();
+	// An empty conversation's explanation is where the message cursor rests, so moving into it shows where you are.
+	if (!items.length) {
+		add(EMPTY, [empty, card], () => {
+			const lines = wrap(empty ? p.fg("muted", empty) : p.fg("dim", card ? "Ask about this card in the prompt. Pair replies here." : "Nothing said yet."), w - 4).map((line) => `  ${line}`);
+			return { lines, copy: lines.map(() => "") };
+		});
+	}
+	// The cards a request left show once, where it left them: one grey box; its marks say which are still to do.
+	const seenGroups = new Set<string>(), groups = items.some((item) => item.workCard) ? groupsOf(c) : [];
 	for (const item of items) {
-		if (item.note) {
-			if (seenNotes.has(item.note)) continue;
-			seenNotes.add(item.note);
-			const note = shell.subject ? shell.work(c.ctx.cwd).notes[item.note] : undefined;
-			if (note) {
-				const background = paletteFor(c.t).note, tone = note.done ? "success" : "text";
-				const title = `${note.done ? "✓" : "○"} Note · ${noteAt(note)}`;
-				const label = ` ${p.fg(tone, p.bold(title))} ${p.fg("dim", "⏎ opens")}`;
-				const edge = p.active ? c.t.style("▐", { fg: background }) : p.fg("borderMuted", "│");
-				const lines = ["", label, ...wrap(safeText(note.text), w - 4).map((line) => ` ${line}`), ""].map((line) => {
+		if (item.workCard) {
+			const group = groups.find((group) => group.cards.some((card) => card.id === item.workCard));
+			if (!group || seenGroups.has(group.id)) continue;
+			seenGroups.add(group.id);
+			const title = meta(group).replace(/ · \d\d:\d\d$/, "");
+			add(`card-call:${item.id}`, [title, ...group.cards.flatMap((card) => [card.id, card.done, card.name, cardAt(card.pinned)])], () => {
+				const tone = groupTone(c, group), grey = paletteFor(c.t).card;
+				const label = ` ${p.bold(c.t.style(title, { fg: tone.edge }))} ${p.fg("dim", "⏎ opens")}`;
+				const edge = p.active ? c.t.style("▐", { fg: grey }) : p.fg("borderMuted", "│");
+				const rows = group.cards.slice(0, 4).map((card) => ` ${card.done ? p.fg("success", "✓") : p.fg("warning", "•")} ${p.fg("text", `${card.name} · ${cardAt(card.pinned)}`)}`);
+				const lines = ["", label, ...rows, ...(group.cards.length > 4 ? [p.fg("muted", ` … ${group.cards.length - 4} more`)] : []), ""].map((line) => {
 					const text = fitTo(line, w - 2);
-					return ` ${edge}${p.active ? c.t.style(text, { bg: background }) : text}`;
+					return ` ${edge}${p.active ? p.surface(text, w - 2, grey) : text}`;
 				});
-				if (sheet.lines.length && sheet.lines.at(-1) !== "") sheet.add([""]);
-				sheet.add(lines, `note-call:${item.id}`, () => nav.notes("all", note.id));
-				copy(lines); sheet.copy.set(sheet.lines.length - lines.length + 1, title);
-				sheet.rects.at(-1)!.message = true;
-				sheet.add([""]); continue;
-			}
+				const copy = copyLines(lines, w); copy[1] = title;
+				return { lines, copy };
+			}, () => nav.cards(group.id));
 			continue;
 		}
 		if (words(item)) {
-			const message = paintedMessage(c, item, w, cache);
-			sheet.add(message.lines, `talk:${item.id}`); copy(message.lines, message.copy);
+			add(`talk:${item.id}`, [item.text, item.who, item.time, item.severity, item.delivery, item.report && JSON.stringify(item.report)], () => {
+				if (!windowed) return paintedMessage(c, item, w, cache);
+				const lines = talkLines(c, item, w); return { lines, copy: copyLines(lines, w) };
+			});
 		} else {
-			const id = `talk:${item.id}`, toggle = () => nav.toggle(id);
-			const lines = [activityLine(c, item, w), ...(s.open.has(id) ? changeLines(c, item, w) : [])];
-			sheet.add(lines, id, toggle, toggle); copy(lines);
-			// Keep the filename, not the status/fold controls, at its painted column.
-			sheet.copy.set(sheet.lines.length - lines.length, "   " + sliceByColumn(stripTerminalSequences(lines[0]), 6, Math.max(0, w - 6)).trimEnd());
+			const id = `talk:${item.id}`, toggle = () => nav.toggle(id), input = item.input, open = s.open.has(id);
+			const edits = Array.isArray(input?.edits) ? input.edits : [input];
+			const version = [item.text, item.toolName, item.toolState, item.progress, item.output, item.detail, open,
+				input?.path, input?.file_path, input?.content, ...edits.flatMap((edit) => edit && typeof edit === "object" ? [edit.oldText, edit.newText] : [])];
+			add(id, version, () => {
+				const lines = [activityLine(c, item, w), ...(open ? changeLines(c, item, w) : [])], copy = copyLines(lines, w);
+				// Keep the filename, not the status/fold controls, at its painted column.
+				copy[0] = "   " + sliceByColumn(stripTerminalSequences(lines[0]), 6, Math.max(0, w - 6)).trimEnd();
+				return { lines, copy };
+			}, toggle, toggle);
 		}
-		const rect = sheet.rects.at(-1); if (rect) rect.message = true;
-		sheet.add([""]);
 	}
 	const running = shell.runs.serving ?? shell.runs.pending[0];
-	// Leave Learn's unfinished activity UI unchanged.
-	if (key !== "work" && key !== "plan" && !key.startsWith("task:") && running?.open && homes.includes(running.home.key)) {
+	// Pages without a live activity description (Work, Learning, Plan and task pages have one).
+	if (key !== "work" && key !== "learn" && key !== "plan" && !key.startsWith("task:") && running?.open && homes.includes(running.home.key)) {
 		const text = `${SPIN[s.frame % 10]} working${running.purpose === "plan" && running.scope.step === "approve" ? " · building the task from your answers and conversation" : "…"}`;
-		sheet.add(wrap(p.fg("warning", text), w - 2).map((line) => ` ${line}`));
+		add("live:working", [text], () => { const lines = wrap(p.fg("warning", text), w - 2).map((line) => ` ${line}`); return { lines, copy: lines.map(() => "") }; }, undefined, undefined, false);
 	}
-	for (const item of homes.flatMap((home) => shell.queue.for(home))) sheet.add([` ${p.fg("warning", "⏳ queued")} ${p.fg("muted", safeText(item.label))}`]);
+	for (const [i, item] of homes.flatMap((home) => shell.queue.for(home)).entries()) add(`queued:${i}`, [item.label], () => ({
+		lines: [` ${p.fg("warning", "⏳ queued")} ${p.fg("muted", safeText(item.label))}`], copy: [""],
+	}), undefined, undefined, false);
 	// Paint, don't append to history. This is always the last row, even after queued messages.
 	const activity = homes.includes(shell.runs.serving?.home.key ?? "") ? liveActivity(c) : undefined;
-	if (activity) sheet.add([fitTo(` ${p.fg("warning", SPIN[s.frame % 10])} ${p.fg("muted", activity)}`, w)]);
+	if (activity) add("live:activity", [activity, s.frame % 10], () => ({ lines: [fitTo(` ${p.fg("warning", SPIN[s.frame % 10])} ${p.fg("muted", activity)}`, w)], copy: [""] }), undefined, undefined, false);
+	if (windowed) {
+		const context = snapshot(c.ctx.cwd)?.works[shell.subject ?? ""]?.selectedContextId;
+		const key = JSON.stringify([c.ctx.cwd, shell.subject, context, homes, card]);
+		let window = windows.get(s);
+		if (window?.key !== key) { window = { key, rows: new ConversationWindow() }; windows.set(s, window); }
+		window.rows.update(blocks, w, [c.t, c.t.colors, c.t.appearance, c.t.getColorMode(), p.active]);
+		sheet.virtual = window.rows; sheet.rects = window.rows.rects;
+	}
 	for (const rect of sheet.rects) rect.mouseOnly = true;
 	sheet.bottom = true;
 	return sheet;

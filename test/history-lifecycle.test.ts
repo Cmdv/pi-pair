@@ -34,15 +34,15 @@ test("report persistence precedes completion; followups and empty native session
 	assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });
 
-test("same canonical task does not share dialogue, notes, results or source-read authority", async (t) => {
+test("same canonical task does not share dialogue, cards, results or source-read authority", async (t) => {
 	const h = await harness(t), b = await sibling(h);
-	await h.say("A_ONLY", [call("read-a", "read", { path: "a.txt" })], [call("note-a", "pair_note", { path: "a.txt", start_line: 1, note: "A's explanation", kind: "explain" })]);
+	await h.say("A_ONLY", [call("read-a", "read", { path: "a.txt" })], [call("note-a", "pair_card", { path: "a.txt", start_line: 1, text: "A's explanation", kind: "explain" })]);
 	assert.equal(h.result("note-a").isError, false); const a = structuredClone(h.record());
 	await fresh(h, b.id); await h.pick("1  First");
 	await h.say("B_ONLY", [call("no-inherited-read", "write", { path: "a.txt", content: "unsafe replacement" })]);
 	assert.equal(h.result("no-inherited-read").isError, true); assert.equal(h.read("a.txt"), "before\n");
 	assert.doesNotMatch(h.state.contracts.at(-1)!, /A_ONLY|A's explanation/); assert.deepEqual(h.snapshot().works[h.workId], a);
-	const savedB = h.snapshot().works[b.id]; assert.deepEqual(savedB.notes, {}); assert.deepEqual(savedB.evidence, {});
+	const savedB = h.snapshot().works[b.id]; assert.deepEqual(savedB.cards, {}); assert.deepEqual(savedB.evidence, {});
 	assert.ok(savedB.history.some((entry) => entry.text === "B_ONLY")); assert.ok(Object.values(savedB.contexts).some((context) => context.binding.kind === "plan-task"));
 	assert.deepEqual(h.errors, []);
 });
@@ -93,12 +93,12 @@ test("restoring selected conversation and learning evidence is stopped, passive 
 async function seedCode(h: Harness) {
 	await h.edit(async (storage) => {
 		await storage.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } });
-		const delta = richEvidence(h.record()); delta.path!.position = 1; delta.path!.steps[1].code = { note: delta.notes![0].value.id, attempts: [] };
+		const delta = richEvidence(h.record()); delta.path!.position = 1; delta.path!.steps[1].code = { card: delta.cards![0].value.id, attempts: [] };
 		delta.history = delta.history!.filter((entry) => entry.time <= 6); delta.evidence = delta.evidence!.filter((evidence) => evidence.kind !== "code");
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.key("l"); h.draw();
-	h.click("Open step", true); h.click("Write the code", true); h.draw();
+	h.click("Open step", true); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw();
 }
 const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;
 

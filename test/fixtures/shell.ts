@@ -185,6 +185,12 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 			comp?.handleMouse?.({ type: "click", button: "left", ...at } as TuiMouseEvent);
 		},
 		async pick(label: string, last = false) { h.click(label, last); await h.turn(); },
+		async changes() {
+			// Paint a settled handback before navigating, as the interactive TUI does.
+			h.draw(); h.key(KEY.left); h.key(KEY.right);
+			if (/▌ [▸▾]/.test(h.text()) && /[○◐✓] .+\s+(Needs review|Reviewed|\d+\/\d+)/.test(h.text())) h.key(KEY.down);
+			await h.turn();
+		},
 		async command(message: string) { await session.prompt(message); await h.turn(); },
 		resize(rows: number, dock: string[] = []) { viewport = rows; below = dock; },
 		block(until: "release" | "abort", then: any[] = []) {

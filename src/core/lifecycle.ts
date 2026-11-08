@@ -9,11 +9,10 @@ export type RequestBinding = {
 	operation: Operation; contextId?: string; workEpoch?: number;
 	planSnapshot?: { planId: string; revision: number; taskId?: string; taskHash?: string };
 	pathSnapshot?: { pathId: string; revision: number; stepId?: string };
-	notes?: Record<string, string>;
+	cards?: Record<string, string>;
 };
 export function eligibility(work: WorkRecord, context: LocalContext, plan: PlanRecord | undefined, operation: Operation): string | undefined {
 	if (operation === "progress" || operation === "append") return;
-	if (work.status === "closed") return "Reopen Work explicitly before continuing.";
 	if (work.status === "paused") return "Resume Work explicitly before continuing.";
 	if (operation === "teach" || operation === "assess") return work.profile.learning.enabled ? undefined : "Turn Learning On before starting teaching or assessment.";
 	if (operation === "feedback") return;
@@ -49,6 +48,6 @@ export function checkBinding(state: Workspace | undefined, binding: RequestBindi
 	if (context.binding.kind === "plan-task" && (!snapshot || snapshot.planId !== context.binding.planId || snapshot.taskId !== context.binding.taskId)) stale("The captured task/context binding changed.");
 	const path = context.path, capturedPath = binding.pathSnapshot;
 	if (capturedPath ? path?.id !== capturedPath.pathId || path.revision !== capturedPath.revision || path.steps[path.position]?.id !== capturedPath.stepId : !!path) stale("The captured learning path changed.");
-	for (const [id, digest] of Object.entries(binding.notes ?? {})) if (!work.notes[id] || fingerprint(work.notes[id]) !== digest) stale("The captured guidance changed.");
+	for (const [id, digest] of Object.entries(binding.cards ?? {})) if (!work.cards[id] || fingerprint(work.cards[id]) !== digest) stale("The captured guidance changed.");
 	const why = eligibility(work, context, work.planId ? state.plans[work.planId] : undefined, binding.operation); if (why) stale(why);
 }

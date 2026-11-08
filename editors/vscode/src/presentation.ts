@@ -14,7 +14,7 @@ type Presentation = {
 	temporary?: { uri: VSCode.Uri; version: number };
 };
 
-/** Session-owned source highlights only. Notes, discussion and learning belong to Pi. */
+/** Session-owned source highlights only. Cards, discussion and learning belong to Pi. */
 export function presentationMethods(vscode: typeof VSCode) {
 	const states = new Map<string, Presentation>();
 	const style = vscode.window.createTextEditorDecorationType({

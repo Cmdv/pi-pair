@@ -13,8 +13,11 @@
 (defvar-local pi-pair-code--preview-index 0)
 (defvar-local pi-pair-code--owner nil)
 (defvar-local pi-pair-code--temporary nil
-  "(BUFFER . TICK) for buffers Pair opened only to highlight a note.
-They close when the highlight moves on, unless edited or opened with Edit file.")
+  "Read-only previews Pair made to highlight a card in a file no buffer visits.
+They close when the highlight moves on.")
+(defvar-local pi-pair-code--preview-of nil
+  "In a highlight preview: (PATH . MODTIME) of the file it copies.")
+(put 'pi-pair-code--preview-of 'permanent-local t)
 
 (defun pi-pair-code--get (object key) (alist-get key object nil nil #'equal))
 (defun pi-pair-code--keys (value keys)
@@ -49,34 +52,93 @@ They close when the highlight moves on, unless edited or opened with Edit file."
 (defun pi-pair-code--display (buffer &optional position)
   (save-current-buffer
     (save-selected-window
-      (let ((window (display-buffer buffer '((display-buffer-reuse-window display-buffer-pop-up-window)
-                                            (inhibit-same-window . t)))))
-        (when (and window position) (set-window-point window position))))))
+      (let* ((before (window-list-1 nil 'nomini t))
+             (window (display-buffer buffer '((display-buffer-reuse-window display-buffer-pop-up-window)
+                                             (inhibit-same-window . t)))))
+        ;; A window Pair opened closes again with the last preview it shows.
+        (when (and window (not (memq window before))) (set-window-parameter window 'pi-pair-code-made t))
+        (when (and window position) (set-window-point window position))
+        window))))
 
-(defun pi-pair-code--visit (path &optional temporary)
+(defun pi-pair-code--visit (path)
+  "The buffer visiting PATH, opened for real if none does, refreshed from disk when clean."
   (let* ((enable-local-eval nil) (enable-local-variables :safe)
-         (existing (find-buffer-visiting path))
-         (buffer (or existing (find-file-noselect path))))
-    (when (and temporary (not existing))
-      (push (cons buffer (buffer-chars-modified-tick buffer)) pi-pair-code--temporary))
+         (buffer (or (find-buffer-visiting path) (find-file-noselect path))))
     (with-current-buffer buffer
       (when (and (not (buffer-modified-p)) (file-exists-p path) (not (verify-visited-file-modtime buffer)))
         (revert-buffer t t t)))
     buffer))
 
+(defun pi-pair-code--preview-for (path)
+  "This terminal's highlight preview of PATH, if it has one."
+  (cl-find-if (lambda (buffer) (and (buffer-live-p buffer)
+                                    (equal (car (buffer-local-value 'pi-pair-code--preview-of buffer)) path)))
+              pi-pair-code--temporary))
+
+(defun pi-pair-code--preview (path)
+  "A read-only copy of PATH in its major mode's colours, for highlighting only.
+It does not visit the file and runs none of the mode's hooks, so no LSP server,
+linter or version-control gutter starts for every card passed on the way; Edit
+file opens the real file with all of them."
+  (let ((modtime (file-attribute-modification-time (file-attributes path)))
+        (buffer (pi-pair-code--preview-for path)))
+    (unless (and buffer (equal (cdr (buffer-local-value 'pi-pair-code--preview-of buffer)) modtime))
+      (unless buffer
+        (setq buffer (generate-new-buffer (format "%s · Pair" (file-name-nondirectory path))))
+        (push buffer pi-pair-code--temporary))
+      (with-current-buffer buffer
+        (let ((inhibit-read-only t) (enable-local-variables nil))
+          (erase-buffer)
+          (when (file-regular-p path) (insert-file-contents path))
+          (setq default-directory (file-name-directory path))
+          (let ((buffer-file-name path)) (delay-mode-hooks (set-auto-mode)))
+          (font-lock-mode 1)
+          (when (fboundp 'display-line-numbers-mode) (display-line-numbers-mode 1))
+          (setq pi-pair-code--preview-of (cons path modtime)
+                buffer-read-only t buffer-undo-list t
+                header-line-format
+                (propertize (if (file-exists-p path)
+                                " Pair preview, read-only · Enter on the card (or Edit file) opens the file"
+                              " Pair preview · this file does not exist yet")
+                            'face 'shadow))
+          (set-buffer-modified-p nil))))
+    buffer))
+
+(defun pi-pair-code--skip (_window buffer _bury-or-kill)
+  "Non-nil for a buffer a window giving back a preview must not show: another preview,
+or one some window shows already, such as the Pair terminal itself."
+  (or (buffer-local-value 'pi-pair-code--preview-of buffer) (get-buffer-window buffer t)))
+
+(defun pi-pair-code--vacate (buffer)
+  "Give back the windows showing BUFFER, a preview about to close. A window Pair opened
+for it closes; any other shows what it did before. Left to Emacs, killing the preview
+would show the most recent buffer there instead, which is the Pair terminal."
+  (dolist (window (get-buffer-window-list buffer 'nomini t))
+    (if (and (window-parameter window 'pi-pair-code-made) (eq (window-deletable-p window) t))
+        (delete-window window)
+      (let ((switch-to-prev-buffer-skip #'pi-pair-code--skip))
+        (switch-to-prev-buffer window 'kill))
+      (when (eq (window-buffer window) buffer)
+        (set-window-buffer
+         window (or (cl-find-if (lambda (other) (not (or (eq other buffer) (string-prefix-p " " (buffer-name other))
+                                                          (pi-pair-code--skip window other nil))))
+                                (buffer-list))
+                    (get-buffer-create "*scratch*")))))))
+
 (defun pi-pair-code--release (&optional keep)
-  "Close highlight-only buffers that are not in KEEP.
-A buffer the user edited since Pair opened it stays open and becomes theirs."
+  "Close this terminal's highlight previews that are not in KEEP, giving their windows back."
   (setq pi-pair-code--temporary
         (cl-remove-if-not
-         (lambda (entry)
-           (let ((buffer (car entry)))
-             (cond ((not (buffer-live-p buffer)) nil)
-                   ((memq buffer keep) t)
-                   ((or (buffer-modified-p buffer)
-                        (/= (cdr entry) (buffer-chars-modified-tick buffer))) nil)
-                   (t (kill-buffer buffer) nil))))
+         (lambda (buffer)
+           (cond ((not (buffer-live-p buffer)) nil)
+                 ((memq buffer keep) t)
+                 (t (pi-pair-code--vacate buffer) (kill-buffer buffer) nil)))
          pi-pair-code--temporary)))
+
+(defun pi-pair-code--spot ()
+  "A window showing one of this terminal's previews: the next highlight takes its place
+instead of opening another window beside the terminal."
+  (cl-some (lambda (buffer) (and (buffer-live-p buffer) (get-buffer-window buffer))) pi-pair-code--temporary))
 
 (defun pi-pair-code--buffers (root args)
   (let ((paths (pi-pair-code--get args 'paths)))
@@ -95,7 +157,7 @@ A buffer the user edited since Pair opened it stays open and becomes theirs."
               (append paths nil)))))))
 
 (defun pi-pair-code--show (root args)
-  (let ((ranges (pi-pair-code--get args 'ranges)) prepared overlays shown)
+  (let ((ranges (pi-pair-code--get args 'ranges)) (spot (pi-pair-code--spot)) prepared overlays shown)
     (unless (and (pi-pair-code--keys args '(ranges)) (vectorp ranges) (> (length ranges) 0)) (error "Invalid ranges"))
     (dolist (range (append ranges nil))
       (let ((start (pi-pair-code--get range 'start_line)) (end (pi-pair-code--get range 'end_line)))
@@ -106,7 +168,8 @@ A buffer the user edited since Pair opened it stays open and becomes theirs."
         (progn
           (dolist (range (nreverse prepared))
             (pcase-let ((`(,path ,start ,end) range))
-              (let ((buffer (pi-pair-code--visit path t)))
+              ;; A file the user has open is highlighted there; any other gets a light preview.
+              (let ((buffer (if (find-buffer-visiting path) (pi-pair-code--visit path) (pi-pair-code--preview path))))
                 (push buffer shown)
                 (with-current-buffer buffer
                   (save-excursion
@@ -115,7 +178,9 @@ A buffer the user edited since Pair opened it stays open and becomes theirs."
                            (overlay (make-overlay begin finish)))
                       (overlay-put overlay 'face 'highlight)
                       (push overlay overlays)
-                      (pi-pair-code--display buffer begin)))))))
+                      (if (and (window-live-p spot) (not (get-buffer-window buffer)))
+                          (progn (set-window-buffer spot buffer) (set-window-point spot begin) (setq spot nil))
+                        (pi-pair-code--display buffer begin))))))))
           (pi-pair-code--clear)
           (setq pi-pair-code--overlays overlays overlays nil)
           (pi-pair-code--release shown))
@@ -123,7 +188,7 @@ A buffer the user edited since Pair opened it stays open and becomes theirs."
   '((ok . t)))
 
 (defun pi-pair-code--open-location (root args)
-  "Focus a real source window at an explicitly requested note range."
+  "Focus a real source window with the cursor at the start of a card range, unhighlighted."
   (let ((start (pi-pair-code--get args 'start_line)) (end (pi-pair-code--get args 'end_line)))
     (unless (and (pi-pair-code--keys args '(path start_line end_line))
                  (integerp start) (integerp end) (<= 1 start end 9007199254740991))
@@ -131,16 +196,23 @@ A buffer the user edited since Pair opened it stays open and becomes theirs."
     (let* ((path (pi-pair-code--path root (pi-pair-code--get args 'path)))
            (_ (unless (file-regular-p path) (error "The source file is unavailable on disk")))
            (buffer (pi-pair-code--visit path))
-           (_ (setq pi-pair-code--temporary (assq-delete-all buffer pi-pair-code--temporary)))
+           (preview (pi-pair-code--preview-for path))
+           (spot (and preview (get-buffer-window preview)))
            (position (with-current-buffer buffer
                        (save-restriction
                          (widen)
                          (unless (<= end (count-lines (point-min) (point-max)))
-                           (error "The note range is outside the current source"))
+                           (error "The card range is outside the current source"))
                          (save-excursion (goto-char (point-min)) (forward-line (1- start)) (point)))))
-           (window (display-buffer buffer '((display-buffer-reuse-window display-buffer-pop-up-window)
-                                            (inhibit-same-window . t)))))
+           (window (if (and (window-live-p spot) (not (get-buffer-window buffer)))
+                       (progn (set-window-buffer spot buffer) spot)
+                     (display-buffer buffer '((display-buffer-reuse-window display-buffer-pop-up-window)
+                                             (inhibit-same-window . t))))))
       (unless (window-live-p window) (error "The source window could not be opened"))
+      ;; Editing ends the highlight: the real file takes the preview's place, the cursor
+      ;; at the start of the range and nothing marked.
+      (pi-pair-code--clear)
+      (pi-pair-code--release)
       (select-window window)
       (goto-char position)
       (unless (pos-visible-in-window-p position window) (recenter))))
@@ -187,7 +259,8 @@ A buffer the user edited since Pair opened it stays open and becomes theirs."
   (let ((phase (pi-pair-code--get args 'phase)) (id (pi-pair-code--get args 'id))
         (request (pi-pair-code--get args 'request)) (task (pi-pair-code--get args 'task))
         (partial (pi-pair-code--get args 'partial)) (files (pi-pair-code--get args 'files)))
-    (unless (and (pi-pair-code--keys args '(phase id request task partial files))
+    (unless (and (pi-pair-code--keys (assq-delete-all 'focus (copy-sequence args)) '(phase id request task partial files))
+                 (or (not (assq 'focus args)) (memq (pi-pair-code--get args 'focus) '(t :json-false)))
                  (member phase '("proposal" "review")) (pi-pair-code--uuid-p id)
                  (integerp request) (<= 1 request 9007199254740991)
                  (or (null task) (and (stringp task) (< 0 (length task) 1025)))
@@ -211,7 +284,9 @@ A buffer the user edited since Pair opened it stays open and becomes theirs."
           (error "Invalid diff file"))
         (pi-pair-code--path root (pi-pair-code--get file 'path) (equal phase "proposal"))))
     ;; shortcut: synchronous diff is bounded to 256 KiB per side; use async if previews stall.
-    (pi-pair-code--review-file args 0))
+    (pi-pair-code--review-file args 0)
+    (when (eq (pi-pair-code--get args 'focus) t)
+      (select-window (cadr (pi-review--session-windows pi-pair-code--preview)))))
   '((ok . t)))
 
 (defun pi-pair-code-call (root method args)

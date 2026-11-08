@@ -46,11 +46,10 @@ test("outline cards animate independently, become readable after each save, and 
 	const second = h.block("release", [call("second-draft", "pair_plan_write", { kind: "task", id: "2", text: "The second saved outcome" })]);
 	const finish = h.block("abort");
 	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["First", "Second"] })], first.step, second.step, finish.step];
-	h.key(KEY.enter); await until(() => h.text().includes("No tasks yet"), "passively created Plan");
-	assert.equal(h.state.contracts.length, 0, "creation alone does not start a model turn");
-	const requesting = h.session.prompt("Outline the requested flow explicitly");
+	// Creating the Plan opens its page and asks Pair to outline it from what was written.
+	h.key(KEY.enter);
 	try {
-		await first.entered;
+		await first.entered; assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.match(h.text(), /Plans › Wave plan/);
 		assert.equal(h.result("names").isError, false); assert.equal((h.text().match(/drafting/g) ?? []).length, 2); assert.match(h.text(), /0 of 2 approved/);
 		assert.ok(WAVE.some((glyph) => h.text().includes(glyph)));
 		const before = h.text(), renders = h.state.renders;
@@ -65,7 +64,16 @@ test("outline cards animate independently, become readable after each save, and 
 		assert.match(h.text(), /0 of 2 approved/); assert.match(h.text(), /░{10}/);
 		assert.doesNotMatch(h.text(), /Start work|✓ task approved/); assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)));
 		assert.equal(h.dialogText(), "", "Pair tools do not show permission prompts even with deny rules");
-	} finally { first.release(); second.release(); await h.session.abort(); await requesting; await h.turn(); }
+	} finally { first.release(); second.release(); await h.session.abort(); await h.turn(); }
 	h.click("1  First"); assert.match(h.text(), /ready to discuss/); assert.doesNotMatch(h.text(), /waiting for draft/);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
+});
+
+test("a Plan created from a session that owns a Work opens in its own Pi session, already outlining", async (t) => {
+	const h = await harness(t, { overview: true }), first = h.session.sessionManager.getSessionId();
+	h.key("h"); h.click("New plan"); for (const ch of "Side plan") h.key(ch); h.key(KEY.tab); for (const ch of "Try the other flow") h.key(ch);
+	h.state.script = [[]]; h.key(KEY.enter);
+	await until(() => h.state.contracts.length === 1, "outline request in the new session"); await h.turn();
+	assert.notEqual(h.session.sessionManager.getSessionId(), first); assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/);
+	assert.match(h.text(), /Plans › Side plan/); assert.deepEqual(h.errors, []);
 });

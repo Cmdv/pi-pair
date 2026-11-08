@@ -23,10 +23,9 @@ test("native paths honor settled macOS, non-roaming Windows and absolute XDG dat
 	assert.equal(memoryDirectory("win32", "C:\\Users\\me", { LOCALAPPDATA: "D:\\Local" }), "D:\\Local\\pi-pair");
 	assert.equal(memoryDirectory("win32", "C:\\Users\\me", { LOCALAPPDATA: "relative", APPDATA: "Z:\\Roaming" }), "C:\\Users\\me\\AppData\\Local\\pi-pair");
 });
-test("read-only inspection is disabled by default and creates no user data", (t) => {
+test("read-only inspection is enabled by default and creates no user data", (t) => {
 	const { memory, root } = fixture(t);
-	assert.equal(memory.snapshot().enabled, false); assert.deepEqual(memory.snapshot().observations, []); assert.equal(existsSync(root), false);
-	assert.throws(() => memory.approve(memory.snapshot(), draft()), /Enable/);
+	assert.equal(memory.snapshot().enabled, true); assert.deepEqual(memory.readEnabled(memory.snapshot()).observations, []); assert.equal(existsSync(root), false);
 	assert.equal(existsSync(join(root, "learning-memory.json")), false);
 });
 test("explicit consent persists private preferences and compact evidence across fresh store instances", (t) => {
@@ -73,7 +72,8 @@ for (const topic of [undefined, "Closures"]) test(`Forget ${topic ?? "everything
 	assert.throws(() => memory.approve(before, draft()), /changed/); assert.deepEqual(memory.snapshot().observations, []);
 });
 test("disable retains inspection/correction/forget controls but refuses stale or new collection", (t) => {
-	const { memory } = fixture(t); const s = memory.approve(enabled(memory), draft()), off = memory.setEnabled(s, false);
+	const { memory, home } = fixture(t); const s = memory.approve(enabled(memory), draft()), off = memory.setEnabled(s, false);
+	assert.equal(new LearningMemory(home, "darwin", {}).snapshot().enabled, false);
 	assert.equal(off.observations.length, 1); assert.throws(() => memory.approve(s, draft()), /changed/); assert.throws(() => memory.approve(off, draft()), /Enable/);
 	const corrected = memory.correct(off, off.observations[0].id, { summary: "Corrected while disabled." });
 	assert.equal(memory.forget(corrected).observations.length, 0);
@@ -93,7 +93,7 @@ test("custom location switches disable use and neither merge nor delete records;
 });
 test("export/import is private, reviewed, idempotent, independent of source lessons, and does not enable collection", (t) => {
 	const { memory, home } = fixture(t); const original = memory.approve(enabled(memory), draft()), path = join(home, "backup.json"); memory.export(original, path);
-	const other = new LearningMemory(join(home, "second-user"), "darwin", {}), imported = other.importReviewed(other.snapshot(), other.readImport(path));
+	const other = new LearningMemory(join(home, "second-user"), "darwin", {}), imported = other.importReviewed(other.setEnabled(other.snapshot(), false), other.readImport(path));
 	assert.equal(imported.enabled, false); assert.equal(imported.observations.length, 1); assert.ok(imported.observations[0].importedAt);
 	assert.equal(other.importReviewed(imported, other.readImport(path)).observations.length, 1);
 	assert.throws(() => memory.export(original, path), /EEXIST/);

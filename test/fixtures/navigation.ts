@@ -22,12 +22,12 @@ export async function navigation(t: TestContext) {
 		const paused = await make("Paused study", profile(false, "checked", "user"));
 		await s.saveLocal(scope(s, paused.id), richEvidence(paused));
 		await s.updateWork({ workId: paused.id, revision: state().works[paused.id].revision }, { status: "paused" });
-		const closed = await make("Closed work", profile(false), true);
-		await s.updateWork({ workId: closed.id, revision: closed.revision }, { status: "closed" });
+		const finished = await make("Finished work", profile(false), true);
+		await s.updateWork({ workId: finished.id, revision: finished.revision }, { status: "finished" });
 		const otherPlan = (await s.createPlan({ title: "Unused plan", goal: "Independent canonical definitions" })).value;
-		return { beta: beta.id, solo: solo.id, paused: paused.id, closed: closed.id, otherPlan: otherPlan.id };
+		return { beta: beta.id, solo: solo.id, paused: paused.id, finished: finished.id, otherPlan: otherPlan.id };
 	});
-	const list = (place: "plan" | "work") => { h.key(place === "plan" ? "p" : "w"); for (let i = 0; i < 3 && !h.text().includes("Browse without starting"); i++) h.key(KEY.esc); };
+	const list = (place: "plan" | "work") => { h.key(place === "plan" ? "p" : "w"); for (let i = 0; i < 3 && !h.text().includes("Opening starts nothing"); i++) h.key(KEY.esc); };
 	const search = (text: string) => { h.key("f"); h.key(KEY.esc); h.key("f"); for (const ch of text) h.key(ch); h.key(KEY.enter); h.text(); };
 	const entry = (id: string) => entries(h.cwd).find((item) => item.id === id)!;
 	return { h, ...records, list, search, entry };

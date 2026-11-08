@@ -13,19 +13,20 @@ This is not a live-editor acceptance record.
 
 A Plan keeps its UUID and canonical tasks. Starting linked Work creates a
 **different Work UUID**, including when another Work already uses that Plan.
-Profiles, selection, participation, dialogue, notes, local progress and evidence
+Profiles, selection, participation, dialogue, cards, local progress and evidence
 belong to the Work and its context. Canonical task acceptance is shared; local
 learner results and source-read proof are not.
 
-Creating a Plan creates no Work. Creating Work, opening a task, browsing a Plan
-or restoring history sends no model turn. A new explicit prompt/start/continue
+Creating a Plan creates no Work; it opens the Plan and sends its outline request,
+since the form already says what to work on. Creating Work, opening a task,
+browsing a Plan or restoring history sends no model turn. A new explicit prompt/start/continue
 captures fresh eligibility. Used Plan definitions are read-only even though the
 record remains a Plan. The narrow shared-append exception uses one frozen-batch
 coordinator across Plan actions, explicit Work requests and the underlying tool.
 It never refreshes an older implementation grant.
 
 `src/core/runtime-store.ts` projects only one owned context into the existing
-pure note/journey algorithms. These values are never persisted as whole Work
+pure card/journey algorithms. These values are never persisted as whole Work
 snapshots. Updates become narrow owned deltas over the latest envelope. A
 historical task context cannot alias a newly linked task with the same number.
 
@@ -37,7 +38,7 @@ request admission, queued delivery, workflow writes and Work action controls.
 explicit Plan or Work owner, Work epoch/context, relevant Plan revision/task
 hash, path revision/step and guidance fingerprints. Queues retain this captured
 request; delivery never upgrades it to a newer Plan or profile. Only an exact
-own path/note commit receipt can acknowledge that local token.
+own path/card commit receipt can acknowledge that local token.
 
 There is one live mutable owner per Work. Another session is refused; explicit
 transfer cancels the former owner's requests and refuses an executing effect.
@@ -69,11 +70,38 @@ system prompt, the same text for every request, so the provider caches it once
 per session. Each request's own data — its job, the Work's profile, testing
 policy, Plan goal and task, lesson position — is a **brief** (`brief()`): a
 hidden custom message Pi saves right after the request's message when the
-request starts. It is written once and never re-sent on later model calls of
-the same request; tool results confirm what the model saved instead. Only the
-latest brief is in force. Saved Pair dialogue and notes go into a brief only the
-first time a session talks about that Work, mode and task; afterwards the brief
-lists the task's notes by id and the session already holds the conversation.
+request starts. It is written once and stays in context on later model calls of
+the same request, rather than appending another copy; tool results confirm what
+the model saved instead. Only the latest brief is in force.
+
+**Ask when unsure is always on**, not a profile option. Inspect available context
+for facts first. If requirements, scope or a consequential choice remain unclear,
+ask with `pair_ask` and wait before dependent work; do not silently guess or treat
+silence, skip or cancel as agreement. Do not re-ask settled decisions, ask what
+reading the code can answer, or seek confirmation for routine implementation
+choices within the agreed scope. Tool/diff permissions remain the permission
+system's job, not another question.
+
+The same short decision rule appears in every fresh brief (including lean code
+checks), the standing rules and the question tool's description. It is refreshed
+per request, not appended after each tool call. If the request cannot use
+`pair_ask`, state the blocked decision and wait without widening its tools or
+authority. This keeps the rule recent during long conversations and compaction;
+recognising an ambiguous decision still depends on the model's judgement.
+
+Pair keeps every conversation on file: Work and Learning conversations per task
+in the Work, and Plan discussion (whole Plan and per task) beside the Plan in
+`talk`, so talking never changes a Plan's revision. A new Pi session therefore
+picks up where the last one left off. The first time a session talks about a
+conversation (a Work's mode and task, or a Plan's or task's discussion), its brief
+carries only the latest few messages, numbered, and says how many older ones are
+on file (`recent()` in `src/core/saved.ts`; `heard()` in `src/shell.ts` decides
+"first time"). Afterwards the session already holds the conversation. Work briefs
+also list the task's cards by id. The model reads the rest only when it needs it,
+with the read-only `pair_read` tool: older messages (paged, also another task's
+or the other mode's), a whole lesson step (cards, question with the user's
+answer, code card with its answer key and checks, and what was said on its cards),
+or a whole card with its pinned code and last revision. Results are capped.
 If Pi compacts the brief away mid-request, the same text goes back after the
 request's message or the compaction summary for the rest of that request.
 Check my changes is the exception: one call that sees only its own lean brief and
@@ -91,9 +119,9 @@ prefix on providers that support it (OpenAI Codex/Responses, Anthropic).
 - A completed model report is a handback, **not task acceptance**.
 - Explicit task acceptance changes the canonical task only. It does not finish
   either Work, advance a path, fabricate evidence or close the Plan.
-- Finishing/closing/pausing Work is local. Learning can continue in open or
+- Finishing/pausing Work is local. Learning can continue in open or
   finished Work when enabled, for either driver, after canonical task acceptance
-  and while the Plan is closed. Paused/closed Work needs explicit resume/reopen.
+  and while the Plan is closed. Paused Work needs explicit resume; finished delivery needs reopen before implementation.
 - A finished Work or path offers a separate close-Plan choice, with **Keep Plan
   open first**, unfinished tasks and open siblings disclosed. Skip/Escape does
   not close it; accepting does not close or delete siblings. Linked impact and
@@ -101,9 +129,9 @@ prefix on providers that support it (OpenAI Codex/Responses, Anthropic).
 - A closed Plan needs explicit reopening before further linked implementation.
   Reopening never revives a queued, cancelled or stale request. Learning and
   historical inspection do not reopen delivery.
-- Plan deletion refuses **every** remaining link, including closed Work. Each
+- Plan deletion refuses **every** remaining link, including finished Work. Each
   Work must first be explicitly detached. Detach preserves owned history/path/
-  notes/evidence with historical title/hash bindings and clears live task
+  cards/evidence with historical title/hash bindings and clears live task
   participation. Historical learning remains local after Plan deletion.
 - Deleting Work removes only that Work. Source, native Pi conversations, global
   memory, the Plan and siblings retain their separate deletion boundaries.
@@ -125,5 +153,5 @@ failure classification are recorded in [Work learning](work-learning.md).
 layout checks. [Task 7 shared append](shared-append.md) records its focused route,
 publication and scope checks. Task 8's ledger maps complete journeys to actual
 automated results without promoting fixtures to live acceptance.
-Scoped note dismissal currently refuses rather than orphaning saved
-learning evidence; marking a note done remains available.
+Scoped card dismissal currently refuses rather than orphaning saved
+learning evidence; marking a card done remains available.

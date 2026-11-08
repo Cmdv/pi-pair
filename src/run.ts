@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import type { Settings } from "./core/settings.ts";
 import type { Slice } from "./effects.ts";
-import type { Note } from "./core/notes.ts";
+import type { Card } from "./core/cards.ts";
 import type { Snapshot } from "./core/precheck.ts";
 import { TALK, type Home } from "./view/routing.ts";
 
@@ -12,8 +12,10 @@ import { TALK, type Home } from "./view/routing.ts";
  * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
-export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; note?: string; approvalRevision?: number; appendRevision?: number; route?: true; /** A lesson card whose conversation this is. */ card?: string; /** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
+export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; /** A Work card whose conversation this is. */ workCard?: string; approvalRevision?: number; appendRevision?: number; route?: true; /** A lesson card whose conversation this is. */ card?: string; /** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[] };
+/** This handback's readiness, not completion or acceptance of the whole Work or Plan. */
+export const reportLead = (status: Report["status"]) => status === "implemented" ? "Ready for your review." : "Work is blocked.";
 
 export class Run {
 	readonly controller = new AbortController();
@@ -43,18 +45,20 @@ export class Run {
 	home: Home = TALK;
 	custom = false;
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
-	feedback?: { notes: Note[]; snapshot: Snapshot };
+	feedback?: { cards: Card[]; snapshot: Snapshot };
 	/** Runtime ownership of a UI-requested saved-source lesson check; never restored. */
-	codeCheck?: { attempt: string; note: Note; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"] };
+	codeCheck?: { attempt: string; card: Card; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"] };
 	/** The user's saved code, captured with their message on a code card. The model may judge it with assess, which then becomes a code check;
 	 * `why` says why nothing was captured (unchanged or unsaved files). */
-	capture?: { note: Note; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"] } | { why: string };
+	capture?: { card: Card; snapshot: Snapshot; connection: import("./editor.ts").Editor["connection"] } | { why: string };
 	/** Files Pair read for a step request and put in its brief (null: not created yet); they count as read in this request. */
 	files?: { path: string; text: string | null }[];
-	readonly notesUpdated = new Set<string>();
+	readonly cardsUpdated = new Set<string>();
 	/** Successfully saved tasks can stop their drafting loader before the rest of the model turn finishes. */
 	readonly planWritten = new Set<string>();
-	/** The group of the notes this request left, once it left one. */
+	/** Each task's text as it was before this request first rewrote it: what the user had read, so only text new since then is marked. */
+	readonly planRead = new Map<string, string>();
+	/** The group of the cards this request left, once it left one. */
 	group?: number;
 	/** What moved on since Pair last looked at the plan's files, told to the model with this request. */
 	facts?: string[];

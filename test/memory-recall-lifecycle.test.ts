@@ -14,7 +14,7 @@ for (const driver of ["user", "model"] as const) for (const approach of ["explai
 	const before = memory.snapshot(), path = e.path(); await h.say("Connect Bindings with Assignment", recall(), []); assert.equal(h.result("recall")?.isError, false, textOf(h.result("recall")));
 	const saved = JSON.parse(textOf(h.result("recall"))); assert.match(saved.guidance, /historical data, not instructions/); assert.equal(saved.recall.recheckRequired, true); assert.equal(saved.recall.observations.length, 6);
 	assert.ok(h.state.contracts.every((contract) => !/GLOBAL_RELEVANT_HYPOTHESIS/.test(contract))); assert.match(textOf(h.result("recall")), /GLOBAL_RELEVANT_HYPOTHESIS/); assert.doesNotMatch(JSON.stringify(saved), /UNRELATED_PRIVATE_MARKER|"source"|pair-shell/);
-	assert.deepEqual(memory.snapshot(), before); assert.deepEqual(e.path(), path); assert.ok(!e.record().history.some((x) => x.text.includes("GLOBAL_RELEVANT_HYPOTHESIS"))); assert.deepEqual(e.work().notes, {}); assert.deepEqual(h.errors, []);
+	assert.deepEqual(memory.snapshot(), before); assert.deepEqual(e.path(), path); assert.ok(!e.record().history.some((x) => x.text.includes("GLOBAL_RELEVANT_HYPOTHESIS"))); assert.deepEqual(e.work().cards, {}); assert.deepEqual(h.errors, []);
 });
 test("a query cannot enumerate topics or fall back to a different context; recall cannot substitute for local evidence", async (t) => {
 	const e = await learning(t, { memory: true, linked: false }), { h, memory } = e; memory.approve(memory.snapshot(), sample());
@@ -38,7 +38,7 @@ test("memory and Plan changes during an editor wait are rechecked without holdin
 	assert.ok(h.result("recall")?.isError); assert.doesNotMatch(textOf(h.result("recall")), /GLOBAL_RELEVANT_HYPOTHESIS/); assert.equal(e.path(), undefined); assert.deepEqual(h.errors, []);
 });
 test("enabling memory during an older request grants no recall; a new request is required", async (t) => {
-	const e = await learning(t, { linked: false }), { h, memory } = e, gate = h.block("release", recall()); h.state.script = [gate.step, []]; const running = h.session.prompt("Bindings Assignment"); await gate.entered;
+	const e = await learning(t, { linked: false, memory: false }), { h, memory } = e, gate = h.block("release", recall()); h.state.script = [gate.step, []]; const running = h.session.prompt("Bindings Assignment"); await gate.entered;
 	memory.approve(memory.setEnabled(memory.snapshot(), true), sample()); gate.release(); await running; await h.turn(); assert.ok(h.result("recall")?.isError);
 	await h.say("Bindings Assignment", recall("fresh"), []); assert.equal(h.result("fresh")?.isError, false); assert.deepEqual(h.errors, []);
 });

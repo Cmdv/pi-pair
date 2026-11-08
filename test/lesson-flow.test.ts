@@ -13,28 +13,28 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 		action: "plan", basis: "Apply the actual distinction submitted in optional practice", evidence: reasoningFor(e.work(), e.task).map((entry) => entry.id).slice(-1), steps: [
 			{ title: "Trace the binding", expectation: "read" }, { title: "Apply rebinding", expectation: "code" }, { title: "Predict the outcome", expectation: "answer" },
 		],
-	})], [call("reading", "pair_lesson", { action: "teach", notes: [{ title: "Lesson", body: "A binding identifies a value. Rebinding changes that association, not the old value." }] })], []];
+	})], [call("reading", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "A binding identifies a value. Rebinding changes that association, not the old value." }] })], []];
 	const starting = h.session.prompt("I want optional practice: probe my reasoning, then mix a reading, code application and conceptual prediction.");
 	await until(() => h.text().includes("? questions")); h.key("?"); assert.doesNotMatch(h.text(), /recommended|Correct\.|Incorrect\./);
 	h.click(probe.options[0], true); h.click("Send answers", true); await starting; await h.turn();
-	assert.equal(h.result("path")?.isError, false); assert.equal(e.path()!.position, 0); assert.deepEqual(e.work().notes, {});
+	assert.equal(h.result("path")?.isError, false); assert.equal(e.path()!.position, 0); assert.deepEqual(e.work().cards, {});
 	await h.say("Why can another binding keep the old value?", [{ type: "text", text: "The two associations are independent." }]); assert.equal(e.path()!.position, 0);
 
 	// Next step on the reading step finishes it and asks for step 2's cards straight away.
-	h.state.script = [[call("code-teaching", "pair_lesson", { action: "teach", notes: [{ title: "Lesson", body: "Apply rebinding while preserving the other association. Implementation is a separate request." }] })],
-		[call("read-source", "read", { path: "a.txt" })], [call("guidance", "pair_note", { path: "a.txt", start_line: 1, note: "Change one binding while preserving the other association.", kind: "guidance" })],
-		async () => [call("link", "pair_lesson", { action: "code", note: Object.values(e.work().notes)[0].id, expect: ["Changes one binding and keeps the other."] })], []];
+	h.state.script = [[call("code-teaching", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Apply rebinding while preserving the other association. Implementation is a separate request." }] })],
+		[call("read-source", "read", { path: "a.txt" })], [call("guidance", "pair_card", { path: "a.txt", start_line: 1, text: "Change one binding while preserving the other association.", kind: "guidance" })],
+		async () => [call("link", "pair_lesson", { action: "code", card: Object.values(e.work().cards)[0].id, expect: ["Changes one binding and keeps the other."] })], []];
 	h.key("e"); h.draw(); h.key("e"); await until(() => !!e.step()?.code && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.equal(h.result("link")?.isError, false);
-	const original = structuredClone(Object.values(e.work().notes)[0]);
+	const original = structuredClone(Object.values(e.work().cards)[0]);
 	h.write("a.txt", "saved application preserving the other binding\n");
 	// A passing check finishes the code step and step 3's cards are written next.
 	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved artifact changes one association independently." })],
-		[call("prediction", "pair_lesson", { action: "teach", notes: [{ title: "Lesson", body: "Predict which association survives." }] })], [call("question", "pair_lesson", { action: "question", question: {
+		[call("prediction", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Predict which association survives." }] })], [call("question", "pair_lesson", { action: "question", question: {
 			text: "Which association changes when x is rebound?", correct: 1, options: [{ text: "Both associations", feedback: "Rebinding does not mutate both associations." }, { text: "Only x's association", feedback: "Only the rebound name changes; the other association survives." }],
 		} })], []];
 	e.code(); h.key("m"); await until(() => !!e.step()?.check && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 2);
 	const code = e.path()!.steps[1].code!; assert.equal(code.attempts.at(-1)!.state, "passed");
-	assert.deepEqual(e.work().notes[original.id].code, original.code); assert.deepEqual(e.work().notes[original.id].baselines, original.baselines);
+	assert.deepEqual(e.work().cards[original.id].code, original.code); assert.deepEqual(e.work().cards[original.id].baselines, original.baselines);
 	assert.equal(Object.values(e.record().evidence).find((item) => item.kind === "code")!.authorship, "unknown");
 	assert.ok(!memoryEvidence(e.work(), e.task).some((item) => item.kind === "code"), "a source pass without learner attribution is not learner achievement");
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { projectFiles } from "../src/core/fs.ts";
 import { sha256 } from "../src/core/hash.ts";
-import { addNote, advanceBaselines, relevantFiles, removeNote, updateNote } from "../src/core/notes.ts";
+import { addCard, advanceBaselines, relevantFiles, removeCard, updateCard } from "../src/core/cards.ts";
 import { checkFeedback, shouldAdvance, warning, type FileAccess } from "../src/core/precheck.ts";
 import { compareTracked, record, type Seen } from "../src/core/tracked.ts";
 
@@ -76,27 +76,27 @@ test("the baseline advances to the version assessed, not to edits made while the
 	const verdict = await checkFeedback(["a.ts"], {}, io);
 	assert.ok(verdict.ok);
 	files["a.ts"] = "edited while the model was responding";
-	let { notes, note } = addNote({}, { kind: "guidance", task: "1", path: "a.ts", start_line: 1, end_line: 2, text: "Guide.", code: { path: "a.ts", start_line: 1, end_line: 2, text: "original\nsource" }, baselines: {} });
-	assert.equal(shouldAdvance({ aborted: true, noteUpdated: true }), false);
-	assert.equal(shouldAdvance({ aborted: false, noteUpdated: false }), false);
-	assert.equal(shouldAdvance({ aborted: false, noteUpdated: true }), true);
+	let { cards: notes, card: note } = addCard({}, { kind: "guidance", task: "1", path: "a.ts", start_line: 1, end_line: 2, text: "Guide.", code: { path: "a.ts", start_line: 1, end_line: 2, text: "original\nsource" }, baselines: {} });
+	assert.equal(shouldAdvance({ aborted: true, cardUpdated: true }), false);
+	assert.equal(shouldAdvance({ aborted: false, cardUpdated: false }), false);
+	assert.equal(shouldAdvance({ aborted: false, cardUpdated: true }), true);
 	notes = advanceBaselines(notes, note.id, verdict.snapshot);
 	assert.equal(notes[note.id].baselines!["a.ts"], sha256("assessed"));
 	assert.equal((await checkFeedback(["a.ts"], notes[note.id].baselines!, io)).ok, true); // The later edit is still unassessed.
 });
 
-test("updating a note keeps its identity, baselines and the other notes; unknown ids and invalid ranges are refused", () => {
-	let { notes, note: b } = addNote({}, { kind: "guidance", task: "1", path: "a.ts", start_line: 1, end_line: 2, text: "B", code: { path: "a.ts", start_line: 1, end_line: 2, text: "original\nsource" }, baselines: { "a.ts": "h", "helper.ts": null } });
-	({ notes } = addNote(notes, { kind: "guidance", task: "1", path: "c.ts", start_line: 9, end_line: 9, text: "C", code: { path: "c.ts", start_line: 9, end_line: 9, text: "context" }, baselines: {} }));
-	const updated = updateNote(notes, b.id, { text: "B, revised", start_line: 4, end_line: 6 });
+test("updating a card keeps its identity, baselines and the other cards; unknown ids and invalid ranges are refused", () => {
+	let { cards: notes, card: b } = addCard({}, { kind: "guidance", task: "1", path: "a.ts", start_line: 1, end_line: 2, text: "B", code: { path: "a.ts", start_line: 1, end_line: 2, text: "original\nsource" }, baselines: { "a.ts": "h", "helper.ts": null } });
+	({ cards: notes } = addCard(notes, { kind: "guidance", task: "1", path: "c.ts", start_line: 9, end_line: 9, text: "C", code: { path: "c.ts", start_line: 9, end_line: 9, text: "context" }, baselines: {} }));
+	const updated = updateCard(notes, b.id, { text: "B, revised", start_line: 4, end_line: 6 });
 	assert.equal(Object.keys(updated).length, 2);
 	assert.deepEqual([updated[b.id].text, updated[b.id].start_line, updated[b.id].baselines], ["B, revised", 4, { "a.ts": "h", "helper.ts": null }]);
 	assert.deepEqual(updated[Object.keys(notes).find((id) => id !== b.id)!], notes[Object.keys(notes).find((id) => id !== b.id)!]);
 	assert.deepEqual(relevantFiles(updated[b.id]).sort(), ["a.ts", "helper.ts"]);
-	assert.throws(() => updateNote(notes, "missing", { text: "x" }), /no note/);
-	assert.throws(() => updateNote(notes, b.id, { start_line: 9, end_line: 2 }));
-	assert.throws(() => addNote(notes, { id: b.id, kind: "change", path: "a.ts", start_line: 1, end_line: 1, text: "dup", code: { path: "a.ts", start_line: 1, end_line: 1, text: "context" } }), /already exists/);
-	assert.equal(Object.keys(removeNote(updated, b.id)).length, 1);
+	assert.throws(() => updateCard(notes, "missing", { text: "x" }), /no card/);
+	assert.throws(() => updateCard(notes, b.id, { start_line: 9, end_line: 2 }));
+	assert.throws(() => addCard(notes, { id: b.id, kind: "change", path: "a.ts", start_line: 1, end_line: 1, text: "dup", code: { path: "a.ts", start_line: 1, end_line: 1, text: "context" } }), /already exists/);
+	assert.equal(Object.keys(removeCard(updated, b.id)).length, 1);
 });
 
 test("tracked files: changed, missing, unreadable and unsaved are reported apart, and unknown editor state is not 'saved'", async () => {

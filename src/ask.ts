@@ -1,12 +1,21 @@
 /** Pair questions, each with likely answers and a typed Other. */
 import { Type, type Static } from "typebox";
 import type { ExtensionUIContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import { Input, Key, matchesKey, wrapTextWithAnsi, type TUI } from "@earendil-works/pi-tui";
+import { Key, matchesKey, type Editor, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+
+import { inputField, textEditor } from "./view/text-input.ts";
+import { painter, safeText, wrap } from "./view/paint.ts";
+import { Sheet } from "./view/shared.ts";
+import { modalBox, modalViewport, viewportKey, viewportState, scrollViewport } from "./view/modal-frame.ts";
+import { Scrollbar } from "./view/scrollbar.ts";
+import type { Rect } from "./view/state.ts";
 
 export const QUESTION_TITLE = "Pair question";
+/** Always on, and repeated in each fresh brief so long conversations do not bury it. */
+export const UNCERTAINTY_GUIDANCE = "When requirements, scope or a consequential choice remain unclear after inspecting available context, stop and ask before dependent work. Use pair_ask when available; otherwise state the blocked decision and wait. Never silently guess or treat silence, skip or cancel as agreement.";
 /** When to ask; the tool's own description says how, and a skipped answer says what follows. */
-export const QUESTION_GUIDANCE = "Use pair_ask only for real decisions the user must make, or ungraded initial probes explicitly requested by active Work learning (purpose: probe). Wait for an essential answer before work that depends on it; "
-	+ "never infer agreement from silence or bury a question at the end of a reply. An answer covers only the decision asked.";
+export const QUESTION_GUIDANCE = `${UNCERTAINTY_GUIDANCE} Use pair_ask only for real decisions the user must make, or ungraded initial probes explicitly requested by active Work learning (purpose: probe). `
+	+ "Do not ask what inspecting code can answer, re-ask settled decisions or seek confirmation for routine implementation choices within the agreed scope. Wait for an essential answer before work that depends on it; never bury a question at the end of a reply. An answer covers only the decision asked.";
 export const OTHER = "Other…";
 const RECOMMENDED = " (recommended)";
 
@@ -62,9 +71,10 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 		const answers: Answers = questions.map(({ closed, options }) => closed && options.length ? { answer: options[0], typed: false } : null);
 		const tabbed = questions.length > 1;
 		let tab = 0, row = 0;
-		let typing: Input | undefined;
-		let focused = false, finished = false;
-		const finish = (result: Answers) => { if (finished) return; finished = true; signal?.removeEventListener("abort", cancel); done(result); };
+		let typing: Editor | undefined;
+		let focused = false, finished = false, reveal = false, rects: Rect[] = [];
+		const view = viewportState(), bar = new Scrollbar();
+		const finish = (result: Answers) => { if (finished) return; finished = true; bar.dispose(); signal?.removeEventListener("abort", cancel); done(result); };
 		const cancel = () => finish(questions.map(() => null));
 		signal?.addEventListener("abort", cancel, { once: true });
 		if (signal?.aborted) queueMicrotask(cancel);
@@ -83,10 +93,12 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 			get focused() { return focused; },
 			set focused(value: boolean) { focused = value; if (typing) typing.focused = value; },
 			invalidate() { typing?.invalidate(); },
-			dispose() { finished = true; signal?.removeEventListener("abort", cancel); if (typing) typing.focused = false; },
+			dispose() { finished = true; bar.dispose(); signal?.removeEventListener("abort", cancel); if (typing) typing.focused = false; },
 			handleInput(data: string) {
 				if (finished) return;
-				if (typing) typing.handleInput(data);
+				if (viewportKey(view, data, bar)) { reveal = false; tui.requestRender(); return; }
+				reveal = true;
+				if (typing) { if (matchesKey(data, Key.escape)) typing = undefined; else typing.handleInput(data); }
 				else if (matchesKey(data, Key.escape)) return cancel();
 				else if (tabbed && (matchesKey(data, Key.tab) || matchesKey(data, Key.right))) go(tab + 1);
 				else if (tabbed && (matchesKey(data, Key.shift("tab")) || matchesKey(data, Key.left))) go(tab - 1);
@@ -96,38 +108,50 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					if (tab === questions.length) return row === 0 ? finish(answers) : cancel();
 					if (row < questions[tab].options.length) answer(questions[tab].options[row], false);
 					else if (!questions[tab].closed) {
-						typing = new Input({ prompt: "User answer: " });
+						typing = textEditor(tui, theme);
 						typing.focused = focused;
 						const previous = answers[tab];
-						// Typed in, not setValue, so the cursor ends up after it.
-						if (previous?.typed) typing.handleInput(previous.answer);
-						typing.onEscape = () => { typing = undefined; };
+						// Restore the local answer without touching the native chat draft.
+						if (previous?.typed) typing.setText(previous.answer);
 						typing.onSubmit = (text) => { typing = undefined; if (text.trim()) answer(text.trim(), true); };
 					}
 				}
 				tui.requestRender();
 			},
+			handleMouse(event: TuiMouseEvent) {
+				if (finished) return { handled: true };
+				if (event.type === "wheel") { scrollViewport(view, event.wheelDelta ?? 0, bar); reveal = false; tui.requestRender(); }
+				else if (!typing && event.type === "click" && event.button === "left") {
+					const hit = rects.find((r) => event.x >= r.x && event.x < r.x + r.w && event.y >= r.y && event.y < r.y + r.h && r.id.startsWith("opt:"));
+					if (hit) { row = Number(hit.id.slice(4)); this.handleInput("\r"); }
+				}
+				return { handled: true };
+			},
 			render(width: number) {
-				const question = questions[tab];
+				const p = painter(theme, true), body = new Sheet(), inner = Math.max(1, width - 4), question = questions[tab];
 				const tabs = [...questions.map(({ label }, i) => `${answers[i] ? "☒" : "☐"} ${label}`), "✔ Submit"].map((text, i) => i === tab
 					? theme.bg("selectedBg", theme.fg("text", ` ${text} `))
 					: theme.fg(answers[i] || i === questions.length ? "text" : "muted", ` ${text} `));
 				const review = question ? [] : [...questions.map(({ label }, i) =>
 					`${theme.fg("muted", `${label}:`)} ${answers[i]?.answer ?? theme.fg("warning", "skipped")}`), ""];
 				const current = answers[tab];
-				const options = rows().map((text, i) => {
-					const typed = current?.typed && i === question.options.length ? ` ${current.answer}` : "";
-					return i === row ? theme.fg("accent", `❯ ${i + 1}. ${text}${typed}`) : `  ${i + 1}. ${text}${typed}`;
-				});
-				const hint = typing ? "Enter to answer · Esc to go back" : `Enter to select · ${tabbed ? "Tab/←→ to navigate · " : ""}Esc to cancel`;
-				const lines = [...(title ? [theme.bold(title), ""] : []), ...(tabbed ? [`← ${tabs.join(" ")} →`, ""] : []),
-					theme.bold(question?.question ?? "Check user answers"), "", ...review, ...options, ""];
-				return [...lines.flatMap((line) => wrapTextWithAnsi(line, width)), ...(typing?.render(width) ?? []),
-					...wrapTextWithAnsi(theme.fg("dim", hint), width)];
+				if (tabbed) body.sticky = wrap(`← ${tabs.join(" ")} →`, width - 2);
+				body.add([p.bold(safeText(question?.question ?? "Check user answers")), "", ...review].flatMap((line) => wrap(line, inner)).map((line) => ` ${line}`));
+				if (typing) body.add([p.fg("muted", "Your answer"), ...inputField(theme, typing, inner, focused)].map((line) => ` ${line}`));
+				else for (const [i, text] of rows().entries()) {
+					const typed = current?.typed && question && i === question.options.length ? ` ${current.answer}` : "";
+					const lines = wrap(p.fg("controlText", `${i + 1}. ${safeText(text + typed)}`), Math.max(1, inner - 4));
+					body.add(p.control(lines, inner, false, i === row).map((line) => ` ${line}`), `opt:${i}`);
+				}
+				const hint = typing ? "Enter to answer · Shift+Enter new line · Esc to go back" : `↑↓ row · Enter select · ${tabbed ? "Tab/←→ question · " : ""}Esc cancel`;
+				body.fixed = new Sheet(); body.fixed.add(wrap(p.fg("dim", hint), inner).map((line) => ` ${line}`));
+				const shown = modalViewport(p, modalBox(p, body, width, { title: ` ${safeText(title ?? "Question")} ` }), width, Math.floor(tui.terminal.rows * .8), view,
+					{ choice: row, target: `opt:${row}`, tab, reveal, caret: !!typing && reveal, bar, redraw: () => tui.requestRender() });
+				rects = shown.rects; reveal = false; return shown.lines;
 			},
 		};
 	};
-	return ui.custom<Answers>(build, { overlay: true });
+	return ui.custom<Answers>(build, { overlay: true, overlayOptions: { width: "80%", maxHeight: "100%" } });
 }
 
 /** What Pi reads back: each answer under its question, then the questions the developer skipped. */

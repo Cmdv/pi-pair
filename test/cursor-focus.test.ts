@@ -83,3 +83,29 @@ for (const hardware of [true, false]) test(`native redraw keeps one cursor owner
 	assert.equal(tui.getShowHardwareCursor(), hardware);
 	assert.equal(factory, undefined);
 });
+
+for (const hardware of [true, false]) test(`while Pair owns the screen its animation never moves the hidden cursor: it stays parked on the prompt's row (hardware=${hardware})`, (t) => {
+	initTheme("dark");
+	const writes: string[] = [];
+	const tty = { columns: 60, rows: 12, kittyProtocolActive: false, start() {}, stop() {}, async drainInput() {},
+		write(data: string) { writes.push(data); }, hideCursor() { writes.push(hide); }, showCursor() { writes.push(show); },
+		moveBy() {}, clearLine() {}, clearFromCursor() {}, clearScreen() {}, setTitle() {}, setProgress() {}, setProgramStatus() {},
+	} satisfies Terminal;
+	const tui = new TuiAltScreen(tty, hardware);
+	const editor = new Input(); editor.setValue("draft"); editor.focused = true;
+	tui.setLayoutRoot(new VStack([{ component: new Text("Pi conversation", 0, 0), basis: 0, grow: 1, minSize: 1 }, { component: editor, shrink: 0 }]));
+	const unwatch = watchLayout(tui, () => "pair");
+	let frame = 0;
+	const pair = tui.showOverlay({ invalidate() {}, render: () => ["PAIR", `${"|/-\\"[frame % 4]} Pair is working…`, "Steps"] },
+		{ anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
+	t.after(() => { pair.hide(); unwatch(); tui.stop(); });
+	tui.start();
+	const ends = new Set<string>();
+	for (; frame < 6; frame++) {
+		writes.length = 0; tui.renderNow(frame === 0);
+		const output = writes.join("");
+		ends.add(output.slice(output.lastIndexOf("\x1b[", output.lastIndexOf("\x1b[?25") - 1)));
+		assert.equal(tui.getShowHardwareCursor(), hardware, "the user's hardware-cursor preference is untouched");
+	}
+	assert.deepEqual([...ends], [`\x1b[12;1H${hide}\x1b[?2026l`], "every frame, the first and each spinner redraw, ends with the cursor hidden at the start of the prompt's row");
+});

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { harness, call, KEY } from "./fixtures/shell.ts";
 
 const arrows = ["\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D", "\x1b[5~", "\x1b[6~"];
-const content = (text: string) => text.replace(/[┃│]/g, " ");
+const content = (text: string) => text.replace(/[┃│▌]/g, " ");
 
 test("Work chat navigates messages and scrolls long replies without selecting footer controls", async (t) => {
 	const h = await harness(t);
@@ -11,7 +11,7 @@ test("Work chat navigates messages and scrolls long replies without selecting fo
 	await h.say("A long conversation", [{ type: "text", text: Array.from({ length: 70 }, (_, i) => `Conversation line ${i}`).join("\n\n") }]);
 	h.key("w");
 	assert.match(h.text(), /Conversation line 69/, "chat opens at the bottom");
-	h.mouse({ type: "wheel", x: 100, y: 10, wheelDelta: -15 });
+	h.mouse({ type: "wheel", x: 40, y: 10, wheelDelta: -15 });
 	h.key("\x1b[A"); // Anchor focus in the visible long message, not an offscreen tail item.
 	const reading = content(h.text());
 	assert.doesNotMatch(reading, /Conversation line 69/);
@@ -34,7 +34,7 @@ test("Work chat navigates messages and scrolls long replies without selecting fo
 test("native Chat retains Pair navigation but forwards Pi tool, page and prompt keys", async (t) => {
 	const h = await harness(t, { seed: false }); h.resize(26);
 	await h.say("**Native user**", [{ type: "text", text: Array.from({ length: 60 }, (_, i) => `Native line ${i}`).join("\n\n") }]);
-	h.key("c"); assert.match(h.text(), /Native line 59/);
+	h.key("π"); assert.match(h.text(), /Native line 59/);
 	const viewport = h.screen.getPrimaryScrollView(); assert.equal(viewport.viewportHeight, 23, "only Pair's three header rows are reserved; no unused footer");
 	const bottom = h.text(); assert.equal(h.key(KEY.up), true); assert.notEqual(h.text(), bottom);
 	for (const key of ["\x1b[5~", "\x1b[6~", "\x0f", "\x06", "\x1b[102;6u"]) assert.equal(h.key(key), false, "native shortcuts pass through");
@@ -43,21 +43,21 @@ test("native Chat retains Pair navigation but forwards Pi tool, page and prompt 
 	h.key("?"); assert.match(h.text(), /Keys/); assert.equal(h.key(KEY.down), true); h.key(KEY.esc);
 	h.state.nativeOverlay = true;
 	for (const key of ["h", "i", KEY.esc, "\x03"]) assert.equal(h.key(key), false, "native search owns input, including letters and Escape");
-	assert.match(h.text(), /\[Chat\]/); h.state.nativeOverlay = false;
+	assert.match(h.text(), /\[π\]/); h.state.nativeOverlay = false;
 	h.key("h"); h.text(); assert.equal(viewport.viewportHeight, 26, "other pages do not reserve native Chat chrome");
-	h.key("c"); h.key("i"); for (const key of arrows) assert.equal(h.key(key), false);
+	h.key("π"); h.key("i"); for (const key of arrows) assert.equal(h.key(key), false);
 	assert.deepEqual(h.errors, []);
 });
 
-test("expanded notes retain arrow and page-key scrolling", async (t) => {
+test("an open Work card scrolls with page keys, and up and down move between its request's cards", async (t) => {
 	const h = await harness(t);
-	await h.say("A long note", [call("long-note", "pair_note", { path: "a.txt", start_line: 1, kind: "explain",
-		note: Array.from({ length: 80 }, (_, i) => `Note paragraph ${i}.`).join("\n\n") })]);
-	h.key("n"); h.key(KEY.tab);
+	await h.say("A long card", [call("long-note", "pair_card", { path: "a.txt", start_line: 1, kind: "explain",
+		text: Array.from({ length: 80 }, (_, i) => `Note paragraph ${i}.`).join("\n\n") }), call("short-note", "pair_card", { path: "a.txt", start_line: 1, kind: "explain", text: "Short card." })]);
+	h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /Cards › Card 1/);
 	const start = content(h.text());
-	for (const [down, up] of [["\x1b[B", "\x1b[A"], ["\x1b[C", "\x1b[D"], ["\x1b[6~", "\x1b[5~"]]) {
-		assert.equal(h.key(down), true); assert.notEqual(content(h.text()), start, "the note must scroll, not just flash its gutter");
-		assert.equal(h.key(up), true); assert.equal(content(h.text()), start);
-	}
+	assert.equal(h.key("\x1b[6~"), true); assert.notEqual(content(h.text()), start, "the card must scroll, not just flash its gutter");
+	assert.equal(h.key("\x1b[5~"), true); assert.equal(content(h.text()), start);
+	h.key(KEY.down); assert.match(h.text(), /Cards › Card 2[\s\S]*Short card\./);
+	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Cards › Card/, "Esc goes back to the conversation");
 	assert.deepEqual(h.errors, []);
 });

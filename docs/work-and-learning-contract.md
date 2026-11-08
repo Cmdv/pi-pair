@@ -38,15 +38,15 @@ Decision IDs link this table to the acceptance matrix in section 10.
 | --- | --- | --- | --- | --- |
 | D01 | Plan and Work identities are independent and stable. One Work has zero or one Plan; a Plan has many Work items. | Workspace's Plan and Work maps; `Work.planId` is the sole live relationship. | Explicitly create a Plan or Work, link an eligible unlinked Work, or detach. | Reject duplicate IDs, missing live references and stale link operations. Never infer identity or authority from a title, prefix, directory or entry kind. |
 | D02 | Task definitions, questions/answers, research, briefs, approvals and user acceptance are canonical. | `Plan.tasks`, approval hashes and durable `usedAt` latch. | Draft and approve before use; explicitly accept/reopen tasks; narrowly append complete approved additions after use. | Browsing a used Plan cannot rewrite its goal or existing task definitions. Detaching/deleting its last Work does not unlock them. |
-| D03 | Selection, participation, progress and evidence are Work-local. | Work contexts, selection, history, notes, paths and evidence. | Select a context passively; explicitly begin implementation or learning. | Sharing a task never shares a path, answer, source proof, grant or local completion. New tasks are available, not assigned. |
+| D03 | Selection, participation, progress and evidence are Work-local. | Work contexts, selection, history, cards, paths and evidence. | Select a context passively; explicitly begin implementation or learning. | Sharing a task never shares a path, answer, source proof, grant or local completion. New tasks are available, not assigned. |
 | D04 | Creation, browsing and restoration are passive. | Saved display provenance; ephemeral activation and request registry. | Save setup, view details, activate Pair, then explicitly begin/continue the requested activity. | No unsolicited model turn, automatic task start, restored queue or restored execution grant. Activation alone grants no implementation rights. |
 | D05 | One commit has one authoritative publication point within a single writer. | Versioned workspace envelope; process-owned writer lease and in-process queue. | Acquire the lease before mutable authority, then apply a validated operation delta and atomically replace the envelope. | Stale/invalid operations publish nothing. Corruption, unknown versions, unsafe paths or an occupied writer lease fail clearly; no silent reset or last-write-wins overwrite. |
 | D06 | A grant belongs to the delivered request, operation, Work/context and optional canonical task, not the visible page. | Ephemeral grant, queue capture and tool-call ownership. | Deliver a newly authorized request and permit only its purpose-specific tools. | Recheck after waits and before effects. Never recapture current selection, rebase a stale request or promote teaching/assessment into implementation. |
 | D07 | Canonical acceptance, local handback/finish, learning progress and Plan closure are different transitions. | `Task.done`, Work/context progress, path/evidence, `Plan.closed`. | Explicit user acceptance; explicit local finish; authentic learning actions; explicit Plan close/reopen. | Reports, tests, answers and all-done totals cannot accept tasks or close Plans. Skip/cancel of a close offer leaves the Plan unchanged. |
 | D08 | Closed-Plan implementation and deletion follow the settled policies. | `Plan.closed`, current link set and live operation registry. | Explicitly reopen a Plan; explicitly detach each Work before Plan deletion. | Closed-Plan implementation fails even after a wait. Reopening cannot revive old grants. Delete never detaches or cascades into Work. |
-| D09 | Driver, Learning and future defaults are independent. | Work profile/goals; workspace defaults separately. | Edit this Work or explicitly edit defaults; change approaches without losing hidden choices or evidence. | Profile, goals, selection and relationship changes invalidate obsolete local grants. Learning On never enables global memory. |
+| D09 | Driver and Learning are independent choices for each Work. | Current Work profile/goals; legacy defaults retained only for compatibility. | Options inspects/edits this Work; new setup always asks for its own profile. Change approaches without losing hidden choices or evidence. | Profile, goals, selection and relationship changes invalidate obsolete local grants. Learning On never enables global memory. |
 | D10 | Learning evidence records actual user activity, not model delivery or completion claims. | Work-local semantic history, path, submitted answers and settled assessments. | Probe reasoning, submit once, inspect feedback, explicitly continue; assess genuine contributions. | Model-authored code, explanation, skipped steps or stale/provisional results cannot demonstrate learner implementation or understanding. No mastery score. |
-| D11 | Source checks remain source-bound and settle before publishing a pass. | Immutable local source/guidance evidence plus an ephemeral owning assessment. | Check current saved source with valid editor state, then separately choose Next. | Stop, changed source/guidance/owner, dirty/unknown expected editor state or late settlement cannot publish a pass or revive a dismissed note. |
+| D11 | Source checks remain source-bound and settle before publishing a pass. | Immutable local source/guidance evidence plus an ephemeral owning assessment. | Check current saved source with valid editor state, then separately choose Next. | Stop, changed source/guidance/owner, dirty/unknown expected editor state or late settlement cannot publish a pass or revive a dismissed card. |
 | D12 | Global learning memory is separate, optional and reviewed. | Existing user-wide preferences and observation store; captured consent/content snapshot. | Relevant bounded recall; review and explicitly save an eligible observation. | Off/mid-request enablement grants nothing; Forget/correction/import/location/content changes invalidate affected requests/proposals. Local deletion does not erase global memory. |
 | D13 | Shared append approves only the frozen additions and disclosed shared impact. | Canonical Plan plus exact current set of linked Work IDs. | Explicit addition request; one shared-impact confirmation per batch when more than one Work is linked. | Changed payload, Plan revision, owner or link set refuses the old attempt. No fallback retry, scope expansion, work reopening or automatic start. |
 | D14 | Presentation and history cannot become execution authority. | Derived lists/routes; Work-local history and opaque Pi-session provenance. | Browse, filter, read history and deliberately open another Work/session. | A late response stays with its captured owner. Neither browsing nor restored evidence grants current read, write, task-acceptance or memory permissions. |
@@ -128,7 +128,7 @@ type TaskDefinition = {
   id: string; name: string; text: string;
   questions: { id: string; q: string; options: string[]; answer?: string }[];
   research?: string; brief?: string; approved?: string; done?: true;
-  added?: number[];              // paragraph-highlighting metadata, not authority
+  fresh?: number[];              // paragraph-highlighting metadata, not authority
 };
 
 type WorkRecord = {
@@ -138,14 +138,14 @@ type WorkRecord = {
   title: string;
   intent?: string;               // explicit intent if supplied; no mandatory form
   created: ISODate;
-  status: "open" | "paused" | "finished" | "closed";
+  status: "open" | "paused" | "finished";
   planId?: UUID;
   profile: Profile;
   learningGoals: Goal[];
   selectedContextId: UUID;
   contexts: Record<UUID, LocalContext>;
   history: ScopedHistoryEntry[];
-  notes: Record<UUID, ScopedNote>;
+  cards: Record<UUID, ScopedCard>;
   evidence: Record<UUID, ScopedEvidence>;
   tracked: Record<ProjectRelativePath, SavedFileFact>;
   sessionProvenance: SessionReference[];
@@ -172,7 +172,7 @@ type Goal = {
 };
 ```
 
-`ScopedHistoryEntry`, `ScopedNote`, `ScopedEvidence` and `ScopedJourney` reuse the
+`ScopedHistoryEntry`, `ScopedCard`, `ScopedEvidence` and `ScopedJourney` reuse the
 existing semantic payloads and integrity principles, with Work/context IDs in
 place of the old combined subject/task key. Evidence additionally records actual
 artifact authorship (`user`, `model`, `mixed`, `unknown`), assistance (`independent`,
@@ -183,7 +183,7 @@ serialized. Scoped payloads explicitly carry their owning `workId` and `contextI
 validators compare these with the containing Work/context. A journey has a stable
 `id`, `revision`, its existing steps/current position and actual evidence references.
 Step IDs need only be unique within their path; request `stepId` below is that local
-string, not a task ID or permission. Notes/history/checks refer to that path/step
+string, not a task ID or permission. Cards/history/checks refer to that path/step
 and the Work's evidence IDs. Keep the existing payload bounds and authentic
 answer/feedback constraints rather than inventing another assessment format.
 A goal marked finished records an explicit endpoint, not a mastery claim; display
@@ -198,12 +198,12 @@ anchor routing. Plan records do not carry a collaboration profile.
 
 Validators must reject unknown fields/versions, invalid IDs, duplicate record or
 history IDs, mismatched map keys, bad revisions/cursors, missing selected contexts,
-and orphaned note/step/check/evidence references. Task IDs start at 1; cursor and
+and orphaned card/step/check/evidence references. Task IDs start at 1; cursor and
 revision arithmetic must stay within safe integer bounds or refuse the mutation.
 Every linked Plan has its used latch. A live task context must resolve through that
 Work's current `planId`; historical bindings cannot participate in implementation
 and must not be treated as live links. Retain `checkWork`'s exact question → real
-user answer → feedback → Continue consistency checks and source/note integrity,
+user answer → feedback → Continue consistency checks and source/card integrity,
 adapted to context scope. Plan/task/revision occurrences in saved history are
 provenance, not additional live relationships: deleting the former Plan must not
 invalidate correctly detached local history. Live resolution is required only for
@@ -246,13 +246,15 @@ For every operation:
 Choose preconditions by operation, not one blanket workspace revision check:
 
 - Canonical Plan writes compare the captured Plan revision; Work-originated writes
-  also validate their Work epoch/context. Shared append additionally checks exact
+  also validate their Work epoch/context. A Plan request that waited in the queue
+  takes the Plan's revision when it starts, since the requests ahead of it moved
+  it; it is refused only if its own task changed while it waited. Shared append additionally checks exact
   linked IDs under section 6, since later links need not change Plan content.
 - User control/metadata operations (rename, profile, selection, lifecycle or link
   edits) compare the captured affected record revisions and relationship facts.
   A stale draft refuses instead of overwriting a newer choice or snapshot.
-- Request-owned history, notes, progress, paths and evidence use the captured Work
-  epoch and applicable path/note/source preconditions, then apply a narrow delta
+- Request-owned history, cards, progress, paths and evidence use the captured Work
+  epoch and applicable path/card/source preconditions, then apply a narrow delta
   to the latest Work. A history append does not by itself stale the request.
   History IDs must be unique; replay is not another valid append.
 - Workspace revision orders publications; it is not a blanket authority token.
@@ -265,10 +267,10 @@ state and report uncertainty/receipt; do not replay the operation. Do not promis
 power-loss durability/fsync guarantees from the existing `writeAtomic` helper.
 
 Stop/shutdown releases the lease only after requests are cancelled and mutations
-have drained; unlink only the lock carrying this process's nonce. After a crash,
-never auto-steal a lock by age or PID heuristics. Explain recovery: stop **all**
-Pair processes for that workspace, keep a backup, verify ownership, then explicitly
-remove a stale lock. Read/validate the one envelope on restart; restoration remains
+have drained; unlink only the lock carrying this process's nonce. A lock left by a
+killed or crashed process is taken over by the next writer, but only when it was
+written on this machine by a process that is no longer running; never by age, and
+never a running or another machine's writer. Read/validate the one envelope on restart; restoration remains
 inactive. Corrupt/unknown data is left intact for diagnosis, not automatically reset.
 Task 2 must inject failures before/at/after publication rather than claiming the
 current single-file helper already coordinates writers or multiple files.
@@ -323,7 +325,6 @@ model may refine open questions but cannot overwrite an answered question/answer
 | Finish Work | This Work becomes `finished`; local delivery stays finished. | Completing canonical tasks, learning goals or siblings. Learning may still explicitly continue. |
 | Finish a learning path/goal | Local endpoint with actual outcomes/gaps preserved. | Understanding without evidence, task acceptance, Work finish or Plan closure. |
 | Pause Work | Blocks new implementation and teaching until explicit Resume. | Turning Learning Off, deleting evidence or changing the Plan. |
-| Close Work | This Work becomes read-only until explicitly reopened. | Closing/deleting its Plan or any sibling. Historical reading remains available. |
 | Close/reopen Plan | Only Plan lifecycle and revision. | Changing task acceptance, Work status or learning results. Reopen never restores a stale grant. |
 
 Implementation eligibility is: active Pair + current delivered implementation
@@ -335,7 +336,8 @@ gate. You driving authorizes guidance/checks, not model implementation writes.
 
 Teaching/assessment eligibility is separate: Learning On + explicit appropriate
 request + valid Work/context/evidence. Work `open` or `finished` can learn; paused
-Work needs Resume and closed Work needs Reopen Work. Canonical task acceptance and
+Work needs Resume. Former saved `closed` Work normalizes to `finished`; Plan closure
+is unchanged. Canonical task acceptance and
 Plan closure are **not** learning blockers. A historical detached task can support
 local learning but cannot authorize canonical task edits or implementation of that
 former task. General-context implementation requires its own fresh explicit request.
@@ -379,7 +381,7 @@ Detach is explicit and requires the affected Work idle, with no live/queued effe
 stop/drain first if necessary. In one commit remove `Work.planId`, convert all its
 live task bindings to `historical-task` with former IDs/title/hash, and clear their
 implementation participation. Keep selection, progress, paths, real evidence,
-notes, history and session provenance. These snapshots are minimal historical
+cards, history and session provenance. These snapshots are minimal historical
 context, not copied editable task definitions or a new canonical Plan. A fresh
 explicit request is required for any next action. Linking the same Plan again
 never converts these historical contexts back into live ones: a newly selected
@@ -446,7 +448,7 @@ captured operation tokens; selecting a page does not mint one.
 - At most one live owning session controls mutable requests for a particular Work.
   Deliberately moving that ownership cancels/drains the previous owner's requests
   and queue before a fresh delivery; browsing alone never moves it. A request's
-  replies, notes and outcomes stay with its captured Work/context even if browsing
+  replies, cards and outcomes stay with its captured Work/context even if browsing
   elsewhere. Sharing `(planId, taskId)` never substitutes another Work's evidence.
 - Purpose limits remain in the permission layer and after waits. A model-driven
   teaching/assessment request is not an implementation request. No tool-name
@@ -464,7 +466,7 @@ must remain unavailable; hiding only a button is not protection.
 1. Require a genuine explicit addition request for this Plan. Freeze a complete
    batch of names/text/briefs and optional research; validate it as a whole and bind
    its digest, owner, Plan revision and **sorted exact linked Work ID set**. Count
-   finished/closed linked Work too. IDs are allocated only on successful commit.
+   finished linked Work too. IDs are allocated only on successful commit.
 2. Present the frozen additions and effects. With zero/one link, an inline shared-
    visibility explanation suffices. With more than one link, require one explicit
    shared-impact confirmation for the batch, defaulting to Cancel. This is not a
@@ -533,7 +535,7 @@ that is delivery evidence, not learner implementation. Mixed work requires an ac
 identified learner contribution before making any learner-code claim, with assistance
 shown. A genuine user explanation of model code is reasoning evidence, not authorship.
 Unknown provenance never becomes independent achievement. Conceptual work creates
-no fake source notes, code checks or canonical task completion.
+no fake source cards, code checks or canonical task completion.
 
 For code assessment, bind exact Work/context/path/step, guidance revision, canonical
 project-relative files, current saved source and editor state. Passing is provisional
@@ -599,7 +601,7 @@ Work: Shimmer study
 Plan: Shimmer plugin
 Task: Delay line       [Choose task]
 Learning               [Options]
-[Conversation] [Learning] [Notes]
+[Conversation] [Learning] [Cards]
 Prediction: When does an impulse return?
 [Answer]                  (one attempt)
 ... feedback ...
@@ -619,7 +621,7 @@ home; deliberately switching the working owner requires the session/stop boundar
 
 | Trace | Surviving data / visible result | Rejected action | Explicit next action |
 | --- | --- | --- | --- |
-| A and B link the same Plan/task; A submits a correct answer or passes source. | One canonical task; A's answer/path/notes/pass stay in A. B keeps its own state. | B cannot use A's check, reasoning, read proof or tool grant. | Begin/answer/check in B against B's current context. |
+| A and B link the same Plan/task; A submits a correct answer or passes source. | One canonical task; A's answer/path/cards/pass stay in A. B keeps its own state. | B cannot use A's check, reasoning, read proof or tool grant. | Begin/answer/check in B against B's current context. |
 | An implementation request waits in A; its link, selection, profile or captured Plan revision changes. | Saved history and new relationship survive; stale queue item is identified. | No delivery/write using the old token; reopening/reselecting is not a retry grant. | Send a fresh explicit request after inspecting current state. |
 | A profile/active-context/status change competes with a guarded source effect. | If the effect registered first, the control change saves nothing; if the control committed first, the old request cannot start the effect. Existing source/history remain truthful. | No revocation halfway through a running effect, fake rollback, stale effect admission or automatic retry. | Stop and drain an executing effect, inspect its outcome, then make a fresh control action; otherwise send a fresh eligible request. |
 | Append is awaiting shared confirmation; another append or equal-count link replacement commits. | The independently committed state survives; the frozen old payload/impact is no longer valid. | Old confirmation cannot append, refresh itself or expand an implementation grant. | Inspect current Plan/links and explicitly request a new batch. |

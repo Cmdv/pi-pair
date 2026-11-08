@@ -37,8 +37,8 @@ export async function checkFeedback(files: string[], baselines: Record<string, s
 	return same ? { ok: false, reason: "unchanged", paths: files } : { ok: true, snapshot };
 }
 
-/** The baseline advances only for an assessment that completed: the run was not aborted and the note update was recorded. */
-export const shouldAdvance = ({ aborted, noteUpdated }: { aborted: boolean; noteUpdated: boolean }) => !aborted && noteUpdated;
+/** The baseline advances only for an assessment that completed: the run was not aborted and the card update was recorded. */
+export const shouldAdvance = ({ aborted, cardUpdated }: { aborted: boolean; cardUpdated: boolean }) => !aborted && cardUpdated;
 
 /** The inline text for a failed precheck; unverified says so instead of passing or claiming no change. */
 export function warning(verdict: Exclude<Verdict, { ok: true }>): string {

@@ -96,3 +96,105 @@
             (pi-pair-to-editor)
             (should (eq (current-buffer) source)))
         (kill-buffer terminal) (kill-buffer source)))))
+
+(ert-deftest pi-pair-terminal-keeps-line-numbers-off ()
+  (let ((terminal (generate-new-buffer " *Pair numbers test*"))
+        (other (generate-new-buffer " *Pair other test*"))
+        (pi-pair-terminal--numbered nil))
+    (unwind-protect
+        (progn
+          (with-current-buffer terminal
+            (setq pi-pair-terminal--bridge t)
+            (display-line-numbers-mode 1))
+          (with-current-buffer other (display-line-numbers-mode 1))
+          (sleep-for 0.02)
+          (with-current-buffer terminal
+            (should-not display-line-numbers)
+            (should-not display-line-numbers-mode))
+          (with-current-buffer other (should display-line-numbers))
+          (should (eq pi-pair-terminal--numbered 'ert--run-test-internal)))
+      (kill-buffer terminal) (kill-buffer other))))
+
+(ert-deftest pi-pair-closing-a-preview-never-shows-the-terminal-twice ()
+  (require 'pi-pair-code)
+  (let* ((root (file-name-as-directory (file-truename (make-temp-file "pi-pair-vacate" t))))
+         (terminal (generate-new-buffer " *Pair vacate test*"))
+         (mine (generate-new-buffer "mine.txt"))
+         (preview (lambda () (cl-find-if (lambda (window) (buffer-local-value 'pi-pair-code--preview-of (window-buffer window)))
+                                         (window-list)))))
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name "a.el" root) (insert ";; a\n(defun one ())\n"))
+          (with-current-buffer terminal
+            ;; A window Pair split off for the preview closes with it.
+            (delete-other-windows)
+            (switch-to-buffer terminal)
+            (pi-pair-code-call root "show" '((ranges . [((path . "a.el") (start_line . 2) (end_line . 2))])))
+            (should (= (length (window-list)) 2))
+            (pi-pair-code-call root "clear" '((all . t)))
+            (should (equal (mapcar #'window-buffer (window-list)) (list terminal)))
+            ;; A window of the user's that last showed the terminal goes back to their buffer, not a second terminal.
+            (let ((left (selected-window)) (right (split-window-right)))
+              (set-window-buffer left mine)
+              (set-window-buffer left terminal)
+              (set-window-buffer right terminal)
+              (select-window right)
+              (pi-pair-code-call root "show" '((ranges . [((path . "a.el") (start_line . 2) (end_line . 2))])))
+              (should (eq (funcall preview) left))
+              (pi-pair-code-call root "clear" '((all . t)))
+              (should (= (length (window-list)) 2))
+              (should (eq (window-buffer left) mine))
+              (should (eq (window-buffer right) terminal)))))
+      (with-current-buffer terminal (pi-pair-code-reset))
+      (delete-other-windows)
+      (kill-buffer mine)
+      (kill-buffer terminal)
+      (delete-directory root t))))
+
+(ert-deftest pi-pair-highlights-use-light-previews-until-edit-file ()
+  (require 'pi-pair-code)
+  (let* ((root (file-name-as-directory (file-truename (make-temp-file "pi-pair-preview" t))))
+         (terminal (generate-new-buffer " *Pair preview test*"))
+         (hooked 0)
+         (hook (lambda () (setq hooked (1+ hooked)))))
+    (unwind-protect
+        (progn
+          (dolist (name '("a.el" "b.el"))
+            (with-temp-file (expand-file-name name root) (insert ";; " name "\n(defun one ())\n(defun two ())\n")))
+          (add-hook 'emacs-lisp-mode-hook hook)
+          (delete-other-windows)
+          (with-current-buffer terminal
+            (switch-to-buffer terminal)
+            (pi-pair-code-call root "show" '((ranges . [((path . "a.el") (start_line . 2) (end_line . 2))])))
+            (let ((a (car pi-pair-code--temporary)))
+              ;; A preview: the file's mode and colours, none of its hooks, no buffer visiting the file.
+              (should (eq (buffer-local-value 'major-mode a) 'emacs-lisp-mode))
+              (should (buffer-local-value 'buffer-read-only a))
+              (should-not (find-buffer-visiting (expand-file-name "a.el" root)))
+              (should (= hooked 0))
+              (should (= (length pi-pair-code--overlays) 1))
+              (let ((window (get-buffer-window a)))
+                (should window)
+                (pi-pair-code-call root "show" '((ranges . [((path . "b.el") (start_line . 3) (end_line . 3))])))
+                ;; The next highlight takes the same window; the previous preview closes.
+                (should-not (buffer-live-p a))
+                (should (= (length (window-list)) 2))
+                (should (equal (car (buffer-local-value 'pi-pair-code--preview-of (window-buffer window)))
+                               (expand-file-name "b.el" root)))
+                ;; Edit file opens the real file in the preview's place, with the hooks, the cursor at
+                ;; the start of the range and the highlight gone.
+                (pi-pair-code-call root "open_location" '((path . "b.el") (start_line . 3) (end_line . 3)))
+                (should (equal (buffer-file-name (window-buffer window)) (expand-file-name "b.el" root)))
+                (should (= hooked 1))
+                (should (eq (selected-window) window))
+                (should (= (line-number-at-pos (window-point window)) 3))
+                (should (= (with-current-buffer (window-buffer window) (save-excursion (goto-char (window-point window)) (current-column))) 0))
+                ;; open_location selects the source window, so read the terminal's state from it.
+                (with-current-buffer terminal
+                  (should-not (cl-some #'buffer-live-p pi-pair-code--temporary))
+                  (should-not pi-pair-code--overlays))))))
+      (remove-hook 'emacs-lisp-mode-hook hook)
+      (with-current-buffer terminal (pi-pair-code-reset))
+      (let ((real (find-buffer-visiting (expand-file-name "b.el" root)))) (when real (kill-buffer real)))
+      (kill-buffer terminal)
+      (delete-directory root t))))

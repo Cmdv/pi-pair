@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
@@ -43,11 +44,13 @@ test("one canonical Plan, two owned Work records and a standalone Work round-tri
 	a = (await store.updateWork(workToken(a), { profile: { ...a.profile, learning: { ...a.profile.learning, enabled: false } } })).value;
 	assert.equal(a.profile.learning.approach, "checked"); assert.equal(a.profile.help, "examples");
 	a = (await store.updateWork(workToken(a), { status: "finished" })).value;
-	b = (await store.updateWork(workToken(b), { status: "closed" })).value;
+	b = (await store.updateWork(workToken(b), { status: "finished" })).value;
 	await store.setPlanClosed(planToken(plan), true);
 	const loaded = new WorkspaceStore(root).inspect()!;
-	assert.equal(loaded.works[a.id].status, "finished"); assert.equal(loaded.works[b.id].status, "closed"); assert.equal(loaded.works[standalone.id].status, "open");
+	assert.equal(loaded.works[a.id].status, "finished"); assert.equal(loaded.works[b.id].status, "finished"); assert.equal(loaded.works[standalone.id].status, "open");
 	assert.equal(loaded.plans[plan.id].closed, true); assert.deepEqual(loaded.plans[plan.id].tasks, definitions);
+	const legacy = JSON.parse(JSON.stringify(loaded)); legacy.works[b.id].status = "closed";
+	assert.deepEqual(parseWorkspace(JSON.stringify(legacy)), loaded, "former closed Work becomes finished without changing Plan closure or evidence");
 	assert.equal(Object.values(loaded.works).every((work) => !("tasks" in work)), true);
 	assert.equal(new Set([loaded.id, plan.id, a.id, b.id, standalone.id]).size, 5);
 	assert.equal(loaded.works[standalone.id].contexts[standalone.selectedContextId].binding.kind, "work");
@@ -130,6 +133,16 @@ test("local deltas merge on latest state; history does not invalidate its own re
 	await assert.rejects(store.saveLocal(captured, { history: [a] }), /do not replay/);
 	await assert.rejects(store.updateWork(workToken(work), { title: "Stale metadata" }), StaleWorkspaceWrite);
 	assert.equal(readFileSync(store.stateFile, "utf8"), snapshot);
+	const review = { id: randomUUID(), contextId: captured.contextId, request: 1, partial: true, files: [{ path: "a.ts", before: null, after: "exact saved version\r\n" }], recorded: ["a.ts"] };
+	await store.saveReview(work.id, review, null);
+	assert.deepEqual(new WorkspaceStore(root).inspect()!.reviews?.[work.id], [review]);
+	assert.deepEqual(store.inspect()!.works[work.id], saved.works[work.id], "review evidence never revises Work or semantic history");
+	const withReview = readFileSync(store.stateFile, "utf8");
+	await assert.rejects(store.saveReview(sibling.id, review, null), /owning Work\/context/);
+	await assert.rejects(store.saveReview(work.id, review, null), /captured review changed/);
+	await assert.rejects(store.saveReview(work.id, { ...review, id: randomUUID(), files: [{ path: "../escape", before: null, after: "unsafe" }] }, null), /bad file path/);
+	await assert.rejects(store.saveReview(work.id, { ...review, id: randomUUID(), reportId: randomUUID() }, null), /handback belongs/);
+	assert.equal(readFileSync(store.stateFile, "utf8"), withReview);
 	await store.updateWork(workToken(saved.works[work.id]), { intent: "New explicit intent" });
 	await assert.rejects(store.saveLocal(captured, { history: [entry("late")] }), /authority changed/);
 	saved = store.inspect()!; assert.deepEqual(saved.works[work.id].history, [a, b]);
@@ -150,7 +163,7 @@ test("detach snapshots preserve local history; relink never revives historical c
 	assert.deepEqual(first.contexts[oldContext].path, savedContext.path); assert.deepEqual(first.history.length, 9);
 	assert.equal(savedContext.participates, true); assert.equal(first.contexts[oldContext].participates, false);
 	assert.equal(first.contexts[oldContext].progress, "active"); assert.deepEqual(first.contexts[oldContext].targets, savedContext.targets);
-	assert.deepEqual(first.notes, store.inspect()!.works[first.id].notes);
+	assert.deepEqual(first.cards, store.inspect()!.works[first.id].cards);
 	const historical = first.contexts[oldContext].binding;
 	assert.equal(historical.kind, "historical-task"); if (historical.kind !== "historical-task") throw Error("expected history");
 	assert.equal(historical.taskHash, taskHash(plan.tasks[0]));
@@ -160,7 +173,9 @@ test("detach snapshots preserve local history; relink never revives historical c
 	first = (await store.selectTask(workToken(first), planToken(plan), "1")).value;
 	assert.notEqual(first.selectedContextId, oldContext); assert.equal(first.contexts[first.selectedContextId].path, undefined);
 	first = (await store.detachWork(workToken(first), planToken(plan))).value;
+	await store.saveReview(second.id, { id: randomUUID(), contextId: second.selectedContextId, request: 1, partial: true, recorded: [], files: [] }, null);
 	await store.deleteWork(workToken(second));
+	assert.equal(store.inspect()!.reviews?.[second.id], undefined);
 	assert.deepEqual(store.inspect()!.plans[plan.id], beforePlan);
 	await store.deletePlan(planToken(plan));
 	const remaining = checkWorkspace(store.inspect());
@@ -255,8 +270,36 @@ test("single process queue shares lease; another process may inspect but cannot 
 	const { root, store } = fixture(t); store.acquire(); await store.createPlan(source);
 	const module = new URL("../src/core/workspace-store.ts", import.meta.url).href;
 	const child = spawnSync(process.execPath, ["--input-type=module", "-e", `import { WorkspaceStore } from ${JSON.stringify(module)}; const s = new WorkspaceStore(${JSON.stringify(root)}); if (!s.inspect()) process.exit(2); try { s.acquire(); process.exit(3); } catch (e) { console.log(e.message); }`], { encoding: "utf8" });
-	assert.equal(child.status, 0, child.stderr); assert.match(child.stdout, /never stolen by age or PID/);
+	assert.equal(child.status, 0, child.stderr); assert.match(child.stdout, new RegExp(`Another Pair \\(process ${process.pid}\\) is changing this workspace`));
 	assert.equal(lstatSync(store.stateFile).mode & 0o777, 0o600); assert.equal(lstatSync(store.lockFile).mode & 0o777, 0o600);
+});
+
+test("a writer that exits without shutting down still removes its own lock, never another's", async (t) => {
+	const { root } = fixture(t);
+	const module = new URL("../src/core/workspace-store.ts", import.meta.url).href, lock = join(root, ".pi", "pi-pair", "writer.lock");
+	const exiting = (then: string) => spawnSync(process.execPath, ["--input-type=module", "-e", `import { writeFileSync } from "node:fs"; import { WorkspaceStore } from ${JSON.stringify(module)}; const s = new WorkspaceStore(${JSON.stringify(root)}); s.acquire(); ${then}; process.exit(129);`], { encoding: "utf8" });
+	assert.equal(exiting("").status, 129); assert.equal(existsSync(lock), false, "Pi's dead-terminal exit skips shutdown; the lock goes with the process");
+	assert.equal(exiting(`writeFileSync(${JSON.stringify(lock)}, JSON.stringify({ nonce: "foreign", pid: 1 }))`).status, 129);
+	assert.equal(JSON.parse(readFileSync(lock, "utf8")).nonce, "foreign", "a lock that is no longer this process's stays");
+});
+
+test("a lock whose process has stopped on this machine is taken over; a running, foreign-machine or half-written one is not", (t) => {
+	const { root, store } = fixture(t);
+	const module = new URL("../src/core/workspace-store.ts", import.meta.url).href;
+	const killed = spawnSync(process.execPath, ["--input-type=module", "-e", `import { WorkspaceStore } from ${JSON.stringify(module)}; new WorkspaceStore(${JSON.stringify(root)}).acquire(); process.kill(process.pid, "SIGKILL");`], { encoding: "utf8" });
+	assert.equal(killed.signal, "SIGKILL"); const left = JSON.parse(readFileSync(store.lockFile, "utf8"));
+	assert.equal(left.pid, killed.pid, "a killed Pair cannot remove its lock"); assert.equal(left.host, hostname());
+	const refused = (lock: string, why: RegExp) => {
+		writeFileSync(store.lockFile, lock, { mode: 0o600 });
+		assert.throws(() => store.acquire(), why); assert.equal(readFileSync(store.lockFile, "utf8"), lock, "a refused lock stays as it was");
+	};
+	refused(JSON.stringify({ nonce: "live", pid: process.ppid, host: hostname() }), new RegExp(`Another Pair \\(process ${process.ppid}\\)`));
+	refused(JSON.stringify({ nonce: "away", pid: killed.pid, host: `not-${hostname()}` }), /Another Pair/);
+	refused("", /Another Pair is changing/);
+	writeFileSync(store.lockFile, JSON.stringify(left), { mode: 0o600 });
+	store.acquire();
+	const mine = JSON.parse(readFileSync(store.lockFile, "utf8"));
+	assert.deepEqual([mine.pid, mine.host], [process.pid, hostname()]); assert.notEqual(mine.nonce, left.nonce);
 });
 
 test("lease nonce is rechecked before publication and foreign locks are never unlinked", async (t) => {

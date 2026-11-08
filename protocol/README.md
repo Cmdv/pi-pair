@@ -169,7 +169,16 @@ waits. Displaying source or a proposal does not satisfy those checks.
 It does not open an editable scratch copy or apply bytes to disk. An opaque UUID
 identifies presentation, not approval. `diff_close` accepts exactly that `id` and
 closes only its owner's snapshot. Disconnect and cancellation clean up owned
-presentations without changing source buffers.
+presentations without changing source buffers. Optional `focus: true` requests
+explicit keyboard focus on the diff; absent or false preserves terminal focus.
+It never changes the read-only or ownership rules. Core and companions must be
+updated together; an older strict companion may reject the optional field.
+
+The Work review navigator keeps its inventory separate from these payloads and
+sends one selected comparison at a time. It closes the previous owned preview
+before replacing it and retires late replies after navigation or closure. Single
+recorded-review comparisons use a VS Code preview tab; permission proposals and
+multi-record payloads retain their existing presentation.
 
 Payloads are limited to 64 files and 900 KiB serialized; each text side is at
 most 256 KiB and must be lossless UTF-8. `before: null` represents a new file;

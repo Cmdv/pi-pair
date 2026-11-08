@@ -1,14 +1,16 @@
 /** Canonical workspace persistence. All writes and source-effect admissions share one process-owned queue. */
 import { randomUUID } from "node:crypto";
-import { constants, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { constants, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync, type BigIntStats } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { approved, markdown, taskHash, type Task } from "./plan.ts";
 import { allocatedAdditions, checkAppend, validateAdditions, type AppendBatch } from "./append.ts";
 import type { Profile } from "./settings.ts";
-import { codeChunk } from "./notes.ts";
+import { codeChunk } from "./cards.ts";
 import type { Snapshot } from "./precheck.ts";
-import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, parseWorkspace, type Focus, type Goal, type LocalContext, type Route, type PlanRecord, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedNote, type WorkRecord, type Workspace } from "./workspace-model.ts";
+import type { SavedReview } from "./reviews.ts";
+import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, parseWorkspace, type Focus, type Goal, type LocalContext, type Route, type PlanRecord, type PlanTalk, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedCard, type WorkRecord, type Workspace } from "./workspace-model.ts";
 
 export class StaleWorkspaceWrite extends Error {
 	constructor(message = "The captured record changed; make a fresh explicit request.") { super(message); this.name = "StaleWorkspaceWrite"; }
@@ -27,14 +29,18 @@ export type StoreOptions = {
 	/** Fault injection only. Production callers must not perform effects or waits here. */
 	fault?: (point: PublishPoint) => void;
 };
-export type EffectOwner = { workId: string; planId?: string; contextId?: string; noteIds?: string[] };
+export type EffectOwner = { workId: string; planId?: string; contextId?: string; cardIds?: string[] };
 type SourceEffect = EffectOwner & { id: string; drained: Promise<void> };
-type Lease = { nonce: string; identity: string; directory: string; owners: Set<WorkspaceStore>; queue: Promise<void>; effect?: SourceEffect };
+type Lease = { nonce: string; identity: string; directory: string; owners: Set<WorkspaceStore>; queue: Promise<void>; effect?: SourceEffect; exit: () => void };
 const leases = new Map<string, Lease>();
-const identity = (stat: { dev: number; ino: number }) => `${stat.dev}:${stat.ino}`;
+const identity = (stat: { dev: number | bigint; ino: number | bigint }) => `${stat.dev}:${stat.ino}`;
 const clone = <T>(value: T): T => structuredClone(value);
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
-const recovery = "Workspace has a writer.lock. Stop all Pair processes for this workspace, keep a backup, verify ownership, then explicitly remove a stale lock. Locks are never stolen by age or PID.";
+const busy = (pid: unknown) => `Another Pair${typeof pid === "number" ? ` (process ${pid})` : ""} is changing this workspace. Close it, then try again.`;
+/** Whether the process that wrote a lock on this machine is still running. A process of another user still counts. */
+const running = (pid: number) => {
+	try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+};
 function directory(path: string, create: boolean): boolean {
 	try {
 		const stat = lstatSync(path);
@@ -47,17 +53,39 @@ function directory(path: string, create: boolean): boolean {
 		return directory(path, false);
 	}
 }
-function readRegular(path: string): string | undefined {
+function withRegular<T>(path: string, read: (fd: number, stat: BigIntStats) => T): T | undefined {
 	let fd: number | undefined;
 	try {
-		const before = lstatSync(path);
-		if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1) throw new Error(`Unsafe workspace file: ${path}`);
+		const before = lstatSync(path, { bigint: true });
+		if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n) throw new Error(`Unsafe workspace file: ${path}`);
 		fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-		const stat = fstatSync(fd);
+		const stat = fstatSync(fd, { bigint: true });
 		if (!stat.isFile() || identity(stat) !== identity(before)) throw new Error(`Workspace file changed while opening: ${path}`);
-		return readFileSync(fd, "utf8");
+		return read(fd, stat);
 	} catch (error) { if (missing(error)) return undefined; throw error; }
 	finally { if (fd !== undefined) closeSync(fd); }
+}
+const readRegular = (path: string) => withRegular(path, (fd) => readFileSync(fd, "utf8"));
+/** One immutable display snapshot, not a repository/authority cache. Verify the opened file on every use. */
+let presented: { path: string; stamp: string; value: Workspace } | undefined;
+function freeze<T>(value: T): T {
+	if (value && typeof value === "object" && !Object.isFrozen(value)) {
+		for (const child of Object.values(value)) freeze(child);
+		Object.freeze(value);
+	}
+	return value;
+}
+function presentation(path: string): Workspace | undefined {
+	try {
+		const value = withRegular(path, (fd, stat) => {
+			const stamp = `${identity(stat)}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+			if (presented?.path === path && presented.stamp === stamp) return presented.value;
+			const value = freeze(parseWorkspace(readFileSync(fd, "utf8")));
+			presented = { path, stamp, value }; return value;
+		});
+		if (!value) presented = undefined;
+		return value;
+	} catch (error) { presented = undefined; throw error; }
 }
 function planMarkdown(plan: PlanRecord): string {
 	return markdown({ version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), tasks: plan.tasks })
@@ -76,7 +104,7 @@ function workAt(state: Workspace, token: WorkToken): WorkRecord {
 function localAt(state: Workspace, token: LocalToken): WorkRecord {
 	const work = state.works[token.workId];
 	if (!work || work.authorityEpoch !== token.authorityEpoch || work.selectedContextId !== token.contextId || !work.contexts[token.contextId]) throw new StaleWorkspaceWrite("The captured Work/context authority changed; make a fresh explicit request.");
-	if (work.status === "closed" || work.status === "paused") throw new StaleWorkspaceWrite("Reopen or resume this Work before saving request-owned outcomes.");
+	if (work.status === "paused") throw new StaleWorkspaceWrite("Reopen or resume this Work before saving request-owned outcomes.");
 	if (token.plan) { planAt(state, token.plan); if (work.planId !== token.plan.planId) throw new StaleWorkspaceWrite("The Work's Plan link changed."); }
 	if (work.contexts[token.contextId].binding.kind === "plan-task" && !token.plan) throw new StaleWorkspaceWrite("Task-local writes need their captured Plan revision.");
 	const path = work.contexts[token.contextId].path;
@@ -91,8 +119,8 @@ function onlyFields(value: object, allowed: string[]) {
 	for (const key of Object.keys(value)) if (!allowed.includes(key)) throw new Error(`Unsupported storage delta field: ${key}`);
 }
 /** Settlement may append source evidence, never revise the guidance or its recorded history. */
-function assessedGuidance(noteId: string, snapshot: Snapshot, notes: WorkRecord["notes"], updates: LocalDelta["notes"]): boolean {
-	const before = notes[noteId], change = updates?.find(({ value }) => value.id === noteId);
+function assessedGuidance(cardId: string, snapshot: Snapshot, cards: WorkRecord["cards"], updates: LocalDelta["cards"]): boolean {
+	const before = cards[cardId], change = updates?.find(({ value }) => value.id === cardId);
 	if (!before || !change || change.expected !== fingerprint(before)) return false;
 	const { revisions: prior, ...original } = before, { revisions: after, ...updated } = change.value;
 	if (!after || !isDeepStrictEqual(original, updated)) return false;
@@ -105,15 +133,15 @@ function assessedGuidance(noteId: string, snapshot: Snapshot, notes: WorkRecord[
 	return isDeepStrictEqual(revision(after.at(-1)!), { ...at, code: chunk });
 }
 /** A new revision may teach/settle/continue, but may not rewrite already recorded teaching or results. */
-function preservePath(previous: ScopedJourney, next: ScopedJourney, notes: WorkRecord["notes"], updates: LocalDelta["notes"]) {
+function preservePath(previous: ScopedJourney, next: ScopedJourney, cards: WorkRecord["cards"], updates: LocalDelta["cards"]) {
 	const preserve = (condition: boolean) => { if (!condition) throw new StaleWorkspaceWrite("Saved teaching, attempts and outcomes cannot be rewritten."); };
 	preserve(next.position >= previous.position);
 	for (const [index, step] of previous.steps.entries()) {
-		if (index >= previous.position && !step.notes && !step.check && !step.code) continue;
+		if (index >= previous.position && !step.cards && !step.check && !step.code) continue;
 		// A missed question inserts a fresh step after it; everything already reached keeps its place.
 		const after = index > previous.position ? next.steps.find((item) => item.id === step.id) : next.steps[index];
-		// Notes are improved in place (the learner keeps the result), never removed or reordered.
-		preserve(!!after && after.id === step.id && after.title === step.title && after.expectation === step.expectation && (step.notes ?? []).every((note, i) => after.notes?.[i]?.id === note.id && after.notes[i].from === note.from));
+		// Read cards are improved in place (the learner keeps the result), never removed or reordered.
+		preserve(!!after && after.id === step.id && after.title === step.title && after.expectation === step.expectation && (step.cards ?? []).every((card, i) => after.cards?.[i]?.id === card.id && after.cards[i].from === card.from));
 		if (!after) continue;
 		if (step.check) {
 			const { attempt, continued, ...question } = step.check, current = after.check;
@@ -121,18 +149,18 @@ function preservePath(previous: ScopedJourney, next: ScopedJourney, notes: WorkR
 			preserve(!attempt || isDeepStrictEqual(attempt, current?.attempt)); preserve(!continued || !!current?.continued);
 		}
 		if (step.code) {
-			preserve(step.code.note === after.code?.note && (!step.code.continued || !!after.code?.continued));
+			preserve(step.code.card === after.code?.card && (!step.code.continued || !!after.code?.continued));
 			for (const [index, attempt] of step.code.attempts.entries()) {
 				const current = after.code?.attempts[index];
 				preserve(!!current && (attempt.state !== "checking" ? isDeepStrictEqual(attempt, current) :
-					attempt.id === current.id && (attempt.guidance === current.guidance || (current.state === "passed" || current.state === "failed") && assessedGuidance(step.code.note, attempt.snapshot, notes, updates)) && isDeepStrictEqual(attempt.snapshot, current.snapshot) && (!attempt.result || isDeepStrictEqual(attempt.result, current.result))));
+					attempt.id === current.id && (attempt.guidance === current.guidance || (current.state === "passed" || current.state === "failed") && assessedGuidance(step.code.card, attempt.snapshot, cards, updates)) && isDeepStrictEqual(attempt.snapshot, current.snapshot) && (!attempt.result || isDeepStrictEqual(attempt.result, current.result))));
 			}
 		}
 	}
 }
 export type LocalDelta = {
 	history?: ScopedHistory[];
-	notes?: { value: ScopedNote; expected: string | null }[];
+	cards?: { value: ScopedCard; expected: string | null }[];
 	evidence?: ScopedEvidence[];
 	path?: ScopedJourney;
 	progress?: LocalContext["progress"];
@@ -158,8 +186,11 @@ export class WorkspaceStore {
 		for (const path of [join(this.root, ".pi"), this.dir]) if (!directory(path, create)) return false;
 		return true;
 	}
-	inspect(): Workspace | undefined {
+	/** Default reads, including every admission and write, always parse fresh bytes.
+	 * Only synchronous UI presentation may opt into the immutable, file-versioned snapshot. */
+	inspect(options?: { presentation: true }): Workspace | undefined {
 		if (!this.directories(false)) return undefined;
+		if (options?.presentation) return presentation(this.stateFile);
 		const text = readRegular(this.stateFile); return text === undefined ? undefined : parseWorkspace(text);
 	}
 	/** Same-process sessions share one lease and queue. A different process can still inspect. */
@@ -171,13 +202,40 @@ export class WorkspaceStore {
 		if (shared) { this.lease = shared; shared.owners.add(this); try { this.assertLease(); } catch (error) { shared.owners.delete(this); this.lease = undefined; throw error; } return; }
 		const nonce = randomUUID(); let fd: number;
 		try { fd = openSync(this.lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
-		catch (error) { if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new WorkspaceLeaseError(recovery); throw error; }
+		catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			this.takeOver();
+			try { fd = openSync(this.lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
+			catch (again) { if ((again as NodeJS.ErrnoException).code === "EEXIST") throw new WorkspaceLeaseError(busy(undefined)); throw again; }
+		}
 		let lockIdentity: string;
-		try { lockIdentity = identity(fstatSync(fd)); writeFileSync(fd, JSON.stringify({ nonce, pid: process.pid })); }
+		try { lockIdentity = identity(fstatSync(fd)); writeFileSync(fd, JSON.stringify({ nonce, pid: process.pid, host: hostname() })); }
 		catch (error) { closeSync(fd); throw error; }
 		closeSync(fd);
-		this.lease = { nonce, identity: lockIdentity, directory: identity(lstatSync(this.dir)), owners: new Set([this]), queue: Promise.resolve() };
+		// A process that ends without its normal shutdown (Pi exits at once when its terminal is gone) still unlinks its own
+		// lock: an exiting process can write nothing more. Only this lease's own file goes, the same check release() makes;
+		// a killed process (SIGKILL) leaves it, and the next Pair takes it over (takeOver).
+		const lockFile = this.lockFile, exit = () => {
+			try { if (JSON.parse(readRegular(lockFile) ?? "{}").nonce === nonce && identity(lstatSync(lockFile)) === lockIdentity) unlinkSync(lockFile); } catch { /* leave it for recovery */ }
+		};
+		process.once("exit", exit);
+		this.lease = { nonce, identity: lockIdentity, directory: identity(lstatSync(this.dir)), owners: new Set([this]), queue: Promise.resolve(), exit };
 		leases.set(this.root, this.lease);
+	}
+	/**
+	 * Removes a lock left by a Pair that stopped without removing it (killed, crashed, or its editor quit), so the next
+	 * Pair can write. Only a lock written on this machine by a process that is no longer running goes; a running writer,
+	 * another machine's lock (a shared folder) or a lock still being written (no process yet) is refused.
+	 */
+	private takeOver(): void {
+		let held: { pid?: unknown; host?: unknown }, before: string;
+		try { before = identity(lstatSync(this.lockFile)); held = JSON.parse(readRegular(this.lockFile) ?? ""); }
+		catch (error) { if (missing(error)) return; throw new WorkspaceLeaseError(busy(undefined)); }
+		const pid = held?.pid, host = held?.host;
+		if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid || host !== undefined && host !== hostname() || running(pid)) throw new WorkspaceLeaseError(busy(pid));
+		// The same file, unchanged since it was read: never another Pair's lock that replaced it meanwhile.
+		try { if (identity(lstatSync(this.lockFile)) === before && JSON.parse(readRegular(this.lockFile) ?? "").pid === pid) unlinkSync(this.lockFile); }
+		catch (error) { if (!missing(error)) throw error; }
 	}
 	private assertLease(): Lease {
 		const lease = this.lease;
@@ -198,6 +256,7 @@ export class WorkspaceStore {
 			if (lease.owners.size === 1) unlinkSync(this.lockFile);
 		} finally {
 			lease.owners.delete(this);
+			if (!lease.owners.size) process.off("exit", lease.exit);
 			if (!lease.owners.size && leases.get(this.root) === lease) leases.delete(this.root);
 			this.lease = undefined;
 		}
@@ -227,7 +286,7 @@ export class WorkspaceStore {
 		const effect = this.lease?.effect; if (!effect) return;
 		const old = before?.works[effect.workId], work = state.works[effect.workId];
 		const planChanged = effect.planId && !isDeepStrictEqual(before?.plans[effect.planId], state.plans[effect.planId]);
-		const localChanged = effect.contextId && !isDeepStrictEqual(old?.contexts[effect.contextId]?.path, work?.contexts[effect.contextId]?.path) || effect.noteIds?.some((id) => !isDeepStrictEqual(old?.notes[id], work?.notes[id]));
+		const localChanged = effect.contextId && !isDeepStrictEqual(old?.contexts[effect.contextId]?.path, work?.contexts[effect.contextId]?.path) || effect.cardIds?.some((id) => !isDeepStrictEqual(old?.cards[id], work?.cards[id]));
 		if (planChanged || localChanged || old && (!work || old.authorityEpoch !== work.authorityEpoch)) throw new WorkspaceLeaseError("This control affects an executing source effect. Stop and drain it, then make a fresh control action; nothing was saved.");
 	}
 	private mutate<T>(delta: (state: Workspace) => T): Promise<Commit<T>> {
@@ -310,7 +369,7 @@ export class WorkspaceStore {
 			const id = randomUUID(), contextId = randomUUID();
 			const work: WorkRecord = { id, revision: 0, authorityEpoch: 0, title: frozen.title, ...(frozen.intent !== undefined ? { intent: frozen.intent } : {}), created: new Date().toISOString(), status: "open",
 				...(plan ? { planId: plan.id } : {}), profile: frozen.profile ?? clone(state.defaults.profile), learningGoals: frozen.learningGoals ?? [], selectedContextId: contextId,
-				contexts: { [contextId]: { id: contextId, binding: { kind: "work" }, participates: false, progress: "idle", targets: [] } }, history: [], notes: {}, evidence: {}, tracked: {}, sessionProvenance: [] };
+				contexts: { [contextId]: { id: contextId, binding: { kind: "work" }, participates: false, progress: "idle", targets: [] } }, history: [], cards: {}, evidence: {}, tracked: {}, sessionProvenance: [] };
 			if (plan && !plan.usedAt) plan.usedAt = work.created;
 			state.works[id] = work; return work;
 		});
@@ -369,7 +428,6 @@ export class WorkspaceStore {
 		return this.mutate((state) => {
 			onlyFields(frozen, ["title", "intent", "profile", "status", "learningGoals", "selectedContextId"]);
 			const work = workAt(state, captured);
-			if (work.status === "closed" && !(Object.keys(frozen).length === 1 && frozen.status && frozen.status !== "closed")) throw new Error("Reopen Work before changing its saved data.");
 			if (Object.entries(frozen).some(([key, value]) => key !== "title" && !isDeepStrictEqual(work[key as keyof WorkRecord], value))) changeEpoch(work);
 			Object.assign(work, frozen);
 			if (Object.hasOwn(frozen, "intent") && !frozen.intent?.trim()) delete work.intent;
@@ -380,7 +438,7 @@ export class WorkspaceStore {
 		const captured = clone(token), capturedPlan = clone(planToken);
 		return this.mutate((state) => {
 			const work = workAt(state, captured), plan = planAt(state, capturedPlan);
-			if (work.status === "closed" || work.planId !== plan.id || !plan.tasks.some((task) => task.id === taskId)) throw new Error("Select a task of this Work's linked Plan.");
+			if (work.planId !== plan.id || !plan.tasks.some((task) => task.id === taskId)) throw new Error("Select a task of this Work's linked Plan.");
 			let context = Object.values(work.contexts).find((context) => context.binding.kind === "plan-task" && context.binding.planId === plan.id && context.binding.taskId === taskId);
 			if (!context) { const id = randomUUID(); context = { id, binding: { kind: "plan-task", planId: plan.id, taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
 			if (work.selectedContextId !== context.id) { work.selectedContextId = context.id; changeEpoch(work); } return work;
@@ -391,7 +449,7 @@ export class WorkspaceStore {
 		const frozen = clone(draft);
 		return this.mutate((state) => {
 			const work = state.works[workId], plan = work?.planId ? state.plans[work.planId] : undefined;
-			if (!work || work.status === "closed" || !work.profile.learning.enabled) throw new Error("A learning route needs this open Work with Learning On.");
+			if (!work || !work.profile.learning.enabled) throw new Error("A learning route needs this Work with Learning On.");
 			if (plan ? frozen.tasks.some((task) => !plan.tasks.some((item) => item.id === task.taskId)) || frozen.targets.length : frozen.tasks.length) throw new Error(plan ? "Route the Plan's own tasks; put what the user writes on each task." : "Without a Plan, list what the user writes in targets, not tasks.");
 			work.route = { status: "draft", ...frozen, ...(plan ? { planRevision: plan.revision } : {}) }; return work;
 		});
@@ -401,7 +459,6 @@ export class WorkspaceStore {
 		const captured = clone(token), frozen = clone(decision);
 		return this.mutate((state) => {
 			const work = workAt(state, captured), plan = work.planId ? state.plans[work.planId] : undefined;
-			if (work.status === "closed") throw new Error("Reopen Work before changing its learning route.");
 			if (frozen.status === "skipped") { work.route = { status: "skipped", basis: "", goals: [], targets: [], tasks: [] }; return work; }
 			const route = work.route;
 			if (route?.status !== "draft") throw new Error("There is no proposed route to accept.");
@@ -422,7 +479,7 @@ export class WorkspaceStore {
 		const captured = clone(token), frozen = clone(targets);
 		return this.mutate((state) => {
 			const work = workAt(state, captured), context = work.contexts[contextId];
-			if (work.status === "closed" || !context) throw new Error("Reopen Work and choose an owned context before editing targets.");
+			if (!context) throw new Error("Choose an owned context before editing targets.");
 			if (!isDeepStrictEqual(context.targets, frozen)) { context.targets = frozen; changeEpoch(work); } return work;
 		});
 	}
@@ -438,7 +495,7 @@ export class WorkspaceStore {
 		const captured = clone(token), capturedPlan = clone(planToken);
 		return this.mutate((state) => {
 			const work = workAt(state, captured), plan = planAt(state, capturedPlan);
-			if (work.status === "closed" || work.planId) throw new Error("Explicitly detach an existing link before linking an open Work.");
+			if (work.planId) throw new Error("Explicitly detach an existing link before linking a Work.");
 			linkable(plan); work.planId = plan.id; if (!plan.usedAt) plan.usedAt = new Date().toISOString(); changeEpoch(work); return work;
 		});
 	}
@@ -446,7 +503,7 @@ export class WorkspaceStore {
 		const captured = clone(token), capturedPlan = clone(planToken);
 		return this.mutate((state) => {
 			const work = workAt(state, captured), plan = planAt(state, capturedPlan);
-			if (work.status === "closed" || work.planId !== plan.id) throw new Error("Detach requires the captured linked Work, reopened if closed.");
+			if (work.planId !== plan.id) throw new Error("Detach requires the captured linked Work.");
 			for (const context of Object.values(work.contexts)) if (context.binding.kind === "plan-task") {
 				const taskId = context.binding.taskId, task = plan.tasks.find((task) => task.id === taskId)!;
 				context.binding = { kind: "historical-task", formerPlanId: plan.id, taskId: task.id, planTitle: plan.title, taskTitle: task.name, taskHash: taskHash(task) }; context.participates = false;
@@ -454,37 +511,68 @@ export class WorkspaceStore {
 			delete work.planId; changeEpoch(work); return work;
 		});
 	}
+	/** Saves Plan discussion. It never changes the Plan, so no Plan token is needed or moved. */
+	rememberPlan(planId: string, entries: PlanTalk[]): Promise<Commit<number>> {
+		const frozen = clone(entries);
+		return this.mutate((state) => {
+			if (!state.plans[planId]) throw new Error("This Plan is no longer here.");
+			const talk = (state.talk ??= {})[planId] ??= [], known = new Set(talk.map((entry) => entry.id));
+			for (const entry of frozen) if (!known.has(entry.id)) { talk.push(entry); known.add(entry.id); }
+			return talk.length;
+		});
+	}
+	/** Marks cards read. It never changes the Work, so no Work token is needed or moved. */
+	markRead(workId: string, ids: string[]): Promise<Commit<number>> {
+		const frozen = [...ids];
+		return this.mutate((state) => {
+			if (!state.works[workId]) throw new Error("This Work is no longer here.");
+			const read = (state.read ??= {})[workId] ??= [], known = new Set(read);
+			for (const id of frozen) if (!known.has(id)) { read.push(id); known.add(id); }
+			return read.length;
+		});
+	}
+	/** Read-only snapshots do not revise the Work. A captured pending batch may advance once; handbacks are immutable. */
+	saveReview(workId: string, review: SavedReview, expected: string | null): Promise<Commit<SavedReview>> {
+		const frozen = clone(review);
+		return this.mutate((state) => {
+			if (!state.works[workId]?.contexts[frozen.contextId]) throw new Error("The review's owning Work/context no longer exists.");
+			const reviews = (state.reviews ??= {})[workId] ??= [], index = reviews.findIndex((item) => item.id === frozen.id), old = reviews[index];
+			if ((old ? fingerprint(old) : null) !== expected || old && (old.contextId !== frozen.contextId || old.reportId)) throw new StaleWorkspaceWrite("The captured review changed or was already handed back.");
+			if (old) reviews[index] = frozen; else reviews.push(frozen);
+			return frozen;
+		});
+	}
 	deleteWork(token: WorkToken): Promise<Commit<string>> {
-		const captured = clone(token); return this.mutate((state) => { const work = workAt(state, captured); delete state.works[work.id]; return work.id; });
+		const captured = clone(token); return this.mutate((state) => { const work = workAt(state, captured); delete state.works[work.id]; if (state.read) delete state.read[work.id]; if (state.reviews) delete state.reviews[work.id]; return work.id; });
 	}
 	deletePlan(token: PlanToken): Promise<Commit<string>> {
 		const captured = clone(token); return this.mutate((state) => {
 			const plan = planAt(state, captured);
 			if (Object.values(state.works).some((work) => work.planId === plan.id)) throw new Error("Detach every linked Work explicitly before deleting this Plan.");
-			delete state.plans[plan.id]; return plan.id;
+			delete state.plans[plan.id]; if (state.talk) delete state.talk[plan.id]; return plan.id;
 		});
 	}
 	/** Request-owned narrow deltas merge into latest Work. History alone does not stale a request. */
 	saveLocal(token: LocalToken, delta: LocalDelta): Promise<Commit<WorkRecord>> {
 		const captured = clone(token), frozen = clone(delta);
 		return this.mutate((state) => {
-			onlyFields(frozen, ["history", "notes", "evidence", "path", "progress", "tracked", "sessionProvenance"]);
+			onlyFields(frozen, ["history", "cards", "evidence", "path", "progress", "tracked", "sessionProvenance"]);
 			const work = localAt(state, captured), context = work.contexts[captured.contextId];
 			const owning = (value: { workId: string; contextId: string }) => { if (value.workId !== work.id || value.contextId !== context.id) throw new Error("Local delta belongs to a different Work/context."); };
-			if (frozen.path || frozen.history?.some((entry) => entry.pathId) || frozen.notes?.some((note) => note.value.pathId) || frozen.evidence?.some((evidence) => evidence.pathId)) {
+			if (frozen.path || frozen.history?.some((entry) => entry.pathId) || frozen.cards?.some((card) => card.value.pathId) || frozen.evidence?.some((evidence) => evidence.pathId)) {
 				if (context.path && !captured.path) throw new StaleWorkspaceWrite("Capture the current path before saving path-scoped data.");
 			}
 			if (frozen.path) {
 				owning(frozen.path);
 				if (context.path ? frozen.path.id !== context.path.id || frozen.path.revision !== nextRevision(context.path.revision) || frozen.path.approach !== context.path.approach : frozen.path.revision !== 1) throw new StaleWorkspaceWrite("Path identity/revision changed.");
-				if (context.path) preservePath(context.path, frozen.path, work.notes, frozen.notes);
+				if (context.path) preservePath(context.path, frozen.path, work.cards, frozen.cards);
 				context.path = frozen.path;
 			}
 			for (const entry of frozen.history ?? []) { owning(entry); if (work.history.some((old) => old.id === entry.id)) throw new StaleWorkspaceWrite("History id already exists; do not replay an uncertain commit."); work.history.push(entry); }
-			for (const { value, expected } of frozen.notes ?? []) {
-				owning(value); const old = work.notes[value.id];
-				if ((old ? fingerprint(old) : null) !== expected) throw new StaleWorkspaceWrite("Guidance/note changed; make a fresh check.");
-				work.notes[value.id] = value;
+			for (const { value, expected } of frozen.cards ?? []) {
+				owning(value); const old = work.cards[value.id];
+				if ((old ? fingerprint(old) : null) !== expected) throw new StaleWorkspaceWrite("Guidance/card changed; make a fresh check.");
+				work.cards[value.id] = value;
 			}
 			for (const evidence of frozen.evidence ?? []) { owning(evidence); if (work.evidence[evidence.id]) throw new StaleWorkspaceWrite("Evidence id already exists."); work.evidence[evidence.id] = evidence; }
 			if (frozen.progress !== undefined) context.progress = frozen.progress;

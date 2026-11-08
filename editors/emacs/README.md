@@ -100,14 +100,38 @@ not update Emacs. Shift+Esc must arrive as a distinct modified key, not plain Es
 ## What to expect
 
 - Pi owns the prompt, questions, permission approvals and refusals.
-- Selecting a note highlights its source; opening it shows the file without
-  taking focus away from Pi. Unsaved source buffers are never reverted.
+- Selecting a card highlights its source. A file you already have open
+  is highlighted in your buffer; any other file is shown as a light read-only
+  preview named `file · Pair`, with its mode's colours but none of its hooks,
+  so no LSP server, linter or git gutter starts for every card you pass. Each
+  highlight takes the previous preview's window and the old preview closes.
+  When the highlight ends (leaving the card), a window Pair opened for the
+  preview closes, and a window of yours goes back to what it showed before,
+  never to a second copy of the Pair terminal.
+  **Edit file** (or Enter on the open card) opens the real file in the
+  preview's place, with everything your config runs for it, and leaves it open
+  with the cursor at the start of the range; the highlight ends there.
+  Unsaved source buffers are never reverted.
+- Line numbers stay off in the Pair terminal: Pi draws for the window's full
+  width, so a number column would push every row past the edge. If something
+  turns them on, Pair turns them off again and says once in the echo area which
+  function did it. The mode line's line and column are off there too: point only
+  follows Pi's hidden cursor, which Pair keeps parked on the prompt's row while
+  you move around Pair, so loading animations no longer make it jump.
 - Proposed edits show the **complete before/after files side by side**, read-only,
   with aligned lines, syntax colouring, changed-line highlights and linked scrolling.
+  Syntax colouring is populated for visible rows, then extended on scroll or resize,
+  rather than colouring both complete files before opening. The full snapshots stay
+  available in read-only previews; private syntax buffers close with those previews.
   The standalone reviewer is adapted from `pi.el`, with no frontend dependency.
   Use `n`/`p` in a preview pane for multi-file reviews; Escape closes both panes.
   Decide in Pi; answering or cancelling closes that matching preview. Emacs never
   approves or applies it. Proposals say **PROPOSED**, recorded changes **REVIEW**.
+  In model-driven Work, Right from the conversation enters Changes. Enter toggles
+  its recorded comparison without moving terminal focus; changing the selection
+  leaves an open comparison alone. `r` marks that open comparison Reviewed and
+  closes it. The user-driven modal retains selection previews and Enter-to-focus.
+  Closing the navigator closes its owned preview without accepting the work.
 - Buffer checks recognise symlink aliases and external absolute targets. A
   disconnected/malformed bridge or a dirty buffer blocks the write, not safety.
 - Opening clean source refreshes newer disk content. For clean buffers to refresh

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { entries } from "../src/core/runtime-store.ts";
 import { learningBadge, matching } from "../src/view/library.ts";
 import { navigation, KEY, call } from "./fixtures/navigation.ts";
+import { harness } from "./fixtures/shell.ts";
 
 const selected = (text: string, title: string) => assert.ok(text.split("\n").some((line) => line.includes("▌") && line.includes(title)), `Missing selected ${title}:\n${text}`);
 
@@ -13,21 +14,35 @@ test("collections derive current badges, canonical totals and all-status link co
 	assert.equal(learningBadge(e.entry(e.beta)), "Learning"); assert.equal(learningBadge(e.entry(e.solo)), "Learning");
 	assert.equal(learningBadge(e.entry(e.paused)), "Learning paused"); assert.equal(learningBadge(e.entry(h.workId)), "");
 	assert.equal(all.filter((item) => item.kind === "plan").length, 2); assert.equal(all.filter((item) => item.kind === "work").length, 5);
-	e.list("work"); assert.match(h.text(), /All work[\s\S]*Learning on[\s\S]*Learning off/);
-	assert.match(h.text(), /Sketch alpha[\s\S]*Plan: Shimmer plugin/); assert.match(h.text(), /paused · You drive · Learning paused/);
-	assert.doesNotMatch(h.text(), /plan·work|plan·lesson|Lessons/);
-	e.search("Sketch beta"); await h.pick("Profile · Tab"); assert.match(h.text(), /Explain as we go/); assert.match(h.text(), /Help level: examples/);
+	assert.equal(e.entry(e.beta).open, false); assert.equal(e.entry(e.finished).open, false); assert.equal(e.entry(e.paused).open, true);
+	e.list("work"); assert.match(h.text(), /✓ All · 5[\s\S]*Open · 3[\s\S]*Finished · 2/); assert.match(h.text(), /Learning[\s\S]*✓ Any[\s\S]*On[\s\S]*Off/);
+	assert.match(h.text(), /Sketch alpha[^\n]*Plan: Shimmer plugin[^\n]*This session/); assert.match(h.text(), /Paused study[^\n]*Paused · Learning paused/);
+	assert.doesNotMatch(h.text(), /plan·work|plan·lesson|Lessons|Profile|Model drives|You drive|\bopen\b|\bfinished\b/);
+	e.search("Sketch beta"); assert.match(h.text(), /Sketch beta[^\n]*Learning[^\n]*Plan: Shimmer plugin/); assert.doesNotMatch(h.text(), /Explain as we go|Help level/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("Learning filters use the current setting, including saved-path Off and closed work", async (t) => {
-	const e = await navigation(t), { h } = e; e.list("work"); h.key("1");
-	assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Closed work/);
-	h.key("2"); assert.match(h.text(), /Paused study/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Closed work/); assert.doesNotMatch(h.text(), /Sketch beta|Standalone/);
+test("lifecycle and optional Learning filters combine, including saved-path Off and finished Work", async (t) => {
+	const e = await navigation(t), { h } = e; e.list("work");
+	h.click("All · 5"); h.key(KEY.right);
+	assert.match(h.text(), /✓ All · 5/); assert.match(h.text(), /Sketch beta/, "moving focus does not apply a filter");
+	h.key(KEY.enter); assert.match(h.text(), /✓ Open · 3/);
+	assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Paused study/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch beta|Finished work/);
+	h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Standalone/);
+	h.key(KEY.down); h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /Sketch beta/); assert.doesNotMatch(h.text(), /Finished work/);
+	h.key(KEY.up); h.key(KEY.left); h.key(KEY.left); h.key(KEY.enter);
+	assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Finished work/);
+	h.key(KEY.down); h.key(KEY.right); h.key(KEY.enter);
+	assert.match(h.text(), /Paused study/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch beta|Standalone/);
 	const beta = h.snapshot().works[e.beta];
 	await h.edit((s) => s.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: true, approach: "checked" } } }));
-	h.text(); assert.doesNotMatch(h.text(), /Sketch alpha/); h.key("1"); assert.match(h.text(), /Sketch alpha/);
-	assert.deepEqual(h.snapshot().works[e.beta], beta); h.key("0"); assert.match(h.text(), /Closed work/);
+	h.text(); assert.doesNotMatch(h.text(), /Sketch alpha/); h.key(KEY.left); h.key(KEY.enter); assert.match(h.text(), /Sketch alpha/);
+	assert.deepEqual(h.snapshot().works[e.beta], beta); h.key(KEY.left); h.key(KEY.enter); assert.match(h.text(), /Finished work/);
+	// Wrapped setting choices remain one logical row, just as they do in Options.
+	h.text(38); h.key(KEY.up); h.key(KEY.right); h.key(KEY.right);
+	assert.match(h.text(38), /✓ All · 5/); h.key(KEY.enter); assert.match(h.text(38), /✓ Finished · 2/);
+	h.key(KEY.down); h.key(KEY.down); selected(h.text(38), "Finished work"); h.key(KEY.up); h.key(KEY.up); h.key(KEY.left); h.key(KEY.enter);
+	assert.match(h.text(38), /✓ Open · 3/); h.text(); h.click("Any"); assert.match(h.text(), /✓ Any/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -36,15 +51,17 @@ test("independent renames update relationships and search without redirecting si
 	await h.edit(async (s) => { await s.editPlan({ planId: h.planId, revision: h.plan().revision }, { title: "Renamed canonical" }); await s.updateWork({ workId: e.beta, revision: before.revision }, { title: "Sketch aardvark" }); });
 	const current = entries(h.cwd); assert.equal(matching(current, "Sketch aardvark")[0].id, e.beta); assert.equal(matching(current, "Shimmer").length, 0);
 	assert.equal(matching(current, "Renamed canonical").filter((item) => item.kind === "work").length, 3);
-	e.list("work"); e.search("Sketch aardvark"); selected(h.text(), "Sketch aardvark"); h.key(KEY.enter);
-	assert.match(h.text(), /Browsing saved state only/); assert.match(h.text(), /Beta's independently saved draft discussion/); assert.match(h.text(), /Plan: Renamed canonical/);
-	assert.equal(h.record().id, h.workId); assert.equal(h.snapshot().works[e.beta].selectedContextId, before.selectedContextId);
-	h.key(KEY.esc); selected(h.text(), "Sketch aardvark"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+	e.list("work"); e.search("Sketch aardvark"); selected(h.text(), "Sketch aardvark"); const first = h.session.sessionManager.getSessionId();
+	h.key(KEY.enter); await h.turn();
+	for (let i = 0; i < 50 && h.session.sessionManager.getSessionId() === first; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+	h.key(KEY.focus);
+	assert.notEqual(h.session.sessionManager.getSessionId(), first); assert.match(h.text(), /Sketch aardvark/);
+	assert.equal(h.snapshot().works[e.beta].selectedContextId, before.selectedContextId); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("Plan details list linked Work once and create another without consuming or renaming the Plan", async (t) => {
 	const e = await navigation(t), { h } = e, plan = h.plan(); e.list("plan"); e.search("Shimmer"); h.key(KEY.enter);
-	assert.match(h.text(), /2 of 2 approved/); assert.match(h.text(), /Linked work\s+3/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Closed work/);
+	assert.match(h.text(), /2 of 2 approved/); assert.match(h.text(), /Linked work\s+3/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/);
 	const before = new Set(Object.keys(h.snapshot().works)); await h.pick("Start another work item");
 	assert.match(h.text(), /New work · Profile/); assert.doesNotMatch(h.text(), /Work name|Continue to profile|Suggested/);
 	await h.pick("Create Work"); await h.turn();
@@ -59,8 +76,8 @@ for (const ending of ["deliver", "cancel"] as const) test(`browsing Plan and sib
 	h.state.script = [hold.step]; const running = h.session.prompt("Work explicitly on alpha"); await hold.entered;
 	try {
 		h.state.editorText = "Unsent alpha draft 界"; e.list("plan"); e.search("Shimmer"); h.click("Shimmer plugin"); assert.match(h.text(), /Read only/);
-		e.list("work"); e.search("Sketch beta"); h.click("Sketch beta", true); assert.match(h.text(), /Browsing saved state only/);
-		h.click("Learning", true); assert.match(h.text(), /Saved learning/); assert.equal(h.state.editorText, "Unsent alpha draft 界");
+		e.list("work"); e.search("Sketch beta"); h.click("Sketch beta", true); assert.match(h.text(), /Finish or stop the model/);
+		assert.equal(h.state.editorText, "Unsent alpha draft 界");
 		assert.equal(h.record().selectedContextId, ownerContext); assert.deepEqual(h.snapshot().works[e.beta], beta);
 		if (ending === "cancel") await h.session.abort(); else hold.release(); await running; await h.turn();
 		assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.snapshot().works[e.beta], beta); assert.equal(h.state.editorText, "Unsent alpha draft 界");
@@ -73,42 +90,50 @@ for (const ending of ["deliver", "cancel"] as const) test(`browsing Plan and sib
 	assert.deepEqual(h.errors, []);
 });
 
-test("task details, sibling contexts and integrated learning are passive and expansion never activates a row", async (t) => {
+test("task details and Work collection rows are passive and never activate a row", async (t) => {
 	const e = await navigation(t), { h } = e, a = h.record(), b = h.snapshot().works[e.beta];
 	e.list("plan"); e.search("Shimmer"); h.key(KEY.enter); await h.pick("1  First");
 	assert.match(h.text(), /Research/); assert.match(h.text(), /Implementation brief/);
 	h.key("r"); assert.match(h.text(), /Use saved source/); h.key(KEY.esc);
 	h.key("e"); assert.match(h.text(), /Done when: stored/); h.key(KEY.esc); h.key(KEY.tab); assert.equal(h.state.contracts.length, 0);
-	e.list("work"); e.search("Sketch beta"); await h.pick("Profile · Tab"); assert.match(h.text(), /Explain as we go/); assert.match(h.text(), /Browse without starting/);
-	h.click("Sketch beta", true); h.click("General work");
-	const panelAboveFooter = (label: string) => {
-		const text = h.text().split("\n"), panel = text.findIndex((line) => line.includes(label) && line.includes("│")), footer = text.findIndex((line) => line.includes("Open work session"));
-		assert.equal(panel, footer - 2); assert.match(text[panel - 1], /╭─/); assert.match(text[panel + 1], /╰─/);
-		assert.doesNotMatch(text.slice(footer).join("\n"), /Learning|Conversation|[╭╮╰╯]/);
-	};
-	panelAboveFooter("Learning"); h.click("Learning", true); assert.match(h.text(), /Saved learning/); panelAboveFooter("Conversation");
-	h.key("r"); panelAboveFooter("Learning"); h.key(KEY.esc);
+	e.list("work"); e.search("Sketch beta"); h.key(KEY.tab); assert.doesNotMatch(h.text(), /Profile|Explain as we go/); assert.match(h.text(), /Opening starts nothing/);
 	assert.deepEqual(h.record(), a); assert.deepEqual(h.snapshot().works[e.beta], b); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("removing a focused row refreshes focus without activating the newly substituted control", async (t) => {
 	const e = await navigation(t), { h } = e; e.list("work"); e.search("Sketch beta"); selected(h.text(), "Sketch beta");
 	await h.edit((s) => s.deleteWork({ workId: e.beta, revision: h.snapshot().works[e.beta].revision }));
-	h.key(KEY.enter); assert.match(h.text(), /Browse without starting/); assert.doesNotMatch(h.text(), /Name this Work|Work setup/);
+	h.key(KEY.enter); assert.match(h.text(), /Opening starts nothing/); assert.doesNotMatch(h.text(), /Name this Work|Work setup/);
 	h.key(KEY.esc); h.text(); h.key(KEY.down); h.key(KEY.up); assert.equal(h.state.contracts.length, 0); assert.equal(h.record().id, h.workId); assert.deepEqual(h.errors, []);
 });
 
-test("closed and detached refreshes retain independent record identity and current relationships", async (t) => {
+test("finished and detached refreshes retain independent record identity and current relationships", async (t) => {
 	const e = await navigation(t), { h } = e, beta = h.snapshot().works[e.beta];
 	await h.edit((s) => s.detachWork({ workId: e.beta, revision: beta.revision }, { planId: h.planId, revision: h.plan().revision }));
 	assert.equal(e.entry(e.beta).planId, undefined); assert.equal(e.entry(h.planId).linkedCount, 2);
-	e.list("work"); e.search("Sketch beta"); h.key(KEY.enter); assert.match(h.text(), /No plan/); assert.match(h.text(), /historical/);
-	assert.equal(h.snapshot().works[e.beta].id, beta.id); assert.deepEqual(h.record().evidence, {}); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+	e.list("work"); e.search("Sketch beta"); assert.match(h.text(), /Sketch beta/); const first = h.session.sessionManager.getSessionId(); h.key(KEY.enter);
+	for (let i = 0; i < 50 && h.session.sessionManager.getSessionId() === first; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+	await h.turn(); h.key(KEY.focus);
+	assert.match(h.text(), /Sketch beta/); assert.equal(h.snapshot().works[e.beta].id, beta.id); assert.deepEqual(h.record().evidence, {}); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("Home's two session doors return to the current Plan and Work without adopting a record", async (t) => {
 	const e = await navigation(t), { h } = e; h.key("h");
 	assert.doesNotMatch(h.text().split("\n")[0], /Learn/); h.key(KEY.enter); assert.match(h.text(), /2 of 2 approved/);
-	h.key("h"); h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /Sketch alpha/); assert.doesNotMatch(h.text(), /Browse without starting/);
+	h.key("h"); h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /Sketch alpha/); assert.doesNotMatch(h.text(), /Opening starts nothing/);
 	assert.equal(h.state.contracts.length, 0); assert.equal(h.record().id, h.workId); assert.deepEqual(h.errors, []);
+});
+
+test("a session without an owner opens the pick in place; another Work opens in a new Pi session", async (t) => {
+	const h = await harness(t, { seed: false });
+	await h.edit(async (storage) => { await storage.createWork({ title: "Solo build" }); await storage.createWork({ title: "Other build" }); });
+	const first = h.session.sessionManager.getSessionId();
+	h.key("w"); h.click("Solo build"); assert.match(h.text(), /Solo build/); assert.doesNotMatch(h.text(), /not open in this Pi session/);
+	assert.equal(h.session.sessionManager.getSessionId(), first);
+	h.key("w"); for (let i = 0; i < 3 && !h.text().includes("Other build"); i++) h.key(KEY.esc);
+	h.click("Other build"); await h.turn();
+	for (let i = 0; i < 50 && h.session.sessionManager.getSessionId() === first; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+	h.key(KEY.focus);
+	assert.notEqual(h.session.sessionManager.getSessionId(), first); assert.match(h.text(), /Other build/); assert.doesNotMatch(h.text(), /not open in this Pi session/);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

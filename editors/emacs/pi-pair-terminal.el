@@ -74,6 +74,44 @@ text while composing or answering a Pi dialog."
   (dolist (window (get-buffer-window-list (current-buffer) nil t))
     (pi-pair-terminal--cursor window t)))
 (add-hook 'pi-pair-bridge-focus-functions #'pi-pair-terminal--focus)
+
+(defvar pi-pair-terminal--numbered nil
+  "The function that last turned line numbers on in a Pair terminal, for diagnosis.")
+
+(defun pi-pair-terminal--caller ()
+  "The innermost ordinary function in the backtrace that is not this guard or a mode wrapper."
+  (let (found)
+    (mapbacktrace
+     (lambda (_evald function _args _flags)
+       (when (and (not found) (symbolp function) (fboundp function)
+                  (not (special-form-p function)) (not (macrop function))
+                  (not (string-prefix-p "pi-pair-terminal--" (symbol-name function)))
+                  (not (memq function '(mapbacktrace display-line-numbers-mode display-line-numbers--turn-on
+                                        set set-default funcall apply run-hooks run-mode-hooks
+                                        run-hook-with-args run-hook-with-args-until-success
+                                        run-hook-with-args-until-failure byte-code))))
+         (setq found function))))
+    found))
+
+(defun pi-pair-terminal--no-line-numbers (_symbol value operation where)
+  "Keep line numbers out of a Pair terminal.
+Pi draws for the window's full width, so a number column pushes every
+row past the edge.  Undo the change right after it is made, and say
+once which function made it."
+  (when (and value (eq operation 'set) (buffer-live-p where)
+             (buffer-local-value 'pi-pair-terminal--bridge where))
+    (unless pi-pair-terminal--numbered
+      (setq pi-pair-terminal--numbered (or (pi-pair-terminal--caller) 'unknown))
+      (message "Pi Pair: kept line numbers off in the Pair terminal (turned on by %s)" pi-pair-terminal--numbered))
+    (run-at-time 0 nil #'pi-pair-terminal--number-off where)))
+
+(defun pi-pair-terminal--number-off (buffer)
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (bound-and-true-p display-line-numbers-mode) (display-line-numbers-mode -1))
+      (setq-local display-line-numbers nil))))
+(add-variable-watcher 'display-line-numbers #'pi-pair-terminal--no-line-numbers)
+
 (pi-pair-terminal--leader-map)
 (add-hook 'after-init-hook #'pi-pair-terminal--leader-map)
 
@@ -169,6 +207,11 @@ only displays source, snapshots and unsaved-buffer state."
             (setq-local pi-pair-terminal--bridge bridge)
             (setq-local pi-pair-terminal--source source)
             (setq-local process-environment environment)
+            ;; A buffer-local value also shields the terminal from a global one.
+            (setq-local display-line-numbers nil)
+            ;; Point only follows Pi's hidden cursor, so the mode line's line and column say nothing.
+            (setq-local line-number-mode nil)
+            (setq-local column-number-mode nil)
             (add-hook 'kill-buffer-hook #'pi-pair-terminal--stop nil t))
           (setq started t)
           buffer)

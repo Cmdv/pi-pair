@@ -141,10 +141,10 @@ test("external and Pair-owned locations are not authorization decisions in the e
 test("task review merges only contiguous model versions, preserving intervening developer edits and request ownership", (t) => {
 	const { root, real } = project(t);
 	const path = join(real, "src/client.ts");
-	const write = (text: string, request: number, name = "src/client.ts") => {
+	const write = (text: string, request: number, name = "src/client.ts", reviewed = true) => {
 		const slice = openSlice(root, [name]);
 		writeFileSync(path, text);
-		recordWrite(slice, path, text);
+		recordWrite(slice, path, text, reviewed);
 		return { request, slice };
 	};
 	const first = write("let retries = 1;\n", 1);
@@ -155,11 +155,17 @@ test("task review merges only contiguous model versions, preserving intervening 
 	assert.deepEqual(files[0].requests, [1, 2]);
 	assert.equal(files[0].before, "let retries = 0;\n");
 	assert.equal(files[0].after, "let retries = 2;\n");
-	assert.equal(files[0].changedSince, false);
+	assert.equal(files[0].changedSince, false); assert.equal(files[0].reviewed, true);
+	const noop = openSlice(root, ["src/client.ts"]); recordWrite(noop, path, "let retries = 2;\n");
+	assert.equal(reviewChanges([first, second, { request: 20, slice: noop }])[0].reviewed, true, "no-op calls do not erase review");
+	const mixed = openSlice(root, ["src/client.ts"]); recordWrite(mixed, path, "let retries = 2;\n"); recordWrite(mixed, path, "approved\n", true);
+	assert.equal(reviewChanges([{ request: 21, slice: mixed }])[0].reviewed, true, "a no-op before the first effective write needs no review");
+	recordWrite(mixed, path, "unreviewed\n"); recordWrite(mixed, path, "approved again\n", true);
+	assert.equal(reviewChanges([{ request: 21, slice: mixed }])[0].reviewed, false, "every effective write must be covered");
 	writeFileSync(path, "let retries = 3; // developer\n");
-	const third = write("let retries = 4; // developer\n", 3);
+	const third = write("let retries = 4; // developer\n", 3, "src/client.ts", false);
 	files = reviewChanges([first, second, third]);
-	assert.equal(files.length, 2);
+	assert.equal(files.length, 2); assert.deepEqual(files.map((file) => file.reviewed), [true, false]);
 	assert.deepEqual(files.map((file) => [file.before, file.after, file.requests, file.changedSince]), [
 		["let retries = 0;\n", "let retries = 2;\n", [1, 2], true],
 		["let retries = 3; // developer\n", "let retries = 4; // developer\n", [3], false],

@@ -104,7 +104,7 @@ export function diffMethods(vscode: typeof VSCode) {
 				for (const view of [...entry.views].reverse()) {
 					live();
 					await vscode.commands.executeCommand("vscode.diff", view.left, view.right, view.title, {
-						preserveFocus: true, preview: false, viewColumn: source?.viewColumn ?? vscode.ViewColumn.One,
+						preserveFocus: diff.focus !== true, preview: diff.phase === "review" && available.length === 1, viewColumn: source?.viewColumn ?? vscode.ViewColumn.One,
 					});
 					live();
 				}

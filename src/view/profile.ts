@@ -1,9 +1,9 @@
-/** One persisted Work profile, shared by setup and explicitly scoped Options. */
+/** One persisted Work profile, shared by setup and current-Work Options. */
 import { effectiveRun, type Profile } from "../core/settings.ts";
 import { isOn, type Ctx } from "./state.ts";
 import { fitTo, safeText, W, wrap } from "./paint.ts";
-import { Sheet } from "./shared.ts";
-export type ProfileTarget = { kind: "work"; workId: string; revision: number } | { kind: "defaults"; revision: number };
+import { modalRow, Sheet } from "./shared.ts";
+export type ProfileTarget = { kind: "work"; workId: string; revision: number };
 export const approachLabel = (approach: Profile["learning"]["approach"]) => approach === "explain" ? "Explain as we go" : "Teach, practise and check";
 /** Shown when the model writes while Learning is On: allowed, with a nudge. */
 export const NUDGE = "Bold move. Watching someone else lift won't build your muscles.";
@@ -45,6 +45,7 @@ const labelColumn = (c: Pick<Ctx, "w">) => c.w >= 52 ? LABEL + 1 : 2;
 /** One setting as a tab bar: a bold label, plain options and a thin bar under the chosen one (blue) or the focused one (amber). */
 /** `column` moves the options (default: after the label column); a column below LABEL puts the label on its own row. */
 export function setting(c: Ctx, sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string, focused?: number, column?: number) {
+	const start = sheet.lines.length;
 	const { p, w } = c, at = column ?? labelColumn(c), title = p.bold(p.fg("text", safeText(label))), GAP = 3;
 	if (at < LABEL) sheet.add([` ${title}`]);
 	const blank = " ".repeat(at);
@@ -55,12 +56,14 @@ export function setting(c: Ctx, sheet: Sheet, label: string, id: string, values:
 		const word = safeText(value), width = Math.min(W(word) + 2, Math.max(4, w - at));
 		if (x > at && x + width > w) { sheet.add([text.trimEnd(), bars.trimEnd()]); text = blank; bars = blank; x = at; }
 		sheet.place(`${id}:${i}`, sheet.lines.length, x, width, 1, () => set(i));
+		sheet.rects.at(-1)!.row = id;
 		const shown = picked ? p.bold(p.fg("selection", `✓ ${word}`)) : `  ${p.fg(on ? "text" : "muted", word)}`;
 		const bar = picked || on ? p.fg(on ? "controlFocus" : "selection", "▔".repeat(width)) : " ".repeat(width);
 		const under = picked || !on ? bar : `  ${p.fg("controlFocus", "▔".repeat(width - 2))}`;
 		text += fitTo(shown, width) + " ".repeat(GAP); bars += under + " ".repeat(GAP); x += width + GAP;
 	}
 	sheet.add([text.trimEnd(), bars.trimEnd()]);
+	modalRow(c, sheet, start, id, true, focused === undefined ? undefined : focused >= 0 && focused < values.length);
 	if (note) sheet.add([...wrap(p.fg("dim", note), Math.max(1, w - at - 1)).map((l) => `${blank}${l}`), ""]);
 }
 export function profileSummary(profile: Profile): string[] {

@@ -5,8 +5,7 @@ import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { Conversation, type Said } from "../src/core/conversation.ts";
 import { conversation, invalidateConversation } from "../src/view/conversation.ts";
-import { chatNotes } from "../src/view/notes.ts";
-import { Sheet } from "../src/view/shared.ts";
+import { CHAT_TEXT_INSET, Sheet } from "../src/view/shared.ts";
 import { painter } from "../src/view/paint.ts";
 import { Queue, TALK, type Home } from "../src/view/routing.ts";
 import type { Ctx, Nav } from "../src/view/state.ts";
@@ -21,8 +20,8 @@ function fixture() {
 		make("user", work, "Work request", { who: "You", kind: "request" }),
 		make("reply", work, "Work reply"),
 		make("ok", work, `Read ${"long/path/".repeat(20)}`, { kind: "tool", toolName: "read", toolState: "success", detail: "Entire read secret", progress: "Read content secret" }),
-		make("edit", work, "Edit /Users/example/src/main.ts", { kind: "tool", toolName: "edit", toolState: "success", input: { oldText: "const value = 1;", newText: "const value = 2;" }, output: "Successfully replaced text." }),
-		make("write", work, "Write src/new.ts", { kind: "tool", toolName: "write", toolState: "error", input: { content: "export const answer = 42;\n" }, output: "Write refused" }),
+		make("edit", work, "Edit /Users/example/src/main.ts", { kind: "tool", toolName: "edit", toolState: "success", input: { path: "src/main.ts", oldText: "const value = 1;", newText: "const value = 2;" }, output: "Successfully replaced text." }),
+		make("write", work, "Write src/new.ts", { kind: "tool", toolName: "write", toolState: "error", input: { path: "src/new.ts", content: "export const answer = 42;\n" }, output: "Write refused" }),
 		make("error", work, "Run false", { kind: "tool", toolName: "bash", toolState: "error", progress: "Command failed" }),
 		make("pending", work, "Run build", { kind: "tool", toolName: "bash", toolState: "running", progress: "Building module 3" }),
 		make("thinking", work, "Private reasoning detail", { kind: "thinking", toolState: "running" }));
@@ -57,6 +56,9 @@ test("static message paint/copy is reused across activity frames, with material/
 	assert.equal(surfaces, 0, "spinner ticks cannot repaint static history");
 	const change = (edit: () => void) => { surfaces = 0; edit(); const next = render(); assert.ok(surfaces > 0); return next; };
 	assert.match(plain(change(() => { reply.text = "Updated literal | text"; }).lines), /Updated literal \| text/);
+	assert.match(plain(change(() => { reply.delivery = "pending"; }).lines), /Pending delivery/);
+	assert.match(plain(change(() => { reply.delivery = "failed"; }).lines), /Not sent/);
+	assert.doesNotMatch(plain(change(() => { reply.delivery = "received"; }).lines), /Pending delivery|Not sent/);
 	change(() => { reply.time += 60_000; }); change(() => { reply.who = "Pi"; reply.severity = "error"; });
 	change(() => { reply.report = { status: "implemented", summary: "First summary", checks: "npm test", changes: [] }; });
 	assert.match(plain(change(() => { reply.report!.summary = "Changed summary"; }).lines), /Changed summary/);
@@ -72,18 +74,35 @@ test("static message paint/copy is reused across activity frames, with material/
 	surfaces = 0; render(); assert.ok(surfaces > 0, "leaving a conversation prunes its old cache");
 });
 
-test("file changes toggle inline on click/Enter or Tab and never navigate to Chat", () => {
-	const { render, visits } = fixture();
-	for (const id of ["edit", "write"]) {
-		const rect = render().rects.find((rect) => rect.id === `talk:${id}`)!;
-		assert.equal(rect.act, rect.expand); rect.act!();
-		const expanded = plain(render().lines);
-		assert.match(expanded, id === "edit" ? /- const value = 1;[\s\S]*\+ const value = 2;/ : /export const answer = 42;[\s\S]*Write refused/);
-		for (const width of [35, 60, 127]) assert.ok(render(width).lines.every((line) => visibleWidth(line) <= width));
-		render().rects.find((rect) => rect.id === `talk:${id}`)!.expand!();
-		assert.equal(render().rects.find((rect) => rect.id === `talk:${id}`)!.h, 1);
+test("file changes toggle inline with native syntax colours and never navigate to Chat", (t) => {
+	t.after(() => initTheme("dark"));
+	for (const appearance of ["dark", "light"]) for (const batched of [false, true]) {
+		initTheme(appearance); const { c, render, visits } = fixture();
+		if (batched) {
+			const edit = c.shell.conversation.items.find((item) => item.id === "edit")!;
+			edit.input = { file_path: "src/main.ts", edits: [{ oldText: edit.input!.oldText, newText: edit.input!.newText }] };
+		}
+		for (const id of ["edit", "write"]) {
+			const rect = render().rects.find((rect) => rect.id === `talk:${id}`)!;
+			assert.equal(rect.act, rect.expand); rect.act!();
+			const sheet = render(), expanded = plain(sheet.lines), ansi = sheet.lines.join("\n");
+			assert.match(expanded, id === "edit" ? /- const value = 1;[\s\S]*\+ const value = 2;/ : /export const answer = 42;[\s\S]*Write refused/);
+			assert.ok(ansi.includes(theme.fg("syntaxKeyword", "const")), "use Pi's keyword palette");
+			assert.ok(ansi.includes(theme.fg("syntaxNumber", id === "edit" ? "2" : "42")), "use Pi's number palette");
+			if (id === "edit") for (const [tone, marker] of [["error", "- "], ["success", "+ "]] as const) assert.ok(ansi.includes(c.p.fg(tone, marker)));
+			c.p = painter(theme, false); const inactive = render();
+			assert.deepEqual(inactive.copy, sheet.copy); assert.ok(!inactive.lines.join("\n").includes(theme.fg("syntaxKeyword", "const")), "inactive code stays dim");
+			c.p = painter(theme, true);
+			for (const width of [12, 35, 60, 127]) assert.ok(render(width).lines.every((line) => visibleWidth(line) <= width));
+			const item = c.shell.conversation.items.find((item) => item.id === id)!, input = item.input;
+			item.input = { ...input, path: "unknown.extension" };
+			assert.equal(plain(render().lines), expanded); assert.ok(!render().lines.join("\n").includes(theme.fg("syntaxKeyword", "const")), "unknown languages stay plain");
+			item.input = input;
+			render().rects.find((rect) => rect.id === `talk:${id}`)!.expand!();
+			assert.equal(render().rects.find((rect) => rect.id === `talk:${id}`)!.h, 1);
+		}
+		assert.deepEqual(visits, []);
 	}
-	assert.deepEqual(visits, []);
 });
 
 test("copy rows remove painted controls, preserve literal pipes/indentation and follow sheet composition", () => {
@@ -140,22 +159,37 @@ test("live read descriptions are sanitized and clipped to one physical line, the
 	run.open = false; assert.doesNotMatch(plain(render().lines), /Reading|⠋/);
 });
 
-test("reports show implementation completion, checks, changed files and a copyable commit message", () => {
+test("reports show review readiness, aligned sections, hanging file descriptions and copyable commit text", () => {
 	for (const status of ["implemented", "blocked"] as const) {
 		const { c, render } = fixture();
-		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Summary**\n\n- First change\n- Second change", checks: "`npm test` passed", changes: [{ path: "src/main.ts", why: "Fix the behaviour" }], ...(status === "implemented" ? { commitMessage: "fix: preserve handback\n\nKeep explicit user acceptance available." } : {}) } }));
-		for (const width of [35, 60, 127]) {
-			const sheet = render(width), text = plain(sheet.lines);
+		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Requested change**\n\n- First change\n- Second change", checks: "`npm test` passed", changes: [
+			{ path: "src/main.ts", why: "Fix the behaviour while keeping longer descriptions aligned underneath the file rather than the section heading." },
+			{ path: "src/next.ts", why: "Preserve the next file's alignment." },
+		], ...(status === "implemented" ? { commitMessage: "fix: preserve handback\n\nKeep explicit user acceptance available." } : {}) } }));
+		for (const width of [20, 35, 60, 127]) {
+			const sheet = render(width), text = plain(sheet.lines), rect = sheet.rects.find((item) => item.id === "talk:report")!;
+			const rows = sheet.lines.slice(rect.y, rect.y + rect.h).map((line) => stripTerminalSequences(line).slice(CHAT_TEXT_INSET).trimEnd()), content = rows.join("\n");
 			assert.match(text, status === "implemented" ? /✓ Handed back/ : /! Blocked/);
-			assert.match(text, status === "implemented" ? /Task implementation: complete/ : /Task implementation: incomplete/);
+			assert.match(content, status === "implemented" ? /Ready for your\s+review\./ : /Work is blocked\./);
+			assert.doesNotMatch(text, /Task implementation|Awaiting your acceptance/);
+			const inset = rows.find((line) => line.trim() === "Summary")!.indexOf("Summary");
+			for (const label of ["Summary", "Checks", "Changes", ...(status === "implemented" ? ["Commit message"] : [])]) {
+				const index = rows.findIndex((line) => line.trim() === label);
+				assert.equal(rows[index].indexOf(label), inset, `${label} uses the same content column`);
+				assert.equal(rows[index - 1], "", "one blank row separates sections");
+				assert.notEqual(rows[index - 2], "", "Markdown must not double section gaps");
+			}
+			const first = rows.findIndex((line) => line.includes("• src/main.ts")), next = rows.findIndex((line) => line.includes("• src/next.ts"));
+			assert.ok(first >= 0 && next > first);
+			for (const line of rows.slice(first + 1, next)) assert.match(line, new RegExp(`^ {${inset + 2}}\\S`), "wrapped descriptions hang under the file text");
 			if (status === "implemented") {
 				const copied = [...sheet.copy.values()].join("\n");
-				assert.match(text, /Commit message[\s\S]*fix: preserve handback/);
-				assert.match(copied, /fix: preserve handback/);
+				assert.match(content, /Commit message[\s\S]*fix:\s+preserve\s+handback/);
+				assert.match(copied, /fix:\s+preserve\s+handback/);
 				if (width >= 60) assert.match(copied, /Keep explicit user acceptance available\./);
 			} else assert.doesNotMatch(text, /Commit message/);
-			assert.match(text, /Summary/); assert.match(text, /Checks\s*\n/); assert.match(text, /npm test/); assert.match(text, /Changes\s*\n/); assert.match(text, /src\/main.ts/);
-			assert.doesNotMatch(text, /flattened fallback|\*\*Summary\*\*|`npm test`/);
+			assert.match(text, /Requested\s+change/); assert.match(text, /Checks\s*\n/); assert.match(text, /npm test/); assert.match(text, /Changes\s*\n/); assert.match(text, /src\/main.ts/);
+			assert.doesNotMatch(text, /flattened fallback|\*\*Requested change\*\*|`npm test`/);
 			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 		}
 	}
@@ -164,26 +198,25 @@ test("reports show implementation completion, checks, changed files and a copyab
 test("legacy plain-text handbacks also get the structured presentation", () => {
 	const { c, render } = fixture();
 	c.shell.conversation.items.push(make("legacy", work, "Handed back: Old summary\nChecks: Old checks"));
-	assert.match(plain(render().lines), /✓ Handed back[\s\S]*Old summary[\s\S]*Checks[\s\S]*Old checks/);
+	assert.match(plain(render().lines), /✓ Handed back[\s\S]*Ready for your review\.[\s\S]*Old summary[\s\S]*Checks[\s\S]*Old checks/);
 });
 
-test("inline notes and the chronological list share identity and latest body without moving their anchors", () => {
-	const { c } = fixture(), selected: string[] = [];
-	const first = { id: "first", kind: "explain", task: "1", text: "Latest body", path: "a.ts", start_line: 1, end_line: 1, code: { path: "a.ts", start_line: 1, end_line: 1, text: "original code" } };
-	const second = { ...first, id: "second", text: "Second body" };
-	const history = [{ kind: "note", note: first.id }, { kind: "note", note: second.id }];
-	Object.assign(c.shell, { subject: "plan:flow", selection: "1", entry: () => ({ onPlan: true }), work: () => ({ notes: { second, first }, history }),
-		page: () => [make("before", work, "Before the note"), make("anchor", work, "", { note: first.id }), make("after", work, "After the note")] });
-	assert.deepEqual(chatNotes(c).map((note) => note.id), ["first", "second"], "durable anchors, not map insertion or current Pi branch");
-	const nav = { notes: (_mode: string, id: string) => selected.push(id) } as unknown as Nav;
+test("a request's cards show once in its conversation, as one box that opens them", () => {
+	const { c } = fixture(), opened: string[] = [];
+	const first = { id: "first", kind: "explain", task: "1", group: 2, prompt: "Guide me", text: "Latest body", path: "a.ts", start_line: 1, end_line: 1, code: { path: "a.ts", start_line: 1, end_line: 1, text: "original code" } };
+	const second = { ...first, id: "second", kind: "guidance", text: "Second body", start_line: 3, end_line: 3 };
+	const history = [{ kind: "card", workCard: first.id, time: 1 }, { kind: "card", workCard: second.id, time: 2 }];
+	Object.assign(c.shell, { subject: "plan:flow", selection: "1", entry: () => ({ onPlan: true }), work: () => ({ cards: { second, first }, history }), readCards: () => new Set(["first"]),
+		page: () => [make("before", work, "Before the note"), make("anchor", work, "", { workCard: first.id }), make("again", work, "", { workCard: second.id }), make("after", work, "After the note")] });
+	const nav = { cards: (group: string) => opened.push(group) } as unknown as Nav;
 	for (const width of [35, 60, 127]) {
-		const sheet = conversation(c, nav, "work", width), text = plain(sheet.lines), anchor = sheet.rects.find((rect) => rect.id === "note-call:anchor")!;
-		assert.match(text, /Latest body/); assert.doesNotMatch(text, /original code|Second body/);
+		const sheet = conversation(c, nav, "work", width), text = plain(sheet.lines), boxes = sheet.rects.filter((rect) => rect.id.startsWith("card-call:"));
+		assert.equal(boxes.length, 1, "one box per request, however many cards it left");
+		assert.match(text, /2 cards · 1 of 2 done/); assert.doesNotMatch(text, /Latest body|original code|Second body/);
 		const before = sheet.rects.find((rect) => rect.id === "talk:before")!, after = sheet.rects.find((rect) => rect.id === "talk:after")!;
-		assert.equal(anchor.y, before.y + before.h + 1, "notes do not double the preceding message gap");
-		assert.equal(after.y, anchor.y + anchor.h + 1);
-		assert.doesNotMatch([...sheet.copy.values()].join("\n"), /⏎ opens|▸|▾/);
-		anchor.act!(); assert.equal(selected.at(-1), first.id);
+		assert.equal(boxes[0].y, before.y + before.h + 1, "the box does not double the preceding message gap");
+		assert.equal(after.y, boxes[0].y + boxes[0].h + 1);
+		boxes[0].act!(); assert.equal(opened.at(-1), "2");
 		assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 	}
 });

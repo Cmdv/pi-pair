@@ -64,8 +64,8 @@ test("/pair:stop withdraws every Pair surface until an explicit start, preserves
 	h.state.dirty = true;
 	await h.say("Native again", [call("native-after-stop", "write", { path: "a.txt", content: "native again\n" })]);
 	assert.equal(h.result("native-after-stop").isError, false); assert.equal(h.state.contracts.length, 1);
-	await h.say("Cannot call stopped tools", [call("stopped-note", "pair_note", { path: "a.txt", start_line: 1, note: "Not available" })]);
-	assert.equal(h.result("stopped-note").isError, true); assert.deepEqual(h.work().notes, {});
+	await h.say("Cannot call stopped tools", [call("stopped-note", "pair_card", { path: "a.txt", start_line: 1, text: "Not available" })]);
+	assert.equal(h.result("stopped-note").isError, true); assert.deepEqual(h.work().cards, {});
 	// Pair must not overwrite tool changes made while it is off with an old saved loadout.
 	pi.setActiveTools(["read"]);
 	await h.say("Keep my loadout"); assert.deepEqual(pi.getActiveTools(), ["read"]);
@@ -112,7 +112,8 @@ test("/pair:stop cancels a question's Other input without swallowing native Pi's
 	h.state.script = [[call("question", "pair_ask", { questions: [{ label: "Choice", question: "Which direction?", options: ["Left", "Right"] }] })]];
 	const running = h.session.prompt("Ask a question");
 	await until(() => h.text().includes("? questions"), "Pair question");
-	h.key("?"); h.click("Other…"); h.state.editorText = "my unfinished answer";
+	h.state.editorText = "my unfinished answer"; h.key("?"); h.click("Other…");
+	await until(() => h.dialogText().includes("Enter submits"), "local answer field"); h.key("unfinished local answer");
 	await h.command("/pair:stop"); await running;
 	assert.equal(h.state.editorText, "my unfinished answer"); assert.equal(h.dialogText(), "");
 	await h.say("A native instruction", [call("after-question", "write", { path: "a.txt", content: "native\n" })]);
@@ -125,12 +126,12 @@ test("/pair:stop restores the pre-permission draft when a denial reason is being
 	h.state.editorText = "original unsent draft";
 	h.state.script = [[call("reason-write", "write", { path: "a.txt", content: "not saved\n" })]];
 	// Chat has no task read-before-write requirement; the permission decision still applies.
-	h.key("c");
+	h.key("π");
 	const running = h.session.prompt("Propose a change");
 	await until(() => h.dialogText().includes("⚠ asking"), "proposal");
 	await sleep(ARM_MS + 30); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter);
-	await until(() => h.state.editorText === "", "denial reason input");
-	h.state.editorText = "unfinished reason";
+	await until(() => h.dialogText().includes("Enter submits"), "denial reason input");
+	assert.equal(h.state.editorText, "original unsent draft"); h.key("unfinished reason");
 	await h.command("/pair:stop"); await running;
 	assert.equal(h.state.editorText, "original unsent draft"); assert.equal(h.dialogText(), "");
 	assert.equal(h.widgets.size, 0); assert.equal(h.read("a.txt"), "before\n");

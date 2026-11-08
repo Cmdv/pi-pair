@@ -9,23 +9,23 @@ import {
 	type ExtensionAPI, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { isProjectPath } from "../protocol/paths.ts";
-import { answerText, askParameters, QUESTION_TITLE } from "./ask.ts";
+import { answerText, askParameters, QUESTION_TITLE, UNCERTAINTY_GUIDANCE } from "./ask.ts";
 import { appendBatch } from "./append.ts";
 import { appendSchema } from "./core/append.ts";
 import { sha256 } from "./core/hash.ts";
 import { appendHistory } from "./core/history.ts";
-import { currentStep, expectRevision, journeyFor, noteDraftSchema, planPath, questionDraftSchema, questionStep, reviseNote, shuffled, stepDraftSchema, stepOfCard, teachStep, type Journey } from "./core/lesson.ts";
+import { currentStep, expectRevision, journeyFor, cardDraftSchema, planPath, questionDraftSchema, questionStep, reviseCard, shuffled, stepDraftSchema, stepOfCard, teachStep, type Journey } from "./core/lesson.ts";
 import { beginCode, codeGuidance, guidanceVersion, linkCode, recordCode } from "./core/lesson-code.ts";
 import { dirtyFiles } from "./core/changed.ts";
 import { memoryProposalSchema } from "./core/lesson-memory.ts";
 import { recallLearningMemory, reviewLearningMemory } from "./lesson-memory.ts";
 import { memoryQuerySchema } from "./core/memory-recall.ts";
-import { addNote, codeChunk, nextGroup, promptLabel, updateNote, type Note } from "./core/notes.ts";
+import { addCard, codeChunk, nextGroup, promptLabel, updateCard, type Card } from "./core/cards.ts";
 import { addTasks, approveTask, findTask, taskHash, taskText, writeTask } from "./core/plan.ts";
 import * as store from "./core/runtime-store.ts";
 import { within } from "./effects.ts";
 import { landing } from "./permissions/path/target.ts";
-import type { Run } from "./run.ts";
+import { reportLead, type Run } from "./run.ts";
 import type { Shell } from "./shell.ts";
 
 type Text = { content: { type: "text"; text: string }[]; details: Record<string, unknown>; terminate?: boolean };
@@ -36,7 +36,7 @@ function saved_(action: string, journey: Journey, step?: Journey["steps"][number
 	if (action === "plan") return `Saved the path:\n${journey.steps.map((item, i) => `${i + 1}. ${item.title} (${item.expectation})`).join("\n")}`;
 	if (action === "question") return `Saved step ${n}'s question. The user answers it in Pair.`;
 	if (action === "code") return `Linked step ${n}'s code card. The user writes and saves the code, then chooses Check my changes.`;
-	return `Saved step ${n}'s cards: ${JSON.stringify((step?.notes ?? []).map(({ id, title }) => ({ id, title })))}`;
+	return `Saved step ${n}'s cards: ${JSON.stringify((step?.cards ?? []).map(({ id, title }) => ({ id, title })))}`;
 }
 
 export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: import("./permissions/index.ts").Permissions) {
@@ -99,7 +99,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_ask",
 		label: QUESTION_TITLE,
-		description: "Open an explicit Pair question for a real user decision, not a question hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options. Set a recommended index only when you recommend an option; otherwise mark none. The user can also type an answer or skip. "
+		description: `${UNCERTAINTY_GUIDANCE} Open an explicit Pair question for a real user decision, not a question hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options. Set a recommended index only when you recommend an option; otherwise mark none. The user can also type an answer or skip. `
 			+ "Wait for essential answers. On skip or cancel, explain the blocked action and wait; do not reopen it. Never ask what inspecting code can answer or re-ask settled decisions. An active Work learning request under either driver may use purpose: probe for ungraded initial reasoning probes, without recommended answers.",
 		parameters: askParameters,
 		executionMode: "sequential",
@@ -134,7 +134,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	// --- Work-local practice; never model submission or advancement ---
 	registerPairTool({
 		name: "pair_lesson", label: "Save learning step",
-		description: "In an active Work learning request under either driver: save requested practice from real user reasoning, teach the current step, or prepare its single-attempt question. Explain has no mandatory gates; checked practice requires answer/code steps, not unchecked reading. Teaching never authorizes implementation or proves learner achievement from model artifacts. For plan give basis, evidence ids and steps; only future material changes. For teach give notes: 1–6 cards, each a short title and a complete markdown body, with at {path, start_line, end_line} when it is about specific code. A card is one idea; questions and code checks are their own cards, so never put a question in a note. In a note conversation (the request names the note), revise improves that note in place with a new title and/or body, and teach adds a follow-up note only for a new code place or a new idea. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, pin a guidance note where the user writes, then link it with action code, note and expect: your answer key, a short checklist of what passing code does (never shown to the user). Action assess (passed and feedback to the user) is only for code Pair captured: Check my changes, or the user's message on the code card. Never advance. Only when request context explicitly enables memory, action remember with observation may propose compact evidence for user review/edit/rejection. Supply a real saved evidence id, concept, conceptual context, summary, kind and outcome; never private project material or assumed independence. Action recall with query {concept, context} reads at most six dated historical hypotheses matching both labels exactly and grounded in the captured local topic, once per request. It never grants evidence, progress or authority, and always requires current application rechecks. Global saves still require review.",
+		description: "In an active Work learning request under either driver: save requested practice from real user reasoning, teach the current step, or prepare its single-attempt question. Explain has no mandatory gates; checked practice requires answer/code steps, not unchecked reading. Teaching never authorizes implementation or proves learner achievement from model artifacts. For plan give basis, evidence ids and steps; only future material changes. For teach give cards: 1–6 cards, each a short title and a complete markdown body, with at {path, start_line, end_line} when it is about specific code. A card is one idea; questions and code checks are their own cards, so never put a question in a Read card. In a card conversation (the request names the card), revise improves that card in place with a new title and/or body, and teach adds a follow-up card only for a new code place or a new idea. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, pin a guidance card with pair_card where the user writes, then link it with action code, card (its id) and expect: your answer key, a short checklist of what passing code does (never shown to the user). Action assess (passed and feedback to the user) is only for code Pair captured: Check my changes, or the user's message on the code card. Never advance. Only when request context explicitly enables memory, action remember with observation may propose compact evidence for user review/edit/rejection. Supply a real saved evidence id, concept, conceptual context, summary, kind and outcome; never private project material or assumed independence. Action recall with query {concept, context} reads at most six dated historical hypotheses matching both labels exactly and grounded in the captured local topic, once per request. It never grants evidence, progress or authority, and always requires current application rechecks. Global saves still require review.",
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("plan"), Type.Literal("teach"), Type.Literal("question"), Type.Literal("code"), Type.Literal("assess"), Type.Literal("remember"), Type.Literal("recall"), Type.Literal("revise")]),
 			query: Type.Optional(memoryQuerySchema),
@@ -142,12 +142,11 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			basis: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
 			evidence: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 10 })),
 			steps: Type.Optional(Type.Array(stepDraftSchema, { minItems: 1, maxItems: 20 })),
-			notes: Type.Optional(Type.Array(noteDraftSchema, { minItems: 1, maxItems: 6 })),
-			card: Type.Optional(Type.String({ minLength: 1, description: "revise: the lesson note to improve in place." })),
+			cards: Type.Optional(Type.Array(cardDraftSchema, { minItems: 1, maxItems: 6 })),
+			card: Type.Optional(Type.String({ minLength: 1, description: "revise: the lesson card to improve in place. code: the id of the guidance card you pinned with pair_card." })),
 			title: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
 			body: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
 			question: Type.Optional(questionDraftSchema),
-			note: Type.Optional(Type.String({ minLength: 1 })),
 			passed: Type.Optional(Type.Boolean()),
 			feedback: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
 			expect: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 300 }), { minItems: 1, maxItems: 12, description: "code: the answer key, one line per thing passing code does." })),
@@ -156,13 +155,13 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const run = permissions.requireRun(ctx.cwd, id, "pair_lesson"), subject = run.scope.subject, token = run.lesson && { ...run.lesson };
 			if (!subject || !token || !shell.canTeach(ctx.cwd, run)) throw new Error("This request does not own an active Work learning step.");
 			// Code the user's message on the code card captured: the model may judge it once, which makes it a code check.
-			const captured = run.capture && "snapshot" in run.capture && run.scope.card === run.capture.note.id ? run.capture : undefined;
+			const captured = run.capture && "snapshot" in run.capture && run.scope.card === run.capture.card.id ? run.capture : undefined;
 			if (run.codeCheck && run.purpose === "feedback" && params.action !== "assess") throw new Error("Check my changes only assesses the saved code; it cannot prepare or advance a step.");
 			if (params.action === "assess" && !run.codeCheck && !captured) throw new Error(run.capture && "why" in run.capture ? `There is no saved code to assess here: ${run.capture.why}` : "Only code Pair captured can be assessed: Check my changes, or the user's message on the code card.");
-			const fields = { plan: ["basis", "evidence", "steps"], teach: ["notes"], question: ["question"], code: ["note", "expect"], assess: ["passed", "feedback"], remember: ["observation"], recall: ["query"], revise: ["card"] }[params.action], optional = params.action === "revise" ? ["title", "body"] : [];
+			const fields = { plan: ["basis", "evidence", "steps"], teach: ["cards"], question: ["question"], code: ["card", "expect"], assess: ["passed", "feedback"], remember: ["observation"], recall: ["query"], revise: ["card"] }[params.action], optional = params.action === "revise" ? ["title", "body"] : [];
 			if (fields.some((key) => params[key as keyof typeof params] === undefined) || Object.keys(params).some((key) => key !== "action" && params[key as keyof typeof params] !== undefined && !fields.includes(key) && !optional.includes(key)) || params.action === "revise" && !params.title && !params.body) throw new Error("Supply only the required fields for the lesson action.");
 			const card = run.scope.card;
-			if (card && !["teach", "revise", "remember", "recall", "assess"].includes(params.action)) throw new Error("A card conversation improves that card or adds a follow-up note; it cannot plan or ask a question.");
+			if (card && !["teach", "revise", "remember", "recall", "assess"].includes(params.action)) throw new Error("A card conversation improves that card or adds a follow-up card; it cannot plan or ask a question.");
 			signal?.throwIfAborted();
 			if (params.action === "remember") return text(await reviewLearningMemory(shell, permissions, ctx, run, id, params.observation!, signal));
 			if (params.action === "recall") return text(await recallLearningMemory(shell, permissions, ctx, run, id, params.query!, signal));
@@ -175,41 +174,42 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				if (work.history?.some((entry) => entry.id === key)) throw new Error("This lesson operation was already saved.");
 				if (params.action === "assess" && !run.codeCheck && captured) {
 					// The captured code becomes this request's check; its settlement publishes the result like Check my changes.
-					if (guidanceVersion(codeGuidance(work, run.scope.task, captured.note.id)) !== guidanceVersion(captured.note)) throw new Error("The code card changed since the user's message.");
+					if (guidanceVersion(codeGuidance(work, run.scope.task, captured.card.id)) !== guidanceVersion(captured.card)) throw new Error("The code card changed since the user's message.");
 					await shell.verifyLessonSource(ctx.cwd, captured.snapshot, captured.connection);
 					if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || run.controller.signal.aborted) throw new Error("This request ended.");
 					// Saved on its own: a stored path moves one revision per save.
 					await shell.saveWork(ctx.cwd, beginCode(shell.work(ctx.cwd, subject), run.scope.task, token.revision, token.step!, captured.snapshot, false), subject, run);
 					work = shell.work(ctx.cwd, subject);
 					const checking = journeyFor(work, run.scope.task)!; token.revision = checking.revision; run.lesson = { revision: checking.revision, step: token.step };
-					run.codeCheck = { attempt: currentStep(checking)!.code!.attempts.at(-1)!.id, note: captured.note, snapshot: captured.snapshot, connection: captured.connection };
+					run.codeCheck = { attempt: currentStep(checking)!.code!.attempts.at(-1)!.id, card: captured.card, snapshot: captured.snapshot, connection: captured.connection };
 					run.capture = undefined;
 				} else if (run.codeCheck) {
-					const check = run.codeCheck, note = codeGuidance(work, run.scope.task, check.note.id);
-					if (guidanceVersion(note) !== guidanceVersion(check.note)) throw new Error("The guidance changed during this code check.");
+					const check = run.codeCheck, guidance = codeGuidance(work, run.scope.task, check.card.id);
+					if (guidanceVersion(guidance) !== guidanceVersion(check.card)) throw new Error("The guidance changed during this code check.");
 					await shell.verifyLessonSource(ctx.cwd, check.snapshot, check.connection);
 					if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || run.controller.signal.aborted) throw new Error("This code check ended.");
 					signal?.throwIfAborted();
 					work = shell.work(ctx.cwd, subject);
-					if (currentStep(expectRevision(work, run.scope.task, token.revision))?.id !== token.step || guidanceVersion(codeGuidance(work, run.scope.task, check.note.id)) !== guidanceVersion(check.note)) throw new Error("The code step or guidance changed while verifying its source.");
+					if (currentStep(expectRevision(work, run.scope.task, token.revision))?.id !== token.step || guidanceVersion(codeGuidance(work, run.scope.task, check.card.id)) !== guidanceVersion(check.card)) throw new Error("The code step or guidance changed while verifying its source.");
 				}
 				if (params.action === "revise") {
-					const owner = journey?.steps[stepOfCard(journey, params.card!)], note = owner?.notes?.find((item) => item.id === params.card);
-					if (card ? params.card !== card && note?.from !== card : stepOfCard(journey, params.card!) !== journey?.position) throw new Error(card ? "Revise the note this conversation is about, or a follow-up note it added." : "Revise only notes of the current step.");
+					const owner = journey?.steps[stepOfCard(journey, params.card!)], revised = owner?.cards?.find((item) => item.id === params.card);
+					if (journey?.steps.some((step) => step.code?.card === params.card)) throw new Error("A code card stays as written. Answer in the conversation instead.");
+					if (card ? params.card !== card && revised?.from !== card : stepOfCard(journey, params.card!) !== journey?.position) throw new Error(card ? "Revise the card this conversation is about, or a follow-up card it added." : "Revise only cards of the current step.");
 				}
 				let next = params.action === "plan" ? planPath(work, run.scope.task, token.revision, params.basis!, params.evidence!, params.steps!)
-					: params.action === "teach" ? teachStep(work, run.scope.task, token.revision, token.step!, params.notes!, card)
-					: params.action === "revise" ? reviseNote(work, run.scope.task, token.revision, params.card!, { ...(params.title ? { title: params.title } : {}), ...(params.body ? { body: params.body } : {}) })
+					: params.action === "teach" ? teachStep(work, run.scope.task, token.revision, token.step!, params.cards!, card)
+					: params.action === "revise" ? reviseCard(work, run.scope.task, token.revision, params.card!, { ...(params.title ? { title: params.title } : {}), ...(params.body ? { body: params.body } : {}) })
 					: params.action === "question" ? questionStep(work, run.scope.task, token.revision, token.step!, params.question!, key)
-					: params.action === "code" ? linkCode(work, run.scope.task, token.revision, token.step!, params.note!, params.expect, await dirtyFiles(ctx.cwd))
+					: params.action === "code" ? linkCode(work, run.scope.task, token.revision, token.step!, params.card!, params.expect, await dirtyFiles(ctx.cwd))
 					: recordCode(work, run.scope.task, token.revision, token.step!, run.codeCheck!.attempt, params.passed!, params.feedback!);
 				const saved = journeyFor(next, run.scope.task)!, owner = card ? saved.steps[stepOfCard(saved, card)] : currentStep(saved);
 				// The conversation records that cards changed; the cards themselves hold the teaching.
 				if (["plan", "teach", "code", "revise"].includes(params.action)) next = appendHistory(next, { id: key, time: Date.now(), channel: "learn", kind: "message", who: "Model", step: owner!.id, ...(run.scope.task ? { task: run.scope.task } : {}),
-					...(params.action === "code" ? { note: params.note } : {}), ...(card ? { card } : {}),
+					...(params.action === "code" ? { workCard: params.card } : {}), ...(card ? { card } : {}),
 					text: params.action === "code" ? "Your code card is ready: write and save your changes, then choose Check my changes."
-						: params.action === "teach" ? `${card ? "Added" : "New"} ${params.notes!.length === 1 ? "note" : "notes"}: ${params.notes!.map((note) => note.title.trim()).join(" · ")}`
-						: params.action === "revise" ? `Updated note: ${owner!.notes!.find((note) => note.id === params.card)!.title}`
+						: params.action === "teach" ? `${card ? "Added" : "New"} ${params.cards!.length === 1 ? "card" : "cards"}: ${params.cards!.map((item) => item.title.trim()).join(" · ")}`
+						: params.action === "revise" ? `Updated card: ${owner!.cards!.find((item) => item.id === params.card)!.title}`
 						: `Learning path:\n${saved.steps.map((step, i) => `${i + 1}. ${step.title}`).join("\n")}` });
 				await shell.saveWork(ctx.cwd, next, subject, run);
 				run.lesson = { revision: saved.revision, step: currentStep(saved)?.id };
@@ -253,9 +253,9 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		description: "Report whether the task/work implementation is complete (implemented) or incomplete (blocked). A completed report requires a ready-to-use commitMessage and makes explicit user acceptance available; it never marks the task done automatically. Not for interim pauses: stopping is enough.",
 		parameters: Type.Object({
 			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented means the task implementation is complete and ready for user acceptance; blocked means incomplete." }),
-			summary: Type.String({ minLength: 1, maxLength: 1000, description: "What was done, or the cause and next safe step if blocked." }),
+			summary: Type.String({ minLength: 1, maxLength: 1000, description: "What was done, or the cause and next safe step if blocked. Keep it concise; use bullets for distinct changes." }),
 			commitMessage: Type.Optional(Type.String({ minLength: 1, maxLength: 4000, description: "Required when implemented; omit when blocked. A ready-to-use git commit message for the completed task, with a concise subject and optional body. This does not create a commit." })),
-			checks: Type.String({ minLength: 1, maxLength: 1000, description: "Tests added or updated, checks actually run with results, and checks not run with reasons. Say which results the user reported." }),
+			checks: Type.String({ minLength: 1, maxLength: 1000, description: "Tests added or updated, checks actually run with results, and checks not run with reasons. Say which results the user reported. Use separate bullets for results and checks not run." }),
 			changes: Type.Optional(Type.Array(Type.Object({ path: Type.String(), why: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }), { maxItems: 40, description: "Each changed file, with one line on why." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
@@ -273,25 +273,24 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				if (permissions.requireRun(ctx.cwd, id, "pair_report") !== run) throw new Error("This report request has ended.");
 				signal?.throwIfAborted();
 				const report = { status: params.status, summary: params.summary, checks: params.checks, changes, ...(commitMessage ? { commitMessage } : {}) };
-				const completion = report.status === "implemented" ? "Task implementation: complete. Awaiting your acceptance." : "Task implementation: incomplete (blocked).";
-				const outcome = `${completion}${commitMessage ? `\nCommit message:\n${commitMessage}` : ""}`;
+				const outcome = [reportLead(report.status), ...(commitMessage ? [`Commit message:\n${commitMessage}`] : [])].join("\n\n");
 				const subject = run.scope.subject, channel = run.home.key;
 				if (subject && (channel === "work" || channel === "learn")) {
 					const work = shell.work(ctx.cwd, subject);
 					const next = appendHistory(work, { id: `${run.historyId}:${id}:report`, time: Date.now(), channel, kind: "message", who: "Model",
 						text: `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}\nChecks: ${report.checks}\n${outcome}`, report,
-						...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.note ? { note: run.scope.note } : {}) });
+						...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}) });
 					if (next !== work) await shell.saveWork(ctx.cwd, { ...next, progress: { ...next.progress, [run.scope.task ?? store.WORK_TASK]: { started: true, outcome: params.status === "implemented" ? "ready" : "paused" } } }, subject, run);
 				}
 				run.report = report;
 				run.close(); // Save the outcome under its originating scope before ending this request's writes.
-				return text(`${outcome}\nRecorded for the user's review.`, { terminate: true, details: { report } });
+				return text(outcome, { terminate: true, details: { report } });
 			};
 			return finish();
 		},
 	});
 
-	// --- notes ---
+	// --- cards ---
 	/** Baselines describe bytes actually read for this guidance; never invent one by reading newer code behind the model's back.
 	 * A file that does not exist yet (where the user is asked to write) is observed as absent: null, so creating it counts as a change. */
 	function baselines(cwd: string, run: Run, paths: string[]) {
@@ -304,27 +303,27 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		return result;
 	}
 	registerPairTool({
-		name: "pair_note",
-		label: "Note",
-		description: "Leave a note on code for the user, with its complete explanation, or revise one of your notes by its id. Write it to the user: \"you\" for them, \"I\" for yourself. Notes stay until the user dismisses them. Line numbers locate context and may move. "
-			+ "Give files the guidance depends on besides the note's own file so a later check knows what to compare. Read the highlighted lines in this request (again after editing) so their actual code can be saved with the note.",
+		name: "pair_card",
+		label: "Card",
+		description: "Leave a card on code for the user, with its complete explanation, or revise one of your cards by its id. Write it to the user: \"you\" for them, \"I\" for yourself. Cards stay until the user dismisses them. Line numbers locate context and may move. "
+			+ "Give files the guidance depends on besides the card's own file so a later check knows what to compare. Read the highlighted lines in this request (again after editing) so their actual code can be saved with the card.",
 		parameters: Type.Object({
-			id: Type.Optional(Type.String({ description: "An existing note's id, to revise it in place." })),
+			id: Type.Optional(Type.String({ description: "An existing card's id, to revise it in place." })),
 			path: Type.String({ description: "Project-relative path with / separators." }),
 			start_line: Type.Integer({ minimum: 1 }),
 			end_line: Type.Optional(Type.Integer({ minimum: 1, description: "Inclusive; defaults to start_line." })),
-			note: Type.String({ minLength: 1, description: "Plain text, complete." }),
+			text: Type.String({ minLength: 1, description: "Plain text, complete." }),
 			kind: Type.Optional(Type.Union([Type.Literal("guidance"), Type.Literal("explain"), Type.Literal("change")], {
-				description: "New notes only. guidance: asks the user to change code; explain: says what code does; change: says what you changed. Default: change if you may edit files in this request, else guidance." })),
+				description: "New cards only. guidance: asks the user to change code; explain: says what code does; change: says what you changed. Default: change if you may edit files in this request, else guidance." })),
 			files: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "Other project files this guidance depends on." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
-			const run = permissions.requireRun(ctx.cwd, id, "pair_note");
+			const run = permissions.requireRun(ctx.cwd, id, "pair_card");
 			signal?.throwIfAborted();
-			if (!run.scope.subject) throw new Error("Notes belong to an open work or lesson.");
+			if (!run.scope.subject) throw new Error("Cards belong to an open work or lesson.");
 			const end = params.end_line ?? params.start_line;
-			if (!isProjectPath(params.path) || end < params.start_line) throw new Error("Notes need a project-relative path and inclusive line range.");
+			if (!isProjectPath(params.path) || end < params.start_line) throw new Error("Cards need a project-relative path and inclusive line range.");
 			const at = { path: params.path, start_line: params.start_line, end_line: end };
 			const target = landing(ctx.cwd, at.path), known = target ? run.knownSource(target, at.start_line, at.end_line) : undefined;
 			let bytes: Buffer | null = null;
@@ -332,38 +331,38 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const code = codeChunk(at, bytes, known);
 			signal?.throwIfAborted();
 			return (async () => {
-			if (permissions.requireRun(ctx.cwd, id, "pair_note") !== run) throw new Error("This note request has ended.");
+			if (permissions.requireRun(ctx.cwd, id, "pair_card") !== run) throw new Error("This card request has ended.");
 			signal?.throwIfAborted();
 			const work = shell.work(ctx.cwd, run.scope.subject);
 			const root = realpathSync.native(ctx.cwd);
 			const files = [...new Set([params.path, ...(params.files ?? []), ...[...run.reads.keys()].filter((path) => within(root, path)).map((path) => relative(root, path).split("\\").join("/"))])];
-			let notes = work.notes, note: Note;
-			if ((run.scope.note || run.feedback) && !params.id) throw new Error("Update the existing note by id; do not create a duplicate for this reply or assessment.");
+			let cards = work.cards, card: Card;
+			if ((run.scope.workCard || run.feedback) && !params.id) throw new Error("Update the existing card by id; do not create a duplicate for this reply or assessment.");
 			if (params.id) {
-				if (work.notes[params.id]?.task !== run.scope.task) throw new Error("Update only a note belonging to this request's task.");
-				if (run.feedback && !run.feedback.notes.some((note) => note.id === params.id)) throw new Error("Update only a note in this feedback request.");
-				if (run.scope.note && run.scope.note !== params.id) throw new Error(`This request is about note ${run.scope.note}; update that note.`);
+				if (work.cards[params.id]?.task !== run.scope.task) throw new Error("Update only a card belonging to this request's task.");
+				if (run.feedback && !run.feedback.cards.some((item) => item.id === params.id)) throw new Error("Update only a card in this feedback request.");
+				if (run.scope.workCard && run.scope.workCard !== params.id) throw new Error(`This request is about card ${run.scope.workCard}; update that card.`);
 				// The code card's guidance is what the user is writing to; a conversation answers in chat instead of moving it.
 				if (run.scope.card === params.id) throw new Error("The code card stays as written. Answer in the conversation; Pair checks every file the user changed for this step.");
-				notes = updateNote(notes, params.id, { text: params.note, path: params.path, start_line: params.start_line, end_line: end }, code);
+				cards = updateCard(cards, params.id, { text: params.text, path: params.path, start_line: params.start_line, end_line: end }, code);
 				// Files newly named in a revision get no baseline: recording them now could hide changes the user already made, so they count as changed at every check.
-				const revised = notes[params.id];
-				note = notes[params.id] = { ...revised, files: [...new Set([...(revised.files ?? []), ...files])] };
+				const revised = cards[params.id];
+				card = cards[params.id] = { ...revised, files: [...new Set([...(revised.files ?? []), ...files])] };
 			} else {
 				const kind = params.kind ?? (permissions.refusal(ctx.cwd, "edit", run) ? "guidance" : "change");
-				run.group ??= nextGroup(notes);
-				({ notes, note } = addNote(notes, { kind, ...(run.scope.task ? { task: run.scope.task } : {}), group: run.group, prompt: promptLabel(run.text), path: params.path,
-					start_line: params.start_line, end_line: end, text: params.note, code, files, ...(kind === "guidance" ? { baselines: baselines(ctx.cwd, run, files) } : {}) }));
-				delete notes[note.id]; note = { ...note, id: randomUUID() }; notes[note.id] = note;
+				run.group ??= nextGroup(cards);
+				({ cards, card } = addCard(cards, { kind, ...(run.scope.task ? { task: run.scope.task } : {}), group: run.group, prompt: promptLabel(run.text), path: params.path,
+					start_line: params.start_line, end_line: end, text: params.text, code, files, ...(kind === "guidance" ? { baselines: baselines(ctx.cwd, run, files) } : {}) }));
+				delete cards[card.id]; card = { ...card, id: randomUUID() }; cards[card.id] = card;
 			}
-			let next = { ...work, notes };
-			if ((run.home.key === "work" || run.home.key === "learn") && !work.history?.some((entry) => entry.kind === "note" && entry.note === note.id)) {
-				next = appendHistory(next, { id: `${run.historyId}:note:${note.id}`, kind: "note", who: "Model", text: "", note: note.id,
-					channel: run.home.key, time: Date.now(), ...(note.task ? { task: note.task } : {}), ...(run.lesson?.step ? { step: run.lesson.step } : {}) });
+			let next = { ...work, cards };
+			if ((run.home.key === "work" || run.home.key === "learn") && !work.history?.some((entry) => entry.kind === "card" && entry.workCard === card.id)) {
+				next = appendHistory(next, { id: `${run.historyId}:card:${card.id}`, kind: "card", who: "Model", text: "", workCard: card.id,
+					channel: run.home.key, time: Date.now(), ...(card.task ? { task: card.task } : {}), ...(run.lesson?.step ? { step: run.lesson.step } : {}) });
 			}
 			await shell.saveWork(ctx.cwd, next, run.scope.subject, run);
-			run.notesUpdated.add(note.id);
-			return text(`Recorded note ${note.id} in ${run.home.key === "learn" ? "Learning" : "Work"}'s Notes.`, { details: { note, ...(params.id ? { code } : {}) } });
+			run.cardsUpdated.add(card.id);
+			return text(`Recorded card ${card.id} in ${run.home.key === "learn" ? "Learning" : "Work"}'s Cards.`, { details: { card, ...(params.id ? { code } : {}) } });
 			})();
 		},
 	});
@@ -385,6 +384,23 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		},
 	});
 
+	registerPairTool({
+		name: "pair_read",
+		label: "Read saved",
+		description: "Read what Pair keeps on file when the brief's latest messages are not enough: older messages of this conversation (or of another task's, by task), a whole lesson step with its cards, question, answer, code checks and the talk about them, or one card with its pinned code and earlier versions. Changes nothing.",
+		parameters: Type.Object({
+			what: Type.Union([Type.Literal("messages"), Type.Literal("step"), Type.Literal("card")]),
+			before: Type.Optional(Type.Integer({ minimum: 1, description: "messages: the message number to read back from; omit for the latest." })),
+			step: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "step: its number in the path; omit for the current step." })),
+			id: Type.Optional(Type.String({ minLength: 1, description: "card: a card id (lesson or pinned)." })),
+			task: Type.Optional(Type.String({ pattern: "^[0-9]+$", description: "Another task of this Plan; omit for this request's own." })),
+			mode: Type.Optional(Type.Union([Type.Literal("work"), Type.Literal("learn")], { description: "messages in a Work: its Work or Learning conversation; omit for this request's own." })),
+		}, { additionalProperties: false }),
+		async execute(id, params, _signal, _update, ctx): Promise<Text> {
+			permissions.requireRun(ctx.cwd, id, "pair_read");
+			return text(shell.readSaved(ctx.cwd, shell.runs.ownerOf(id)!, params));
+		},
+	});
 
 	registerPairTool({
 		name: "pair_add_tasks",
@@ -441,7 +457,9 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				if (params.kind === "tasks") { next = addTasks(plan, params.names ?? [], params.goal); said = "Saved the goal and task list."; }
 				else {
 					if (!params.id) throw new Error("kind task needs an id.");
-					next = writeTask(plan, params.id, { name: params.name, text: params.text, questions: params.questions, research: params.research, brief: params.brief });
+					const read = run.planRead.get(params.id) ?? findTask(plan, params.id)?.text;
+					next = writeTask(plan, params.id, { name: params.name, text: params.text, questions: params.questions, research: params.research, brief: params.brief }, read);
+					if (read !== undefined && !run.planRead.has(params.id)) run.planRead.set(params.id, read);
 					if (step === "approve") next = approveTask(next, params.id);
 					said = `Saved task ${params.id}${step === "approve" ? "; approved and ready to work" : ""}.`;
 				}

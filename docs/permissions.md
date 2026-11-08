@@ -8,7 +8,7 @@ It does **not** implement third-party authorizer APIs or subagent permission for
 Pair's gate is off before `/pair:start` and after `/pair:stop`. Hiding Pair does
 not stop it. Other permission extensions may independently ask or deny.
 
-Pair's own registered workflow tools (`pair_ask`, `pair_note`, `pair_report`,
+Pair's own registered workflow tools (`pair_ask`, `pair_card`, `pair_report`,
 `pair_read_task`, `pair_plan_write`, `pair_add_tasks`, `pair_lesson`) are automatically allowed by
 Pair's permission policy, including under ask/deny rules. They still require the
 correct live Pair request and enforce task scope, plan revisions, saved-buffer
@@ -21,7 +21,7 @@ action or an explicit Work-conversation addition request under either driver.
 An ordinary implementation, guidance, Chat, feedback or draft request cannot
 acquire it just by calling the tool. The explicit addition request approves the
 new tasks; one Cancel-first confirmation discloses shared visibility when more
-than one Work is linked, including finished/closed Work. Zero/one links use an
+than one Work is linked, including finished Work. Zero/one links use an
 inline explanation. Closed-Plan reopening is disclosed without reopening Work.
 The common [append coordinator](shared-append.md) freezes the complete batch and
 exact linked UUIDs, rechecks after waits and before publication, preserves all
@@ -41,7 +41,7 @@ pass only if request, source, guidance and editor ownership remain valid. Separa
 Finishing the step after a pass rechecks everything after the request settles,
 including unsaved buffers and the plan, before advancing once; no persisted
 assessment restores tool authority.
-Original note code/baselines remain immutable; assessed source is later evidence.
+Original card code/baselines remain immutable; assessed source is later evidence.
 Only explicit UI Submit records the single question result and finishes that
 step. Submit rechecks the subject, task, mode, generation, plan/path revision and
 idle ownership captured when the choice was made.
@@ -287,7 +287,10 @@ No, and No with reason: scope/Always/both grants never approve future diffs.
 Use a single printable ASCII key. Duplicate keys, control/sequence bindings and
 another action's reserved default key fall back to the default with a visible
 warning. Other input cancels a pending hotkey confirmation. Pattern editing
-keeps normal text input. Every new prompt and Always-save form has a 500ms
+uses the shared bordered multiline field: arrows edit text, Shift+Enter inserts
+a line, and Tab switches the save destination. Long fields scroll with the caret.
+No-and-why and Options rule inputs use local dialogs without clearing Pi's chat
+draft or sending their text as chat. Every new prompt and Always-save form has a 500ms
 accidental-input guard, independent of double-press confirmation. Buttons render
 immediately; the guard delays input acceptance, not their appearance.
 

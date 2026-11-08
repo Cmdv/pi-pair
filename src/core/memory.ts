@@ -128,7 +128,7 @@ export class LearningMemory {
 		const prefs = this.preferences(), directory = canonical(prefs.value?.directory ?? this.defaultDirectory), raw = read(join(directory, "learning-memory.json"));
 		const doc = raw === undefined ? undefined : parse<Document>(raw, documentSchema, "learning memory");
 		if (doc) checkObservations(doc.observations);
-		return { enabled: prefs.value?.enabled ?? false, directory, custom: prefs.value?.directory !== undefined, observations: doc?.observations ?? [], preferences: prefs.raw === undefined ? "missing" : hash(prefs.raw), data: raw === undefined ? "missing" : hash(raw), revision: doc?.revision ?? 0 };
+		return { enabled: prefs.value?.enabled ?? true, directory, custom: prefs.value?.directory !== undefined, observations: doc?.observations ?? [], preferences: prefs.raw === undefined ? "missing" : hash(prefs.raw), data: raw === undefined ? "missing" : hash(raw), revision: doc?.revision ?? 0 };
 	}
 	private current(expected: MemorySnapshot, guard: MemoryGuard): MemorySnapshot {
 		if (!guard()) throw new Error("Learning memory action was cancelled; nothing was saved.");

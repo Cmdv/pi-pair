@@ -5,6 +5,9 @@ import * as store from "../src/core/runtime-store.ts";
 import { savePlan } from "./fixtures/records.ts";
 import { findTask } from "../src/core/plan.ts";
 import { painter } from "../src/view/paint.ts";
+import { BRIEF, heard } from "../src/shell.ts";
+import { UNCERTAINTY_GUIDANCE } from "../src/ask.ts";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
 const said = (text: string) => ({ type: "text", text });
 const report = (id = "report") => call(id, "pair_report", { status: "implemented", summary: "Finished the change.", checks: "npm test passed", commitMessage: "fix: finish the requested change", changes: [{ path: "a.txt", why: "The requested change" }] });
@@ -12,11 +15,12 @@ const report = (id = "report") => call(id, "pair_report", { status: "implemented
 test("a real work request uses guarded edits, records progress, and presents the actual read-only editor diff", async (t) => {
 	const h = await harness(t, { editor: true });
 	await h.say("Make the change", [call("read", "read", { path: "a.txt" })], [call("edit", "edit", { path: "a.txt", oldText: "before", newText: "after" })], [report()]);
+	assert.ok(h.state.contracts.every((contract) => contract.split("\n\n")[1] === UNCERTAINTY_GUIDANCE), "the ask-first rule is in the fresh brief throughout the tool loop, not only the standing rules");
 	assert.equal(h.read("a.txt"), "after\n");
 	assert.equal(h.result("edit").isError, false);
 	assert.equal(h.work().progress["1"].outcome, "ready");
 	assert.match(h.text(), /Handed back/);
-	await h.pick("Review changes");
+	await h.changes(); h.key(KEY.enter); await h.turn();
 	const diff = h.state.views.find(([method]) => method === "diff")![1];
 	assert.equal(diff.files[0].before, "before\n"); assert.equal(diff.files[0].after, "after\n");
 	assert.equal(diff.files[0].why, "The requested change");
@@ -68,7 +72,7 @@ test("queued prompts retain different homes and run one at a time without cancel
 	h.key("p");
 	assert.match(h.text(), /The task reply/); assert.doesNotMatch(h.text(), /The Plan reply|The Talk reply/);
 	h.key(KEY.esc); assert.match(h.text(), /The Plan reply/); assert.doesNotMatch(h.text(), /The task reply/);
-	h.key("c"); assert.match(h.text(), /The Plan reply/); assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Talk reply/);
+	h.key("π"); assert.match(h.text(), /The Plan reply/); assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Talk reply/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -96,8 +100,8 @@ test("outlining keeps its brief across task saves, whose results confirm them; t
 		[call("first", "pair_plan_write", { kind: "task", id: "1", text: "First outcome.", questions, research: "a.txt contains before." })],
 		[call("second", "pair_plan_write", { kind: "task", id: "2", text: "Second outcome." })],
 	];
-	h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0);
-	await h.session.prompt("Outline the new Plan"); await h.turn();
+	// Creating the Plan starts its outline request.
+	h.key(KEY.enter); await until(() => !h.state.script.length, "outline request"); await h.turn();
 	for (const id of ["names", "research", "first", "second"]) assert.equal(h.result(id).isError, false);
 	const plan = store.loadPlan(h.cwd, store.entries(h.cwd).find((entry) => entry.title === "New design")!.id);
 	assert.deepEqual(plan.tasks.map((task) => task.text), ["First outcome.", "Second outcome."]);
@@ -105,12 +109,14 @@ test("outlining keeps its brief across task saves, whose results confirm them; t
 	assert.equal(plan.tasks[0].research, "a.txt contains before.");
 	assert.ok(plan.tasks.every((task) => !task.brief && !task.approved));
 	const [initial, ...continuations] = h.state.contracts;
+	assert.equal(initial.split("\n\n")[1], UNCERTAINTY_GUIDANCE, "planning has the same always-on decision rule");
 	assert.equal(continuations.length, 4);
 	for (const next of continuations) assert.equal(next, initial, "saves never rewrite or re-send the request's brief");
 	assert.match(textOf(h.result("names")), /Saved the goal and task list/); assert.match(textOf(h.result("first")), /Saved task 1/);
 	const job = (contract: string) => contract.split("\n")[0].replace(/^Pair request \d+: /, "");
 	await h.say("Discuss the existing plan");
 	assert.notEqual(job(h.state.contracts.at(-1)!), job(initial), "a later request does not inherit the outline job");
+	assert.equal(h.state.contracts.at(-1)!.split("\n\n")[1], UNCERTAINTY_GUIDANCE, "the next request refreshes the decision rule without inheriting the previous job");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -130,7 +136,7 @@ test("typed planning stays inside its task, stale plan writes fail, and approval
 	assert.deepEqual(h.errors, []);
 });
 
-test("the model's questions wait at their home; Other uses Pi's prompt and the full set goes back together", async (t) => {
+test("the model's questions wait at their home; Other uses a local field and the full set goes back together", async (t) => {
 	const h = await harness(t);
 	h.state.script = [[call("ask", "pair_ask", { questions: [
 		{ label: "First", question: "Which direction?", options: ["Left", "Right"] },
@@ -139,32 +145,36 @@ test("the model's questions wait at their home; Other uses Pi's prompt and the f
 	const running = h.session.prompt("Need decisions");
 	await until(() => h.text().includes("? questions"), "questions at home");
 	h.key("?"); h.click("Left", true);
+	assert.equal(h.state.contracts.length, 1, "the model has not continued while the decisions are unanswered");
 	assert.equal(h.result("ask"), undefined);
-	h.click("Other…");
-	await h.session.prompt("Purple");
+	h.state.editorText = "Unsent native draft"; h.click("Other…");
+	await until(() => h.dialogText().includes("Enter submits"), "local answer field");
+	h.key("Purple"); h.key(KEY.enter); await until(() => h.text().includes("Send answers"), "answer review");
+	assert.equal(h.state.editorText, "Unsent native draft");
 	assert.equal(h.result("ask"), undefined);
+	assert.equal(h.state.contracts.length, 1, "choosing answers is not submission; the model still waits");
 	h.click("Send answers"); await running; await h.turn();
 	assert.deepEqual(h.result("ask").details.answers, [{ answer: "Left", typed: false }, { answer: "Purple", typed: true }]);
 	assert.match(h.text(), /Got both answers/);
 });
 
-test("notes select real editor highlights; done notes reopen and review/check actions keep saved-code safeguards", async (t) => {
+test("Work cards select real editor highlights; You write cards check, mark done and reopen with saved-code safeguards", async (t) => {
 	const h = await harness(t, { editor: true }); await h.setSettings({ driver: "user" });
-	await h.say("Guide me", [call("read", "read", { path: "a.txt" })], [call("note", "pair_note", { path: "a.txt", start_line: 1, note: "Change before to after.", kind: "guidance" })]);
-	const note = Object.values(h.work().notes)[0];
+	await h.say("Guide me", [call("read", "read", { path: "a.txt" })], [call("note", "pair_card", { path: "a.txt", start_line: 1, text: "Change before to after.", kind: "guidance" })]);
+	const note = Object.values(h.work().cards)[0];
 	assert.equal(h.state.views.some(([method]) => method === "show"), false, "new notes do not steal editor focus");
-	h.key("n"); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected note highlight");
+	h.key(KEY.right); h.key(KEY.enter); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected card highlight");
 	assert.deepEqual(h.state.views.find(([method]) => method === "show")![1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
-	h.key(KEY.tab);
 	await h.pick("Check my changes"); assert.match(h.text(), /No saved source changes found/); h.key(KEY.esc);
 	h.write("a.txt", "after\n"); h.state.dirty = true;
 	await h.pick("Check my changes"); assert.match(h.text(), /Save this file/); h.key(KEY.esc);
 	h.state.dirty = false;
-	h.state.script = [[call("assess", "pair_note", { id: note.id, path: "a.txt", start_line: 1, note: "The change now matches." })]];
+	h.state.script = [[call("assess", "pair_card", { id: note.id, path: "a.txt", start_line: 1, text: "The change now matches." })]];
 	await h.pick("Check my changes"); assert.equal(h.result("assess").isError, false);
-	assert.notEqual(h.work().notes[note.id].baselines!["a.txt"], note.baselines!["a.txt"]);
-	await h.pick("Done"); h.key(KEY.esc);
-	assert.match(h.text(), /a\.txt:1/);
+	assert.notEqual(h.work().cards[note.id].baselines!["a.txt"], note.baselines!["a.txt"]);
+	await h.pick("Mark done"); assert.ok(h.work().cards[note.id].done); await h.pick("Reopen"); assert.ok(!h.work().cards[note.id].done);
+	await h.pick("Mark done"); h.key(KEY.esc);
+	assert.match(h.text(), /✓ 1 card · all done[\s\S]*✓ You write · a\.txt:1/, "the request's box turns done once its last card is");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -190,9 +200,21 @@ test("queued approval cannot approve text revised after the user clicked Approve
 	block.release(); await running; await h.turn();
 	assert.equal(h.result("revised").isError, false);
 	assert.ok(!h.result("late-approval") || h.result("late-approval").isError, "stale queued approval never acquires a fresh grant");
-	assert.match(h.text(), /captured Plan revision changed/i, "the captured approval is refused rather than rebound to revised text");
+	assert.match(h.text().replace(/[\s│]+/g, " "), /Task 1 changed while this request waited to approve it\. Read it again and approve it once more\./, "the captured approval is refused rather than rebound to revised text");
 	assert.equal(findTask(h.plan(), "1")!.text, "The changed task text."); assert.equal(findTask(h.plan(), "1")!.approved, undefined);
 	assert.deepEqual(h.errors, []);
+});
+
+test("an approval queued behind another task's approval starts on the Plan as that one left it", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
+	const block = h.block("release", [call("brief-1", "pair_plan_write", { kind: "task", id: "1", brief: "Done when: one.\nStart from: a.txt.\nChecks: npm test." })]);
+	h.state.script = [block.step, [call("brief-2", "pair_plan_write", { kind: "task", id: "2", brief: "Done when: two.\nStart from: a.txt.\nChecks: npm test." })]];
+	h.click("Approve"); await block.entered;
+	h.click("2 Second"); h.click("Approve"); assert.equal(h.state.contracts.length, 1, "the second approval waits its turn");
+	block.release(); await until(() => !!h.result("brief-2"), "queued approval runs"); await h.turn();
+	assert.equal(h.result("brief-1").isError, false); assert.equal(h.result("brief-2").isError, false);
+	assert.ok(findTask(h.plan(), "1")!.approved); assert.ok(findTask(h.plan(), "2")!.approved);
+	assert.doesNotMatch(h.text(), /captured Plan revision changed/i); assert.deepEqual(h.errors, []);
 });
 
 test("Chat retains ordinary Pi writes and its tool loadout after returning from Pair and resuming", async (t) => {
@@ -211,14 +233,14 @@ test("Chat retains ordinary Pi writes and its tool loadout after returning from 
 test("an actual context switch revokes queued Work authority; passive selection does not start the next task", async (t) => {
 	const h = await harness(t);
 	const block = h.block("release", [said("First response")]);
-	h.state.script = [block.step, [call("queued-note", "pair_note", { path: "a.txt", start_line: 1, note: "Still the first task." })]];
+	h.state.script = [block.step, [call("queued-note", "pair_card", { path: "a.txt", start_line: 1, text: "Still the first task." })]];
 	const running = h.session.prompt("First request"); await block.entered;
 	await h.session.prompt("Queued for the first task", { streamingBehavior: "steer" });
 	h.key("p"); h.key("w");
 	h.click("Choose task"); h.click("2  Second"); h.key(KEY.toggle);
 	block.release(); await running; await h.turn();
 	assert.ok(!h.result("queued-note") || h.result("queued-note").isError);
-	assert.deepEqual(h.work().notes, {}); assert.ok(!h.work().progress["2"].started);
+	assert.deepEqual(h.work().cards, {}); assert.ok(!h.work().progress["2"].started);
 	assert.equal(h.shown(), false); assert.deepEqual(h.errors, []);
 });
 
@@ -259,8 +281,8 @@ test("session restoration stays stopped and uses canonical Work context, without
 	await h.runtime.switchSession(file); assert.equal(h.shown(), false);
 	await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("2  Second");
 	assert.deepEqual(h.record(), record); assert.equal(h.state.contracts.length, count);
-	await h.say("Fresh instruction for task 2", [call("new-context-note", "pair_note", { path: "a.txt", start_line: 1, note: "Current context" })]);
-	assert.equal(h.result("new-context-note").details.note.task, "2"); assert.deepEqual(h.errors, []);
+	await h.say("Fresh instruction for task 2", [call("new-context-note", "pair_card", { path: "a.txt", start_line: 1, text: "Current context" })]);
+	assert.equal(h.result("new-context-note").details.card.task, "2"); assert.deepEqual(h.errors, []);
 });
 
 test("loading Pair without its terminal view does not take ordinary Pi's write tools or inject a Pair contract", async (t) => {
@@ -297,9 +319,21 @@ test("stopping a question while Other is being typed preserves the draft and can
 	const h = await harness(t);
 	h.state.script = [[call("stopped-ask", "pair_ask", { questions: [{ label: "Direction", question: "Which way?", options: ["Left", "Right"] }] })]];
 	const running = h.session.prompt("Ask me"); await until(() => h.text().includes("? questions"), "waiting question");
-	h.key("?"); h.click("Other…"); h.state.editorText = "My unsent draft";
+	h.state.editorText = "My unsent draft"; h.key("?"); h.click("Other…");
+	await until(() => h.dialogText().includes("Enter submits"), "local answer field"); h.key("Unfinished answer");
 	await h.session.abort(); await running; await h.turn();
 	assert.equal(h.state.editorText, "My unsent draft");
 	await h.say("A new instruction", [said("The new answer")]);
 	assert.equal(h.state.contracts.length, 2); assert.match(h.text(), /The new answer/); assert.deepEqual(h.errors, []);
+});
+
+test("a session that already holds a Work conversation is not sent its saved history again", () => {
+	const base = { id: "x", parentId: null, timestamp: "2026-01-01T00:00:00.000Z" };
+	const home = (task: string) => ({ ...base, type: "custom", customType: "pair-home", data: { key: "learn", scope: { workId: "w", subject: "w", task } } });
+	const reply = { ...base, type: "message", message: { role: "assistant", content: [], timestamp: 0 } };
+	const entries = (...items: object[]) => items as SessionEntry[];
+	assert.equal(heard(entries(home("1")), "w:learn:1"), false, "opened but never answered");
+	assert.equal(heard(entries(home("1"), reply), "w:learn:1"), true, "an older session where the model already replied");
+	assert.equal(heard(entries(home("2"), reply, home("1")), "w:learn:1"), false, "a reply in another task's conversation");
+	assert.equal(heard(entries({ ...base, type: "custom_message", customType: BRIEF, content: "", display: false, details: { talk: "w:learn:1" } }), "w:learn:1"), true);
 });

@@ -76,7 +76,7 @@ export async function reviewLearningMemory(shell: Shell, permissions: Permission
 		} else {
 			const field = fields.find((field) => answer.answer === `Edit ${field}`);
 			if (!field) throw new Error("Choose an explicit memory review action.");
-			const value = await permissions.readInput(ctx, `Memory ${field} · conceptual text only; Escape keeps the previous text`, true, cancelled);
+			const value = await permissions.readInput(ctx, `Memory ${field} · conceptual text only; Escape keeps the previous text`, cancelled);
 			guard(); if (value?.trim()) draft = { ...draft, [field]: value.trim() };
 		}
 	}

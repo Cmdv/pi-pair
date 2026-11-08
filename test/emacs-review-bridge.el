@@ -7,7 +7,9 @@
     (with-temp-buffer
       (switch-to-buffer (current-buffer))
       (setq major-mode 'ghostel-mode)
-      (let* ((root temporary-file-directory)
+      (let* ((origin (selected-window))
+             (owner (current-buffer))
+             (root temporary-file-directory)
              (id "12345678-1234-1234-1234-123456789abc")
              (args `((phase . "proposal") (id . ,id) (request . 1) (task . nil) (partial . :json-false)
                      (files . [((path . "/tmp/first.el") (before . "head\nold\ntail\n") (after . "head\nnew\ntail\n"))
@@ -15,6 +17,8 @@
         (unwind-protect
             (progn
               (pi-pair-code--diff root args)
+              (should (eq (selected-window) origin))
+              (should-error (pi-pair-code--diff root (cons '(focus . "yes") args)))
               (let* ((first pi-pair-code--preview)
                      (panes (pi-review--session-windows first))
                      (buffers (pi-review--session-buffers first)))
@@ -30,5 +34,8 @@
                 (should (equal (with-current-buffer (cadr (pi-review--session-buffers pi-pair-code--preview)) (buffer-string)) "SECOND\n"))
                 (pi-pair-code-call root "diff_close" `((id . ,id)))
                 (should-not pi-pair-code--preview)
-                (should (eq (window-buffer) (current-buffer)))))
+                (should (eq (window-buffer) (current-buffer))))
+              (pi-pair-code--diff root (cons '(focus . t) args))
+              (should (eq (selected-window) (cadr (pi-review--session-windows (buffer-local-value 'pi-pair-code--preview owner)))))
+              (with-current-buffer owner (pi-pair-code-call root "diff_close" `((id . ,id)))))
           (pi-pair-code-reset))))))

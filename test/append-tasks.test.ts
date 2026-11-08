@@ -83,27 +83,21 @@ for (const malformed of [{ tasks: [] }, { tasks: [{ ...added, id: "1" }] }, { ta
 test("ordinary Work, teaching and native Chat cannot infer append authority from the visible Plan", async (t) => {
 	const h = await harness(t), before = h.plan();
 	for (const message of ["Explain adding a task", "If we add tasks later, what changes?", "Implement the current task", "'Add a task' is a quotation"]) { await h.say(message, [call(message, "pair_add_tasks", { tasks: [added] })], []); assert.equal(h.result(message)?.isError, true); }
-	h.key("c"); await h.say("Add tasks to whatever Plan is visible", [call("native", "pair_add_tasks", { tasks: [added] })], []); assert.equal(h.result("native")?.isError, true); assert.deepEqual(h.plan(), before); assert.deepEqual(h.errors, []);
+	h.key("π"); await h.say("Add tasks to whatever Plan is visible", [call("native", "pair_add_tasks", { tasks: [added] })], []); assert.equal(h.result("native")?.isError, true); assert.deepEqual(h.plan(), before); assert.deepEqual(h.errors, []);
 });
 
-for (const wait of ["preparation", "confirmation"] as const) test(`a browsed Plan cannot borrow a changed origin Work during ${wait}`, async (t) => {
+test("another Plan opens in its own Pi session, so adding to it never borrows the open Work", async (t) => {
 	const e = await liveAppend(t), { h } = e;
 	const target = await h.edit(async (s) => {
 		const plan = (await s.createPlan({ title: "Separate Plan", goal: "An independent target", tasks: [task()] })).value;
 		for (const title of ["Target first", "Target second"]) await s.createWork({ title, plan: planToken(s.inspect()!.plans[plan.id]) });
 		return plan.id;
 	});
-	h.key("p"); h.key(KEY.esc); h.click("Separate Plan", true); h.click("Add task");
-	if (wait === "preparation") {
-		await h.edit((s) => s.selectTask(workToken(s.inspect()!.works[h.workId]), planToken(s.inspect()!.plans[h.planId]), "1"));
-		const changed = h.snapshot(); await h.session.prompt("Add the finalized outcomes"); await h.turn();
-		assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), changed); assert.match(h.text(), /captured Work\/context authority changed/);
-	} else {
-		h.state.script = [[call("append", "pair_add_tasks", payload())]];
-		const running = h.session.prompt("Add the finalized outcomes"); await until(() => h.text().includes("? questions"));
-		await h.edit((s) => s.detachWork(workToken(s.inspect()!.works[h.workId]), planToken(s.inspect()!.plans[h.planId])));
-		const changed = h.snapshot(); await e.confirm(); await running; await h.turn(); assert.equal(h.result("append")?.isError, true); assert.deepEqual(h.snapshot(), changed);
-	}
+	const first = h.session.sessionManager.getSessionId(), work = h.snapshot().works[h.workId];
+	h.key("p"); h.key(KEY.esc); h.click("Separate Plan", true);
+	await until(() => h.session.sessionManager.getSessionId() !== first, "the Plan's own session");
+	await until(() => h.text().includes("Plans › Separate Plan"), "the Plan's page");
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot().works[h.workId], work);
 	assert.equal(h.snapshot().plans[target].tasks.length, 1); assert.deepEqual(h.errors, []);
 });
 

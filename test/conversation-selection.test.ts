@@ -5,10 +5,11 @@ import { Input, ScrollView, Text, TuiAltScreen, VStack, stripTerminalSequences, 
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { Conversation } from "../src/core/conversation.ts";
 import { pane } from "../src/view/conversation.ts";
+import { CHAT_TEXT_INSET } from "../src/view/shared.ts";
 import { painter } from "../src/view/paint.ts";
 import { boundSelection, nativeInputFocused } from "../src/view/pi-layout.ts";
 import { Queue, type Home } from "../src/view/routing.ts";
-import type { ChatSelection, Ctx, Nav } from "../src/view/state.ts";
+import { textArea, type TextArea, type Ctx, type Nav } from "../src/view/state.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -16,7 +17,7 @@ async function until(check: () => boolean) { for (let i = 0; i < 100; i++) { if 
 
 function fixture(t: TestContext, { side = 0, copyOnSelect = true, width = 80 } = {}) {
 	initTheme("dark");
-	let input: (data: string) => void = () => {}, top = 0, enabled = true, source: ChatSelection | undefined;
+	let input: (data: string) => void = () => {}, top = 0, enabled = true, source: TextArea | undefined;
 	const copied: string[] = [];
 	const tty = { columns: width, rows: 24, kittyProtocolActive: false, start(onInput: (data: string) => void) { input = onInput; }, stop() {}, async drainInput() {},
 		write() {}, hideCursor() {}, showCursor() {}, moveBy() {}, clearLine() {}, clearFromCursor() {}, clearScreen() {}, setTitle() {}, setProgress() {}, setProgramStatus() {},
@@ -33,12 +34,12 @@ function fixture(t: TestContext, { side = 0, copyOnSelect = true, width = 80 } =
 		subject: "flow", entry: () => ({ kind: "work", onPlan: true }), page: (_cwd: string, key: string) => log.page(key), conversation: log, runs: { pending: [] }, queue: new Queue(),
 	} } as unknown as Ctx;
 	const nav = {} as Nav;
-	const adapter = boundSelection(tui, () => enabled && !nativeInputFocused(tui) ? source : undefined, (_source, next) => { top = next; });
+	const adapter = boundSelection(tui, () => enabled && !nativeInputFocused(tui) && source ? [source] : undefined, (_source, next) => { top = next; });
 	const overlay = tui.showOverlay({ invalidate() {}, render(w) {
 		if (!enabled) { source = undefined; return []; }
 		const h = native.viewportHeight, rows = h - 4, sheet = pane(c, nav, home.key, w - side), lines = sheet.lines;
 		top = Math.max(0, Math.min(top, lines.length - rows));
-		source = { key: home.key, scroll: "chat", x: side, y: 3, w: w - side, h: rows, top, lines: lines.map((_, i) => sheet.copy.get(i) ?? "") };
+		source = textArea({ key: home.key, scroll: "chat", x: side, y: 3, w: w - side, h: rows, top, inset: CHAT_TEXT_INSET }, lines, (_, i) => sheet.copy.get(i) ?? "");
 		return ["HEADER", "TABS", "STATUS", ...Array.from({ length: rows }, (_, i) => (side ? "PLAN CONTROLS".padEnd(side) : "") + (lines[top + i] ?? "")), "FIXED FOOTER"];
 	} }, { anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
 	tui.start();
@@ -53,7 +54,7 @@ function fixture(t: TestContext, { side = 0, copyOnSelect = true, width = 80 } =
 	};
 }
 
-for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} exposes the scrolled conversation, not fixed UI, to native selection`, async (t) => {
+for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} exposes the scrolled conversation as its own part, not fixed UI, to native selection`, async (t) => {
 	const h = await harness(t, { place: place === "task" ? "plan" : place === "learn" ? "work" : place });
 	if (place === "task") h.click("1  First");
 	if (place === "learn") { await h.setSettings({ learning: "explain" }); h.key("l"); }
@@ -62,7 +63,9 @@ for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} 
 	const snapshot = (width = 130) => {
 		const frame = { root: { children: [] as { rect: { x: number; y: number; width: number; height: number }; scrollView: ScrollView; scrollContentLines: string[] }[] } };
 		const lines = h.draw(width); h.screen.applySelection(lines, frame);
-		return { box: frame.root.children[0], lines };
+		// Every lane is a part of its own; the conversation is the one holding the model's paragraphs.
+		const boxes = frame.root.children;
+		return { box: boxes.find((item) => /Paragraph 0/.test(item.scrollContentLines.join("\n")))!, boxes, lines };
 	};
 	for (const composing of [false, true]) {
 		if (composing) h.key("i");
@@ -90,8 +93,11 @@ for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} 
 	const y = lines.findIndex((line, row) => row >= box.rect.y && row < box.rect.y + box.rect.height && stripTerminalSequences(line).includes("Paragraph"));
 	assert.equal(h.mouse({ type: "click", button: "left", x: box.rect.x + 2, y }), undefined, "word selection release never invokes a message action");
 	h.screen.hasActiveSelection = () => false;
-	h.key("k"); assert.equal(snapshot().box, undefined, "modal UI never borrows conversation selection");
-	h.key(KEY.esc); h.key("c"); assert.equal(snapshot().box, undefined, "native Chat keeps its own selection source");
+	h.key("k");
+	const dialog = snapshot().boxes;
+	assert.equal(dialog.length, 1, "an open dialog is the only selectable part");
+	assert.doesNotMatch(dialog[0].scrollContentLines.join("\n"), /Paragraph|[│╭╮╰╯]/, "the dialog copies its own text, without its frame");
+	h.key(KEY.esc); h.key("π"); assert.deepEqual(snapshot().boxes, [], "native Chat keeps its own selection source");
 	assert.deepEqual(h.errors, []);
 });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Conversation } from "../src/core/conversation.ts";
+import { Conversation, contentText } from "../src/core/conversation.ts";
 import { TALK, type Home } from "../src/view/routing.ts";
 import { call, harness, until } from "./fixtures/shell.ts";
 
@@ -38,7 +38,16 @@ test("start fallback uses explicit ownership, deduplicates calls, and bounds out
 
 test("settling stops unfinished activity, and other pages keep their narrow filters", () => {
 	const log = new Conversation(); user(log, work); log.toolStart(tool());
-	log.settle(); assert.equal(log.all().find((item) => item.id === "build")!.toolState, "cancelled");
+	const input = log.submit("Not delivered", work, { subject: "owner" });
+	log.settle(); assert.equal(input.delivery, "failed");
+	log.discard(input); assert.equal(log.all().find((item) => item.id === "build")!.toolState, "cancelled");
+	const first = log.submit("Repeated text", work), second = log.submit("Repeated text", work);
+	assert.notEqual(first.id, second.id);
+	log.identify(first, "request:one"); first.delivery = "received";
+	log.end({ role: "user", content: "Repeated text", timestamp: 2 }, first.id);
+	assert.equal(log.items.filter((item) => item.text === "Repeated text").length, 2, "delivery updates an echo by identity, not text");
+	log.settle(); assert.equal(first.delivery, "received"); assert.equal(second.delivery, "failed");
+	log.discard(first); log.discard(second);
 	log.toolUpdate({ ...tool(), type: "tool_execution_update", partialResult: result("stale output") });
 	assert.equal(log.all().find((item) => item.id === "build")!.progress, undefined);
 	const task: Home = { key: "task:1", label: "Task 1", place: "task" }; user(log, task);
@@ -57,22 +66,36 @@ test("thinking never registers in the conversation, including multiple blocks, c
 });
 
 test("real Pi keeps execution noise out of Work and expands file writes inline", async (t) => {
-	const h = await harness(t);
+	let release!: () => void, entered!: () => void;
+	const preflight = new Promise<void>((resolve) => { release = resolve; }), starting = new Promise<void>((resolve) => { entered = resolve; });
+	const h = await harness(t, { extensions: [(pi) => { pi.on("before_agent_start", async () => { entered(); await preflight; }); }] });
+	let immediateFrame = "";
+	h.screen.renderNow = () => { immediateFrame = h.text(); };
 	h.write("progress.sh", "printf 'STREAM_READY\\n'\nwhile [ ! -f progress-release ]; do sleep 0.01; done\nprintf 'STREAM_DONE\\n'\n");
 	const running = h.say("Check the build", [call("live-progress", "bash", { command: "sh progress.sh", timeout: 5 })], [call("file-write", "write", { path: "progress.txt", content: "Visible write content\n" })], [{ type: "text", text: "Finished." }]);
 	try {
+		await starting;
+		assert.match(immediateFrame, /Check the build/);
+		assert.match(immediateFrame, /Pending delivery/);
+		assert.match(h.text(), /Check the build/); assert.match(h.text(), /Pending delivery/);
+		assert.equal(h.text().split("Check the build").length - 1, 1);
+		assert.equal(h.session.messages.some((message) => message.role === "user" && contentText(message.content) === "Check the build"), false);
+		assert.equal((h.work().history ?? []).some((item) => item.text === "Check the build"), false, "the echo is not saved history");
+		release();
 		await until(() => h.text().includes("Running sh progress.sh"), "live conversation activity");
+		assert.equal(h.text().split("Check the build").length - 1, 1, "delivery and saving reconcile the same row");
+		assert.doesNotMatch(h.text(), /Pending delivery|Not sent/);
 		assert.equal(h.result("live-progress"), undefined);
 		assert.equal(h.text().split("Running sh progress.sh").length - 1, 1);
 		assert.match(h.draw().join("\n"), /Running sh/);
 		assert.doesNotMatch(h.nativeDock(), /Running sh/); assert.match(h.nativeDock(), /working/);
 		assert.doesNotMatch(h.text(), /STREAM_READY|Run sh|Thinking/);
-	} finally { h.write("progress-release", ""); await running; }
+	} finally { release(); h.write("progress-release", ""); await running; }
 	assert.equal(h.result("live-progress").isError, false); assert.doesNotMatch(h.text(), /STREAM_DONE|Running sh progress.sh/);
 	assert.equal(h.state.workingMessage, undefined);
 	assert.ok((h.work().history ?? []).every((item) => !/Running sh progress.sh|STREAM_/.test(item.text)));
 	assert.match(h.text(), /Write progress.txt/); assert.doesNotMatch(h.text(), /Visible write content/);
-	h.click("Write progress.txt"); assert.match(h.text(), /Visible write content/); assert.doesNotMatch(h.text(), /\[Chat\]/);
+	h.click("Write progress.txt"); assert.match(h.text(), /Visible write content/); assert.doesNotMatch(h.text(), /\[π\]/);
 	h.click("Write progress.txt"); assert.doesNotMatch(h.text(), /Visible write content/);
 	assert.deepEqual(h.errors, []);
 });

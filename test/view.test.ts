@@ -1,17 +1,21 @@
 /** Headless render-and-key paths, using the real view and Pi lifecycle rather than the replaced menu model. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { paletteFor } from "../src/view/palette.ts";
+import { painter } from "../src/view/paint.ts";
+import { reviewText } from "../src/view/review-text.ts";
+import { WorkspaceStore } from "../src/core/workspace-store.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import * as store from "../src/core/runtime-store.ts";
 import { findTask, writeTask } from "../src/core/plan.ts";
 
 test("the native prompt owns focus and destination cues, not the Pair footer", async (t) => {
-	const h = await harness(t, { seed: false }); h.key("c");
+	const h = await harness(t, { seed: false }); h.key("π");
 	for (const [key, cue] of [["i", "Esc Back"], [KEY.esc, "i Write"]]) {
 		h.key(key);
 		for (const width of [38, 42, 64, 80, 129, 130]) {
-			assert.ok(h.text(width).includes(`${cue} · Send to Chat`), "native prompt keeps its focus cue and destination");
+			assert.ok(h.text(width).includes(`${cue} · Send to Pi`), "native prompt keeps its focus cue and destination");
 			assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 			assert.ok(!h.draw(width).join("\n").includes(cue), "Pair does not duplicate prompt hints");
 		}
@@ -32,7 +36,7 @@ test("launch starts in Pair; native Chat preserves routing, prompt focus and nat
 	const running = h.session.prompt("Open Chat from Home");
 	try {
 		await blocked.entered;
-		assert.match(h.text(), /\[Chat\]/); assert.match(h.text(), /Esc Back/);
+		assert.match(h.text(), /\[π\]/); assert.match(h.text(), /Esc Back/);
 		await h.session.prompt("Queued follow-up");
 		assert.equal(h.state.focus.at(-1), false);
 	} finally { blocked.release(); await running; await h.turn(); }
@@ -50,9 +54,10 @@ test("launch starts in Pair; native Chat preserves routing, prompt focus and nat
 	assert.deepEqual(h.errors, []);
 });
 
-test("Chat's c key takes priority over actions; Close plan has a shortcut inside More", async (t) => {
+test("Pi's π key (⌥P or Alt+P) takes priority over actions; Close plan has a shortcut inside More", async (t) => {
 	const h = await harness(t, { place: "plan" });
-	h.key("c"); assert.match(h.text(), /\[Chat\]/); assert.notEqual(h.plan().closed, true);
+	h.key("π"); assert.match(h.text(), /\[π\]/); assert.notEqual(h.plan().closed, true);
+	h.key("p"); h.key("\x1bp"); assert.match(h.text(), /\[π\]/, "Alt+P, and ⌥P where it is Alt, opens the π tab too");
 	h.key("p"); h.key("m"); assert.match(h.text(), /Plan actions/); h.key("e"); await h.turn(); await h.pick("Close Plan", true); assert.equal(h.plan().closed, true);
 });
 
@@ -76,7 +81,7 @@ test("multiline tool summaries cannot spill into the footer or prompt while scro
 		const rows = h.draw();
 		assert.ok(rows.every((line) => !/[\t\r\n]/.test(line)), "every returned row is exactly one physical terminal row");
 		assert.ok(rows.every((line) => visibleWidth(line) <= 130));
-		assert.match(h.text(), /Send to Chat/);
+		assert.match(h.text(), /Send to Pi/);
 	};
 	validRows(); h.key("i"); validRows(); h.key(KEY.focus); validRows();
 	h.key(KEY.tab); validRows();
@@ -163,13 +168,17 @@ test("the overlay follows Pi's chat rows and empty spacer, survives narrow/short
 test("a fresh project's New plan form makes real indexed tasks; filters belong to their lists and Escape clears them", async (t) => {
 	const h = await harness(t, { seed: false });
 	assert.match(h.text(), /Nothing here yet/); assert.equal(store.entries(h.cwd).length, 0);
-	h.click("New plan");
+	h.state.editorText = "Unsent native draft"; h.click("New plan");
 	for (const ch of "New design") h.key(ch);
 	h.key(KEY.tab);
 	for (const ch of "Build it from the prototype.") h.key(ch);
-	h.key(KEY.enter); await h.turn();
-	assert.equal(h.state.contracts.length, 0); assert.equal(store.entries(h.cwd).length, 1);
+	h.key("\x1b[13;2u"); h.key("Preserve the current behaviour."); h.key(KEY.up); h.key(KEY.down);
+	assert.match(h.text(), /Build it from the prototype/); assert.match(h.text(), /Preserve the current behaviour/);
+	assert.equal(h.state.editorText, "Unsent native draft");
+	h.state.script = [[]]; h.key(KEY.enter); await until(() => h.state.contracts.length === 1, "outline request"); await h.turn();
+	assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.equal(store.entries(h.cwd).length, 1);
 	assert.match(store.entries(h.cwd)[0].id, /^[a-f0-9-]{36}$/);
+	assert.equal(store.planRecord(h.cwd, store.entries(h.cwd)[0].id).goal, "Build it from the prototype.\nPreserve the current behaviour.");
 	await h.say("Outline the first task", [call("tasks", "pair_plan_write", { kind: "tasks", names: ["Real task"] })], [call("text", "pair_plan_write", { kind: "task", id: "1", text: "Use the actual data.", questions: [{ q: "Keep a question?", options: ["Yes", "No"] }] })]);
 	assert.equal(h.result("tasks").isError, false); assert.equal(h.result("text").isError, false);
 	assert.match(h.text(), /Real task/);
@@ -194,72 +203,142 @@ test("foreign extension dialogs receive keys and restore the view's focus withou
 	assert.equal(h.key("h"), true); assert.equal(h.state.editorText, "retained");
 });
 
-test("profile options are explicitly scoped, preserve the native draft and never send a request", async (t) => {
+test("profile options show the current Work, preserve the native draft and never send a request", async (t) => {
 	const h = await harness(t); h.state.editorText = "keep these words"; const original = structuredClone(h.record());
-	h.key("o"); assert.match(h.text(), /Choose scope/); assert.doesNotMatch(h.text(), /Create tests/); h.key(KEY.esc);
+	h.key("o"); assert.match(h.text(), /Current Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults/);
+	const firstScope = h.draw(); h.key(KEY.tab); const nextScope = h.draw(); h.key("\x1b[Z");
+	assert.deepEqual(h.draw(), firstScope); h.key(KEY.right); assert.deepEqual(h.draw(), nextScope, "Right visits the other choice within the Driving row");
+	h.key(KEY.down); assert.match(h.text(), /▌Learning/, "Down skips the remaining Driving choices and visits the next row");
+	h.key(KEY.up); assert.deepEqual(h.draw(), nextScope, "Up remembers the focused choice in the previous row");
+	h.key(KEY.left); assert.deepEqual(h.draw(), firstScope, "Left returns to the first choice without leaving the row"); h.key(KEY.esc);
 	assert.equal(h.state.editorText, "keep these words"); assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
-	h.key("o"); await h.pick("This Work"); h.key("2"); await h.pick("Before implementation (TDD)");
+	h.key("o"); h.key("2"); await h.pick("Before implementation (TDD)");
 	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by TDD/);
 	await h.pick("Only when asked", true); assert.equal(h.record().profile.run, "handback"); await h.pick("With changes");
 	assert.equal(h.record().profile.run, "handback"); assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "keep these words");
 	h.key(KEY.esc); await h.say("An explicit conceptual request"); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });
 
-test("review modals use the open editor diff without duplicating code or generic navigation tips, and retain a terminal fallback", async (t) => {
+test("review navigates files and recorded comparisons with one editor preview and a selected terminal fallback", async (t) => {
 	for (const failed of [false, true]) await t.test(failed ? "failed preview" : "editor preview", async (t) => {
-		const h = await harness(t, { editor: true });
-		await h.say("Replace it", [call("review-read", "read", { path: "a.txt" })], [call("review-write", "write", { path: "a.txt", content: "UNIQUE_REVIEW_AFTER\n" })]);
+		const h = await harness(t, { editor: true }); h.write("b.ts", "const b = 1;\n");
+		await h.say("Replace both", [call("review-read", "read", { path: "a.txt" }), call("review-read-b", "read", { path: "b.ts" })],
+			[call("review-write", "write", { path: "a.txt", content: "UNIQUE_REVIEW_AFTER\n" })], [call("review-write-b", "write", { path: "b.ts", content: "const b = 2;\n" })]);
+		assert.equal(h.result("review-write-b").isError, false);
+		h.write("a.txt", "My intervening edit\n");
+		await h.say("Edit my version", [call("second-read", "read", { path: "a.txt" })], [call("second-write", "write", { path: "a.txt", content: "SECOND_MODEL_VERSION\n" })],
+			[call("review-card", "pair_card", { path: "a.txt", start_line: 1, text: "A card alongside the Changes list", kind: "change" })]);
+		assert.equal(h.result("review-card").isError, false);
+		const requests = h.state.contracts.length; h.state.editorText = "Unsent draft";
 		if (failed) h.state.bridgeGate = async (method) => { if (method === "diff") throw new Error("Preview unavailable"); };
-		await h.pick("View changes"); const text = h.text();
-		assert.match(text, /Review changes/); assert.match(text, /a.txt/); assert.match(text, /Continue/); assert.match(text, /Close/);
-		assert.doesNotMatch(text, /↑↓ choose|←→ page|Enter opens|Esc closes/);
-		if (failed) {
-			assert.match(text, /before/); assert.match(text, /UNIQUE_REVIEW_AFTER/);
-			assert.ok(h.notices.some((notice) => notice.includes("review the proposed diff in Pi instead")));
-		} else {
-			assert.match(text, /Review the diff in your editor/); assert.doesNotMatch(text, /before|UNIQUE_REVIEW_AFTER/);
-			h.key(KEY.right); assert.equal(h.text(), text, "a compact review needs no horizontal paging");
+		assert.doesNotMatch(h.text(), /View changes|Review changes/, "the model-driven Now bar has no duplicate review action");
+		await h.changes(); const text = h.text();
+		// Returning to the conversation must relinquish panel focus, including after a mouse click.
+		h.mouse({ type: "click", button: "left", x: 30, y: 7 }); h.key(KEY.right);
+		assert.match(h.text(), /▌ ○ a.txt/, "Right returns from the conversation to a keyboard-selectable file, not the handback switcher");
+		const outlined = (width = 130) => {
+			assert.match(h.text(width), /Changes/); assert.doesNotMatch(h.text(width), /╭─ Review changes|Tab.*details|Tab.*handback/);
+		};
+		outlined(); assert.match(text, /Cards/); assert.match(text, /╌╌╌/); assert.match(text, /Notes and guidance on your code/);
+		const palette = paletteFor(h.theme), rendered = h.draw();
+		assert.ok(rendered.some((line) => stripTerminalSequences(line).includes("▸") && line.includes(backgroundAnsi(palette.review.heading, h.theme.getColorMode()))), "the one-line description keeps the mockup's filled header with its files visible");
+		assert.ok(rendered.some((line) => /▌ ○ a.txt\s+Needs review/.test(stripTerminalSequences(line)) && line.includes(backgroundAnsi(palette.review.focus, h.theme.getColorMode()))), "file focus uses an amber marker, warm fill and right-aligned status");
+		assert.match(text, /A card alongside the Changes list/, "Cards shows each card's own title, not its request title");
+		assert.match(text, /0\/3 diffs reviewed/); assert.match(text, /▌ ○ a.txt/);
+		assert.match(text, /Diff 1 of 2/); assert.match(text, /Source changed since/);
+		assert.doesNotMatch(text, /UNIQUE_REVIEW_AFTER|SECOND_MODEL_VERSION/);
+		const previews = () => h.state.views.filter(([method]) => method === "diff").map(([, value]) => value as any);
+		assert.equal(previews().length, 0, "selection never opens a diff");
+		h.key("r"); assert.match(h.text(), /1\/3 diffs reviewed/, "the selected comparison can be marked without opening its diff");
+		h.key(KEY.enter); await h.turn(); assert.equal(previews().length, 1); assert.equal(previews()[0].files.length, 1);
+		assert.equal(previews()[0].focus, undefined); assert.equal(previews()[0].files[0].after, "UNIQUE_REVIEW_AFTER\n");
+		if (failed) { assert.match(h.text(), /UNIQUE_REVIEW_AFTER/); assert.doesNotMatch(h.text(), /SECOND_MODEL_VERSION|const b/); outlined(); }
+		else assert.match(h.text(), /Esc closes diff/);
+		h.key(" "); h.key(KEY.enter); await h.turn();
+		assert.equal(previews().length, 1, "repeated Enter keeps the same editor preview or local reader open");
+		if (failed) assert.match(h.text(), /UNIQUE_REVIEW_AFTER/);
+		h.key(KEY.esc); await h.turn(); assert.match(h.text(), /1\/3 diffs reviewed/); assert.doesNotMatch(h.text(), /UNIQUE_REVIEW_AFTER/); assert.equal(h.state.views.at(-1)![0], "diff_close");
+		h.key("["); await h.turn(); assert.match(h.text(), /Diff 2 of 2/); assert.equal(previews().length, 1);
+		h.key(KEY.enter); await h.turn(); assert.equal(previews().at(-1).files[0].before, "My intervening edit\n");
+		h.key("r"); await h.turn(); assert.match(h.text(), /2\/3 diffs reviewed/); h.key("n"); await h.turn();
+		assert.match(h.text(), /▌ ○ b.ts/); assert.equal(previews().length, 2, "next-file navigation stays closed");
+		h.key("/"); h.key("a.txt"); h.key(KEY.enter); await h.turn(); assert.match(h.text(), /▌ ✓ a.txt/);
+		h.key(KEY.esc); h.key(KEY.up); h.key("["); await h.turn();
+		assert.match(h.text(), /Diff 1 of 2/); h.key(KEY.enter); await h.turn(); h.key("r"); await h.turn(); h.key("u"); await h.turn();
+		assert.match(h.text(), /▌ ○ b.ts/); assert.match(h.text(), /2\/3 diffs reviewed/);
+		for (const width of [38, 80, 130]) for (const rows of [12, 20, 48]) {
+			h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width)); assert.match(h.text(width), /b.ts/); outlined(width);
 		}
+		h.resize(48);
+		if (!failed) {
+			h.key("u"); h.key(KEY.enter); await h.turn();
+			const prior = previews().at(-1); assert.equal(prior.files[0].path, "b.ts");
+			h.key(KEY.up); assert.match(h.text(), /▌ ✓ a.txt/); assert.doesNotMatch(h.text(), /Open:/, "the removed banner stays absent when selection leaves the open diff");
+			h.key(KEY.enter); await h.turn();
+			assert.equal(previews().at(-1).files[0].path, "a.txt", "one Enter switches to the newly selected diff");
+			const closeAt = h.state.views.findIndex(([method, args]) => method === "diff_close" && args.id === prior.id);
+			assert.ok(closeAt >= 0 && closeAt < h.state.views.findIndex(([method, args]) => method === "diff" && args.id === previews().at(-1).id), "the old preview retires before the replacement opens");
+			const count = previews().length; h.key(KEY.enter); await h.turn(); assert.equal(previews().length, count);
+			h.key(KEY.esc); h.key(KEY.down); await h.turn();
+		}
+		if (failed) {
+			h.key(KEY.toggle); await h.turn(); assert.equal(h.shown(), false);
+			h.key(KEY.toggle); assert.doesNotMatch(h.text(), /Review changes/);
+			await h.changes(); assert.match(h.text(), /2\/3 diffs reviewed/, "exact comparison marks survive closing the navigator within this session");
+		}
+		h.draw(130); h.key(KEY.down); h.key(KEY.enter); await h.turn();
+		assert.match(h.text(), /Cards › Card 1[\s\S]*A card alongside the Changes list/, "Down reaches Cards after the file rows");
 		h.key(KEY.esc); await h.turn();
-		assert.equal(h.state.views.some(([method]) => method === "diff_close"), !failed); assert.deepEqual(h.errors, []);
+		assert.ok(h.state.views.some(([method]) => method === "diff_close"));
+		assert.equal(h.state.contracts.length, requests); assert.equal(h.state.editorText, "Unsent draft"); assert.deepEqual(h.errors, []);
 	});
 });
 
 test("terminal reviews and Keys open at the top, page with arrows, and do not snap back during wheel scrolling", async (t) => {
-	const h = await harness(t);
-	h.write("a.txt", Array.from({ length: 80 }, (_, i) => `BEFORE ${i}`).join("\n"));
-	await h.say("Replace the file", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: Array.from({ length: 80 }, (_, i) => `AFTER ${i}`).join("\n") })]);
-	h.resize(16); await h.pick("View changes");
-	assert.match(h.text(), /Review changes/); assert.match(h.text(), /BEFORE 0/);
-	h.key(KEY.right); const page = h.text(); assert.match(page, /BEFORE/); assert.doesNotMatch(page, /Review changes/);
-	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: -4 }); const scrolled = h.text();
-	assert.notEqual(scrolled, page); assert.equal(h.text(), scrolled, "repainting does not jump to the bottom button");
-	h.key(KEY.down); assert.match(h.text(), /Continue/);
-	h.mouse({ type: "click", button: "left", x: 1, y: 3 });
-	assert.match(h.text(), /Continue/, "a click outside the modal cannot navigate the page beneath");
+	const h = await harness(t), before = Array.from({ length: 2500 }, (_, i) => `BEFORE ${i}`).join("\n"), after = Array.from({ length: 2500 }, (_, i) => `AFTER ${i}`).join("\n");
+	const cache = reviewText(), file = { path: "a.txt", before, after }, c = { t: h.theme, p: painter(h.theme, true), w: 40 };
+	assert.match(cache.text(file), /exact full-file replacement/); assert.match(cache.text(file), /No newline at end of file/);
+	const lines = cache.lines(file, c, 40); assert.equal(cache.lines(file, c, 40), lines, "repaints reuse wrapped rows");
+	assert.notEqual(cache.lines(file, c, 20), lines, "resize invalidates wrapping");
+	const narrow = cache.lines(file, c, 20); assert.notEqual(cache.lines(file, { ...c, p: painter(h.theme, false) }, 20), narrow, "inactive palette invalidates colours");
+	assert.match(cache.text({ ...file, after: "replacement\n" }), /\+replacement/);
+	h.write("a.txt", before);
+	await h.say("Replace the file", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: after })]);
+	h.resize(20); await h.changes();
+	assert.match(h.text(), /Changes/); assert.doesNotMatch(h.text(), /BEFORE 0/);
+	h.key(KEY.enter); await h.turn(); const page = h.text(); assert.match(page, /BEFORE 0/); assert.match(page, /Changes/);
+	const inspect = t.mock.method(WorkspaceStore.prototype, "inspect");
+	for (let i = 0; i < 3; i++) { const n = inspect.mock.callCount(); h.pair!.render(130); assert.equal(inspect.mock.callCount() - n, 1, "one fresh workspace read per render, not one per guard"); }
+	inspect.mock.restore();
+	h.key("\x1b[6~"); const paged = h.text(); assert.notEqual(paged, page);
+	h.mouse({ type: "wheel", x: 110, y: 7, wheelDelta: 4 }); const scrolled = h.text();
+	assert.notEqual(scrolled, paged); assert.equal(h.text(), scrolled, "repainting retains the selected comparison's scroll");
+	h.key("\x1b[F"); assert.match(h.text(), /AFTER 2499/);
+	assert.match(h.text(), /Cards/, "Cards stays reachable beside the local reader");
+	h.key("r"); assert.match(h.text(), /▌ ✓ a.txt/); assert.doesNotMatch(h.text(), /AFTER 2499/, "r marks and closes without a second keypress");
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.some(([method]) => method === "diff_close"), false);
-	h.key("k"); assert.match(h.text(), /Here/); h.key(KEY.right); h.key(KEY.right); assert.match(h.text(), /Close/);
-	h.key(KEY.left); assert.doesNotMatch(h.text(), /Close/);
+	h.key("k"); assert.match(h.text(), /Here/); h.key("\x1b[6~"); assert.match(h.text(), /Close/);
+	h.key("\x1b[5~"); assert.doesNotMatch(h.text(), /Close/);
 	assert.deepEqual(h.errors, []);
 });
 
-test("inline closed rows keep their collection filter and wheel does not wrap", async (t) => {
+test("inline finished rows keep their collection filter and wheel does not wrap", async (t) => {
 	const h = await harness(t, { seed: false });
-	await h.edit(async (storage) => { for (let i = 0; i < 40; i++) { const work = (await storage.createWork({ title: `Extra ${String(i).padStart(2, "0")}` })).value; await storage.updateWork({ workId: work.id, revision: work.revision }, { status: "closed" }); } });
-	h.resize(18); h.key("w"); assert.match(h.text(), /Closed\s+40/);
-	h.key(KEY.down); h.key(KEY.down); assert.match(h.text(), /Extra 01/, "keyboard follows document rows before the fixed footer");
+	await h.edit(async (storage) => { for (let i = 0; i < 40; i++) { const work = (await storage.createWork({ title: `Extra ${String(i).padStart(2, "0")}` })).value; await storage.updateWork({ workId: work.id, revision: work.revision }, { status: "finished" }); } });
+	h.resize(18); h.key("w"); assert.match(h.text(), /Finished\s+40/);
+	h.key(KEY.down); h.key(KEY.down); assert.match(h.text(), /Extra 02/, "keyboard follows document rows before the fixed footer");
 	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); const bottom = h.text(); assert.match(bottom, /Extra 39/, "wheel reaches the final inline row");
 	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); assert.equal(h.text(), bottom);
 	h.key("f"); for (const ch of "extra 17 work") h.key(ch); h.key(KEY.enter);
 	assert.match(h.text(), /Extra 17/); assert.match(h.text(), /1 of 40/);
-	h.key(KEY.esc); h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: -1000 }); assert.match(h.text(), /Closed\s+40/); h.key("h");
+	h.key(KEY.esc); h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: -1000 }); assert.match(h.text(), /Finished\s+40/); h.key("h");
 	assert.match(h.text(), /Library/); assert.deepEqual(h.errors, []);
 });
 
 test("a different subject uses a fresh session; returning restores local dialogue without native-session authority", async (t) => {
 	const h = await harness(t); await h.say("Keep the original conversation"); const first = h.session.sessionFile!, saved = structuredClone(h.record());
 	const other = await store.createPlan(h.cwd, "Other", "Only the other plan.");
-	h.key("h"); h.click("Other"); assert.equal(h.session.sessionFile, first, "previewing does not adopt the Plan"); h.click("Edit plan");
+	h.key("h"); h.click("Other");
 	await until(() => h.session.sessionFile !== first && h.shown(), "new subject session"); await h.turn();
 	h.key(KEY.focus); h.key("p"); assert.match(h.text(), /Only the other plan/); await h.say("Discuss the other plan");
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
@@ -283,10 +362,28 @@ test("a new work opens its own session ready for the first prompt, without sendi
 test("failed question saves leave answers open and a useful error, with no unhandled asynchronous rejection", async (t) => {
 	const h = await harness(t, { editor: true, place: "plan", approved: [] });
 	const plan = h.plan(); await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { questions: [...plan.tasks[0].questions, { q: "Another decision?", options: ["Yes", "No"] }] }), plan.revision);
-	h.click("1  First"); h.key("1"); h.click("Yes");
-	h.state.dirty = true; await h.pick("Send answers");
+	h.click("1  First"); h.key("?");
+	h.state.dirty = true; h.click("Yes"); await until(() => /unsaved/.test(h.text()), "save refusal");
 	assert.equal(findTask(h.plan(), "1")!.questions.find((q) => q.q === "Another decision?")!.answer, undefined);
-	assert.match(h.text(), /unsaved/); assert.deepEqual(h.errors, []);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+test("one Answer walks a task's questions: each pick is kept at once, Esc keeps them, and the last sends one message with every answer", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	const plan = h.plan(), asked = (q: string) => findTask(h.plan(), "1")!.questions.find((item) => item.q === q)!.answer;
+	await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { questions: [...plan.tasks[0].questions, { q: "Which colour?", options: ["Red", "Blue"] }, { q: "Which size?", options: ["Small", "Large"] }] }), plan.revision);
+	h.click("1  First"); assert.match(h.text(), /For you\s+2 questions to answer/);
+	h.key("?"); assert.match(h.text(), /Question 1 of 2/);
+	h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "first answer saved");
+	assert.match(h.text(), /Question 2 of 2/); assert.match(h.text(), /Answered: Q\d → Blue/);
+	h.key(KEY.esc); assert.match(h.text(), /1 question left/); assert.match(h.text(), /Answer 1 question/);
+	assert.equal(h.state.contracts.length, 0, "nothing goes to Pair while a question is open");
+	h.state.script = [[]]; h.key("?"); assert.match(h.text(), /Question 1 of 1/);
+	h.click("Large"); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
+	assert.equal(asked("Which size?"), "Large");
+	assert.match(h.state.contracts[0], /Answered 2 questions\n\nQ\d Which colour\?\n→ Blue\n\nQ\d Which size\?\n→ Large/);
+	h.key("]"); assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /When the text reads right, approve the task/);
+	assert.deepEqual(h.errors, []);
 });
 
 test("model and saved text cannot put terminal controls into pages, labels or question modals", async (t) => {
@@ -295,6 +392,6 @@ test("model and saved text cannot put terminal controls into pages, labels or qu
 	await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { name: `Name${escape}`, text: `Paragraph${escape}`, questions: [...plan.tasks[0].questions, { q: `Question${escape}`, options: [`Choice${escape}`, "Other choice"] }] }), plan.revision);
 	h.draw(); h.click("1  Name");
 	assert.ok(!h.draw().join("\n").includes("]52;"));
-	h.key("1"); assert.ok(!h.draw().join("\n").includes("]52;"));
+	h.key("?"); assert.ok(!h.draw().join("\n").includes("]52;"));
 	assert.match(h.text(), /Choice/); assert.deepEqual(h.errors, []);
 });

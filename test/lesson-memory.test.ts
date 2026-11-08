@@ -5,7 +5,7 @@ import { sha256 } from "../src/core/hash.ts";
 import { currentStep, journeyFor, planPath, questionStep, submitAnswer, teachStep } from "../src/core/lesson.ts";
 import { beginCode, finishCode, linkCode, recordCode } from "../src/core/lesson-code.ts";
 import { memoryEvidence, proposeObservation, type MemoryProposal } from "../src/core/lesson-memory.ts";
-import { addNote, codeChunk } from "../src/core/notes.ts";
+import { addCard, codeChunk } from "../src/core/cards.ts";
 import { defaultProfile, defaultSettings } from "../src/core/settings.ts";
 import { projectWork } from "../src/core/runtime-store.ts";
 import { fixture, richEvidence, scope } from "./workspace-fixtures.ts";
@@ -24,9 +24,9 @@ test("proposals retain compact provenance/dates and unknown assistance without c
 	assert.doesNotMatch(JSON.stringify(draft), /private|Assignment rebinds|"reason"/);
 	assert.notEqual(proposeObservation(work, undefined, "another project lesson", proposal()).draft.source.lesson, draft.source.lesson);
 });
-test("only actual same-task user evidence qualifies; skipped/action/model/note discussion is not a demonstration", () => {
+test("only actual same-task user evidence qualifies; skipped/action/model/card discussion is not a demonstration", () => {
 	let work = setup("1");
-	for (const [id, entry] of Object.entries({ action: { action: true as const }, model: { who: "Model" as const }, note: { note: "missing" }, skipped: { kind: "answer" as const, probe: true as const, text: "Why?\n→ Skipped (no decision)." } })) work = appendHistory(work, { id, time: 2, task: "1", channel: "learn", kind: "message", who: "You", text: "Not a demonstration", ...entry });
+	for (const [id, entry] of Object.entries({ action: { action: true as const }, model: { who: "Model" as const }, note: { workCard: "missing" }, skipped: { kind: "answer" as const, probe: true as const, text: "Why?\n→ Skipped (no decision)." } })) work = appendHistory(work, { id, time: 2, task: "1", channel: "learn", kind: "message", who: "You", text: "Not a demonstration", ...entry });
 	for (const id of ["action", "model", "note", "skipped", "missing"]) assert.throws(() => proposeObservation(work, "1", "lesson", proposal(id)), /real saved/);
 	assert.throws(() => proposeObservation(work, "2", "lesson", proposal()), /real saved/);
 	assert.throws(() => proposeObservation(work, "1", "lesson", { ...proposal(), kind: "self-report" }), /Self-reported/);
@@ -48,7 +48,7 @@ test("single question submissions supply their actual outcome, never a fabricate
 test("pure engine code results never imply learner attribution, even when settled", () => {
 	for (const state of ["provisional", "passed", "failed", "cancelled"] as const) {
 		let work = setup(undefined, "code"); const step = currentStep(journeyFor(work))!, before = Buffer.from("before\n"), at = { path: "a.txt", start_line: 1, end_line: 1 };
-		work.notes = addNote({}, { id: "note", kind: "guidance", ...at, text: "Rebind the name", files: ["a.txt"], baselines: { "a.txt": sha256(before) }, code: codeChunk(at, before, sha256(before)) }).notes;
+		work.cards = addCard({}, { id: "note", kind: "guidance", ...at, text: "Rebind the name", files: ["a.txt"], baselines: { "a.txt": sha256(before) }, code: codeChunk(at, before, sha256(before)) }).cards;
 		work = linkCode(work, undefined, 2, step.id, "note"); work = beginCode(work, undefined, 3, step.id, { "a.txt": { digest: sha256(Buffer.from("after\n")), text: "after\n" } });
 		const attempt = currentStep(journeyFor(work))!.code!.attempts[0];
 		work = recordCode(work, undefined, 4, step.id, attempt.id, state !== "failed", "Applied the distinction");

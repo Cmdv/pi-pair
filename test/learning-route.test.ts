@@ -52,13 +52,13 @@ test("tasks wait until the route is worked out or skipped", async (t) => {
 	assert.ok(contextOf(h, "1"), "after skipping, the task opens");
 });
 
-test("only a route request can propose a route, and a route request cannot teach or change notes", async (t) => {
+test("only a route request can propose a route, and a route request cannot teach or change cards", async (t) => {
 	const h = await learningWork(t);
 	await h.say("Teach me", [call("sneaky", "pair_route", route)]);
 	assert.equal(h.result("sneaky")?.isError, true); assert.equal(h.record().route, undefined);
-	h.state.script = [[call("teach", "pair_note", { path: "a.txt", start_line: 1, end_line: 1, note: "Not here" })], [said("ok")]];
+	h.state.script = [[call("teach", "pair_card", { path: "a.txt", start_line: 1, end_line: 1, text: "Not here" })], [said("ok")]];
 	h.key("w"); h.click("Work out my route"); await until(() => !!h.result("teach") && !h.session.isStreaming, "refused note"); await h.turn();
-	assert.equal(h.result("teach")?.isError, true); assert.deepEqual(h.record().notes, {});
+	assert.equal(h.result("teach")?.isError, true); assert.deepEqual(h.record().cards, {});
 });
 
 test("a route that has the user write a task requires code steps ending in code", () => {

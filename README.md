@@ -72,12 +72,12 @@ Work, not a separate item type or creation door.
 
 A **Plan** owns its goal, canonical tasks, research, implementation briefs,
 approval hashes, explicit task acceptance and open/closed state. Creating a Plan
-does not create Work. Task text approval generates its implementation brief;
+opens it and has Pair outline its tasks; it does not create Work. Task text approval generates its implementation brief;
 research and brief expand independently. Answers, research and draft Waves alone
 are not approval. First use makes existing definitions read-only permanently.
 
 A **Work** item owns its title, intent, profile, learning goals, lifecycle,
-contexts, dialogue, notes, evidence and session provenance. It can be standalone
+contexts, dialogue, cards, evidence and session provenance. It can be standalone
 or link an open, fully approved Plan. Several Works can share the same canonical
 tasks without sharing local progress, learning results or tool authority. A
 Work's title need not match its Plan's title. **Plan: <title>** / **No plan** makes
@@ -87,9 +87,13 @@ item** reuses the normal setup flow.
 Setup saves an editable profile and optional learning goals. Local goal
 suggestions are drafts, not a hidden model call, diagnosis or knowledge claim.
 **Create Work** is separate from the first prompt/Begin. Opening a task, viewing a
-Plan, selecting a context or browsing another Work starts nothing. Sibling
-previews are read-only; deliberately opening another working owner uses a fresh
-session and refuses while busy. Late replies stay with their captured owner.
+Plan or selecting a context starts nothing. Each Plan or Work has its own Pi
+session: opening another one uses a fresh session (in place when the session owns
+nothing yet) and refuses while busy. Pair saves Plan and Work conversations, so a
+new session picks up where you left off. Late replies stay with their captured owner.
+Typed messages appear locally as **Pending delivery** before preparation, then
+reconcile with delivered/saved history without duplicates. This is display only,
+not permission or a delivery guarantee; queued messages still show as queued.
 
 ### Profile and learning
 
@@ -108,18 +112,21 @@ chooses **This Work** or **Future Work defaults**. Hidden choices are retained;
 default changes do not alter existing Works or requests. Changing an affected
 Work profile invalidates old grants rather than refreshing them.
 
-Collections offer **All work / Learning on / Learning off**. Both On approaches
-use the same **Learning** badge. Off with a saved path shows **Learning paused**
-and belongs to the Off filter; ordinary Off Work has no learning badge. Work
-status (for example paused or finished) is a separate fact. Expand Profile for
-actual approach/help/test choices.
+Work collections offer Options-style **All / Open / Finished** filters with
+counts, plus an optional **Learning: Any / On / Off** filter. Up/Down moves between
+filter rows and results, Left/Right chooses, and Enter applies. Paused Work remains
+under Open. Both On approaches use the same **Learning** badge. Off with a saved path
+shows **Learning paused** and belongs to Off; ordinary Off Work has no learning
+badge. **This session** is highlighted in bold accent colour. Work collection rows
+fit on one line, without repeated Open/Finished labels or profile details; inspect
+or change the profile in the Work's Options.
 
 ### Existing learning journeys, now inside Work
 
 Explain provides relevant explanation and optional practice without mandatory
 probes or understanding gates. Checked learning uses actual ungraded reasoning
 and small teaching/practice steps. Conceptual and non-code work needs no source
-note, editor or tests. Existing paths keep their originating approach.
+card, editor or tests. Existing paths keep their originating approach.
 
 - Discussion/help does not advance a step. Optional Explain reading needs explicit
   **Next**; checked learning cannot use unchecked reading as understanding evidence.
@@ -142,28 +149,30 @@ commit message but creates no commit and marks no task done. You explicitly
 **Mark task complete**. Finishing Work/path can offer a separate skip-first Plan
 close choice; neither automatically closes it. A closed Plan blocks linked
 implementation until explicit reopen and a fresh request; eligible learning
-remains available without reopening delivery.
+remains available without reopening delivery. Work's former Closed state is now
+Finished, including existing saved workspace records; Plan closure is unchanged.
 
 For a used Plan, **Add task**, an explicit Work-conversation addition request
 (either driver), and the bound `pair_add_tasks` tool use one guarded coordinator.
 Complete additions are already approved by that request. More than one linked
 Work requires one **Cancel-first shared-impact confirmation**, including
-finished/closed siblings; zero/one links use an inline explanation. Closed-Plan
+finished siblings; zero/one links use an inline explanation. Closed-Plan
 reopening is disclosed, without reopening Work. Existing tasks/goal and every
 Work remain unchanged; no added task starts, is selected or expands an old grant.
 Stale/cancelled/conflicting batches cannot retry themselves. See
 [Shared additions](docs/shared-append.md).
 
 Detach preserves historical local contexts and evidence. Plan deletion is
-blocked by **any** remaining Work link, including closed Work; explicitly detach
+blocked by **any** remaining Work link, including finished Work; explicitly detach
 each one first. Work deletion never deletes its Plan, siblings, source, native
 Pi sessions or global memory. Busy operations must stop/drain before controls
 that would revoke their authority can commit.
 
 ## Optional global learning memory
 
-**Options → Learning memory → Manage memory** is separately opt-in and disabled
-by default. Learning On does not enable it. Either-driver teaching can propose a
+**Options → Learning memory → Manage memory** is on by default unless you have
+explicitly switched it off. New learning Work asks whether to enable it when it
+is off; keeping it off still allows local learning. Either-driver teaching can propose a
 compact observation from actual local reasoning, a submitted question or an
 eligible settled learner-code result. Reject is first; only your reviewed
 **Save observation** writes globally. Checked code stays unknown-authored, so a
@@ -197,7 +206,7 @@ focus-sensitive permission-preview limitation remains unresolved; see the
 
 | Surface | Boundary |
 | --- | --- |
-| Plain Pi terminal | Work/Plans, learning, notes and guarded saved-file tools; no unsaved-buffer visibility. |
+| Plain Pi terminal | Work/Plans, learning, cards and guarded saved-file tools; no unsaved-buffer visibility. |
 | [Emacs / Doom + Ghostel](editors/emacs/README.md) | Four-library add-on; Emacs 29.1+, Ghostel 0.59.0+. Launch with `M-x pi-pair`; source/buffer/diff bridge, no pi.el frontend. |
 | [VS Code preview](editors/vscode/README.md) | Local trusted desktop VS Code 1.140+; separate VSIX, **Pi Pair: Start**. No webview/comments/reply frontend. |
 | [Zed](editors/zed/README.md) | No implemented companion; an ordinary terminal has plain-terminal limitations. |
@@ -215,9 +224,11 @@ Work UUIDs are independent; `Work.planId` is the only relationship. Generated
 lease and atomic whole-envelope replacement publish narrow deltas; dirty exports
 are not overwritten. See [Storage](docs/workspace-storage.md) for locking and
 filesystem limits. The JSON contains the format version; there is no versioned
-storage directory. Invalid records are not silently reset.
+storage directory. Invalid records are not silently reset. See
+[Workspace performance](docs/workspace-performance.md) for reproducible growth
+measurements, prompt-display limits and the longer-term SQLite assessment.
 
-Owned dialogue, notes, reports and authentic learning evidence survive without
+Owned dialogue, cards, reports and authentic learning evidence survive without
 the originating native Pi file. Restoring display provenance never restores live
 requests, queues, read proof, execution grants or provisional passes. Keep local
 `.pi/` records, snapshots, logs, transcripts and backups private and out of Git;

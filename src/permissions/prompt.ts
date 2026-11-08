@@ -1,9 +1,10 @@
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { Input, Key, matchesKey, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { Key, matchesKey, type Editor, type TUI, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { painter, safeText, fitTo, wrap, spread } from "../view/paint.ts";
-import { chip, diff } from "../view/shared.ts";
-import { scrolling } from "../view/navigation.ts";
+import { Sheet, diff } from "../view/shared.ts";
+import { contentViewport, modalBox, modalViewport, scrollViewport, viewportState } from "../view/modal-frame.ts";
 import { Scrollbar } from "../view/scrollbar.ts";
+import { inputField, textEditor } from "../view/text-input.ts";
 import type { Analysis, Check } from "./analyze.ts";
 import type { Proposal } from "./proposal.ts";
 import type { UnifiedPermissionConfig } from "./config/config-loader.ts";
@@ -45,7 +46,7 @@ export class PermissionPrompt implements Component {
   private top = 0;
   private end = 0;
   private editing = false;
-  private readonly pattern = new Input();
+  private readonly pattern: Editor;
   private readonly scrollbar = new Scrollbar();
   private destination: "global" | "project";
   private optionY = 0;
@@ -59,24 +60,24 @@ export class PermissionPrompt implements Component {
   focused = true;
   get armed() { return this.now() - this.shown >= ARM_MS; }
 
-  constructor(request: PermissionRequest, theme: Theme, finish: (answer: PermissionAnswer) => void, now = Date.now, redraw = () => {}, activity = () => {}) {
+  constructor(request: PermissionRequest, tui: TUI, theme: Theme, finish: (answer: PermissionAnswer) => void, now = Date.now, redraw = () => {}, activity = () => {}) {
     this.request = request; this.theme = theme; this.finish = finish; this.now = now; this.shown = now(); this.redraw = redraw; this.activity = activity;
     this.bindings = dialogKeys(request.options?.permissionDialogKeys);
     this.destination = request.trusted ? "project" : "global";
-    this.pattern.setValue(request.checks.find((check) => check.result.state === "ask")?.patterns[0] ?? request.what);
+    this.pattern = textEditor(tui, theme);
+    this.pattern.setText(request.checks.find((check) => check.result.state === "ask")?.patterns[0] ?? request.what);
   }
   invalidate() {}
   dispose() { this.scrollbar.dispose(); }
   private scroll(by: number) {
-    const before = this.top;
-    this.top = Math.max(0, Math.min(this.end, before + by));
-    if (this.top !== before) this.scrollbar.activity();
+    const state = { top: this.top, end: this.end, rows: this.bodyRows };
+    scrollViewport(state, by, this.scrollbar); this.top = state.top;
   }
   private choices(): [string, Choice][] {
     if (this.request.proposal) return [["Yes", "yes"], ["No", "no"], ["No, and say why", "reason"]];
     const scope = this.request.task ? "task" : "session", choices: [string, Choice][] = [["Yes", "yes"], [`Yes for this ${scope}`, "scope"]];
     if (this.request.checks.some((check) => check.result.state === "ask" && surfaceFamilyMembers(surfaceFamilyOf(check.surface)))) choices.push([`Yes for this ${scope} · read + write`, "both"]);
-    return [...choices, [`Always · ${this.destination === "project" ? "this directory" : "global"} · ${safeText(this.pattern.getValue())}`, "always"], ["No", "no"], ["No, and say why", "reason"]];
+    return [...choices, [`Always · ${this.destination === "project" ? "this directory" : "global"} · ${safeText(this.pattern.getExpandedText())}`, "always"], ["No", "no"], ["No, and say why", "reason"]];
   }
   private choose(kind: Choice) {
     if (!this.reviewable && kind !== "no" && kind !== "reason") return;
@@ -89,8 +90,8 @@ export class PermissionPrompt implements Component {
     if (!this.armed) return;
     if (matchesKey(data, Key.escape)) { this.finish({ kind: "no" }); return; }
     if (this.editing) {
-      if (matchesKey(data, Key.up) || matchesKey(data, Key.down)) { if (this.request.trusted) this.destination = this.destination === "global" ? "project" : "global"; }
-      else if (matchesKey(data, Key.enter)) { if (this.reviewable && this.pattern.getValue().trim()) this.finish({ kind: "always", scope: this.destination, pattern: this.pattern.getValue() }); }
+      if (matchesKey(data, Key.tab) || matchesKey(data, Key.shift("tab"))) { if (this.request.trusted) this.destination = this.destination === "global" ? "project" : "global"; }
+      else if (matchesKey(data, Key.enter)) { if (this.reviewable && this.pattern.getExpandedText().trim()) this.finish({ kind: "always", scope: this.destination, pattern: this.pattern.getExpandedText() }); }
       else this.pattern.handleInput(data);
       return;
     }
@@ -117,7 +118,7 @@ export class PermissionPrompt implements Component {
     if (this.now() - this.shown < ARM_MS || this.editing) return { handled: true };
     if (event.type === "wheel") this.scroll(event.wheelDelta ?? 0);
     else if (event.type === "click" && event.button === "left" && event.y >= this.optionY && event.y < this.optionY + this.optionCount) {
-      this.selected = this.optionStart + event.y - this.optionY; this.handleInput("\r");
+      this.selected = this.optionStart + Math.floor((event.y - this.optionY) / 3); this.handleInput("\r");
     }
     return { handled: true };
   }
@@ -145,33 +146,36 @@ export class PermissionPrompt implements Component {
         ...wrap(p.fg("dim", safeText(JSON.stringify(req.input, null, 2))), w).map((line) => ` ${line}`));
     }
     if (this.editing) {
-      this.reviewable = height >= 7; this.pattern.focused = this.focused;
       const surface = req.checks.find((check) => check.result.state === "ask")?.surface ?? req.tool;
-      const lines = [...head, ...wrap(p.fg("muted", `Always saves ${safeText(surface)}; other boundaries still apply.`), w),
+      const prefix = [...head, ...wrap(p.fg("muted", `Always saves ${safeText(surface)}; other boundaries still apply.`), w),
         ...wrap(p.fg("dim", safeText(req.destinations?.[this.destination] ?? this.destination)), w),
-        ` ${p.fg("accent", `Save in: ${this.destination === "project" ? "this directory" : "global"}`)}`, ...this.pattern.render(w).map((line) => ` ${line}`), "",
-        ...wrap(p.fg("dim", this.now() - this.shown < ARM_MS ? "a moment…" : "↑↓ destination · type pattern · Enter save · Esc no"), w)];
-      return lines.map((line) => fitTo(line, width));
+        ` ${p.fg("accent", `Save in: ${this.destination === "project" ? "this directory" : "global"}`)}`];
+      const hint = wrap(p.fg("dim", "Tab destination · arrows edit · Shift+Enter new line · Enter save · Esc no"), w);
+      const fieldRows = height - prefix.length - hint.length - 1;
+      this.reviewable = fieldRows >= 3;
+      if (!this.reviewable) return [...head, p.fg("dim", "Resize to review · Esc no")].slice(0, height).map((line) => fitTo(line, width));
+      return [...prefix, ...inputField(this.theme, this.pattern, w, this.focused, "", fieldRows).map((line) => ` ${line}`), "", ...hint].map((line) => fitTo(line, width));
     }
     const choices = this.choices();
     // Paint controls immediately. Arming guards INPUT only; it must not make the
     // buttons or layout appear in a second render half a second after the request.
     const foot = this.confirming ? `Press ${this.confirming} again to confirm · any other key cancels confirmation` : "";
-    const available = Math.min(choices.length, Math.max(1, height - head.length - 3));
+    const available = Math.min(choices.length, Math.max(0, Math.floor((height - head.length - 3) / 3)));
     this.optionStart = Math.max(0, Math.min(this.selected - available + 1, choices.length - available));
     const visible = choices.slice(this.optionStart, this.optionStart + available);
-    const rows = Math.min(body.length, Math.max(0, height - head.length - visible.length - 2));
-    this.reviewable = rows > 0;
-    this.end = Math.max(0, body.length - rows); this.top = Math.min(this.top, this.end); this.bodyRows = rows;
-    this.scrollbar.update(body.length, rows, this.redraw);
-    const middle = rows ? scrolling(body, this.top, rows, width, (text) => p.fg("accent", text), (text) => p.fg("dim", text), this.scrollbar.visible) : [];
-    this.optionY = head.length + middle.length + 1; this.optionCount = visible.length;
-    return [...head, ...middle, "", ...visible.map(([label], i) => ` ${chip({ p }, label, i + this.optionStart === this.selected)}`), p.fg("dim", this.reviewable ? foot : "Resize to review · Esc no")].map((line) => fitTo(line, width));
+    const rows = Math.min(body.length, Math.max(0, height - head.length - visible.length * 3 - 2));
+    this.reviewable = rows > 0 && available > 0;
+    const state = { top: this.top, end: this.end, rows: this.bodyRows };
+    const middle = contentViewport(p, body, width, rows, state, { bar: this.scrollbar, redraw: this.redraw });
+    this.top = state.top; this.end = state.end; this.bodyRows = state.rows;
+    this.optionY = head.length + middle.length + 1; this.optionCount = visible.length * 3;
+    const buttons = visible.flatMap(([label], i) => p.control([fitTo(label, Math.max(1, w - 4))], Math.max(3, w), false, i + this.optionStart === this.selected).map((line) => ` ${line}`));
+    return [...head, ...middle, "", ...buttons, p.fg("dim", this.reviewable && available ? foot : "Resize to review · Esc no")].slice(0, height).map((line) => fitTo(line, width));
   }
   render(width: number): string[] { return this.renderContent(width, 24); }
 }
 
-export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, request: PermissionRequest, overlay: boolean, signal?: AbortSignal, onRendered?: () => void): Promise<PermissionAnswer> {
+export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, request: PermissionRequest, overlay: boolean, signal?: AbortSignal, onRendered?: () => void, maxHeight?: () => number | undefined): Promise<PermissionAnswer> {
   signal?.throwIfAborted();
   if (!ctx.hasUI) return { kind: "no" };
   if (ctx.mode !== "tui") {
@@ -190,7 +194,7 @@ export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, req
     const finish = (answer: PermissionAnswer) => { if (ended) return; ended = true; clearTimeout(arm); activity(); component.dispose(); signal?.removeEventListener("abort", abort); done(answer); };
     const abort = () => finish({ kind: "no" });
     let arm = setTimeout(() => tui.requestRender(), ARM_MS);
-    const component = new PermissionPrompt(request, theme, finish, Date.now, () => { if (!ended) tui.requestRender(); }, activity);
+    const component = new PermissionPrompt(request, tui, theme, finish, Date.now, () => { if (!ended) tui.requestRender(); }, activity), view = viewportState();
     if (request.options?.promptTimeoutMs !== undefined) deadline = setTimeout(() => finish({ kind: "timeout" }), request.options.promptTimeoutMs);
     const notice = safeText(`Session ${ctx.sessionManager.getSessionId().slice(0, 8)}: ${request.tool}`).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 140);
     for (const channel of new Set(request.options?.promptNotifications ?? [])) tui.terminal.write(channel === "bell" ? "\x07" : channel === "osc9" ? `\x1b]9;${notice}\x07` : `\x1b]777;notify;Pi permission;${notice}\x07`);
@@ -199,9 +203,11 @@ export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, req
     return { get focused() { return component.focused; }, set focused(value: boolean) { component.focused = value; },
       invalidate: () => component.invalidate(), handleInput(data) { component.handleInput(data); redraw(); }, handleMouse(event) { const result = component.handleMouse({ ...event, y: event.y - 1 }); redraw(); return result; }, render(width) {
       const border = theme.getThinkingBorderColor(pi.getThinkingLevel())("─".repeat(width));
-      const lines = component.renderContent(overlay ? Math.max(1, width - 2) : width, Math.max(1, Math.floor(tui.terminal.rows * .8) - 2));
+      const height = Math.min(Math.floor(tui.terminal.rows * .8), overlay ? maxHeight?.() ?? Infinity : Infinity);
+      const lines = component.renderContent(overlay ? Math.max(1, width - 2) : width, Math.max(1, height - 2));
       const p = painter(theme, true);
-      const output = overlay ? p.box(lines, width, lines.length + 2, { tone: "accent" }).map((line) => p.modal(line, width)) : [border, ...lines, border];
+      const body = new Sheet(); body.add(lines);
+      const output = overlay ? modalViewport(p, modalBox(p, body, width, { title: " Permission " }), width, height, view).lines : [border, ...lines, border];
       if (!rendered) { rendered = true; onRendered?.(); }
       return output;
     } };

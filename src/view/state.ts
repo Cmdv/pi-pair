@@ -1,6 +1,6 @@
 /** The view's state, separate from plans and work. No plan content is kept here. */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import type { Editor, Input, ScrollView } from "@earendil-works/pi-tui";
+import type { Editor, ScrollView } from "@earendil-works/pi-tui";
 import type { Answers, Question } from "../ask.ts";
 import type { LessonTarget, Shell } from "../shell.ts";
 import { entryOf, loadPlan, snapshot, type Entry } from "../core/runtime-store.ts";
@@ -8,24 +8,37 @@ import type { Home, Place, Route } from "./routing.ts";
 import type { Paint } from "./paint.ts";
 import type { Scrollbar } from "./scrollbar.ts";
 
-export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; reading?: boolean; scroll?: string };
-export type ChatSelection = { key: string; scroll: string; x: number; y: number; w: number; h: number; top: number; lines: string[] };
+export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; reading?: boolean; scroll?: string;
+	/** The open row of a panel's list (the open task or card): moving into that panel lands here. */ current?: boolean;
+	/** Choices in one logical row, even when they wrap onto several lines. */ row?: string };
+/** A part of Pair's screen that Pi's native text selection keeps to: a drag, double or triple click there copies only
+ * its own text. `lines` is the whole scrollable text (`count` rows; read only when a selection needs it), `top` the first
+ * row shown, `inset` columns at its left that hold no text. */
+export type TextArea = { key: string; scroll: string; x: number; y: number; w: number; h: number; top: number; count: number; readonly lines: string[]; inset: number };
+/** A text area whose copy text is made only when a selection reads it, not on every frame. */
+export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[], copy: (line: string, row: number) => string): TextArea {
+	let made: string[] | undefined;
+	return { ...area, count: rows.length, get lines() { return made ??= rows.map(copy); } };
+}
 export type Filter = { query: string; typing: boolean };
-export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void };
-export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number; profileScope?: "work" | "defaults" };
+/** The model's questions. With `save` (a Plan task's saved questions) each answer is kept as soon as it is picked and the modal walks on to the next open one; without it (a live pair_ask) the whole set goes back together from Send. */
+export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void; save?: (index: number, answer: NonNullable<Answers[number]>) => void };
+export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number; rowSel?: Record<string, string> };
 export type Modal = (Ask
 	| OptionsModal
 	| import("./work-setup.ts").WorkSetup
+	| import("./review.ts").Review
 	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; keys?: Record<string, string>; options: [string, () => unknown][]; close?: () => void }
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../permissions/config/store.ts").PermissionRule) => unknown }
-	| { kind: "form"; name: Input; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
-	| { kind: "keys"; here: [string, string][] }) & { returnOptions?: OptionsModal };
+	| { kind: "form"; name: Editor; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
+	| { kind: "keys"; here: [string, string][] }) & { returnOptions?: OptionsModal; rowSel?: Record<string, string>; controlsRect?: Rect[] };
 export type State = {
 	/** Browsed identities never replace Shell.subject or its captured requests. */
 	routes?: { plan?: Extract<Route, { kind: "plan" }>; work?: Extract<Route, { kind: "work" }> };
-	workFilter?: "all" | "on" | "off";
+	workFilter?: "all" | "open" | "finished";
+	workLearningFilter?: "all" | "on" | "off";
 	place: Place; task?: string; workTask?: true; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
 	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; scrollbars: Record<string, Scrollbar>; filters: Partial<Record<Place, Filter>>;
 	/** Chat message focus is separate from the last selected task/footer control. */
@@ -33,23 +46,35 @@ export type State = {
 	/** Chat uses Pi's mounted viewport, not Pair's transcript renderer. */
 	nativeChat?: boolean;
 	chatMessage?: Record<string, string>;
-	/** Learning's Show/Hide conversation, once chosen, for every Learning page until Pair is left or reloaded. */ learnChat?: boolean;
+	/** Learning's conversation opened or folded with ], once chosen, for every Learning page until Pair is left or reloaded. */ learnChat?: boolean;
+	/** A step's card list folded to a rail of numbers ([), for every step until Pair is left or reloaded. */ foldCards?: boolean;
+	/** Work's cards panel opened or folded with ], once chosen, until Pair is left or reloaded. */ workPanel?: boolean;
+	/** Arrow focus sits in Work's cards panel rather than the conversation. */ inPanel?: boolean;
+	/** Work's open request of cards, and the card read in it. */ workCards?: { group: string; card?: string };
+	/** One owned, read-only preview controller for the visible handback's files. */ changes?: { group: string; model: import("./review.ts").Review; passive?: boolean };
+	/** Selected handback, separate from its disposable preview controller. */ changesSelected?: string;
+	/** Present a new handback once without moving keyboard focus. */ changesSeen?: string;
+	/** The handback whose description is expanded; its files stay visible either way. */ changesDescription?: string;
+	/** Plan task questions answered since Pair last folded answers into the task (`plan:task` → question ids): the fold's message lists them all. */ answered?: Record<string, string[]>;
+	/** A Plan's and its tasks' conversation opened or folded with ] (until chosen, open once something was said), until Pair is left or reloaded. */ planChat?: boolean;
+	/** Each panel's last place (`place|lane|scroll` → rect id): arrows moving back into a panel return there. */ panelSel?: Record<string, string>;
+	/** Each index page's last choice within a logical filter row. */ rowSel?: Partial<Record<Place, Record<string, string>>>;
+	/** A Plan task's list of the Plan's tasks folded to a rail of numbers ([), until Pair is left or reloaded. */ foldTasks?: boolean;
+	/** Where a card's conversation was scrolled when it folded on a screen too narrow for card and conversation side by side. */ talkScroll?: { card: string; top?: number; end?: number };
+	/** The newest message of each card's conversation the user has seen open; a newer reply marks the folded conversation. */ seenTalk?: Record<string, number>;
 	/** Where each Learning card was scrolled to, at the width it was read; another width starts at the top. */ cardScroll?: Record<string, { top: number; w: number }>;
-	/** The current virtual conversation, exposed to Pi's native mouse selection. */
-	chatSelection?: ChatSelection;
+	/** This frame's selectable parts (each lane, or only the open dialog's text), exposed to Pi's native mouse selection. */
+	textAreas?: TextArea[];
 	/** Bring the cursor into view after navigation, not while the user scrolls to read. */
 	reveal?: boolean;
 	/** A user key/wheel may reveal an offscreen control; layout/follow changes must not flash bars. */
 	userScroll?: boolean;
 	error?: { text: string; prompt: boolean; top: number; end: number };
 	highlightError?: string;
-	notesMode?: "open" | "all"; noteId?: string; /** The task page remembers each zone's selection across Tab. */ zones?: Record<string, string>;
+	/** The task page remembers each zone's selection across Tab. */ zones?: Record<string, string>;
 	/** Learn/Build choices made while reviewing a proposed route, kept until it is accepted. */ routeFocus?: Record<string, "learn" | "build">;
 	/** Learning's open step and card for a task, and a question choice not yet submitted. */ lesson?: { task?: string; step?: string; card?: string; choice?: string; target?: LessonTarget };
-	/** Notes are a detour: returning restores the source page and its reading position. */
-	notesReturn?: { place: Place; came?: Place; scroll: Record<string, number>; chatFocus?: "main" | "side" };
-	noteViewport?: { id: string; view: ScrollView; end: number };
-	modal?: Modal; modalSel: number; pending?: { label: string; submit: (text: string) => unknown; cancel?: () => void; literal?: boolean };
+	modal?: Modal; modalSel: number;
 	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>; legend: [string, string][];
 	permissionScope?: import("../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
@@ -59,17 +84,23 @@ export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void;
-	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; note(action: string, id?: string): void;
-	notes(mode: "open" | "all", id?: string): void;
+	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void;
 	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;
+	/** Opens the cards one Work request left, on one card or the first still to do. */ cards(group: string, card?: string): void;
+	/** Selects a handback, or toggles the selected handback's description without hiding its files. */ changes(id: string): void;
+	/** Folds or unfolds a step's card list ([) or its conversation (]); `show` opens the conversation without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;
 	profile(profile: import("../core/settings.ts").Profile, target: import("./profile.ts").ProfileTarget): void;
 };
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" }> => modal?.kind === "list" || modal?.kind === "rules";
-export const PLACES: [Place, string][] = [["home", "Home"], ["plan", "Plans"], ["work", "Work"], ["talk", "Chat"], ["options", "Options"]];
-export const PARENT: Partial<Record<Place, Place>> = { task: "plan", notes: "work", learn: "work" };
+/** Pair's top-level places: name, key and, where it differs from the name, the tab's text. Pi's own chat is the π tab, typed with
+ * ⌥P on a Mac; Alt+P works too, since p opens Plans and i writes in Pi's prompt. */
+export const PLACES: [Place, string, string, string?][] = [["home", "Home", "h"], ["plan", "Plans", "p"], ["work", "Work", "w"], ["talk", "Pi", "π", "π"], ["options", "Options", "o"]];
+/** How to type the π tab's key here, for the Keys list. */
+export const PI_KEY = process.platform === "darwin" ? "π (⌥P)" : "Alt+P";
+export const PARENT: Partial<Record<Place, Place>> = { task: "plan", learn: "work" };
 export const filterOf = (s: State) => s.filters[s.place] ??= { query: "", typing: false };
 export const isOn = (c: Ctx, id: string) => c.s.modal?.kind === "options" ? c.s.sel.options === id : !c.s.modal && !c.s.chatFocus && c.s.sel[c.s.place] === id;
-export const routeOf = (c: Pick<Ctx, "s">) => c.s.place === "plan" || c.s.place === "task" ? c.s.routes?.plan : ["work", "learn", "notes"].includes(c.s.place) ? c.s.routes?.work : undefined;
+export const routeOf = (c: Pick<Ctx, "s">) => c.s.place === "plan" || c.s.place === "task" ? c.s.routes?.plan : ["work", "learn"].includes(c.s.place) ? c.s.routes?.work : undefined;
 export const subjectOf = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const route = routeOf(c); return route ? entryOf(c.ctx.cwd, route.kind === "plan" ? route.planId : route.workId) : c.shell.entry(c.ctx.cwd); };
 export const ownsView = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const item = subjectOf(c), route = routeOf(c); return !!item && item.id === c.shell.subject && (route?.kind !== "work" || snapshot(c.ctx.cwd)?.works[item.id]?.selectedContextId === route.contextId); };
 export const planOf = (c: Ctx) => { const item = subjectOf(c); if (!item?.planId) throw new Error("Choose an existing Plan."); return loadPlan(c.ctx.cwd, item.planId); };

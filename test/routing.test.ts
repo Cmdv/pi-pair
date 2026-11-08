@@ -8,16 +8,16 @@ test("a message's home is fixed from its page; lists, Options and Chat belong to
 	assert.deepEqual(homeOf(at), { key: "task:4", label: "Task 4 · Check questions", place: "task" });
 	for (const place of ["home", "options", "talk"] as const) assert.equal(homeOf({ ...at, place }), TALK);
 	for (const place of ["plan", "work", "learn"] as const) assert.equal(homeOf({ ...at, place, listing: true }), TALK);
-	assert.equal(homeOf({ ...at, place: "notes", subject: { ...at.subject!, kind: "work" } }).key, "work");
+	const card = homeOf({ ...at, place: "work", card: { id: "c1", label: "Card 1 · Why" }, subject: { ...at.subject!, kind: "work" } });
+	assert.deepEqual([card.key, card.label, card.card], ["work", "Ask about Card 1 · Why", "c1"], "a card's question goes to the Work, tagged with its card");
 	for (const place of ["plan", "task"] as const) assert.equal(homeOf({ ...at, place, subject: { ...at.subject!, kind: "work" } }), TALK, "attached plans are read only");
 	assert.equal(homeOf({ ...at, place: "plan" }).key, "plan");
 	assert.equal(homeOf({ ...at, place: "learn", subject: { ...at.subject!, kind: "work", learning: true } }).key, "learn");
 	assert.equal(sendsTo(at, "/model"), "Pi (a command)");
 	assert.equal(sendsTo(at, "a reply", "Answer Q1"), "Answer Q1");
-	assert.equal(sendsTo({ place: "home" }, "hello"), "Chat (opens it)");
+	assert.equal(sendsTo({ place: "home" }, "hello"), "Pi (opens it)");
 	assert.equal(homeOf({ ...at, subject: { ...at.subject!, open: false } }), TALK);
 	assert.equal(homeOf({ ...at, place: "plan", subject: { ...at.subject!, open: false } }), TALK);
-	assert.equal(pageKey("notes"), "work");
 	assert.equal(unreadPlace(new Set(["task:4"]), "plan"), true);
 	assert.equal(unreadPlace(new Set(["task:4"]), "work"), false);
 });
@@ -27,6 +27,7 @@ test("captured homes include Work/context identity and previews cannot borrow im
 	const a = homeOf({ place: "learn", subject, contextId: "context-A" });
 	assert.deepEqual(a, { key: "learn", label: "Learning · Same title", place: "learn", subject: "work-A", contextId: "context-A" });
 	assert.equal(homeOf({ place: "learn", subject: { ...subject, id: "work-B" }, contextId: "context-B", preview: true }), TALK);
+	assert.equal(homeOf({ place: "learn", subject: { ...subject, open: false }, contextId: "context-A" }).key, "learn", "finished Work retains its learning conversation");
 	const queue = new Queue(); queue.push({ home: a, label: "A only", run() {} });
 	assert.deepEqual(queue.next()!.home, a);
 	assert.equal(homeOf({ place: "task", subject: { id: "plan-B", title: "Canonical", kind: "plan", onPlan: true }, task: { id: "1", name: "Shared" }, preview: true }), TALK);

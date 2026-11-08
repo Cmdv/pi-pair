@@ -1,15 +1,17 @@
 /** Pi lifecycle wiring. Permissions owns all authorization; the view owns navigation and Shell owns requests. */
 import { realpathSync } from "node:fs";
 import { relative } from "node:path";
+import { setImmediate as yieldToRender } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { withLineCount } from "./lines.ts";
-import { contentText } from "./core/conversation.ts";
+import { contentText, type Said } from "./core/conversation.ts";
+import { painting } from "./core/runtime-store.ts";
 import { registerCommand } from "./command.ts";
 import { within } from "./effects.ts";
 import { landing } from "./permissions/path/target.ts";
 import { brief, RULES } from "./prompt.ts";
-import { BRIEF, CONTRACT, ENTRY, Shell } from "./shell.ts";
-import type { Run } from "./run.ts";
+import { BRIEF, CONTRACT, ENTRY, Shell, heard, planHome } from "./shell.ts";
+import type { Run, Scope } from "./run.ts";
 import { registerTools } from "./tools.ts";
 import { Permissions } from "./permissions/index.ts";
 import { previewProposal } from "./permissions/proposal.ts";
@@ -18,21 +20,27 @@ import { TALK, type Home } from "./view/routing.ts";
 import { nativeChat } from "./permissions/authority.ts";
 import pkg from "../package.json" with { type: "json" };
 
+const sameDestination = (a: Scope, b?: Scope) => (["subject", "workId", "contextId", "planId", "task"] as const).every((key) => a[key] === b?.[key]);
+
 export default function (pi: ExtensionAPI) {
 	pi.registerFlag("pair", { description: "Open Pair on terminal startup", type: "boolean", default: false });
 	const shell = new Shell(pi), permissions = new Permissions(pi, shell);
 	const enableTools = registerTools(pi, shell, permissions);
 	let startingUser: number | undefined;
+	const inputs = new WeakMap<Run, Said>(); // Display reconciliation only, never request authority.
+	let inputAdmission: Promise<void> | undefined;
 	const sync = permissions.sync.bind(permissions);
 	const view = createView(pi, shell, sync, permissions, startPair);
-	permissions.connect({ input: view.promptInput, preview: (_ctx, proposal, task, signal) => previewProposal(shell.editor, proposal, task, signal) });
+	permissions.connect({ input: view.promptInput, preview: (_ctx, proposal, task, signal) => previewProposal(shell.editor, proposal, task, signal), maxHeight: view.dialogHeight });
 	registerCommand(pi, view, stopPair);
 	let otherPermissions = false;
 	/** The profile a request runs under: a switch to You drive applies at once, a switch to Model drives from the next request. */
 	const settingsFor = (ctx: ExtensionContext, run: Run) => { const live = shell.settings(ctx.cwd); return { ...live, driver: live.driver === "user" ? "user" as const : run.settings.driver }; };
 	/** A Work conversation (Work or Learn, per task) the session already holds from an earlier brief, unless Pi compacted it away. */
-	const talkOf = (run: Run) => run.scope.workId && (run.home.key === "work" || run.home.key === "learn") ? `${run.scope.workId}:${run.home.key}:${run.scope.task ?? ""}` : undefined;
-	const told = (ctx: ExtensionContext, talk?: string) => !!talk && ctx.sessionManager.buildContextEntries().some((entry) => entry.type === "custom_message" && entry.customType === BRIEF && (entry.details as { talk?: string } | undefined)?.talk === talk);
+	/** One saved conversation: a Work's mode and task, or a Plan's whole or task discussion. Its saved messages go to the model once per Pi session. */
+	const talkOf = (run: Run) => run.scope.workId && (run.home.key === "work" || run.home.key === "learn") ? `${run.scope.workId}:${run.home.key}:${run.scope.task ?? ""}`
+		: !run.scope.workId && run.scope.planId && planHome(run.home.key) ? `${run.scope.planId}:${run.home.key}:${run.scope.task ?? ""}` : undefined;
+	const told = (ctx: ExtensionContext, talk?: string) => !!talk && heard(ctx.sessionManager.buildContextEntries(), talk);
 	/** Written once as a request starts and kept in the session after its message, so every later call reuses the cache instead of paying for it again. */
 	function writeBrief(ctx: ExtensionContext, run: Run) {
 		const talk = talkOf(run);
@@ -95,17 +103,46 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("input", async (event, ctx) => {
 		if (!shell.active) return;
-		if (event.source !== "extension" && view.typed(event.text)) return { action: "handled" as const };
+		if (event.source !== "extension" && view.typed()) return { action: "handled" as const };
 		const queued = shell.nextInput; shell.nextInput = undefined;
-		const target: Home = queued?.home ?? (shell.on ? view.home() : TALK);
+		const target: Home = queued?.home ?? painting(() => shell.on ? view.home() : TALK);
 		if (!shell.on && !queued) { shell.route(TALK); return; }
-		const purpose = queued?.purpose ?? shell.purposeFor(ctx.cwd, target), scope = queued?.scope ?? shell.scopeFor(ctx.cwd, target, purpose);
+		const generation = shell.generation, previous = inputAdmission;
+		let release!: () => void;
+		const admission = inputAdmission = new Promise<void>((resolve) => { release = resolve; });
+		let input: Said | undefined, run = queued;
 		try {
-			const run = queued ?? await shell.newRun(ctx.cwd, event.text, target, purpose, scope);
-			if (shell.refusal(ctx.cwd, run)) throw new Error(shell.refusal(ctx.cwd, run));
-			if (!ctx.isIdle() || shell.runs.pending.some((pending) => pending !== run && pending.open && !pending.queued)) { shell.queueInput(event.text, run, event.images); view.sent(target, true); return { action: "handled" as const }; }
+			if (!previous && ctx.isIdle() && !shell.runs.pending.some((pending) => pending !== queued && pending.open && !pending.queued)) {
+				// A presentation may choose where an echo is painted, never authorize the request below.
+				const display = queued?.scope ?? painting(() => shell.scopeFor(ctx.cwd, target, shell.purposeFor(ctx.cwd, target)));
+				input = shell.conversation.submit(event.text + (event.images?.length ? "\n[image]" : ""), target, display);
+				view.sent(target, true);
+				await yieldToRender(); // Let the requested frame paint before synchronous repository work.
+				if (!shell.active || generation !== shell.generation) throw new Error("The session changed before this message could be sent.");
+			}
+			const purpose = queued?.purpose ?? shell.purposeFor(ctx.cwd, target), scope = queued?.scope ?? shell.scopeFor(ctx.cwd, target, purpose);
+			const displayedScope = input?.scope;
+			if (input && !sameDestination(scope, displayedScope)) throw new Error("The message's destination changed. Send it again from the intended conversation.");
+			// Serial admission also covers rapid submits while the first echo is yielding its frame.
+			if (previous) {
+				await previous;
+				const current = !queued && shell.scopeFor(ctx.cwd, target, purpose);
+				if (current && !sameDestination(current, scope)) throw new Error("The message's destination changed. Send it again from the intended conversation.");
+			}
+			if (!shell.active || generation !== shell.generation) throw new Error("The session changed before this message could be sent.");
+			run ??= await shell.newRun(ctx.cwd, event.text, target, purpose, scope);
+			const why = shell.refusal(ctx.cwd, run); if (why) throw new Error(why);
+			if (!ctx.isIdle() || shell.runs.pending.some((pending) => pending !== run && pending.open && !pending.queued)) {
+				if (input) shell.conversation.discard(input);
+				shell.queueInput(event.text, run, event.images); view.sent(target, true); return { action: "handled" as const };
+			}
+			if (input) { shell.conversation.identify(input, `${run.historyId}:request`); input.scope = run.scope; inputs.set(run, input); }
 			run.queued = false; shell.route(target, run.scope); view.sent(target, true); sync(ctx);
-		} catch (error) { view.error(error); return { action: "handled" as const }; }
+		} catch (error) {
+			if (input) input.delivery = "failed";
+			if (run) { run.close(); shell.runs.pending = shell.runs.pending.filter((pending) => pending !== run); }
+			view.error(error); return { action: "handled" as const };
+		} finally { release(); if (inputAdmission === admission) inputAdmission = undefined; }
 	});
 	pi.on("message_start", async (event, ctx) => {
 		if (!shell.active) return;
@@ -114,13 +151,18 @@ export default function (pi: ExtensionAPI) {
 		const id = message.role === "custom" ? (message.details as { run?: number } | undefined)?.run : startingUser;
 		if (message.role === "user") startingUser = undefined;
 		const run = shell.runs.deliver({ id, text: "content" in message ? contentText(message.content) : "" });
-		if (run) run.entry = message.timestamp;
+		if (run) {
+			run.entry = message.timestamp;
+			const input = inputs.get(run);
+			if (input) { input.delivery = "received"; input.text = contentText(message.content); input.time = message.timestamp; shell.changed(); }
+		}
 		shell.runs.serve(run); shell.conversation.scope = run?.scope; if (run) await shell.delivered(ctx, run); sync(ctx);
 	});
 	pi.on("message_update", (event) => { if (shell.active) { shell.conversation.update(event.message); shell.changed(); } });
 	pi.on("message_end", async (event, ctx) => {
 		if (!shell.active) return;
-		shell.conversation.end(event.message);
+		const input = event.message.role === "user" && shell.runs.serving ? inputs.get(shell.runs.serving) : undefined;
+		shell.conversation.end(event.message, input?.id);
 		await shell.captureMessage(ctx.cwd, event.message);
 		if (event.message.role === "assistant") {
 			for (const part of event.message.content) if (part.type === "toolCall") shell.runs.bind(part.id);

@@ -76,7 +76,12 @@
     (pi-pair root)
     (should (= setups 0))
     (should (= launches 2))
-    (should (= listeners 2))))
+    (should (= listeners 2))
+    (dolist (buffer terminals)
+      (with-current-buffer buffer
+        (should-not display-line-numbers)
+        (should-not line-number-mode)
+        (should-not column-number-mode)))))
 
 (ert-deftest pi-pair-setup-missing-module-finishes-before-resources-and-second-launch ()
   (pi-pair-test-with-setup

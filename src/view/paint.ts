@@ -6,11 +6,32 @@ import { paletteFor } from "./palette.ts";
 export type Tone = "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription";
 export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
+/** Short dashed rules: terminal cells are taller than wide, so use more vertical segments. */
+export const DIVIDER = "┆";
+export const rule = (width: number) => "╌".repeat(Math.max(0, width));
 export const WAVE = ["▁▃▅", "▃▅▇", "▅▇▅", "▇▅▃", "▅▃▁", "▃▁▃"];
 export const wave = (frame: number): string => WAVE[frame % WAVE.length];
 export const W = visibleWidth;
 export const safeText = (text: string) => stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
-export const fitTo = (text: string, width: number) => { const cut = truncateToWidth(text.replace(/[\t\r\n]+/g, " "), Math.max(0, width)); return cut + " ".repeat(Math.max(0, width - W(cut))); };
+// A windowed conversation reuses ANSI rows, but its lane, cursor and outer frame each
+// fit them again. Cache by exact text + width (including all theme/control sequences),
+// not by a message or workspace identity. Bound both entries and retained characters.
+const fitted = new Map<string, string>();
+let fittedChars = 0;
+export function fitTo(text: string, width: number): string {
+	const key = `${width}:${text}`, prior = fitted.get(key);
+	if (prior !== undefined) { fitted.delete(key); fitted.set(key, prior); return prior; }
+	const cut = truncateToWidth(text.replace(/[\t\r\n]+/g, " "), Math.max(0, width));
+	const result = cut + " ".repeat(Math.max(0, width - W(cut))), size = key.length + result.length;
+	if (size <= 65536) {
+		fitted.set(key, result); fittedChars += size;
+		while (fitted.size > 512 || fittedChars > 1_048_576) {
+			const [old, value] = fitted.entries().next().value!;
+			fittedChars -= old.length + value.length; fitted.delete(old);
+		}
+	}
+	return result;
+}
 export const spread = (left: string, right: string, width: number) => W(left) + W(right) + 1 <= width ? left + " ".repeat(width - W(left) - W(right)) + right : fitTo(left, width);
 export const height = (lines: string[], rows: number) => [...lines.slice(0, rows), ...Array(Math.max(0, rows - lines.length)).fill("")];
 export const wrap = (text: string, width: number) => text ? wrapTextWithAnsi(text, Math.max(1, width)) : [""];
@@ -19,7 +40,7 @@ const ORANGE = rgbColor(232, 151, 64);
 
 /** Fill padding and background resets, without replacing a child's selection/diff background. */
 function fillBackground(text: string, width: number, at: (column: number) => string): string {
-	let out = "", column = 0, childBg = false;
+	let out = "", column = 0, childBg = false, applied: string | undefined;
 	// Keep OSC links and APC cursor markers intact while filling padding.
 	for (const part of fitTo(text, width).split(/(\x1b(?:\]|_)[\s\S]*?(?:\x07|\x1b\\)|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e])/)) {
 		if (part.startsWith("\x1b")) {
@@ -27,13 +48,21 @@ function fillBackground(text: string, width: number, at: (column: number) => str
 			const codes = part.slice(2, -1).split(";").map(Number);
 			for (let i = 0; i < codes.length; i++) {
 				const code = codes[i];
-				if (code === 48 || code === 38) { if (code === 48) childBg = true; i += codes[i + 1] === 2 ? 4 : 2; }
-				else if (code === 0 || code === 49) childBg = false;
-				else if (code >= 40 && code <= 47 || code >= 100 && code <= 107) childBg = true;
+				if (code === 48 || code === 38) { if (code === 48) { childBg = true; applied = undefined; } i += codes[i + 1] === 2 ? 4 : 2; }
+				else if (code === 0 || code === 49) { childBg = false; applied = undefined; }
+				else if (code >= 40 && code <= 47 || code >= 100 && code <= 107) { childBg = true; applied = undefined; }
 			}
 			out += part; continue;
 		}
-		for (const ch of part) { out += (childBg ? "" : at(column)) + ch; column += W(ch); }
+		for (const ch of part) {
+			// Solid surfaces need one background command, not one per character. Keep
+			// gradient transitions and reapply after a child's explicit background reset.
+			if (!childBg) {
+				const background = at(column);
+				if (background !== applied) { out += background; applied = background; }
+			}
+			out += ch; column += W(ch);
+		}
 	}
 	return out + "\x1b[49m";
 }
@@ -41,7 +70,10 @@ function fillBackground(text: string, width: number, at: (column: number) => str
 export type Paint = ReturnType<typeof painter>;
 export function painter(theme: Theme, active: boolean) {
 	const mode = theme.getColorMode(), palette = paletteFor(theme);
-	const surface = (text: string, width: number, background = palette.surface) => fillBackground(text, width, () => backgroundAnsi(background, mode));
+	const surface = (text: string, width: number, background = palette.surface) => {
+		const ansi = backgroundAnsi(background, mode);
+		return fillBackground(text, width, () => ansi);
+	};
 	const fg = (tone: Tone | "border" | "borderAccent" | "borderMuted", text: string) => {
 		if (!active) return theme.fg("dim", text);
 		if (tone === "notice") return theme.style(text, { fg: ORANGE });
@@ -84,7 +116,7 @@ export function painter(theme: Theme, active: boolean) {
 		/** A band of WIDTH columns whose background fades from one colour to another, with TEXT written over it. */
 		band: (text: string, width: number, from: Parameters<typeof mix>[0], to: Parameters<typeof mix>[0]) => active
 			? fillBackground(text, width, (column) => backgroundAnsi(mix(from, to, column / Math.max(1, width - 1)), mode)) : fitTo(text, width),
-		/** Neutral filled surfaces preserve nested message, note and diff colours. */
+		/** Neutral filled surfaces preserve nested message, card and diff colours. */
 		surface, modal: surface,
 		meter: (value: number, total: number, width: number) => {
 			const full = Math.round((value / Math.max(1, total)) * width);

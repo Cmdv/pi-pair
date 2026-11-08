@@ -37,7 +37,9 @@ test("thinking, replying and preparing are transient generic descriptions, not p
 	log.update(assistant(Array.from({ length: 6 }, () => ({ type: "thinking", thinking: "Private reasoning" }))));
 	assert.equal(log.activity(work)?.text, "Thinking…"); assert.equal(log.page("work").length, 1);
 	log.update(assistant([{ type: "text", text: "Public reply" }])); assert.equal(log.activity(work)?.text, "Replying…");
-	log.update(assistant([call("save", "pair_plan_write", { op: "task" })])); assert.match(log.activity(work)!.text, /^Preparing · /);
+	log.update(assistant([call("save", "pair_plan_write", { op: "task" })])); assert.equal(log.activity(work)!.text, "Updating plan…");
+	log.update(assistant([call("cards", "pair_lesson", { action: "teach" })])); assert.equal(log.activity(work)!.text, "Writing cards…");
+	log.update(assistant([call("file", "write", { path: "a.ts" })])); assert.equal(log.activity(work)!.text, "Preparing · Write a.ts");
 	log.end(assistant([])); assert.equal(log.activity(work), undefined);
 	assert.equal(log.items.length, 1);
 });
@@ -64,10 +66,11 @@ function fixture() {
 	return { c, log, run };
 }
 
-test("conversation activity is sanitized and scoped to the visible work task, never a listing, pending run or Learn", () => {
+test("conversation activity is sanitized and scoped to the visible work task in either mode, never a listing or pending run", () => {
 	const { c, run } = fixture();
 	assert.equal(liveActivity(c), "Running echo hello there");
-	for (const place of ["home", "learn", "notes", "talk", "plan", "task"] as const) { c.s.place = place; assert.equal(liveActivity(c), undefined); }
+	c.s.place = "learn"; assert.equal(liveActivity(c), "Running echo hello there", "the task page in Learning shows the same activity");
+	for (const place of ["home", "talk", "plan", "task"] as const) { c.s.place = place; assert.equal(liveActivity(c), undefined); }
 	c.s.place = "work"; c.s.workTask = undefined; assert.equal(liveActivity(c), undefined);
 	c.s.workTask = true; c.s.listing.work = true; assert.equal(liveActivity(c), undefined);
 	c.s.listing.work = false; run.open = false; assert.equal(liveActivity(c), undefined);
@@ -102,7 +105,7 @@ for (const task of [false, true]) test(`real Pi shows one transient conversation
 			assert.equal(h.draw(width).filter((line) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(stripTerminalSequences(line))).length, 1);
 		}
 		h.key("h"); assert.doesNotMatch(h.text(), /Reading a.txt/, "Home never borrows the activity");
-		h.key("p"); if (h.text().includes("Browse without starting")) h.click("Flow");
+		h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
 		if (task && !h.text().includes("Task 1")) h.click("1  First"); assert.match(h.text(), /Reading a.txt/);
 	} finally { gate.release(); await running; }
 	assert.equal(h.state.workingMessage, undefined); assert.doesNotMatch(h.text(), /Reading a.txt/);
@@ -124,12 +127,12 @@ test("Work clears/restores its conversation row on navigation and native-chat de
 	assert.equal(h.state.workingMessage, undefined); assert.deepEqual(h.errors, []);
 });
 
-test("Learn retains its existing native generic status and conversation behaviour", async (t) => {
+test("Learning describes what Pair is doing, like Work, and the native status stays generic", async (t) => {
 	const h = await harness(t); await h.setSettings({ learning: "explain" });
 	h.key("l");
-	const block = h.block("release"); h.state.script = [block.step];
-	const running = h.session.prompt("Explain this"); await block.entered;
-	try { assert.equal(h.state.workingMessage, undefined); assert.match(h.text(), /working/); }
-	finally { block.release(); await running; await h.turn(); }
-	assert.deepEqual(h.errors, []);
+	const gate = waiting(); h.state.gate = async (name) => { if (name === "read") await gate.gate(); };
+	const running = h.say("Explain this", [call("look", "read", { path: "a.txt" })], [{ type: "text", text: "Explained." }]);
+	try { await gate.ready; assert.equal(h.state.workingMessage, undefined); assert.match(h.text(), /Reading a\.txt/); assert.doesNotMatch(h.nativeDock(), /Reading/); }
+	finally { gate.release(); await running; }
+	assert.doesNotMatch(h.text(), /Reading a\.txt/); assert.deepEqual(h.errors, []);
 });

@@ -7,29 +7,29 @@ import * as store from "../src/core/runtime-store.ts";
 import { learning, prepare, sibling, open, call, KEY, until, deferred } from "./fixtures/learning.ts";
 const probe = { label: "Reasoning", question: "What changes after assignment, and why?", options: ["The binding changes, not the old value", "The old value changes too"] };
 const plan = (cwd: string, id: string, task?: string, expectation: "read" | "answer" = "answer") => async () => [call("plan", "pair_lesson", { action: "plan", basis: "Use actual reasoning about bindings", evidence: reasoningFor(store.loadWork(cwd, id), task).map((e) => e.id).slice(-1), steps: [{ title: "Follow the binding", expectation }, { title: "Apply the distinction", expectation: "answer" }] })];
-const teach = [call("teach", "pair_lesson", { action: "teach", notes: [{ title: "Bindings", body: "A binding names a value; assignment changes the binding." }] })];
+const teach = [call("teach", "pair_lesson", { action: "teach", cards: [{ title: "Bindings", body: "A binding names a value; assignment changes the binding." }] })];
 for (const driver of ["user", "model"] as const) test(`Explain under ${driver} answers without gates; requested practice is optional and teaching cannot edit`, async (t) => {
 	const e = await learning(t, { driver, approach: "explain", linked: driver === "model" }), { h } = e;
 	assert.equal(h.state.contracts.length, 0); assert.equal(e.path(), undefined);
 	await h.say("Explain bindings with an example", [{ type: "text", text: "Two names may refer to one value." }]);
-	assert.equal(e.path(), undefined); assert.deepEqual(e.work().notes, {}); assert.match(h.state.contracts.at(-1)!, /without mandatory probes|no mandatory probes/);
+	assert.equal(e.path(), undefined); assert.deepEqual(e.work().cards, {}); assert.match(h.state.contracts.at(-1)!, /without mandatory probes|no mandatory probes/);
 	assert.ok(h.state.tools.at(-1)!.includes("pair_lesson")); assert.ok(!h.state.tools.at(-1)!.includes("write"));
 	await h.say("Discuss, do not implement", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: "unauthorized\n" })], []);
 	assert.ok(h.result("write")?.isError); assert.equal(h.read("a.txt"), "before\n");
 	await h.say("Now I want optional reading practice: a binding is separate from its value", plan(h.cwd, e.id, e.task, "read"), teach, []);
 	assert.equal(h.result("plan")?.isError, false); assert.equal(e.path()!.position, 0);
 	h.state.script = [teach, []]; h.key("e"); h.key("e"); await until(() => e.path()?.position === 1 && !h.session.isStreaming); await h.turn();
-	assert.deepEqual(e.work().notes, {}); assert.ok(!Object.values(e.record().evidence).some((x) => x.kind === "code" || x.kind === "question")); assert.deepEqual(h.errors, []);
+	assert.deepEqual(e.work().cards, {}); assert.ok(!Object.values(e.record().evidence).some((x) => x.kind === "code" || x.kind === "question")); assert.deepEqual(h.errors, []);
 });
 for (const driver of ["user", "model"] as const) test(`checked ${driver} begins explicitly, captures an ungraded probe and saves a code-free path`, async (t) => {
 	const e = await learning(t, { driver, linked: false }), { h } = e;
 	h.state.script = [[call("probe", "pair_ask", { purpose: "probe", questions: [probe] })], plan(h.cwd, e.id), teach, []]; h.click("Start learning", true);
 	await until(() => h.text().includes("? questions")); assert.equal(e.path(), undefined); assert.deepEqual(reasoningFor(e.work()), []);
 	h.key("?"); assert.doesNotMatch(h.text(), /recommended|KEY_|Correct\./); h.click(probe.options[0], true); h.click("Send answers", true);
-	await until(() => !!e.step()?.notes && !h.session.isStreaming); await h.turn();
+	await until(() => !!e.step()?.cards && !h.session.isStreaming); await h.turn();
 	assert.equal(h.result("plan")?.isError, false); assert.equal(e.path()!.revision, 2); assert.equal(e.path()!.position, 0);
 	assert.ok(Object.values(e.record().evidence).some((x) => x.kind === "reasoning" && e.record().history.find((v) => v.id === x.historyId)?.kind === "answer"));
-	h.key("e"); await h.turn(); assert.equal(e.path()!.position, 0); assert.deepEqual(e.work().notes, {});
+	h.key("e"); await h.turn(); assert.equal(e.path()!.position, 0); assert.deepEqual(e.work().cards, {});
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) === width)); assert.deepEqual(h.errors, []);
 });
 test("skipped probes provide no evidence and are not silently reopened; recommendations are refused", async (t) => {

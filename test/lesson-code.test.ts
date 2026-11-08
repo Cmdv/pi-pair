@@ -4,7 +4,7 @@ import { appendHistory, dismissThread } from "../src/core/history.ts";
 import { sha256 } from "../src/core/hash.ts";
 import { currentStep, journeyFor, planPath, teachStep } from "../src/core/lesson.ts";
 import { beginCode, finishCode, linkCode, nextCode, recordCode } from "../src/core/lesson-code.ts";
-import { addNote, codeChunk, setDone, updateNote } from "../src/core/notes.ts";
+import { addCard, codeChunk, setDone, updateCard } from "../src/core/cards.ts";
 import { defaultSettings } from "../src/core/settings.ts";
 import { checkWork, emptyWork, type Work } from "../src/core/work.ts";
 const snapshot = (text: string) => ({ "a.txt": { digest: sha256(Buffer.from(text)), text } });
@@ -15,8 +15,8 @@ function setup() {
 	const id = currentStep(journeyFor(work))!.id;
 	work = teachStep(work, undefined, 1, id, [{ title: "Lesson", body: "Make the code demonstrate the distinction." }]);
 	const at = { path: "a.txt", start_line: 1, end_line: 1 }, before = Buffer.from("before\n");
-	const added = addNote({}, { id: "guidance", kind: "guidance", ...at, text: "Change this case", files: ["a.txt"], baselines: { "a.txt": sha256(before) }, code: codeChunk(at, before, sha256(before)) });
-	work = linkCode({ ...work, notes: added.notes }, undefined, 2, id, "guidance");
+	const added = addCard({}, { id: "guidance", kind: "guidance", ...at, text: "Change this case", files: ["a.txt"], baselines: { "a.txt": sha256(before) }, code: codeChunk(at, before, sha256(before)) });
+	work = linkCode({ ...work, cards: added.cards }, undefined, 2, id, "guidance");
 	return checkWork(work);
 }
 const path = (work: Work) => journeyFor(work)!;
@@ -27,12 +27,12 @@ function finish(work: Work, valid = true) { return finishCode(work, undefined, p
 function next(work: Work) { return nextCode(work, undefined, path(work).revision, step(work).id, step(work).code!.attempts.at(-1)!.id); }
 
 test("a provisional code pass cannot advance; settlement records evidence and explicit Next advances exactly once", () => {
-	const original = setup(), code = structuredClone(original.notes.guidance.code);
+	const original = setup(), code = structuredClone(original.cards.guidance.code);
 	let work = assess(begin(original), true);
 	assert.equal(step(work).code!.attempts[0].state, "checking"); assert.throws(() => next(work), /passed check/);
 	work = checkWork(finish(work)); assert.equal(path(work).position, 0); assert.equal(step(work).code!.attempts[0].state, "passed");
-	assert.deepEqual(work.notes.guidance.code, code); assert.equal(work.notes.guidance.revisions!.at(-1)!.code.text, "after");
-	assert.equal(work.notes.guidance.baselines!["a.txt"], sha256(Buffer.from("before\n")));
+	assert.deepEqual(work.cards.guidance.code, code); assert.equal(work.cards.guidance.revisions!.at(-1)!.code.text, "after");
+	assert.equal(work.cards.guidance.baselines!["a.txt"], sha256(Buffer.from("before\n")));
 	const saved = checkWork(JSON.parse(JSON.stringify(work))), advanced = checkWork(next(saved));
 	assert.equal(path(advanced).position, 1); assert.deepEqual(advanced.progress, {});
 	assert.throws(() => nextCode(advanced, undefined, path(saved).revision, step(saved).id, step(saved).code!.attempts[0].id), /changed/);
@@ -51,8 +51,8 @@ test("failed, cancelled, missing and interrupted assessments never unlock; retry
 
 test("revised, completed, dismissed and incorrectly scoped guidance cannot grant Next", () => {
 	const work = finish(assess(begin(), true));
-	for (const notes of [updateNote(work.notes, "guidance", { text: "A new requirement" }), setDone(work.notes, "guidance", true)]) assert.throws(() => next({ ...work, notes }), /guidance/);
-	const dismissed = checkWork(dismissThread(work, "guidance")); assert.equal(dismissed.history!.filter((entry) => entry.note).length, 0);
+	for (const cards of [updateCard(work.cards, "guidance", { text: "A new requirement" }), setDone(work.cards, "guidance", true)]) assert.throws(() => next({ ...work, cards }), /guidance/);
+	const dismissed = checkWork(dismissThread(work, "guidance")); assert.equal(dismissed.history!.filter((entry) => entry.workCard).length, 0);
 	assert.throws(() => next(dismissed), /guidance/); assert.equal(path(dismissed).position, 0);
 	assert.throws(() => linkCode(setup(), "2", path(work).revision, step(work).id, "guidance"), /changed|own/);
 });

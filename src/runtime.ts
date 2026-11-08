@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { checkBinding, eligibility, type Operation, type RequestBinding } from "./core/lifecycle.ts";
 import { taskHash } from "./core/plan.ts";
-import { fingerprint, type Workspace, type WorkRecord } from "./core/workspace-model.ts";
+import { fingerprint, type PlanTalk, type Workspace, type WorkRecord } from "./core/workspace-model.ts";
 import { WorkspaceStore, type Commit, type LocalDelta, type LocalToken, type PlanToken, type WorkToken } from "./core/workspace-store.ts";
 
 type Live = { binding: RequestBinding; controller: AbortController; open: () => boolean };
@@ -35,7 +35,7 @@ export class WorkspaceRuntime {
 			this.claim(workId);
 		});
 	}
-	capture(input: { owner: RequestBinding["owner"]; contextId?: string; operation: Operation; taskId?: string; noteIds?: string[]; requestId?: string }): RequestBinding {
+	capture(input: { owner: RequestBinding["owner"]; contextId?: string; operation: Operation; taskId?: string; cardIds?: string[]; requestId?: string }): RequestBinding {
 		this.acquire(); const state = this.inspect(); if (!state) throw new Error("Create a Plan or Work before delivering a request.");
 		const binding: RequestBinding = { workspaceId: state.id, canonicalRoot: this.store.root, sessionId: this.sessionId, generation: this.generation(), requestId: input.requestId ?? randomUUID(), owner: structuredClone(input.owner), operation: input.operation };
 		if (input.owner.kind === "plan") {
@@ -53,7 +53,7 @@ export class WorkspaceRuntime {
 				binding.planSnapshot = { planId: plan.id, revision: plan.revision, ...(task ? { taskId: task.id, taskHash: taskHash(task) } : {}) };
 			}
 			if (context.path) binding.pathSnapshot = { pathId: context.path.id, revision: context.path.revision, stepId: context.path.steps[context.path.position]?.id };
-			if (input.noteIds?.length) binding.notes = Object.fromEntries(input.noteIds.map((id) => { const note = work.notes[id]; if (!note || note.contextId !== context.id) throw new Error("The note is not owned by this request's Work/context."); return [id, fingerprint(note)]; }));
+			if (input.cardIds?.length) binding.cards = Object.fromEntries(input.cardIds.map((id) => { const card = work.cards[id]; if (!card || card.contextId !== context.id) throw new Error("The card is not owned by this request's Work/context."); return [id, fingerprint(card)]; }));
 		}
 		checkBinding(state, binding); return binding;
 	}
@@ -74,12 +74,12 @@ export class WorkspaceRuntime {
 		const receipt = await this.guard(() => { this.validate(binding, controller, settlement); publicationGuard?.(); }, (store) => store.saveLocal(token, delta));
 		// Acknowledge only this exact commit, never inspect/adopt an unrelated newer path or Plan revision.
 		if (delta.path) { const path = receipt.value.contexts[binding.contextId!].path!; binding.pathSnapshot = { pathId: path.id, revision: path.revision, stepId: path.steps[path.position]?.id }; }
-		for (const { value } of delta.notes ?? []) if (binding.notes?.[value.id]) binding.notes[value.id] = fingerprint(receipt.value.notes[value.id]);
+		for (const { value } of delta.cards ?? []) if (binding.cards?.[value.id]) binding.cards[value.id] = fingerprint(receipt.value.cards[value.id]);
 		return receipt;
 	}
 	async sourceEffect<T>(binding: RequestBinding, controller: AbortController, execute: () => Promise<T>): Promise<T> {
 		if (binding.owner.kind !== "work" || binding.operation !== "implement") throw new Error("Teaching, assessment and inspection never grant implementation effects.");
-		const effect = { workId: binding.owner.workId, contextId: binding.contextId, noteIds: Object.keys(binding.notes ?? {}), ...(binding.planSnapshot ? { planId: binding.planSnapshot.planId } : {}) };
+		const effect = { workId: binding.owner.workId, contextId: binding.contextId, cardIds: Object.keys(binding.cards ?? {}), ...(binding.planSnapshot ? { planId: binding.planSnapshot.planId } : {}) };
 		return this.store.sourceEffect(effect, (state) => this.validate(binding, controller, false, state), async () => { this.validate(binding, controller); return execute(); });
 	}
 	cancel(workId?: string, planId?: string) {
@@ -92,6 +92,8 @@ export class WorkspaceRuntime {
 		return this.guard(() => { if (expectedImpact && expectedImpact !== planImpact(this.inspect()!, token.planId)) throw new Error("Linked Work changed during confirmation; review a fresh close choice."); if (closed && !this.idle(undefined, token.planId)) throw new Error("Stop/cancel and drain linked implementation, including queued requests, then make a fresh close action."); }, (store) => store.setPlanClosed(token, closed));
 	}
 	async detach(token: WorkToken, plan: PlanToken) { return this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before detaching it."); }, (store) => store.detachWork(token, plan)); }
+	async rememberPlan(planId: string, entries: PlanTalk[]) { return this.guard(() => {}, (store) => store.rememberPlan(planId, entries)); }
+	async markRead(workId: string, ids: string[]) { return this.guard(() => {}, (store) => store.markRead(workId, ids)); }
 	async deleteWork(token: WorkToken) { return this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before deleting it."); }, (store) => store.deleteWork(token)); }
 	async deletePlan(token: PlanToken) { return this.guard(() => { if (!this.idle(undefined, token.planId)) throw new Error("Stop and drain the Plan's implementation before deletion."); }, (store) => store.deletePlan(token)); }
 	async controlWork(token: WorkToken, changes: Parameters<WorkspaceStore["updateWork"]>[1], guard = () => {}) {

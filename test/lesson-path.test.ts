@@ -15,10 +15,10 @@ const taught = (work: Work, task?: string) => {
 	return teachStep(work, task, path.revision, currentStep(path)!.id, [{ title: "Lesson", body: "A binding names a value. Predict which name changes after assignment." }]);
 };
 
-test("a path requires this task's saved user reasoning, not a model claim, skipped probe, note or other channel", () => {
+test("a path requires this task's saved user reasoning, not a model claim, skipped probe, card or other channel", () => {
 	const original = setup("lesson", "1"), before = structuredClone(original);
 	assert.throws(() => planPath(original, "2", 0, "Reason", ["reason"], [draft()]), /saved Learn reasoning/);
-	for (const patch of [{ who: "Model" }, { channel: "work" }, { note: "note-1" }, { action: true }, { kind: "question" }, { kind: "answer", text: "Q1: Why?\n→ Skipped (no decision)." }]) {
+	for (const patch of [{ who: "Model" }, { channel: "work" }, { workCard: "card-1" }, { action: true }, { kind: "question" }, { kind: "answer", text: "Q1: Why?\n→ Skipped (no decision)." }]) {
 		const work = { ...original, history: [{ ...original.history![0], ...patch }] } as Work;
 		assert.throws(() => planPath(work, "1", 0, "Reason", ["reason"], [draft()]), /saved Learn reasoning/);
 	}
@@ -51,7 +51,7 @@ test("teaching and explicit reading navigation keep stable past/current steps wh
 	assert.throws(() => teachStep(work, undefined, 5, "future", [{ title: "Skip", body: "Skip ahead" }]), /current lesson step/);
 	work = readNext(work, undefined, 5); work = taught(work);
 	assert.throws(() => readNext(work, undefined, 7), /Next is not available/);
-	assert.deepEqual(work.progress, {}); assert.deepEqual(work.notes, {});
+	assert.deepEqual(work.progress, {}); assert.deepEqual(work.cards, {});
 });
 
 test("code and answer expectations never pass from prose; checked practice never has unchecked reading", () => {

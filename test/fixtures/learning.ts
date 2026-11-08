@@ -10,7 +10,7 @@ import { sha256 } from "../../src/core/hash.ts";
 import { currentStep, journeyFor, planPath, questionStep, teachStep, type StepDraft } from "../../src/core/lesson.ts";
 import { linkCode } from "../../src/core/lesson-code.ts";
 import { LearningMemory } from "../../src/core/memory.ts";
-import { addNote, codeChunk } from "../../src/core/notes.ts";
+import { addCard, codeChunk } from "../../src/core/cards.ts";
 import { defaultProfile, type Profile } from "../../src/core/settings.ts";
 import * as store from "../../src/core/runtime-store.ts";
 import { scope } from "../workspace-fixtures.ts";
@@ -30,7 +30,7 @@ export function privateMemory(t: TestContext) {
 	return { home, memory: new LearningMemory() };
 }
 export async function learning(t: TestContext, options: { driver?: Profile["driver"]; approach?: Profile["learning"]["approach"]; linked?: boolean; editor?: boolean; bufferState?: boolean; memory?: boolean } = {}) {
-	const env = privateMemory(t); if (options.memory) env.memory.setEnabled(env.memory.snapshot(), true);
+	const env = privateMemory(t); if (options.memory !== undefined) env.memory.setEnabled(env.memory.snapshot(), options.memory);
 	const h = await harness(t, { seed: options.linked !== false, editor: options.editor, bufferState: options.bufferState });
 	const profile: Profile = { ...defaultProfile(), driver: options.driver ?? "user", learning: { enabled: true, approach: options.approach ?? "checked" } };
 	let id = h.workId;
@@ -44,10 +44,12 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	const reason = async (text = "Assignment rebinds a name, rather than mutating its previous value.") => {
 		const historyId = randomUUID(); await save((w) => appendHistory(w, { id: historyId, task, time: 1, channel: "learn", kind: "message", who: "You", text }) as store.WorkView); return historyId;
 	};
-	// Learning opens one level at a time: the path's current step, then the card that needs the user.
+	// Learning opens the path's current step on a card; > moves through its cards to the one that needs the user.
 	const go = (...labels: string[]) => { for (const label of labels) if (h.text().includes(label)) h.click(label, true); h.draw(); };
-	const answer = () => go("Next step", "Open step", profile.driver === "model" ? "Explain it back" : "Answer question");
-	const code = () => go("Open step", "Write the code");
+	const to = (here: (text: string) => boolean) => { for (let i = 0; i < 8 && !here(h.text()) && /> Next card/.test(h.text()); i++) h.key(">"); h.draw(); };
+	// A finished step has no Next step: Esc returns to the steps, where Open step opens the current one.
+	const answer = () => { if (!/Next step|Open step|Choose an answer|Submit when/.test(h.text())) h.key(KEY.esc); go("Next step", "Open step"); to((text) => /Choose an answer|Submit when/.test(text)); };
+	const code = () => { go("Open step"); to((text) => /Write and save the code|Not yet\. Change|Check passed|Checking your saved/.test(text)); };
 	return { ...env, h, id, task, profile, work, record, path, step, save, reason, answer, code, go };
 }
 export type Learning = Awaited<ReturnType<typeof learning>>;
@@ -59,7 +61,7 @@ export async function prepare(e: Learning, expectation: StepDraft["expectation"]
 	if (expectation === "answer" && question) await e.save((w) => questionStep(w, e.task, 2, e.step().id, draft) as store.WorkView);
 	if (expectation === "code") {
 		const id = randomUUID(), at = { path: "a.txt", start_line: 1, end_line: 1 }, bytes = Buffer.from(e.h.read("a.txt"));
-		await e.save((w) => appendHistory({ ...w, notes: addNote(w.notes, { id, task: e.task, kind: "guidance", ...at, text: "Apply the distinction and handle the edge case.", files: [at.path], baselines: { [at.path]: sha256(bytes) }, code: codeChunk(at, bytes, sha256(bytes)) }).notes }, { id: randomUUID(), time: 2, task: e.task, step: e.step().id, channel: "learn", kind: "note", who: "Model", note: id, text: "Apply the distinction and handle the edge case." }) as store.WorkView);
+		await e.save((w) => appendHistory({ ...w, cards: addCard(w.cards, { id, task: e.task, kind: "guidance", ...at, text: "Apply the distinction and handle the edge case.", files: [at.path], baselines: { [at.path]: sha256(bytes) }, code: codeChunk(at, bytes, sha256(bytes)) }).cards }, { id: randomUUID(), time: 2, task: e.task, step: e.step().id, channel: "learn", kind: "card", who: "Model", workCard: id, text: "Apply the distinction and handle the edge case." }) as store.WorkView);
 		await e.save((w) => linkCode(w, e.task, 2, e.step().id, id, ["Changes one binding and keeps the other."], start) as store.WorkView);
 	}
 }

@@ -50,14 +50,14 @@ test("You-driven approved implementation, checked learning and a differently pro
 });
 
 for (const driver of ["user", "model"] as const) test(`${driver}: no-plan/no-code learning pauses and resumes its actual saved journey without global memory`, async (t) => {
-	const e = await learning(t, { driver, approach: "explain", linked: false }), { h } = e;
+	const e = await learning(t, { driver, approach: "explain", linked: false, memory: false }), { h } = e;
 	await h.say("Discuss assignment without creating a mandatory path", [said("Assignment rebinds the left-hand name.")]);
 	assert.equal(e.path(), undefined); assert.equal(e.memory.snapshot().enabled, false); assert.equal(e.record().planId, undefined);
 	await prepare(e); await submit(e); await until(() => !h.session.isStreaming); await h.turn(); const contexts = structuredClone(e.record().contexts), evidence = structuredClone(e.record().evidence);
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.record().profile, learning: { enabled: false, approach: "explain" } } }));
 	assert.match(h.text(), /KEY_RIGHT/); assert.deepEqual(e.record().contexts, contexts); assert.deepEqual(e.record().evidence, evidence);
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.record().profile, learning: { enabled: true, approach: "explain" } } }));
-	assert.equal(e.path()!.position, 1); assert.match(h.text(), /KEY_RIGHT/); assert.deepEqual(e.work().notes, {});
+	assert.equal(e.path()!.position, 1); assert.match(h.text(), /KEY_RIGHT/); assert.deepEqual(e.work().cards, {});
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { status: "finished" }));
 	await open(h, e.id); assert.equal(e.record().status, "finished"); assert.equal(e.path()!.position, 1); assert.deepEqual(e.record().evidence, evidence);
 	assert.equal(e.memory.snapshot().enabled, false); assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
@@ -99,7 +99,7 @@ test("detaching and deleting a linked Work preserve canonical acceptance and sib
 	const detached = h.snapshot().works[beta.id]; assert.equal(detached.planId, undefined); assert.deepEqual(detached.history, beta.history); assert.deepEqual(detached.sessionProvenance, beta.sessionProvenance);
 	assert.ok(Object.values(detached.contexts).some((context) => context.binding.kind === "historical-task"));
 	await h.edit((s) => s.deleteWork({ workId: beta.id, revision: detached.revision }));
-	assert.deepEqual(h.plan(), plan); assert.deepEqual(h.record(), before.works[h.workId]); assert.ok(h.snapshot().works[e.closed]);
+	assert.deepEqual(h.plan(), plan); assert.deepEqual(h.record(), before.works[h.workId]); assert.ok(h.snapshot().works[e.finished]);
 	await assert.rejects(h.edit((s) => s.deletePlan({ planId: h.planId, revision: h.plan().revision })), /linked/i);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
 });

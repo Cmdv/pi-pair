@@ -26,7 +26,7 @@ export function memoryEvidence(work: Work, task?: string): LessonEvidence[] {
 			const entry = record.history.find((entry) => entry.id === evidence.historyId && entry.contextId === contextId);
 			if (!entry) return [];
 			const step = record.contexts[contextId].path?.steps.find((step) => step.id === evidence.step), attempt = step?.code?.attempts.find((attempt) => attempt.id === evidence.check);
-			if (evidence.kind === "code" && (!attempt || !["passed", "failed"].includes(attempt.state) || !record.notes[step!.code!.note])) return [];
+			if (evidence.kind === "code" && (!attempt || !["passed", "failed"].includes(attempt.state) || !record.cards[step!.code!.card])) return [];
 			return [{ id: evidence.id, kind: evidence.kind as LessonEvidence["kind"], ...(evidence.kind !== "reasoning" ? { outcome: evidence.outcome as "demonstrated" | "difficulty" } : {}), observedAt: new Date(entry.time).toISOString(), fingerprint: digest([evidence, entry, attempt ?? step?.check?.attempt]), text: evidence.kind === "code" ? `Saved code assessment · ${evidence.authorship}-attributed · assistance ${evidence.assistance}\n${evidence.contribution ? `Identified learner contribution: ${evidence.contribution}\n` : ""}${entry.text}` : entry.text }];
 		});
 	}

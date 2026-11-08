@@ -159,7 +159,7 @@ for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass 
 		shell.subject = planning ? plan.id : work.id;
 		const home = planning ? { key: "plan", label: "Plan", place: "plan" as const } : tool === "pair_lesson" ? { key: "learn", label: "Learning", place: "learn" as const } : { key: "work", label: "Work", place: "work" as const };
 		const route = tool === "pair_route";
-		const run = await shell.newRun(cwd, "An authorized request", home, planning ? "plan" : tool === "pair_lesson" || tool === "pair_note" || route ? "guide" : "work", { subject: shell.subject, ...(route ? { route: true as const } : {}) });
+		const run = await shell.newRun(cwd, "An authorized request", home, planning ? "plan" : tool === "pair_lesson" || tool === "pair_card" || route ? "guide" : "work", { subject: shell.subject, ...(route ? { route: true as const } : {}) });
 		assert.equal(await permissions.authorize(event(tool), ctx, run), undefined, tool);
 		assert.equal(permissions.requireRun(cwd, tool, tool), run, "the auto-allow receipt keeps its originating request");
 		permissions.release(tool); run.close();

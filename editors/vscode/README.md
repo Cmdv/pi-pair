@@ -2,7 +2,7 @@
 
 Keep Pi's terminal UI beside the source editor. The companion launches Pi and
 provides a source-and-diff bridge; it is not a second Pair frontend. Plans,
-Work, notes and their conversations, learning controls, questions and permissions
+Work, cards and their conversations, learning controls, questions and permissions
 live in Pi. There is no locations webview, native comment-thread interface or
 editor reply composer.
 
@@ -60,7 +60,7 @@ keep their own handling. The modified Escape binding applies only to this
 companion's terminals; stopped/hidden Pair and other terminals retain native keys.
 
 Passive source opening, highlights and diff previews preserve terminal focus.
-Explicit navigation from Pi's Notes uses `open_location` to focus the current
+Explicit navigation from Pi's Cards uses `open_location` to focus the current
 source at the requested range. The source remains a native editor, not copied
 code in a webview.
 
@@ -105,6 +105,10 @@ command. VS Code source focus uses `open_location`.
 - Native read-only diffs display the exact supplied snapshots under opaque,
   launch-owned URIs. They never apply changes, save source or grant permission.
   Closing or disconnecting one owner's review does not close another's.
+  Pair's file navigator replaces one selected review preview instead of opening
+  every file. Moving through files preserves terminal focus; Enter in Pair
+  explicitly focuses the diff. Closing review also closes that owned preview.
+  Pinning a comparison beyond the review's lifetime is not supported.
 - `show` atomically replaces that owner's temporary highlights after validating
   the complete batch. Invalid later ranges retain the previous batch. Source
   insertions move anchors; edited or unavailable code loses verified highlighting.
@@ -122,8 +126,8 @@ command. VS Code source focus uses `open_location`.
 focus back to the newest Pair terminal after you save, so Enter there runs Check
 my changes. It sends Pair nothing; the bridge stays one-way.
 
-Notes, checks, Done/Dismiss, discussion drafts and personal path progression belong
-to Pi's Work-owned Notes/Learning panels and Pair-owned history. Learning works
+Cards, checks, Done/Dismiss, discussion drafts and personal path progression belong
+to Pi's Work-owned Cards/Learning panels and Pair-owned history. Learning works
 under either driver; browsing a Plan/task never starts implementation. No editor-side history store or
 comment/reply interface is needed. Source presentation failures fall back to
 textual locations in Pi; they do not manufacture fresh-read proof or permission.

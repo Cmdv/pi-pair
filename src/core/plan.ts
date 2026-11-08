@@ -17,7 +17,10 @@ export const taskSchema = Type.Object({
 	name: Type.String({ minLength: 1 }),
 	/** Paragraphs, separated by a blank line. */
 	text: Type.String(),
-	/** The paragraphs the model's last change added: the task's page marks them. */
+	/** The paragraphs new since the user last read the text, once a later request changed it: the task's page marks them. A first
+	 * draft has none, however many saves it takes. */
+	fresh: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
+	/** Marks saved before first drafts went unmarked. Never shown; the task's next write or approval drops them. */
 	added: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
 	questions: Type.Array(question),
 	/** Findings worth reusing, saved while drafting rather than rediscovered at implementation. */
@@ -104,17 +107,20 @@ export function appendTasks(plan: Plan, tasks: AddedTask[]): Plan {
 
 export type TaskWrite = { name?: string; text?: string; questions?: { q: string; options?: string[] }[]; research?: string; brief?: string };
 /** A model write to one task. QUESTIONS are the ones still open, as the model sees them now: an open question it no longer lists is
- * withdrawn, one it repeats keeps its id, one that restates an answer is dropped. Answered questions are never touched. */
-export function writeTask(plan: Plan, id: string, input: TaskWrite): Plan {
+ * withdrawn, one it repeats keeps its id, one that restates an answer is dropped. Answered questions are never touched. READ is the
+ * text the user last had in front of them (by default the saved text): paragraphs new since then are marked, and nothing when it
+ * was empty, since a first draft is all new. */
+export function writeTask(plan: Plan, id: string, input: TaskWrite, read?: string): Plan {
 	const task = editableTask(plan, id);
 	if (input.name === undefined && input.text === undefined && input.questions === undefined && input.research === undefined && input.brief === undefined) throw new Error("Send a name, text, questions, research or a brief.");
 	if (input.name !== undefined && !input.name.trim()) throw new Error("A task needs a name.");
-	let next: Task = { ...task };
+	const { added: _, ...rest } = task;
+	let next: Task = rest;
 	if (input.name !== undefined) next.name = input.name.replace(/\s+/g, " ").trim();
 	if (input.text !== undefined) {
-		const before = new Set(paragraphs(task.text)), after = paragraphs(input.text);
+		const before = new Set(paragraphs(read ?? task.text)), after = paragraphs(input.text);
 		next.text = after.join("\n\n");
-		next.added = after.flatMap((para, i) => before.has(para) ? [] : [i]);
+		next.fresh = before.size ? after.flatMap((para, i) => before.has(para) ? [] : [i]) : [];
 	}
 	if (input.questions !== undefined) {
 		const same = (a: string, b: string) => clean(a).toLowerCase() === clean(b).toLowerCase();
@@ -132,7 +138,7 @@ export function writeTask(plan: Plan, id: string, input: TaskWrite): Plan {
 	if (!next.research) delete next.research;
 	if (input.brief !== undefined) next.brief = clean(input.brief);
 	if (!next.brief) delete next.brief;
-	if (!next.added?.length) delete next.added;
+	if (!next.fresh?.length) delete next.fresh;
 	return withTask(plan, id, () => next);
 }
 
@@ -149,7 +155,8 @@ export function approveTask(plan: Plan, id: string): Plan {
 	const task = editableTask(plan, id);
 	if (openQuestions(task).length) throw new Error(`Task ${id} still has open questions: answer them before approving it.`);
 	if (!task.brief) throw new Error(`Task ${id} has no brief yet: the model writes it when you approve the task.`);
-	return withTask(plan, id, (t) => ({ ...t, approved: hashOf(t) }));
+	// Approved text has been read and agreed: nothing in it is new any more.
+	return withTask(plan, id, (t) => { const { added: _, fresh: __, ...rest } = t; return { ...rest, approved: hashOf(t) }; });
 }
 /** Explicit canonical acceptance only. Work, learning and Plan closure are independent. */
 export function completeTask(plan: Plan, id: string): Plan {

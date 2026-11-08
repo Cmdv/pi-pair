@@ -24,6 +24,8 @@ export type Slice = {
 	versions: Map<string, string | null>; // What each target must still be for a write to go ahead.
 	before: Map<string, string | null>; // The baseline, kept as evidence for review.
 	after: Map<string, string>; // The model's own last version of each file it wrote: what review attributes to it.
+	/** Every effective write in this comparison had an explicit, matching diff decision. Not permission. */
+	reviewed?: Map<string, boolean>;
 };
 
 /** Capture baselines before the model's first change to each file; more files join SLICE.
@@ -58,7 +60,9 @@ export function checkWrite(slice: Slice, path: string): string {
 	return target;
 }
 
-export function recordWrite(slice: Slice, target: string, content: string) {
+export function recordWrite(slice: Slice, target: string, content: string, reviewed = false) {
+	const previous = slice.after.has(target) ? slice.after.get(target) : slice.before.get(target);
+	if (previous !== content) (slice.reviewed ??= new Map()).set(target, reviewed && (!slice.reviewed.has(target) || slice.reviewed.get(target) === true));
 	slice.versions.set(target, digest(Buffer.from(content, "utf8")));
 	slice.after.set(target, content);
 }
@@ -91,14 +95,16 @@ export const changes = (slice: Slice) => [...slice.after].map(([target, after]) 
  * folded into the model's diff. These records are evidence, never write grants. */
 export type ReviewSlice = { request: number; slice: Slice; partial?: boolean };
 export function reviewChanges(slices: ReviewSlice[]) {
-	const files: (ReturnType<typeof changes>[number] & { target: string; requests: number[] })[] = [];
+	const files: (ReturnType<typeof changes>[number] & { target: string; requests: number[]; reviewed: boolean })[] = [];
 	const latest = new Map<string, typeof files[number]>();
 	for (const { request, slice } of slices) for (const [target, after] of slice.after) {
 		const before = slice.before.get(target) ?? null;
+		if (before === after) continue;
 		const previous = latest.get(target);
 		const file = previous && previous.after === before ? previous
-			: { target, path: slice.targets.get(target)!, before, after, span: null, changedSince: false, requests: [] };
+			: { target, path: slice.targets.get(target)!, before, after, span: null, changedSince: false, requests: [], reviewed: true };
 		if (file !== previous) files.push(file);
+		file.reviewed &&= slice.reviewed?.get(target) === true;
 		file.after = after;
 		file.requests.push(request);
 		file.span = changedSpan(file.before, after) ?? null;
@@ -108,7 +114,7 @@ export function reviewChanges(slices: ReviewSlice[]) {
 	return files.filter((file) => file.before !== file.after);
 }
 
-/** Where notes on this slice's work may go: the changed span of each file the model changed, by real path. */
+/** Where cards on this slice's work may go: the changed span of each file the model changed, by real path. */
 export const changedSpans = (slice: Slice) => new Map([...slice.after].flatMap(([target, after]) => {
 	const span = changedSpan(slice.before.get(target) ?? null, after);
 	return span ? [[target, { path: slice.targets.get(target)!, ...span }] as const] : [];

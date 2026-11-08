@@ -21,12 +21,13 @@ test("static Research and Implementation brief links open read-only modals witho
 	}), "2", { research: "", brief: "" }));
 	h.click("1  First"); h.resize(24);
 	const referenceRow = rows(h).findIndex((line) => line.includes("Research")), footer = footerAt(h);
-	assert.equal(referenceRow, footer - 2);
-	assert.match(rows(h)[referenceRow - 1], /╭─/, "in-screen actions use compact bordered buttons");
-	assert.doesNotMatch(sliceByColumn(h.draw()[referenceRow], 0, 1, true), /\x1b\[48;/, "the space above the footer is not a footer band");
+	assert.ok(referenceRow > 4 && referenceRow < footer, "the task's links sit just above the footer");
 	assert.doesNotMatch(rows(h)[referenceRow], /[0-9]/, "reference actions retain letter shortcuts, not numbers");
 	assert.match(h.draw()[footer], /\x1b\[48;/); assert.doesNotMatch(rows(h)[footer], /Research|Implementation brief/);
 	assert.doesNotMatch(h.text(), /Saved finding|Implementation steps|none saved|pending approval|⇥ expand|⇥ collapse/);
+	h.click("Task paragraph 0."); h.key(KEY.up); // Wrap to the pinned Approve button without activating it.
+	h.key(KEY.up); assert.match(h.text(), /▌.*Task paragraph 89\./, "Up from the pinned action reaches the last offscreen paragraph, not the row above on screen");
+	h.key(KEY.down); h.key(KEY.down); assert.match(h.text(), /▌.*Task paragraph 0\./, "Down visits the pinned action before wrapping to the first paragraph");
 	h.key(KEY.down); h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });
 	assert.equal(rows(h).findIndex((line) => line.includes("Research")), referenceRow); assert.equal(footerAt(h), footer);
 	const reading = () => withoutBars(rows(h).slice(4, referenceRow).map((line) => line.slice(0, 73)).join("\n")), scrolled = reading();

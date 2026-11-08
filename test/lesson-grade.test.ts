@@ -48,7 +48,7 @@ test("both outcomes require a single submission then separate Continue, with no 
 		const continued = continueAnswer(assessed, undefined, 4, current.id, check.id);
 		assert.equal(journeyFor(continued)!.position, 1); assert.equal(continued.lesson!.paths!["0"].steps[0].check!.attempt!.correct, correct);
 		assert.throws(() => continueAnswer(continued, undefined, 5, current.id, check.id), /Submit once/);
-		assert.deepEqual(continued.progress, {}); assert.deepEqual(continued.notes, {}); assert.ok(checkWork(continued));
+		assert.deepEqual(continued.progress, {}); assert.deepEqual(continued.cards, {}); assert.ok(checkWork(continued));
 		assert.equal(continued.history!.filter((entry) => entry.id === `${check.id}:continue`).length, 1);
 	}
 });

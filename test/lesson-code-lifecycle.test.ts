@@ -5,20 +5,21 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { dirtyFiles } from "../src/core/changed.ts";
+import { UNCERTAINTY_GUIDANCE } from "../src/ask.ts";
 import { memoryEvidence } from "../src/core/lesson-memory.ts";
 import { planPath, reasoningFor, teachStep } from "../src/core/lesson.ts";
-import { updateNote } from "../src/core/notes.ts";
+import { updateCard } from "../src/core/cards.ts";
 import type { WorkView } from "../src/core/runtime-store.ts";
 import { learning, prepare, sibling, assess, held, call, until, deferred, draft } from "./fixtures/learning.ts";
 for (const driver of ["user", "model"] as const) test(`${driver}: a source pass settles only into its Work, stays unknown-authored, and finishes the step once settled`, async (t) => {
-	const e = await learning(t, { driver, editor: true }), { h } = e, b = await sibling(e); await prepare(e, "code"); const note = structuredClone(Object.values(e.work().notes)[0]);
+	const e = await learning(t, { driver, editor: true }), { h } = e, b = await sibling(e); await prepare(e, "code"); const note = structuredClone(Object.values(e.work().cards)[0]);
 	e.code(); h.write("a.txt", "after\n"); const block = h.block("release"); t.after(block.release);
 	h.state.script = [held(), block.step, [{ type: "text", text: "Step 2's notes." }], []]; h.click("Check my changes", true); await block.entered;
 	assert.equal(e.step().code!.attempts.at(-1)!.state, "checking"); assert.equal(e.step().code!.attempts.at(-1)!.result!.passed, true); assert.ok(!Object.values(e.record().evidence).some((x) => x.kind === "code")); assert.equal(e.path()!.position, 0);
 	block.release(); await until(() => e.path()?.position === 1 && !h.session.isStreaming, "step finished after the settled pass"); await h.turn();
 	assert.equal(e.path()!.steps[0].code!.attempts.at(-1)!.state, "passed");
 	const evidence = Object.values(e.record().evidence).find((x) => x.kind === "code")!; assert.equal(evidence.authorship, "unknown"); assert.equal(evidence.assistance, "unknown"); assert.ok(!memoryEvidence(e.work(), e.task).some((x) => x.kind === "code"));
-	assert.deepEqual(e.work().notes[note.id].baselines, note.baselines); assert.equal(e.work().notes[note.id].revisions!.at(-1)!.code.text, "after"); assert.deepEqual(h.snapshot().works[b.id], b);
+	assert.deepEqual(e.work().cards[note.id].baselines, note.baselines); assert.equal(e.work().cards[note.id].revisions!.at(-1)!.code.text, "after"); assert.deepEqual(h.snapshot().works[b.id], b);
 	assert.equal(e.record().history.filter((x) => x.id.endsWith(":next")).length, 1); assert.match(h.state.contracts.at(-1)!, /Write step 2/);
 	assert.deepEqual(h.snapshot().works[b.id], b); assert.ok(!h.plan().tasks[0].done); assert.deepEqual(h.errors, []);
 });
@@ -40,7 +41,7 @@ for (const change of ["source", "guidance", "path", "profile", "cancel", "stop",
 	const e = await learning(t, { driver: "model", editor: true }), { h } = e, b = await sibling(e); await prepare(e, "code"); const context = e.record().selectedContextId;
 	e.code(); h.write("a.txt", "checked\n"); const block = h.block(change === "cancel" ? "abort" : "release"); t.after(block.release); h.state.script = [held(), block.step]; h.key("m"); await block.entered;
 	if (change === "source") h.write("a.txt", "changed again\n");
-	else if (change === "guidance") await e.save((w) => ({ ...w, notes: updateNote(w.notes, e.step().code!.note, { text: "A new requirement" }) }));
+	else if (change === "guidance") await e.save((w) => ({ ...w, cards: updateCard(w.cards, e.step().code!.card, { text: "A new requirement" }) }));
 	else if (change === "path") await e.save((w) => planPath(w, e.task, e.path()!.revision, "New future", reasoningFor(w, e.task).map((x) => x.id), [{ title: "New future", expectation: "answer" }]) as WorkView);
 	else if (change === "profile") await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, driver: "user" } }));
 	else if (change === "cancel") await h.session.abort(); else if (change === "stop") await h.session.prompt("/pair:stop"); else h.disconnect();
@@ -53,24 +54,24 @@ for (const change of ["dirty", "unchanged", "missing-capability"] as const) test
 test("editor waits do not hold the storage queue and recheck changed guidance before starting", async (t) => {
 	const e = await learning(t, { linked: false, editor: true }), { h } = e; await prepare(e, "code"); h.write("a.txt", "saved\n"); const entered = deferred(), release = deferred(); t.after(release.resolve); let held = false;
 	h.state.bridgeGate = async (method) => { if (method === "buffer_state" && !held) { held = true; entered.resolve(); await release.promise; } }; e.code(); h.key("m"); await entered.promise;
-	await e.save((w) => ({ ...w, notes: updateNote(w.notes, e.step().code!.note, { text: "Changed during editor wait" }) })); release.resolve(); await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.deepEqual(h.errors, []);
+	await e.save((w) => ({ ...w, cards: updateCard(w.cards, e.step().code!.card, { text: "Changed during editor wait" }) })); release.resolve(); await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.deepEqual(h.errors, []);
 });
 test("guidance for a file the user has yet to create links its code step; files named in a revision count as changed", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e, evidence = await e.reason();
 	await e.save((w) => planPath(w, e.task, 0, "Write the new parameter section", [evidence], [{ title: "Write the struct", expectation: "code" }]) as WorkView);
 	await e.save((w) => teachStep(w, e.task, 1, e.step().id, [{ title: "A struct", body: "A struct describes the container." }]) as WorkView);
-	const note = () => Object.values(e.work().notes)[0];
+	const note = () => Object.values(e.work().cards)[0];
 	h.state.script = [[call("template", "read", { path: "a.txt" })],
-		[call("guidance", "pair_note", { path: "a.txt", start_line: 1, kind: "guidance", files: ["params.rs"], note: "Use this as a template; write yours in params.rs." })],
-		async () => [call("revise", "pair_note", { id: note().id, path: "a.txt", start_line: 1, files: ["editor.rs"], note: "Write yours in params.rs; editor.rs comes later." })],
-		async () => [call("link", "pair_lesson", { action: "code", note: note().id, expect: ["Declares struct Params in params.rs."] })]];
+		[call("guidance", "pair_card", { path: "a.txt", start_line: 1, kind: "guidance", files: ["params.rs"], text: "Use this as a template; write yours in params.rs." })],
+		async () => [call("revise", "pair_card", { id: note().id, path: "a.txt", start_line: 1, files: ["editor.rs"], text: "Write yours in params.rs; editor.rs comes later." })],
+		async () => [call("link", "pair_lesson", { action: "code", card: note().id, expect: ["Declares struct Params in params.rs."] })]];
 	h.click("Write this step", true); await until(() => !h.session.isStreaming && !!h.result("link")); await h.turn();
 	assert.equal(h.result("link")?.isError, false, h.result("link")?.content?.[0]?.text);
 	// The step's notes were already saved, so the request finishes it rather than teaching them again.
 	assert.match(JSON.stringify(h.session.messages.filter((message) => message.role === "custom")), /Finish step 1[^"]*do not teach them again/);
 	// A file named only in a revision gets no baseline, so whatever the user already wrote there still counts as changed.
 	assert.equal(note().baselines?.["params.rs"], null); assert.equal(Object.hasOwn(note().baselines!, "editor.rs"), false); assert.ok(note().baselines?.["a.txt"]);
-	assert.equal(e.step().code?.note, note().id);
+	assert.equal(e.step().code?.card, note().id);
 	// Creating the file is the change a check looks for.
 	h.write("params.rs", "struct Params;\n"); e.code(); await until(() => /You changed params\.rs/.test(h.text()), "absent file created");
 });
@@ -86,10 +87,11 @@ test("Check my changes is one lean request: the card, its answer key and the cha
 	assert.ok(h.state.tools.at(-1)!.includes("pair_lesson") && h.state.tools.at(-1)!.includes("read"), "a check records its verdict and may read");
 	assert.ok(!h.state.tools.at(-1)!.some((tool) => ["compress", "acp_status", "edit", "write"].includes(tool)), "but never manages context or edits");
 	const contract = h.state.contracts.at(-1)!;
+	assert.equal(contract.split("\n\n")[1], UNCERTAINTY_GUIDANCE, "the lean check keeps the always-on decision rule without pulling in history");
 	assert.match(contract, /Changes one binding and keeps the other\./); assert.match(contract, /a\.txt:\n```\nafter\n/); assert.match(contract, /b\.txt:\n```\nhelper\n/);
 	assert.doesNotMatch(contract, /Saved Pair dialogue|earlier talk/);
 	// The feedback is the start of the card's conversation, where the user can answer it.
-	assert.match(h.text(), /Repair the edge/); assert.match(h.text(), /reply below/); assert.equal(h.text().match(/▐ Check my/g)?.length, 1, "the check once in the conversation"); assert.deepEqual(h.errors, []);
+	assert.match(h.text(200), /Repair the edge/); assert.match(h.text(200), /reply if you think it is right/); assert.equal(h.text().match(/▐ Check my/g)?.length, 1, "the check once in the conversation"); assert.deepEqual(h.errors, []);
 });
 test("a reply on the code card carries the saved code, so the model can pass it there and the step finishes", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code"); const step = e.step().id;
@@ -102,22 +104,36 @@ test("a reply on the code card carries the saved code, so the model can pass it 
 test("the next step's request starts with the files it builds on, already read, and ends once the step's question is saved", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code");
 	e.code(); h.write("a.txt", "after\n");
-	const cards = () => e.step().notes!.map((note) => note.id);
+	const cards = () => e.step().cards!.map((note) => note.id);
 	h.state.script = [assess(true),
-		[call("teach", "pair_lesson", { action: "teach", notes: [{ title: "Your binding", body: "Look at what you wrote.", at: { path: "a.txt", start_line: 1, end_line: 1 } }] }), call("pin", "pair_note", { path: "a.txt", start_line: 1, kind: "explain", note: "This line is yours." })],
+		[call("teach", "pair_lesson", { action: "teach", cards: [{ title: "Your binding", body: "Look at what you wrote.", at: { path: "a.txt", start_line: 1, end_line: 1 } }] }), call("pin", "pair_card", { path: "a.txt", start_line: 1, kind: "explain", text: "This line is yours." })],
 		[call("ask", "pair_lesson", { action: "question", question: draft })],
 		[{ type: "text", text: "Never sent: the saved question ended the request." }]];
 	h.key("m"); await until(() => e.path()!.position === 1 && !!e.step().check, "step 2 written"); await until(() => !h.session.isStreaming, "request ended"); await h.turn();
 	const brief = h.state.contracts.find((text) => /Write step 2/.test(text))!;
 	assert.match(brief, /Files this step builds on/); assert.match(brief, /a\.txt:\n```\n   1  after\n```/);
 	assert.equal(h.result("pin")?.isError, false, h.result("pin")?.content?.[0]?.text);
-	assert.equal(Object.values(e.work().notes).find((note) => note.kind === "explain")?.code?.text, "after", "pinned without reading the file again");
+	assert.equal(Object.values(e.work().cards).find((note) => note.kind === "explain")?.code?.text, "after", "pinned without reading the file again");
 	assert.equal(h.state.script.length, 1, "no message after the question"); assert.equal(cards().length, 1); assert.deepEqual(h.errors, []);
 });
+test("a passed check returns to the steps: the finished step ticked, the next one spinning while Pair writes it", async (t) => {
+	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code");
+	e.code(); h.write("a.txt", "after\n");
+	const block = h.block("release"); h.state.script = [assess(true), block.step];
+	h.key("m"); await block.entered;
+	try {
+		const text = h.text();
+		assert.match(text, /Path\s+1 of 2 done/); assert.match(text, /✓ 1\s+Predict assignment/); assert.match(text, /2\s+Explain the repair.*writing…/);
+		assert.match(text, /Pair is writing step 2…/);
+	} finally { block.release(); await until(() => !h.session.isStreaming, "step request ended"); await h.turn(); }
+	assert.doesNotMatch(h.text(), /writing…/); assert.deepEqual(h.errors, []);
+});
 test("a card reply cannot assess code that was not captured, and cannot move the code card", async (t) => {
-	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code"); const note = e.step().code!.note;
+	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code"); const note = e.step().code!.card;
 	e.code(); h.write("a.txt", "after\n"); h.state.dirty = true;
-	await h.say("Check it please", assess(true, "unsaved"), [call("move", "pair_note", { id: note, path: "b.txt", start_line: 1, note: "Write it here instead." })], []);
+	await h.say("Check it please", assess(true, "unsaved"), [call("move", "pair_card", { id: note, path: "b.txt", start_line: 1, text: "Write it here instead." })],
+		[call("reword", "pair_lesson", { action: "revise", card: note, body: "Clearer words." })], []);
 	assert.match(h.result("unsaved")?.content?.[0]?.text, /Save this file/); assert.ok(h.result("move")?.isError);
-	assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.work().notes[note].path, "a.txt"); assert.deepEqual(h.errors, []);
+	assert.match(h.result("reword")?.content?.[0]?.text, /code card stays as written/);
+	assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.work().cards[note].path, "a.txt"); assert.deepEqual(h.errors, []);
 });

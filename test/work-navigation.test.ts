@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY } from "./fixtures/shell.ts";
+import { freezeAppend } from "../src/core/append.ts";
 
 const report = { status: "implemented", summary: "Delivery is implemented, not accepted.", checks: "Fixture check only", commitMessage: "feat: deliver task one" };
 
@@ -61,9 +62,22 @@ test("closing the Plan requires a fresh explicit reopen before linked implementa
 
 test("task cards remain bounded; keyboard entry never sends a model turn", async (t) => {
 	const h = await harness(t, { overview: true });
+	await h.edit((storage) => storage.appendPlan(freezeAppend(storage.inspect()!, h.planId, h.plan().revision, {
+		tasks: ["Third", "Fourth"].map((name) => ({ name, text: `${name} task.`, brief: "Done when: delivered. Start from: the task. Checks: verify." })),
+	})));
 	for (const width of [38, 64, 130]) for (const rows of [12, 30]) {
 		h.resize(rows); const lines = h.draw(width), text = lines.map(stripTerminalSequences);
 		assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width)); assert.match(text.at(-1)!, /Back/);
 	}
-	h.resize(48); h.text(); h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0); assert.ok(Object.values(h.work().progress).every((progress) => !progress.started));
+	h.resize(48);
+	for (const width of [38, 80, 130]) {
+		for (const [dir, ids] of [[KEY.down, ["2", "3", "4"]], [KEY.up, ["3", "2", "1"]]] as const) for (const id of ids) {
+			h.draw(width); h.key(dir); h.key(KEY.enter); await h.turn();
+			const binding = h.record().contexts[h.record().selectedContextId].binding;
+			assert.ok(binding.kind === "plan-task" && binding.taskId === id, `reading order reaches task ${id} at width ${width}`);
+			h.key("b"); await h.turn(); // Back retains this card; Choose task deliberately resets to the first.
+		}
+	}
+	h.text(); h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0); assert.ok(Object.values(h.work().progress).every((progress) => !progress.started));
+	assert.deepEqual(h.errors, []);
 });

@@ -4,12 +4,12 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { harness, KEY } from "./fixtures/shell.ts";
 
-for (const close of [false, true]) test(`delete only the current ${close ? "closed" : "open"} Work; Cancel is first and native/source/memory stay`, async (t) => {
+for (const finish of [false, true]) test(`delete only the current ${finish ? "finished" : "open"} Work; Cancel is first and native/source/memory stay`, async (t) => {
 	const h = await harness(t, { overview: true });
 	await h.say("Keep the native conversation");
 	const plan = structuredClone(h.plan()), file = h.session.sessionFile!, messages = [...h.session.messages];
 	const sibling = await h.edit(async (storage) => (await storage.createWork({ title: "Sibling", plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value);
-	if (close) await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { status: "closed" }));
+	if (finish) await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { status: "finished" }));
 	h.write("global-memory-sentinel.json", "Kept outside the workspace envelope\n"); h.state.editorText = "retained draft";
 	h.key(KEY.focus); h.key("h");
 	h.click("Delivery A", true); h.click("Manage…"); h.click("Delete work");
@@ -49,9 +49,9 @@ test("a link created while Delete confirmation is open is rechecked immediately 
 	await h.pick("Delete plan"); assert.ok(h.snapshot().plans[h.planId]); assert.deepEqual(h.snapshot().works[linked.id], linked); assert.match(h.text(), /changed|linked|detach/i);
 });
 
-test("deletion is idle-only, even for an unrelated Work", async (t) => {
+test("while Pair works, another Work can be neither opened nor deleted", async (t) => {
 	const h = await harness(t), target = await h.edit(async (storage) => (await storage.createWork({ title: "Unrelated" })).value), gate = h.block("release");
 	h.state.script = [gate.step]; const running = h.session.prompt("An ongoing implementation");
-	try { await gate.entered; h.key(KEY.focus); h.key("h"); h.click(target.title); h.click("Delete work"); await new Promise((resolve) => setTimeout(resolve, 0)); assert.match(h.text(), /Finish or stop/); assert.deepEqual(h.snapshot().works[target.id], target); }
+	try { await gate.entered; h.key(KEY.focus); h.key("h"); h.click(target.title); await new Promise((resolve) => setTimeout(resolve, 0)); assert.match(h.text(), /Finish or stop/); assert.doesNotMatch(h.text(), /Delete work/); assert.deepEqual(h.snapshot().works[target.id], target); }
 	finally { gate.release(); await running; await h.turn(); }
 });

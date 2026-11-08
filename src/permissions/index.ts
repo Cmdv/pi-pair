@@ -32,8 +32,9 @@ export class Permissions {
   private lifetime = new AbortController();
   private showing = false;
   private generation = 0;
-  private input?: (ctx: ExtensionContext, label: string, signal: AbortSignal, literal?: boolean) => Promise<string | undefined>;
+  private input?: (ctx: ExtensionContext, label: string, signal: AbortSignal) => Promise<string | undefined>;
   private preview?: (ctx: ExtensionContext, proposal: Proposal, task: string | null, signal: AbortSignal) => Promise<() => Promise<void>>;
+  private maxHeight?: () => number | undefined;
   private coexistenceSeen = false;
   private logWarning = false;
   private loadout?: string[];
@@ -42,7 +43,7 @@ export class Permissions {
   get home() { return this.waiting[0]?.request.home; }
 
   constructor(pi: ExtensionAPI, shell: Shell, agentDir = getAgentDir()) { this.pi = pi; this.shell = shell; this.agentDir = agentDir; }
-  connect(ui: { input: NonNullable<Permissions["input"]>; preview: NonNullable<Permissions["preview"]> }) { this.input = ui.input; this.preview = ui.preview; }
+  connect(ui: { input: NonNullable<Permissions["input"]>; preview: NonNullable<Permissions["preview"]>; maxHeight?: () => number | undefined }) { this.input = ui.input; this.preview = ui.preview; this.maxHeight = ui.maxHeight; }
   config(ctx: ExtensionContext): PermissionConfig {
     if (!this.store || this.store.cwd !== ctx.cwd || this.store.trusted !== ctx.isProjectTrusted()) this.store = new PermissionConfig(this.agentDir, ctx.cwd, ctx.isProjectTrusted());
     return this.store;
@@ -90,10 +91,12 @@ export class Permissions {
     const wanted = [...READ_TOOLS, ...this.loadout!.filter((name) => ![...READ_TOOLS, "edit", "write", ...(check ? CONTEXT_TOOLS : [])].includes(name))], purpose = run.purpose;
     if (purpose !== "progress") wanted.push("pair_ask");
     if (run?.scope.planId) wanted.push("pair_read_task");
+    // Saved conversation, steps and cards stay on file; the brief shows only the latest.
+    if (run.scope.workId || run.scope.planId) wanted.push("pair_read");
     if (purpose === "plan" && run.scope.step !== "append") wanted.push("pair_plan_write");
     if (run.append && run.binding?.operation === "append") wanted.push("pair_add_tasks");
     if (run.scope.route) { pi.setActiveTools([...new Set([...wanted, "pair_route"])]); return; }
-    if (["work", "guide", "feedback"].includes(purpose) || run?.scope.note) wanted.push("pair_note");
+    if (["work", "guide", "feedback"].includes(purpose) || run?.scope.workCard) wanted.push("pair_card");
     if (run.lesson && shell.canTeach(ctx.cwd, run)) wanted.push("pair_lesson");
     if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");
     pi.setActiveTools([...new Set(wanted)]);
@@ -114,8 +117,8 @@ export class Permissions {
   }
   guards(id: string) { return this.shell.active || this.calls.has(id); }
   release(id: string) { this.receipts.delete(id); this.calls.delete(id); }
-  async readInput(ctx: ExtensionContext, label: string, literal = false, cancelled?: AbortSignal) {
-    const signal = cancelled ? AbortSignal.any([this.lifetime.signal, cancelled]) : this.lifetime.signal, value = await this.input?.(ctx, label, signal, literal);
+  async readInput(ctx: ExtensionContext, label: string, cancelled?: AbortSignal) {
+    const signal = cancelled ? AbortSignal.any([this.lifetime.signal, cancelled]) : this.lifetime.signal, value = await this.input?.(ctx, label, signal);
     signal.throwIfAborted(); return value;
   }
   private scope(ctx: ExtensionContext, run?: Run) { return run?.scope.subject && run.scope.task ? `task:${run.scope.subject}:${run.scope.task}` : `session:${ctx.sessionManager.getSessionId()}`; }
@@ -236,7 +239,7 @@ export class Permissions {
             this.log(ctx, "review", { ...audit, decision: "ask" });
             const promptStarted = performance.now();
             answer = await askPermission(this.pi, ctx, request, this.shell.on && config.options.askPlacement === "overlay", signal,
-              () => this.log(ctx, "review", { ...audit, phase: "prompt:rendered", elapsedMs: Math.round(performance.now() - promptStarted) }));
+              () => this.log(ctx, "review", { ...audit, phase: "prompt:rendered", elapsedMs: Math.round(performance.now() - promptStarted) }), this.maxHeight);
             this.log(ctx, "review", { ...audit, answer: answer.kind });
           } finally {
             // Preview cleanup is not authority: a stuck editor must not erase the user's answer.
@@ -287,6 +290,8 @@ export class Permissions {
       return signal.aborted ? blocked("The permission request was cancelled.", true) : blocked(`Permission check failed while ${stage} (not a user denial): ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  /** Evidence only, consumed after assertCall and a successful save; a rule grant has no proposal. */
+  reviewed(id: string) { return !!this.receipts.get(id)?.proposal; }
   assertCall(id: string, tool: string, input: unknown, path?: string, content?: string) {
     const receipt = this.receipts.get(id);
     if (!receipt || receipt.tool !== tool || receipt.input !== inputDigest(input)) throw new Error("This operation no longer matches its permission decision. Nothing was saved; ask again.");

@@ -17,7 +17,7 @@ in [Work runtime](work-runtime.md). There is no legacy-record loader or migratio
 - **You drive** guides and assesses your actual changes. **Model drives** permits
   implementation only in a separate explicit implementation request. Teaching
   and assessment never inherit write or shell-effect authority from that driver.
-- Conceptual exercises need no source notes, editor connection, code assessment
+- Conceptual exercises need no source cards, editor connection, code assessment
   or task completion. A Work can mix discussion, code and conceptual practice
   without changing its activity type.
 
@@ -33,7 +33,7 @@ when the current approach changes to Explain.
 
 - A learning Work's overview first offers **Work out my route** (or Skip route).
   It is one explicit request that only reads, asks a few `pair_ask` questions and
-  saves one proposal with `pair_route`. It cannot teach, write notes, start a task
+  saves one proposal with `pair_route`. It cannot teach, write cards, start a task
   or change participation; `pair_route` is refused in any other request.
 - Until the route is accepted or skipped every task is greyed and waits; opening
   one only explains why and offers the two choices.
@@ -62,59 +62,77 @@ when the current approach changes to Explain.
 
 ## Steps are cards
 
-Learning has three levels, each opened with Enter and left with Back:
+Learning has two pages, a step opened with Enter and left with Back (Esc). The
+breadcrumb's last part, where you are, is coloured:
 
-1. **The path** (`… › Tasks › Steps`): the task's steps as outlined tiles
-   (✓ done, ▶ now, ○ later; the right side says what each asks and how its check
-   went).
-2. **A step** (`… › Steps › Step 2`): its cards in reading order.
-   **Previous step** (`<`) and **Next step** (`>`) in the footer move between
-   the steps you have reached; later steps stay closed. Notes come
-   first, then the step's question (**Answer question**, or **Explain it back**
-   when Model drives) or the code you write (**Write the code**), then follow-up
-   notes indented under the card they came from.
-3. **A card** (`… › Step 2 › Card 3`): its whole markdown text with its own
-   conversation beside it. **Previous card** (`<`) and **Next card** (`>`) in
-   the footer move through the step's cards. Each card's text sits in a framed
-   box named for what it is (Note, Question, You write); a question's answers
-   and a code check's result sit in the same box. Typing while a card is open
-   asks about that card;
-   Pair answers there and improves the card in place (`pair_lesson revise`), so
-   later you only see its best version. A new card ("from your question on
-   card 3") appears only for a new code place or idea.
+1. **The path** (`… › Tasks › Steps`): a `Path  5 of 6 done` line with
+   progress dots (green ● done, ◆ now, ○ later), then the task's steps as
+   outlined tiles (✓ done, ▶ now, ○ later; the right side says what each asks
+   and how its check went).
+2. **A step** (`… › Steps › Step 2 › Card 3`): three columns, the step's
+   cards, the open card, and that card's conversation. A step opens on the
+   first Read card you haven't read or the question or code still to do (on a
+   finished step, its first card). The line under the step's title ends with
+   the path's progress.
+   - **Cards**, on the left, in reading order: Read cards first, then the step's
+     question or the code you write, then follow-up cards indented under the
+     card they came from. ↑↓ (or a click) opens the card it reaches, and the
+     editor highlights its code; `<` Previous card and `>` Next card in the
+     footer do the same. The open card is marked blue, the keyboard's place
+     amber. A Read card's • turns green once you have opened it (the Work remembers it),
+     and all of them do once the step is finished. `[` (red, at the top)
+     folds the list to a rail of card numbers and unfolds it.
+   - **The card**: its whole markdown text on the page, unframed: a Read card, a
+     question with its outlined answers, or the code you write with the last
+     check's result. PgUp/PgDn read it.
+   - **Its conversation**, on the right, starts folded to a thin rail that
+     marks where messages are (coloured by who wrote them, an amber ● when
+     Pair replied since you last looked). `]` (red, at the top) opens and
+     folds it; opening it folds the card list when all three don't fit, and
+     where the card and its conversation don't fit side by side the
+     conversation takes the card's place (each keeps where you were reading).
+     Typing asks about the open card and opens its conversation; so does
+     **Check my changes**. Pair answers there and improves the card in place
+     (`pair_lesson revise`), so later you only see its best version. A new
+     card ("from your question on card 3") appears only for a new code place
+     or idea. Moving to another card shows that card's own conversation.
 
-By default the path and a step don't show a conversation (their tiles take the
-width) and a wide card shows its own thread beside it. Every Learning page has
-**Show conversation** / **Hide conversation** (`v`); once chosen it holds on
-every Learning page until you leave Pair or `/reload`, and typing a question
-shows it. The task's own conversation (starting questions, the path being made,
-asking to change the path) is there on the path and steps. While it is hidden,
-what Pair is doing for the task, or why its last request stopped, shows above
-**Now**. A card reopens scrolled to where you left it, unless Pair's width
-changed since (the text wraps differently, so it starts at the top). Each level opens on its topmost tile,
-outlined amber like every keyboard selection; what is still to do is marked ▶
-and named by **Now**, not by another outline colour.
+The path starts with its conversation folded to the same rail as a step's
+(its tiles take the width); the red `]` at the top opens it beside the tiles:
+the task's own conversation (starting questions, the path being made, asking
+to change the path). The path's `]` and the step page's are one setting: it
+holds on every Learning page until you leave Pair or `/reload`. While it is
+folded, what Pair is doing for the task, or why its last request stopped, shows
+above **Now**.
+A card reopens scrolled to where you left it, unless Pair's width changed
+since (the text wraps differently, so it starts at the top). Keyboard
+selections are outlined amber; what is still to do is marked ▶ and named by
+**Now**, not by another outline colour.
 
-- The model saves a step as 1–3 note cards (`pair_lesson teach` with `notes`:
+- The model saves a step as 1–3 Read cards (`pair_lesson teach` with `cards`:
   title, markdown body, optional `at` for real code). Moving through cards that
   point at code highlights it in the editor in a temporary buffer/tab, released
-  when you move on; **Edit file** opens the real file and leaves it open.
+  when you move on (in Emacs a light read-only preview that starts no LSP);
+  Enter on the open card in the Cards column (the footer's **enter Edit file**)
+  opens the real file and leaves it open, the cursor at the start of the range
+  and the highlight gone. No card's text is framed; only a question's answers
+  keep outlines, since they are what you pick.
 - Finishing a step asks for the next step's cards at once: **Next step** on a
   reading step, **Submit answer** on a question (one attempt; the result and
   feedback stay on the card), or a code check that passes and is revalidated.
 - A missed question is not retried. The next step is a review step inserted by
-  Pair: one note repairing the misconception and a fresh question on the same
+  Pair: one card repairing the misconception and a fresh question on the same
   idea. A missed review question does not add another.
 - A choice keeps the authority it was made under; a Plan, profile or task change
   before Submit makes the submission refuse.
-- Once a code step's guidance exists, its card notes files you changed since the
+- Once a code step's guidance exists, its card lists files you changed since the
   guidance or the last check; nothing is checked on save.
 - Button order is the same everywhere: what moves the step on first, then actions
   on this card, then navigation; footers end with Back.
 
 ## Existing journey mechanics, owned results
 
-Paths, dialogue, notes, attempts and evidence belong to a Work UUID and context
+Paths, dialogue, cards, attempts and evidence belong to a Work UUID and context
 UUID, not merely to the canonical task number. Two Work items selecting the same
 Plan task can have different drivers, paths and results. Narrow local commits
 cannot replace another Work's state or overwrite unrelated newer fields.
@@ -134,14 +152,22 @@ the card since, and your saved files: the card's files plus every file git shows
 you changed since the step was written. It leaves the session's history out, has
 no context tools (billion-context's compress/acp_status), reads other code only
 when the verdict depends on it, saves one verdict and stops. The feedback opens the card's conversation: reply there to
-argue a result or ask for help, and when you ask the model to check, your saved
-code goes with the message so it can pass the step from the conversation. Asking
-never moves or rewrites the code card.
+argue a result or ask for help. Your saved code always goes with the message:
+when you say you are done or have made the changes, ask for a check, or say it is
+right, the model judges it and can pass the step from the conversation; otherwise
+it answers using your code to say where you are. Asking never moves or rewrites
+the code card; the answer comes in the conversation.
+
+Help sets where answers start, not a ceiling on clarity. With Hints the model
+first points to where to look and what the code must do; when you are stuck or
+ask plainly what to write, it says so plainly, with a line or two of code for
+that part, never the whole step. Examples shows a small example or the next line;
+Solution shows the code to type.
 
 Writing the next step starts with the files it builds on: up to three files this
 task's cards point to (the step's own, then earlier ones, including the code you
 wrote), each under 24 KB, with line numbers. Pair reads them for that request, so
-the model can pin notes on them without reading them again; it reads anything else
+the model can pin cards on them without reading them again; it reads anything else
 it needs together in one turn. The request ends as soon as the step is ready (its
 question saved, its code card linked, or a reading step's cards taught), so no
 chat message repeats what the cards already say. The assessment tool supplies only a provisional
@@ -151,10 +177,20 @@ are revalidated again; if that fails, Next step stays available. Cancellation, d
 capability, changed profile/context/path/Plan or stopped ownership cannot publish
 or reuse a stale pass. External waits do not hold the workspace mutation queue.
 
+When a check passes, or you choose Next step after a reading step, Learning goes
+back to the task's steps: the finished step is ticked and the next one spins with
+"writing…" until Pair has saved its cards. A submitted answer stays on its card so
+you can read the feedback; Esc then returns to the steps. A finished step offers
+no Next step: Pair has already moved on, and Next step only remains to finish a
+reading step or a step whose result was saved but not yet moved past. While Pair works, the conversation's last row, or the
+status line above Now when the conversation is hidden, says what it is doing
+("Reading src/lib.rs", "Writing cards…", "Checking your saved code…"), as in Work
+and Plan.
+
 Task acceptance, Work completion, path position and Plan closure remain separate.
 Learning can continue in open or finished Work after delivery acceptance and Plan
-closure. This grants no further linked implementation. Paused/closed Work needs
-explicit resume/reopen and a fresh request. Fresh Pi sessions retain saved
+closure. This grants no further linked implementation. Paused Work needs explicit
+resume; finished delivery needs reopen before implementation, with a fresh request. Fresh Pi sessions retain saved
 history/choices/results without the original native transcript, but restore no
 live requests, queues, source-read grants or execution/check authority.
 
@@ -171,8 +207,9 @@ independent understanding.
 it through assessment parameters. Unknown-authored code cannot support a
 learner-code memory proposal. Settled source outcomes remain local.
 
-[Global memory](learning-memory.md) is separately opt-in. **Learning On never
-enables it.** Eligible proposals show the actual local evidence and exact compact
+[Global memory](learning-memory.md) is on by default, independently of Learning.
+A saved Off preference stays off: new learning Work asks before enabling it, and
+local learning works with it off. Eligible proposals show the actual local evidence and exact compact
 draft, with Reject first and explicit review/edit/Save. Question/code outcomes and
 provenance cannot be relabelled. Source identity includes canonical root, Work and
 context UUIDs; another Work selecting the same task supplies no personal evidence.
@@ -212,7 +249,7 @@ Broader failure classification (not a claim that unrun replacements pass):
 
 - Old combined-record/`plan:flow` routes, exclusive Lesson setup, whole-view saves
   through `core/store.ts`, implicit adoption and old Options/list expectations
-  remain in acceptance, conversation, library, note, permission-render, shell and
+  remain in acceptance, conversation, library, card, permission-render, shell and
   task-layout fixtures. They are not backward-compatibility requirements.
 - Shared append and old drafting fixtures assume authority deliberately unavailable
   before the separate guarded-append work. Append, shell and drafting each hit a

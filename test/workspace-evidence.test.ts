@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { defaultProfile } from "../src/core/settings.ts";
 import { checkWorkspace, emptyWorkspace, fingerprint, InvalidWorkspace, localEvidence, parseWorkspace, type ScopedHistory, type WorkRecord, type Workspace } from "../src/core/workspace-model.ts";
@@ -17,7 +17,7 @@ function rejectChanged(state: Workspace, change: (copy: Workspace) => void, patt
 	const copy = structuredClone(state); change(copy); assert.throws(() => checkWorkspace(copy), pattern);
 }
 
-test("fresh scoped reasoning, incorrect attempt, feedback, Continue, source assessment, note and provenance round-trip", async (t) => {
+test("fresh scoped reasoning, incorrect attempt, feedback, Continue, source assessment, card and provenance round-trip", async (t) => {
 	const { store, plan, first, second, saved } = await populated(t), state = store.inspect()!;
 	assert.deepEqual(parseWorkspace(readFileSync(store.stateFile, "utf8")), state);
 	assert.deepEqual(state.works[second.id], second); assert.deepEqual(state.plans[plan.id], plan);
@@ -44,14 +44,31 @@ test("same canonical task selected in two Works does not share local scopes or e
 	rejectChanged(state, (copy) => { copy.works[other.id].contexts[other.selectedContextId].path = { ...structuredClone(saved.contexts[saved.selectedContextId].path!), id: randomUUID() }; }, /path owner mismatch/);
 });
 
-test("cross-context, missing task/note/step/check and orphan evidence are invalid, not an empty workspace", async (t) => {
-	const { store, saved, plan } = await populated(t), state = store.inspect()!, contextId = saved.selectedContextId, noteId = Object.keys(saved.notes)[0];
+test("a workspace saved before notes were renamed cards loads with the new names", async (t) => {
+	const { store } = await populated(t), state = store.inspect()!;
+	const legacy = structuredClone(state) as unknown as { works: Record<string, Record<string, any>> };
+	for (const work of Object.values(legacy.works)) {
+		work.notes = work.cards; delete work.cards;
+		for (const entry of work.history ?? []) { if (entry.workCard) { entry.note = entry.workCard; delete entry.workCard; } if (entry.kind === "card") entry.kind = "note"; }
+		for (const context of Object.values(work.contexts ?? {}) as any[]) for (const step of context.path?.steps ?? []) {
+			if (step.cards) { step.notes = step.cards; delete step.cards; }
+			if (step.code) { step.code.note = step.code.card; delete step.code.card; }
+		}
+	}
+	const text = JSON.stringify(legacy);
+	assert.match(text, /"notes":/); assert.match(text, /"kind":"note"/);
+	assert.deepEqual(parseWorkspace(text), state);
+	writeFileSync(store.stateFile, text); assert.deepEqual(store.inspect(), state);
+});
+
+test("cross-context, missing task/card/step/check and orphan evidence are invalid, not an empty workspace", async (t) => {
+	const { store, saved, plan } = await populated(t), state = store.inspect()!, contextId = saved.selectedContextId, cardId = Object.keys(saved.cards)[0];
 	const local = (copy: Workspace) => copy.works[saved.id];
 	rejectChanged(state, (copy) => { const binding = local(copy).contexts[contextId].binding; if (binding.kind === "plan-task") binding.taskId = "2"; }, /missing live Plan\/task/);
 	rejectChanged(state, (copy) => { delete copy.plans[plan.id]; }, /missing linked Plan/);
 	rejectChanged(state, (copy) => { local(copy).selectedContextId = randomUUID(); }, /missing selected context/);
-	rejectChanged(state, (copy) => { local(copy).notes[noteId].contextId = Object.values(saved.contexts).find((ctx) => ctx.binding.kind === "work")!.id; });
-	rejectChanged(state, (copy) => { local(copy).history.find((entry) => entry.kind === "note")!.note = randomUUID(); }, /orphaned or incorrectly scoped history note/);
+	rejectChanged(state, (copy) => { local(copy).cards[cardId].contextId = Object.values(saved.contexts).find((ctx) => ctx.binding.kind === "work")!.id; });
+	rejectChanged(state, (copy) => { local(copy).history.find((entry) => entry.kind === "card")!.workCard = randomUUID(); }, /orphaned or incorrectly scoped history card/);
 	rejectChanged(state, (copy) => { local(copy).history[1].step = "missing"; }, /orphaned step/);
 	rejectChanged(state, (copy) => { local(copy).history[1].check = "missing"; }, /orphaned check/);
 	rejectChanged(state, (copy) => { local(copy).history[1].pathId = randomUUID(); }, /orphaned path/);
@@ -76,7 +93,7 @@ test("authentic ordered question/answer/feedback/Continue cannot be fabricated, 
 	rejectChanged(state, (copy) => { const question = Object.values(copy.works[saved.id].evidence).find((entry) => entry.kind === "question")!; question.outcome = "demonstrated"; }, /real attempt\/outcome/);
 });
 
-test("source/note/code assessment integrity, settled outcomes and artifact authorship remain distinct", async (t) => {
+test("source/card/code assessment integrity, settled outcomes and artifact authorship remain distinct", async (t) => {
 	const { store, saved } = await populated(t), state = store.inspect()!, contextId = saved.selectedContextId;
 	const path = (copy: Workspace) => copy.works[saved.id].contexts[contextId].path!;
 	const code = (copy: Workspace) => path(copy).steps[1].code!;
@@ -86,8 +103,8 @@ test("source/note/code assessment integrity, settled outcomes and artifact autho
 	rejectChanged(state, (copy) => { code(copy).attempts[0].state = "checking"; }, /settled assessment/);
 	rejectChanged(state, (copy) => { code(copy).attempts[0].guidance = "not-a-digest"; }, /guidance fingerprint/);
 	rejectChanged(state, (copy) => { copy.works[saved.id].history.find((entry) => entry.id.endsWith(":result"))!.text = "An invented pass"; }, /code result/);
-	rejectChanged(state, (copy) => { const note = Object.values(copy.works[saved.id].notes)[0]; note.code.text = undefined; note.code.unavailable = undefined; }, /either saved text/);
-	rejectChanged(state, (copy) => { Object.values(copy.works[saved.id].notes)[0].path = "../outside.ts"; }, /project path/);
+	rejectChanged(state, (copy) => { const note = Object.values(copy.works[saved.id].cards)[0]; note.code.text = undefined; note.code.unavailable = undefined; }, /either saved text/);
+	rejectChanged(state, (copy) => { Object.values(copy.works[saved.id].cards)[0].path = "../outside.ts"; }, /project path/);
 	rejectChanged(state, (copy) => { const evidence = Object.values(copy.works[saved.id].evidence).find((entry) => entry.kind === "code")!; evidence.authorship = "mixed"; }, /identified learner contribution/);
 	rejectChanged(state, (copy) => { path(copy).evidence = [Object.values(copy.works[saved.id].evidence).find((entry) => entry.kind === "code")!.id]; }, /local user reasoning/);
 });
@@ -100,12 +117,12 @@ test("invalid local delta is rejected without publishing valid siblings from the
 	assert.equal(readFileSync(store.stateFile, "utf8"), before); assert.deepEqual(store.inspect()!.works[second.id], second);
 });
 
-test("path and note snapshots are narrower stale tokens than Work revisions", async (t) => {
-	const { store, saved } = await populated(t), captured = scope(store, saved.id), note = Object.values(saved.notes)[0];
+test("path and card snapshots are narrower stale tokens than Work revisions", async (t) => {
+	const { store, saved } = await populated(t), captured = scope(store, saved.id), note = Object.values(saved.cards)[0];
 	const noteChanged = { ...note, text: "New guidance" };
-	await store.saveLocal(captured, { notes: [{ value: noteChanged, expected: fingerprint(note) }] });
+	await store.saveLocal(captured, { cards: [{ value: noteChanged, expected: fingerprint(note) }] });
 	const before = readFileSync(store.stateFile, "utf8");
-	await assert.rejects(store.saveLocal(captured, { notes: [{ value: note, expected: fingerprint(note) }] }), /Guidance\/note changed/);
+	await assert.rejects(store.saveLocal(captured, { cards: [{ value: note, expected: fingerprint(note) }] }), /Guidance\/card changed/);
 	assert.equal(readFileSync(store.stateFile, "utf8"), before);
 	const path = structuredClone(saved.contexts[captured.contextId].path!); path.revision++;
 	await store.saveLocal(captured, { path });
@@ -117,7 +134,7 @@ test("already taught content and settled source assessments are immutable across
 	const { store, saved } = await populated(t), token = scope(store, saved.id), before = readFileSync(store.stateFile, "utf8");
 	const original = saved.contexts[token.contextId].path!;
 	for (const change of [
-		(path: typeof original) => { path.steps[0].notes = [{ ...path.steps[0].notes![0], id: "replaced" }]; },
+		(path: typeof original) => { path.steps[0].cards = [{ ...path.steps[0].cards![0], id: "replaced" }]; },
 		(path: typeof original) => { path.steps[1].code!.attempts[0].snapshot["src/example.ts"].text = "Rewritten source"; },
 		(path: typeof original) => { path.steps[0].check!.options[0].feedback = "Rewritten feedback"; },
 	]) {
