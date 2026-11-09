@@ -61,21 +61,28 @@ export const repository = (cwd: string, guard?: () => void) => {
 	return new WorkspaceStore(global?.project.root ?? cwd, { ...(global ? { global } : {}), ...(guard ? { guard } : {}) });
 };
 const readerFor = (cwd: string) => { const global = activeProject(cwd); return global ? openGlobalWorkspaceReader(global.agentDirectory) : openWorkspaceReader(cwd); };
-/** A synchronous UI pass checks the saved file once, reusing its immutable presentation while unchanged.
- * Nested drawing/navigation helpers share it only until this pass ends. Outside a UI pass every read is fresh;
- * repository writes and live authority checks always use default, uncached inspection. */
-let frame: Map<string, Workspace | undefined> | undefined;
+/** A synchronous UI pass reads each workspace presentation and catalog once. Nested
+ * drawing/navigation helpers share those reads only until this pass ends; otherwise
+ * dozens of ownership/title checks reopen SQLite while scrolling a single page.
+ * Outside a UI pass every read is fresh. Repository writes and live authority checks
+ * always use default, uncached inspection, never these presentation caches. */
+let frame: { snapshots: Map<string, Workspace | undefined>; catalogs: Map<string, Entry[]> } | undefined;
 export function painting<T>(paint: () => T): T {
 	if (frame) return paint();
-	frame = new Map();
+	frame = { snapshots: new Map(), catalogs: new Map() };
 	try { return paint(); } finally { frame = undefined; }
 }
 export const snapshot = (cwd: string): Workspace | undefined => {
 	if (!frame) return repository(cwd).inspect({ presentation: true });
-	if (!frame.has(cwd)) frame.set(cwd, repository(cwd).inspect({ presentation: true }));
-	return frame.get(cwd);
+	if (!frame.snapshots.has(cwd)) frame.snapshots.set(cwd, repository(cwd).inspect({ presentation: true }));
+	return frame.snapshots.get(cwd);
 };
 export function entries(cwd: string): Entry[] {
+	if (!frame) return readEntries(cwd);
+	if (!frame.catalogs.has(cwd)) frame.catalogs.set(cwd, readEntries(cwd));
+	return frame.catalogs.get(cwd)!;
+}
+function readEntries(cwd: string): Entry[] {
 	const reader = readerFor(cwd); if (!reader) return [];
 	try { return reader.snapshot((db) => {
 		const result: Entry[] = [];
