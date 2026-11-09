@@ -6,6 +6,8 @@ import { lessonOf, openCard } from "./lesson-cards.ts";
 import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, isListModal, subjectOf, ownsView, routeOf, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
 import { pageKey, unreadPlace, type At } from "./routing.ts";
 import { homePage } from "./home.ts";
+import { projectPreview } from "./project-preview.ts";
+import { projectControl } from "./projects.ts";
 import { planPage, taskPage } from "./plan.ts";
 import { workPage } from "./work.ts";
 import { learnPage } from "./learn.ts";
@@ -13,11 +15,12 @@ import { talkPage } from "./talk.ts";
 import { modalCard } from "./modal.ts";
 import { modalViewport } from "./modal-frame.ts";
 import { scrollbar, scrollKey, scrolling } from "./navigation.ts";
-import { displayTitle, loadPlan, painting } from "../core/runtime-store.ts";
+import { activeProject, displayTitle, loadPlan, painting } from "../core/runtime-store.ts";
 import { paletteFor } from "./palette.ts";
 import { openGroup, openWorkCard } from "./work-cards.ts";
 
 export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
+	if (c.s.previewProject) return { place: c.s.place, preview: true, listing: false };
 	const subject = subjectOf(c), route = routeOf(c), task = subject?.planId ? c.s.place === "task" ? loadPlan(c.ctx.cwd, subject.planId).tasks.find((task) => task.id === c.s.task)
 		: ownsView(c) && (c.s.place === "work" && c.s.workTask || c.s.place === "learn") ? c.shell.selectedTask(c.ctx.cwd) : undefined : undefined;
 	const overview = c.s.place === "work" && subject?.kind === "work" && subject.onPlan && !c.s.workTask;
@@ -26,9 +29,9 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 }
 /** One plain page heading below the logo, not another coloured header band. */
 function breadcrumb(c: Ctx, width: number): string[] {
-	const { s } = c, at = atPage(c), subject = subjectOf(c), root = s.place === "plan" || s.place === "task" ? "Plans" : PLACES.find(([place]) => place === (PARENT[s.place] ?? s.place))?.[1] ?? "Home";
+	const { s } = c, at = atPage(c), subject = s.previewProject ? undefined : subjectOf(c), root = s.place === "plan" || s.place === "task" ? "Plans" : PLACES.find(([place]) => place === (PARENT[s.place] ?? s.place))?.[1] ?? "Home";
 	// Learning shows how deep you are: the Work's tasks, this task's steps, a step, a card.
-	const lesson = s.place === "learn" && showsItem(c) && ownsView(c) ? lessonOf(c) : undefined, workCard = s.place === "work" && showsItem(c) && ownsView(c) ? openGroup(c) : undefined, tasks = subject?.onPlan ? ["Tasks"] : [];
+	const lesson = !s.previewProject && s.place === "learn" && showsItem(c) && ownsView(c) ? lessonOf(c) : undefined, workCard = !s.previewProject && s.place === "work" && showsItem(c) && ownsView(c) ? openGroup(c) : undefined, tasks = subject?.onPlan ? ["Tasks"] : [];
 	const leaves = lesson ? [...tasks, "Steps", ...(lesson.step ? [`Step ${lesson.stepIndex + 1}`] : []), ...(lesson.card ? [`Card ${lesson.card.n}`] : [])]
 		: workCard ? [...tasks, ...(at.task ? [`Task ${at.task.id}`] : []), "Cards", `Card ${workCard.card?.n ?? 1}`]
 		: s.place === "learn" ? ["Learning"] : at.task ? s.place === "work" ? [...tasks, `Task ${at.task.id}`] : [`Task ${at.task.id}`]
@@ -41,7 +44,7 @@ function breadcrumb(c: Ctx, width: number): string[] {
 	for (let from = 0; from < parts.length; from++) if (W(parts.slice(from).join(" › ")) <= width) return parts.slice(from);
 	return [truncateToWidth(parts.at(-1) ?? root, width, "...")];
 }
-const page = (c: Ctx, nav: Nav) => c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
+const page = (c: Ctx, nav: Nav) => c.s.previewProject ? projectPreview(c, nav) : c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
 	: c.s.place === "work" ? workPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c) : homePage(c, nav);
 /** Pages ask for the Work, Plan and lesson many times per frame; they all share one read of the saved workspace. */
 export const frame = (c: Ctx, nav: Nav, h: number, native?: string[]): string[] => painting(() => draw(c, nav, h, native));
@@ -72,7 +75,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const contextW = Math.max(1, available);
 	// The last part is where you are, so it stands out.
 	const crumbs = breadcrumb(pc, contextW);
-	const context = crumbs.map((part, i) => i === crumbs.length - 1 ? p.bold(p.fg("accent", part)) : p.fg("text", part)).join(p.fg("muted", " › "));
+	const foreignScope = s.previewProject || (s.projectScope && s.projectScope !== "all" && s.projectScope !== activeProject(ctx.cwd)?.projectId && (s.place === "plan" || s.place === "work") && !showsItem(pc));
+	const context = crumbs.map((part, i) => i === crumbs.length - 1 ? p.bold(p.fg("accent", part)) : p.fg("text", part)).join(p.fg("muted", " › ")) + (foreignScope ? `  ${p.bold(p.fg("warning", "<Read only>"))}` : "");
 	const third = `  ${fitTo(context, contextW)}  `;
 	const head = [p.band(spread(`  ${p.grad(LOGO[0], "accent", "success")}`, `${tabs}  `, w), w, "customMessageBg", "selectedBg"),
 		p.band(spread(logo, `${tools}  `, w), w, "customMessageBg", "selectedBg")];
@@ -80,6 +84,11 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	let sheet: Sheet;
 	// A page that picks its first box while drawing draws once more, so that box is outlined on the first frame.
 	try { const before = s.sel[s.place]; sheet = page(pc, nav); if (before === undefined && s.sel[s.place] !== undefined) sheet = page(pc, nav); } catch (error) { sheet = new Sheet(); sheet.add([` ${p.fg("error", safeText((error as Error).message))}`, "", ` ${p.fg("dim", "h Home · Esc back")}`]); }
+	if (!s.previewProject && (s.place === "work" || s.place === "plan") && showsItem(pc)) {
+		const control = new Sheet(); projectControl(pc, control, nav);
+		sheet.stickyRects = [...control.rects, ...sheet.stickyRects.map((rect) => ({ ...rect, y: rect.y + control.lines.length }))];
+		sheet.sticky = [...control.lines, ...sheet.sticky];
+	}
 	// Work's card panel beside its conversation takes the arrows while the user is in it.
 	if (s.inPanel && sheet.area !== "changes" && (!sheet.chat || !sheet.side || sheet.side.chat || sheet.side.area === "talkrail")) s.inPanel = false;
 	if (sheet.chat && !s.inPanel) s.chatFocus = "main";
@@ -96,12 +105,12 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const headH = Math.min(sheet.head?.length ?? 0, Math.max(0, mainBodyH - 2)), railW = sheet.rail ? Math.max(1, Math.min(sheet.railW, mainW - 8)) : 0;
 	const railOff = railW ? railW + 2 + (sheet.chat ? 1 : 0) : 0;
 	const sideFixedH = Math.min((sheet.side?.fixed?.lines.length ?? 0) + (sheet.side?.fixed?.sticky.length ?? 0), sheet.side?.fixedRows ?? Infinity, Math.max(0, bodyH - 3)), sideBodyH = bodyH - sideFixedH;
-	const fullRects: Rect[] = [...sheet.rects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...(sheet.rail?.rects ?? []).map((r) => ({ ...r, w: Math.min(r.w, railW - r.x) }))];
+	const fullRects: Rect[] = [...sheet.rects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...sheet.stickyRects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...(sheet.rail?.rects ?? []).map((r) => ({ ...r, w: Math.min(r.w, railW - r.x) }))];
 	if (sheet.side) {
 		fullRects.push(...sheet.side.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
 		if (sideFixedH) fullRects.push(...sheet.side.fixed!.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, y: r.y + sideBodyH, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
 	}
-	// Footer actions answer clicks and their keys; arrows and Tab never land on them.
+	// Page footer actions are click/shortcut targets, never keyboard-navigation stops.
 	const fixedRects = (sheet.fixed?.rects ?? []).filter((r) => r.y < fixedH).map((r) => ({ ...r, x: r.x + 1, y: r.y + headerH + bodyH, w: Math.min(r.w, fixedW - r.x), mouseOnly: true }));
 	// Where the bar is taller than the room, its bottom (the buttons) stays.
 	const aboveCut = (sheet.aboveFooter?.lines.length ?? 0) - aboveFooterH;
@@ -208,7 +217,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const filter = filterOf(s), keys: [string, string][] = s.modal?.kind === "review" ? [["↑↓", "file / scroll"], ["[ ]", "comparison"], ["enter", "open diff"], ["r", "reviewed"], ...(s.modal.handbacks ? [["←→", "older / newer"], ["h", "handbacks"]] as [string, string][] : []), ["tab", "details"], ["esc", "back"]] : s.modal?.kind === "options" ? [["↑↓", "row"], ["←→", "choice"], ["tab", "next control"], ["enter / space", "select"], ["1–4", "section"], ["esc", "close"]] : s.modal?.kind === "work-setup" ? [["⇥", "next control"], ["arrows", "edit / move"], ["⇧⏎", "new line"], ["⏎", "select"], ["esc", "cancel setup"]] : s.modal?.kind === "form" ? [["⇥", "next field"], ["⏎", "next, or create"], ["⇧⏎", "new line"], ["esc", "cancel"]]
 		: isListModal(s.modal) ? [["↑↓", "row"], ["PgUp / PgDn", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal?.kind === "choice" && s.modal.reading ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["⏎ / esc", "close"]] : s.modal ? [["↑↓", "row"], ["←→", "choice"], ["PgUp / PgDn", "page"], ...(s.modal.kind === "ask" ? [["[ ]", "question"] as [string, string]] : []), ["⏎", "select"], ["esc", "close"]]
 		: filter.typing ? [["type", "to filter"], ["⏎", "keep it"], ["esc", "clear"]] : s.place === "talk" && s.nativeChat ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["Ctrl+O", "tools"], ["wheel", "native scroll"], ["esc", "back"]] : chatPage(pc) || s.chatFocus ? [["↑↓", "message"], ["PgUp / PgDn", "page"], ["wheel", "scroll chat"], ...(s.chatFocus === "side" ? [["←", "back to controls"] as [string, string]] : []), ["click", "open/expand"], ["esc", "back"], ["?", "waiting questions"]] : [["←↑↓→", "move"], ["⏎", "open"], ["⇥", "expand"], ["esc", "back"], ...(listy(pc) ? [["f", "filter"] as [string, string]] : []), ["?", "waiting questions"]];
-	if (!s.modal && !filter.typing && listy(pc) && navRects.some((r) => r.row)) keys.splice(0, 3, ["↑↓", "row"], ["←→", "filter choice"], ["⏎", "select / open"]);
+	if (!s.modal && !filter.typing && listy(pc) && navRects.some((r) => r.row)) keys.splice(0, 3, ["↑↓", "row"], ["←→", "choice"], ["⏎", "select / open"]);
 	if (!s.modal && !filter.typing && !s.chatFocus && navRects.some((r) => r.id === s.sel[s.place] && r.reading)) keys.splice(0, 3, ["↑↓", "scroll description"], ["←→", "move"], ["⇥", "next control"]);
 	if (!s.modal && s.place === "task") {
 		if (navRects.some((r) => r.id === "reference:Research" && r.key)) keys.push(["r", "Research"]);

@@ -1,9 +1,10 @@
 /** Shared modal layer: choices, lists, forms, keys and questions. Text entry stays in local dialogs. */
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { Key, Markdown, matchesKey } from "@earendil-works/pi-tui";
+import { basename } from "node:path";
+import { Key, Markdown, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import { labelled } from "../ask.ts";
 import { wrap, W, safeText, spread } from "./paint.ts";
-import { Sheet, chip, choiceCards, hot, diff } from "./shared.ts";
+import { Sheet, chip, choiceCards, filterText, hot, diff, listRow } from "./shared.ts";
 import { matchesText, matching, itemRow } from "./library.ts";
 import { modalBox, viewportKey } from "./modal-frame.ts";
 import { isListModal, PI_KEY, type Ctx, type Modal, type Nav, type State } from "./state.ts";
@@ -32,9 +33,11 @@ function readingCard(c: Ctx, m: Extract<Modal, { kind: "choice" }>, width: numbe
 }
 
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
+const matchingProjects = (m: Extract<Modal, { kind: "projects" }>) => m.items.filter((project) => matchesText(`${basename(project.root)} ${project.root}`, m.filter.query));
+const projectChoices = (m: Extract<Modal, { kind: "projects" }>) => [...(!m.filter.query ? [{ id: "all", root: "All projects" }] : []), ...matchingProjects(m)];
 
 export const modalOptions = (m: Modal): string[] => m.kind === "review" ? m.visible().map((index) => m.files[index].path) : m.kind === "options" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? m.options.map(([label]) => label) : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan"]
-	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel)
+	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel) : m.kind === "projects" ? projectChoices(m).map((project) => project.root)
 	: m.kind === "grade" ? [...m.options.map((option) => `${option.id === m.selected ? "●" : "○"} ${option.text}`), ...(m.selected ? ["Submit answer"] : [])] : m.tab === m.questions.length ? ["Send answers"]
 	: [...labelled(m.questions[m.tab].options, m.questions[m.tab].recommended), ...(m.questions[m.tab].closed ? [] : ["Other…"])];
 export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet {
@@ -47,12 +50,26 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 		const count = modalOptions(m).length;
 		s.modalSel = Math.max(0, Math.min(s.modalSel, count - 1));
 		const lines = m.kind === "list" ? matching(m.items, m.filter.query).map((item, i) => itemRow(c, item, width - 3, 1, i === s.modalSel))
-			: matchingRules(m).map((rule, i) => ` ${p.fg(i === s.modalSel ? "focus" : "muted", `${i === s.modalSel ? "▸" : " "} ${safeText(ruleLabel(rule))}`)}`);
-		const filter = m.filter, right = filter.typing ? ` ${p.fg("accent", "filter:")} ${p.fg("text", filter.query)}${p.fg("accent", "█")} ` : filter.query ? ` ${p.fg("accent", `filter: ${filter.query}`)} ` : ` ${p.hot("filter", "muted")} `;
+			: m.kind === "rules" ? matchingRules(m).map((rule, i) => ` ${p.fg(i === s.modalSel ? "focus" : "muted", `${i === s.modalSel ? "▸" : " "} ${safeText(ruleLabel(rule))}`)}`)
+			: projectChoices(m).map((project, i) => ` ${listRow(c, width - 4, {
+				title: p.bold(p.fg("text", project.id === "all" ? "All projects" : safeText(basename(project.root)))),
+				detail: p.fg("muted", project.id === "all" ? "Plans and work across projects" : safeText(project.root)),
+				right: project.id === "all" ? "" : p.fg(project.id === m.current ? "accent" : "warning", project.id === m.current ? "Current project" : "Read only"),
+				focused: i === s.modalSel,
+			})}`);
+		const title = ` ${p.bold(p.fg("accent", safeText(m.title)))} `;
+		const right = ` ${filterText(c, m.filter, m.kind === "rules" ? Math.max(6, width - 20) : Math.max(10, width - W(title) - 8))} `;
+		// Keep the border filter visible while typing, shortening the title only when space is tight.
+		const heading = m.kind === "rules" ? title : truncateToWidth(title, Math.max(0, width - W(right) - 6), "…");
+		if (m.kind !== "rules") sheet.sticky = [""];
 		sheet.add(lines.length ? lines : [" Nothing matches."]);
-		for (let i = 0; i < count; i++) sheet.place(`opt:${i}`, i, 0, width - 3, 1);
-		sheet.fixed = new Sheet(); sheet.fixed.add([` ${p.fg("dim", count ? `${count} items · ↑↓ row · f filter · esc close` : "Nothing matches.")}`]);
-		return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("accent", safeText(m.title)))} `, right });
+		for (let i = 0; i < count; i++) sheet.place(`opt:${i}`, i, 1, width - 4, 1);
+		sheet.fixed = new Sheet();
+		if (m.kind === "projects") sheet.fixed.add([""]);
+		sheet.fixed.add([` ${p.fg("dim", m.kind === "projects" ? "Switching sessions is a separate action." : count ? `${count} items` : "Nothing matches.")}`]);
+		const framed = modalBox(p, sheet, width, { title: heading, right });
+		if (m.kind !== "rules") framed.stickyRects.push({ id: "list-filter", x: width - W(right) - 2, y: 0, w: W(right), h: 1, region: "modal", mouseOnly: true });
+		return framed;
 	}
 	if (m.kind === "form") {
 		m.name.focused = m.field === 0; m.goal.focused = m.field === 1;
@@ -132,6 +149,7 @@ export function choose(s: State, nav: Nav, i: number) {
 	if (m.kind === "keys") return nav.close();
 	if (m.kind === "list") { const item = matching(m.items, m.filter.query)[i]; if (item) { nav.close(); nav.pick(item, m.from); } return; }
 	if (m.kind === "rules") { const rule = matchingRules(m)[i]; if (rule) { nav.close(); return m.done(rule); } return; }
+	if (m.kind === "projects") { const project = projectChoices(m)[i]; if (project) { nav.close(); return m.done(project.id); } return; }
 	if (m.kind === "form") {
 		const name = m.name.getExpandedText().trim(), goal = m.goal.getExpandedText().trim();
 		if (!name) { m.error = "Give the plan a name."; m.field = 0; return; }

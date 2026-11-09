@@ -25,7 +25,7 @@ import { addTasks, approveTask, findTask, taskHash, taskText, writeTask } from "
 import * as store from "./core/runtime-store.ts";
 import { within } from "./effects.ts";
 import { landing } from "./permissions/path/target.ts";
-import { reportLead, type Run } from "./run.ts";
+import { REPORT_GUIDANCE, reportLead, type Run } from "./run.ts";
 import type { Shell } from "./shell.ts";
 
 type Text = { content: { type: "text"; text: string }[]; details: Record<string, unknown>; terminate?: boolean };
@@ -78,7 +78,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	pi.registerTool({ ...bash(process.cwd()), async execute(id, params, signal, update, ctx) {
 		if (!permissions.guards(id)) return bash(ctx.cwd).execute(id, params, signal, update, ctx);
 		const approved = permissions.assertCall(id, "bash", params);
-		const run = shell.runs.ownerOf(id), execute = () => bash(ctx.cwd).execute(id, params, signal ? AbortSignal.any([signal, approved]) : approved, update, ctx);
+		// Some tool adapters supply null for an omitted optional timeout; Pi's Bash expects it absent.
+		const input = params as Record<string, unknown>;
+		const nativeParams = input.timeout === null ? (({ timeout: _timeout, ...rest }) => rest)(input) : params;
+		const run = shell.runs.ownerOf(id), execute = () => bash(ctx.cwd).execute(id, nativeParams, signal ? AbortSignal.any([signal, approved]) : approved, update, ctx);
 		return shell.sourceEffect(ctx.cwd, run, async () => { permissions.assertCall(id, "bash", params); return execute(); });
 	} });
 
@@ -250,9 +253,9 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_report",
 		label: "Report finished work",
-		description: "Report whether the task/work implementation is complete (implemented) or incomplete (blocked). A completed report requires a ready-to-use commitMessage and makes explicit user acceptance available; it never marks the task done automatically. Not for interim pauses: stopping is enough.",
+		description: `Hand back the task/work implementation as complete (implemented) or blocked. A completed report requires a ready-to-use commitMessage and makes explicit user acceptance available; it never marks the task done automatically. ${REPORT_GUIDANCE}`,
 		parameters: Type.Object({
-			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented means the task implementation is complete and ready for user acceptance; blocked means incomplete." }),
+			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented means complete and ready for user acceptance; blocked means a concrete obstacle prevents further safe progress, not just an incomplete task or a question for the user." }),
 			summary: Type.String({ minLength: 1, maxLength: 1000, description: "What was done, or the cause and next safe step if blocked. Keep it concise; use bullets for distinct changes." }),
 			commitMessage: Type.Optional(Type.String({ minLength: 1, maxLength: 4000, description: "Required when implemented; omit when blocked. A ready-to-use git commit message for the completed task, with a concise subject and optional body. This does not create a commit." })),
 			checks: Type.String({ minLength: 1, maxLength: 1000, description: "Tests added or updated, checks actually run with results, and checks not run with reasons. Say which results the user reported. Use separate bullets for results and checks not run." }),

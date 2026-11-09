@@ -1,6 +1,8 @@
 /** Fresh Work footer, independent profile and explicit handback acceptance. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import { sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY, textOf } from "./fixtures/shell.ts";
 
@@ -134,8 +136,10 @@ test("follow-up questions do not accept the task; the user's action does not fin
 	assert.match(h.text(), /Changes/); assert.doesNotMatch(h.text(), /Check progress|Review changes|View changes/);
 	await h.changes(); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
 	const known = h.state.contracts.length; await h.pick("Continue", true); assert.equal(h.state.contracts.length, known + 1, "saved empty handbacks retain known coverage");
-	// Older workspaces saved reports but no snapshots: do not invent their baselines.
-	const legacy = h.snapshot(); delete legacy.reviews; h.write(".pi/pi-pair/state.json", JSON.stringify(legacy));
+	// A report without saved snapshots must not gain an invented baseline.
+	const db = new DatabaseSync(join(h.agentDir, "pi-pair/workspace.sqlite"));
+	try { db.exec("BEGIN IMMEDIATE; DELETE FROM reviews; DELETE FROM collection_sections WHERE kind = 'reviews'; UPDATE workspace SET revision = revision + 1; COMMIT"); }
+	finally { db.close(); }
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
 	await h.changes(); assert.match(h.text(), /No snapshots were saved/); h.key(KEY.esc); await h.turn();
 	const restored = h.state.contracts.length; await h.pick("Continue", true); assert.match(h.text(), /coverage is unknown/); await h.pick("Cancel"); assert.equal(h.state.contracts.length, restored);

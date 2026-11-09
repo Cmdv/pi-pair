@@ -1,142 +1,85 @@
-# Fresh workspace storage (Task 2)
+# Workspace storage
 
-This is the storage API introduced in Task 2. Task 3 now connects the live UI and
-tools through [captured runtime ownership](work-runtime.md), without reading or
-converting old records. Task 7 adds [guarded shared append](shared-append.md).
-A saved profile, participation flag, history entry or session reference grants no live
-permission.
+Pair stores independent Plan and Work records in a project-local SQLite database.
+Saved profiles, participation flags, history and session references are data, not
+live permissions. Runtime requests still use captured ownership and fresh guards;
+see [Work runtime](work-runtime.md) and [shared append](shared-append.md).
 
-## Files and ownership
+## Files and setup
 
-`src/core/workspace-model.ts` defines and validates the strict version-1 envelope.
-`src/core/workspace-store.ts` applies narrow operations to the latest validated
-state. There is no old-record loader, conversion, mutable relationship index or
-whole-snapshot save API.
+Paths are relative to the canonical project root:
 
-All paths are relative to the canonical project root:
+- `.pi/pi-pair/workspace.sqlite` is authoritative. Its SQLite application ID and
+  schema version identify the database; foreign keys and application validation
+  enforce ownership. SQLite may use journal sidecars beside the database.
+- `.pi/pi-pair/writer.lock` identifies the one process allowed to change the
+  workspace. A dead process's lock can be taken over only when its host and PID
+  can be checked; an active or foreign-host lock is refused.
+- `.pi/pi-pair/exports/plans/<plan-uuid>.md` is generated, non-authoritative
+  Markdown. Dirty exports are left alone with a committed warning.
 
-- `.pi/pi-pair/state.json`: the sole authoritative envelope.
-- `.pi/pi-pair/writer.lock`: `{ nonce, pid, host }` of the one process allowed to
-  change the workspace. The owning process removes it when it shuts down, and also
-  when it exits without shutting down (Pi exits at once when its terminal
-  disappears). A killed process (`SIGKILL`, as Ghostel does to its terminals when
-  Emacs quits) or a crash of Node itself leaves it behind; the next Pair that needs
-  to write takes it over, see below.
-- `.pi/pi-pair/exports/plans/<plan-uuid>.md`: generated, non-authoritative.
+Pair uses Node's built-in `node:sqlite`; no SQLite server, command-line program or
+native addon installation is needed. Local focused runtime and shell tests passed
+on Node 22.19.0 and 26.5.1 on macOS arm64; Node 22 prints the experimental SQLite
+warning. This is not a complete platform or live-editor acceptance. Merely
+loading Pair or inspecting an absent workspace creates no database or directories.
+The database is initialized on the first write. This is a greenfield format: Pair
+does not import, convert, dual-write or delete development `state.json` files.
+Unknown, malformed or inconsistent data must not be treated as an empty workspace.
 
-This is the project's first, unreleased format. Its version is recorded as
-`"version": 1` inside the JSON, not in a directory name. Only this format is
-accepted; older stores and nested version directories are not loaded or migrated.
+## Ownership and reads
 
-The application does not move existing development data. To relocate a current
-version-1 workspace manually, first exit all Pi processes and back up the data,
-then move `state.json` and `exports/` up to `.pi/pi-pair/` without overwriting any
-existing destination. Keep the JSON version unchanged. Do not move a live
-`writer.lock`.
+`src/core/workspace-model.ts` validates record shapes and cross-record semantics;
+`src/core/workspace-store.ts` exposes guarded operations and committed receipts.
+`Work.planId` is the only live Plan/Work link. Plans own definitions, approvals,
+acceptance and closure; Works own profiles, contexts, evidence, history and
+provenance. Detach retains historical task contexts without reviving them on a
+later link. Work deletion removes its owned data, not its Plan or siblings.
 
-`Work.planId` is the only link. Plans own definitions, approval hashes and explicit
-acceptance/closure; Works own their profile, lifecycle, contexts, evidence and
-provenance. Reading absent state returns `undefined` without creating anything.
-Malformed, unknown-version or inconsistent state throws `InvalidWorkspace`;
-callers must not turn that error into an empty workspace.
+The schema stores histories, cards, evidence and review snapshots in separate
+owner-scoped rows. Work/Plan indexes and discussion/read-mark helpers use bounded
+pages; ordinary message appends and review saves update targeted rows. Presentation
+snapshots omit review contents and are cached only while the database identity,
+revision and file/sidecar versions match. They are not authority. Reviews are
+loaded for the selected Work/context and validated on read; all saved batches in
+that context are currently restored together. The full `inspect()` path remains
+available for complete validation and loads all review contents. Some control and
+local operations still reconstruct and validate all non-review state before
+publishing a transactional row diff, so growing history can still block the UI.
 
-## Calling the API
+Review snapshots are exact, read-only before/after evidence. A handback has an
+8 MiB snapshot-text budget; sealed handbacks cannot be replaced. `saveReview()`
+checks the captured fingerprint, owner/context and report relation. Approved
+hashes bind reviewed writes to exact saved comparisons. Restoring a review or
+history never restores executable slices, read proofs or permissions.
 
-Construct `new WorkspaceStore(projectRoot)`, then use `inspect()` for read-only
-snapshots. Call `acquire()` **before admitting a mutable request or source effect**,
-not just before its eventual save. Same-process stores share a lease and commit
-queue; another process may inspect but cannot acquire. A caller must cancel and
-drain its external work before `release()`; the storage queue only drains saves.
-When `acquire()` finds a lock, it takes it over only when it was written on this
-machine (`host`) by a process that is no longer running (`pid`); a running writer,
-another machine's lock (a shared folder) or a lock still being written is refused
-with "Another Pair (process N) is changing this workspace. Close it, then try
-again." The file is unlinked only if it is still the one that was read.
+## Writes, effects and failures
 
-Default `inspect()` always reads/parses fresh bytes. Only synchronous UI passes
-use `inspect({ presentation: true })`: one deeply frozen workspace is reused while
-the opened regular file's device/inode, size and nanosecond modification/change
-times match. Directory, no-follow and file-identity checks still run. This avoids
-reparsing saved diff payloads on each scroll/key/dock repaint. It is presentation
-only: live capture/validation, effect admission, queued mutations and publication
-checks keep default fresh inspection. Never use a display snapshot as write
-permission or replace error/missing-state handling with a cached value.
+A caller acquires the writer lease **before admitting a mutable request or source
+effect**, not only before saving. Same-process stores share a queue; another
+process may inspect but cannot acquire while the writer is live. Captured Plan
+and Work revisions, Work epochs, selected context, path and card fingerprints
+are rechecked as applicable. A stale operation is refused, not silently recaptured.
+SQLite transactions do not replace the lease, session checks or effect ownership.
+Source effects are registered on the queue, execute outside it, and must actually
+drain before an affected revocation; cancellation alone is not drainage. No SQL
+transaction is held while waiting for an editor, permission prompt or model.
 
-Creation returns distinct UUID-owned records and a committed receipt. Creating a
-Plan never creates a Work. Linking/creating a linked Work commits the first-use
-latch and link together. Definition replacement remains draft-only after first
-use. The separate `appendPlan` delta accepts only a finalized batch bound to the
-captured Plan revision, payload digest and exact linked Work UUIDs. It uses the
-durable task cursor and preserves all existing tasks and Work records. Live
-consent/editor/request validation belongs to the common append coordinator, not
-this storage primitive. Approval hashing and generated research/brief headings
-reuse the pure task helpers, not an old storage loader.
+A transaction is the commit boundary. A pre-commit error rolls back; after a
+successful commit, notification, projection or close failures produce a committed
+receipt with warnings, not a retry signal. If SQLite cannot establish the outcome
+of a failed commit, the outcome is explicitly unknown: inspect before deciding
+what to do, rather than automatically replaying it.
 
-Control operations take captured Plan or Work revisions. `saveLocal()` instead
-takes a Work epoch, selected context, and relevant Plan/path tokens. It appends
-history/evidence and applies card updates with expected fingerprints to the latest
-record, so unrelated history does not overwrite data or stale its own request.
-Path revisions preserve already taught content and settled attempts. No stale
-operation is retried with freshly captured authority. Titles are display data,
-not paths or foreign keys. Workspace revisions order commits, rather than serving
-as a blanket concurrency token for unrelated record operations.
+Directories, the database and journal sidecars are checked for replacement,
+symlinks and unsafe file identities on the supported cooperative filesystem.
+New database files use private POSIX permissions. Node's SQLite constructor takes
+a path, not a verified file descriptor, so these checks are **not** a sandbox
+against an arbitrary hostile filesystem writer racing the open. This does not
+claim network-filesystem locking, cross-platform ACL validation or power-loss
+and fsync durability. Keep `.pi/` data and backups private. If backing up a live
+database, use a SQLite-consistent backup procedure rather than copying only the
+main file while a transaction or journal is active.
 
-Scoped history/cards/evidence carry `workId` and `contextId`; step/check references
-also carry `pathId`. A path saves its originating `approach` so a later profile
-change does not reinterpret or rewrite a checked path as Explain. Evidence refers
-to actual owning history and preserves question/code outcomes separately from
-authorship and assistance. Unknown provenance remains unknown; model artifacts
-are not independent learner achievement. Session provenance is just opaque
-`sessionId`/optional `entryId` plus owning `contextId`; global memory and native
-sessions are not embedded in the envelope.
-
-Optional `reviews` entries store exact, read-only before/after snapshots by Work
-and context, separate from semantic history. `saveReview()` uses the captured
-snapshot fingerprint; sealed handbacks cannot be replaced. Saving review evidence
-does not revise the Work or grant authority. The runtime validates the settling
-request's owner before publication. Each handback has an 8 MiB snapshot-text budget;
-per-file bridge limits still apply, and unavailable rows explain omitted content.
-Optional `approved` hashes bind successful, explicitly reviewed writes to the exact
-saved comparisons (path, requests, before and after). Validation rejects hashes
-without an available matching snapshot; omitted/changed comparisons receive no
-credit. All effective constituents must be reviewed before a merged comparison
-inherits it. This provenance survives reload; manual sidebar marks remain
-session-local. Reload restores only presentation evidence, never executable
-slices, read proofs or permissions. Deleting a Work also removes its review snapshots.
-
-Detach converts live task contexts into historical title/hash snapshots, clears
-their participation and retains their local data. Relinking never revives those
-contexts. Plan deletion refuses remaining links, including finished Work; deleting
-a Work never deletes a Plan or sibling. These are the reviewed contract policies,
-not directory-layout side effects. Work completion, task acceptance and Plan
-closure are separate deltas; none cascades to the others. Work statuses are
-`open`, `paused` and `finished`. Reading v1 records normalizes the former Work
-`closed` status to `finished`; the next save persists it. Plan `closed` is unchanged.
-
-## Publication and limits
-
-Each commit validates the candidate envelope, writes an exclusive private temp
-file beside `state.json`, rechecks ownership/target/caller guard and atomically
-renames it. The rename is the commit point. Before it, an error means no commit;
-after it, notification/export failures produce `committed: true` with warnings,
-never a replayable failure. Changed records increment once; unrelated records
-remain value-identical. The optional synchronous guard supports captured
-cancellation/editor checks; it does not replace the runtime coordinator. Source
-effects register atomically on the same lease queue, execute outside it, and
-remain registered until actual settlement. Affected revocations refuse while an
-effect executes; cancellation alone is not drainage.
-
-Markdown is never imported. Dirty exports are left unchanged with a committed
-warning. Missing exports can be regenerated by a subsequent Plan save; removing a
-stale disposable export is safe because JSON owns the data. Projection paths and
-publication paths reject symlink escapes and are rechecked before replacement.
-
-This promises process-crash atomic publication on a cooperating local filesystem,
-not fsync/power-loss durability, network-filesystem locking or a sandbox against
-an arbitrary hostile filesystem writer. Source mutations are outside the storage
-queue. The [acceptance ledger](acceptance.md) records which Node/Pi versions
-actually ran the full suite; a passing storage fixture does not establish live
-Pi/editor acceptance or filesystem behavior on other operating systems. The
-[performance notes](workspace-performance.md) contain an opt-in synthetic growth
-benchmark and a longer-term SQLite assessment; the authoritative format remains
-JSON.
+The [performance notes](workspace-performance.md) distinguish measured behavior
+from remaining work and do not establish live editor or platform-matrix acceptance.

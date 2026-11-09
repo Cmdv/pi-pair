@@ -17,88 +17,59 @@ marks undelivered echoes as not sent, and restoring a session drops local echoes
 Pi does not expose an extension event for every failure before a run starts
 (for example, authentication can fail before `before_agent_start`). A local
 pending row is therefore not a delivery guarantee; such a failure can leave it
-pending until stop/restore. This change does not patch Pi's lifecycle or retry
-requests automatically.
+pending until stop/restore. Pair does not patch Pi's lifecycle or automatically
+retry requests.
 
-## Reproducible growth check
+## Reproducible SQLite growth check
 
-Run the opt-in benchmark separately from the tests:
+Run the opt-in benchmark separately from tests:
 
 ```sh
 node --expose-gc test/bench-workspace.ts
 # Or choose whole MiB sizes (1–200):
-node --expose-gc test/bench-workspace.ts 1 10 50 100
+node --expose-gc test/bench-workspace.ts 1 10
 ```
 
-It creates and removes synthetic temporary workspaces, never reading or writing
-your saved workspace. The workload is one Work with roughly 1 MiB of exact
-before/after review snapshots per batch, two comparisons per batch. Every batch
-stays below the existing 8 MiB budget. The write measurement changes a small Work
-intent through the real `WorkspaceStore` lease, validation and atomic publication
-path, not a bare `writeFile` approximation.
+It creates and removes synthetic temporary workspaces; it does not inspect or
+change your workspace. The workload is one Work with roughly 1 MiB of exact
+before/after review snapshots per batch and two comparisons per batch. Each timed
+review adds another batch. It measures public SQLite-backed `WorkspaceStore`
+operations under the actual lease and guard path, not raw SQL or file writes.
 
-Measured on Node **v26.5.1**, **darwin/arm64**, three samples per median:
+A small run on Node **v26.5.1**, **darwin/arm64**, three samples per median:
 
-| Saved MiB | First inspect ms | Warm inspect ms | Validate ms | Serialize ms | Small commit median ms | Commit max ms |
+| Initial database MiB | First full inspect ms | Warm full inspect ms | Warm presentation ms | Review append median ms | Work update median ms | Work update max ms |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1.00 | 11.12 | 1.21 | 2.15 | 0.82 | 16.18 | 16.87 |
-| 10.01 | 65.14 | 9.99 | 17.22 | 8.53 | 110.92 | 111.73 |
-| 50.03 | 337.56 | 51.89 | 87.50 | 41.62 | 531.71 | 547.71 |
-| 100.05 | 611.20 | 104.66 | 182.61 | 82.78 | 1093.96 | 1097.59 |
+| 1.16 | 7.43 | 12.24 | 0.69 | 6.62 | 5.43 | 5.65 |
+| 10.18 | 61.51 | 57.85 | 0.77 | 6.70 | 5.37 | 5.51 |
 
-“First” means this generated file has not passed the parser's validation cache;
-it is **not** a cold-disk measurement. Warm inspect still reads and parses the
-whole JSON file. Commit timings include fresh inspection, cloning, candidate
-validation, serialization, publication reinspection and rename; they exclude
-request preparation and editor/model/network waits. Component timings are
-separate measurements, not additive parts of a profiled commit. The filesystem
-cache is warm, and the store does not promise fsync/power-loss durability.
+The operating-system cache is warm; “first” is not a cold-disk measurement. The
+presentation measurement can reuse a cached immutable snapshot. Review inserts
+increase the database before the Work update is timed. Full inspection loads and
+validates all review snapshots; the presentation view omits them and small Work
+updates preserve them without rehashing unrelated batches. Ordinary messages,
+review saves, Plan talk and read marks use targeted writes. Some other writes
+still reconstruct and validate **all non-review state** and publish a row diff;
+history growth can therefore still block the UI. All batches in the selected
+Work/context are currently restored together. `node:sqlite` is synchronous.
 
-This is a scaling experiment, not an end-to-end send-latency result or a p95
-service guarantee. Row counts, escaped source contents, history, card and Plan
-complexity can change costs. Other Node versions, machines and filesystems were
-not measured. An earlier real-workspace sample was about 9 MB, approximately 97%
-saved review snapshots; removing reviews **in memory only** left about 0.29 MB.
-That makes review-heavy growth worth measuring, but does not make this synthetic
-workload identical to a user's workspace.
+These three-sample results are not end-to-end submission latency, a p95, a
+platform comparison or a power-loss durability guarantee. Other history/card/Plan
+shapes and filesystems may behave differently. Node 22.19 passed focused runtime
+and shell tests but its performance and live editor performance were not measured.
+No retention or deletion policy was introduced.
 
-### What it means
+## Historical JSON measurement
 
-Full-envelope reads and writes scale with **all saved data**, even for a tiny
-progress or provenance change. A submission can perform several of them. Local
-echo removes the blank waiting period; it does not remove CPU blocking, later
-input stalls or storage work. The UI's immutable presentation cache helps warm
-repaints, but a changed large file still needs loading. Per-batch review limits do
-not bound total workspace growth. No retention/deletion policy was introduced.
+Before the SQLite switch, the same project used whole-envelope JSON; an earlier
+synthetic experiment on the same local Node/platform measured small-commit medians
+of **16.18, 110.92, 531.71 and 1093.96 ms** at approximately **1, 10, 50 and
+100 MiB**, respectively. That older benchmark included whole-file parsing,
+validation, serialization and replacement. The SQLite workload and timing phases
+are not identical, so the tables are not a controlled speedup comparison. An
+earlier real-workspace sample was about 9 MB, approximately 97% saved review
+snapshots; removing reviews **in memory only** left about 0.29 MB.
 
-## Is SQLite a good long-term solution?
-
-**Yes.** It fits local structured ownership and transactional updates, but only
-if the storage model becomes granular. Storing the same entire envelope in one
-SQLite JSON column would retain most of the parsing/validation problem.
-
-A useful design would:
-
-- Store Plans, Works, contexts, history, cards, evidence and reviews separately;
-  index history by owner/context/channel/time and fetch it in pages.
-- Load review snapshots only when needed. Validate/hash exact comparisons on
-  insertion and readback rather than rehash unrelated snapshots on every save.
-  Preserve immutable sealed handbacks and explicit missing/corrupt-data errors.
-- Keep ownership links and task/revision constraints inside transactions, with
-  foreign keys where applicable and conditional updates against captured epochs
-  and revisions. A failed comparison remains a refusal, never a recapture/retry.
-- Retain process/session/generation checks, source-effect drainage and request
-  permissions. Database transactions do not replace these. Never hold a database
-  transaction open while waiting for an editor, permission prompt or model.
-- Choose journal/durability settings and connection ownership deliberately; test
-  concurrent sessions, crashes, backups, filesystem replacement and busy handling.
-- Provide a one-time, validated JSON import with backup, clear failure behavior
-  and no revival of sessions, queues, read proofs or permissions. Verify the
-  SQLite driver/package against the supported Node baseline before choosing it.
-
-An intermediate option is separating immutable review payloads from the small
-JSON envelope with content hashes and lazy loading. That needs an atomic
-publication/recovery design too. SQLite is the stronger general direction if
-history and record counts will keep growing; extracting reviews is the narrower
-first optimization if preserving JSON is a priority. Neither storage change nor
-a driver dependency is part of the prompt-display fix.
+See [Storage](workspace-storage.md) for SQLite ownership, connection, failure
+and filesystem limits. Native Pi sessions and user-wide learning memory remain
+separate from the project database.

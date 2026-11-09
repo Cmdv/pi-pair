@@ -1,6 +1,7 @@
 /** Publication, stale grants and fault semantics of the common guarded append boundary. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { WorkspaceStore } from "../src/core/workspace-store.ts";
 import { defaultProfile } from "../src/core/settings.ts";
@@ -53,10 +54,18 @@ test("post-commit revocation failure remains a committed warning and cannot auth
 for (const change of ["origin", "payload", "linked-set", "plan"] as const) test(`the last publication guard refuses ${change} without a partial batch`, async (t) => {
 	const f = await toolAppend(t), rt = f.shell.runtime(f.root), input = payload(), before = f.store.inspect()!; let checks = 0;
 	rt.guard = async (check, edit) => { const storage = new WorkspaceStore(f.root, { guard: () => { if (++checks === 2 && change === "origin") f.shell.generation++; check(); }, fault: (point) => {
-		if (point !== "before-replace") return;
-		if (change === "payload") input.tasks[0].text = "Substituted after review";
-		// External state tampering is rejected at the same final guard and cannot become an implicit rebase.
-		if (change === "linked-set" || change === "plan") { const current = f.store.inspect()!; if (change === "plan") current.plans[f.planId].revision++; else delete current.works[Object.keys(current.works).find((id) => id !== f.workId)!]; requireWrite(storage.stateFile, current); }
+		if (point === "before-replace" && change === "payload") input.tasks[0].text = "Substituted after review";
+		// Simulate a separate writer changing committed state before this transaction begins.
+		if (point === "before-temp" && (change === "linked-set" || change === "plan")) {
+			const sibling = Object.keys(before.works).find((id) => id !== f.workId)!;
+			const db = new DatabaseSync(storage.stateFile);
+			try {
+				db.exec("PRAGMA foreign_keys = ON; BEGIN IMMEDIATE");
+				if (change === "plan") db.prepare("UPDATE plans SET revision = revision + 1, data_json = json_set(data_json, '$.revision', revision + 1) WHERE id = ?").run(f.planId);
+				else { db.prepare("DELETE FROM collection_owners WHERE owner_id = ?").run(sibling); db.prepare("DELETE FROM works WHERE id = ?").run(sibling); }
+				db.exec("UPDATE workspace SET revision = revision + 1; COMMIT");
+			} finally { db.close(); }
+		}
 	} }); storage.acquire(); try { return await edit(storage); } finally { await storage.release(); } };
 	await assert.rejects(f.execute(input), /changed|input|fresh|originating|permission decision/i); assert.equal(f.store.inspect()!.plans[f.planId].tasks.length, 2); assert.equal(f.run.open, false);
 	if (change === "origin" || change === "payload") assert.deepEqual(f.store.inspect(), before);
@@ -91,7 +100,3 @@ test("operation admission is explicit and conservative, not a retained kind, dri
 	for (const text of ["Add a new task for this outcome", "Please append two tasks", "Could you add work items for the repair?"]) assert.equal(explicitAddition(text), true, text);
 	for (const text of ["Explain how to add tasks", "If we add tasks", "'Add tasks'", "Implement it", "Do not add tasks"]) assert.equal(explicitAddition(text), false, text);
 });
-
-// Tests deliberately emulate an uncooperative external state replacement at a publication fault point.
-import { writeFileSync } from "node:fs";
-function requireWrite(path: string, value: unknown) { writeFileSync(path, JSON.stringify(value, null, 2) + "\n"); }

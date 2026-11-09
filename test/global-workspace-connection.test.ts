@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { openGlobalWorkspaceReader, openGlobalWorkspaceWriter } from "../src/core/global-workspace-connection.ts";
+import { WorkspaceStore } from "../src/core/workspace-store.ts";
+import { importGlobalWorkspace } from "../src/core/global-workspace-import.ts";
+import { saveSqliteReview } from "../src/core/workspace-sqlite-review.ts";
+import { readSqliteWorkspace } from "../src/core/workspace-sqlite-snapshot.ts";
+import { randomUUID } from "node:crypto";
+import { markSqliteRead, rememberSqlitePlan } from "../src/core/workspace-sqlite-append.ts";
+import { planTalkPage, readCardsPage } from "../src/core/workspace-sqlite-read.ts";
+import { captureGlobalBinding } from "../src/core/global-workspace-authority.ts";
+import { appendSqliteMessages } from "../src/core/workspace-sqlite-history.ts";
+
+test("global connections leave absent data alone and recheck the writer guard", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pair-global-connection-")); t.after(() => rmSync(root, { recursive: true, force: true }));
+	assert.equal(openGlobalWorkspaceReader(root), undefined); assert.equal(existsSync(join(root, "pi-pair")), false);
+	mkdirSync(join(root, "pi-pair")); let allowed = true;
+	const writer = openGlobalWorkspaceWriter(root, () => { if (!allowed) throw new Error("lease lost"); });
+	writer.write((db) => db.prepare("INSERT INTO projects VALUES ('one', '/one', 'directory')").run());
+	assert.throws(() => writer.write((db) => { db.prepare("INSERT INTO projects VALUES ('two', '/two', 'directory')").run(); allowed = false; }), /lease lost/);
+	allowed = true;
+	assert.equal(writer.snapshot((db) => db.prepare("SELECT count(*) AS n FROM projects").get()?.n), 1);
+	writer.close();
+	const reader = openGlobalWorkspaceReader(root)!;
+	assert.equal(reader.snapshot((db) => db.prepare("SELECT count(*) AS n FROM projects").get()?.n), 1);
+	reader.close();
+});
+
+test("guarded review writes affect only their owning project", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pair-global-reviews-")); t.after(() => rmSync(root, { recursive: true, force: true }));
+	const projectDir = join(root, "project"); mkdirSync(projectDir); mkdirSync(join(root, "pi-pair"));
+	const store = new WorkspaceStore(projectDir); store.acquire();
+	try { await store.createWork({ title: "Work" }); await store.createPlan({ title: "Plan", goal: "Goal" }); } finally { await store.release(); }
+	const state = store.inspect()!, work = Object.values(state.works)[0], plan = Object.values(state.plans)[0];
+	const writer = openGlobalWorkspaceWriter(root, () => {});
+	try {
+		writer.write((db) => { importGlobalWorkspace(db, "one", { root: store.root, kind: "directory" }, state); importGlobalWorkspace(db, "two", { root: `${store.root}-two`, kind: "directory" }, state); });
+		const review = { id: randomUUID(), contextId: work.selectedContextId, request: 1, partial: true, files: [], recorded: [] };
+		saveSqliteReview(writer, work.id, review, null, "one");
+		markSqliteRead(writer, work.id, ["card-one", "card-one"], "one");
+		const talk = { id: "talk", time: 1, who: "You" as const, text: "hello" };
+		rememberSqlitePlan(writer, plan.id, [talk, talk], "one");
+		const binding = writer.snapshot((db) => captureGlobalBinding(db, "one", { canonicalRoot: store.root, sessionId: "s", generation: 1, requestId: "r" }, { owner: { kind: "work", workId: work.id }, operation: "feedback" }));
+		const message = { id: randomUUID(), workId: work.id, contextId: work.selectedContextId, time: 1, who: "You" as const, channel: "work" as const, kind: "message" as const, text: "only one" };
+		appendSqliteMessages(writer, binding, [message], [], "one");
+		assert.throws(() => appendSqliteMessages(writer, binding, [message], [], "one"), /History id already exists/);
+		assert.throws(() => saveSqliteReview(writer, work.id, review, null, "one"), /captured review changed/);
+		writer.snapshot((db) => {
+			assert.deepEqual(readSqliteWorkspace(db, { projectId: "one" })!.reviews?.[work.id], [review]);
+			assert.equal(readSqliteWorkspace(db, { projectId: "two" })!.reviews, undefined);
+			assert.equal(readSqliteWorkspace(db, { projectId: "one" })!.works[work.id].history.length, 1);
+			assert.equal(readSqliteWorkspace(db, { projectId: "two" })!.works[work.id].history.length, 0);
+			assert.deepEqual(readCardsPage(db, work.id, { projectId: "one", limit: 10 }).items, ["card-one"]);
+			assert.deepEqual(readCardsPage(db, work.id, { projectId: "two", limit: 10 }).items, []);
+			assert.deepEqual(planTalkPage(db, plan.id, undefined, { projectId: "one", limit: 10 }).items, [talk]);
+			assert.deepEqual(planTalkPage(db, plan.id, undefined, { projectId: "two", limit: 10 }).items, []);
+		});
+	} finally { writer.close(); }
+});
+
+test("global storage rejects a symlinked private directory", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pair-global-unsafe-")); t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(join(root, "other")); symlinkSync(join(root, "other"), join(root, "pi-pair"), "dir");
+	assert.throws(() => openGlobalWorkspaceReader(root), /Unsafe workspace directory/);
+});

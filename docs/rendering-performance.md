@@ -18,16 +18,16 @@ establish which component dominates live input latency.
   comparison inventory. Only the explicitly opened comparison is sent to the
   native editor. `src/view/review-text.ts` caches one terminal patch and one
   width/theme-dependent wrapped layout, not patches for every handback.
-- **Storage:** snapshots share `.pi/pi-pair/state.json` with Work state. UI passes
-  now reuse one immutable, file-versioned presentation (see below). An unchanged
-  file needs metadata checks, not a fresh read/parse. Default `WorkspaceStore.inspect`
-  remains uncached for authority and writes. `parseWorkspace` can skip validation
-  for identical previously validated bytes, but still parses when called.
+- **Storage:** snapshots now reside in `.pi/pi-pair/workspace.sqlite` separately
+  from Work metadata. UI passes reuse an immutable, file-versioned presentation
+  without review payloads; selected Work/context reviews are restored separately.
+  Full `WorkspaceStore.inspect` remains uncached and validates all saved reviews.
+  See [Workspace performance](workspace-performance.md) for current limits.
 - **Limits:** the 8 MiB retained-content budget in `src/core/reviews.ts` is per
   saved handback. It is not a total heap limit and does not bound all live slices,
   transcript objects, or transient parses.
 
-A read-only local sample contained 2,755,454 bytes of workspace JSON, six saved
+Before the SQLite switch, a read-only local sample contained 2,755,454 bytes of workspace JSON, six saved
 handback batches and 65 comparisons. Before/after text accounted for 2,478,790
 bytes. Twelve isolated parses had a median of 4.97 ms and a maximum of 5.61 ms.
 These are disk inventory / parse measurements, **not live heap measurements** or

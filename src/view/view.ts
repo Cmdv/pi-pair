@@ -3,13 +3,14 @@ import { relative } from "node:path";
 import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, Key, matchesKey, parseKey, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { open as openInEditor, pairFocus } from "../adapter.ts";
+import type { GlobalProject } from "../core/global-workspace-catalog.ts";
 import { approved, answerQuestions, findTask, openQuestions, workable } from "../core/plan.ts";
 import * as store from "../core/runtime-store.ts";
 import { defaultProfile, type Profile } from "../core/settings.ts";
 import { LearningMemory } from "../core/memory.ts";
 import type { ProfileTarget } from "./profile.ts";
 import { planImpact } from "../runtime.ts";
-import { historyFor } from "../core/history.ts";
+import { appendHistory, blockResolutionId, blockState, historyFor } from "../core/history.ts";
 import { reviewGroups, reviewInventory } from "../reviews.ts";
 import { reviewNavigator, reviewKey, type Review } from "./review.ts";
 import { ENTRY, type Shell } from "../shell.ts";
@@ -39,7 +40,7 @@ export type PairView = ReturnType<typeof createView>;
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
 const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
-export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../permissions/index.ts").Permissions, start: (ctx: ExtensionContext) => void) {
+export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../permissions/index.ts").Permissions, start: (ctx: ExtensionContext) => Promise<void>, switchProject: (ctx: ExtensionContext, project: GlobalProject, mark: { activity: number; generation: number }) => Promise<void>, activity: () => number) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
 	let followed: string | undefined, promptBeforeDialog = false, prompt: ReturnType<typeof pairPrompt> | undefined;
@@ -98,7 +99,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function dismissError() { const error = s.error; s.error = undefined; s.scrollbars.error?.dispose(); delete s.scrollbars.error; s.rects = []; s.navRects = []; if (error) s.prompt = error.prompt; redraw(); }
 	function run(action: () => unknown) { const generation = shell.generation; try { const value = action(); if (value instanceof Promise) void value.then(redraw, (error) => { if (generation === shell.generation) failed(error); }); } catch (error) { failed(error); } redraw(); }
-	function toPrompt(on: boolean) { s.prompt = on; redraw(); }
+	function toPrompt(on: boolean) { s.prompt = on && !s.previewProject; redraw(); }
 	function close(restore = true) {
 		const modal = s.modal;
 		s.scrollbars.modal?.dispose(); delete s.scrollbars.modal;
@@ -117,6 +118,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			s.sel.options = "who:0"; askModal(modal); s.scroll.modal = modal.top; toPrompt(false); return;
 		}
 		if (place === "task" && !s.task) return;
+		s.previewProject = undefined;
 		keepCard(); close(false); hideScrollbars(s); s.chatFocus = undefined;
 		// New chat visits start at the latest message; returning from cards keeps the reading position.
 		// A task's page keeps its conversation in the side lane when wide and the main lane when narrow.
@@ -137,13 +139,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (place === "learn" && !s.routes.work) return;
 		const next = place === "learn" ? "learn" : s.visited[place] ?? place;
 		go(next, true);
+		if (s.projectScope && (place === "plan" || place === "work")) { s.listing[place] = true; s.sel[place] = undefined; }
 	}
 	function askModal(modal: Modal) {
 		if (modal.kind === "ask") { presentedAsk = modal; s.prompt = false; }
 		const options = s.modal?.kind === "options" ? s.modal : s.modal?.returnOptions;
 		close(false); modal.returnOptions = options; s.modal = modal; s.modalSel = 0; delete s.scroll.modal; redraw();
 	}
-	const home = () => homeOf(atPage({ s, ctx: ctx!, shell }));
+	const home = () => s.previewProject ? TALK : homeOf(atPage({ s, ctx: ctx!, shell }));
 	/** The prompt's border redraws with every keystroke; like a frame, it reads the saved workspace once. */
 	const promptDock = (): PromptDock => store.painting(dock);
 	function dock(): PromptDock {
@@ -278,6 +281,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	 * shows it; a session without one opens the pick in place; anything else opens in a new Pi
 	 * session, where Pair's saved data carries on. Opening never starts a model turn. */
 	function pick(item: store.Entry, _from?: Place) {
+		const active = store.activeProject(ctx!.cwd);
+		if (item.project && item.project.id !== active?.projectId) {
+			const latest = store.projectEntries(ctx!.cwd, item.project.id).find((entry) => entry.id === item.id && entry.kind === item.kind);
+			if (!latest) throw new Error("This item is no longer available in that project.");
+			close(); go(item.kind === "plan" ? "plan" : "work", true); s.previewProject = { projectId: item.project.id, entryId: item.id, kind: item.kind }; s.prompt = false; s.sel[s.place] = undefined; redraw(); return;
+		}
 		const latest = store.entryOf(ctx!.cwd, item.id);
 		if (!latest || latest.kind !== item.kind) throw new Error("This item is no longer here.");
 		const owner = shell.subject ? shell.entry(ctx!.cwd) : undefined;
@@ -419,7 +428,18 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (action === "More") { s.inPanel = false; toPrompt(true); return; }
 		if (action === "Back") return back();
 		if (!entry) throw new Error("Choose a plan or start a work first.");
-		if (["Reopen work", "Finish work", "Pause work", "Resume work", "Detach plan", "Mark task complete", "Reopen task"].includes(action) && workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
+		if (["Reopen work", "Finish work", "Pause work", "Resume work", "Detach plan", "Mark task complete", "Reopen task", "Mark blocker resolved"].includes(action) && workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
+		if (action === "Mark blocker resolved") {
+			const cwd = ctx!.cwd, generation = shell.generation, work = shell.work(cwd), block = blockState(work, task?.id);
+			if (!block || block.resolved) throw new Error("There is no unresolved blocker to mark resolved.");
+			const guard = () => {
+				const current = blockState(shell.work(cwd, entry.id), task?.id);
+				if (shell.generation !== generation || shell.subject !== entry.id || workBusy(c()) || current?.report.id !== block.report.id || current.resolved) throw new Error("The Work changed; choose the blocker again.");
+			};
+			const next = appendHistory(work, { id: blockResolutionId(block.report.id), time: Date.now(), channel: "work", ...(task ? { task: task.id } : {}), kind: "message", who: "You", action: true, text: "Marked the blocker resolved." });
+			await shell.saveWork(cwd, next, entry.id, undefined, false, guard);
+			return;
+		}
 		if (action === "Choose task") return workOverview();
 		if (["Work out my route", "Ask again", "Update route"].includes(action)) {
 			s.routeFocus = undefined;
@@ -586,8 +606,34 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		redraw();
 	}
+	function confirmProject(project: import("../core/global-workspace-catalog.ts").GlobalProject) {
+		const context = ctx!, mark = { activity: activity(), generation: shell.generation };
+		askModal({ kind: "choice", title: "Switch project?", text: `Current: ${context.cwd}\nDestination: ${project.root}\n\nThe current Pi session will close. A fresh Pair session will open in the destination.`, options: [["Switch project", () => switchProject(context, project, mark)], ["Cancel", () => {}]] });
+	}
+	function projectPicker(query = "") {
+		const context = ctx!;
+		const current = store.activeProject(context.cwd);
+		const projects = store.globalProjects(context.cwd).filter((project) => project.id !== current?.projectId && project.root.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+		const options: [string, () => unknown][] = [["Filter projects…", async () => {
+			const text = await readText(context, "Filter projects by directory");
+			if (text !== undefined && ctx === context) projectPicker(text.trim());
+		}]];
+		for (const project of projects) options.push([project.root, () => confirmProject(project)]);
+		options.push(["Cancel", () => {}]);
+		askModal({ kind: "choice", title: "Switch project", text: projects.length ? `Choose a project${query ? ` matching ${query}` : ""}.` : "No matching projects.", options });
+	}
 	const nav: Nav = {
 		go, visit, back, lesson: openLesson, cards: openCards, fold,
+		switchProject(projectId) { run(() => { const project = projectId && store.globalProjects(ctx!.cwd).find((item) => item.id === projectId); if (project) confirmProject(project); else if (projectId) throw new Error("That project is no longer available."); else projectPicker(); }); },
+		chooseProject() { run(() => {
+			const active = store.activeProject(ctx!.cwd), current = active?.projectId ?? "current", items = store.globalProjects(ctx!.cwd);
+			if (!items.some((item) => item.id === current)) items.unshift({ id: current, root: active?.project.root ?? ctx!.cwd, kind: active?.project.kind ?? "directory", plans: 0, works: 0 });
+			askModal({ kind: "projects", title: "Choose project", items, current, filter: { query: "", typing: false }, top: 0, rows: 10, done: (id) => {
+				s.projectScope = id === current ? undefined : id; s.previewProject = undefined;
+				s.sel[s.place] = undefined; delete s.scroll[`${s.place}:main`];
+				if (s.place === "plan" || s.place === "work") s.listing[s.place] = true;
+			} });
+		}); },
 		changes(id) { run(() => {
 			if (s.changes?.group !== id) return review(id);
 			s.changesDescription = s.changesDescription === id ? undefined : id;
@@ -612,6 +658,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	};
 	function back(): boolean {
 		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); if (modal.kind === "ask") modal.cancel?.(); return true; }
+		if (s.previewProject) { if (s.previewProject.taskId) s.previewProject.taskId = undefined; else { s.previewProject = undefined; s.listing[s.place] = true; } s.sel[s.place] = undefined; redraw(); return true; }
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {
 			const { group, model } = s.changes;
 			if (model.showing) { model.hide(); s.sel.work = `change:file:${model.selected}`; }
@@ -708,7 +755,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function activate(rect: Rect | undefined, expand = false) {
 		if (!rect) return;
-		if (rect.region === "modal") return s.modal?.kind === "review" ? rect.act?.() : choose(s, nav, Number(rect.id.slice(4)));
+		if (rect.region === "modal") {
+			if (rect.id === "list-filter" && isListModal(s.modal)) { s.modal.filter.typing = true; return; }
+			return s.modal?.kind === "review" ? rect.act?.() : choose(s, nav, Number(rect.id.slice(4)));
+		}
 		if (rect.region === "place") return rect.act?.();
 		if (rect.chat) {
 			s.chatFocus = rect.lane ?? "main"; s.reveal = false;
@@ -733,6 +783,18 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const dir = arrow(data), filter = filterOf(s), modal = s.modal;
 		s.userScroll = !!dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown);
 		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") scrollError((dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
+		// A foreign preview is presentation only: none of the owning session's keyboard actions apply.
+		if (s.previewProject && !modal) {
+			if (matchesKey(data, Key.escape) || data === "b") back();
+			else if (data === "h") visit("home");
+			else if (data === "p") visit("plan");
+			else if (data === "w") visit("work");
+			else if (data === "s") nav.switchProject(s.previewProject.projectId);
+			else if (dir) move(s, dir, true);
+			else if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) { const key = scrollKey(c()); scrollTo(c(), key, (s.scroll[key] ?? 0) + (matchesKey(data, Key.pageUp) ? -1 : 1) * Math.max(1, last.h - 6)); }
+			else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => s.navRects.find((rect) => !rect.mouseOnly && rect.id === s.sel[s.place])?.act?.());
+			redraw(); return true;
+		}
 		if (modal?.kind === "review") run(() => reviewKey(modal, data, close));
 		else if (modal?.kind === "work-setup") run(() => setupKey(s, data));
 		else if (modal?.kind === "options") {
@@ -780,7 +842,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 		} else if (data === "l" && subjectOf(c())?.kind === "work" && !listy(c())) visit("learn");
 		else if (data === "b") back();
-		else if (data === "f" && listy(c())) filter.typing = true;
+		else if ((data === "f" || data === "/") && listy(c())) filter.typing = true;
 		else if (data === "k") askModal({ kind: "keys", here: s.legend });
 		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task") run(() => answer()); }
 		else if (native() && !/^[a-z0-9? ]$/.test(data) && !piKey(data)) {
@@ -810,7 +872,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && taskZones().length) cycleZone(matchesKey(data, "shift+tab") ? -1 : 1);
 		else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) {
 			const rect = s.chatFocus ? s.rects.find((r) => r.message && (r.lane ?? "main") === s.chatFocus && r.id === s.chatMessage?.[scrollKey(c(), s.chatFocus!)])
-				: s.rects.find((r) => r.region === "page" && r.id === s.sel[s.place]);
+				: s.rects.find((r) => r.region === "page" && !r.mouseOnly && r.id === s.sel[s.place]);
 			if (rect?.reading && matchesKey(data, Key.tab)) move(s, "down", true);
 			else if (rect) run(() => activate(rect, matchesKey(data, Key.tab)));
 		}
@@ -993,7 +1055,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		rendered = key ? { key, lines } : undefined;
 		return native() && !s.modal && !s.error ? [] : lines;
 	}
-	function show() { start(ctx!); if (!tui) attach(ctx!); shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(false); sync(ctx!); redraw(); }
+	function show(): Promise<void> {
+		const reveal = () => { if (!tui) attach(ctx!); shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(false); sync(ctx!); redraw(); };
+		if (shell.active) { reveal(); return Promise.resolve(); }
+		return start(ctx!).then(reveal);
+	}
 	function hide() { closeChanges(); if (s.modal?.kind === "review") close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.talkScroll = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
 	function dispose() { closeChanges(); if (s.modal?.kind === "review") close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
@@ -1039,7 +1105,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (isKeyRelease(data) || foreign || data === "\x1f") return undefined;
 			// Native completion gets the first Escape; the next one leaves the prompt.
 			if (s.prompt && !s.error && matchesKey(data, Key.escape) && prompt?.isCompleting()) return undefined;
-			if (data === TOGGLE && shell.active) { if (shell.on) hide(); else show(); return { consume: true }; }
+			if (data === TOGGLE && shell.active) { if (shell.on) hide(); else void show().catch(failed); return { consume: true }; }
 			if (!shell.on || nativeInputFocused(tui!)) return undefined;
 			if (matchesKey(data, Key.ctrl("c"))) {
 				// Fullscreen text selection still owns Copy, ahead of cancellation.
@@ -1091,6 +1157,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		replied(target: Home) { if (!shell.on || s.modal || s.error || !ownsView(c()) || target.subject && target.subject !== subjectOf(c())?.id || target.contextId && target.contextId !== (routeOf(c())?.kind === "work" ? s.routes?.work?.contextId : undefined) || pageKey(s.place, s.task) !== target.key || s.listing[s.place]) s.unread.add(target.key); redraw(); },
 		async command(command: ExtensionCommandContext, args: string) {
 			if (!shell.active && !command.isIdle()) throw new Error("Finish or stop the model before starting Pair.");
+			await show();
 			if (args.startsWith("--session ")) {
 				if (!command.isIdle()) throw new Error("Finish or stop the model before opening another session.");
 				const request = JSON.parse(args.slice(10)) as { id: string; last?: boolean; start?: boolean; ready?: boolean; view?: "plan"; outline?: boolean }, item = store.entryOf(command.cwd, request.id);
@@ -1100,7 +1167,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				// Native session references are provenance, not paths to switch or execution grants.
 				return command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(open, { expandPromptTemplates: true }); } });
 			}
-			show();
 			if (args === "--view-plan" && shell.subject) {
 				if (!shell.entry(command.cwd)?.onPlan) throw new Error("This item has no plan to view.");
 				const owner = shell.entry(command.cwd)!; pick(store.entryOf(command.cwd, owner.planId!)!); return;

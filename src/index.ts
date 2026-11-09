@@ -1,11 +1,16 @@
 /** Pi lifecycle wiring. Permissions owns all authorization; the view owns navigation and Shell owns requests. */
+import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { relative } from "node:path";
 import { setImmediate as yieldToRender } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { withLineCount } from "./lines.ts";
 import { contentText, type Said } from "./core/conversation.ts";
-import { painting } from "./core/runtime-store.ts";
+import { painting, useGlobalProject } from "./core/runtime-store.ts";
+import { prepareGlobalWorkspace } from "./core/global-workspace-location.ts";
+import { switchDestination } from "./core/project-switch.ts";
+import type { GlobalProject } from "./core/global-workspace-catalog.ts";
+import { prepareProject, cancelProject } from "./adapter.ts";
 import { registerCommand } from "./command.ts";
 import { within } from "./effects.ts";
 import { landing } from "./permissions/path/target.ts";
@@ -28,9 +33,9 @@ export default function (pi: ExtensionAPI) {
 	const enableTools = registerTools(pi, shell, permissions);
 	let startingUser: number | undefined;
 	const inputs = new WeakMap<Run, Said>(); // Display reconciliation only, never request authority.
-	let inputAdmission: Promise<void> | undefined;
+	let inputAdmission: Promise<void> | undefined, activity = 0;
 	const sync = permissions.sync.bind(permissions);
-	const view = createView(pi, shell, sync, permissions, startPair);
+	const view = createView(pi, shell, sync, permissions, startPair, switchProject, () => activity);
 	permissions.connect({ input: view.promptInput, preview: (_ctx, proposal, task, signal) => previewProposal(shell.editor, proposal, task, signal), maxHeight: view.dialogHeight });
 	registerCommand(pi, view, stopPair);
 	let otherPermissions = false;
@@ -48,17 +53,49 @@ export default function (pi: ExtensionAPI) {
 		return { customType: BRIEF, content: run.brief.text, display: false, details: { run: run.id, stamp: run.brief.stamp, ...(talk ? { talk } : {}) } };
 	}
 	const unsubscribePermissions = pi.events.on("permissions:ready", () => { otherPermissions = true; });
-	function startPair(ctx: ExtensionContext) {
-		if (shell.active) return;
-		shell.conversation.restore(ctx.sessionManager.getBranch());
-		shell.active = true; enableTools(true);
-		try { permissions.config(ctx).initialize(); }
-		catch (error) { ctx.ui.notify(`Pair could not create its permission config; missing rules still ask. ${String(error)}`, "warning"); }
-		shell.editor.connect(ctx, { version: pkg.version, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
-		void shell.editor.connection.then(view.refresh);
-		void shell.returnCheck(ctx);
+	let starting: Promise<void> | undefined;
+	function startPair(ctx: ExtensionContext): Promise<void> {
+		if (shell.active) return Promise.resolve();
+		if (starting) return starting;
+		starting = (async () => {
+			const { location, warnings } = await prepareGlobalWorkspace(ctx.cwd);
+			useGlobalProject(ctx.cwd, location);
+			for (const warning of warnings) ctx.ui.notify(warning, "warning");
+			await shell.restore(ctx);
+			shell.active = true; enableTools(true);
+			try { permissions.config(ctx).initialize(); }
+			catch (error) { ctx.ui.notify(`Pair could not create its permission config; missing rules still ask. ${String(error)}`, "warning"); }
+			shell.editor.connect(ctx, { version: pkg.version, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
+			void shell.editor.connection.then(view.refresh);
+			void shell.returnCheck(ctx);
+		})().finally(() => { starting = undefined; });
+		return starting;
+	}
+	async function switchProject(ctx: ExtensionContext, selection: GlobalProject, mark: { activity: number; generation: number }) {
+		const idle = () => activity === mark.activity && shell.active && shell.on && shell.generation === mark.generation && ctx.isIdle() && !ctx.hasPendingMessages()
+			&& !inputAdmission && !starting && !shell.nextInput && !shell.checking && !permissions.count
+			&& !shell.runs.serving?.open && !shell.runs.pending.length && !shell.queue.length && !ctx.ui.getEditorText().length;
+		if (!idle()) throw new Error("Switching projects requires an idle session with no pending requests or prompt draft.");
+		let project = switchDestination(ctx.cwd, selection);
+		const connected = await shell.editor.require("project_prepare");
+		if (!connected.capabilities.has("project_cancel")) throw new Error("The editor cannot safely cancel a project handoff; update the editor integration.");
+		if (!idle()) throw new Error("The session is no longer idle; the project was not switched.");
+		project = switchDestination(ctx.cwd, project);
+		const id = randomUUID();
+		try {
+			await prepareProject(connected.send, id, project.root, connected.signal);
+			if (!idle()) throw new Error("The session is no longer idle; the project was not switched.");
+			switchDestination(ctx.cwd, project);
+			// No await between the final idle check and shutdown: session_shutdown drains the lease before exit.
+			ctx.shutdown();
+		} catch (error) {
+			try { await cancelProject(connected.send, id, connected.signal); }
+			catch { ctx.ui.notify("Could not cancel the prepared editor handoff. Keep this Pi session open for one minute before closing it.", "warning"); }
+			throw error;
+		}
 	}
 	async function stopPair(ctx: ExtensionContext) {
+		if (starting) await starting;
 		if (!shell.active) return;
 		if (!ctx.isIdle()) ctx.abort();
 		permissions.reset();
@@ -73,7 +110,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		startingUser = undefined; permissions.reset();
 		await shell.restore(ctx); view.attach(ctx);
-		if (ctx.mode === "tui" && pi.getFlag("pair") === true) view.show();
+		if (ctx.mode === "tui" && pi.getFlag("pair") === true) await view.show();
 		sync(ctx);
 	});
 	pi.on("session_tree", async (_event, ctx) => { startingUser = undefined; permissions.reset(false); shell.editor.reset(); await shell.restore(ctx); enableTools(false); view.attach(ctx); sync(ctx); });
@@ -81,6 +118,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("ui_prompt_start", () => { if (shell.active) view.dialog(true); });
 	pi.on("ui_prompt_end", () => { if (shell.active) view.dialog(false); });
 	pi.on("before_agent_start", async (event, ctx) => {
+		activity++;
 		if (!shell.active) return;
 		const generation = shell.generation;
 		await shell.editor.connection;
@@ -91,17 +129,20 @@ export default function (pi: ExtensionAPI) {
 		// Input precedes Pi's skill/template and image expansion; delivery is bound by id, not by the expanded words.
 		startingUser = event.messageType === "user" ? shell.runs.pending.find((run) => !run.custom)?.id : undefined;
 		if (shell.on || shell.runs.pending.length || shell.runs.serving) event.systemPromptOptions.selectedTools = pi.getActiveTools();
-		// The same rules for every request, so Pi sends them once and they stay cached; each request's own data is its brief.
-		(event.systemPromptOptions.sections ??= {}).pair = RULES;
 		const id = event.messageType === "custom" ? event.message.customType === ENTRY ? (event.message.details as { run?: number } | undefined)?.run : undefined : startingUser;
 		const run = id === undefined ? undefined : shell.runs.pending.find((item) => item.id === id);
-		if (!run || nativeChat(run) || run.codeCheck && run.purpose === "feedback") return;
+		// Native Pi requests must not inherit Work-only instructions from Pair's standing rules.
+		if (nativeChat(run) || !run && !shell.on) { if (event.systemPromptOptions.sections) delete event.systemPromptOptions.sections.pair; return; }
+		// Pair requests share one cacheable rules section; their individual authority is in the brief.
+		(event.systemPromptOptions.sections ??= {}).pair = RULES;
+		if (!run || run.codeCheck && run.purpose === "feedback") return;
 		await shell.supplyFiles(ctx.cwd, run).catch(() => undefined); // Without them the model reads the files itself.
 		if (!shell.active || generation !== shell.generation) return;
 		shell.claimFacts(run);
 		return { message: writeBrief(ctx, run) };
 	});
 	pi.on("input", async (event, ctx) => {
+		activity++;
 		if (!shell.active) return;
 		if (event.source !== "extension" && view.typed()) return { action: "handled" as const };
 		const queued = shell.nextInput; shell.nextInput = undefined;
@@ -173,8 +214,9 @@ export default function (pi: ExtensionAPI) {
 	pi.on("tool_execution_update", (event) => { if (shell.active) { shell.conversation.toolUpdate(event); shell.changed(); } });
 	pi.on("tool_execution_end", (event) => { const run = shell.runs.ownerOf(event.toolCallId); if (event.toolName === "pair_add_tasks" && run?.append) { run.append.phase = "ended"; run.close(); } permissions.release(event.toolCallId); if (shell.active) { shell.conversation.toolEnd(event); shell.runs.done(event.toolCallId); shell.changed(); } });
 	pi.on("context", (event, ctx) => {
-		const messages = event.messages.filter((message) => message.role !== "custom" || message.customType !== CONTRACT), run = shell.runs.serving;
-		if (!shell.active || !run || nativeChat(run)) return { messages };
+		const run = shell.runs.serving, native = nativeChat(run) || !run && !shell.on;
+		const messages = event.messages.filter((message) => message.role !== "custom" || message.customType !== CONTRACT && (!native || message.customType !== BRIEF));
+		if (!shell.active || !run || native) return { messages };
 		// Check my changes carries all it needs in its contract; the session's history would only cost time and tokens.
 		if (run.codeCheck && run.purpose === "feedback") { const at = messages.findIndex((message) => message.role === "custom" && message.customType === ENTRY && (message.details as { run?: number } | undefined)?.run === run.id); if (at > 0) messages.splice(0, at); }
 		if (run.codeCheck && run.purpose === "feedback") { messages.push({ role: "custom", customType: CONTRACT, display: false, content: brief(run, settingsFor(ctx, run), shell.contextFor(ctx.cwd, run)), timestamp: Date.now() }); return { messages }; }

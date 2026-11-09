@@ -86,7 +86,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		"More…", "Back",
 	];
 	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "More…" ? more() : label === "Add task" ? addTask() : nav.work(label),
-		{ keys: { [start]: "s", "Edit plan": "e", "Add task": "a", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true, focusable: true });
+		{ keys: { [start]: "s", "Edit plan": "e", "Add task": "a", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true });
 	if (own) attachTalk(c, nav, sheet, "plan", lw, w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, EMPTY());
 	return sheet;
 }

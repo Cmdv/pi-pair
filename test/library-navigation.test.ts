@@ -8,6 +8,24 @@ import { harness } from "./fixtures/shell.ts";
 
 const selected = (text: string, title: string) => assert.ok(text.split("\n").some((line) => line.includes("▌") && line.includes(title)), `Missing selected ${title}:\n${text}`);
 
+test("project, filters, search and index actions work with keyboard focus at wide and narrow widths", async (t) => {
+	const h = await harness(t, { seed: false });
+	h.key(KEY.up); selected(h.text(), "Project"); h.key(KEY.enter);
+	assert.match(h.text(), /Choose project/); h.key(KEY.down); h.key(KEY.enter);
+	assert.doesNotMatch(h.text(), /Choose project/);
+	h.key("w"); selected(h.text(), "Project");
+	h.key(KEY.down); selected(h.text(), "Status: All"); h.key(KEY.enter);
+	assert.match(h.text(), /Status/); h.key(KEY.down); h.key(KEY.enter); assert.match(h.text(), /Status: Open/);
+	h.key(KEY.right); selected(h.text(), "Learning: Any"); h.key(KEY.enter); h.key(KEY.down); h.key(KEY.enter); assert.match(h.text(), /Learning: On/);
+	h.key(KEY.right); selected(h.text(), "Find by name"); h.key(KEY.enter); h.key("z"); assert.match(h.text(), /Find: z/); h.key(KEY.esc);
+	h.key(KEY.down); selected(h.text(), "New work"); h.key(KEY.enter); assert.match(h.text(), /New work/); h.key(KEY.esc);
+	h.key("p"); h.key(KEY.down); selected(h.text(), "Status: All"); h.key(KEY.right); selected(h.text(), "Find by name");
+	h.key("w"); h.text(38);
+	for (let i = 0; i < 8 && !h.text(38).split("\n").some((line) => line.includes("▌") && line.includes("Status: Open")); i++) { h.key(KEY.up); h.text(38); }
+	selected(h.text(38), "Status: Open"); h.key(KEY.down); selected(h.text(38), "Learning: On"); h.key(KEY.down); selected(h.text(38), "Find by name");
+	assert.deepEqual(h.errors, []);
+});
+
 test("collections derive current badges, canonical totals and all-status link counts from stable identities", async (t) => {
 	const e = await navigation(t), { h } = e, all = entries(h.cwd), plan = e.entry(h.planId);
 	assert.equal(plan.taskTotal, 2); assert.equal(plan.acceptedTotal, 0); assert.equal(plan.linkedCount, 3);
@@ -15,7 +33,7 @@ test("collections derive current badges, canonical totals and all-status link co
 	assert.equal(learningBadge(e.entry(e.paused)), "Learning paused"); assert.equal(learningBadge(e.entry(h.workId)), "");
 	assert.equal(all.filter((item) => item.kind === "plan").length, 2); assert.equal(all.filter((item) => item.kind === "work").length, 5);
 	assert.equal(e.entry(e.beta).open, false); assert.equal(e.entry(e.finished).open, false); assert.equal(e.entry(e.paused).open, true);
-	e.list("work"); assert.match(h.text(), /✓ All · 5[\s\S]*Open · 3[\s\S]*Finished · 2/); assert.match(h.text(), /Learning[\s\S]*✓ Any[\s\S]*On[\s\S]*Off/);
+	e.list("work"); assert.match(h.text(), /Status: All ▾[\s\S]*Learning: Any ▾/);
 	assert.match(h.text(), /Sketch alpha[^\n]*Plan: Shimmer plugin[^\n]*This session/); assert.match(h.text(), /Paused study[^\n]*Paused · Learning paused/);
 	assert.doesNotMatch(h.text(), /plan·work|plan·lesson|Lessons|Profile|Model drives|You drive|\bopen\b|\bfinished\b/);
 	e.search("Sketch beta"); assert.match(h.text(), /Sketch beta[^\n]*Learning[^\n]*Plan: Shimmer plugin/); assert.doesNotMatch(h.text(), /Explain as we go|Help level/);
@@ -24,25 +42,17 @@ test("collections derive current badges, canonical totals and all-status link co
 
 test("lifecycle and optional Learning filters combine, including saved-path Off and finished Work", async (t) => {
 	const e = await navigation(t), { h } = e; e.list("work");
-	h.click("All · 5"); h.key(KEY.right);
-	assert.match(h.text(), /✓ All · 5/); assert.match(h.text(), /Sketch beta/, "moving focus does not apply a filter");
-	h.key(KEY.enter); assert.match(h.text(), /✓ Open · 3/);
-	assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Paused study/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch beta|Finished work/);
-	h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Standalone/);
-	h.key(KEY.down); h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /Sketch beta/); assert.doesNotMatch(h.text(), /Finished work/);
-	h.key(KEY.up); h.key(KEY.left); h.key(KEY.left); h.key(KEY.enter);
-	assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Finished work/);
-	h.key(KEY.down); h.key(KEY.right); h.key(KEY.enter);
-	assert.match(h.text(), /Paused study/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch beta|Standalone/);
+	const choose = (control: string, option: string) => { h.click(control); h.draw(); h.click(option, true); h.draw(); };
+	choose("Status: All", "Open");
+	assert.match(h.text(), /Status: Open/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Paused study/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch beta|Finished work/);
+	choose("Status: Open", "Finished"); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Standalone/);
+	choose("Learning: Any", "On"); assert.match(h.text(), /Sketch beta/); assert.doesNotMatch(h.text(), /Finished work/);
+	choose("Status: Finished", "All"); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Finished work/);
+	choose("Learning: On", "Off"); assert.match(h.text(), /Paused study/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch beta|Standalone/);
 	const beta = h.snapshot().works[e.beta];
 	await h.edit((s) => s.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: true, approach: "checked" } } }));
-	h.text(); assert.doesNotMatch(h.text(), /Sketch alpha/); h.key(KEY.left); h.key(KEY.enter); assert.match(h.text(), /Sketch alpha/);
-	assert.deepEqual(h.snapshot().works[e.beta], beta); h.key(KEY.left); h.key(KEY.enter); assert.match(h.text(), /Finished work/);
-	// Wrapped setting choices remain one logical row, just as they do in Options.
-	h.text(38); h.key(KEY.up); h.key(KEY.right); h.key(KEY.right);
-	assert.match(h.text(38), /✓ All · 5/); h.key(KEY.enter); assert.match(h.text(38), /✓ Finished · 2/);
-	h.key(KEY.down); h.key(KEY.down); selected(h.text(38), "Finished work"); h.key(KEY.up); h.key(KEY.up); h.key(KEY.left); h.key(KEY.enter);
-	assert.match(h.text(38), /✓ Open · 3/); h.text(); h.click("Any"); assert.match(h.text(), /✓ Any/);
+	h.text(); assert.doesNotMatch(h.text(), /Sketch alpha/); choose("Learning: Off", "Any"); assert.match(h.text(), /Sketch alpha/);
+	assert.deepEqual(h.snapshot().works[e.beta], beta); assert.match(h.text(), /Finished work/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -96,14 +106,14 @@ test("task details and Work collection rows are passive and never activate a row
 	assert.match(h.text(), /Research/); assert.match(h.text(), /Implementation brief/);
 	h.key("r"); assert.match(h.text(), /Use saved source/); h.key(KEY.esc);
 	h.key("e"); assert.match(h.text(), /Done when: stored/); h.key(KEY.esc); h.key(KEY.tab); assert.equal(h.state.contracts.length, 0);
-	e.list("work"); e.search("Sketch beta"); h.key(KEY.tab); assert.doesNotMatch(h.text(), /Profile|Explain as we go/); assert.match(h.text(), /Opening starts nothing/);
+	e.list("work"); e.search("Sketch beta"); h.key(KEY.tab); assert.doesNotMatch(h.text(), /Profile|Explain as we go|Opening starts nothing/); assert.match(h.text(), /Project\s+\[/);
 	assert.deepEqual(h.record(), a); assert.deepEqual(h.snapshot().works[e.beta], b); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("removing a focused row refreshes focus without activating the newly substituted control", async (t) => {
 	const e = await navigation(t), { h } = e; e.list("work"); e.search("Sketch beta"); selected(h.text(), "Sketch beta");
 	await h.edit((s) => s.deleteWork({ workId: e.beta, revision: h.snapshot().works[e.beta].revision }));
-	h.key(KEY.enter); assert.match(h.text(), /Opening starts nothing/); assert.doesNotMatch(h.text(), /Name this Work|Work setup/);
+	h.key(KEY.enter); assert.match(h.text(), /No matches/); assert.doesNotMatch(h.text(), /Name this Work|Work setup/);
 	h.key(KEY.esc); h.text(); h.key(KEY.down); h.key(KEY.up); assert.equal(h.state.contracts.length, 0); assert.equal(h.record().id, h.workId); assert.deepEqual(h.errors, []);
 });
 

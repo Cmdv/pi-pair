@@ -1,0 +1,81 @@
+/** Checked global SQLite connections. The caller supplies the global writer lease. */
+import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, type BigIntStats } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { assertGlobalWorkspaceSchema, initializeGlobalWorkspaceSchema } from "./global-workspace-schema.ts";
+import { WorkspaceSqliteReader, WorkspaceSqliteWriter } from "./workspace-sqlite-connection.ts";
+
+const require = createRequire(import.meta.url);
+const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
+const identity = (stat: { dev: number | bigint; ino: number | bigint }) => `${stat.dev}:${stat.ino}`;
+
+function regular(file: string): BigIntStats | undefined {
+	try {
+		const stat = lstatSync(file, { bigint: true });
+		if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1n) throw new Error(`Unsafe workspace file: ${file}`);
+		return stat;
+	} catch (error) { if (missing(error)) return undefined; throw error; }
+}
+function sidecars(file: string): boolean {
+	let found = false;
+	for (const suffix of ["-journal", "-wal", "-shm"]) if (regular(file + suffix)) found = true;
+	return found;
+}
+function locations(agentDirectory: string): { paths: string[]; identities: string[]; file: string } | undefined {
+	let root: string;
+	try { root = realpathSync(agentDirectory); } catch (error) { if (missing(error)) return undefined; throw error; }
+	const paths = [root, join(root, "pi-pair")], identities: string[] = [];
+	for (const path of paths) {
+		let stat: BigIntStats;
+		try { stat = lstatSync(path, { bigint: true }); } catch (error) { if (missing(error)) return undefined; throw error; }
+		if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`Unsafe workspace directory: ${path}`);
+		identities.push(identity(stat));
+	}
+	return { paths, identities, file: join(paths[1], "workspace.sqlite") };
+}
+function driver(): typeof import("node:sqlite").DatabaseSync {
+	try { return (require("node:sqlite") as typeof import("node:sqlite")).DatabaseSync; }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ERR_UNKNOWN_BUILTIN_MODULE" || (error as NodeJS.ErrnoException).code === "MODULE_NOT_FOUND") throw new Error("Pair requires a Node runtime with node:sqlite; use a supported Node version to start Pair.", { cause: error });
+		throw error;
+	}
+}
+
+/** An absent database never creates a directory or file. */
+export function openGlobalWorkspaceReader(agentDirectory: string): WorkspaceSqliteReader | undefined {
+	const target = locations(agentDirectory); if (!target) return undefined;
+	const opened = regular(target.file);
+	if (!opened) {
+		if (sidecars(target.file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before opening one.");
+		return undefined;
+	}
+	let db: DatabaseSync | undefined;
+	try {
+		sidecars(target.file);
+		const Database = driver(); db = new Database(target.file, { readOnly: true, timeout: 0 });
+		const reader = new WorkspaceSqliteReader(db, target.file, target.paths, target.identities, identity(opened));
+		reader.read(assertGlobalWorkspaceSchema); return reader;
+	} catch (error) { db?.close(); throw error; }
+}
+
+/** The caller must already own the global lease and have created the private directory. */
+export function openGlobalWorkspaceWriter(agentDirectory: string, guard: () => void, afterCommit?: () => void): WorkspaceSqliteWriter {
+	guard();
+	const target = locations(agentDirectory); if (!target) throw new Error("Global workspace directory is missing; acquire the writer lease first.");
+	const Database = driver(); let opened = regular(target.file);
+	if (!opened) {
+		if (sidecars(target.file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before creating one.");
+		guard();
+		const fd = openSync(target.file, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+		try { opened = fstatSync(fd, { bigint: true }); } finally { closeSync(fd); }
+	}
+	let db: DatabaseSync | undefined;
+	try {
+		guard(); sidecars(target.file); db = new Database(target.file, { timeout: 0 });
+		const writer = new WorkspaceSqliteWriter(db, target.file, target.paths, target.identities, identity(opened), guard, afterCommit);
+		writer.read(() => undefined);
+		initializeGlobalWorkspaceSchema(db, () => { guard(); writer.assertCurrent(); });
+		writer.read(assertGlobalWorkspaceSchema); return writer;
+	} catch (error) { db?.close(); throw error; }
+}

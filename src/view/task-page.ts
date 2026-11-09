@@ -150,7 +150,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 			sheet.head = head; sheet.area = list.area; sheet.sticky = list.sticky; sheet.stickyRects = list.stickyRects; sheet.add(list.lines); sheet.take(list, 0, 0, w - 2);
 		} else {
 			const chat = conversation(c, nav, homes, lw, null, "Talk about this task here. Cards Pair leaves on the code collect on the right, behind ].", mode === "work");
-			sheet.head = head.map((line) => line.slice(1)); sheet.virtual = chat.virtual; sheet.add(chat.lines); sheet.take(chat, 0, 0, lw); sheet.bottom = true; sheet.chat = true; sheet.split = lw;
+			sheet.head = head; sheet.virtual = chat.virtual; sheet.add(chat.lines); sheet.take(chat, 0, 0, lw); sheet.bottom = true; sheet.chat = true; sheet.split = lw;
 			sheet.side = panel === "side" ? changes ? changesPanel(c, nav, panelW) : cardPanel(c, nav, panelW, groups) : cardRail(c, nav, groups);
 		}
 	}

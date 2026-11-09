@@ -3,7 +3,7 @@ import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import {
 	bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
-	diffSchema, diffCloseSchema, openSchema, openLocationSchema, pairFocusSchema, replySchema, showSchema, type BufferState, type Clear, type Range,
+	diffSchema, diffCloseSchema, openSchema, openLocationSchema, pairFocusSchema, projectPrepareSchema, projectCancelSchema, replySchema, showSchema, type BufferState, type Clear, type Range,
 } from "./protocol.ts";
 import { connectBridge } from "../protocol/bridge.ts";
 import { isBufferPath } from "../protocol/paths.ts";
@@ -74,6 +74,18 @@ export async function openLocation(send: Send, range: Range, signal?: AbortSigna
 export async function pairFocus(send: Send, navigation: boolean, signal?: AbortSignal): Promise<void> {
 	const args = checked(pairFocusSchema, { navigation }, "Invalid Pair focus state.");
 	checked(replySchema, await call(send, "pair_focus", args, signal), "Invalid editor Pair focus acknowledgement.");
+}
+
+/** Prepare a one-shot handoff in the connected editor; launch remains tied to the owning terminal's exit. */
+export async function prepareProject(send: Send, id: string, directory: string, signal?: AbortSignal): Promise<void> {
+	const args = checked(projectPrepareSchema, { id, directory }, "Invalid project handoff.");
+	checked(replySchema, await call(send, "project_prepare", args, signal), "Invalid editor project handoff reply.");
+}
+
+/** Cancel only this handoff, leaving the current editor session running. */
+export async function cancelProject(send: Send, id: string, signal?: AbortSignal): Promise<void> {
+	const args = checked(projectCancelSchema, { id }, "Invalid project handoff cancellation.");
+	checked(replySchema, await call(send, "project_cancel", args, signal), "Invalid editor project cancellation reply.");
 }
 
 /** Read-only snapshots; neither method approves, applies or rolls back a source change. */

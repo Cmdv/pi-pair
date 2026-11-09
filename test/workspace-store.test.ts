@@ -5,6 +5,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { defaultProfile, effectiveRun } from "../src/core/settings.ts";
 import { approved, taskHash } from "../src/core/plan.ts";
 import { checkWorkspace, nextRevision, parseWorkspace } from "../src/core/workspace-model.ts";
@@ -21,10 +22,10 @@ test("absent inspection is empty without initialization; writers must explicitly
 	const result = await store.createPlan(source);
 	assert.equal(result.committed, true); assert.equal(result.value.revision, 1);
 	assert.equal(store.dir, join(store.root, ".pi", "pi-pair"));
-	assert.equal(store.stateFile, join(store.dir, "state.json"));
+	assert.equal(store.stateFile, join(store.dir, "workspace.sqlite"));
 	assert.equal(store.lockFile, join(store.dir, "writer.lock"));
 	assert.equal(store.inspect()!.version, 1);
-	assert.deepEqual(readdirSync(store.dir).sort(), ["exports", "state.json", "writer.lock"]);
+	assert.deepEqual(readdirSync(store.dir).sort(), ["exports", "workspace.sqlite", "writer.lock"]);
 	assert.deepEqual(store.inspect()!.works, {}); assert.deepEqual(store.inspect()!.defaults.profile, defaultProfile());
 	assert.equal(store.inspect()!.plans[result.value.id].tasks[0].approved, source.tasks[0].approved);
 });
@@ -208,7 +209,7 @@ test("draft task IDs never reuse a deleted slot and cursor overflow refuses publ
 	assert.equal(readFileSync(store.stateFile, "utf8"), before); assert.throws(() => nextRevision(Number.MAX_SAFE_INTEGER), /exhausted/);
 });
 
-for (const point of ["before-temp", "after-temp", "before-replace"] as PublishPoint[]) test(`atomic first link: failure at ${point} leaves old JSON and sibling untouched`, async (t) => {
+for (const point of ["before-temp", "after-temp", "before-replace"] as PublishPoint[]) test(`atomic first link: failure at ${point} leaves the database and sibling untouched`, async (t) => {
 	let fail: PublishPoint | undefined;
 	const { store } = fixture(t, { fault: (point) => { if (point === fail) throw new Error(`injected ${point}`); } }); store.acquire();
 	const plan = (await store.createPlan(source)).value;
@@ -219,12 +220,15 @@ for (const point of ["before-temp", "after-temp", "before-replace"] as PublishPo
 	assert.equal(readdirSync(store.dir).some((name) => name.endsWith(".tmp")), false);
 });
 
-test("actual rename failure is precommit, not a partial relationship save", async (t) => {
-	let removeTemp = false;
-	const { store } = fixture(t, { fault: (point) => { if (removeTemp && point === "before-replace") for (const file of readdirSync(store.dir).filter((name) => name.endsWith(".tmp"))) unlinkSync(join(store.dir, file)); } }); store.acquire();
-	const plan = (await store.createPlan(source)).value, before = readFileSync(store.stateFile, "utf8"); removeTemp = true;
-	await assert.rejects(store.createWork({ title: "Interrupted link", plan: planToken(plan) }), /ENOENT/);
-	assert.equal(readFileSync(store.stateFile, "utf8"), before);
+test("a real SQLite write lock is precommit, not a partial relationship save", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	const plan = (await store.createPlan(source)).value, before = store.inspect();
+	const db = new DatabaseSync(store.stateFile);
+	try {
+		db.exec("BEGIN IMMEDIATE");
+		await assert.rejects(store.createWork({ title: "Interrupted link", plan: planToken(plan) }), /locked|busy/i);
+	} finally { db.exec("ROLLBACK"); db.close(); }
+	assert.deepEqual(store.inspect(), before);
 });
 
 for (const point of ["after-replace", "projection"] as PublishPoint[]) test(`failure at ${point} returns a committed receipt, not a retry signal`, async (t) => {
@@ -238,32 +242,43 @@ for (const point of ["after-replace", "projection"] as PublishPoint[]) test(`fai
 	assert.equal(Object.keys(store.inspect()!.works).length, 1);
 });
 
-test("JSON is authoritative; dirty generated Markdown is neither imported nor overwritten", async (t) => {
+test("SQLite is authoritative; dirty generated Markdown is neither imported nor overwritten", async (t) => {
 	const { store } = fixture(t); store.acquire();
 	let plan = (await store.createPlan(source)).value;
 	const file = join(store.dir, "exports", "plans", `${plan.id}.md`), generated = readFileSync(file, "utf8");
-	assert.match(generated, /from state\.json/); assert.doesNotMatch(generated, /v\d+\/state\.json/); assert.match(generated, /Implementation brief/); assert.match(generated, /Research/);
+	assert.match(generated, /from workspace\.sqlite/); assert.doesNotMatch(generated, /v\d+\/workspace\.sqlite/); assert.match(generated, /Implementation brief/); assert.match(generated, /Research/);
 	writeFileSync(file, "user edits, not canonical tasks\n");
 	assert.deepEqual(store.inspect()!.plans[plan.id], plan);
-	const receipt = await store.editPlan(planToken(plan), { title: "JSON rename" }); plan = receipt.value;
+	const receipt = await store.editPlan(planToken(plan), { title: "SQLite rename" }); plan = receipt.value;
 	assert.match(receipt.warnings.join(" "), /dirty generated Markdown/); assert.equal(readFileSync(file, "utf8"), "user edits, not canonical tasks\n");
 	assert.deepEqual(plan.tasks, source.tasks);
 	unlinkSync(file);
-	plan = (await store.editPlan(planToken(plan), { title: "Regenerated from JSON" })).value;
-	assert.match(readFileSync(file, "utf8"), /Regenerated from JSON/); assert.equal(approved(plan.tasks[0]), true);
+	plan = (await store.editPlan(planToken(plan), { title: "Regenerated from SQLite" })).value;
+	assert.match(readFileSync(file, "utf8"), /Regenerated from SQLite/); assert.equal(approved(plan.tasks[0]), true);
 });
 
-test("corrupt/unknown/duplicate-key data is not empty and is left intact", async (t) => {
+test("corrupt or unsupported databases are not empty and are left intact", async (t) => {
 	const { store } = fixture(t); store.acquire();
-	await store.createPlan(source);
-	const good = readFileSync(store.stateFile, "utf8");
-	for (const bad of ["{broken", good.replace('"version": 1', '"version": 2'), good.replace('"version": 1', '"version": 99'), good.replace('"version": 1', '"version": 1, "version": 1')]) {
-		writeFileSync(store.stateFile, bad);
-		assert.throws(() => store.inspect(), /Invalid workspace/);
-		await assert.rejects(store.createWork({ title: "No reset" }), /Invalid workspace/);
-		assert.equal(readFileSync(store.stateFile, "utf8"), bad);
-	}
-	writeFileSync(store.stateFile, good); assert.ok(parseWorkspace(good));
+	const plan = (await store.createPlan(source)).value, good = readFileSync(store.stateFile);
+	writeFileSync(store.stateFile, "{broken");
+	assert.throws(() => store.inspect(), /not a database/i);
+	await assert.rejects(store.createWork({ title: "No reset" }), /not a database/i);
+	assert.equal(readFileSync(store.stateFile, "utf8"), "{broken");
+	writeFileSync(store.stateFile, good);
+	const db = new DatabaseSync(store.stateFile);
+	try { db.exec("PRAGMA user_version = 99"); } finally { db.close(); }
+	const unsupported = readFileSync(store.stateFile);
+	assert.throws(() => store.inspect(), /workspace database|schema/i);
+	await assert.rejects(store.createWork({ title: "No reset" }), /workspace database|schema/i);
+	assert.deepEqual(readFileSync(store.stateFile), unsupported);
+	writeFileSync(store.stateFile, good);
+	const corrupt = new DatabaseSync(store.stateFile);
+	try { corrupt.prepare("UPDATE plans SET data_json = replace(data_json, '\"id\":', '\"id\":\"duplicate\",\"id\":') WHERE id = ?").run(plan.id); } finally { corrupt.close(); }
+	const duplicate = readFileSync(store.stateFile);
+	assert.throws(() => store.inspect(), /duplicate/i);
+	await assert.rejects(store.createWork({ title: "No reset" }), /duplicate/i);
+	assert.deepEqual(readFileSync(store.stateFile), duplicate);
+	writeFileSync(store.stateFile, good); assert.ok(store.inspect());
 });
 
 test("single process queue shares lease; another process may inspect but cannot acquire", async (t) => {

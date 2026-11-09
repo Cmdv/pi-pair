@@ -24,6 +24,7 @@ text while composing or answering a Pi dialog."
 (defvar-local pi-pair-terminal--source nil)
 (defvar-local pi-pair-terminal--navigation nil)
 (defvar-local pi-pair-terminal--keymaps nil)
+(defvar-local pi-pair-terminal--handoff nil)
 (add-to-list 'emulation-mode-map-alists 'pi-pair-terminal--keymaps)
 
 (defvar pi-pair-menu-map
@@ -135,6 +136,48 @@ once which function made it."
   (interactive)
   (unless (buffer-live-p pi-pair-terminal--source) (user-error "The source buffer is no longer available"))
   (pop-to-buffer pi-pair-terminal--source))
+
+(defun pi-pair-terminal--project-launch (directory)
+  "Launch DIRECTORY after the old terminal exits; offer an explicit retry on failure."
+  (condition-case err
+      (pi-pair directory)
+    (error
+     (when (yes-or-no-p (format "Pi Pair could not open %s: %s. Retry? " directory (error-message-string err)))
+       (pi-pair-terminal--project-launch directory)))))
+
+(defun pi-pair-terminal--project-exited (buffer _event)
+  "Consume an unexpired handoff only when its own Ghostel process exits."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (let ((handoff pi-pair-terminal--handoff))
+        (setq pi-pair-terminal--handoff nil)
+        (when handoff
+          (if (< (float-time) (nth 2 handoff))
+              (run-at-time 0 nil #'pi-pair-terminal--project-launch (nth 1 handoff))
+            (message "Pi Pair handoff expired; open %s manually with M-x pi-pair" (nth 1 handoff))))))))
+
+(defun pi-pair-terminal--project-prepare (id directory)
+  "Preflight and arm a one-shot launch in DIRECTORY for this terminal."
+  (unless (and (stringp id) (string-match-p "\\`[a-f0-9-]\\{36\\}\\'" id)
+               (stringp directory) (file-name-absolute-p directory) (not (file-remote-p directory)))
+    (error "Invalid project handoff"))
+  (let ((root (file-truename directory)))
+    (unless (and (file-directory-p root) (equal (directory-file-name root) (directory-file-name directory)))
+      (error "Project directory is unavailable or changed"))
+    (unless (executable-find (substitute-in-file-name pi-pair-command)) (error "Cannot find Pi executable"))
+    (unless (and (featurep 'ghostel) (fboundp 'ghostel-exec)) (error "Ghostel is unavailable"))
+    (setq pi-pair-terminal--handoff (list id root (+ (float-time) 60)))
+    (add-hook 'ghostel-exit-functions #'pi-pair-terminal--project-exited nil t)))
+
+(defun pi-pair-terminal--project-request (method args)
+  (let ((id (pi-pair-bridge--get args 'id)))
+    (if (equal method "project_prepare")
+        (progn
+          (unless (pi-pair-bridge--object-p args '(id directory)) (error "Invalid project handoff"))
+          (pi-pair-terminal--project-prepare id (pi-pair-bridge--get args 'directory)))
+      (unless (and (pi-pair-bridge--object-p args '(id)) (stringp id)) (error "Invalid project cancellation"))
+      (when (equal id (car-safe pi-pair-terminal--handoff)) (setq pi-pair-terminal--handoff nil)))
+    '((ok . t))))
 
 (defun pi-pair-terminal--stop ()
   (pi-pair-terminal--focus nil)

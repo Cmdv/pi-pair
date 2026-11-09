@@ -76,8 +76,9 @@ export class Shell {
 	readonly pi: ExtensionAPI;
 	constructor(pi: ExtensionAPI) { this.pi = pi; }
 	runtime(cwd: string) {
-		if (this.workspace && this.workspace.store.root !== realpathSync(cwd)) throw new Error("The owning project changed; stop and restore before using another workspace.");
-		return this.workspace ??= workspaceRuntime(cwd, this.sessionId, () => this.active, () => this.generation);
+		const global = store.activeProject(cwd), root = global?.project.root ?? realpathSync(cwd);
+		if (this.workspace && this.workspace.store.root !== root) throw new Error("The owning project changed; stop and restore before using another workspace.");
+		return this.workspace ??= workspaceRuntime(root, this.sessionId, () => this.active, () => this.generation, global);
 	}
 	async dispose() { this.unwatch(); this.conversation.failPending(); this.runs.clear(); this.queue.clear(); await this.workspace?.dispose(); this.workspace = undefined; }
 	private watched?: { key: string; paths?: string[]; watchers: FSWatcher[] };
@@ -125,7 +126,11 @@ export class Shell {
 		if (!work || !state) return [];
 		contextId ??= work.selectedContextId;
 		const key = `${work.id}:${contextId}`;
-		if (!this.ledger.has(key)) this.ledger.set(key, restoreReviews((state.reviews?.[work.id] ?? []).filter((review) => review.contextId === contextId), work.history.filter((entry) => entry.contextId === contextId)));
+		if (!this.ledger.has(key)) {
+			const history = work.history.filter((entry) => entry.contextId === contextId), reviews = store.reviewsFor(cwd, work.id, contextId);
+			for (const review of reviews) if (review.reportId && !history.some((entry) => entry.report && entry.id.startsWith(`${review.reportId}:`))) throw new Error("Review handback belongs to another context or is missing.");
+			this.ledger.set(key, restoreReviews(reviews, history));
+		}
 		return this.ledger.get(key)!;
 	}
 	selectedTask(cwd: string) {

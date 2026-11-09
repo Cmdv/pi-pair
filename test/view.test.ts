@@ -94,7 +94,8 @@ test("i opens the prompt, Esc returns with its draft, and hidden Pair leaves bot
 	const h = await harness(t, { seed: false });
 	h.state.editorText = "my unsent draft";
 	assert.equal(h.key("\x1f"), false); // Pi's Ctrl+-/undo is never taken as Ctrl+/.
-	h.key("/"); assert.doesNotMatch(h.text(), /Esc Back/, "slash does not open the prompt");
+	h.key("/"); assert.doesNotMatch(h.text(), /Esc Back/, "slash opens the library filter, not the prompt");
+	h.key(KEY.esc);
 	assert.equal(h.key("i"), true);
 	assert.match(h.text(), /Esc Back/); assert.equal(h.state.editorText, "my unsent draft");
 	assert.equal(h.key(KEY.esc), true);
@@ -332,7 +333,7 @@ test("inline finished rows keep their collection filter and wheel does not wrap"
 	h.key("f"); for (const ch of "extra 17 work") h.key(ch); h.key(KEY.enter);
 	assert.match(h.text(), /Extra 17/); assert.match(h.text(), /1 of 40/);
 	h.key(KEY.esc); h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: -1000 }); assert.match(h.text(), /Finished\s+40/); h.key("h");
-	assert.match(h.text(), /Library/); assert.deepEqual(h.errors, []);
+	assert.match(h.text(), /Open library/); assert.deepEqual(h.errors, []);
 });
 
 test("a different subject uses a fresh session; returning restores local dialogue without native-session authority", async (t) => {

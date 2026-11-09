@@ -1,6 +1,7 @@
 /** Repository and ephemeral presentation for the existing pure task/card/journey algorithms.
  * No legacy files are read, imported or written. A presentation is never a saveable workspace snapshot. */
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { defaultProfile, type Profile, type Settings } from "./settings.ts";
@@ -9,11 +10,57 @@ import { emptyWork, type Work } from "./work.ts";
 import { reasoningFor } from "./lesson.ts";
 import { fingerprint, localEvidence, type Goal, type LocalContext, type PlanRecord, type PlanTalk, type ScopedHistory, type ScopedJourney, type ScopedCard, type Workspace, type WorkRecord } from "./workspace-model.ts";
 import { WorkspaceStore, type LocalDelta, type PlanToken } from "./workspace-store.ts";
+import { openWorkspaceReader } from "./workspace-sqlite-connection.ts";
+import { openGlobalWorkspaceReader } from "./global-workspace-connection.ts";
+import { listGlobalProjects, type GlobalProject } from "./global-workspace-catalog.ts";
+import type { GlobalWorkspaceLocation } from "./global-workspace-location.ts";
+import { planTalkPage, readCardsPage, readReview, reviewPage, type Page } from "./workspace-sqlite-read.ts";
+import { catalogPage } from "./workspace-sqlite-catalog.ts";
+import { readSqliteWorkspace } from "./workspace-sqlite-snapshot.ts";
+import type { DatabaseSync } from "node:sqlite";
+import { InvalidWorkspace } from "./workspace-model.ts";
 export const WORK_TASK = "work";
 export const MAX_WORK_TITLE = 40;
-export type Entry = { id: string; kind: "plan" | "work"; title: string; created: string; changed: string; open: boolean; note: string; onPlan: boolean; planId?: string; planTitle?: string; sessions: string[]; used?: boolean; status?: WorkRecord["status"]; learning?: boolean; hasPath?: boolean; profile?: Profile; taskTotal?: number; acceptedTotal?: number; linkedCount?: number };
+export type Entry = { id: string; kind: "plan" | "work"; title: string; created: string; changed: string; open: boolean; note: string; onPlan: boolean; planId?: string; planTitle?: string; sessions: string[]; used?: boolean; status?: WorkRecord["status"]; learning?: boolean; hasPath?: boolean; profile?: Profile; taskTotal?: number; acceptedTotal?: number; linkedCount?: number; project?: GlobalProject };
 export type WorkView = Work & { origin?: { record: WorkRecord; contextId: string } };
-export const repository = (cwd: string) => new WorkspaceStore(cwd);
+const activeProjects = new Map<string, GlobalWorkspaceLocation>();
+/** Register only after explicit startup and any local handoff succeeds. */
+export function useGlobalProject(cwd: string, location: GlobalWorkspaceLocation) { activeProjects.set(realpathSync(cwd), location); }
+export function activeProject(cwd: string) { return activeProjects.get(realpathSync(cwd)); }
+/** Read saved project choices without creating storage or changing the active project. */
+export function globalProjects(cwd: string): GlobalProject[] {
+	const location = activeProject(cwd); if (!location) return [];
+	const reader = openGlobalWorkspaceReader(location.agentDirectory); if (!reader) return [];
+	try { return reader.snapshot(listGlobalProjects); } finally { reader.close(); }
+}
+/** Cross-project presentation only. No location is registered and no write authority is returned. */
+export function projectEntries(cwd: string, selection: "all" | string): Entry[] {
+	const active = activeProject(cwd); if (!active) return entries(cwd);
+	const reader = openGlobalWorkspaceReader(active.agentDirectory); if (!reader) return [];
+	try { return reader.snapshot((db) => {
+		const projects = listGlobalProjects(db).filter((project) => selection === "all" || project.id === selection);
+		return projects.flatMap((project) => {
+			const result: Entry[] = [];
+			for (const kind of ["plan", "work"] as const) {
+				let after: string | undefined;
+				do { const page = catalogPage(db, kind, { after, limit: 200, projectId: project.id }); result.push(...page.items.map((item) => ({ ...item, project }))); after = page.next; } while (after !== undefined);
+			}
+			return result;
+		});
+	}); } finally { reader.close(); }
+}
+/** Read one saved project for a preview; it must never become execution authority. */
+export function projectPresentation(cwd: string, projectId: string): Workspace | undefined {
+	const active = activeProject(cwd); if (!active) return undefined;
+	const reader = openGlobalWorkspaceReader(active.agentDirectory); if (!reader) return undefined;
+	try { return reader.snapshot((db) => listGlobalProjects(db).some((project) => project.id === projectId) ? readSqliteWorkspace(db, { projectId, omitReviews: true }) : undefined); }
+	finally { reader.close(); }
+}
+export const repository = (cwd: string, guard?: () => void) => {
+	const global = activeProject(cwd);
+	return new WorkspaceStore(global?.project.root ?? cwd, { ...(global ? { global } : {}), ...(guard ? { guard } : {}) });
+};
+const readerFor = (cwd: string) => { const global = activeProject(cwd); return global ? openGlobalWorkspaceReader(global.agentDirectory) : openWorkspaceReader(cwd); };
 /** A synchronous UI pass checks the saved file once, reusing its immutable presentation while unchanged.
  * Nested drawing/navigation helpers share it only until this pass ends. Outside a UI pass every read is fresh;
  * repository writes and live authority checks always use default, uncached inspection. */
@@ -24,25 +71,52 @@ export function painting<T>(paint: () => T): T {
 	try { return paint(); } finally { frame = undefined; }
 }
 export const snapshot = (cwd: string): Workspace | undefined => {
-	if (!frame) return repository(cwd).inspect();
+	if (!frame) return repository(cwd).inspect({ presentation: true });
 	if (!frame.has(cwd)) frame.set(cwd, repository(cwd).inspect({ presentation: true }));
 	return frame.get(cwd);
 };
 export function entries(cwd: string): Entry[] {
-	const state = snapshot(cwd); if (!state) return [];
-	return [...Object.values(state.plans).map((plan): Entry => {
-		const acceptedTotal = plan.tasks.filter((task) => task.done).length, linkedCount = Object.values(state.works).filter((work) => work.planId === plan.id).length;
-		return { id: plan.id, kind: "plan", title: plan.title, created: plan.created, changed: plan.created, open: !plan.closed, onPlan: true, planId: plan.id, used: !!plan.usedAt, sessions: [], taskTotal: plan.tasks.length, acceptedTotal, linkedCount, note: `${acceptedTotal}/${plan.tasks.length} accepted · ${linkedCount} linked work` };
-	}), ...Object.values(state.works).map((work): Entry => ({ id: work.id, kind: "work", title: work.title, created: work.created, changed: work.created, open: work.status !== "finished", status: work.status, onPlan: !!work.planId, ...(work.planId ? { planId: work.planId, planTitle: state.plans[work.planId].title } : {}), sessions: [...new Set(work.sessionProvenance.map((entry) => entry.sessionId))], profile: structuredClone(work.profile), learning: work.profile.learning.enabled, hasPath: Object.values(work.contexts).some((context) => !!context.path), note: `${work.status} · ${work.planId ? `Plan: ${state.plans[work.planId].title}` : "No plan"}` }))];
+	const reader = readerFor(cwd); if (!reader) return [];
+	try { return reader.snapshot((db) => {
+		const result: Entry[] = [];
+		for (const kind of ["plan", "work"] as const) {
+			let after: string | undefined;
+			do { const page = catalogPage(db, kind, { after, limit: 200, projectId: activeProject(cwd)?.projectId }); result.push(...page.items); after = page.next; } while (after !== undefined);
+		}
+		return result;
+	}); } finally { reader.close(); }
+}
+function pages<T>(cwd: string, query: (db: DatabaseSync, after?: number) => Page<T>): T[] {
+	const reader = readerFor(cwd); if (!reader) return [];
+	try { return reader.snapshot((db) => {
+		const items: T[] = []; let after: number | undefined;
+		do { const page = query(db, after); items.push(...page.items); after = page.next; } while (after !== undefined);
+		return items;
+	}); } finally { reader.close(); }
 }
 export const entryOf = (cwd: string, id: string) => entries(cwd).find((entry) => entry.id === id);
 export const displayTitle = (entry: Entry) => entry.title;
 export const readIndex = (cwd: string) => ({ entries: entries(cwd) });
 export const planIdOf = (cwd: string, id: string): string => { const state = snapshot(cwd), planId = state?.plans[id] ? id : state?.works[id]?.planId; if (!planId) throw new Error("This Work has no live Plan link."); return planId; };
 /** A Plan's saved discussion; `task` picks one task's, undefined the whole Plan's. */
-export const planTalk = (cwd: string, planId: string, task?: string): PlanTalk[] => (snapshot(cwd)?.talk?.[planId] ?? []).filter((entry) => entry.task === task);
+export const planTalk = (cwd: string, planId: string, task?: string): PlanTalk[] => pages(cwd, (db, after) => planTalkPage(db, planId, task, { after, limit: 200, projectId: activeProject(cwd)?.projectId }));
+/** Load only the selected Work/context's review snapshots, never as execution authority. */
+export function reviewsFor(cwd: string, workId: string, contextId: string) {
+	const reader = readerFor(cwd); if (!reader) return [];
+	try {
+		return reader.snapshot((db) => {
+			const owner = { workId, contextId }, reviews = []; let after: number | undefined;
+			do {
+				const page = reviewPage(db, owner, { after, limit: 200, projectId: activeProject(cwd)?.projectId });
+				for (const id of page.items) { const review = readReview(db, owner, id, activeProject(cwd)?.projectId); if (!review) throw new InvalidWorkspace("missing SQLite review payload."); reviews.push(review); }
+				after = page.next;
+			} while (after !== undefined);
+			return reviews;
+		});
+	} finally { reader.close(); }
+}
 /** Cards the user has read in a Work (lesson and Work cards alike). */
-export const readCards = (cwd: string, workId: string): Set<string> => new Set(snapshot(cwd)?.read?.[workId] ?? []);
+export const readCards = (cwd: string, workId: string): Set<string> => new Set(pages(cwd, (db, after) => readCardsPage(db, workId, { after, limit: 200, projectId: activeProject(cwd)?.projectId })) );
 export const planRecord = (cwd: string, id: string): PlanRecord => { const plan = snapshot(cwd)?.plans[planIdOf(cwd, id)]; if (!plan) throw new Error("Broken live Plan reference."); return plan; };
 export const workRecord = (cwd: string, id: string): WorkRecord => { const work = snapshot(cwd)?.works[id]; if (!work) throw new Error("The owning Work no longer exists."); return work; };
 export const planFile = (cwd: string, _id?: string) => repository(cwd).stateFile;
@@ -111,7 +185,7 @@ export function localDelta(before: WorkView, next: Work, attribution?: CodeAttri
 		...(!isDeepStrictEqual(progress, oldProgress) ? { progress: progress?.outcome === "ready" ? "handed-back" : progress?.started ? "active" : "idle" } : {}),
 		...(!isDeepStrictEqual(next.tracked, before.tracked) ? { tracked: next.tracked } : {}) };
 }
-async function write<T>(cwd: string, edit: (store: WorkspaceStore) => Promise<T>, guard = () => {}) { const store = new WorkspaceStore(cwd, { guard }); store.acquire(); try { return await edit(store); } finally { await store.release(); } }
+async function write<T>(cwd: string, edit: (store: WorkspaceStore) => Promise<T>, guard = () => {}) { const store = repository(cwd, guard); store.acquire(); try { return await edit(store); } finally { await store.release(); } }
 export async function createPlan(cwd: string, title: string, goal: string) { const receipt = await write(cwd, (store) => store.createPlan({ title, goal })); return entryOf(cwd, receipt.value.id)!; }
 export async function createWork(cwd: string, title: string, input: { intent?: string; profile?: Profile; planId?: string; plan?: PlanToken; learningGoals?: Goal[] } = {}, guard = () => {}) {
 	const record = !input.plan && input.planId ? planRecord(cwd, input.planId) : undefined;
@@ -121,6 +195,6 @@ export async function createWork(cwd: string, title: string, input: { intent?: s
 export async function saveDefaults(cwd: string, settings: Settings) { const state = snapshot(cwd); return write(cwd, (store) => store.updateDefaults(state?.defaults.revision ?? 0, profileOf(settings, state?.defaults.profile))); }
 export async function savePlan(cwd: string, id: string, plan: Plan, revision: number, guard = () => {}) {
 	const record = planRecord(cwd, id); if (record.revision !== revision) throw new Error("The captured Plan revision changed; request again.");
-	const store = new WorkspaceStore(cwd, { guard }); store.acquire();
+	const store = repository(cwd, guard); store.acquire();
 	try { const receipt = await store.editPlan({ planId: record.id, revision }, { title: plan.title, goal: plan.goal, tasks: plan.tasks }); return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") }; } finally { await store.release(); }
 }

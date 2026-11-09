@@ -3,7 +3,10 @@
 **Status:** proposed implementation contract from Task 1. This document is the
 output of the design task, not a claim that the redesigned runtime exists.
 Tasks 2–8 implement and validate it. No development records are converted,
-reset or deleted by this task.
+reset or deleted by this task. **Storage update:** the whole-envelope JSON and
+atomic-rename design in sections 3.1 and 3.5 is historical and superseded by
+[Workspace storage](workspace-storage.md); current Pair uses SQLite transactions.
+This document is not evidence that the SQLite implementation passed acceptance.
 
 ## 1. Scope and decision precedence
 

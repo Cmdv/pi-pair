@@ -18,6 +18,15 @@ export const PERMISSION_ENTRY = "pair-permission";
 type Receipt = { input: string; cwd: string; target?: string; proposal?: Proposal; version?: string; tool: string; signal: AbortSignal; run?: Run };
 type Waiting = { request: PermissionRequest; signal: AbortSignal; run: () => Promise<PermissionAnswer>; resolve: (answer: PermissionAnswer) => void; reject: (error: unknown) => void };
 
+/** Pi treats a null optional Bash timeout as omitted during argument validation. */
+function callDigest(tool: string, input: unknown): string {
+  if (tool === "bash" && input && typeof input === "object" && !Array.isArray(input) && (input as Record<string, unknown>).timeout === null) {
+    const { timeout: _timeout, ...rest } = input as Record<string, unknown>;
+    return inputDigest(rest);
+  }
+  return inputDigest(input);
+}
+
 /** Pair's opt-in authorization owner: request authority, policy, diff decisions and final execution checks. */
 export class Permissions {
   private readonly pi: ExtensionAPI;
@@ -58,7 +67,7 @@ export class Permissions {
     if (!run && !this.shell.on) return undefined;
     const extension = ![...READ_TOOLS, ...PAIR_TOOLS, "edit", "write"].includes(tool);
     return (run && !nativeChat(run) ? this.shell.refusal(cwd, run) : undefined)
-      ?? (extension && this.shell.active && !["bash", "compress", "decompress", "search_context", "acp_status", "acp_cache"].includes(tool) ? "Unknown extension effects are unavailable while Pair coordinates this workspace. Stop Pair to use native extension tools." : undefined)
+      ?? (extension && this.shell.active && !nativeChat(run) && !["bash", "compress", "decompress", "search_context", "acp_status", "acp_cache"].includes(tool) ? "Unknown extension effects are unavailable while Pair coordinates this workspace. Stop Pair to use native extension tools." : undefined)
       ?? (tool === "bash" && !nativeChat(run) && run?.binding?.operation !== "implement" ? "Bash can mutate source; teaching and inspection use the read-only tools instead." : undefined)
       ?? refusal(run, tool, this.shell.settings(cwd).driver, extension)
       ?? (run && !this.shell.memoryCurrent(run) ? "Recalled learning memory changed or was disabled. Start a new lesson request; old context grants no authority." : undefined)
@@ -183,7 +192,7 @@ export class Permissions {
       if ((run || this.shell.active) && !nativeChat(run) && event.toolName === "decompress" && typeof input.toFile === "string" && input.toFile.trim()) {
         return blocked("ACP file export is unavailable in Pair task requests; omit toFile to restore into context.");
       }
-      const hash = inputDigest(input);
+      const hash = callDigest(event.toolName, input);
       // Pair's registered workflow tools need request authority, not a second permission decision.
       // Their implementations still enforce task scope, revisions, saved buffers and explicit approval.
       if (PAIR_TOOLS.includes(event.toolName)) {
@@ -279,7 +288,7 @@ export class Permissions {
         }
       }
       signal.throwIfAborted();
-      if (generation !== this.generation || inputDigest(event.input) !== hash) throw new Error("The request changed while waiting for permission. Ask again.");
+      if (generation !== this.generation || callDigest(event.toolName, event.input) !== hash) throw new Error("The request changed while waiting for permission. Ask again.");
       const target = analysis.target;
       const whyNow = this.refusal(ctx.cwd, event.toolName, run);
       if (whyNow) return blocked(whyNow);
@@ -294,7 +303,10 @@ export class Permissions {
   reviewed(id: string) { return !!this.receipts.get(id)?.proposal; }
   assertCall(id: string, tool: string, input: unknown, path?: string, content?: string) {
     const receipt = this.receipts.get(id);
-    if (!receipt || receipt.tool !== tool || receipt.input !== inputDigest(input)) throw new Error("This operation no longer matches its permission decision. Nothing was saved; ask again.");
+    if (!receipt || receipt.tool !== tool || receipt.input !== callDigest(tool, input)) {
+      const reason = !receipt ? "missing decision" : receipt.tool !== tool ? "different tool" : "different input";
+      throw new Error(`This operation no longer matches its permission decision. Nothing was saved; ask again. (${reason})`);
+    }
     receipt.signal.throwIfAborted();
     const why = this.refusal(receipt.cwd, tool, receipt.run); if (why) throw new Error(why);
     if (path !== undefined && receipt.target !== undefined && new PathNormalizer(pathFlavorForPlatform(process.platform), receipt.cwd).forToolPath(tool, path).boundaryValue() !== receipt.target) throw new Error("The file's resolved location changed after permission was checked. Nothing was saved; ask again.");

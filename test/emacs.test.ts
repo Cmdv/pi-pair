@@ -60,7 +60,7 @@ test("standalone Emacs bridge: launch argv, authentication, dirty aliases, sourc
 	assert.deepEqual(await first.send("pair_focus", { navigation: true }), { ok: false, error: "Handshake required" });
 	const hello = await first.send("handshake", { version: 1, coreVersion: "test" }) as any;
 	assert.equal(hello.version, 1);
-	assert.deepEqual(hello.capabilities, ["buffer_state", "open", "open_location", "show", "clear", "diff", "diff_close", "pair_focus"]);
+	assert.deepEqual(hello.capabilities, ["buffer_state", "open", "open_location", "show", "clear", "diff", "diff_close", "pair_focus", "project_prepare", "project_cancel"]);
 	assert.equal(hello.editor, "emacs");
 	assert.deepEqual(await first.send("pair_focus", { navigation: true }), { ok: true });
 	await until(() => json("state.json")?.navigation === true);

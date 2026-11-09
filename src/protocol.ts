@@ -22,6 +22,9 @@ export const showSchema = Type.Object({
 export const openSchema = Type.Object({ path: Type.Unsafe<string>(fields.path) }, { additionalProperties: false });
 export const openLocationSchema = showSchema.properties.ranges.items;
 export const pairFocusSchema = Type.Unsafe<{ navigation: boolean }>(wire.$defs.pairFocusRequest);
+/** A project handoff is a one-shot editor action, distinct from source file paths. */
+export const projectPrepareSchema = Type.Object({ id: Type.String({ pattern: "^[a-f0-9-]{36}$" }), directory: Type.String({ minLength: 1, maxLength: 4096 }) }, { additionalProperties: false });
+export const projectCancelSchema = Type.Object({ id: Type.String({ pattern: "^[a-f0-9-]{36}$" }) }, { additionalProperties: false });
 // Absolute paths report external targets; relative escapes remain forbidden.
 export const bufferStateSchema = Type.Object({
 	paths: Type.Array(Type.Union([Type.Unsafe<string>(fields.path), Type.Unsafe<string>(wire.$defs.bufferStateRequest.properties.paths.items.anyOf[1])]),

@@ -14,6 +14,8 @@ export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ord
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
 export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; /** A Work card whose conversation this is. */ workCard?: string; approvalRevision?: number; appendRevision?: number; route?: true; /** A lesson card whose conversation this is. */ card?: string; /** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[] };
+/** Model guidance for a terminal handback, shared by the request brief and the report tool. */
+export const REPORT_GUIDANCE = "Use blocked only for a concrete obstacle that prevents further safe progress and cannot be resolved within the request's authority. Explain the obstacle and what is needed next. Difficulty, unfinished work or technical uncertainty alone is not a blocker: investigate and continue. If a user decision is needed, ask and wait instead of reporting blocked; if the question was skipped or cancelled, do not re-ask and wait for fresh instructions. An interim pause is not a handback.";
 /** This handback's readiness, not completion or acceptance of the whole Work or Plan. */
 export const reportLead = (status: Report["status"]) => status === "implemented" ? "Ready for your review." : "Work is blocked.";
 

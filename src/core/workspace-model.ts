@@ -122,7 +122,8 @@ function reference(work: WorkRecord, value: { contextId: string; pathId?: string
 	return step;
 }
 function reasoning(entry: ScopedHistory) { return entry.channel === "learn" && entry.who === "You" && !entry.workCard && !entry.action && !!entry.text.trim() && (entry.kind === "message" || entry.kind === "answer" && answered(entry.text)); }
-function checkEvidence(work: WorkRecord, evidence: ScopedEvidence) {
+/** Validate one saved evidence record against its owning Work and history. */
+export function checkEvidence(work: WorkRecord, evidence: ScopedEvidence) {
 	const entry = work.history.find((entry) => entry.id === evidence.historyId);
 	requireValid(entry && sameScope(evidence, entry), "evidence must resolve to its owning Work/context history.");
 	const step = reference(work, evidence);
@@ -141,7 +142,8 @@ function checkEvidence(work: WorkRecord, evidence: ScopedEvidence) {
 		requireValid(!["model", "unknown"].includes(evidence.authorship) || evidence.assistance !== "independent", "model/unknown code cannot claim independent learner achievement.");
 	} else requireValid(entry.who === "Model" && entry.report && evidence.outcome === entry.report.status, "delivery evidence needs an actual handback report.");
 }
-function checkPath(work: WorkRecord, context: LocalContext) {
+/** Validate a path against its owning Work, evidence, guidance and check history. */
+export function checkPath(work: WorkRecord, context: LocalContext) {
 	const path = context.path; if (!path) return;
 	requireValid(path.workId === work.id && path.contextId === context.id, "path owner mismatch.");
 	const { id: _id, workId: _work, contextId: _context, approach, ...journey } = path;
@@ -295,10 +297,7 @@ function legacyWorkspaceFields(value: unknown): boolean {
 	return changed;
 }
 /** JSON.parse alone silently accepts duplicate map keys. Reject them before semantic validation. */
-/** The last text that passed every check. Validation depends only on the text, so the same saved bytes skip straight to a fresh parse. */
-let checked: string | undefined, migrated: string | undefined;
-export function parseWorkspace(text: string): Workspace {
-	if (text === checked) return JSON.parse(migrated ?? text) as Workspace;
+export function parseUniqueJson(text: string): unknown {
 	let value: unknown;
 	try {
 		value = JSON.parse(text);
@@ -320,6 +319,14 @@ export function parseWorkspace(text: string): Workspace {
 		};
 		scan();
 	} catch (error) { throw new InvalidWorkspace(`unreadable JSON: ${(error as Error).message}`); }
+	return value;
+}
+
+/** The last text that passed every check. Validation depends only on the text, so the same saved bytes skip straight to a fresh parse. */
+let checked: string | undefined, migrated: string | undefined;
+export function parseWorkspace(text: string): Workspace {
+	if (text === checked) return JSON.parse(migrated ?? text) as Workspace;
+	const value = parseUniqueJson(text);
 	const renamed = legacyWorkspaceFields(value), workspace = checkWorkspace(value); checked = text; migrated = renamed ? JSON.stringify(workspace) : undefined;
 	return workspace;
 }

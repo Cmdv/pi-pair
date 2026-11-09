@@ -12,7 +12,7 @@ import type { Rect } from "./view/state.ts";
 
 export const QUESTION_TITLE = "Pair question";
 /** Always on, and repeated in each fresh brief so long conversations do not bury it. */
-export const UNCERTAINTY_GUIDANCE = "When requirements, scope or a consequential choice remain unclear after inspecting available context, stop and ask before dependent work. Use pair_ask when available; otherwise state the blocked decision and wait. Never silently guess or treat silence, skip or cancel as agreement.";
+export const UNCERTAINTY_GUIDANCE = "Investigate technical uncertainty within the agreed scope and continue when you can resolve it. When requirements, scope or a consequential choice need the user's decision after inspecting available context, ask before dependent work: use pair_ask when available, otherwise ask clearly in text and wait. Asking or waiting for an answer is not a blocked handback. Never silently guess or treat silence, skip or cancel as agreement.";
 /** When to ask; the tool's own description says how, and a skipped answer says what follows. */
 export const QUESTION_GUIDANCE = `${UNCERTAINTY_GUIDANCE} Use pair_ask only for real decisions the user must make, or ungraded initial probes explicitly requested by active Work learning (purpose: probe). `
 	+ "Do not ask what inspecting code can answer, re-ask settled decisions or seek confirmation for routine implementation choices within the agreed scope. Wait for an essential answer before work that depends on it; never bury a question at the end of a reply. An answer covers only the decision asked.";

@@ -10,7 +10,36 @@ import type { Profile } from "./settings.ts";
 import { codeChunk } from "./cards.ts";
 import type { Snapshot } from "./precheck.ts";
 import type { SavedReview } from "./reviews.ts";
-import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, parseWorkspace, type Focus, type Goal, type LocalContext, type Route, type PlanRecord, type PlanTalk, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedCard, type WorkRecord, type Workspace } from "./workspace-model.ts";
+import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, type Focus, type Goal, type LocalContext, type Route, type PlanRecord, type PlanTalk, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedCard, type WorkRecord, type Workspace } from "./workspace-model.ts";
+import { openWorkspaceReader, openWorkspaceWriter, type WorkspaceSqliteWriter } from "./workspace-sqlite-connection.ts";
+import { inspectSqliteWorkspace, readSqliteWorkspace } from "./workspace-sqlite-snapshot.ts";
+import { publishSqliteWorkspace } from "./workspace-sqlite-publish.ts";
+import { markSqliteRead, rememberSqlitePlan } from "./workspace-sqlite-append.ts";
+import { saveSqliteReview } from "./workspace-sqlite-review.ts";
+import { appendSqliteMessages } from "./workspace-sqlite-history.ts";
+import type { RequestBinding } from "./lifecycle.ts";
+import type { ProjectRoot } from "./project-root.ts";
+import { openGlobalWorkspaceReader, openGlobalWorkspaceWriter } from "./global-workspace-connection.ts";
+import { publishGlobalWorkspace } from "./global-workspace-publish.ts";
+import { assertGlobalProject } from "./global-workspace-project.ts";
+import { importGlobalWorkspace } from "./global-workspace-import.ts";
+
+// Display snapshots are never used for write or request authority. A database revision
+// plus file identity/version keeps editor-only frames stable while detecting outside saves.
+const presentationCache = new Map<string, { version: string; state: Workspace | undefined }>();
+function freezePresentation<T>(value: T): T {
+	if (value && typeof value === "object" && !Object.isFrozen(value)) {
+		for (const child of Object.values(value)) freezePresentation(child);
+		Object.freeze(value);
+	}
+	return value;
+}
+function presentationVersion(file: string): string {
+	return ["", "-wal", "-shm", "-journal"].map((suffix) => {
+		try { const s = lstatSync(file + suffix, { bigint: true }); return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`; }
+		catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing"; throw error; }
+	}).join("|");
+}
 
 export class StaleWorkspaceWrite extends Error {
 	constructor(message = "The captured record changed; make a fresh explicit request.") { super(message); this.name = "StaleWorkspaceWrite"; }
@@ -26,11 +55,13 @@ export type PublishPoint = "before-temp" | "after-temp" | "before-replace" | "af
 export type StoreOptions = {
 	/** Synchronous fail-closed admission/publication check; no model/editor waits inside the queue. */
 	guard?: () => void;
+	/** Explicit global backend; callers must resolve and bind the canonical project identity. */
+	global?: { agentDirectory: string; projectId: string; project: ProjectRoot };
 	/** Fault injection only. Production callers must not perform effects or waits here. */
 	fault?: (point: PublishPoint) => void;
 };
 export type EffectOwner = { workId: string; planId?: string; contextId?: string; cardIds?: string[] };
-type SourceEffect = EffectOwner & { id: string; drained: Promise<void> };
+type SourceEffect = EffectOwner & { id: string; project: string; drained: Promise<void> };
 type Lease = { nonce: string; identity: string; directory: string; owners: Set<WorkspaceStore>; queue: Promise<void>; effect?: SourceEffect; exit: () => void };
 const leases = new Map<string, Lease>();
 const identity = (stat: { dev: number | bigint; ino: number | bigint }) => `${stat.dev}:${stat.ino}`;
@@ -66,30 +97,9 @@ function withRegular<T>(path: string, read: (fd: number, stat: BigIntStats) => T
 	finally { if (fd !== undefined) closeSync(fd); }
 }
 const readRegular = (path: string) => withRegular(path, (fd) => readFileSync(fd, "utf8"));
-/** One immutable display snapshot, not a repository/authority cache. Verify the opened file on every use. */
-let presented: { path: string; stamp: string; value: Workspace } | undefined;
-function freeze<T>(value: T): T {
-	if (value && typeof value === "object" && !Object.isFrozen(value)) {
-		for (const child of Object.values(value)) freeze(child);
-		Object.freeze(value);
-	}
-	return value;
-}
-function presentation(path: string): Workspace | undefined {
-	try {
-		const value = withRegular(path, (fd, stat) => {
-			const stamp = `${identity(stat)}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
-			if (presented?.path === path && presented.stamp === stamp) return presented.value;
-			const value = freeze(parseWorkspace(readFileSync(fd, "utf8")));
-			presented = { path, stamp, value }; return value;
-		});
-		if (!value) presented = undefined;
-		return value;
-	} catch (error) { presented = undefined; throw error; }
-}
 function planMarkdown(plan: PlanRecord): string {
 	return markdown({ version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), tasks: plan.tasks })
-		.replace("from plan.json", "from state.json");
+		.replace("from plan.json", "from workspace.sqlite");
 }
 function planAt(state: Workspace, token: PlanToken): PlanRecord {
 	const plan = state.plans[token.planId];
@@ -178,27 +188,39 @@ export class WorkspaceStore {
 	private releasing = false;
 	private readonly options: StoreOptions;
 	constructor(root: string, options: StoreOptions = {}) {
-		this.root = realpathSync(root); this.dir = join(this.root, ".pi", "pi-pair");
-		this.stateFile = join(this.dir, "state.json"); this.lockFile = join(this.dir, "writer.lock"); this.options = options;
+		this.root = realpathSync(root);
+		if (options.global && (options.global.project.root !== this.root || realpathSync(options.global.agentDirectory) !== options.global.agentDirectory || !/^[a-zA-Z0-9_-]+$/.test(options.global.projectId))) throw new Error("Global workspace requires canonical directories and a safe project identity.");
+		this.dir = options.global ? join(options.global.agentDirectory, "pi-pair") : join(this.root, ".pi", "pi-pair");
+		this.stateFile = join(this.dir, "workspace.sqlite"); this.lockFile = join(this.dir, "writer.lock"); this.options = options;
 	}
 	private directories(create: boolean): boolean {
 		if (realpathSync(this.root) !== this.root) throw new Error("Canonical workspace target changed.");
-		for (const path of [join(this.root, ".pi"), this.dir]) if (!directory(path, create)) return false;
+		if (this.options.global && realpathSync(this.options.global.agentDirectory) !== this.options.global.agentDirectory) throw new Error("Canonical agent directory changed.");
+		for (const path of this.options.global ? [this.dir] : [join(this.root, ".pi"), this.dir]) if (!directory(path, create)) return false;
 		return true;
 	}
-	/** Default reads, including every admission and write, always parse fresh bytes.
-	 * Only synchronous UI presentation may opt into the immutable, file-versioned snapshot. */
+	/** Full validated inspection is a cold path; it never supplies cached execution authority. */
 	inspect(options?: { presentation: true }): Workspace | undefined {
 		if (!this.directories(false)) return undefined;
-		if (options?.presentation) return presentation(this.stateFile);
-		const text = readRegular(this.stateFile); return text === undefined ? undefined : parseWorkspace(text);
+		const global = this.options.global, reader = global ? openGlobalWorkspaceReader(global.agentDirectory) : openWorkspaceReader(this.root); if (!reader) return undefined;
+		try {
+			if (!options?.presentation) return global ? reader.snapshot((db) => { assertGlobalProject(db, global.projectId, global.project, true); return readSqliteWorkspace(db, { projectId: global.projectId }); }) : inspectSqliteWorkspace(reader);
+			return reader.snapshot((db) => {
+				if (global) assertGlobalProject(db, global.projectId, global.project, true);
+				const row = global ? db.prepare("SELECT id, revision FROM workspace WHERE project_id = ?").get(global.projectId) : db.prepare("SELECT id, revision FROM workspace WHERE singleton = 1").get();
+				const version = `${presentationVersion(this.stateFile)}:${JSON.stringify(row ?? null)}`, cacheKey = `${this.dir}:${global?.projectId ?? this.root}`;
+				const cached = presentationCache.get(cacheKey); if (cached?.version === version) return cached.state;
+				const state = freezePresentation(readSqliteWorkspace(db, { omitReviews: true, projectId: global?.projectId }));
+				presentationCache.set(cacheKey, { version, state }); return state;
+			});
+		} finally { reader.close(); }
 	}
 	/** Same-process sessions share one lease and queue. A different process can still inspect. */
 	acquire(): void {
 		if (this.releasing) throw new WorkspaceLeaseError("This store is releasing its writer lease.");
 		if (this.lease) { this.assertLease(); return; }
 		this.directories(true);
-		const shared = leases.get(this.root);
+		const shared = leases.get(this.dir);
 		if (shared) { this.lease = shared; shared.owners.add(this); try { this.assertLease(); } catch (error) { shared.owners.delete(this); this.lease = undefined; throw error; } return; }
 		const nonce = randomUUID(); let fd: number;
 		try { fd = openSync(this.lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
@@ -220,7 +242,7 @@ export class WorkspaceStore {
 		};
 		process.once("exit", exit);
 		this.lease = { nonce, identity: lockIdentity, directory: identity(lstatSync(this.dir)), owners: new Set([this]), queue: Promise.resolve(), exit };
-		leases.set(this.root, this.lease);
+		leases.set(this.dir, this.lease);
 	}
 	/**
 	 * Removes a lock left by a Pair that stopped without removing it (killed, crashed, or its editor quit), so the next
@@ -257,7 +279,7 @@ export class WorkspaceStore {
 		} finally {
 			lease.owners.delete(this);
 			if (!lease.owners.size) process.off("exit", lease.exit);
-			if (!lease.owners.size && leases.get(this.root) === lease) leases.delete(this.root);
+			if (!lease.owners.size && leases.get(this.dir) === lease) leases.delete(this.dir);
 			this.lease = undefined;
 		}
 	}
@@ -268,6 +290,44 @@ export class WorkspaceStore {
 		const pending = lease.queue.then(() => { this.assertLease(); this.options.guard?.(); return check(this.inspect()); });
 		lease.queue = pending.then(() => undefined, () => undefined); return pending;
 	}
+	/** Copy one existing local workspace into an empty global project. Both leases must be held. */
+	async importLocal(source: WorkspaceStore): Promise<{ imported: boolean; warnings: string[] }> {
+		const global = this.options.global;
+		if (!global || source.options.global || source.root !== this.root || source === this) throw new Error("Import requires the same project in a local and a global store.");
+		const sourceGuard = () => {
+			const lease = source.assertLease();
+			if (lease.owners.size !== 1 || lease.effect) throw new WorkspaceLeaseError("Stop and drain the local Pair before importing its workspace.");
+		};
+		sourceGuard();
+		const snapshot = await source.coordinate((state) => { sourceGuard(); return state && clone(state); });
+		if (!snapshot) return { imported: false, warnings: [] };
+		const lease = this.assertLease();
+		const pending = lease.queue.then(() => {
+			const guard = () => {
+				this.assertLease(); this.options.guard?.(); sourceGuard();
+				if (!isDeepStrictEqual(source.inspect(), snapshot)) throw new StaleWorkspaceWrite("The local workspace changed during import; nothing was copied.");
+			};
+			guard();
+			const writer = openGlobalWorkspaceWriter(global.agentDirectory, guard, () => this.assertLease());
+			let result: { imported: boolean; warnings: string[] };
+			try {
+				const receipt = writer.write((db) => {
+					assertGlobalProject(db, global.projectId, global.project, true);
+					if (readSqliteWorkspace(db, { projectId: global.projectId })) return false;
+					importGlobalWorkspace(db, global.projectId, global.project, snapshot);
+					return true;
+				});
+				result = { imported: receipt.value, warnings: receipt.warnings };
+			} catch (error) {
+				try { writer.close(); } catch (close) { throw new AggregateError([error, close], "Import cleanup failed; inspect before retrying."); }
+				throw error;
+			}
+			try { writer.close(); } catch (error) { result.warnings.push(`Committed; database close failed: ${(error as Error).message}`); }
+			return result;
+		});
+		lease.queue = pending.then(() => undefined, () => undefined);
+		return pending;
+	}
 	/** Admission and revoking commits are atomic with each other, but the effect executes outside the writer queue. */
 	async sourceEffect<T>(owner: EffectOwner, check: (state: Workspace | undefined) => void, execute: () => Promise<T>): Promise<T> {
 		const lease = this.assertLease(), id = randomUUID(); let drained!: () => void;
@@ -275,26 +335,31 @@ export class WorkspaceStore {
 		await this.coordinate((state) => {
 			check(state);
 			if (lease.effect) throw new WorkspaceLeaseError("A guarded source mutation is executing. Stop and drain it, then make a fresh request.");
-			lease.effect = { ...owner, id, drained: done };
+			lease.effect = { ...owner, id, project: this.root, drained: done };
 		});
 		try { this.assertLease(); check(this.inspect()); return await execute(); }
 		finally { if (lease.effect?.id === id) delete lease.effect; drained(); }
 	}
-	hasEffect(workId?: string, planId?: string): boolean { const effect = leases.get(this.root)?.effect; return !!effect && (!workId || effect.workId === workId) && (!planId || effect.planId === planId); }
-	async drainEffects(): Promise<void> { await leases.get(this.root)?.effect?.drained; }
+	hasEffect(workId?: string, planId?: string): boolean { const effect = leases.get(this.dir)?.effect; return !!effect && effect.project === this.root && (!workId || effect.workId === workId) && (!planId || effect.planId === planId); }
+	async drainEffects(): Promise<void> { await leases.get(this.dir)?.effect?.drained; }
 	private checkEffect(before: Workspace | undefined, state: Workspace) {
-		const effect = this.lease?.effect; if (!effect) return;
+		const effect = this.lease?.effect; if (!effect || effect.project !== this.root) return;
 		const old = before?.works[effect.workId], work = state.works[effect.workId];
 		const planChanged = effect.planId && !isDeepStrictEqual(before?.plans[effect.planId], state.plans[effect.planId]);
 		const localChanged = effect.contextId && !isDeepStrictEqual(old?.contexts[effect.contextId]?.path, work?.contexts[effect.contextId]?.path) || effect.cardIds?.some((id) => !isDeepStrictEqual(old?.cards[id], work?.cards[id]));
 		if (planChanged || localChanged || old && (!work || old.authorityEpoch !== work.authorityEpoch)) throw new WorkspaceLeaseError("This control affects an executing source effect. Stop and drain it, then make a fresh control action; nothing was saved.");
+	}
+	private inspectWithoutReviews(): Workspace | undefined {
+		if (!this.directories(false)) return undefined;
+		const global = this.options.global, reader = global ? openGlobalWorkspaceReader(global.agentDirectory) : openWorkspaceReader(this.root); if (!reader) return undefined;
+		try { return reader.snapshot((db) => { if (global) assertGlobalProject(db, global.projectId, global.project, true); return readSqliteWorkspace(db, { omitReviews: true, projectId: global?.projectId }); }); } finally { reader.close(); }
 	}
 	private mutate<T>(delta: (state: Workspace) => T): Promise<Commit<T>> {
 		if (this.releasing) return Promise.reject(new WorkspaceLeaseError("This store is releasing its writer lease."));
 		let lease: Lease; try { lease = this.assertLease(); } catch (error) { return Promise.reject(error); }
 		const pending = lease.queue.then(() => {
 			this.assertLease(); this.options.guard?.();
-			const before = this.inspect(), state = clone(before ?? emptyWorkspace()), value = delta(state);
+			const before = this.inspectWithoutReviews(), state = clone(before ?? emptyWorkspace()), value = delta(state);
 			for (const [id, plan] of Object.entries(state.plans)) {
 				const old = before?.plans[id];
 				if (!old) plan.revision = 1;
@@ -307,22 +372,22 @@ export class WorkspaceStore {
 			}
 			state.revision = nextRevision(before?.revision ?? 0); checkWorkspace(state); this.checkEffect(before, state);
 			this.options.fault?.("before-temp");
-			const temporary = join(this.dir, `.state-${randomUUID()}.tmp`); let fd: number | undefined;
+			const guard = () => { this.assertLease(); this.options.guard?.(); this.checkEffect(before, state); }, global = this.options.global;
+			const writer = global ? openGlobalWorkspaceWriter(global.agentDirectory, guard, () => this.assertLease()) : openWorkspaceWriter(this.root, guard, () => this.assertLease());
+			let warnings: string[];
 			try {
-				this.assertLease();
-				fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-				writeFileSync(fd, JSON.stringify(state, null, 2) + "\n"); closeSync(fd); fd = undefined;
-				this.options.fault?.("after-temp");
-				this.options.fault?.("before-replace");
-				this.assertLease(); this.options.guard?.(); this.checkEffect(before, state);
-				// Detect replacement/tampering during publication hooks, even though cooperating writers hold one lease.
-				if (!isDeepStrictEqual(this.inspect(), before)) throw new StaleWorkspaceWrite("Authoritative workspace changed before publication.");
-				renameSync(temporary, this.stateFile); // The only commit point. No exception after this is a retry signal.
-			} finally {
-				if (fd !== undefined) closeSync(fd);
-				try { unlinkSync(temporary); } catch (error) { if (!missing(error)) { /* disposable; never mask a committed receipt */ } }
+				const receipt = writer.write((db) => {
+					if (global) publishGlobalWorkspace(db, global.projectId, global.project, before, state, { preserveReviews: true });
+					else publishSqliteWorkspace(db, before, state, { preserveReviews: true });
+					this.options.fault?.("after-temp"); this.options.fault?.("before-replace");
+				});
+				warnings = receipt.warnings;
+			} catch (error) {
+				try { writer.close(); } catch (close) { throw new AggregateError([error, close], "Workspace connection cleanup failed; inspect before retrying."); }
+				throw error;
 			}
-			const warnings: string[] = [];
+			try { writer.close(); } catch (error) { warnings.push(`Committed; database close failed: ${(error as Error).message}`); }
+
 			try { this.options.fault?.("after-replace"); } catch (error) { warnings.push(`Committed; post-publication notification failed: ${(error as Error).message}`); }
 			try { this.options.fault?.("projection"); this.project(before, state, warnings); } catch (error) { warnings.push(`Committed; generated Markdown not refreshed: ${(error as Error).message}`); }
 			return { committed: true as const, workspaceId: state.id, revision: state.revision, value: clone(value), warnings };
@@ -337,7 +402,10 @@ export class WorkspaceStore {
 			if (isDeepStrictEqual(old, plan)) continue;
 			try {
 				this.assertLease();
-				const exports = join(this.dir, "exports"), plans = join(exports, "plans"); directory(exports, true); directory(plans, true);
+				const exports = join(this.dir, "exports"); directory(exports, true);
+				const projects = this.options.global ? join(exports, "projects") : exports; if (this.options.global) directory(projects, true);
+				const owned = this.options.global ? join(projects, this.options.global.projectId) : exports; if (this.options.global) directory(owned, true);
+				const plans = join(owned, "plans"); directory(plans, true);
 				const file = join(plans, `${id}.md`), current = readRegular(file), previous = old && planMarkdown(old), next = plan && planMarkdown(plan);
 				if (current === next) continue;
 				if (current !== undefined && current !== previous) { warnings.push(`Committed; dirty generated Markdown left unchanged: ${file}`); continue; }
@@ -511,36 +579,40 @@ export class WorkspaceStore {
 			delete work.planId; changeEpoch(work); return work;
 		});
 	}
-	/** Saves Plan discussion. It never changes the Plan, so no Plan token is needed or moved. */
+	/** A bounded mutation shares the same live lease, guard and process queue as controls and effects. */
+	private narrow<T>(change: (writer: WorkspaceSqliteWriter) => Commit<T>): Promise<Commit<T>> {
+		if (this.releasing) return Promise.reject(new WorkspaceLeaseError("This store is releasing its writer lease."));
+		let lease: Lease; try { lease = this.assertLease(); } catch (error) { return Promise.reject(error); }
+		const pending = lease.queue.then(() => {
+			this.assertLease(); this.options.guard?.();
+			const guard = () => { this.assertLease(); this.options.guard?.(); }, global = this.options.global;
+			const writer = global ? openGlobalWorkspaceWriter(global.agentDirectory, guard, () => this.assertLease()) : openWorkspaceWriter(this.root, guard, () => this.assertLease());
+			let receipt: Commit<T>;
+			try { receipt = change(writer); } catch (error) {
+				try { writer.close(); } catch (close) { throw new AggregateError([error, close], "Workspace connection cleanup failed; inspect before retrying."); }
+				throw error;
+			}
+			try { writer.close(); } catch (error) { receipt.warnings.push(`Committed; database close failed: ${(error as Error).message}`); }
+			return receipt;
+		});
+		lease.queue = pending.then(() => undefined, () => undefined); return pending;
+	}
+	/** Ordinary request messages append without reading unrelated history or review snapshots. */
+	appendMessages(binding: RequestBinding, history: ScopedHistory[], evidence: ScopedEvidence[] = []): Promise<Commit<{ workId: string; revision: number }>> {
+		const captured = clone(binding), messages = clone(history), proof = clone(evidence);
+		return this.narrow((writer) => appendSqliteMessages(writer, captured, messages, proof, this.options.global?.projectId));
+	}
+	/** Saves Plan discussion without loading unrelated payloads. */
 	rememberPlan(planId: string, entries: PlanTalk[]): Promise<Commit<number>> {
-		const frozen = clone(entries);
-		return this.mutate((state) => {
-			if (!state.plans[planId]) throw new Error("This Plan is no longer here.");
-			const talk = (state.talk ??= {})[planId] ??= [], known = new Set(talk.map((entry) => entry.id));
-			for (const entry of frozen) if (!known.has(entry.id)) { talk.push(entry); known.add(entry.id); }
-			return talk.length;
-		});
+		const frozen = clone(entries); return this.narrow((writer) => rememberSqlitePlan(writer, planId, frozen, this.options.global?.projectId, this.options.global?.project));
 	}
-	/** Marks cards read. It never changes the Work, so no Work token is needed or moved. */
+	/** Marks cards read without revising the Work. */
 	markRead(workId: string, ids: string[]): Promise<Commit<number>> {
-		const frozen = [...ids];
-		return this.mutate((state) => {
-			if (!state.works[workId]) throw new Error("This Work is no longer here.");
-			const read = (state.read ??= {})[workId] ??= [], known = new Set(read);
-			for (const id of frozen) if (!known.has(id)) { read.push(id); known.add(id); }
-			return read.length;
-		});
+		const frozen = [...ids]; return this.narrow((writer) => markSqliteRead(writer, workId, frozen, this.options.global?.projectId, this.options.global?.project));
 	}
-	/** Read-only snapshots do not revise the Work. A captured pending batch may advance once; handbacks are immutable. */
+	/** Review snapshots are checked and committed independently of unrelated reviews. */
 	saveReview(workId: string, review: SavedReview, expected: string | null): Promise<Commit<SavedReview>> {
-		const frozen = clone(review);
-		return this.mutate((state) => {
-			if (!state.works[workId]?.contexts[frozen.contextId]) throw new Error("The review's owning Work/context no longer exists.");
-			const reviews = (state.reviews ??= {})[workId] ??= [], index = reviews.findIndex((item) => item.id === frozen.id), old = reviews[index];
-			if ((old ? fingerprint(old) : null) !== expected || old && (old.contextId !== frozen.contextId || old.reportId)) throw new StaleWorkspaceWrite("The captured review changed or was already handed back.");
-			if (old) reviews[index] = frozen; else reviews.push(frozen);
-			return frozen;
-		});
+		const frozen = clone(review); return this.narrow((writer) => saveSqliteReview(writer, workId, frozen, expected, this.options.global?.projectId, this.options.global?.project));
 	}
 	deleteWork(token: WorkToken): Promise<Commit<string>> {
 		const captured = clone(token); return this.mutate((state) => { const work = workAt(state, captured); delete state.works[work.id]; if (state.read) delete state.read[work.id]; if (state.reviews) delete state.reviews[work.id]; return work.id; });

@@ -11,7 +11,7 @@ export type RequestBinding = {
 	pathSnapshot?: { pathId: string; revision: number; stepId?: string };
 	cards?: Record<string, string>;
 };
-export function eligibility(work: WorkRecord, context: LocalContext, plan: PlanRecord | undefined, operation: Operation): string | undefined {
+export function eligibility(work: Pick<WorkRecord, "status" | "profile" | "planId">, context: LocalContext, plan: PlanRecord | undefined, operation: Operation): string | undefined {
 	if (operation === "progress" || operation === "append") return;
 	if (work.status === "paused") return "Resume Work explicitly before continuing.";
 	if (operation === "teach" || operation === "assess") return work.profile.learning.enabled ? undefined : "Turn Learning On before starting teaching or assessment.";
@@ -28,7 +28,9 @@ export function eligibility(work: WorkRecord, context: LocalContext, plan: PlanR
 	if (operation === "implement" && work.profile.driver !== "model") return "You are driving; this request may guide or check, not implement.";
 	if (!context.participates) return "Begin work explicitly in this context before implementation or guidance.";
 }
-export function checkBinding(state: Workspace | undefined, binding: RequestBinding): void {
+/** Only these persisted fields participate in request authority; callers must still read them freshly. */
+export type AuthorityState = Pick<Workspace, "id" | "plans"> & { works: Record<string, Pick<WorkRecord, "id" | "status" | "profile" | "planId" | "authorityEpoch" | "selectedContextId" | "contexts" | "cards">> };
+export function checkBinding(state: AuthorityState | undefined, binding: RequestBinding): void {
 	const stale = (why: string): never => { throw new Error(`${why} Make a fresh explicit request; a reopened record does not revive this request.`); };
 	if (!state || state.id !== binding.workspaceId) return stale("The captured workspace changed.");
 	const snapshot = binding.planSnapshot;

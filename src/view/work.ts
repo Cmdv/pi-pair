@@ -1,6 +1,6 @@
 /** Work library → task overview → full-width task conversation. */
 import { approved } from "../core/plan.ts";
-import { historyFor } from "../core/history.ts";
+import { blockState, historyFor } from "../core/history.ts";
 import { WORK_TASK, workRecord, planRecord } from "../core/runtime-store.ts";
 import { eligibility } from "../core/lifecycle.ts";
 import { SPIN, W, fitTo, wrap, safeText, type Status } from "./paint.ts";
@@ -33,8 +33,10 @@ export function workActions(c: Ctx): string[] {
 	// the user's acceptance action only; saved reports never grant model/tool authority.
 	const handedBack = progress?.outcome === "ready" || reports.some((item) => item.report?.status === "implemented");
 	const finish = task ? ["Mark task complete"] : ["More", "Finish work"], continuation = task ? ["Continue"] : [];
+	const block = blockState(work, task?.id), resolve = block && !block.resolved ? ["Mark blocker resolved"] : [];
 	// What unblocks the Work comes first, then reviewing, then finishing.
 	if (unavailable) return [...(record.status === "paused" ? ["Resume work"] : record.status === "finished" ? ["Reopen work"] : plan?.closed ? ["Reopen plan"] : []), ...review, ...(handedBack && task ? finish : []), ...navigation];
+	if (resolve.length) return [...resolve, ...review, ...continuation, ...(handedBack ? finish : []), ...navigation];
 	if (!progress?.started && !handedBack) return ["Write first prompt", ...navigation];
 	if (handedBack) return [...(!model ? ["Review changes"] : []), ...continuation, ...finish, ...navigation];
 	if (model) return [...continuation, ...navigation];
@@ -45,9 +47,10 @@ export function workActions(c: Ctx): string[] {
 export function workStatus(c: Ctx): string | undefined {
 	const { shell, ctx, s } = c, entry = subjectOf(c);
 	if (!entry || !ownsView(c) || !workDetail(c)) return undefined;
-	const task = shell.selectedTask(ctx.cwd);
-	const waiting = entry.open && !shell.work(ctx.cwd).progress[task?.id ?? WORK_TASK]?.started && !shell.page(ctx.cwd, "work").some((item) => item.kind === "said" || item.kind === "request");
-	return waiting ? "ready" : shell.label(ctx.cwd) ?? "not started";
+	const task = shell.selectedTask(ctx.cwd), work = shell.work(ctx.cwd), block = blockState(work, task?.id);
+	const waiting = entry.open && !work.progress[task?.id ?? WORK_TASK]?.started && !shell.page(ctx.cwd, "work").some((item) => item.kind === "said" || item.kind === "request");
+	const status = waiting ? "ready" : shell.label(ctx.cwd) ?? "not started";
+	return block && status !== "working" && status !== "done" ? block.resolved ? `${status} · blocker resolved` : "blocked" : status;
 }
 export type TaskState = "done" | "current" | "open" | "locked";
 /** Learning Work follows plan order: earlier tasks are done or current, later ones wait (Skip ahead opens one). Without learning nothing waits. */
@@ -140,7 +143,7 @@ function taskList(c: Ctx, sheet: Sheet, nav: Nav, states: ReturnType<typeof task
 function overviewFooter(c: Ctx, sheet: Sheet, nav: Nav): Sheet {
 	const { ctx } = c;
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["View plan", "Manage…", "Back"], (label) => label === "Back" ? nav.back() : label === "Manage…" ? manage(c, nav) : nav.work(label), { plain: true, focusable: true, keys: { Back: ctx.isIdle() ? "esc" : "b" } });
+	chips(c, sheet.fixed, ["View plan", "Manage…", "Back"], (label) => label === "Back" ? nav.back() : label === "Manage…" ? manage(c, nav) : nav.work(label), { plain: true, keys: { Back: ctx.isIdle() ? "esc" : "b" } });
 	return sheet;
 }
 /** Before the first task: ask for a route, show it being worked out, or review the proposal. */
@@ -220,6 +223,6 @@ function workStep(c: Ctx, nav: Nav): Step {
 	// The conversation already shows live activity; don't repeat it in a Now dock.
 	const lines = busy ? [] : waiting ? task ? [p.fg("text", "Nothing has been sent yet."), p.fg("muted", "Start task sends the task brief to the model, or write your own first prompt.")]
 		: [p.fg("success", "Work is set up. Your profile is saved."), p.fg("muted", "Write your first prompt to begin the work conversation. Nothing has been sent to the model yet.")]
-		: [p.fg("text", safeText(shell.label(ctx.cwd, task) ?? (task?.done ? "Done" : "In progress")))];
+		: [p.fg("text", safeText(workStatus(c) ?? shell.label(ctx.cwd, task) ?? (task?.done ? "Done" : "In progress")))];
 	return { title: "Now", lines, labels, act: (label) => nav.work(label) };
 }

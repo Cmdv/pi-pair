@@ -2,7 +2,7 @@
 import { effectiveRun, type Settings } from "./core/settings.ts";
 import { QUESTION_GUIDANCE, UNCERTAINTY_GUIDANCE } from "./ask.ts";
 import { PERMISSION_GUIDANCE } from "./permissions/authority.ts";
-import type { Purpose, Run } from "./run.ts";
+import { REPORT_GUIDANCE, type Purpose, type Run } from "./run.ts";
 import type { viewJourney } from "./core/lesson.ts";
 import { MEMORY_RECALL_GUIDANCE, type MemoryRecall } from "./core/memory-recall.ts";
 
@@ -19,7 +19,7 @@ const PLAN = {
 	approve: "The user approved this task's text. Write its brief: **Done when** (observable outcome), **Start from** (real file pointers and why), **Checks** (what proves it), and useful research from the conversation not already saved with the task (findings, constraints, file pointers, checks already done). Build on the recorded answers and discussion so implementation does not repeat that research. Include only what the text, goal and recorded answers do not already say. Work from the saved task and conversation; source research is not available in this step. Save the brief only.",
 };
 const JOB: Record<Exclude<Purpose, "plan">, string> = {
-	work: "Carry out the explicit work request; implement code only when relevant. Learning-only and non-code work need no source changes, editor cards or code checks. Reuse the task's saved research and brief instead of repeating investigation. Read current files for safe edits and recheck facts that may have changed. Report whether the task implementation is complete or blocked with pair_report. Use implemented only when it is complete and include a ready-to-use commitMessage; user acceptance remains separate.",
+	work: `Carry out the explicit work request; implement code only when relevant. Learning-only and non-code work need no source changes, editor cards or code checks. Reuse the task's saved research and brief instead of repeating investigation. Read current files for safe edits and recheck facts that may have changed. When handing back the task implementation, use pair_report. Use implemented only when it is complete and include a ready-to-use commitMessage; user acceptance remains separate. ${REPORT_GUIDANCE}`,
 	guide: "Guide or teach within this Work's help level without implementing. The selected driver applies only to separate explicit implementation requests. Conceptual, practice and non-code work need no source changes, editor cards or code checks.",
 	feedback: "Assess the saved changes against the guidance, using only the saved snapshots supplied. Update the existing card: what is right, what is not, and what to try next.",
 	progress: "Inspect current code against the task: what is done, what remains, what is uncertain.",

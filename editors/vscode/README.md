@@ -59,6 +59,15 @@ prompt without clearing its draft or exiting Pair. Modal/text-selection controls
 keep their own handling. The modified Escape binding applies only to this
 companion's terminals; stopped/hidden Pair and other terminals retain native keys.
 
+From Pair Home, **Switch project…** lists saved projects and lets you filter by
+path. Confirming closes the current Pi session and opens a fresh Pair session in
+the destination; it does not resume the old conversation. The session must be
+idle, with no pending requests or prompt draft. The editor launches only after
+the old terminal exits. A destination outside the current workspace opens in a
+new VS Code window; its workspace must be trusted before Pair can start there.
+If launch fails, the editor shows the destination and offers a retry. This action
+requires matching, updated Pair backend and companion versions.
+
 Passive source opening, highlights and diff previews preserve terminal focus.
 Explicit navigation from Pi's Cards uses `open_location` to focus the current
 source at the requested range. The source remains a native editor, not copied

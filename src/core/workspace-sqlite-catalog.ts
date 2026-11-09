@@ -1,0 +1,52 @@
+/** Bounded Work/Plan index for presentation only. It does not establish execution authority. */
+import type { DatabaseSync } from "node:sqlite";
+import { Value } from "typebox/value";
+import { InvalidWorkspace, parseUniqueJson, planRecordSchema, uuidSchema } from "./workspace-model.ts";
+import type { Entry } from "./runtime-store.ts";
+import { sqliteWorkMetadataSchema } from "./workspace-sqlite-snapshot.ts";
+
+export type CatalogPage = { items: Entry[]; next?: string };
+function payload(text: unknown): unknown {
+	if (typeof text !== "string") throw new InvalidWorkspace("invalid SQLite catalog payload.");
+	return parseUniqueJson(text);
+}
+
+/** Pages are ordered by identity, not title. Use a reader snapshot to keep multiple pages consistent. */
+export function catalogPage(db: DatabaseSync, kind: "plan" | "work", options: { after?: string; limit: number; projectId?: string }): CatalogPage {
+	if ((kind !== "plan" && kind !== "work") || !Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 200 || (options.after !== undefined && !Value.Check(uuidSchema, options.after))) throw new RangeError("Invalid workspace catalog page cursor or limit (1–200).");
+	const project = options.projectId;
+	const root = project === undefined ? db.prepare("SELECT id, revision FROM workspace WHERE singleton = 1").get() : db.prepare("SELECT id, revision FROM workspace WHERE project_id = ?").get(project);
+	if (!root) {
+		const occupied = project === undefined ? db.prepare("SELECT 1 FROM plans UNION ALL SELECT 1 FROM works LIMIT 1").get() : db.prepare("SELECT 1 FROM plans WHERE project_id = ? UNION ALL SELECT 1 FROM works WHERE project_id = ? LIMIT 1").get(project, project);
+		if (occupied) throw new InvalidWorkspace("SQLite records exist without a workspace.");
+		return { items: [] };
+	}
+	if (!Value.Check(uuidSchema, root.id) || typeof root.revision !== "number" || !Number.isSafeInteger(root.revision) || root.revision < 0) throw new InvalidWorkspace("invalid SQLite workspace identity/revision.");
+	const scoped = project !== undefined;
+	const query = kind === "plan" ? `SELECT p.id, p.revision, p.data_json,
+		(SELECT count(*) FROM works w WHERE w.plan_id = p.id ${scoped ? "AND w.project_id = p.project_id" : ""}) AS linked_count
+		FROM plans p WHERE ${scoped ? "p.project_id = ? AND " : ""}p.id > ? ORDER BY p.id LIMIT ?` : `SELECT w.id, w.revision, w.authority_epoch, w.plan_id, w.selected_context_id, w.data_json,
+		p.revision AS plan_revision, p.data_json AS plan_json,
+		EXISTS (SELECT 1 FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND json_type(c.data_json, '$.path') IS NOT NULL) AS has_path
+		FROM works w LEFT JOIN plans p ON p.id = w.plan_id ${scoped ? "AND p.project_id = w.project_id" : ""} WHERE ${scoped ? "w.project_id = ? AND " : ""}w.id > ? ORDER BY w.id LIMIT ?`;
+	const statement = db.prepare(query);
+	const rows = scoped ? statement.all(project, options.after ?? "", options.limit + 1) : statement.all(options.after ?? "", options.limit + 1);
+	const items = rows.slice(0, options.limit).map((row): Entry => {
+		if (kind === "plan") {
+			const plan = payload(row.data_json);
+			if (!Value.Check(planRecordSchema, plan) || plan.id !== row.id || plan.revision !== row.revision || typeof row.linked_count !== "number" || !Number.isSafeInteger(row.linked_count) || row.linked_count < 0) throw new InvalidWorkspace("SQLite Plan catalog row does not match its index.");
+			const acceptedTotal = plan.tasks.filter((task) => task.done).length, linkedCount = row.linked_count;
+			return { id: plan.id, kind: "plan", title: plan.title, created: plan.created, changed: plan.created, open: !plan.closed, onPlan: true, planId: plan.id, used: !!plan.usedAt, sessions: [], taskTotal: plan.tasks.length, acceptedTotal, linkedCount, note: `${acceptedTotal}/${plan.tasks.length} accepted · ${linkedCount} linked work` };
+		}
+		const work = payload(row.data_json);
+		if (!Value.Check(sqliteWorkMetadataSchema, work) || work.id !== row.id || work.revision !== row.revision || work.authorityEpoch !== row.authority_epoch || (work.planId ?? null) !== row.plan_id || work.selectedContextId !== row.selected_context_id || (row.has_path !== 0 && row.has_path !== 1)) throw new InvalidWorkspace("SQLite Work catalog row does not match its index.");
+		let planTitle: string | undefined;
+		if (work.planId) {
+			const plan = payload(row.plan_json);
+			if (!Value.Check(planRecordSchema, plan) || plan.id !== work.planId || plan.revision !== row.plan_revision || !plan.usedAt) throw new InvalidWorkspace("SQLite Work catalog link is invalid.");
+			planTitle = plan.title;
+		}
+		return { id: work.id, kind: "work", title: work.title, created: work.created, changed: work.created, open: work.status !== "finished", status: work.status, onPlan: !!work.planId, ...(work.planId ? { planId: work.planId, planTitle } : {}), sessions: [...new Set(work.sessionProvenance.map((entry) => entry.sessionId))], profile: structuredClone(work.profile), learning: work.profile.learning.enabled, hasPath: row.has_path === 1, note: `${work.status} · ${work.planId ? `Plan: ${planTitle}` : "No plan"}` };
+	});
+	return { items, ...(rows.length > options.limit ? { next: items[items.length - 1].id } : {}) };
+}

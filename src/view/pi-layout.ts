@@ -23,15 +23,17 @@ function coveredChat(view: Component, covered: () => boolean): (() => void) | un
 	const layout = Symbol.for("@earendil-works/pi-tui/layout-node");
 	// A leaf renderer can be gated without bypassing a child's own layout protocol.
 	if (!child || typeof child.render !== "function" || layout in child || typeof target.currentViewportHeight !== "number") return;
-	const gated: Component = { invalidate: () => child.invalidate(), render: (width) => covered() ? [] : child.render(width) };
+	const render = child.render;
+	const gated: Component["render"] = (width) => covered() ? [] : render.call(child, width);
 	const resize: ScrollView["updateLayout"] = (contentHeight, viewportHeight, requestRender) => {
 		if (covered()) target.currentViewportHeight = Math.max(0, Math.floor(viewportHeight));
 		else update.call(view, contentHeight, viewportHeight, requestRender);
 	};
-	target.child = gated; target.updateLayout = resize;
-	// Keep children untouched: native invalidation/events still reach the document.
+	// Gate drawing, not the component: Pi's layout must retain the native document
+	// and its mouse handlers, focus and capture targets for message interactions.
+	child.render = gated; target.updateLayout = resize;
 	return () => {
-		if (target.child === gated) target.child = child;
+		if (child.render === gated) child.render = render;
 		if (target.updateLayout === resize) target.updateLayout = update;
 	};
 }

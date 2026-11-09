@@ -80,7 +80,12 @@ ask with `pair_ask` and wait before dependent work; do not silently guess or tre
 silence, skip or cancel as agreement. Do not re-ask settled decisions, ask what
 reading the code can answer, or seek confirmation for routine implementation
 choices within the agreed scope. Tool/diff permissions remain the permission
-system's job, not another question.
+system's job, not another question. Technical uncertainty the model can resolve
+within scope calls for investigation and continued work, not a handback. Asking a
+question or waiting for its answer is not a blocked report. A `blocked`
+`pair_report` is for a concrete obstacle that prevents further safe progress and
+cannot be resolved within the request's authority; it should say what is needed
+next. An unfinished task or interim pause alone is not a blocker.
 
 The same short decision rule appears in every fresh brief (including lean code
 checks), the standing rules and the question tool's description. It is refreshed

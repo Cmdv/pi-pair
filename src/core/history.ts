@@ -40,6 +40,14 @@ export function appendHistory(work: Work, entry: HistoryEntry): Work {
 export const historyFor = (work: Work, channel: HistoryEntry["channel"], task?: string, card?: string) =>
 	(work.history ?? []).filter((entry) => entry.channel === channel && entry.task === task && (!card || entry.workCard === card));
 
+/** Acknowledgement is history, not a permission or an executable request. */
+export const blockResolutionId = (reportId: string) => `block-resolved:${reportId}`;
+export function blockState(work: Work, task?: string): { report: HistoryEntry; resolved: boolean } | undefined {
+	const history = historyFor(work, "work", task), report = history.findLast((entry) => entry.kind === "message" && entry.who === "Model" && !entry.workCard && entry.report);
+	if (report?.report?.status !== "blocked") return;
+	return { report, resolved: history.some((entry) => entry.id === blockResolutionId(report.id) && entry.who === "You" && entry.action) };
+}
+
 /** Removing a thread does not remove the surrounding, unrelated discussion. */
 export function dismissThread(work: Work, id: string): Work {
 	const { [id]: _card, ...cards } = work.cards;

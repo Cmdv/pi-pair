@@ -1,9 +1,9 @@
 # Unified Work acceptance ledger — Task 8
 
 **Automated integration passed; live terminal/model/editor acceptance is pending.**
-This is evidence for the fresh Work/Plan implementation, not a release declaration
-or inherited acceptance. A pending row is not a pass. User acceptance and a Git
-commit remain separate.
+This is historical evidence for the JSON-backed Work/Plan implementation, not
+acceptance of the later SQLite storage switch or a release declaration. A pending
+row is not a pass. User acceptance and a Git commit remain separate.
 
 Subsequent Work-home update: the former Work **Closed** state is now **Finished**
 (including saved records); Plan closure is unchanged. Collection profile controls
@@ -32,7 +32,7 @@ Relevant runtime changes and format normalization:
   restored tool activity, but no Run, approval, queue, step or execution grant.
 - `src/index.ts`: a later queued Run no longer blocks replay of an earlier queued
   input. Captured-binding refusal still precedes delivery; no authority refresh.
-- The current workspace is the first, unreleased **version-1** envelope at
+- At this run, the workspace was the first, unreleased **version-1** envelope at
   `.pi/pi-pair/state.json`; the editor bridge's hello and capability handshake
   also use **version 1**, with payloads in `protocol/v1.schema.json`. Unsupported
   versions fail closed. The unused combined-record store and its three tests were

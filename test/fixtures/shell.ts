@@ -36,7 +36,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	for (const key of env) delete process.env[key];
 	t.after(async () => { await disposeRuntime?.(); env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; }); rmSync(cwd, { recursive: true, force: true }); });
 	let planId = "", workId = "";
-	const edit = async <T>(fn: (storage: WorkspaceStore) => Promise<T>) => { const storage = new WorkspaceStore(cwd); storage.acquire(); try { return await fn(storage); } finally { await storage.release(); } };
+	const edit = async <T>(fn: (storage: WorkspaceStore) => Promise<T>) => { const storage = fresh.repository(cwd); storage.acquire(); try { return await fn(storage); } finally { await storage.release(); } };
 	if (seed) {
 		await edit(async (storage) => {
 			const tasks = ["1", "2"].map((id) => { const value = { ...canonicalTask(id), name: id === "1" ? "First" : "Second" }; delete value.approved; return approved.includes(id) ? approveTask({ version: 1, title: "Flow", goal: "Do the flow.", created: new Date().toISOString(), revision: 0, tasks: [value] }, id).tasks[0] : value; });
@@ -158,7 +158,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	runtime.setRebindSession(bindSession);
 	await bindSession(); if (startPair && mode === "tui") await editorReady;
 	writeFileSync(join(cwd, "a.txt"), "before\n");
-	const key = (data: string) => { for (const listener of listeners) if (listener(data)?.consume) return true; if (dialog?.handleInput) { dialog.handleInput(data); return true; } return false; };
+	const key = (data: string) => { if (dialog?.handleInput) { dialog.handleInput(data); return true; } for (const listener of listeners) if (listener(data)?.consume) return true; return false; };
 	const compose = (width: number): string[] => {
 		if (hidden) return [];
 		nativeMessages = session.messages;
@@ -171,7 +171,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const draw = (width = 130) => compose(width).slice(0, chatHeight);
 	const text = (width = 130) => compose(width).map(stripTerminalSequences).join("\n");
 	const h = {
-		cwd, planId, workId, edit, snapshot: () => fresh.snapshot(cwd)!, record: () => fresh.workRecord(cwd, workId), agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripTerminalSequences).join("\n"), get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
+		cwd, planId, workId, edit, snapshot: () => fresh.repository(cwd).inspect()!, record: () => fresh.workRecord(cwd, workId), agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripTerminalSequences).join("\n"), get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
 		draw, text, get pair() { return comp; }, nativeDock: (width = 130) => editorDock.render(width).map(stripTerminalSequences).join("\n"), shown: () => !hidden, mouse: (event: Pick<TuiMouseEvent, "type" | "x" | "y"> & Partial<TuiMouseEvent>) => comp?.handleMouse?.({ button: "none", screenX: event.x, screenY: event.y, width: 130, height: viewport, shift: false, alt: false, ctrl: false, ...event }),
 		read: (path: string) => readFileSync(join(cwd, path), "utf8"), write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
 		plan: () => fresh.loadPlan(cwd, planId), work: () => fresh.loadWork(cwd, workId),

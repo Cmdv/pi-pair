@@ -1,7 +1,8 @@
 /** Shared sheets, item cards, buttons and headings. All page modules use these, not their own copies. */
-import { stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
+import { sliceByColumn, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from "./paint.ts";
-import { isOn, type Ctx, type Nav, type Rect } from "./state.ts";
+import { paletteFor } from "./palette.ts";
+import { isOn, type Ctx, type Filter, type Nav, type Rect } from "./state.ts";
 const RESERVED = ["h", "p", "w", "l", "o", "c", "f", "b", "x", "i", "j", "k"];
 /** Conversation text starts after its padding and painted message rail. */
 export const CHAT_TEXT_INSET = 3;
@@ -72,13 +73,39 @@ export const hot = (c: Pick<Ctx, "p">, label: string, at: number | undefined, ba
 export const chip = (c: Pick<Ctx, "p">, label: string, on: boolean, at?: number, key?: string, plain = false) => {
 	label = safeText(label);
 	const k = key ? `${c.p.active ? c.p.bold(c.p.fg("key", key)) : c.p.fg("dim", key)} ` : "";
-	const marker = !plain && on && c.p.active ? c.p.fg("focus", "▏") : " ";
+	const marker = on && c.p.active ? c.p.fg("focus", plain ? "▌" : "▏") : " ";
 	const text = `${marker}${k}${hot(c, label, at, plain ? (on ? "text" : "muted") : "buttonText")} `;
 	const focused = on ? c.p.bold(text) : text;
 	return plain ? focused : c.p.button(focused, on);
 };
 export const statusText = (c: Ctx, st: Status) => c.p.fg(st.tone, `${st.glyph ? `${st.glyph} ` : ""}${st.word}`);
 export const section = (c: Ctx, title: string, info = "") => ` ${c.p.bold(c.p.fg("accent", title))}  ${c.p.fg("muted", info)}`;
+/** One filled, single-line list item. Labels are already safely styled by the caller. */
+export function listRow(c: Ctx, width: number, item: { title: string; detail?: string; right?: string; prefix?: string; focused?: boolean }): string {
+	const { p } = c, palette = paletteFor(c.t), focused = !!item.focused && p.active;
+	const room = Math.max(0, width - 3), prefix = item.prefix && width >= 48 ? `${item.prefix}  ` : "";
+	const right = item.right && W(prefix) + Math.min(8, W(item.title)) + W(item.right) + 2 <= room ? item.right : "";
+	const leftWidth = Math.max(0, room - (right ? W(right) + 2 : 0)), contentWidth = Math.max(0, leftWidth - W(prefix));
+	// Metadata follows the actual title, not an empty fixed-width column. The right-hand slot stays anchored.
+	const nameWidth = Math.min(W(item.title), 32, Math.max(12, Math.floor(width / 3))), details = !!item.detail && contentWidth - nameWidth >= 6;
+	const left = prefix + fitTo(item.title, details ? nameWidth : contentWidth) + (details ? `  ${fitTo(item.detail!, contentWidth - nameWidth - 2)}` : "");
+	const text = `${focused ? p.fg("controlFocus", "▌") : " "} ${fitTo(left, leftWidth)}${right ? `  ${right}` : ""} `;
+	return p.surface(text, width, focused ? palette.focus : palette.button);
+}
+/** Shortcut hint and inline text entry, not an arrow-navigation stop. Keep the typing caret visible. */
+export function filterText(c: Pick<Ctx, "p">, filter: Filter, width: number): string {
+	const label = hot(c, "filter", 0, "muted");
+	if (!filter.query && !filter.typing) return label;
+	const query = safeText(filter.query).replace(/[\t\r\n]+/g, " "), room = Math.max(0, width - 8 - (filter.typing ? 1 : 0));
+	const text = filter.typing && W(query) > room ? sliceByColumn(query, W(query) - room, room, true) : truncateToWidth(query, room, "…");
+	return `${label}: ${c.p.fg("text", text)}${filter.typing ? c.p.fg("accent", "█") : ""}`;
+}
+/** A section rule with room for a right-inset shortcut hint. */
+export function listRule(c: Ctx, title: string, width: number, right = ""): string {
+	const { p } = c, left = `${p.fg("borderMuted", "──")} ${p.bold(p.fg("accent", title))} `;
+	return right ? `${left}${p.fg("borderMuted", "─".repeat(Math.max(0, width - W(left) - W(right) - 4)))} ${right} ${p.fg("borderMuted", "──")}`
+		: left + p.fg("borderMuted", "─".repeat(Math.max(0, width - W(left))));
+}
 /** The same unified diff colours serve reviews and, in the permissions commit, edit asks. */
 export const diff = (c: Pick<Ctx, "p" | "w">, text: string, w = c.w) => text.split("\n").flatMap((line) => wrap(c.p.fg(line.startsWith("+") ? "success" : line.startsWith("-") ? "error" : "dim", line), w));
 /** Content actions are compact bordered buttons; PLAIN keeps footer navigation flat. */
@@ -167,9 +194,9 @@ export function minibox(c: Ctx, sheet: Sheet, id: string, title: string, key: st
 	sheet.place(id, y, 0, w, lines.length + 2, act);
 	sheet.rects.at(-1)!.key = key;
 }
-/** A titled box around another sheet, keeping its places. */
-export function panel(c: Pick<Ctx, "p" | "w">, sheet: Sheet, title: string, inner: Sheet, tone: "accent" | "borderMuted" = "accent") {
+/** A titled box around another sheet, keeping its places and optional right-hand border text. */
+export function panel(c: Pick<Ctx, "p" | "w">, sheet: Sheet, title: string, inner: Sheet, tone: "accent" | "borderMuted" = "accent", right?: string) {
 	const y = sheet.lines.length, w = c.w - 1;
-	sheet.add(c.p.box(inner.lines.map((line) => ` ${line}`), w, inner.lines.length + 2, { title: ` ${c.p.bold(c.p.fg("accent", title))} `, tone: tone === "accent" ? "accent" : "borderMuted" }).map((line) => ` ${line}`));
+	sheet.add(c.p.box(inner.lines.map((line) => ` ${line}`), w, inner.lines.length + 2, { title: ` ${c.p.bold(c.p.fg("accent", title))} `, right, tone: tone === "accent" ? "accent" : "borderMuted" }).map((line) => ` ${line}`));
 	sheet.take(inner, 3, y + 1, w - 4); sheet.add([""]);
 }

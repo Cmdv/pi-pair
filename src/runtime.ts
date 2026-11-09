@@ -1,9 +1,13 @@
 /** Live authority over the fresh workspace. Nothing in this module is restored from conversation/history. */
 import { randomUUID } from "node:crypto";
 import { checkBinding, eligibility, type Operation, type RequestBinding } from "./core/lifecycle.ts";
-import { taskHash } from "./core/plan.ts";
 import { fingerprint, type PlanTalk, type Workspace, type WorkRecord } from "./core/workspace-model.ts";
 import { WorkspaceStore, type Commit, type LocalDelta, type LocalToken, type PlanToken, type WorkToken } from "./core/workspace-store.ts";
+import { openWorkspaceReader } from "./core/workspace-sqlite-connection.ts";
+import { openGlobalWorkspaceReader } from "./core/global-workspace-connection.ts";
+import { captureGlobalBinding, checkGlobalBinding } from "./core/global-workspace-authority.ts";
+import type { GlobalWorkspaceLocation } from "./core/global-workspace-location.ts";
+import { captureSqliteBinding, checkSqliteBinding } from "./core/workspace-sqlite-authority.ts";
 
 type Live = { binding: RequestBinding; controller: AbortController; open: () => boolean };
 type Owner = { sessionId: string; cancel: () => void; drained: () => Promise<void> };
@@ -14,8 +18,9 @@ export class WorkspaceRuntime {
 	private acquired = false;
 	private readonly active: () => boolean;
 	private readonly generation: () => number;
-	constructor(root: string, sessionId: string = randomUUID(), active = () => true, generation = () => 0) {
-		this.store = new WorkspaceStore(root); this.sessionId = sessionId; this.active = active; this.generation = generation;
+	private readonly global?: GlobalWorkspaceLocation;
+	constructor(root: string, sessionId: string = randomUUID(), active = () => true, generation = () => 0, global?: GlobalWorkspaceLocation) {
+		this.store = new WorkspaceStore(root, global ? { global } : {}); this.sessionId = sessionId; this.active = active; this.generation = generation; this.global = global;
 	}
 	inspect(): Workspace | undefined { return this.store.inspect(); }
 	acquire() { this.store.acquire(); this.acquired = true; }
@@ -36,40 +41,36 @@ export class WorkspaceRuntime {
 		});
 	}
 	capture(input: { owner: RequestBinding["owner"]; contextId?: string; operation: Operation; taskId?: string; cardIds?: string[]; requestId?: string }): RequestBinding {
-		this.acquire(); const state = this.inspect(); if (!state) throw new Error("Create a Plan or Work before delivering a request.");
-		const binding: RequestBinding = { workspaceId: state.id, canonicalRoot: this.store.root, sessionId: this.sessionId, generation: this.generation(), requestId: input.requestId ?? randomUUID(), owner: structuredClone(input.owner), operation: input.operation };
-		if (input.owner.kind === "plan") {
-			const plan = state.plans[input.owner.planId]; if (!plan) throw new Error("The owning Plan no longer exists.");
-			binding.planSnapshot = { planId: plan.id, revision: plan.revision, ...(input.taskId ? { taskId: input.taskId, taskHash: (() => { const task = plan.tasks.find((task) => task.id === input.taskId); if (!task) throw new Error("The captured task no longer exists."); return taskHash(task); })() } : {}) };
-		} else {
-			const work = state.works[input.owner.workId]; if (!work) throw new Error("The owning Work no longer exists.");
-			this.claim(work.id); const context = work.contexts[input.contextId ?? work.selectedContextId]; if (!context) throw new Error("The captured context is not owned by this Work.");
-			binding.contextId = context.id; binding.workEpoch = work.authorityEpoch;
-			const taskId = context.binding.kind === "plan-task" ? context.binding.taskId : undefined;
-			const needsPlan = taskId || input.operation === "implement" || input.operation === "guide" || input.operation === "append";
-			if (work.planId && needsPlan) {
-				const plan = state.plans[work.planId]; if (!plan) throw new Error("Broken live Plan reference.");
-				const task = taskId && plan.tasks.find((task) => task.id === taskId);
-				binding.planSnapshot = { planId: plan.id, revision: plan.revision, ...(task ? { taskId: task.id, taskHash: taskHash(task) } : {}) };
-			}
-			if (context.path) binding.pathSnapshot = { pathId: context.path.id, revision: context.path.revision, stepId: context.path.steps[context.path.position]?.id };
-			if (input.cardIds?.length) binding.cards = Object.fromEntries(input.cardIds.map((id) => { const card = work.cards[id]; if (!card || card.contextId !== context.id) throw new Error("The card is not owned by this request's Work/context."); return [id, fingerprint(card)]; }));
-		}
-		checkBinding(state, binding); return binding;
+		this.acquire();
+		const reader = this.global ? openGlobalWorkspaceReader(this.global.agentDirectory) : openWorkspaceReader(this.store.root); if (!reader) throw new Error("Create a Plan or Work before delivering a request.");
+		let binding: RequestBinding;
+		const session = { canonicalRoot: this.store.root, sessionId: this.sessionId, generation: this.generation(), requestId: input.requestId ?? randomUUID() };
+		try { binding = reader.snapshot((db) => this.global ? captureGlobalBinding(db, this.global.projectId, session, input) : captureSqliteBinding(db, session, input)); }
+		finally { reader.close(); }
+		if (input.owner.kind === "work") this.claim(input.owner.workId);
+		this.validate(binding); return binding;
 	}
 	register(binding: RequestBinding, controller: AbortController, open: () => boolean) { const request = { binding, controller, open }; live.add(request); return () => live.delete(request); }
-	validate(binding: RequestBinding, controller?: AbortController, settlement = false, state = this.inspect()) {
+	validate(binding: RequestBinding, controller?: AbortController, settlement = false, state?: Workspace) {
 		if (binding.canonicalRoot !== this.store.root || binding.sessionId !== this.sessionId || binding.generation !== this.generation()) throw new Error("The owning session/generation changed; make a fresh request.");
 		if (!settlement && (!this.active() || controller?.signal.aborted)) throw new Error("This request is stopped or cancelled; make a fresh request.");
 		if (binding.owner.kind === "work" && owners.get(this.key(binding.owner.workId))?.sessionId !== this.sessionId) throw new Error("This session no longer owns the Work.");
-		checkBinding(state, binding);
+		if (state) checkBinding(state, binding);
+		else {
+			const reader = this.global ? openGlobalWorkspaceReader(this.global.agentDirectory) : openWorkspaceReader(this.store.root); if (!reader) throw new Error("The owning workspace no longer exists.");
+			try { reader.snapshot((db) => this.global ? checkGlobalBinding(db, this.global.projectId, binding) : checkSqliteBinding(db, binding)); } finally { reader.close(); }
+		}
 	}
 	async guard<T>(check: () => void, edit: (store: WorkspaceStore) => Promise<T>): Promise<T> {
-		this.acquire(); const store = new WorkspaceStore(this.store.root, { guard: check }); store.acquire();
+		this.acquire(); const store = new WorkspaceStore(this.store.root, { guard: check, ...(this.global ? { global: this.global } : {}) }); store.acquire();
 		try { return await edit(store); } finally { await store.release(); }
 	}
-	async local(binding: RequestBinding, delta: LocalDelta, controller?: AbortController, settlement = false, publicationGuard?: () => void): Promise<Commit<WorkRecord>> {
+	async local(binding: RequestBinding, delta: LocalDelta, controller?: AbortController, settlement = false, publicationGuard?: () => void): Promise<Commit<WorkRecord> | Commit<{ workId: string; revision: number }>> {
 		if (binding.owner.kind !== "work") throw new Error("Local outcomes require an explicit Work owner.");
+		const ordinary = Object.keys(delta).every((key) => key === "history" || key === "evidence") && !!delta.history?.length
+			&& delta.history.every((entry) => entry.kind === "message" && !entry.workCard && !entry.card && !entry.pathId && !entry.step && !entry.check)
+			&& (delta.evidence ?? []).every((item) => !item.pathId && !item.step && !item.check && ["reasoning", "self-report", "delivery"].includes(item.kind));
+		if (ordinary) return this.guard(() => { this.validate(binding, controller, settlement); publicationGuard?.(); }, (store) => store.appendMessages(binding, delta.history!, delta.evidence));
 		const token: LocalToken = { workId: binding.owner.workId, contextId: binding.contextId!, authorityEpoch: binding.workEpoch!, ...(binding.planSnapshot ? { plan: binding.planSnapshot } : {}), ...(binding.pathSnapshot ? { path: { id: binding.pathSnapshot.pathId, revision: binding.pathSnapshot.revision } } : {}) };
 		const receipt = await this.guard(() => { this.validate(binding, controller, settlement); publicationGuard?.(); }, (store) => store.saveLocal(token, delta));
 		// Acknowledge only this exact commit, never inspect/adopt an unrelated newer path or Plan revision.
@@ -121,6 +122,6 @@ export class WorkspaceRuntime {
 		if (this.acquired) await this.store.release();
 	}
 }
-export function workspaceRuntime(root: string, sessionId: string, active: () => boolean, generation: () => number) { return new WorkspaceRuntime(root, sessionId, active, generation); }
+export function workspaceRuntime(root: string, sessionId: string, active: () => boolean, generation: () => number, global?: GlobalWorkspaceLocation) { return new WorkspaceRuntime(root, sessionId, active, generation, global); }
 export const planImpact = (state: Workspace, planId: string) => JSON.stringify(Object.values(state.works).filter((work) => work.planId === planId).map(({ id, title, status }) => ({ id, title, status })).sort((a, b) => a.id.localeCompare(b.id)));
 export { eligibility };

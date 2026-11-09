@@ -32,11 +32,16 @@ export type Modal = (Ask
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../permissions/config/store.ts").PermissionRule) => unknown }
+	| { kind: "projects"; title: string; items: import("../core/global-workspace-catalog.ts").GlobalProject[]; current?: string; filter: Filter; top: number; rows: number; done: (id: string) => unknown }
 	| { kind: "form"; name: Editor; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
 	| { kind: "keys"; here: [string, string][] }) & { returnOptions?: OptionsModal; rowSel?: Record<string, string>; controlsRect?: Rect[] };
 export type State = {
 	/** Browsed identities never replace Shell.subject or its captured requests. */
 	routes?: { plan?: Extract<Route, { kind: "plan" }>; work?: Extract<Route, { kind: "work" }> };
+	/** Presentation scope only; absent means the current project. */
+	projectScope?: string;
+	previewProject?: { projectId: string; entryId: string; kind: "plan" | "work"; taskId?: string };
+	planFilter?: "all" | "open" | "closed";
 	workFilter?: "all" | "open" | "finished";
 	workLearningFilter?: "all" | "on" | "off";
 	place: Place; task?: string; workTask?: true; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
@@ -83,7 +88,7 @@ export type Ctx = { redraw(): void; p: Paint; t: Theme; s: State; w: number; h?:
 export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
-	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void;
+	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void; switchProject(projectId?: string): void; chooseProject(): void;
 	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void;
 	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;
 	/** Opens the cards one Work request left, on one card or the first still to do. */ cards(group: string, card?: string): void;
@@ -91,7 +96,7 @@ export type Nav = {
 	/** Folds or unfolds a step's card list ([) or its conversation (]); `show` opens the conversation without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;
 	profile(profile: import("../core/settings.ts").Profile, target: import("./profile.ts").ProfileTarget): void;
 };
-export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" }> => modal?.kind === "list" || modal?.kind === "rules";
+export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" | "projects" }> => modal?.kind === "list" || modal?.kind === "rules" || modal?.kind === "projects";
 /** Pair's top-level places: name, key and, where it differs from the name, the tab's text. Pi's own chat is the π tab, typed with
  * ⌥P on a Mac; Alt+P works too, since p opens Plans and i writes in Pi's prompt. */
 export const PLACES: [Place, string, string, string?][] = [["home", "Home", "h"], ["plan", "Plans", "p"], ["work", "Work", "w"], ["talk", "Pi", "π", "π"], ["options", "Options", "o"]];

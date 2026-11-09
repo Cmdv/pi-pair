@@ -32,6 +32,13 @@ immediately, without sending a prompt to the model. In an ordinary shell, use
 The executable and optional `pi-pair-arguments` are separate argv entries, never
 a shell command string. Loading the library alone starts nothing.
 
+From Pair Home, **Switch project…** lists saved projects and filters by path.
+Confirming closes the current idle Pi session and starts a fresh Pair session in
+the selected directory after the old Ghostel process exits. Pending requests
+and prompt drafts prevent the switch; it does not resume the old conversation.
+If launch fails, Emacs shows the directory and offers a retry. Update both the
+Pair backend and these Emacs libraries before using this action.
+
 Remove the old `pi-pair-setup` / `pi-pair-mode` configuration. If that old pi.el
 adapter is already loaded, restart Emacs; `/reload` reloads Pi, not Lisp.
 Install all four libraries together: `pi-pair-terminal.el`, `pi-pair-bridge.el`,

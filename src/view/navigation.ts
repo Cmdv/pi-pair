@@ -35,14 +35,15 @@ export function scrolling(lines: { length: number; slice(start: number, end: num
 	});
 }
 /** Setting rows are logical groups even when their choices wrap onto several screen lines. */
-export function moveRows<T extends { id: string; row?: string }>(controls: T[], current: string | undefined, dir: "up" | "down" | "left" | "right", memory: Record<string, string>): T | undefined {
+export function moveRows<T extends { id: string; row?: string }>(controls: T[], current: string | undefined, dir: "up" | "down" | "left" | "right", memory: Record<string, string>, wrap = true): T | undefined {
 	const cur = controls.find((r) => r.id === current) ?? controls[0]; if (!cur) return;
 	const rows = new Map<string, T[]>();
 	for (const r of controls) { const key = r.row ?? r.id; if (!rows.has(key)) rows.set(key, []); rows.get(key)!.push(r); }
 	const key = cur.row ?? cur.id, mine = rows.get(key)!; memory[key] = cur.id;
 	let next: T;
 	if (dir === "up" || dir === "down") {
-		const keys = [...rows.keys()], at = keys.indexOf(key), to = keys[(at + (dir === "up" ? keys.length - 1 : 1)) % keys.length], there = rows.get(to)!;
+		const keys = [...rows.keys()], at = keys.indexOf(key) + (dir === "up" ? -1 : 1);
+		const to = keys[wrap ? (at + keys.length) % keys.length : Math.max(0, Math.min(keys.length - 1, at))], there = rows.get(to)!;
 		next = there.find((r) => r.id === memory[to]) ?? there[0];
 	} else next = mine[Math.max(0, Math.min(mine.length - 1, mine.indexOf(cur) + (dir === "left" ? -1 : 1)))];
 	memory[next.row ?? next.id] = next.id; return next;
@@ -52,7 +53,8 @@ export function move(s: State, dir: "up" | "down" | "left" | "right", linear = f
 	const items = s.navRects.filter((r) => r.region === "page" && r.w > 0 && !r.mouseOnly), cur = items.find((r) => r.id === s.sel[s.place]) ?? items[0];
 	if (!cur) return;
 	if (linear && items.some((r) => r.row)) {
-		const next = moveRows(items, cur.id, dir, (s.rowSel ??= {})[s.place] ??= {});
+		// Home's arrows stay directional, including at the first and last row.
+		const next = moveRows(items, cur.id, dir, (s.rowSel ??= {})[s.place] ??= {}, s.place !== "home");
 		if (next) s.sel[s.place] = next.id;
 		return;
 	}

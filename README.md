@@ -218,15 +218,15 @@ headless and one-editor results never establish all-platform live acceptance.
 
 ## Saved records and privacy
 
-The authoritative project envelope is **`.pi/pi-pair/state.json`**. Plan and
+The authoritative project database is **`.pi/pi-pair/workspace.sqlite`**. Plan and
 Work UUIDs are independent; `Work.planId` is the only relationship. Generated
 `.pi/pi-pair/exports/plans/<plan-uuid>.md` is never imported. A shared writer
-lease and atomic whole-envelope replacement publish narrow deltas; dirty exports
-are not overwritten. See [Storage](docs/workspace-storage.md) for locking and
-filesystem limits. The JSON contains the format version; there is no versioned
-storage directory. Invalid records are not silently reset. See
-[Workspace performance](docs/workspace-performance.md) for reproducible growth
-measurements, prompt-display limits and the longer-term SQLite assessment.
+lease and SQLite transactions publish guarded changes; dirty exports are not
+overwritten. Pair uses Node's built-in `node:sqlite` and needs no SQLite server
+or CLI. See [Storage](docs/workspace-storage.md) for locking and filesystem
+limits. Invalid records are not silently reset, and development JSON stores are
+not imported. See [Workspace performance](docs/workspace-performance.md) for
+growth measurements and current limitations.
 
 Owned dialogue, cards, reports and authentic learning evidence survive without
 the originating native Pi file. Restoring display provenance never restores live

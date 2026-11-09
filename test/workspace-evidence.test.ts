@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { defaultProfile } from "../src/core/settings.ts";
 import { checkWorkspace, emptyWorkspace, fingerprint, InvalidWorkspace, localEvidence, parseWorkspace, type ScopedHistory, type WorkRecord, type Workspace } from "../src/core/workspace-model.ts";
@@ -19,7 +19,7 @@ function rejectChanged(state: Workspace, change: (copy: Workspace) => void, patt
 
 test("fresh scoped reasoning, incorrect attempt, feedback, Continue, source assessment, card and provenance round-trip", async (t) => {
 	const { store, plan, first, second, saved } = await populated(t), state = store.inspect()!;
-	assert.deepEqual(parseWorkspace(readFileSync(store.stateFile, "utf8")), state);
+	assert.deepEqual(parseWorkspace(JSON.stringify(state)), state);
 	assert.deepEqual(state.works[second.id], second); assert.deepEqual(state.plans[plan.id], plan);
 	assert.equal(saved.history.length, 9); assert.equal(saved.sessionProvenance[0].sessionId, "opaque-native-session");
 	assert.equal(saved.contexts[saved.selectedContextId].path!.steps[0].check!.attempt!.correct, false);
@@ -44,7 +44,7 @@ test("same canonical task selected in two Works does not share local scopes or e
 	rejectChanged(state, (copy) => { copy.works[other.id].contexts[other.selectedContextId].path = { ...structuredClone(saved.contexts[saved.selectedContextId].path!), id: randomUUID() }; }, /path owner mismatch/);
 });
 
-test("a workspace saved before notes were renamed cards loads with the new names", async (t) => {
+test("the workspace parser normalizes older note names in an in-memory payload", async (t) => {
 	const { store } = await populated(t), state = store.inspect()!;
 	const legacy = structuredClone(state) as unknown as { works: Record<string, Record<string, any>> };
 	for (const work of Object.values(legacy.works)) {
@@ -58,7 +58,7 @@ test("a workspace saved before notes were renamed cards loads with the new names
 	const text = JSON.stringify(legacy);
 	assert.match(text, /"notes":/); assert.match(text, /"kind":"note"/);
 	assert.deepEqual(parseWorkspace(text), state);
-	writeFileSync(store.stateFile, text); assert.deepEqual(store.inspect(), state);
+	assert.deepEqual(store.inspect(), state, "parsing a payload does not replace the database");
 });
 
 test("cross-context, missing task/card/step/check and orphan evidence are invalid, not an empty workspace", async (t) => {

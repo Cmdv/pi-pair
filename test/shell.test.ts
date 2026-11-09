@@ -81,7 +81,7 @@ test("browsing while a reply streams never moves the page back; its home is mark
 	const block = h.block("release", [said("The answer stayed home")]);
 	h.state.script = [block.step]; const running = h.session.prompt("first"); await block.entered;
 	h.key("h"); block.release(); await running; await h.turn();
-	assert.match(h.text(), /Welcome back/);
+	assert.match(h.text(), /This session/);
 	assert.ok(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")));
 	h.key("w"); assert.match(h.text(), /The answer stayed home/);
 	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")), false);
@@ -298,7 +298,7 @@ test("Talk opens from Home with ordinary Pi tools and makes no Library subject",
 	assert.equal(h.result("inspect").isError, false); assert.match(textOf(h.result("inspect")), /inspected/);
 	assert.equal(h.result("not-work").isError, false); assert.equal(h.read("a.txt"), "ordinary Pi");
 	assert.deepEqual(h.state.contracts, []);
-	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /Welcome to Pair/);
+	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /Open library/);
 	assert.deepEqual(store.entries(h.cwd), []); assert.deepEqual(h.errors, []);
 });
 

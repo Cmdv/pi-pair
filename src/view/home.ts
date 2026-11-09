@@ -1,15 +1,16 @@
-/** Home: the session's doors, then a compact, indexed Library. Learning stays inside Work. */
+/** Home: current-session cards above one project-scoped Plans & Work table. */
 import { entries } from "../core/runtime-store.ts";
-import { spread, safeText } from "./paint.ts";
-import { Sheet, chips, widths, lefts } from "./shared.ts";
+import { safeText, spread, W } from "./paint.ts";
+import { Sheet, chips, filterText, listRule, widths, lefts, panel } from "./shared.ts";
 import { filterOf, isOn, type Ctx, type Nav } from "./state.ts";
-import { filterBox, matching, homeLibrary, learningBadge } from "./library.ts";
+import { homeLibrary, learningBadge } from "./library.ts";
+import { projectChooser, scopedEntries } from "./projects.ts";
 
 export function homePage(c: Ctx, nav: Nav): Sheet {
-	const { p, s, w, shell, ctx } = c, sheet = new Sheet(), all = entries(ctx.cwd), owner = shell.entry(ctx.cwd);
+	const { p, s, w, shell, ctx } = c, sheet = new Sheet(), all = entries(ctx.cwd), owner = shell.entry(ctx.cwd), library = scopedEntries(c);
+	s.sel.home ??= "door:plan";
 	const plans = all.filter((item) => item.kind === "plan"), work = all.filter((item) => item.kind === "work");
-	const counts = `${plans.length} ${plans.length === 1 ? "plan" : "plans"} · ${work.length} work`;
-	sheet.add([spread(` ${p.grad(all.length ? "Welcome back" : "Welcome to Pair", "text", "accent")}`, p.fg("muted", counts), w), ""]);
+	sheet.add([` ${p.bold(p.fg("accent", "Home"))}`, ""]);
 	const doors = [
 		{ place: "plan" as const, title: "Plan", item: plans.find((item) => item.id === owner?.planId), items: plans },
 		{ place: "work" as const, title: "Work", item: owner?.kind === "work" ? owner : undefined, items: work },
@@ -18,16 +19,30 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	for (let i = 0; i < doors.length; i += cols) {
 		const y = sheet.lines.length, boxes = doors.slice(i, i + cols).map(({ place, title, item, items }, j) => {
 			const id = `door:${place}`, body = item
-				? [p.fg("text", safeText(item.title)), p.fg("muted", item.kind === "plan" ? item.note : [shell.label(ctx.cwd) ?? item.status, learningBadge(item)].filter(Boolean).join(" · "))]
+				? [p.fg("text", safeText(item.title)), p.fg("muted", safeText(item.kind === "plan" ? item.note : [shell.label(ctx.cwd) ?? item.status, learningBadge(item)].filter(Boolean).join(" · ")))]
 				: [p.fg("muted", `No ${place} in this session`), p.fg("dim", `${items.filter((entry) => entry.open).length} open to choose from`)];
 			sheet.place(id, y, xs[j], ws[j], 5, () => { if (item) nav.pick(item); else { s.listing[place] = true; nav.go(place); } });
-			return p.box([` ${p.hot(title)}`, ...body.map((line) => ` ${line}`)], ws[j], 5, { tone: isOn(c, id) ? "focus" : "borderMuted" });
+			// Side-by-side cards share a navigation row; stacked cards remain separate rows.
+			sheet.rects.at(-1)!.row = `home-session:${i}`;
+			const heading = spread(` ${p.hot(title)}`, item ? p.bold(p.fg("accent", "Current")) : "", Math.max(1, ws[j] - 3));
+			return p.box([heading, ...body.map((line) => ` ${line}`)], ws[j], 5, { tone: isOn(c, id) ? "focus" : "borderMuted" });
 		});
 		sheet.add(Array.from({ length: 5 }, (_, row) => ` ${boxes.map((box) => box[row]).join(" ")}`));
 	}
 	sheet.add([""]);
-	filterBox(c, sheet, nav, "Library", homeLibrary(c, nav, all, w - 4), matching(all, filterOf(s).query).length, all.length, w);
+
+	// The selector scopes only this table; the session cards above never change projects.
+	const table = new Sheet(), tableWidth = Math.max(1, w - 5);
+	projectChooser({ ...c, w: tableWidth }, table, nav);
+	const filter = filterText(c, filterOf(s), Math.max(6, tableWidth - 13)), filterY = table.lines.length;
+	table.add([listRule(c, "Open", tableWidth, filter)]);
+	table.place("filter", filterY, tableWidth - W(filter) - 3, W(filter), 1, () => nav.filter());
+	table.rects.at(-1)!.mouseOnly = true;
+	const list = homeLibrary(c, nav, library, tableWidth);
+	table.take(list, 0, table.lines.length, tableWidth); table.add(list.lines);
+	panel(c, sheet, "Plans & Work", table, "borderMuted");
+
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["New plan", "New work"], (label) => label === "New plan" ? nav.newPlan() : nav.newWork(), { plain: true, focusable: true });
+	chips(c, sheet.fixed, ["New plan", "New work", "Switch project…"], (label) => label === "New plan" ? nav.newPlan() : label === "New work" ? nav.newWork() : nav.switchProject(), { plain: true });
 	return sheet;
 }
