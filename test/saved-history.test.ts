@@ -1,7 +1,7 @@
 // Saved conversation reaches a new Pi session as its latest messages plus pair_read for the rest, and Plan discussion is saved with its Plan.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { page, recent, RECENT, type Message } from "../src/core/saved.ts";
+import { page, recent, RECENT, type Message } from "../src/core/work/saved.ts";
 import { call, harness, KEY } from "./fixtures/shell.ts";
 import { learning, prepare } from "./fixtures/learning.ts";
 

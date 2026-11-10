@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { Conversation, ROUTE } from "../src/core/conversation.ts";
+import { Conversation, ROUTE } from "../src/app/conversation.ts";
 import { call, harness, KEY } from "./fixtures/shell.ts";
 
 const work = { key: "work", place: "work", label: "Work" };

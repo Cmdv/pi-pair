@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { defaultProfile, effectiveRun } from "../src/core/settings.ts";
-import { approved, taskHash } from "../src/core/plan.ts";
-import { checkWorkspace, nextRevision, parseWorkspace } from "../src/core/workspace-model.ts";
-import { StaleWorkspaceWrite, WorkspaceLeaseError, WorkspaceStore, type PublishPoint } from "../src/core/workspace-store.ts";
+import { defaultProfile, effectiveRun } from "../src/core/work/profile.ts";
+import { approved, taskHash } from "../src/core/plans/plan.ts";
+import { checkWorkspace, nextRevision, parseWorkspace } from "../src/core/storage/model.ts";
+import { StaleWorkspaceWrite, WorkspaceLeaseError, WorkspaceStore, type PublishPoint } from "../src/core/storage/workspace-store.ts";
 import { fixture, linked, planToken, richEvidence, scope, task, workToken } from "./workspace-fixtures.ts";
 
 const source = { title: "A Plan", goal: "An independent canonical record", tasks: [task()] };
@@ -283,7 +283,7 @@ test("corrupt or unsupported databases are not empty and are left intact", async
 
 test("single process queue shares lease; another process may inspect but cannot acquire", async (t) => {
 	const { root, store } = fixture(t); store.acquire(); await store.createPlan(source);
-	const module = new URL("../src/core/workspace-store.ts", import.meta.url).href;
+	const module = new URL("../src/core/storage/workspace-store.ts", import.meta.url).href;
 	const child = spawnSync(process.execPath, ["--input-type=module", "-e", `import { WorkspaceStore } from ${JSON.stringify(module)}; const s = new WorkspaceStore(${JSON.stringify(root)}); if (!s.inspect()) process.exit(2); try { s.acquire(); process.exit(3); } catch (e) { console.log(e.message); }`], { encoding: "utf8" });
 	assert.equal(child.status, 0, child.stderr); assert.match(child.stdout, new RegExp(`Another Pair \\(process ${process.pid}\\) is changing this workspace`));
 	assert.equal(lstatSync(store.stateFile).mode & 0o777, 0o600); assert.equal(lstatSync(store.lockFile).mode & 0o777, 0o600);
@@ -291,7 +291,7 @@ test("single process queue shares lease; another process may inspect but cannot 
 
 test("a writer that exits without shutting down still removes its own lock, never another's", async (t) => {
 	const { root } = fixture(t);
-	const module = new URL("../src/core/workspace-store.ts", import.meta.url).href, lock = join(root, ".pi", "pi-pair", "writer.lock");
+	const module = new URL("../src/core/storage/workspace-store.ts", import.meta.url).href, lock = join(root, ".pi", "pi-pair", "writer.lock");
 	const exiting = (then: string) => spawnSync(process.execPath, ["--input-type=module", "-e", `import { writeFileSync } from "node:fs"; import { WorkspaceStore } from ${JSON.stringify(module)}; const s = new WorkspaceStore(${JSON.stringify(root)}); s.acquire(); ${then}; process.exit(129);`], { encoding: "utf8" });
 	assert.equal(exiting("").status, 129); assert.equal(existsSync(lock), false, "Pi's dead-terminal exit skips shutdown; the lock goes with the process");
 	assert.equal(exiting(`writeFileSync(${JSON.stringify(lock)}, JSON.stringify({ nonce: "foreign", pid: 1 }))`).status, 129);
@@ -300,7 +300,7 @@ test("a writer that exits without shutting down still removes its own lock, neve
 
 test("a lock whose process has stopped on this machine is taken over; a running, foreign-machine or half-written one is not", (t) => {
 	const { root, store } = fixture(t);
-	const module = new URL("../src/core/workspace-store.ts", import.meta.url).href;
+	const module = new URL("../src/core/storage/workspace-store.ts", import.meta.url).href;
 	const killed = spawnSync(process.execPath, ["--input-type=module", "-e", `import { WorkspaceStore } from ${JSON.stringify(module)}; new WorkspaceStore(${JSON.stringify(root)}).acquire(); process.kill(process.pid, "SIGKILL");`], { encoding: "utf8" });
 	assert.equal(killed.signal, "SIGKILL"); const left = JSON.parse(readFileSync(store.lockFile, "utf8"));
 	assert.equal(left.pid, killed.pid, "a killed Pair cannot remove its lock"); assert.equal(left.host, hostname());

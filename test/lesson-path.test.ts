@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canReadNext, currentStep, journeyFor, planPath, readNext, reasoningFor, teachStep } from "../src/core/lesson.ts";
-import { defaultSettings } from "../src/core/settings.ts";
-import { checkWork, emptyWork, type Work } from "../src/core/work.ts";
+import { canReadNext, currentStep, journeyFor, planPath, readNext, reasoningFor, teachStep } from "../src/core/learning/lesson.ts";
+import { defaultSettings } from "../src/core/work/profile.ts";
+import { checkWork, emptyWork, type Work } from "../src/core/work/work.ts";
 
 function setup(depth: "lesson" | "deep" = "lesson", task?: string): Work {
 	return { ...emptyWork({ ...defaultSettings(), driver: "user", learning: depth === "deep" ? "lesson" : "explain" }), lesson: { goal: "Reason about bindings", depth },

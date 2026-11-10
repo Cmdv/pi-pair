@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { Conversation } from "../src/core/conversation.ts";
-import type { Scope } from "../src/run.ts";
-import { liveActivity } from "../src/view/activity.ts";
-import { TALK, type Home } from "../src/view/routing.ts";
-import type { Ctx } from "../src/view/state.ts";
+import { Conversation } from "../src/app/conversation.ts";
+import type { Scope } from "../src/app/requests/run.ts";
+import { liveActivity } from "../src/view/conversation/activity.ts";
+import { TALK, type Home } from "../src/app/requests/routing.ts";
+import type { Ctx } from "../src/view/shell/state.ts";
 import { call, harness, KEY } from "./fixtures/shell.ts";
 
 const work: Home = { key: "work", place: "work", label: "Work" };

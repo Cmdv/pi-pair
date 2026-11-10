@@ -1,0 +1,22 @@
+/** Explicit workspace mutations. Checked repository publication, not the UI cache, grants write authority. */
+import type { Profile, Settings } from "../../core/work/profile.ts";
+import { profileOf } from "../../core/work/presentation.ts";
+import type { Plan } from "../../core/plans/plan.ts";
+import type { Goal } from "../../core/storage/model.ts";
+import type { WorkspaceStore, PlanToken } from "../../core/storage/workspace-store.ts";
+import { repository } from "./connection.ts";
+import { entryOf, loadPlan, planRecord, snapshot } from "./queries.ts";
+
+async function write<T>(cwd: string, edit: (store: WorkspaceStore) => Promise<T>, guard = () => {}) { const store = repository(cwd, guard); store.acquire(); try { return await edit(store); } finally { await store.release(); } }
+export async function createPlan(cwd: string, title: string, goal: string) { const receipt = await write(cwd, (store) => store.createPlan({ title, goal })); return entryOf(cwd, receipt.value.id)!; }
+export async function createWork(cwd: string, title: string, input: { intent?: string; profile?: Profile; planId?: string; plan?: PlanToken; learningGoals?: Goal[] } = {}, guard = () => {}) {
+	const record = !input.plan && input.planId ? planRecord(cwd, input.planId) : undefined;
+	const plan = input.plan ?? (record ? { planId: record.id, revision: record.revision } : undefined);
+	const receipt = await write(cwd, (store) => store.createWork({ title, ...(input.intent?.trim() ? { intent: input.intent.trim() } : {}), ...(input.profile ? { profile: input.profile } : {}), ...(plan ? { plan } : {}), ...(input.learningGoals ? { learningGoals: input.learningGoals } : {}) }), guard); return entryOf(cwd, receipt.value.id)!;
+}
+export async function saveDefaults(cwd: string, settings: Settings) { const state = snapshot(cwd); return write(cwd, (store) => store.updateDefaults(state?.defaults.revision ?? 0, profileOf(settings, state?.defaults.profile))); }
+export async function savePlan(cwd: string, id: string, plan: Plan, revision: number, guard = () => {}) {
+	const record = planRecord(cwd, id); if (record.revision !== revision) throw new Error("The captured Plan revision changed; request again.");
+	const store = repository(cwd, guard); store.acquire();
+	try { const receipt = await store.editPlan({ planId: record.id, revision }, { title: plan.title, goal: plan.goal, tasks: plan.tasks }); return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") }; } finally { await store.release(); }
+}

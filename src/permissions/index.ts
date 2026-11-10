@@ -1,9 +1,9 @@
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { PathNormalizer } from "./path/path-normalizer.ts";
-import { contentText } from "../core/conversation.ts";
-import { entryOf } from "../core/runtime-store.ts";
-import type { Run } from "../run.ts";
-import type { Shell } from "../shell.ts";
+import { contentText } from "../app/conversation.ts";
+import { entryOf } from "../app/workspace.ts";
+import type { Run } from "../app/requests/run.ts";
+import type { Shell } from "../app/session.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";
 import { surfaceFamilyMembers, surfaceFamilyOf } from "./access-intent/path-surfaces.ts";
 import { analyze, type Analysis } from "./analyze.ts";

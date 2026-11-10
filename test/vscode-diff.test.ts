@@ -7,13 +7,13 @@ import { test, type TestContext } from "node:test";
 import { Value } from "typebox/value";
 import { closeStaleDiffTabs, diffMethods } from "../editors/vscode/src/diff.ts";
 import { checkDiff, MAX_PAYLOAD_BYTES, type Diff } from "../protocol/diff.ts";
-import { diff, closeDiff } from "../src/adapter.ts";
-import { diffSchema } from "../src/protocol.ts";
-import { reviewDiff, reviewFiles } from "../src/diff.ts";
-import { reviewNavigator } from "../src/view/review.ts";
-import { comparisonKey, keepReview, restoreReviews, saveReview, reviewGroups, reviewInventory, type ReviewBatch } from "../src/reviews.ts";
-import { boundedReviewFiles, checkReview } from "../src/core/reviews.ts";
-import { openSlice, recordWrite, reviewChanges } from "../src/effects.ts";
+import { diff, closeDiff } from "../src/integrations/editor/adapter.ts";
+import { diffSchema } from "../src/integrations/editor/protocol.ts";
+import { reviewDiff, reviewFiles } from "../src/integrations/editor/diff.ts";
+import { reviewNavigator } from "../src/view/components/review/navigator.ts";
+import { comparisonKey, keepReview, restoreReviews, saveReview, reviewGroups, reviewInventory, type ReviewBatch } from "../src/app/reviews.ts";
+import { boundedReviewFiles, checkReview } from "../src/core/work/reviews.ts";
+import { openSlice, recordWrite, reviewChanges } from "../src/app/source-effects.ts";
 import { diffHost } from "./fixtures/vscode-diff.ts";
 
 const payload = (path = "source.ts"): Diff => ({ phase: "review", id: randomUUID(), request: 2, task: "3: Diffs", partial: false,

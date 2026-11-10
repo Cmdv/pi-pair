@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { homeOf, pageKey, Queue, sendsTo, TALK, unreadPlace, type At } from "../src/view/routing.ts";
-import { Conversation, ROUTE } from "../src/core/conversation.ts";
+import { homeOf, pageKey, Queue, sendsTo, TALK, unreadPlace, type At } from "../src/app/requests/routing.ts";
+import { Conversation, ROUTE } from "../src/app/conversation.ts";
 
 const at: At = { place: "task", task: { id: "4", name: "Check questions" }, subject: { title: "Learning", onPlan: true, kind: "plan" } };
 test("a message's home is fixed from its page; lists, Options and Chat belong to Talk, not the selected task", () => {

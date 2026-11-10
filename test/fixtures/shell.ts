@@ -13,13 +13,13 @@ import type { CustomEditor } from "@earendil-works/pi-coding-agent";
 import pair from "../../src/index.ts";
 import type { UnifiedPermissionConfig } from "../../src/permissions/config/config-loader.ts";
 import { listenBridge } from "../../protocol/bridge.ts";
-import { approveTask } from "../../src/core/plan.ts";
-import * as fresh from "../../src/core/runtime-store.ts";
-import { WorkspaceStore } from "../../src/core/workspace-store.ts";
-import { defaultProfile } from "../../src/core/settings.ts";
+import { approveTask } from "../../src/core/plans/plan.ts";
+import * as fresh from "../../src/app/workspace.ts";
+import { WorkspaceStore } from "../../src/core/storage/workspace-store.ts";
+import { defaultProfile } from "../../src/core/work/profile.ts";
 import { task as canonicalTask } from "../workspace-fixtures.ts";
 import { contractModel } from "./contract-model.ts";
-import { RULES } from "../../src/prompt.ts";
+import { RULES } from "../../src/app/requests/prompt.ts";
 
 initTheme("dark");
 export const call = (id: string, name: string, args: object = {}) => ({ type: "toolCall", id, name, arguments: args });

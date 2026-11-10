@@ -3,12 +3,12 @@ import { test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { Conversation, type Said } from "../src/core/conversation.ts";
-import { conversation, invalidateConversation } from "../src/view/conversation.ts";
-import { CHAT_TEXT_INSET, Sheet } from "../src/view/shared.ts";
-import { painter } from "../src/view/paint.ts";
-import { Queue, TALK, type Home } from "../src/view/routing.ts";
-import type { Ctx, Nav } from "../src/view/state.ts";
+import { Conversation, type Said } from "../src/app/conversation.ts";
+import { conversation, invalidateConversation } from "../src/view/conversation/conversation.ts";
+import { CHAT_TEXT_INSET, Sheet } from "../src/view/components/sheet.ts";
+import { painter } from "../src/view/theme/paint.ts";
+import { Queue, TALK, type Home } from "../src/app/requests/routing.ts";
+import type { Ctx, Nav } from "../src/view/shell/state.ts";
 
 initTheme("dark");
 const work: Home = { key: "work", label: "Work · Fix", place: "work" };

@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { WorkspaceRuntime, planImpact } from "../src/runtime.ts";
-import { eligibility } from "../src/core/lifecycle.ts";
-import { WorkspaceStore } from "../src/core/workspace-store.ts";
-import { defaultProfile } from "../src/core/settings.ts";
+import { WorkspaceRuntime, planImpact } from "../src/app/workspace-runtime.ts";
+import { eligibility } from "../src/core/work/lifecycle.ts";
+import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
+import { defaultProfile } from "../src/core/work/profile.ts";
 import { linked, planToken, workToken, richEvidence, scope } from "./workspace-fixtures.ts";
 
 async function fixture(t: TestContext) {

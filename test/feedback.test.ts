@@ -3,11 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { projectFiles } from "../src/core/fs.ts";
-import { sha256 } from "../src/core/hash.ts";
-import { addCard, advanceBaselines, relevantFiles, removeCard, updateCard } from "../src/core/cards.ts";
-import { checkFeedback, shouldAdvance, warning, type FileAccess } from "../src/core/precheck.ts";
-import { compareTracked, record, type Seen } from "../src/core/tracked.ts";
+import { projectFiles } from "../src/core/files/project-files.ts";
+import { sha256 } from "../src/core/files/hash.ts";
+import { addCard, advanceBaselines, relevantFiles, removeCard, updateCard } from "../src/core/work/cards.ts";
+import { checkFeedback, shouldAdvance, warning, type FileAccess } from "../src/core/learning/precheck.ts";
+import { compareTracked, record, type Seen } from "../src/core/work/tracked.ts";
 
 /** Files in memory plus the editor's unsaved set; the call log shows whether anything was read. */
 function fake(files: Record<string, string | null>, unsaved: string[] = [], editor: "ok" | "down" | "silent" = "ok") {

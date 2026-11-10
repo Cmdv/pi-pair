@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { taskHash, type Task } from "../src/core/plan.ts";
-import { codeFeedback } from "../src/core/lesson-code.ts";
-import { feedbackFor } from "../src/core/lesson.ts";
-import { sha256 } from "../src/core/hash.ts";
-import { fingerprint, localEvidence, type PlanRecord, type WorkRecord, type ScopedHistory, type ScopedCard, type ScopedJourney } from "../src/core/workspace-model.ts";
-import { WorkspaceStore, type LocalDelta, type StoreOptions, type LocalToken } from "../src/core/workspace-store.ts";
+import { taskHash, type Task } from "../src/core/plans/plan.ts";
+import { codeFeedback } from "../src/core/learning/code.ts";
+import { feedbackFor } from "../src/core/learning/lesson.ts";
+import { sha256 } from "../src/core/files/hash.ts";
+import { fingerprint, localEvidence, type PlanRecord, type WorkRecord, type ScopedHistory, type ScopedCard, type ScopedJourney } from "../src/core/storage/model.ts";
+import { WorkspaceStore, type LocalDelta, type StoreOptions, type LocalToken } from "../src/core/storage/workspace-store.ts";
 
 export const planToken = (plan: PlanRecord) => ({ planId: plan.id, revision: plan.revision });
 export const workToken = (work: WorkRecord) => ({ workId: work.id, revision: work.revision });

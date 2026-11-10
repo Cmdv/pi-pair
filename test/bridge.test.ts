@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { connect } from "node:net";
 import { once } from "node:events";
 import { connectBridge, listenBridge, MAX_FRAME_BYTES } from "../protocol/bridge.ts";
-import { clear, handshake } from "../src/adapter.ts";
+import { clear, handshake } from "../src/integrations/editor/adapter.ts";
 
 test("bridge authenticates a launch, binds its canonical root and replaces only its own session", async (t) => {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-bridge-")));

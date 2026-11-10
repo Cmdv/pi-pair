@@ -3,16 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openGlobalWorkspaceReader, openGlobalWorkspaceWriter } from "../src/core/global-workspace-connection.ts";
-import { WorkspaceStore } from "../src/core/workspace-store.ts";
-import { importGlobalWorkspace } from "../src/core/global-workspace-import.ts";
-import { saveSqliteReview } from "../src/core/workspace-sqlite-review.ts";
-import { readSqliteWorkspace } from "../src/core/workspace-sqlite-snapshot.ts";
+import { openGlobalWorkspaceReader, openGlobalWorkspaceWriter } from "../src/core/storage/global/connection.ts";
+import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
+import { importGlobalWorkspace } from "../src/core/storage/global/import.ts";
+import { saveSqliteReview } from "../src/core/storage/sqlite/review.ts";
+import { readSqliteWorkspace } from "../src/core/storage/sqlite/snapshot.ts";
 import { randomUUID } from "node:crypto";
-import { markSqliteRead, rememberSqlitePlan } from "../src/core/workspace-sqlite-append.ts";
-import { planTalkPage, readCardsPage } from "../src/core/workspace-sqlite-read.ts";
-import { captureGlobalBinding } from "../src/core/global-workspace-authority.ts";
-import { appendSqliteMessages } from "../src/core/workspace-sqlite-history.ts";
+import { markSqliteRead, rememberSqlitePlan } from "../src/core/storage/sqlite/append.ts";
+import { planTalkPage, readCardsPage } from "../src/core/storage/sqlite/read.ts";
+import { captureGlobalBinding } from "../src/core/storage/global/authority.ts";
+import { appendSqliteMessages } from "../src/core/storage/sqlite/history.ts";
 
 test("global connections leave absent data alone and recheck the writer guard", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "pair-global-connection-")); t.after(() => rmSync(root, { recursive: true, force: true }));

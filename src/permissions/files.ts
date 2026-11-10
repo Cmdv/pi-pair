@@ -3,10 +3,10 @@ import { constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { access, readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { sha256 } from "../core/hash.ts";
-import { checkWrite, openSlice, recordWrite, within } from "../effects.ts";
-import type { Run } from "../run.ts";
-import type { Shell } from "../shell.ts";
+import { sha256 } from "../core/files/hash.ts";
+import { checkWrite, openSlice, recordWrite, within } from "../app/source-effects.ts";
+import type { Run } from "../app/requests/run.ts";
+import type { Shell } from "../app/session.ts";
 import type { Permissions } from "./index.ts";
 import { nativeChat } from "./authority.ts";
 

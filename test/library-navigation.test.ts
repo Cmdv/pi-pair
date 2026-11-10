@@ -1,8 +1,8 @@
 /** Current Work/Plan navigation, not continuity with the removed combined record UI. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { entries } from "../src/core/runtime-store.ts";
-import { learningBadge, matching } from "../src/view/library.ts";
+import { entries } from "../src/app/workspace.ts";
+import { learningBadge, matching } from "../src/view/components/library.ts";
 import { navigation, KEY, call } from "./fixtures/navigation.ts";
 import { harness } from "./fixtures/shell.ts";
 

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { changedSince, dirtyFiles } from "../src/core/changed.ts";
+import { changedSince, dirtyFiles } from "../src/core/files/changed.ts";
 
 test("files changed since a step was written come from git; files already changed then count only when they change again", async (t) => {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-changed-")), plain = mkdtempSync(join(tmpdir(), "pair-plain-"));

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
-import * as store from "../src/core/runtime-store.ts";
+import * as store from "../src/app/workspace.ts";
 import { savePlan } from "./fixtures/records.ts";
-import { findTask } from "../src/core/plan.ts";
-import { painter } from "../src/view/paint.ts";
-import { BRIEF, heard } from "../src/shell.ts";
-import { UNCERTAINTY_GUIDANCE } from "../src/ask.ts";
+import { findTask } from "../src/core/plans/plan.ts";
+import { painter } from "../src/view/theme/paint.ts";
+import { BRIEF, heard } from "../src/app/session.ts";
+import { UNCERTAINTY_GUIDANCE } from "../src/integrations/pi/ask.ts";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
 const said = (text: string) => ({ type: "text", text });

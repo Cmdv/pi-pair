@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { planPath, reasoningFor } from "../src/core/lesson.ts";
-import * as store from "../src/core/runtime-store.ts";
+import { planPath, reasoningFor } from "../src/core/learning/lesson.ts";
+import * as store from "../src/app/workspace.ts";
 import { learning, prepare, sibling, open, call, KEY, until, deferred } from "./fixtures/learning.ts";
 const probe = { label: "Reasoning", question: "What changes after assignment, and why?", options: ["The binding changes, not the old value", "The old value changes too"] };
 const plan = (cwd: string, id: string, task?: string, expectation: "read" | "answer" = "answer") => async () => [call("plan", "pair_lesson", { action: "plan", basis: "Use actual reasoning about bindings", evidence: reasoningFor(store.loadWork(cwd, id), task).map((e) => e.id).slice(-1), steps: [{ title: "Follow the binding", expectation }, { title: "Apply the distinction", expectation: "answer" }] })];

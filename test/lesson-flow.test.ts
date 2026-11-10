@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { test } from "node:test";
-import { reasoningFor } from "../src/core/lesson.ts";
-import { memoryEvidence } from "../src/core/lesson-memory.ts";
+import { reasoningFor } from "../src/core/learning/lesson.ts";
+import { memoryEvidence } from "../src/core/memory/evidence.ts";
 import { learning, sibling, open, call, until } from "./fixtures/learning.ts";
 
 for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes conceptual and source practice, settles evidence and resumes without its old Pi transcript`, async (t) => {

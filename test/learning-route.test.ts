@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { KEY, call, harness, until } from "./fixtures/shell.ts";
-import { defaultProfile } from "../src/core/settings.ts";
-import { planPath } from "../src/core/lesson.ts";
-import { defaultSettings } from "../src/core/settings.ts";
-import { emptyWork, type Work } from "../src/core/work.ts";
+import { defaultProfile } from "../src/core/work/profile.ts";
+import { planPath } from "../src/core/learning/lesson.ts";
+import { defaultSettings } from "../src/core/work/profile.ts";
+import { emptyWork, type Work } from "../src/core/work/work.ts";
 
 const said = (text: string) => ({ type: "text", text });
 const route = { basis: "Knows loops; new to parsing.", goals: ["Parse a header by hand"], tasks: [{ id: "1", focus: "learn", writes: ["parse_header()"] }, { id: "2", focus: "build", writes: [] }] };

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Value } from "typebox/value";
-import { continueAnswer, currentStep, feedbackFor, journeyFor, planPath, questionDraftSchema, questionStep, submitAnswer, teachStep, viewJourney, type QuestionDraft } from "../src/core/lesson.ts";
-import { defaultSettings } from "../src/core/settings.ts";
-import { checkWork, emptyWork, type Work } from "../src/core/work.ts";
+import { continueAnswer, currentStep, feedbackFor, journeyFor, planPath, questionDraftSchema, questionStep, submitAnswer, teachStep, viewJourney, type QuestionDraft } from "../src/core/learning/lesson.ts";
+import { defaultSettings } from "../src/core/work/profile.ts";
+import { checkWork, emptyWork, type Work } from "../src/core/work/work.ts";
 
 const draft: QuestionDraft = { text: "After x = y, which binding changes?", correct: 1, options: [
 	{ text: "Both values change", feedback: "FEEDBACK_WRONG: assignment changes a binding, not the old value." },

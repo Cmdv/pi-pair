@@ -4,16 +4,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { assertGlobalWorkspaceSchema, initializeGlobalWorkspaceSchema } from "../src/core/global-workspace-schema.ts";
-import { emptyWorkspace } from "../src/core/workspace-model.ts";
-import { readSqliteWorkspace } from "../src/core/workspace-sqlite-snapshot.ts";
-import { importGlobalWorkspace } from "../src/core/global-workspace-import.ts";
-import { listGlobalProjects } from "../src/core/global-workspace-catalog.ts";
-import { WorkspaceStore } from "../src/core/workspace-store.ts";
-import { catalogPage } from "../src/core/workspace-sqlite-catalog.ts";
-import { publishGlobalWorkspace } from "../src/core/global-workspace-publish.ts";
-import { captureGlobalBinding, checkGlobalBinding } from "../src/core/global-workspace-authority.ts";
-import { historyPage, readCardsPage } from "../src/core/workspace-sqlite-read.ts";
+import { assertGlobalWorkspaceSchema, initializeGlobalWorkspaceSchema } from "../src/core/storage/global/schema.ts";
+import { emptyWorkspace } from "../src/core/storage/model.ts";
+import { readSqliteWorkspace } from "../src/core/storage/sqlite/snapshot.ts";
+import { importGlobalWorkspace } from "../src/core/storage/global/import.ts";
+import { listGlobalProjects } from "../src/core/storage/global/catalog.ts";
+import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
+import { catalogPage } from "../src/core/storage/sqlite/catalog.ts";
+import { publishGlobalWorkspace } from "../src/core/storage/global/publish.ts";
+import { captureGlobalBinding, checkGlobalBinding } from "../src/core/storage/global/authority.ts";
+import { historyPage, readCardsPage } from "../src/core/storage/sqlite/read.ts";
 
 test("global schema isolates identically named records by project", (t) => {
 	const db = new DatabaseSync(":memory:"); t.after(() => db.close()); initializeGlobalWorkspaceSchema(db); assertGlobalWorkspaceSchema(db);

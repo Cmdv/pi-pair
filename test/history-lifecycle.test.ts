@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import * as store from "../src/core/runtime-store.ts";
-import { defaultProfile } from "../src/core/settings.ts";
-import type { HistoryEntry } from "../src/core/history.ts";
+import * as store from "../src/app/workspace.ts";
+import { defaultProfile } from "../src/core/work/profile.ts";
+import type { HistoryEntry } from "../src/core/work/history.ts";
 import { richEvidence, scope } from "./workspace-fixtures.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 

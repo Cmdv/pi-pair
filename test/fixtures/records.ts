@@ -1,7 +1,7 @@
 /** Narrow workspace fixture writes; projections are never persisted as workspace records. */
-import type { Plan } from "../../src/core/plan.ts";
-import type { Work } from "../../src/core/work.ts";
-import { localDelta, projectWork } from "../../src/core/runtime-store.ts";
+import type { Plan } from "../../src/core/plans/plan.ts";
+import type { Work } from "../../src/core/work/work.ts";
+import { localDelta, projectWork } from "../../src/app/workspace.ts";
 import { scope } from "../workspace-fixtures.ts";
 import type { harness } from "./shell.ts";
 type Harness = Awaited<ReturnType<typeof harness>>;

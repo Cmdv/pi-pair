@@ -1,7 +1,7 @@
 /** One batch-bound coordinator, reached through actual Plan/Work requests and the underlying tool. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { approved } from "../src/core/plan.ts";
+import { approved } from "../src/core/plans/plan.ts";
 import { liveAppend, toolAppend, payload, added, call, KEY, until, textOf, planToken, workToken, deferred } from "./fixtures/append.ts";
 import { harness } from "./fixtures/shell.ts";
 import { task } from "./workspace-fixtures.ts";

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY } from "./fixtures/shell.ts";
-import { freezeAppend } from "../src/core/append.ts";
+import { freezeAppend } from "../src/core/plans/append.ts";
 
 const report = { status: "implemented", summary: "Delivery is implemented, not accepted.", checks: "Fixture check only", commitMessage: "feat: deliver task one" };
 

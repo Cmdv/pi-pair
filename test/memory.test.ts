@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { LearningMemory, memoryDirectory, type ObservationDraft } from "../src/core/memory.ts";
+import { LearningMemory, memoryDirectory, type ObservationDraft } from "../src/core/memory/memory.ts";
 
 function fixture(t: TestContext) {
 	const home = realpathSync(mkdtempSync(join(tmpdir(), "pair-memory-")));
@@ -123,7 +123,7 @@ test("an interrupted lock is not stolen and a stale snapshot cannot lose another
 });
 test("simultaneous project processes serialize shared persistence without silently dropping or resurrecting observations", async (t) => {
 	const { memory, home } = fixture(t); enabled(memory);
-	const url = new URL("../src/core/memory.ts", import.meta.url).href;
+	const url = new URL("../src/core/memory/memory.ts", import.meta.url).href;
 	const script = `import {LearningMemory} from ${JSON.stringify(url)}; const m=new LearningMemory(process.argv[1], 'darwin', {}), s=m.snapshot(); process.send('ready'); process.on('message', d=>{try {m.approve(s,d);process.send('saved')}catch(e){process.send(e.message)}finally{process.disconnect()}});`;
 	const children = [0, 1].map(() => spawn(process.execPath, ["--input-type=module", "-e", script, home], { stdio: ["ignore", "pipe", "pipe", "ipc"] }));
 	t.after(() => children.forEach((child) => { if (child.exitCode === null) child.kill(); }));

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bufferState, clear, handshake, open, openLocation, pairFocus, show, type Send } from "../src/adapter.ts";
-import type { Clear } from "../src/protocol.ts";
+import { bufferState, clear, handshake, open, openLocation, pairFocus, show, type Send } from "../src/integrations/editor/adapter.ts";
+import type { Clear } from "../src/integrations/editor/protocol.ts";
 import { sep } from "node:path";
 
 test("open validates project paths and adapter acknowledgement", async () => {

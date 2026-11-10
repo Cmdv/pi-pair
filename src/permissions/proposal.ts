@@ -4,9 +4,9 @@ import { relative, sep } from "node:path";
 import { createEditToolDefinition, generateUnifiedPatch } from "@earendil-works/pi-coding-agent";
 import { diffText } from "../../protocol/diff.ts";
 import { isProjectPath } from "../../protocol/paths.ts";
-import { within } from "../effects.ts";
-import { diff, closeDiff } from "../adapter.ts";
-import type { Editor } from "../editor.ts";
+import { within } from "../app/source-effects.ts";
+import { diff, closeDiff } from "../integrations/editor/adapter.ts";
+import type { Editor } from "../integrations/editor/connection.ts";
 import { PathNormalizer } from "./path/path-normalizer.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";
 

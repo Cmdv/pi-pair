@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { globalWorkspaceLocation, prepareGlobalWorkspace } from "../src/core/global-workspace-location.ts";
-import { WorkspaceStore } from "../src/core/workspace-store.ts";
+import { globalWorkspaceLocation, prepareGlobalWorkspace } from "../src/core/storage/global/location.ts";
+import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 
 test("global location remembers non-Git roots and prefers nested repositories", async (t) => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "pair-global-location-"))); t.after(() => rmSync(root, { recursive: true, force: true }));

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, realpathSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WorkspaceStore } from "../src/core/workspace-store.ts";
+import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 
 test("global stores share a lease but keep projects isolated", async (t) => {
 	const temp = realpathSync(mkdtempSync(join(tmpdir(), "pair-global-store-"))); t.after(() => rmSync(temp, { recursive: true, force: true }));

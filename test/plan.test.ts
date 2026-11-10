@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addTasks, appendTasks, answerQuestions, approved, approveTask, checkPlan, completeTask, findTask, markdown, modelText, newPlan, openQuestions, taskText, reopenTask, workable, writeTask } from "../src/core/plan.ts";
+import { addTasks, appendTasks, answerQuestions, approved, approveTask, checkPlan, completeTask, findTask, markdown, modelText, newPlan, openQuestions, taskText, reopenTask, workable, writeTask } from "../src/core/plans/plan.ts";
 
 const outline = () => addTasks(newPlan("Flow", "Do the flow"), ["First", "Second"]);
 const drafted = () => writeTask(outline(), "1", { text: "One outcome.\n\nOne constraint.", questions: [{ q: "Which way?", options: ["a", "b"] }, { q: "Which size?", options: ["small", "large"] }] });

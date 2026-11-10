@@ -5,7 +5,7 @@ import { visibleWidth, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 initTheme("dark");
-import { OTHER, QUESTION_TITLE, answerText, askEach, askParameters, askTabs, type Question } from "../src/ask.ts";
+import { OTHER, QUESTION_TITLE, answerText, askEach, askParameters, askTabs, type Question } from "../src/integrations/pi/ask.ts";
 
 /** A UI that answers selects and inputs from REPLIES in order, recording what it was offered. */
 function ui(...replies: (string | undefined)[]) {

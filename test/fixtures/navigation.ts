@@ -1,8 +1,8 @@
 /** Fresh canonical collections, including siblings sharing task 1 but never local state. */
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
-import { defaultProfile, type Profile } from "../../src/core/settings.ts";
-import { entries } from "../../src/core/runtime-store.ts";
+import { defaultProfile, type Profile } from "../../src/core/work/profile.ts";
+import { entries } from "../../src/app/workspace.ts";
 import { scope, richEvidence } from "../workspace-fixtures.ts";
 import { harness, KEY } from "./shell.ts";
 export { KEY, until, call } from "./shell.ts";

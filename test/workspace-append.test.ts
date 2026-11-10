@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { WorkspaceStore } from "../src/core/workspace-store.ts";
-import { defaultProfile } from "../src/core/settings.ts";
-import { freezeAppend, explicitAddition } from "../src/core/append.ts";
-import { approved } from "../src/core/plan.ts";
+import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
+import { defaultProfile } from "../src/core/work/profile.ts";
+import { freezeAppend, explicitAddition } from "../src/core/plans/append.ts";
+import { approved } from "../src/core/plans/plan.ts";
 import { fixture, task, scope, richEvidence } from "./workspace-fixtures.ts";
 import { toolAppend, payload, planToken, workToken, deferred, textOf } from "./fixtures/append.ts";
 

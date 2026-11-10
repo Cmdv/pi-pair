@@ -5,8 +5,8 @@ import { Container, CURSOR_MARKER, Input, Text, TuiAltScreen, VStack, visibleWid
 import { getEditorTheme, theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { KeybindingsManager } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
 import { WorkingStatusIndicator } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/status-indicator.js";
-import { nativeInputFocused, watchLayout } from "../src/view/pi-layout.ts";
-import { pairPrompt } from "../src/view/prompt.ts";
+import { nativeInputFocused, watchLayout } from "../src/integrations/pi/layout.ts";
+import { pairPrompt } from "../src/integrations/pi/prompt.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const hide = "\x1b[?25l", show = "\x1b[?25h";

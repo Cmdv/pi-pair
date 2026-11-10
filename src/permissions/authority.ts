@@ -1,6 +1,6 @@
 /** Pair request authority is part of the permission gate, never a competing approval UI. */
-import type { Settings } from "../core/settings.ts";
-import type { Purpose, Run } from "../run.ts";
+import type { Settings } from "../core/work/profile.ts";
+import type { Purpose, Run } from "../app/requests/run.ts";
 
 export const PERMISSION_GUIDANCE = "Tool permissions and edit/write diff decisions are handled by the permission system. Do not ask for that authorization again in pair_ask or chat; use questions for decisions about the work.";
 

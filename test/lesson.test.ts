@@ -1,10 +1,10 @@
 /** Learning is an optional Work profile, never a separate storage/activity kind. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendHistory } from "../src/core/history.ts";
-import { checked } from "../src/core/lesson.ts";
-import { localDelta, projectWork } from "../src/core/runtime-store.ts";
-import { defaultProfile, lessonDepth } from "../src/core/settings.ts";
+import { appendHistory } from "../src/core/work/history.ts";
+import { checked } from "../src/core/learning/lesson.ts";
+import { localDelta, projectWork } from "../src/app/workspace.ts";
+import { defaultProfile, lessonDepth } from "../src/core/work/profile.ts";
 import { fixture, richEvidence, scope } from "./workspace-fixtures.ts";
 
 for (const driver of ["user", "model"] as const) for (const approach of ["explain", "checked"] as const) test(`${driver}/${approach}: Work learning projects the profile without inventing a journey or evidence`, async (t) => {

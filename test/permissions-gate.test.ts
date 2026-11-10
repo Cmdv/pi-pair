@@ -15,7 +15,7 @@ import { pathFlavorForPlatform } from "../src/permissions/path/path-flavor.ts";
 import { analyze } from "../src/permissions/analyze.ts";
 import { propose, verifyProposal } from "../src/permissions/proposal.ts";
 import { checkDiff, type Diff } from "../protocol/diff.ts";
-import { diffSchema } from "../src/protocol.ts";
+import { diffSchema } from "../src/integrations/editor/protocol.ts";
 import type { UnifiedPermissionConfig } from "../src/permissions/config/config-schema.ts";
 
 function setup(t: TestContext, global?: UnifiedPermissionConfig, project?: UnifiedPermissionConfig, trusted = true) {

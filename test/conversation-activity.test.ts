@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Conversation, contentText } from "../src/core/conversation.ts";
-import { TALK, type Home } from "../src/view/routing.ts";
+import { Conversation, contentText } from "../src/app/conversation.ts";
+import { TALK, type Home } from "../src/app/requests/routing.ts";
 import { call, harness, until } from "./fixtures/shell.ts";
 
 const work: Home = { key: "work", label: "Work · Fix", place: "work" };

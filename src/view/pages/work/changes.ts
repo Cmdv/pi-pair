@@ -1,0 +1,104 @@
+/** Model-driven Work's bounded Changes list, above independently scrolling Cards. */
+import { historyFor } from "../../../core/work/history.ts";
+import { reviewGroups } from "../../../app/reviews.ts";
+import { fitTo, rule, safeText, W, wrap, type Tone } from "../../theme/paint.ts";
+import { paletteFor } from "../../theme/palette.ts";
+import { bar, section, Sheet } from "../../components/sheet.ts";
+import { groupsOf } from "./cards.ts";
+import { talkToggle } from "../../components/task-layout.ts";
+import { isOn, type Ctx, type Nav } from "../../shell/state.ts";
+
+/** Shortest unambiguous path suffix; the selected detail always retains the full path. */
+function fileLabel(path: string, paths: string[]) {
+	const parts = path.split("/");
+	for (let n = 1; n < parts.length; n++) {
+		const suffix = parts.slice(-n).join("/");
+		if (!paths.some((other) => other !== path && (other === suffix || other.endsWith(`/${suffix}`)))) return suffix;
+	}
+	return path;
+}
+const firstLine = (text: string) => safeText(text).split("\n").find((line) => line.trim())?.replace(/^[#>*\s]+/, "").trim() ?? "";
+
+export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): Sheet {
+	const { p, s, shell, ctx } = c, sheet = new Sheet(), toggle = talkToggle(c, nav, width, false, "Changes"), palette = paletteFor(c.t);
+	sheet.sticky = [toggle.line, ...((c.h ?? 30) >= 24 ? [fitTo(p.fg("muted", " Enter opens diff · Tab title"), width), ""] : [])];
+	sheet.stickyRects = [toggle.rect]; sheet.area = "changes";
+	const groups = reviewGroups(shell.reviewBatches(ctx.cwd), historyFor(shell.work(ctx.cwd), "work", shell.selectedTask(ctx.cwd)?.id));
+	const open = s.changes, m = open?.model;
+	const selected = groups.find((group) => group.id === s.changesSelected) ?? groups.findLast((group) => group.report) ?? groups.at(-1);
+	const at = selected ? groups.indexOf(selected) : -1;
+	const tinted = (text: string, focus: boolean, heading = false) => p.active && (focus || heading)
+		? p.surface(text, width, focus ? palette.review.focus : palette.review.heading) : fitTo(text, width);
+	const detail = (text: string, tone: Tone = "muted", maxRows = Infinity) => {
+		const lines = wrap(safeText(text), Math.max(1, width - 4));
+		return lines.slice(0, maxRows).map((line, i) => fitTo(`    ${p.fg(tone, i === maxRows - 1 && lines.length > maxRows ? `${fitTo(line, width - 5).trimEnd()}…` : line)}`, width));
+	};
+	if (groups.length > 1) {
+		const older = at > 0, newer = at < groups.length - 1, right = "Newer >", x = Math.max(10, width - right.length);
+		sheet.add([`${p.fg(older ? "accent" : "dim", "< Older")}${fitTo(p.fg("muted", `  ${at + 1}/${groups.length}`), x - 7)}${p.fg(newer ? "accent" : "dim", right)}`]);
+		if (older) { sheet.place("change:older", 0, 0, 7, 1, () => nav.changes(groups[at - 1].id)); sheet.rects.at(-1)!.mouseOnly = true; }
+		if (newer) { sheet.place("change:newer", 0, x, right.length, 1, () => nav.changes(groups[at + 1].id)); sheet.rects.at(-1)!.mouseOnly = true; }
+	}
+	if (selected) {
+		const id = `change:group:${selected.id}`, expanded = s.changesDescription === selected.id, focus = isOn(c, id);
+		const summary = safeText(selected.report?.summary ?? "Changes in progress.").trim();
+		const lead = `${bar(c, id)} ${expanded ? "▾" : "▸"} `, room = Math.max(1, width - W(lead) - 1), lines = wrap(summary, room);
+		const show = () => nav.changes(selected.id), tone = focus ? "controlFocus" : "text";
+		const title = !expanded && lines.length > 1 ? `${fitTo(lines[0], room - 1).trimEnd()}…` : lines[0];
+		sheet.add([tinted(`${lead}${p.bold(p.fg(tone, title))}`, focus, true)], id, show, show);
+		if (expanded) sheet.add(lines.slice(1).map((line) => fitTo(`${" ".repeat(W(lead))}${p.fg("text", line)}`, width)));
+	}
+	if (m?.reader) {
+		sheet.add([p.fg("key", " Esc closes · r Reviewed"), fitTo(` ${safeText(m.active?.path ?? "")}`, width)]);
+		const body = m.lines(c, width);
+		sheet.place("change:reader", sheet.lines.length, 0, width, body.length); sheet.lines = sheet.lines.concat(body);
+		sheet.rects.at(-1)!.reading = true;
+	} else {
+		if (!groups.length) sheet.add(wrap(p.fg("muted", " No handbacks yet. Saved changes appear here."), width));
+		for (const group of selected ? [selected] : []) {
+			const paths = m?.files.map((row) => row.path) ?? [];
+			if (open?.group === group.id && m) {
+				sheet.add([""]);
+				if (m.typing || m.query) sheet.add([fitTo(` / ${safeText(m.query)}${m.typing ? "▏" : ""}`, width)]);
+				if (m.unreviewed) sheet.add([p.fg("muted", " Needs review only")]);
+				const indices = m.visible();
+				for (const index of indices) {
+					const item = m.files[index], marked = item.records.filter((file) => m.reviewed.has(file)).length;
+					const done = marked === item.records.length, missing = item.records.every((file) => !!file.unavailable);
+					const fileId = `change:file:${index}`, focus = isOn(c, fileId), select = () => {
+						s.sel.work = fileId;
+						m.select(index);
+						if (open) open.passive = false;
+					};
+					const status = missing ? "Unavailable" : done ? "Reviewed" : "Needs review", tone = done ? "success" : "controlFocus";
+					const lead = `${bar(c, fileId)} ${p.fg(tone, missing ? "!" : done ? "✓" : marked ? "◐" : "○")} `;
+					const name = p.fg(focus ? "controlFocus" : "text", fileLabel(item.path, paths));
+					const row = `${lead}${fitTo(name, Math.max(1, width - W(lead) - status.length - 2))} ${p.fg(tone, status)} `;
+					sheet.add([tinted(row, focus)], fileId, () => { select(); m.open(); }, select);
+					if (index !== m.selected) continue;
+					const file = m.file()!, records = item.records, at = records.indexOf(file);
+					// Details sit with the selected row, so they remain reachable even in a long file list.
+					sheet.add(["", ...detail(file.path, "accent"),
+						...(records.length > 1 ? detail(`Diff ${at + 1} of ${records.length} · [ switches diff`, "dim") : []),
+						...(file.why ? detail(file.why, "muted", 2) : []),
+						...(file.unavailable ? detail(file.unavailable, "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
+						...(!file.unavailable ? detail(m.showing && m.active === file ? m.mode === "loading" ? "Opening diff · Esc cancels" : "Esc closes diff · r Reviewed" : "Enter opens diff", "dim", 2) : []), ""]);
+				}
+				if (!indices.length) sheet.add(detail(m.files.length ? "No matching files." : m.notice));
+				const total = m.files.reduce((n, file) => n + file.records.length, 0);
+				if (total > m.files.length) sheet.add(detail(`${m.reviewed.size}/${total} diffs reviewed`, "dim"));
+			}
+			sheet.add([""]);
+		}
+	}
+	const cards = new Sheet(), cardGroups = groupsOf(c), count = cardGroups.reduce((n, group) => n + group.cards.length, 0);
+	cards.sticky = [p.fg("borderMuted", rule(width)), section(c, "Cards", count ? `· ${count}` : "")];
+	cards.add([fitTo(p.fg("muted", " Notes and guidance on your code."), width)]);
+	for (const group of cardGroups) for (const card of group.cards) {
+		const id = `cgroup:${group.id}:${card.id}`, focus = isOn(c, id), title = firstLine(card.pinned.text);
+		cards.add([tinted(`${bar(c, id)} ${p.fg(card.done ? "success" : "muted", card.done ? "✓" : "○")} ${p.fg(focus ? "controlFocus" : "text", title)}`, focus)], id, () => nav.cards(group.id, card.id));
+	}
+	if (stacked) { sheet.add(cards.sticky); const y = sheet.lines.length; sheet.add(cards.lines); sheet.take(cards, 0, y, width); }
+	else { sheet.fixed = cards; sheet.fixedRows = Math.max(3, Math.min(10, Math.floor((c.h ?? 30) / 3))); }
+	return sheet;
+}

@@ -3,8 +3,8 @@ import test from "node:test";
 import { AssistantMessageComponent, initTheme, UserMessageComponent, type ExtensionUIContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Container, ScrollView, Text, TuiAltScreen, VStack, stripTerminalSequences, type Component, type Terminal } from "@earendil-works/pi-tui";
 import { getThemeByName, setThemeInstance, theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { boundChat, chatRows, nativeChatRows, nativeInputFocused, watchLayout } from "../src/view/pi-layout.ts";
-import { pairTheme } from "../src/view/theme.ts";
+import { boundChat, chatRows, nativeChatRows, nativeInputFocused, watchLayout } from "../src/integrations/pi/layout.ts";
+import { pairTheme } from "../src/view/theme/native.ts";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 45));
 const plain = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");

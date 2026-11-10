@@ -7,8 +7,8 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { WorkspaceStore } from "../src/core/workspace-store.ts";
-import type { SavedReview } from "../src/core/reviews.ts";
+import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
+import type { SavedReview } from "../src/core/work/reviews.ts";
 
 const sizes = process.argv.slice(2).length ? process.argv.slice(2).map(Number) : [1, 10, 50, 100];
 if (sizes.some((size) => !Number.isSafeInteger(size) || size < 1 || size > 200)) throw new Error("Choose whole MiB sizes between 1 and 200.");

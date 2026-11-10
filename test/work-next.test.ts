@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { harness } from "./fixtures/shell.ts";
-import { defaultProfile } from "../src/core/settings.ts";
+import { defaultProfile } from "../src/core/work/profile.ts";
 
 const learning = (h: Awaited<ReturnType<typeof harness>>) => h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...defaultProfile(), driver: "user", learning: { enabled: true, approach: "checked" } } }));
 const selected = (h: Awaited<ReturnType<typeof harness>>) => { const record = h.record(), binding = record.contexts[record.selectedContextId].binding; return binding.kind === "plan-task" ? binding.taskId : undefined; };

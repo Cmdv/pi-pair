@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classifyEnd, labelOf, reopened, settle, start, type Progress } from "../src/core/status.ts";
-import { defaultSettings, effectiveRun } from "../src/core/settings.ts";
+import { classifyEnd, labelOf, reopened, settle, start, type Progress } from "../src/core/work/status.ts";
+import { defaultSettings, effectiveRun } from "../src/core/work/profile.ts";
 
 test("a run's end is classified from observed events: a report wins, then Stop, then recorded changes", () => {
 	const ends = [

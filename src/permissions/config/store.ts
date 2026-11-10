@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { writeAtomic } from "../../core/atomic.ts";
+import { writeAtomic } from "../../core/files/atomic.ts";
 import { foldDeclaredCommandEffects, NO_DECLARED_COMMAND_EFFECTS } from "./command-effects-config.ts";
 import { loadUnifiedConfig, mergeUnifiedConfigs, validateUnifiedConfig, type UnifiedPermissionConfig } from "./config-loader.ts";
 import type { FlatPermissionConfig, PatternValue, ScopeConfig } from "../types.ts";

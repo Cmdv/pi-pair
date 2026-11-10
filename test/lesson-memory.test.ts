@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendHistory } from "../src/core/history.ts";
-import { sha256 } from "../src/core/hash.ts";
-import { currentStep, journeyFor, planPath, questionStep, submitAnswer, teachStep } from "../src/core/lesson.ts";
-import { beginCode, finishCode, linkCode, recordCode } from "../src/core/lesson-code.ts";
-import { memoryEvidence, proposeObservation, type MemoryProposal } from "../src/core/lesson-memory.ts";
-import { addCard, codeChunk } from "../src/core/cards.ts";
-import { defaultProfile, defaultSettings } from "../src/core/settings.ts";
-import { projectWork } from "../src/core/runtime-store.ts";
+import { appendHistory } from "../src/core/work/history.ts";
+import { sha256 } from "../src/core/files/hash.ts";
+import { currentStep, journeyFor, planPath, questionStep, submitAnswer, teachStep } from "../src/core/learning/lesson.ts";
+import { beginCode, finishCode, linkCode, recordCode } from "../src/core/learning/code.ts";
+import { memoryEvidence, proposeObservation, type MemoryProposal } from "../src/core/memory/evidence.ts";
+import { addCard, codeChunk } from "../src/core/work/cards.ts";
+import { defaultProfile, defaultSettings } from "../src/core/work/profile.ts";
+import { projectWork } from "../src/app/workspace.ts";
 import { fixture, richEvidence, scope } from "./workspace-fixtures.ts";
-import { emptyWork, type Work } from "../src/core/work.ts";
+import { emptyWork, type Work } from "../src/core/work/work.ts";
 const proposal = (evidence = "reason"): MemoryProposal => ({ evidence, concept: "Bindings", context: "Assignment", summary: "Distinguished rebinding from mutation.", kind: "reasoning", outcome: "demonstrated" });
 function setup(task?: string, expectation: "answer" | "code" = "answer") {
 	let work: Work = { ...emptyWork({ ...defaultSettings(), driver: "user", learning: "deep" }), lesson: { goal: "Distinguish bindings and values", depth: "deep" } };

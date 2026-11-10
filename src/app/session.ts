@@ -1,0 +1,551 @@
+/** Explicit session opt-in, captured owners and Work-local semantic history. */
+import { randomUUID } from "node:crypto";
+import { explicitAddition } from "../core/plans/append.ts";
+import { realpathSync, watch, type FSWatcher } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { askEach, askTabs, type Answers, type Question } from "../integrations/pi/ask.ts";
+import { clear } from "../integrations/editor/adapter.ts";
+import type { Range } from "../integrations/editor/protocol.ts";
+import { Conversation, ROUTE, contentText, type Message, type Said } from "./conversation.ts";
+import { appendHistory, historyFor, type HistoryEntry } from "../core/work/history.ts";
+import * as saved from "../core/work/saved.ts";
+import { sha256 } from "../core/files/hash.ts";
+import { answerAndContinue, continueAnswer, currentStep, journeyFor, readNext, reasoningFor, stepOfCard, submitAnswer, taught, viewJourney } from "../core/learning/lesson.ts";
+import { projectFiles } from "../core/files/project-files.ts";
+import { LearningMemory } from "../core/memory/memory.ts";
+import { memoryEvidence } from "../core/memory/evidence.ts";
+import { beginCode, codeGuidance, finishCode, guidanceVersion, nextCode } from "../core/learning/code.ts";
+import type { Snapshot } from "../core/learning/precheck.ts";
+import { advanceBaselines, openGuidance, relevantFiles, setDone } from "../core/work/cards.ts";
+import { findTask, stateOf, taskHash, taskText, type Plan } from "../core/plans/plan.ts";
+import { checkFeedback, shouldAdvance, warning } from "../core/learning/precheck.ts";
+import { classifyEnd, labelOf, settle, start, type End } from "../core/work/status.ts";
+import * as store from "./workspace.ts";
+import type { Work } from "../core/work/work.ts";
+import type { RequestBinding } from "../core/work/lifecycle.ts";
+import { lessonDepth } from "../core/work/profile.ts";
+import { compareTracked, factsOf, record, type Seen } from "../core/work/tracked.ts";
+import { fingerprint } from "../core/storage/model.ts";
+import { keepReview, restoreReviews, saveReview, type ReviewBatch } from "./reviews.ts";
+import { Editor } from "../integrations/editor/connection.ts";
+import { Runs, type Purpose, type Run, type Scope } from "./requests/run.ts";
+import { eligibility, workspaceRuntime, type WorkspaceRuntime } from "./workspace-runtime.ts";
+import type { Check, Context } from "./requests/prompt.ts";
+import { Queue, TALK, type Home } from "./requests/routing.ts";
+import { codeSources, createLearningSources } from "./learning/source.ts";
+
+export const ENTRY = "pi-pair", CONTRACT = "pi-pair-contract", BRIEF = "pi-pair-brief";
+/** Whether this session already holds the conversation `talk` (Work id, mode and task): a brief was written for it, or, in sessions from
+ * before briefs, the model replied while it was the open conversation. Pi's compaction drops both, so history is offered again then. */
+/** Plan discussion homes: "plan" for the whole Plan, "task:N" for one of its tasks. */
+export const planHome = (key: string): { task?: string } | undefined => key === "plan" ? {} : /^task:[1-9][0-9]*$/.test(key) ? { task: key.slice(5) } : undefined;
+export function heard(entries: SessionEntry[], talk: string) {
+	let here = false;
+	for (const entry of entries) {
+		if (entry.type === "custom_message" && entry.customType === BRIEF && (entry.details as { talk?: string } | undefined)?.talk === talk) return true;
+		if (entry.type === "custom" && entry.customType === ROUTE) {
+			const home = entry.data as { key?: string; scope?: { workId?: string; subject?: string; task?: string } | null } | undefined;
+			here = `${home?.scope?.workId ?? home?.scope?.subject}:${home?.key}:${home?.scope?.task ?? ""}` === talk;
+		} else if (here && entry.type === "message" && entry.message.role === "assistant") return true;
+	}
+	return false;
+}
+type Saved = { subject?: string; selection?: string; named?: string; tools?: string[] };
+export type LessonTarget = { subject: string; task?: string; generation: number; depth?: "lesson" | "deep"; planRevision?: number; revision: number; step: string; question: string; guidance?: string; binding: RequestBinding };
+export class Shell {
+	active = false; on = false;
+	subject?: string; selection?: string; named?: string; tools?: string[];
+	generation = 0; checking = false;
+	readonly runs = new Runs(); readonly queue = new Queue(); readonly conversation = new Conversation(); readonly editor = new Editor();
+	private readonly learningSources = createLearningSources(this);
+	readonly ledger = new Map<string, ReviewBatch[]>();
+	askInView?: (questions: Question[], signal: AbortSignal, title: string, home: Home) => Promise<Answers>;
+	offerClosePlan?: (ctx: ExtensionContext) => void;
+	/** A finished step's next one is being written: the view shows the task's steps (only if Learning is already on screen). */
+	showSteps?: (subject: string, task: string | undefined, step: string) => void;
+	changed = () => {}; problem = (_error: unknown) => {};
+	returned?: { subject: string; contextId: string; facts: string[]; seen: Record<string, Seen>; missing: string[] };
+	private sessionId = randomUUID(); private workspace?: WorkspaceRuntime;
+	readonly pi: ExtensionAPI;
+	constructor(pi: ExtensionAPI) { this.pi = pi; }
+	runtime(cwd: string) {
+		const global = store.activeProject(cwd), root = global?.project.root ?? realpathSync(cwd);
+		if (this.workspace && this.workspace.store.root !== root) throw new Error("The owning project changed; stop and restore before using another workspace.");
+		return this.workspace ??= workspaceRuntime(root, this.sessionId, () => this.active, () => this.generation, global);
+	}
+	async dispose() { this.unwatch(); this.conversation.failPending(); this.runs.clear(); this.queue.clear(); await this.workspace?.dispose(); this.workspace = undefined; }
+	private watched?: { key: string; paths?: string[]; watchers: FSWatcher[] };
+	/** Which of a code step's files differ on disk from the digests it was last given (guidance baselines or the last check).
+	 * Read-only: it never checks, saves or calls the model. Undefined until the first comparison finishes. */
+	editedSince(cwd: string, against: Record<string, string | null>): string[] | undefined {
+		const key = `${cwd}\0${JSON.stringify(against)}`;
+		if (this.watched?.key === key) return this.watched.paths;
+		this.unwatch();
+		const watched: NonNullable<Shell["watched"]> = this.watched = { key, watchers: [] }, files = projectFiles(cwd);
+		const compare = async () => {
+			const paths: string[] = [];
+			for (const [path, digest] of Object.entries(against)) {
+				const bytes = await files.read(path).catch(() => undefined);
+				if (bytes !== undefined && (bytes ? sha256(bytes) : null) !== digest) paths.push(path);
+			}
+			if (this.watched !== watched || watched.paths?.join("\0") === paths.join("\0")) return;
+			watched.paths = paths; this.changed();
+		};
+		// Editors often save by renaming a temporary file, so watch each file's folder rather than the file.
+		for (const folder of new Set(Object.keys(against).map((path) => dirname(join(cwd, path))))) {
+			const names = new Set(Object.keys(against).filter((path) => dirname(join(cwd, path)) === folder).map((path) => basename(path)));
+			try { watched.watchers.push(watch(folder, { persistent: false }, (_event, name) => { if (!name || names.has(String(name))) void compare(); })); } catch { /* a missing folder simply stays unchanged */ }
+		}
+		void compare();
+		return undefined;
+	}
+	unwatch() { for (const watcher of this.watched?.watchers ?? []) watcher.close(); this.watched = undefined; }
+	async sourceEffect<T>(cwd: string, run: Run | undefined, execute: () => Promise<T>): Promise<T> {
+		if (run?.binding) return this.runtime(cwd).sourceEffect(run.binding, run.controller, execute);
+		const runtime = this.runtime(cwd), generation = this.generation;
+		runtime.acquire();
+		const check = () => { if (!this.active || generation !== this.generation || run && (!run.open || run.controller.signal.aborted)) throw new Error("The source request stopped or changed; nothing was executed."); };
+		return runtime.store.sourceEffect({ workId: `native:${this.sessionId}` }, check, async () => { check(); return execute(); });
+	}
+	entry = (cwd: string) => this.subject ? store.entryOf(cwd, this.subject) : undefined;
+	load = (cwd: string, subject = this.subject!) => store.loadPlan(cwd, subject);
+	file = (cwd: string, subject = this.subject!) => store.planFile(cwd, subject);
+	work = (cwd: string, subject = this.subject!, contextId?: string) => store.loadWork(cwd, subject, contextId);
+	settings = (cwd: string) => this.subject ? this.work(cwd).settings : store.defaults(cwd);
+	taskKey = (task?: string, subject = this.subject) => `${subject ?? ""}:${(this.workspace ? store.snapshot(this.workspace.store.root) : undefined)?.works[subject ?? ""]?.selectedContextId ?? task ?? ""}`;
+	/** Lazy presentation restore only: no Run, source proof, permission or reviewed mark is revived. */
+	reviewBatches(cwd: string, workId = this.subject, contextId?: string): ReviewBatch[] {
+		const state = store.snapshot(cwd), work = workId ? state?.works[workId] : undefined;
+		if (!work || !state) return [];
+		contextId ??= work.selectedContextId;
+		const key = `${work.id}:${contextId}`;
+		if (!this.ledger.has(key)) {
+			const history = work.history.filter((entry) => entry.contextId === contextId), reviews = store.reviewsFor(cwd, work.id, contextId);
+			for (const review of reviews) if (review.reportId && !history.some((entry) => entry.report && entry.id.startsWith(`${review.reportId}:`))) throw new Error("Review handback belongs to another context or is missing.");
+			this.ledger.set(key, restoreReviews(reviews, history));
+		}
+		return this.ledger.get(key)!;
+	}
+	selectedTask(cwd: string) {
+		if (!this.entry(cwd)?.onPlan) return;
+		if (this.entry(cwd)?.kind === "work") { const work = store.workRecord(cwd, this.subject!), context = work.contexts[work.selectedContextId]; return context.binding.kind === "plan-task" ? findTask(this.load(cwd), context.binding.taskId) : undefined; }
+		return findTask(this.load(cwd), this.selection ?? "");
+	}
+	refusal(cwd: string, run?: Run): string | undefined {
+		if (run?.append && (run.append.originSubject !== this.subject || run.generation !== this.generation)) return "The originating append owner changed; make a fresh explicit addition request.";
+		if (!run?.binding) return run?.scope.subject ? "This request has no captured workspace owner." : undefined;
+		try { if (run.append?.origin) this.runtime(cwd).validate(run.append.origin, run.controller); this.runtime(cwd).validate(run.binding, run.controller); } catch (error) { return (error as Error).message; }
+	}
+	async saveWork(cwd: string, work: Work, subject = this.subject!, request?: Run | RequestBinding, settlement = false, publicationGuard?: () => void, attribution?: store.CodeAttribution) {
+		const origin = (work as store.WorkView).origin;
+		if (!origin || origin.record.id !== subject) throw new Error("A local save needs its original Work/context presentation.");
+		const before = store.projectWork(origin.record, origin.contextId), runtime = this.runtime(cwd);
+		if (!isDeepStrictEqual(before.settings, work.settings)) {
+			if (request) throw new Error("A model request cannot change its own profile.");
+			await runtime.controlWork({ workId: subject, revision: origin.record.revision }, { profile: store.profileOf(work.settings, origin.record.profile) }); this.changed(); return;
+		}
+		const run = request && "controller" in request ? request : undefined;
+		const binding = run?.binding ?? (request && !("controller" in request) ? request : undefined) ?? runtime.capture({ owner: { kind: "work", workId: subject }, contextId: origin.contextId, operation: "progress" });
+		if (binding.owner.kind !== "work" || binding.owner.workId !== subject || binding.contextId !== origin.contextId || binding.workEpoch !== origin.record.authorityEpoch) throw new Error("Local result belongs to another Work/context or a stale epoch.");
+		if (!request && store.workRecord(cwd, subject).revision !== origin.record.revision) throw new Error("The UI action's Work changed; retry explicitly.");
+		const delta = store.localDelta(before, work, attribution); if (!Object.keys(delta).length) return;
+		const receipt = await runtime.local(binding, delta, run?.controller, settlement, publicationGuard);
+		for (const warning of receipt.warnings) this.problem(warning); this.changed();
+	}
+	async changeWork(cwd: string, subject: string, edit: (work: Work) => Work, guard = () => true, request?: Run | RequestBinding, settlement = false) {
+		if (!guard() || !store.entryOf(cwd, subject)) return;
+		const work = this.work(cwd, subject), next = edit(work);
+		if (!guard()) throw new Error("This action changed or was cancelled.");
+		if (next !== work) await this.saveWork(cwd, next, subject, request, settlement);
+	}
+	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { workCard?: string; time?: number; action?: true; probe?: true; report?: HistoryEntry["report"] }) {
+		const subject = run.scope.workId, channel = run.home.key; if (run.append) return;
+		if (!subject && run.scope.planId && planHome(channel)) {
+			if (this.refusal(cwd, run) || !run.open) return;
+			const task = planHome(channel)!.task;
+			await this.runtime(cwd).rememberPlan(run.scope.planId, [{ id: entry.id, time: entry.time ?? Date.now(), ...(task ? { task } : {}), who: entry.who, text: entry.text, ...(entry.action ? { action: true as const } : {}) }]);
+			this.changed(); return;
+		}
+		if (!subject || channel !== "work" && channel !== "learn") return;
+		await this.changeWork(cwd, subject, (work) => {
+			// A card's conversation belongs to the step that holds the card, which may be an earlier one.
+			const card = run.scope.card, journey = card ? journeyFor(work, run.scope.task) : undefined, step = card ? journey?.steps[stepOfCard(journey, card)]?.id : run.lesson?.step;
+			return appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel, ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}), ...(step ? { step } : {}), ...(card && step ? { card } : {}) });
+		}, () => !this.refusal(cwd, run) && run.open, run);
+	}
+	async captureMessage(cwd: string, message: Message) {
+		const run = this.runs.serving; if (!run || !run.open || this.refusal(cwd, run)) return;
+		let text = "", who: HistoryEntry["who"] = "Model", id: string | undefined;
+		if (message.role === "user") { who = "You"; text = contentText(message.content); id = `${run.historyId}:request`; }
+		// Check my changes is already in the card's conversation as the check itself.
+		else if (message.role === "custom" && message.customType === ENTRY && run.codeCheck && run.purpose === "feedback") return;
+		else if (message.role === "custom" && message.customType === ENTRY) { who = "You"; text = (message.details as { label?: string } | undefined)?.label ?? run.text; id = `${run.historyId}:request`; }
+		else if (message.role === "assistant") text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
+		if (text.trim()) await this.remember(cwd, run, { id: id ?? `${run.historyId}:message:${sha256(Buffer.from(JSON.stringify(message)))}`, kind: "message", who, text, time: message.timestamp, ...(message.role === "custom" ? { action: true } : {}) });
+	}
+	page(cwd: string, key: string): Said[] {
+		const entry = this.subject ? this.entry(cwd) : undefined, plan = planHome(key);
+		if (plan && entry) return this.planPage(cwd, entry.kind === "plan" ? entry.id : entry.planId, key, plan.task);
+		if (!this.subject || entry?.kind === "plan" || key !== "work" && key !== "learn") return this.conversation.page(key);
+		const work = this.work(cwd), contextId = work.origin!.contextId, task = work.selection;
+		const home: Home = { key, place: key, label: key === "work" ? "Work" : "Learning" };
+		const saved: Said[] = historyFor(work, key, task).map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home, kind: "said", ...(item.report ? { report: item.report } : {}), ...(item.kind === "card" ? { workCard: item.workCard } : {}), ...(item.card ? { card: item.card } : key === "work" && item.workCard && item.kind !== "card" ? { card: item.workCard } : {}),
+			// A code check is part of its card's conversation; a question's answer stays on the question card itself.
+			...(item.check && item.workCard && !item.card ? { card: item.workCard } : item.check ? { check: item.check } : {}) }));
+		const savedIds = new Set(saved.map((item) => item.id));
+		const live = this.conversation.page(key).filter((item) => !savedIds.has(item.id) && item.scope?.workId === this.subject && item.scope?.contextId === contextId && (!item.scope.workCard || !!work.cards[item.scope.workCard]) && !item.workCard && (item.delivery || item.kind === "tool" || item.kind === "thinking" || item.interruption || item.id.startsWith("stream:")));
+		return [...saved, ...live].sort((a, b) => a.time - b.time);
+	}
+	/** A Plan's saved discussion, with this session's live tool activity. Sessions from before it was saved keep their transcript. */
+	private planPage(cwd: string, planId: string | undefined, key: string, task?: string): Said[] {
+		const live = this.conversation.page(key).filter((item) => !item.delivery || item.scope?.planId === planId && item.scope?.task === task), saved = planId && store.entryOf(cwd, planId) ? store.planTalk(cwd, planId, task) : [];
+		if (!saved.length) return live;
+		const home: Home = { key, place: task ? "task" : "plan", label: key }, first = saved[0].time;
+		const said: Said[] = saved.map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home, kind: "said" }));
+		const savedIds = new Set(saved.map((item) => item.id));
+		const rest = live.filter((item) => !savedIds.has(item.id) && (item.delivery || item.time < first || item.kind === "tool" || item.kind === "thinking" || item.interruption || item.id.startsWith("stream:")));
+		return [...rest, ...said].sort((a, b) => a.time - b.time);
+	}
+	persist() { this.pi.appendEntry(ENTRY, { subject: this.subject, selection: this.selection, named: this.named, tools: this.tools } satisfies Saved); }
+	async restore(ctx: ExtensionContext) {
+		this.active = this.on = false; await this.dispose(); this.generation++; this.sessionId = `${ctx.sessionManager.getSessionId()}:${randomUUID()}`;
+		this.ledger.clear(); this.returned = undefined; this.nextInput = undefined; this.checking = false;
+		const branch = ctx.sessionManager.getBranch(), data = (branch.findLast((entry) => entry.type === "custom" && entry.customType === ENTRY) as { data?: Saved } | undefined)?.data;
+		this.subject = data?.subject && store.entryOf(ctx.cwd, data.subject) ? data.subject : undefined;
+		this.selection = this.subject && this.entry(ctx.cwd)?.kind === "work" ? this.work(ctx.cwd).selection : data?.selection;
+		this.named = data?.named; this.tools = Array.isArray(data?.tools) && data.tools.every((name) => typeof name === "string") ? data.tools : undefined;
+		this.conversation.restore(branch); // Display provenance only: no lease, owner, queue, reads or provisional grant.
+	}
+	select(ctx: ExtensionContext, id: string) {
+		if (this.subject && this.subject !== id) throw new Error("This session already has an owner. Open the other item in a new session.");
+		if (!store.entryOf(ctx.cwd, id)) throw new Error("The selected Plan/Work no longer exists.");
+		this.subject = id; this.selection = this.entry(ctx.cwd)?.kind === "work" ? this.work(ctx.cwd).selection : undefined;
+		this.persist(); void this.returnCheck(ctx); this.changed();
+	}
+	async selectTask(ctx: ExtensionContext, id: string) {
+		if (this.entry(ctx.cwd)?.kind === "work") { const work = store.workRecord(ctx.cwd, this.subject!), plan = store.planRecord(ctx.cwd, this.subject!); await this.runtime(ctx.cwd).selectTask({ workId: work.id, revision: work.revision }, { planId: plan.id, revision: plan.revision }, id); }
+		this.selection = id; this.persist(); this.changed();
+	}
+	async changePlan(ctx: ExtensionContext, edit: (plan: Plan) => Plan, subject = this.subject!) {
+		const plan = this.load(ctx.cwd, subject), next = edit(plan), generation = this.generation;
+		this.runtime(ctx.cwd); // Passive Plan actions also need the correct editor paths before the wait.
+		const guard = () => { if (!this.active || generation !== this.generation || subject !== this.subject) throw new Error("The Plan action stopped or changed; make a fresh action."); };
+		await this.requireSavedPlan(subject); guard();
+		const saved = await store.savePlan(ctx.cwd, subject, next, plan.revision, guard); if (saved.warning) this.problem(saved.warning); this.changed();
+	}
+	lessonOpen(cwd: string, subject = this.subject, task?: string) {
+		if (!this.active || !subject || subject !== this.subject) return false;
+		const work = store.snapshot(cwd)?.works[subject]; if (!work) return false;
+		return store.contextTask(work.contexts[work.selectedContextId]) === task && !eligibility(work, work.contexts[work.selectedContextId], work.planId ? store.snapshot(cwd)?.plans[work.planId] : undefined, "teach");
+	}
+	memoryCurrent(run: Run) { return !run.memoryRecall || !!run.memoryRecallSnapshot && new LearningMemory().available(run.memoryRecallSnapshot); }
+	canTeach(cwd: string, run?: Run): boolean {
+		return !!run && run.open && run.generation === this.generation && (run.purpose === "guide" && !run.scope.workCard || run.purpose === "feedback" && !!run.codeCheck && run.codeCheck.connection === this.editor.connection) && run.home.key === "learn" && !!run.scope.workId && this.lessonOpen(cwd, run.scope.workId, run.scope.task) && !this.refusal(cwd, run) && this.memoryCurrent(run);
+	}
+	lessonTarget(cwd: string, revision: number, step: string, question: string): LessonTarget {
+		const work = this.work(cwd), card = work.cards[question], binding = this.runtime(cwd).capture({ owner: { kind: "work", workId: this.subject! }, operation: "assess", ...(card ? { cardIds: [card.id] } : {}) });
+		return { subject: this.subject!, task: work.selection, generation: this.generation, depth: lessonDepth(work.settings), planRevision: binding.planSnapshot?.revision, revision, step, question, binding, ...(card ? { guidance: guidanceVersion(card) } : {}) };
+	}
+	private uiIdle(ctx: ExtensionContext, binding: RequestBinding) { this.runtime(ctx.cwd).validate(binding); if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((run) => run.open) || this.queue.length) throw new Error("Finish or stop the current request before this learning action."); }
+	async nextReading(ctx: ExtensionContext, revision: number, step: string) {
+		const target = this.lessonTarget(ctx.cwd, revision, step, "reading"); this.uiIdle(ctx, target.binding);
+		const work = this.work(ctx.cwd); if (currentStep(journeyFor(work, target.task))?.id !== step) throw new Error("The reading step changed.");
+		await this.saveWork(ctx.cwd, readNext(work, target.task, revision), target.subject, target.binding); this.continueTeaching(ctx, target);
+	}
+	/** Submitting finishes the step: the result stays on the question card and the next step's cards are written straight away. */
+	async submitLessonAnswer(ctx: ExtensionContext, target: LessonTarget, choice: string) {
+		this.uiIdle(ctx, target.binding); const work = this.work(ctx.cwd, target.subject);
+		// Unlike a passed code check or a read step, the feedback is on this card, so the user stays to read it.
+		await this.saveWork(ctx.cwd, answerAndContinue(work, target.task, target.revision, target.step, target.question, choice), target.subject, target.binding); this.continueTeaching(ctx, target, false);
+	}
+	/** Answers saved before auto-continue (or a continue that failed to send) still need their explicit step finish. */
+	async continueLessonAnswer(ctx: ExtensionContext, target: LessonTarget) {
+		this.uiIdle(ctx, target.binding); const work = this.work(ctx.cwd, target.subject), journey = journeyFor(work, target.task);
+		if (currentStep(journey)?.id === target.step) await this.saveWork(ctx.cwd, continueAnswer(work, target.task, target.revision, target.step, target.question), target.subject, target.binding);
+		this.continueTeaching(ctx, target);
+	}
+	/** After a step finishes, the next step's cards are requested at once; a missed question comes back as a review step. */
+	continueTeaching(ctx: ExtensionContext, target: Pick<LessonTarget, "subject" | "task">, show = true) {
+		const journey = journeyFor(this.work(ctx.cwd, target.subject), target.task), step = currentStep(journey);
+		if (!journey || !step) { this.offerClosePlan?.(ctx); return; }
+		const n = journey.position + 1, what = step.expectation === "answer" ? "then its one question" : step.expectation === "code" ? "then the code the user writes, as guidance linked with action code" : "and nothing to check";
+		const text = step.review ? `Step ${n} reviews the question the user just missed. Read the saved answer and feedback, write one short card that repairs that misconception, then ask one fresh question on the same idea in a different scenario. Never repeat the missed question.`
+			// A request that stopped after saving the cards is finished, not re-taught: teach would add the same cards again.
+			: taught(step) ? `Finish step ${n}: ${step.title}. Its cards are already saved; do not teach them again. Add only ${step.expectation === "answer" ? "its one question" : "the code the user writes, as guidance linked with action code"}. Build on`
+			: `Write step ${n}: ${step.title}. Save its cards with pair_lesson action teach, ${what}. Build on what the user's earlier answers and code actually showed; results are evidence, not mastery.`;
+		this.dispatch(ctx, text, { key: "learn", place: "learn", label: "Learning" }, "guide", { subject: target.subject, task: target.task, write: true }, `Write step ${n}`);
+		if (show && journey.position > 0) this.showSteps?.(target.subject, target.task, step.id);
+	}
+	/** The learning source service owns file selection, reads and source/editor verification. */
+	async supplyFiles(cwd: string, run: Run) { return this.learningSources.supplyFiles(cwd, run); }
+	async lessonCode(ctx: ExtensionContext, target: LessonTarget, advance = false, signal?: AbortSignal) {
+		this.uiIdle(ctx, target.binding); signal?.throwIfAborted(); const connection = this.editor.connection;
+		const work = this.work(ctx.cwd, target.subject), journey = journeyFor(work, target.task), step = currentStep(journey);
+		if (journey?.revision !== target.revision || step?.id !== target.step || step.code?.card !== target.question) throw new Error("The captured code step changed.");
+		const card = codeGuidance(work, target.task, target.question), previous = step.code.attempts.at(-1);
+		if (advance) {
+			if (previous?.state !== "passed") throw new Error("A completed passing check is required for Next.");
+			const guard = await this.verifyLessonSource(ctx.cwd, previous.snapshot, connection); this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
+			await this.saveWork(ctx.cwd, nextCode(work, target.task, target.revision, target.step, previous.id), target.subject, target.binding, false, guard); this.continueTeaching(ctx, target); return;
+		}
+		const verdict = await this.learningSources.codeVerdict(ctx.cwd, step, card);
+		if (!verdict.ok) throw new Error(warning(verdict)); const guard = await this.verifyLessonSource(ctx.cwd, verdict.snapshot, connection); this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
+		const next = beginCode(work, target.task, target.revision, target.step, verdict.snapshot); await this.saveWork(ctx.cwd, next, target.subject, target.binding, false, guard);
+		// A lean request: the contract carries the card, answer key and saved files; the session's history is left out (see index.ts).
+		const saved = journeyFor(next, target.task)!, request = await this.newRun(ctx.cwd, "Check my changes.", { key: "learn", place: "learn", label: "Learning", card: card.id }, "feedback", { subject: target.subject, task: target.task, workCard: card.id, card: card.id }, target.binding);
+		request.codeCheck = { attempt: currentStep(saved)!.code!.attempts.at(-1)!.id, card, snapshot: verdict.snapshot, connection }; request.lesson = { revision: saved.revision, step: target.step }; this.send(request, "Check my changes");
+	}
+	async verifyLessonSource(cwd: string, snapshot: Snapshot, connection = this.editor.connection) { return this.learningSources.verifyLessonSource(cwd, snapshot, connection); }
+	async finishLessonCode(ctx: ExtensionContext, run: Run, aborted: boolean) {
+		if (!run.codeCheck || !run.binding || !run.scope.workId || !run.lesson?.step) return;
+		try { this.runtime(ctx.cwd).validate(run.binding, undefined, true); } catch { return; }
+		const check = run.codeCheck, work = this.work(ctx.cwd, run.scope.workId), journey = journeyFor(work, run.scope.task), step = currentStep(journey), attempt = step?.code?.attempts.at(-1);
+		if (!journey || step?.id !== run.lesson.step || attempt?.id !== check.attempt || attempt.state !== "checking") return;
+		let valid = !aborted && run.open && !run.controller.signal.aborted && this.canTeach(ctx.cwd, run) && journey.revision === run.lesson.revision && !!work.cards[check.card.id] && guidanceVersion(work.cards[check.card.id]) === attempt.guidance;
+		let publicationGuard: (() => void) | undefined;
+		if (valid) try { publicationGuard = await this.verifyLessonSource(ctx.cwd, check.snapshot, check.connection); } catch { valid = false; }
+		valid &&= !run.controller.signal.aborted && this.canTeach(ctx.cwd, run);
+		try {
+			const next = finishCode(work, run.scope.task, journey.revision, step.id, check.attempt, valid);
+			await this.saveWork(ctx.cwd, next, run.scope.workId, run, true, valid ? publicationGuard : undefined);
+			const saved = journeyFor(next, run.scope.task);
+			if (currentStep(saved)?.code?.attempts.at(-1)?.state === "passed") this.passed = { subject: run.scope.workId, task: run.scope.task, revision: saved!.revision, step: step.id, card: check.card.id };
+		} catch (error) { if (!this.refusal(ctx.cwd, run)) throw error; }
+	}
+	private passed?: { subject: string; task?: string; revision: number; step: string; card: string };
+	/** A passing check finishes its step once the check request has settled. If anything is busy, Next step stays available instead. */
+	async advancePassed(ctx: ExtensionContext) {
+		const passed = this.passed; this.passed = undefined;
+		if (!passed || passed.subject !== this.subject || this.work(ctx.cwd).selection !== passed.task) return;
+		try { await this.lessonCode(ctx, this.lessonTarget(ctx.cwd, passed.revision, passed.step, passed.card), true); } catch { /* The step keeps its explicit Next step. */ }
+	}
+	purposeFor(cwd: string, home: Home): Purpose {
+		const entry = this.entry(cwd); if (!entry || home.key === "talk") return "ordinary";
+		if (entry.kind === "plan") return entry.used || !entry.open ? "progress" : "plan";
+		// Asking about a card is discussion, never a change to the code, whoever drives.
+		if (home.place === "learn" || home.card) return "guide";
+		return this.settings(cwd).driver === "model" ? "work" : "guide";
+	}
+	scopeFor(cwd: string, home: Home, purpose: Purpose): Scope {
+		if (!this.subject || home.key === "talk") return {};
+		const entry = this.entry(cwd), work = entry?.kind === "work" ? store.workRecord(cwd, this.subject) : undefined;
+		const task = home.key.startsWith("task:") ? home.key.slice(5) : work ? store.contextTask(work.contexts[work.selectedContextId]) : undefined;
+		return { subject: this.subject, ...(work ? { workId: work.id, contextId: work.selectedContextId, ...(work.planId ? { planId: work.planId } : {}) } : { planId: this.subject }), ...(task ? { task } : {}), ...(purpose === "plan" ? { step: "discuss" } : {}), ...(home.card && work ? home.place === "work" ? { workCard: home.card } : { card: home.card } : {}) };
+	}
+	async newRun(cwd: string, text: string, home: Home, purpose = this.purposeFor(cwd, home), scope = this.scopeFor(cwd, home, purpose), captured?: RequestBinding): Promise<Run> {
+		let binding = captured; const entry = scope.subject ? store.entryOf(cwd, scope.subject) : undefined;
+		const addition = scope.step === "append" || !captured && home.key === "work" && !!entry && entry.kind === "work" && explicitAddition(text);
+		if (addition) {
+			const planId = entry?.kind === "plan" ? entry.id : entry?.planId;
+			if (!planId || !store.planRecord(cwd, planId).usedAt) throw new Error("Append needs this Work's used Plan; normal drafting retains discussion and approval.");
+			if (scope.appendRevision !== undefined && store.planRecord(cwd, planId).revision !== scope.appendRevision) throw new Error("The Plan changed while preparing additions. Make a fresh explicit addition request.");
+			purpose = "plan"; scope = { ...scope, planId, step: "append" };
+		}
+		if (entry) {
+			const runtime = this.runtime(cwd), work = entry.kind === "work" ? store.workRecord(cwd, entry.id) : undefined;
+			const operation = addition ? "append" : scope.route ? "progress" : purpose === "plan" ? "plan-draft" : purpose === "progress" || purpose === "ordinary" ? "progress" : home.place === "learn" ? purpose === "feedback" ? "assess" : "teach" : purpose === "feedback" ? "feedback" : purpose === "work" ? "implement" : "guide";
+			if (work) {
+				const context = work.contexts[work.selectedContextId]; scope = { ...scope, workId: work.id, contextId: context.id, ...(work.planId ? { planId: work.planId } : {}), task: store.contextTask(context) };
+				if (!binding && (operation === "implement" || operation === "guide")) {
+					const why = eligibility(work, { ...context, participates: true }, work.planId ? store.snapshot(cwd)?.plans[work.planId] : undefined, operation); if (why) throw new Error(why);
+					runtime.claim(work.id);
+					if (!context.participates) {
+						const planRevision = work.planId ? store.planRecord(cwd, work.planId).revision : undefined;
+						const receipt = await runtime.begin({ workId: work.id, revision: work.revision }, context.id);
+						const current = store.workRecord(cwd, work.id);
+						if (current.authorityEpoch !== receipt.value.authorityEpoch || current.selectedContextId !== context.id || (work.planId && store.planRecord(cwd, work.planId).revision !== planRevision)) throw new Error("The requested Work or Plan changed while starting. Make a fresh explicit request.");
+					}
+				}
+			} else scope = { ...scope, planId: entry.id };
+			binding ??= runtime.capture({ owner: work ? { kind: "work", workId: work.id } : { kind: "plan", planId: entry.id }, operation, taskId: scope.task, ...(scope.workCard ? { cardIds: [scope.workCard] } : {}) }); runtime.validate(binding);
+		}
+		if (!addition && purpose === "plan" && entry && !scope.task && !this.load(cwd, entry.id).tasks.length) scope = { ...scope, step: "outline" };
+		const originEntry = addition && this.subject !== entry?.id ? this.entry(cwd) : undefined;
+		const origin = originEntry ? this.runtime(cwd).capture({ owner: originEntry.kind === "work" ? { kind: "work", workId: originEntry.id } : { kind: "plan", planId: originEntry.id }, operation: "progress" }) : undefined;
+		const run = this.runs.create(purpose, text, structuredClone(scope), this.settings(cwd), binding?.planSnapshot?.revision); run.binding = binding; run.home = structuredClone(home); run.generation = this.generation;
+		if (addition) run.append = { originSubject: this.subject, ...(origin ? { origin } : {}), phase: "ready" };
+		if (binding) {
+			const targetOff = this.runtime(cwd).register(binding, run.controller, () => run.open), originOff = origin && this.runtime(cwd).register(origin, run.controller, () => run.open);
+			run.unregister = () => { targetOff(); originOff?.(); };
+		}
+		if (this.canTeach(cwd, run)) {
+			const work = this.work(cwd, run.scope.workId), journey = journeyFor(work, run.scope.task), step = currentStep(journey); run.lesson = { revision: journey?.revision ?? 0, step: step?.id };
+			if (purpose === "guide" && run.scope.card && step?.code?.card === run.scope.card) run.capture = await this.learningSources.capture(cwd, work, run.scope.task, step);
+			try { const memory = new LearningMemory().snapshot(); if (memory.enabled) { run.memory = memory; run.memoryTopic = [work.lesson?.goal, text, step?.title, ...(step?.cards ?? []).map((card) => `${card.title}\n${card.body}`), ...reasoningFor(work, run.scope.task).slice(-10).map((entry) => entry.text)].filter(Boolean).join("\n"); } } catch { /* Memory remains optional. */ }
+		}
+		return run;
+	}
+	route(home: Home, scope?: Scope) { const display = home.key !== "talk" && scope?.subject ? structuredClone(scope) : null; this.pi.appendEntry(ROUTE, { ...home, scope: display }); this.conversation.route(home); }
+	/** A Plan request that waited its turn starts on the Plan as it is now: the requests before it moved the Plan's revision with their
+	 * saves, which is no reason to refuse it. Only a change to its own task (or a deleted Plan) still makes it stale. */
+	private catchUp(run: Run): string | undefined {
+		const binding = run.binding, snapshot = binding?.planSnapshot;
+		if (!binding || !snapshot || binding.owner.kind !== "plan" || binding.operation !== "plan-draft") return;
+		const plan = store.snapshot(binding.canonicalRoot)?.plans[snapshot.planId];
+		if (!plan) return;
+		if (snapshot.taskId && !plan.tasks.some((task) => task.id === snapshot.taskId && taskHash(task) === snapshot.taskHash)) return `Task ${snapshot.taskId} changed while this request waited${run.scope.step === "approve" ? " to approve it" : ""}. Read it again${run.scope.step === "approve" ? " and approve it once more" : " and send the request again"}.`;
+		snapshot.revision = plan.revision; run.revision = plan.revision;
+	}
+	private send(run: Run, label: string) { const late = run.queued ? this.catchUp(run) : undefined; run.queued = false; const why = late ?? (run.binding ? this.refusal(run.binding.canonicalRoot, run) : undefined); if (why) { run.close(); throw new Error(why); } run.custom = true; this.route(run.home, run.scope); this.pi.sendMessage({ customType: ENTRY, content: run.text, display: true, details: { run: run.id, home: run.home, label } }, { triggerTurn: true }); this.changed(); }
+	private runtimeRoot() { return this.workspace!.store.root; }
+	dispatch(ctx: ExtensionContext, text: string, home: Home, purpose?: Purpose, scope?: Scope, label = text): void {
+		void this.newRun(ctx.cwd, text, home, purpose, scope).then((run) => {
+			const send = () => { try { this.send(run, label); } catch (error) { this.problem(error); } };
+			if (!ctx.isIdle() || this.runs.pending.filter((pending) => pending.open).length > 1 || this.queue.length) { run.queued = true; this.queue.push({ label, home, task: run.scope.task, approval: run.scope.step === "approve", run: send }); } else send(); this.changed();
+		}).catch(this.problem);
+	}
+	nextInput?: Run;
+	queueInput(text: string, run: Run, images?: import("@earendil-works/pi-ai").ImageContent[]) {
+		run.queued = true;
+		this.queue.push({ label: text, home: run.home, task: run.scope.task, run: () => { const why = this.catchUp(run) ?? (run.binding ? this.refusal(run.binding.canonicalRoot, run) : undefined); if (why) { run.close(); this.problem(why); return; } this.nextInput = run; this.pi.sendUserMessage(images?.length ? [{ type: "text", text }, ...images] : text, { expandPromptTemplates: true }); } }); this.changed();
+	}
+	async delivered(ctx: ExtensionContext, run: Run) {
+		const why = this.refusal(ctx.cwd, run); if (why) { run.close(); this.problem(why); return; }
+		if (run.append) { this.changed(); return; }
+		if ((run.purpose === "work" || run.purpose === "guide") && run.scope.workId && !run.scope.route) {
+			await this.progress(ctx.cwd, run, () => start()); const title = this.entry(ctx.cwd)?.title; if (title && (!this.pi.getSessionName() || this.pi.getSessionName() === this.named)) { this.pi.setSessionName(title); this.named = title; this.persist(); }
+		}
+		if (run.binding?.owner.kind === "work") await this.runtime(ctx.cwd).local(run.binding, { sessionProvenance: [{ sessionId: ctx.sessionManager.getSessionId(), contextId: run.binding.contextId! }] }, run.controller);
+		this.claimFacts(run);
+		this.changed();
+	}
+	/** What moved on since Pair last looked goes to the first request back in that Work, once; its brief is written before delivery. */
+	claimFacts(run: Run) { const returned = this.returned; if (returned && returned.subject === run.scope.workId && returned.contextId === run.scope.contextId) { run.facts = returned.facts; this.returned = undefined; } }
+	/** Check my changes in one lean request: the card, its answer key, earlier feedback, what was said on the card since, and the saved files. */
+	private checkContext(work: Work, run: Run): Check | undefined {
+		const check = run.codeCheck!, step = journeyFor(work, run.scope.task)?.steps.find((item) => item.code?.attempts.some((attempt) => attempt.id === check.attempt));
+		if (!step?.code) return undefined;
+		const before = step.code.attempts.slice(0, step.code.attempts.findIndex((attempt) => attempt.id === check.attempt)).filter((attempt) => attempt.result);
+		const last = before.at(-1), since = last ? work.history?.find((entry) => entry.id === `${last.id}:result`)?.time ?? 0 : 0;
+		const said = (work.history ?? []).filter((entry) => entry.channel === "learn" && entry.task === run.scope.task && entry.card === check.card.id && !entry.check && entry.kind === "message" && entry.time > since && entry.text.trim())
+			.slice(-6).map((entry) => `${entry.who === "You" ? "User" : "You"}: ${entry.text.trim().slice(0, 800)}`);
+		const at = `${check.card.path}:${check.card.start_line}${check.card.end_line !== check.card.start_line ? `-${check.card.end_line}` : ""}`;
+		return { step: step.title, card: check.card.text, at, ...(step.code.expect ? { expect: step.code.expect } : {}), files: codeSources(check.card, check.snapshot), earlier: before.slice(-2).map((attempt) => attempt.result!.feedback), said };
+	}
+	/** What this request knows. The saved dialogue comes only when the session has not seen this conversation yet (`history`); after that the
+	 * session holds it and a short index of the task's cards keeps them current. */
+	contextFor(cwd: string, run: Run, history = true): Context {
+		const why = this.refusal(cwd, run); if (why) return { facts: [why] };
+		const work = run.scope.workId ? this.work(cwd, run.scope.workId, run.scope.contextId) : undefined, card = run.scope.workCard && work?.cards[run.scope.workCard];
+		const check = run.codeCheck && run.purpose === "feedback" && work ? this.checkContext(work, run) : undefined; if (check) return { check };
+		const talk = work && (run.home.key === "work" || run.home.key === "learn") ? run.home.key : undefined;
+		const cards = talk ? Object.values(work!.cards).filter((item) => item.task === run.scope.task).map((item) => `${item.id} · ${item.kind} · ${item.path}:${item.start_line} · ${item.done ? "done" : "open"}`) : [];
+		const said = history ? saved.recent(this.messages(cwd, run)) : "";
+		const context: Context = { facts: run.facts, ...(said ? { history: said } : {}), ...(cards.length ? { cards } : {}), ...(run.codeCheck ? { card: { id: run.codeCheck.card.id, text: run.codeCheck.card.text, code: JSON.stringify(run.codeCheck.snapshot) } } : run.feedback ? { card: { id: run.feedback.cards.map((card) => card.id).join(", "), text: run.feedback.cards.map((card) => card.text).join("\n"), code: JSON.stringify(run.feedback.snapshot) } } : card ? { card: { id: card.id, text: card.text, code: "The saved location is context, not current source proof." } } : {}) };
+		if (work?.origin) {
+			context.intent = work.origin.record.intent; context.objectives = work.origin.record.learningGoals.filter((goal) => goal.status === "active").map(({ text, origin }) => ({ text, origin }));
+			const local = work.origin.record.contexts[work.origin.contextId];
+			if (!run.scope.route && local?.focus) context.route = { focus: local.focus, targets: local.targets };
+		}
+		if (work?.lesson && run.home.key === "learn") { context.goal = work.lesson.goal; if (this.canTeach(cwd, run)) { const journey = journeyFor(work, run.scope.task), about = run.scope.card ? stepOfCard(journey, run.scope.card) : -1;
+			// Full cards for the current step and the one a card conversation is about; titles for the rest, which the model wrote earlier.
+			context.lesson = { checked: !!lessonDepth(run.settings) || work.lesson.depth === "deep", journey: viewJourney(journey, journey ? [journey.position, ...(about >= 0 ? [about] : [])] : []), evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })), ...(run.memory ? { memoryEvidence: memoryEvidence(work, run.scope.task).slice(-10).map(({ id, kind, outcome, observedAt }) => ({ id, kind, outcome, observedAt })) } : {}), ...(run.memoryRecall ? { memoryRecall: structuredClone(run.memoryRecall) } : {}) }; } }
+		if (run.files?.length) context.files = run.files;
+		if (run.capture && work) context.capture = "why" in run.capture ? { why: run.capture.why } : { ...(currentStep(journeyFor(work, run.scope.task))?.code?.expect ? { expect: currentStep(journeyFor(work, run.scope.task))!.code!.expect } : {}), files: codeSources(run.capture.card, run.capture.snapshot) };
+		if (!run.scope.planId) return context;
+		const plan = this.load(cwd, run.scope.planId), task = run.scope.task ? findTask(plan, run.scope.task) : undefined;
+		return { ...context, goal: context.intent || context.objectives?.length ? context.goal ?? plan.goal : plan.goal, ...(task ? { task: { id: task.id, name: task.name, text: taskText(task) } } : {}), others: plan.tasks.filter((other) => other !== task).map((other) => `${other.id}: ${other.name} (${stateOf(other)})`) };
+	}
+	/** A conversation's saved messages: the Work's, by mode and task, or the Plan's, whole or one task's. */
+	messages(cwd: string, run: Run, mode?: "work" | "learn", task = run.scope.task): saved.Message[] {
+		if (run.scope.workId) {
+			const record = store.workRecord(cwd, run.scope.workId), context = task === run.scope.task ? run.scope.contextId : Object.values(record.contexts).find((item) => item.binding.kind === "plan-task" && item.binding.taskId === task)?.id;
+			if (task !== run.scope.task && !context) return [];
+			const channel = mode ?? (run.home.key === "learn" ? "learn" : "work");
+			return historyFor(this.work(cwd, run.scope.workId, context), channel, task).filter((entry) => entry.kind !== "card" && !entry.probe).map((entry) => ({ who: entry.who, text: entry.text, time: entry.time,
+				...(entry.action ? { action: true as const } : {}), ...(entry.step ? { step: entry.step } : {}), ...(entry.card ? { card: entry.card } : {}), ...(entry.workCard ? { workCard: entry.workCard } : {}) }));
+		}
+		const plan = planHome(run.home.key);
+		if (!run.scope.planId || !plan) return [];
+		return store.planTalk(cwd, run.scope.planId, mode ? task : plan.task).map((entry) => ({ who: entry.who, text: entry.text, time: entry.time, ...(entry.action ? { action: true as const } : {}) }));
+	}
+	/** pair_read: saved conversation, a whole step, or a whole card, on request. Read-only. */
+	readSaved(cwd: string, run: Run, ask: { what: "messages" | "step" | "card"; before?: number; step?: number; id?: string; task?: string; mode?: "work" | "learn" }): string {
+		const task = ask.task ?? run.scope.task;
+		if (ask.what === "messages") return saved.page(this.messages(cwd, run, ask.mode ?? (ask.task === undefined ? undefined : run.home.key === "learn" ? "learn" : "work"), task), ask.before);
+		if (!run.scope.workId) throw new Error("Steps and cards belong to a Work; this request has none.");
+		const record = store.workRecord(cwd, run.scope.workId), context = task === run.scope.task ? run.scope.contextId : Object.values(record.contexts).find((item) => item.binding.kind === "plan-task" && item.binding.taskId === task)?.id;
+		if (task !== run.scope.task && !context) return `Task ${task} has nothing saved in this Work yet.`;
+		const work = this.work(cwd, run.scope.workId, context), journey = journeyFor(work, task), messages = this.messages(cwd, run, "learn", task);
+		if (ask.what === "card") { if (!ask.id) throw new Error("Name the card id."); return saved.cardText(work, journey, ask.id, [...messages, ...this.messages(cwd, run, "work", task)]); }
+		if (!journey) return "This task has no learning path yet.";
+		return saved.stepText(work, journey, (ask.step ?? journey.position + 1) - 1, messages);
+	}
+	async progress(cwd: string, run: Run, change: (value: Work["progress"][string]) => Work["progress"][string]) {
+		if (!run.scope.workId) return; const work = this.work(cwd, run.scope.workId), key = run.scope.task ?? store.WORK_TASK;
+		await this.saveWork(cwd, { ...work, progress: { ...work.progress, [key]: change(work.progress[key] ?? {}) } }, run.scope.workId, run);
+	}
+	label(cwd: string, task = this.selectedTask(cwd)) {
+		if (!this.subject || this.entry(cwd)?.kind === "plan") return;
+		const work = this.work(cwd), running = this.runs.serving;
+		return labelOf({ progress: work.progress[task?.id ?? store.WORK_TASK] ?? {}, completed: task?.done ?? this.entry(cwd)?.status === "finished", running: !!running?.open && running.scope.workId === this.subject && running.scope.contextId === work.origin?.contextId });
+	}
+	async settled(ctx: ExtensionContext, aborted: boolean): Promise<{ run: Run; end: End } | undefined> {
+		const run = this.runs.serving; if (!run) { this.runs.settle(false); return; }
+		const end = classifyEnd({ aborted, report: run.report?.status, changes: !!run.slice?.after.size });
+		try {
+			if (run.open && !this.refusal(ctx.cwd, run) && run.scope.workId) {
+				if (run.feedback) await this.changeWork(ctx.cwd, run.scope.workId, (work) => { let next: Work = work; for (const card of run.feedback!.cards) if (work.cards[card.id] && shouldAdvance({ aborted, cardUpdated: run.cardsUpdated.has(card.id) })) next = { ...next, cards: advanceBaselines(next.cards, card.id, Object.fromEntries(relevantFiles(card).map((path) => [path, run.feedback!.snapshot[path]]))) }; return next; }, () => !this.refusal(ctx.cwd, run), run);
+				if (run.purpose === "work" || run.purpose === "guide") await this.progress(ctx.cwd, run, (current) => settle(current, end));
+			}
+			if (run.scope.workId && run.scope.contextId && (run.slice?.after.size || run.report && run.home.key === "work" && !run.scope.workCard)) {
+				const batches = this.reviewBatches(ctx.cwd, run.scope.workId, run.scope.contextId);
+				keepReview(batches, run, end !== "ready");
+				const batch = batches.at(-1)!;
+				try {
+					if (!run.binding) throw new Error("The review has no captured Work owner.");
+					const runtime = this.runtime(ctx.cwd), review = saveReview(ctx.cwd, batch, run.scope.contextId);
+					const receipt = await runtime.guard(() => runtime.validate(run.binding!, run.controller, true),
+						(store) => store.saveReview(run.scope.workId!, review, batch.receipt ? fingerprint(batch.receipt) : null));
+					batch.receipt = receipt.value;
+				} catch (error) { ctx.ui.notify(`Review snapshots remain available only in this session: ${String(error)}`, "warning"); }
+			}
+		} finally { this.runs.settle(false); run.unregister?.(); this.changed(); }
+		return { run, end };
+	}
+	next(ctx: ExtensionContext) { const generation = this.generation; setTimeout(() => { try { if (generation === this.generation && ctx.isIdle()) this.queue.next()?.run(); } catch (error) { this.problem(error); } }, 0); }
+	async returnCheck(ctx: ExtensionContext) {
+		const subject = this.subject, generation = this.generation; if (!subject || this.entry(ctx.cwd)?.kind !== "work") return;
+		try { const work = this.work(ctx.cwd), contextId = work.origin!.contextId; if (!Object.keys(work.tracked).length) return; const files = projectFiles(ctx.cwd), report = await compareTracked(work.tracked, { stat: files.stat, modified: (paths) => this.editor.modified(paths) }), facts = factsOf(report), seen = await record(report.changed, files); if (!facts.length || generation !== this.generation) return; this.returned = { subject, contextId, facts, seen, missing: report.missing }; ctx.ui.notify(`Since Pair last worked here: ${facts.join("; ")}.`, "info"); } catch (error) { if (generation === this.generation) this.problem(error); }
+	}
+	async ask(ctx: ExtensionContext, questions: Question[], signal: AbortSignal, title: string, home = this.runs.serving?.home ?? TALK): Promise<Answers> { if (this.askInView && this.on && ctx.mode === "tui") return this.askInView(questions, signal, title, home); return ctx.mode === "tui" ? askTabs(ctx.ui, questions, signal, title) : askEach(ctx.ui, questions, signal, title); }
+	requireSavedPlan(subject = this.subject!) { const root = this.workspace?.store.root; if (!root) return Promise.resolve(); return this.editor.requireSaved([relative(root, this.file(root, subject)), relative(root, store.planMarkdown(root, subject))], "The authoritative workspace and generated Plan projection"); }
+	/** Cards the user has read in the open Work. */
+	readCards(cwd: string): Set<string> {
+		const id = this.subject; if (!id || this.entry(cwd)?.kind !== "work") return new Set();
+		return new Set([...store.readCards(cwd, id), ...this.reading.get(id) ?? []]);
+	}
+	/** Cards marked read whose save is still on its way, so the next frame already counts them. */
+	private reading = new Map<string, Set<string>>();
+	/** Marks cards read in the open Work; saving them never touches the Work itself. */
+	markRead(cwd: string, ids: string[]) {
+		const id = this.subject; if (!id || this.entry(cwd)?.kind !== "work") return;
+		const known = this.readCards(cwd), fresh = ids.filter((card) => !known.has(card)); if (!fresh.length) return;
+		const pending = this.reading.get(id) ?? new Set<string>(); for (const card of fresh) pending.add(card); this.reading.set(id, pending);
+		const settle = () => { for (const card of fresh) pending.delete(card); if (!pending.size && this.reading.get(id) === pending) this.reading.delete(id); };
+		void this.runtime(cwd).markRead(id, fresh).then(() => { settle(); this.changed(); }, settle);
+	}
+	async showCard(ctx: ExtensionContext, id: string) { const card = this.work(ctx.cwd).cards[id]; if (!card) throw new Error("This card is no longer here."); await this.showRange({ path: card.path, start_line: card.start_line, end_line: card.end_line }); }
+	/** Highlights code in a temporary editor buffer that goes away when the highlight moves on. */
+	async showRange(range: Range) { const connected = await this.editor.connection; if (!connected?.capabilities.has("show")) throw new Error("No editor is connected to highlight this card."); const { show } = await import("../integrations/editor/adapter.ts"); await show(connected.send, [range], connected.signal); }
+	/** Edit file: opens the file for real, so it stays open after highlights move on. */
+	/** Edit file: the editor opens the real file with the cursor at the start of the range, and the highlight ends. */
+	async editAt(range: Range) {
+		const connected = await this.editor.require("open_location"), { openLocation, clear } = await import("../integrations/editor/adapter.ts");
+		await openLocation(connected.send, range, connected.signal);
+		if (connected.capabilities.has("clear")) await clear(connected.send, { all: true }, connected.signal);
+	}
+	async clearHighlight() { const connected = await this.editor.connection; if (connected?.capabilities.has("clear")) await clear(connected.send, { all: true }, connected.signal); }
+	async markDone(ctx: ExtensionContext, id: string, done: boolean, signal: AbortSignal) { signal.throwIfAborted(); const work = this.work(ctx.cwd), binding = this.runtime(ctx.cwd).capture({ owner: { kind: "work", workId: this.subject! }, operation: "feedback", cardIds: [id] }); await this.saveWork(ctx.cwd, { ...work, cards: setDone(work.cards, id, done) }, this.subject, binding); }
+	async dismissCard(_ctx: ExtensionContext, _id: string, signal: AbortSignal) { signal.throwIfAborted(); throw new Error("Scoped card dismissal is not enabled yet; saved learning evidence must not be orphaned. You can mark the card done."); }
+	async checkCards(ctx: ExtensionContext, ids?: string[], signal = new AbortController().signal) {
+		if (this.checking || !ctx.isIdle() || !this.subject) throw new Error("Choose an idle Work before checking changes.");
+		const subject = this.subject, work = this.work(ctx.cwd), cards = (ids ?? openGuidance(Object.values(work.cards)).map((card) => card.id)).map((id) => { const card = work.cards[id]; if (!card || card.kind !== "guidance") throw new Error("There is no owned guidance card to check."); return card; });
+		if (!cards.length) throw new Error("There is no open guidance to check."); const task = work.selection, journey = journeyFor(work, task), step = currentStep(journey);
+		if (cards.length === 1 && step?.code?.card === cards[0].id && this.lessonOpen(ctx.cwd, subject, task)) return this.lessonCode(ctx, this.lessonTarget(ctx.cwd, journey!.revision, step.id, cards[0].id), false, signal);
+		const binding = this.runtime(ctx.cwd).capture({ owner: { kind: "work", workId: subject }, operation: "feedback", cardIds: cards.map((card) => card.id) }); this.checking = true;
+		try { await this.editor.require("buffer_state"); const paths = [...new Set(cards.flatMap(relevantFiles))], verdict = await checkFeedback(paths, {}, { modified: (paths) => this.editor.modified(paths), read: projectFiles(ctx.cwd).read }); if (!verdict.ok) throw new Error(warning(verdict)); signal.throwIfAborted(); this.uiIdle(ctx, binding); const changed = cards.filter((card) => relevantFiles(card).some((path) => !Object.hasOwn(card.baselines ?? {}, path) || card.baselines![path] !== verdict.snapshot[path].digest)); if (!changed.length) throw new Error("No saved source changes found."); const home: Home = { key: "work", place: "work", label: "Work" }, run = await this.newRun(ctx.cwd, "Check only the identified saved snapshots against the guidance; do not implement.", home, "feedback", { subject, task, ...(changed.length === 1 ? { workCard: changed[0].id } : {}) }, binding); run.feedback = { cards: changed, snapshot: verdict.snapshot }; this.send(run, "Check my changes"); } finally { this.checking = false; }
+	}
+}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultSettings } from "../src/core/settings.ts";
-import { Runs, type Run } from "../src/run.ts";
+import { defaultSettings } from "../src/core/work/profile.ts";
+import { Runs, type Run } from "../src/app/requests/run.ts";
 import { refusal } from "../src/permissions/authority.ts";
 
 const settings = defaultSettings();

@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { paletteFor } from "../src/view/palette.ts";
-import { painter } from "../src/view/paint.ts";
-import { reviewText } from "../src/view/review-text.ts";
-import { WorkspaceStore } from "../src/core/workspace-store.ts";
+import { paletteFor } from "../src/view/theme/palette.ts";
+import { painter } from "../src/view/theme/paint.ts";
+import { reviewText } from "../src/view/components/review/text.ts";
+import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
-import * as store from "../src/core/runtime-store.ts";
-import { findTask, writeTask } from "../src/core/plan.ts";
+import * as store from "../src/app/workspace.ts";
+import { findTask, writeTask } from "../src/core/plans/plan.ts";
 
 test("the native prompt owns focus and destination cues, not the Pair footer", async (t) => {
 	const h = await harness(t, { seed: false }); h.key("π");

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { addTasks, approveTask, completeTask, writeTask } from "../src/core/plan.ts";
+import { addTasks, approveTask, completeTask, writeTask } from "../src/core/plans/plan.ts";
 import { savePlan } from "./fixtures/records.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 

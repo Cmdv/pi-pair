@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendHistory, dismissThread } from "../src/core/history.ts";
-import { sha256 } from "../src/core/hash.ts";
-import { currentStep, journeyFor, planPath, teachStep } from "../src/core/lesson.ts";
-import { beginCode, finishCode, linkCode, nextCode, recordCode } from "../src/core/lesson-code.ts";
-import { addCard, codeChunk, setDone, updateCard } from "../src/core/cards.ts";
-import { defaultSettings } from "../src/core/settings.ts";
-import { checkWork, emptyWork, type Work } from "../src/core/work.ts";
+import { appendHistory, dismissThread } from "../src/core/work/history.ts";
+import { sha256 } from "../src/core/files/hash.ts";
+import { currentStep, journeyFor, planPath, teachStep } from "../src/core/learning/lesson.ts";
+import { beginCode, finishCode, linkCode, nextCode, recordCode } from "../src/core/learning/code.ts";
+import { addCard, codeChunk, setDone, updateCard } from "../src/core/work/cards.ts";
+import { defaultSettings } from "../src/core/work/profile.ts";
+import { checkWork, emptyWork, type Work } from "../src/core/work/work.ts";
 const snapshot = (text: string) => ({ "a.txt": { digest: sha256(Buffer.from(text)), text } });
 function setup() {
 	let work: Work = { ...emptyWork({ ...defaultSettings(), driver: "user", learning: "deep" }), lesson: { goal: "Apply the distinction", depth: "deep" } };

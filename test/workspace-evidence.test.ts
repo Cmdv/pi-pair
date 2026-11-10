@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { defaultProfile } from "../src/core/settings.ts";
-import { checkWorkspace, emptyWorkspace, fingerprint, InvalidWorkspace, localEvidence, parseWorkspace, type ScopedHistory, type WorkRecord, type Workspace } from "../src/core/workspace-model.ts";
-import { StaleWorkspaceWrite } from "../src/core/workspace-store.ts";
+import { defaultProfile } from "../src/core/work/profile.ts";
+import { checkWorkspace, emptyWorkspace, fingerprint, InvalidWorkspace, localEvidence, parseWorkspace, type ScopedHistory, type WorkRecord, type Workspace } from "../src/core/storage/model.ts";
+import { StaleWorkspaceWrite } from "../src/core/storage/workspace-store.ts";
 import { fixture, linked, planToken, richEvidence, scope, workToken } from "./workspace-fixtures.ts";
 
 async function populated(t: Parameters<typeof fixture>[0]) {

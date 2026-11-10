@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { promptOptionAsMeta, startPairTerminal } from "../editors/vscode/src/launch.ts";
 import { connectBridge } from "../protocol/bridge.ts";
-import { handshake } from "../src/adapter.ts";
+import { handshake } from "../src/integrations/editor/adapter.ts";
 import { piExecutable } from "./fixtures/pi-executable.ts";
 import { presentationHost } from "./fixtures/vscode-presentation.ts";
 

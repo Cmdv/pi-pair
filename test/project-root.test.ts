@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { resolveProjectRoot } from "../src/core/project-root.ts";
+import { resolveProjectRoot } from "../src/core/projects/root.ts";
 
 test("project roots follow Git markers and remembered directory ancestors", (t) => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "pair-project-root-")));

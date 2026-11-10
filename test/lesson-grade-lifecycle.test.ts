@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { planPath, questionStep, teachStep } from "../src/core/lesson.ts";
-import { memoryEvidence } from "../src/core/lesson-memory.ts";
-import type { WorkView } from "../src/core/runtime-store.ts";
+import { planPath, questionStep, teachStep } from "../src/core/learning/lesson.ts";
+import { memoryEvidence } from "../src/core/memory/evidence.ts";
+import type { WorkView } from "../src/app/workspace.ts";
 import { learning, prepare, submit, sibling, draft, call, KEY, until } from "./fixtures/learning.ts";
 for (const driver of ["user", "model"] as const) test(`${driver}: hidden saved choices, explicit submission, real evidence and one automatic step finish`, async (t) => {
 	const e = await learning(t, { driver }), { h } = e, b = await sibling(e, driver === "user" ? "model" : "user"); await prepare(e, "answer", false);

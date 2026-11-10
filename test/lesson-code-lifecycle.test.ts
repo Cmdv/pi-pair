@@ -4,12 +4,12 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { dirtyFiles } from "../src/core/changed.ts";
-import { UNCERTAINTY_GUIDANCE } from "../src/ask.ts";
-import { memoryEvidence } from "../src/core/lesson-memory.ts";
-import { planPath, reasoningFor, teachStep } from "../src/core/lesson.ts";
-import { updateCard } from "../src/core/cards.ts";
-import type { WorkView } from "../src/core/runtime-store.ts";
+import { dirtyFiles } from "../src/core/files/changed.ts";
+import { UNCERTAINTY_GUIDANCE } from "../src/integrations/pi/ask.ts";
+import { memoryEvidence } from "../src/core/memory/evidence.ts";
+import { planPath, reasoningFor, teachStep } from "../src/core/learning/lesson.ts";
+import { updateCard } from "../src/core/work/cards.ts";
+import type { WorkView } from "../src/app/workspace.ts";
 import { learning, prepare, sibling, assess, held, call, until, deferred, draft } from "./fixtures/learning.ts";
 for (const driver of ["user", "model"] as const) test(`${driver}: a source pass settles only into its Work, stays unknown-authored, and finishes the step once settled`, async (t) => {
 	const e = await learning(t, { driver, editor: true }), { h } = e, b = await sibling(e); await prepare(e, "code"); const note = structuredClone(Object.values(e.work().cards)[0]);

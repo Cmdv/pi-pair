@@ -5,7 +5,7 @@ import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { getEditorTheme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { KeybindingsManager } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
 import { CompactionStatusIndicator, RetryStatusIndicator, WorkingStatusIndicator } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/status-indicator.js";
-import { pairPrompt } from "../src/view/prompt.ts";
+import { pairPrompt } from "../src/integrations/pi/prompt.ts";
 import { call, harness, until } from "./fixtures/shell.ts";
 
 const spinner = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/;

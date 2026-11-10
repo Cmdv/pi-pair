@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { ObservationDraft } from "../src/core/memory.ts";
-import { memoryEvidence } from "../src/core/lesson-memory.ts";
+import type { ObservationDraft } from "../src/core/memory/memory.ts";
+import { memoryEvidence } from "../src/core/memory/evidence.ts";
 import { learning, choose, call, deferred } from "./fixtures/learning.ts";
 import { textOf } from "./fixtures/shell.ts";
 const query = { concept: "Bindings", context: "Assignment" };

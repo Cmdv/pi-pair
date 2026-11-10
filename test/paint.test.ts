@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, Input, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { painter } from "../src/view/paint.ts";
+import { painter } from "../src/view/theme/paint.ts";
 
 test("filled surfaces preserve native input cursor markers instead of printing their payload", () => {
 	for (const appearance of ["dark", "light"]) {

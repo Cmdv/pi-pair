@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { changedSpan, changedSpans, changes, reviewChanges, checkWrite, openSlice, recordWrite } from "../src/effects.ts";
+import { changedSpan, changedSpans, changes, reviewChanges, checkWrite, openSlice, recordWrite } from "../src/app/source-effects.ts";
 
 import { landing } from "../src/permissions/path/target.ts";
 

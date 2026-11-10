@@ -1,10 +1,10 @@
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, type Editor, type TUI, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { painter, safeText, fitTo, wrap, spread } from "../view/paint.ts";
-import { Sheet, diff } from "../view/shared.ts";
-import { contentViewport, modalBox, modalViewport, scrollViewport, viewportState } from "../view/modal-frame.ts";
-import { Scrollbar } from "../view/scrollbar.ts";
-import { inputField, textEditor } from "../view/text-input.ts";
+import { painter, safeText, fitTo, wrap, spread } from "../view/theme/paint.ts";
+import { Sheet, diff } from "../view/components/sheet.ts";
+import { contentViewport, modalBox, modalViewport, scrollViewport, viewportState } from "../view/components/modal-frame.ts";
+import { Scrollbar } from "../view/shell/scrollbar.ts";
+import { inputField, textEditor } from "../view/components/text-input.ts";
 import type { Analysis, Check } from "./analyze.ts";
 import type { Proposal } from "./proposal.ts";
 import type { UnifiedPermissionConfig } from "./config/config-loader.ts";

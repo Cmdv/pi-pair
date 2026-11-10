@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { MEMORY_RECALL_GUIDANCE, recallObservations } from "../src/core/memory-recall.ts";
-import type { Observation } from "../src/core/memory.ts";
-import { contract } from "../src/prompt.ts";
-import { Run } from "../src/run.ts";
-import { defaultSettings } from "../src/core/settings.ts";
+import { MEMORY_RECALL_GUIDANCE, recallObservations } from "../src/core/memory/recall.ts";
+import type { Observation } from "../src/core/memory/memory.ts";
+import { contract } from "../src/app/requests/prompt.ts";
+import { Run } from "../src/app/requests/run.ts";
+import { defaultSettings } from "../src/core/work/profile.ts";
 const query = { concept: "Bindings", context: "Assignment" }, topic = "Bindings: distinguish assignment and mutation";
 const observation = (n = 1, change: Partial<Observation> = {}): Observation => ({ id: randomUUID(), concept: "Bindings", context: "Assignment", summary: "Distinguished rebinding from mutation.", kind: "reasoning", outcome: "demonstrated", assistance: "unknown", observedAt: new Date(n).toISOString(), recordedAt: new Date(n + 10).toISOString(), source: { lesson: "a".repeat(64), evidence: "b".repeat(64) }, ...change });
 

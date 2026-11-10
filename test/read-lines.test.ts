@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createReadToolDefinition } from "@earendil-works/pi-coding-agent";
-import { lineCount, withLineCount } from "../src/lines.ts";
+import { lineCount, withLineCount } from "../src/integrations/pi/tool-lines.ts";
 
 const numbered = (count: number, width = 0) => Array.from({ length: count }, (_, i) => `line ${i + 1}`.padEnd(width, "x")).join("\n");
 const dir = (t: { after: (fn: () => void) => void }) => {

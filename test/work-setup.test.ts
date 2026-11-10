@@ -1,9 +1,9 @@
 /** One Work draft, explicit creation and a separate first request, using the real Pi renderer. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { defaultProfile } from "../src/core/settings.ts";
-import * as store from "../src/core/runtime-store.ts";
-import { suggestedGoals, MAX_SETUP_GOALS } from "../src/core/work-setup.ts";
+import { defaultProfile } from "../src/core/work/profile.ts";
+import * as store from "../src/app/workspace.ts";
+import { suggestedGoals, MAX_SETUP_GOALS } from "../src/core/work/setup.ts";
 import { task } from "./workspace-fixtures.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 import { privateMemory } from "./fixtures/learning.ts";

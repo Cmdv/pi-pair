@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { LearningMemory, type ObservationDraft } from "../src/core/memory.ts";
+import { LearningMemory, type ObservationDraft } from "../src/core/memory/memory.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
