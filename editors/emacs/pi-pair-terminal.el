@@ -137,24 +137,28 @@ once which function made it."
   (unless (buffer-live-p pi-pair-terminal--source) (user-error "The source buffer is no longer available"))
   (pop-to-buffer pi-pair-terminal--source))
 
-(defun pi-pair-terminal--project-launch (directory)
-  "Launch DIRECTORY after the old terminal exits; offer an explicit retry on failure."
+(defun pi-pair-terminal--project-launch (directory &optional handoff origin)
+  "Launch DIRECTORY after the old terminal exits, retaining HANDOFF on failure."
   (condition-case err
       (pi-pair directory)
     (error
+     (when (buffer-live-p origin)
+       (with-current-buffer origin (setq pi-pair-terminal--handoff handoff)))
      (when (yes-or-no-p (format "Pi Pair could not open %s: %s. Retry? " directory (error-message-string err)))
-       (pi-pair-terminal--project-launch directory)))))
+       (when (buffer-live-p origin) (with-current-buffer origin (setq pi-pair-terminal--handoff nil)))
+       (pi-pair-terminal--project-launch directory handoff origin)))))
 
 (defun pi-pair-terminal--project-exited (buffer _event)
-  "Consume an unexpired handoff only when its own Ghostel process exits."
+  "Launch an unexpired handoff only when its own Ghostel process exits."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (let ((handoff pi-pair-terminal--handoff))
-        (setq pi-pair-terminal--handoff nil)
         (when handoff
           (if (< (float-time) (nth 2 handoff))
-              (run-at-time 0 nil #'pi-pair-terminal--project-launch (nth 1 handoff))
-            (message "Pi Pair handoff expired; open %s manually with M-x pi-pair" (nth 1 handoff))))))))
+              (progn
+                (setq pi-pair-terminal--handoff nil)
+                (run-at-time 0 nil #'pi-pair-terminal--project-launch (nth 1 handoff) handoff buffer))
+            (message "Pi Pair project switch expired")))))))
 
 (defun pi-pair-terminal--project-prepare (id directory)
   "Preflight and arm a one-shot launch in DIRECTORY for this terminal."
@@ -171,13 +175,15 @@ once which function made it."
 
 (defun pi-pair-terminal--project-request (method args)
   (let ((id (pi-pair-bridge--get args 'id)))
-    (if (equal method "project_prepare")
-        (progn
-          (unless (pi-pair-bridge--object-p args '(id directory)) (error "Invalid project handoff"))
-          (pi-pair-terminal--project-prepare id (pi-pair-bridge--get args 'directory)))
+    (cond
+     ((equal method "project_prepare")
+      (unless (pi-pair-bridge--object-p args '(id directory)) (error "Invalid project handoff"))
+      (pi-pair-terminal--project-prepare id (pi-pair-bridge--get args 'directory))
+      '((ok . t)))
+     (t
       (unless (and (pi-pair-bridge--object-p args '(id)) (stringp id)) (error "Invalid project cancellation"))
-      (when (equal id (car-safe pi-pair-terminal--handoff)) (setq pi-pair-terminal--handoff nil)))
-    '((ok . t))))
+      (when (equal id (car-safe pi-pair-terminal--handoff)) (setq pi-pair-terminal--handoff nil))
+      '((ok . t))))))
 
 (defun pi-pair-terminal--stop ()
   (pi-pair-terminal--focus nil)
@@ -241,7 +247,8 @@ only displays source, snapshots and unsaved-buffer state."
           (setq buffer (generate-new-buffer (format "*Pair %s*" (file-name-nondirectory (directory-file-name root)))))
           (setq bridge (pi-pair-bridge-start root buffer))
           (setq environment (pi-pair-terminal--environment environment bridge))
-          (with-current-buffer buffer (setq default-directory root))
+          (with-current-buffer buffer
+            (setq default-directory root))
           (pop-to-buffer buffer)
           (with-current-buffer buffer
             (let ((process-environment environment))

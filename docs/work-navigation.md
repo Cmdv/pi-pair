@@ -14,14 +14,20 @@ once, not once per Work. Within a Plan, linked Work rows lead to those records;
 **Start another work item** reuses setup without consuming or renaming the Plan.
 The ordinary one-Work flow uses **Start work**.
 
-Every Work appears in Work under its own title. Each collection row uses one line
-for its title, learning badge and ordinary relationship text: **Plan: Shimmer
-plugin** or **No plan**. Open/Finished appears only in section headings; paused
-Work keeps a **Paused** label. Long titles/details truncate while **This session**
-stays visible. Renaming a
-Plan updates relationship text and search without renaming Work or changing IDs.
-Finished Work rows remain inline, searchable and independently openable;
-Plans retain their separate Closed state.
+Every Work appears in Work under its own title. Compact single-line rows align
+title, status, Learning, relationship (**Plan: Shimmer plugin** or **No plan**) and
+updated date into columns where space allows. Plan rows align titles and saved
+summaries. Rows inherit the page background with a quiet tint on every second
+row, restarting in each Open/Finished/Closed section. Keyboard focus uses a
+stronger fill and amber left marker, independently of **This session**.
+
+Kind and project labels are omitted when the collection heading and project
+selector already establish them. All-project lists retain project names without
+a separate browsing-status badge. Narrow layouts drop secondary columns before
+identity badges; long titles/details truncate while **This session** stays
+visible. Renaming a Plan updates relationship text and search without renaming
+Work or changing IDs. Finished Work rows remain inline, searchable and
+independently openable; Plans retain their separate Closed state.
 
 Learning presentation comes from the saved profile, not a former record kind or
 an inference from evidence:
@@ -31,47 +37,107 @@ an inference from evidence:
 - Ordinary Off work is unbadged.
 - Work status **paused** remains distinct from **Learning paused**.
 
-**All / Open / Finished** controls show counts using the same underlined setting
-rows as Options. Up/Down moves between filter rows and results; Left/Right moves
-between choices, including wrapped choices; Enter applies and clicks select
-directly. Focus movement alone does not apply a filter. The applied choice has a
-blue check/underline; keyboard focus has an amber underline. There are no numbered
-filter shortcuts. Paused Work belongs under Open. The secondary **Learning: Any /
-On / Off** filter uses the current enabled setting; paused learning belongs under
-Off. Both filters combine with text search. Collection rows omit profile
-settings; those remain in Work Options. **This session** is bold and accent-coloured,
-independently of row focus. Enter/click on the main row opens it without beginning
-execution.
+The boxed **Status** dropdown offers **All / Open / Finished** for Work and
+**All / Open / Closed** for Plans. Work also has **Learning: Any / On / Off**.
+Enter, Space or a click opens a compact menu below the field (above it near the
+terminal's lower edge), not a separate centred dialog. The current value has a
+blue check; the highlighted option has a stronger fill and amber left marker.
+Up/Down and Home/End only move the highlight; Enter, Space or a click applies.
+Escape or an outside click cancels, without opening a row underneath. Tab and
+Shift+Tab cancel and move to the next/previous field. Menus remain anchored when
+fields wrap or the terminal resizes. There are no numbered filter shortcuts.
 
-## One Pi session per Plan or Work
+Paused Work belongs under Open; paused learning belongs under Off. Both filters
+combine with text search. Collection rows omit profile settings; those remain in
+Work Options. **This session** is bold and accent-coloured, independently of row
+focus. Enter/click on the main row opens it without beginning execution.
+
+## Manage Work and adjust learning
+
+The footer shows **Adjust learning | Manage Work** as separate actions when
+Learning is on and the Work is open; header Options remains for the profile.
+Manage Work opens a compact modal with **Stop Work / Finish Work / Delete Work**
+side by side (wrapping on narrow terminals). Detach Plan and Resume/Reopen Work,
+when applicable, are secondary actions. Escape closes it without changing anything.
+
+- **Stop Work** clears this session's current Work and releases its authority,
+  keeping its saved status, tasks, Plan, history and progress unchanged. Pi's
+  conversation and unsent draft remain. Browsing that Work later does not adopt it.
+- **Finish Work** marks the Work finished without accepting tasks or closing its
+  Plan. Plan closure, when offered, still needs a separate explicit choice.
+- **Delete Work** retains the existing Cancel-first confirmation and deletes only
+  this Work, not its Plan, sibling Work, source files or independent global memory.
+
+Busy state disables changes; Stop Work is available only for the current owner.
+Adjustment is a local text prompt, not an immediate model call. Cancel/blank input
+sends nothing. Submission is revalidated against the Work and uses the normal
+current/new-session choice when browsing another Work. It proposes learning goals
+and task Learn/Build choices for review, not Plan task definitions or implementation.
+The visible term is **learning setup**; the Work's items remain **Tasks**.
+
+## Browse first, choose a session when interacting
 
 View state stores stable routes:
 
 - `Plan(planId, taskId?)`
 - `Work(workId, contextId, panel)` where the panel is conversation, learning or
-  the linked-task overview.
+  the task overview, whether its tasks come from a Plan or a Work-local outline.
 
 These routes are presentation state, separate from `Shell.subject`, the Work's
 selected context and captured request bindings. Row actions resolve fresh UUIDs;
 they do not resolve titles, list indexes, shared task numbers or generated Markdown.
 
-Opening never starts a model turn. Creating a Plan is the one start: the New plan
-form asks for a name and what you want to work on, so the Plan opens on its page
-and Pair outlines its tasks from that straight away (in a new Pi session when this
-one owns another item; refused while requests or checks are busy). Otherwise:
+Opening a Plan or Work is passive, including in an empty session and while a
+request is running. It changes only the visible route: the Pair overlay stays
+mounted, Pi's session and unsent draft stay intact, and no owner is adopted.
+Another Work shows its own saved tasks, conversation, learning and cards using the
+normal Work layout. Task and card browsing does not select a working task, mark a
+card read or change the saved Work. Plan previews show saved questions and
+choices; **Answer question** (or `?`) asks for a session before opening the answer
+dialog. Closed and in-use Plans retain their editing restrictions.
 
-- In a session that owns nothing yet (a fresh Pi session, or after the owner was
-  deleted), picking a Plan or Work opens it there: there is no owner to replace.
-- In a session that owns something, picking a different Plan or Work opens it in
-  a new Pi session (a Plan on its page, a Work on its tasks). The previous item is
-  not closed; it is simply not in this session. The open Work's own Plan is the
-  exception: viewing it stays in the session.
-- Opening is refused while requests or checks are busy.
+The first message or model-starting action on another Work in the current
+project asks **Which Pi session?**. Plan editing and answering questions retain
+their own explicit session choice:
 
-There is no read-only preview of another Work. The new session starts empty and
-the model gets the item's saved conversation the first time it is asked about it
-(see "What the model is told" in `docs/work-runtime.md`). Saved native session
-identifiers are not restored as execution authority.
+- **Keep current session** retains the native Pi conversation, drains and releases
+  the previous item's authority, then adopts the selected item in place.
+- **Start new session** creates a fresh Pi session for the selected item.
+- **Resume previous session** restores the last-used native Pi session for that
+  Work or Plan, then explicitly binds the selected item. It is disabled until a
+  matching session file is found. The file ID and project are checked again at
+  confirmation; deleted, replaced or incompatible files are never recreated.
+  New and Previous replace the runtime through Pi's native session API.
+- **Cancel** (or Escape) sends nothing and restores held message text and prompt
+  focus when the editor is still empty. No session or owner changes.
+
+The last-used session is saved per project and Work/Plan when an owned request
+is delivered. This local pointer restores no requests, reads or permission grants.
+Older native sessions can be discovered from explicit ownership records when no
+pointer exists; a display label alone is not ownership. Browsing and discovery
+remain read-only, including after restarting Pi with no active Work.
+
+A held message resumes once with its captured item/task, card and images after
+the choice. Beginning to type or choosing an action that changes Work in another
+project instead asks to switch location and warns that Pair will stop and restart there.
+The prompt or action is not carried across the restart: type it or repeat it
+after switching. A cancelled or failed switch leaves the current session and
+existing draft intact.
+
+Browsing itself changes no saved Work. Available non-model actions in the current
+project apply to the selected Work without switching the session owner, subject
+to the usual safeguards. Opening a foreign project's file also offers a project
+switch rather than using the current project's editor connection. New Work puts
+the session choice at the end of setup: either choice creates and opens the Work
+without another confirmation. Cancelling the draft creates nothing, and creating/opening Work
+sends no model request. Creating a Plan saves it first, then asks which session
+should perform its initial outline. An already-owned item needs no new choice. Activation is refused while requests, queued work or checks are busy;
+browsing remains available. Confirmations recheck the session and selected Work
+context instead of silently following a changed task.
+
+The model gets the item's saved conversation when it is asked about it (see
+"What the model is told" in `docs/work-runtime.md`). Saved native session
+identifiers are provenance, never restored execution authority.
 
 Owned Work retains the existing conversation and journey engines. Task selection,
 task detail, learning history, profile expansion and record creation remain
@@ -79,7 +145,18 @@ non-starting actions. Explicit Start/Continue, answer submission and source
 checks keep their existing guards.
 
 A queued or held reply keeps its captured owner/context regardless of the visible
-route. A canonical task number shared by two Work items is not a session identity.
+route. A task number is scoped to its Plan or Work-local outline, never a session
+identity. Standalone learning uses the same Tasks → task → steps/cards navigation;
+only linked Work offers View plan. New standalone Work starts with route/goal
+clarification rather than requiring a separate Learn-mode entry.
+
+An orange Plan/Work tab means an unread conversation reply, not an unanswered
+question or unread lesson card. Typed prompts, button actions and queued requests
+use the same captured Plan/Work, context and card identity. Tool-only teaching
+that saves cards or a question does not create a chat notification; a saved
+handback still does. Showing the actual thread clears its notification, including
+both Work/Learning channels when they share that thread. An overview, folded
+conversation, different task or different card does not acknowledge it.
 
 ## Focus and compact layouts
 
@@ -120,8 +197,23 @@ viewport and clamps at its ends rather than moving focus or wrapping the collect
 Plan/task views stack at narrow widths. Their native copy maps include dialogue only,
 not controls; stacking does not turn the whole page into a chat keyboard target.
 
-A task page has three zones: step bar, cards and conversation. On wide
-pages Tab/Shift+Tab moves between zones and each zone remembers its selection.
+On wide task pages Tab/Shift+Tab moves between cards and conversation, remembering
+each selection. Actions use footer clicks or their displayed shortcuts, not the
+arrow cursor. Shared project and step headings sit above the panel dividers.
+Both dividers start on the card-list/conversation fold-control row and continue
+to the bottom of the content. The middle region becomes **Next** once the model
+pauses, offering actions rather than repeating status; it stays **Activity** while
+requests are running or queued. The card list and conversation continue beside it.
+Next's actions share the
+full-width footer with mode/navigation controls, including when the card list is
+folded. Unavailable actions remain grey and cannot be clicked or invoked by key.
+On Work, a saved path gives Next a disclosure for its steps. Click it or press
+Tab while that row has focus to expand/collapse; other Tab presses still change
+panels. Current/visited steps open read-only navigation, future steps remain grey,
+and longer lists page inside Next. Learning uses its Steps page and card list
+instead, without a second path hidden under Next. Tab and Shift+Tab move between
+the card list and middle panel even with the conversation folded. This navigation
+never starts a request or advances the saved path.
 Pages open on their topmost box (the first task card, step or card; the
 main button only when there is none), and keyboard focus is an amber outline on
 every box except the footer's. Back lands on the box you came from. Selecting a card highlights its lines in
@@ -129,9 +221,12 @@ the editor.
 Shortcut letters are part of their label and shown in red (Choose task). Pi's own chat is the red **π**
 tab: ⌥P types π on a Mac, and Alt+P opens it everywhere (also ⌥P where the
 terminal sends Option as Alt); Keys shows the one for this machine; a Learning step's footer has
-`<` Previous card and `>` Next card and only Back besides, and its red `[` and
-`]` fold the card list and the card's conversation; narrow pages stack the zones and keep the step bar above the footer.
-The same red `]` folds the conversation on Learning's Steps page, a Plan and a
+current-step actions first, followed by `<` Previous card, `>` Next card,
+Edit file when applicable, and Back to steps. Previous/Next card stay grey at the boundaries.
+Its red `[` and `]` fold the card list and the card's conversation; narrow pages
+stack the zones, keep Now in Activity and wrap footer actions below it.
+Learning's Steps page keeps its path visible beside the conversation, even at
+narrow widths. The same red `]` folds the conversation there, on a Plan and a
 Plan task (all three start folded) to a rail of message blocks at the right edge (an amber ● marks a
 reply since you last looked); `]` or a click on the rail opens it again, in
 the same place. On a Work task page `]` folds the Cards panel the same way, and a

@@ -1,0 +1,60 @@
+/** Saved Work browsing must not borrow execution ownership or hide saved review evidence. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Shell } from "../src/app/session.ts";
+import { defaultProfile } from "../src/core/work/profile.ts";
+import { harness, KEY, call } from "./fixtures/shell.ts";
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
+
+for (const existing of [false, true]) test(`a modal cannot turn an unowned Work prompt into Talk (${existing ? "another owner" : "no owner"})`, async (t) => {
+	const h = await harness(t, { seed: existing });
+	const work = (await h.edit((storage) => storage.createWork({ title: "Modal destination", intent: "Save this Work's replies" }))).value;
+	await h.command(`/pair:start ${work.id}`); h.key("o"); assert.match(h.text(), /Options/);
+	await h.say("A prompt from the displayed Work", [{ type: "text", text: "MODAL_BOUND_REPLY" }]);
+	assert.match(h.text(), /Which Pi session/);
+	assert.equal(h.state.contracts.length, 0, "no ordinary Talk turn can escape the activation prompt");
+	assert.equal(owner(h), existing ? h.workId : undefined);
+	await h.pick("Keep current session");
+	assert.equal(owner(h), work.id);
+	assert.match(h.text(), /MODAL_BOUND_REPLY/);
+	assert.ok(h.snapshot().works[work.id].history.some((entry) => entry.text === "MODAL_BOUND_REPLY"));
+	assert.deepEqual(h.errors, []);
+});
+
+test("request admission rejects a Work destination without matching execution scope", async (t) => {
+	const h = await harness(t), shell = new Shell({} as ExtensionAPI); t.after(() => shell.dispose());
+	const home = { key: "work", place: "work" as const, label: "Work", subject: h.workId, contextId: h.record().selectedContextId };
+	for (const scope of [{}, { subject: "another-work" }, { subject: h.workId, contextId: "another-context" }]) {
+		await assert.rejects(shell.newRun(h.cwd, "Cannot become Talk", home, "work", scope), /This conversation is not bound/);
+	}
+	assert.deepEqual(shell.runs.pending, []); assert.equal(shell.runs.serving, undefined);
+});
+
+for (const existing of [false, true]) test(`an unowned Work's Changes reads its saved handbacks (${existing ? "another owner" : "no owner"})`, async (t) => {
+	const h = await harness(t, { editor: true });
+	for (let i = 1; i <= 2; i++) await h.say(`Save revision ${i}`, [
+		call(`read-${i}`, "read", { path: "a.txt" }), call(`write-${i}`, "write", { path: "a.txt", content: `snapshot ${i}\n` }),
+		call(`report-${i}`, "pair_report", { status: "implemented", summary: `Historical handback ${i}`, checks: "Fixture snapshot", commitMessage: `fix: snapshot ${i}`, changes: [{ path: "a.txt", why: `Revision ${i}` }] }),
+	]);
+	const saved = h.snapshot().reviews?.[h.workId]; assert.equal(saved?.length, 2);
+	assert.ok(saved!.every((review) => review.files.some((file) => file.path === "a.txt" && file.before !== undefined && file.after !== undefined)));
+	let expectedOwner: string | undefined;
+	if (existing) {
+		const other = (await h.edit((storage) => storage.createWork({ title: "Another session owner", profile: { ...defaultProfile(), driver: "user" } }))).value;
+		expectedOwner = other.id; await h.command(`/pair:start --session ${JSON.stringify({ id: other.id })}`);
+	} else await h.runtime.newSession();
+	await h.command(`/pair:start ${h.workId}`); h.key(KEY.focus); await h.pick("1  First");
+	const before = h.snapshot(), turns = h.state.contracts.length;
+	assert.equal(owner(h), expectedOwner); assert.match(h.text(), /a.txt/);
+	await h.pick("< Older"); assert.doesNotMatch(h.text(), /The owning Work no longer exists/);
+	assert.match(h.text(), /< Older\s+1\/2/); assert.match(h.text(), /Historical handback 1/); assert.match(h.text(), /a.txt/);
+	await h.pick("Newer >"); assert.match(h.text(), /< Older\s+2\/2/); assert.match(h.text(), /Historical handback 2/);
+	h.click("○ a.txt"); h.key("v"); assert.match(h.text(), /-snapshot 1/); assert.match(h.text(), /\+snapshot 2/);
+	h.key(KEY.esc);
+	assert.equal(owner(h), expectedOwner); assert.equal(h.state.contracts.length, turns);
+	assert.deepEqual(h.snapshot(), before, "review browsing never mutates saved Work or snapshots");
+	assert.deepEqual(h.errors, []);
+});

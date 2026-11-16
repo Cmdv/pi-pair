@@ -50,7 +50,7 @@ Decision IDs link this table to the acceptance matrix in section 10.
 | D09 | Driver and Learning are independent choices for each Work. | Current Work profile/goals; legacy defaults retained only for compatibility. | Options inspects/edits this Work; new setup always asks for its own profile. Change approaches without losing hidden choices or evidence. | Profile, goals, selection and relationship changes invalidate obsolete local grants. Learning On never enables global memory. |
 | D10 | Learning evidence records actual user activity, not model delivery or completion claims. | Work-local semantic history, path, submitted answers and settled assessments. | Probe reasoning, submit once, inspect feedback, explicitly continue; assess genuine contributions. | Model-authored code, explanation, skipped steps or stale/provisional results cannot demonstrate learner implementation or understanding. No mastery score. |
 | D11 | Source checks remain source-bound and settle before publishing a pass. | Immutable local source/guidance evidence plus an ephemeral owning assessment. | Check current saved source with valid editor state, then separately choose Next. | Stop, changed source/guidance/owner, dirty/unknown expected editor state or late settlement cannot publish a pass or revive a dismissed card. |
-| D12 | Global learning memory is separate, optional and reviewed. | Existing user-wide preferences and observation store; captured consent/content snapshot. | Relevant bounded recall; review and explicitly save an eligible observation. | Off/mid-request enablement grants nothing; Forget/correction/import/location/content changes invalidate affected requests/proposals. Local deletion does not erase global memory. |
+| D12 | Global learning memory is separate, optional and reviewed. | User-wide settings and observation tables in the shared SQLite database; captured consent/content snapshot and project identity/name. | Relevant bounded recall preferring the current project; review and explicitly save an eligible observation. | Off/mid-request enablement grants nothing; Forget/correction/import/content changes invalidate affected requests/proposals. Local deletion does not erase global memory. |
 | D13 | Shared append approves only the frozen additions and disclosed shared impact. | Canonical Plan plus exact current set of linked Work IDs. | Explicit addition request; one shared-impact confirmation per batch when more than one Work is linked. | Changed payload, Plan revision, owner or link set refuses the old attempt. No fallback retry, scope expansion, work reopening or automatic start. |
 | D14 | Presentation and history cannot become execution authority. | Derived lists/routes; Work-local history and opaque Pi-session provenance. | Browse, filter, read history and deliberately open another Work/session. | A late response stays with its captured owner. Neither browsing nor restored evidence grants current read, write, task-acceptance or memory permissions. |
 
@@ -497,10 +497,13 @@ must remain unavailable; hiding only a button is not protection.
 ## 7. Integrated setup, learning and evidence
 
 Task 4 owns setup/profile/goals; Task 5 adapts the **existing** journey mechanisms
-to live Work and both drivers. Explain as we go supplies relevant explanations,
-with practice on request and no mandatory understanding gates. Teach, practise
-and check uses small checked steps, genuine predictions/application/diagnosis and
-repair of missing foundations. Understanding checks are not implementation tests;
+to live Work and both drivers. Guided walkthrough uses explanation cards, code
+examples and source highlights without knowledge probes, quizzes or required
+exercises. Guided practice adds small checked steps, genuine predictions,
+application, diagnosis, feedback and repair of missing foundations. A reading-only
+walkthrough may have no evidence ids; assessed paths still need genuine saved
+user reasoning. Focused Approach options preview their help sentence without
+changing the saved selection. Understanding checks are not implementation tests;
 either approach preserves the testing and editor policies.
 
 Setup is a local draft: title, optional Plan, explicit intent, profile and a small
@@ -584,7 +587,7 @@ Sound-design discussion
 Work: Sound-design discussion
 Plan: No plan
 Driving: Model     Learning: On
-Teach, practise and check
+Guided practice
 Goals: Predict feedback behaviour [Edit]
 [Begin learning] [Options] [History]
 ```

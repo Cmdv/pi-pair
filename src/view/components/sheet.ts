@@ -31,8 +31,14 @@ export class Sheet {
 	virtual?: import("../conversation/window.ts").ConversationWindow;
 	/** Maximum height for a separately scrolling lower side section, including its sticky heading. */
 	fixedRows?: number;
-	/** Static, unbanded content below the main lane and above the action footer. */
+	/** Pinned content inside the main lane above the action footer; the rail and side lane continue beside it. */
 	aboveFooter?: Sheet;
+	/** A main-lane activity region, pinned above the task dock and independent of every side pane. */
+	activity?: (width: number, maxRows: number) => string[];
+	/** A pinned status keeps at least this much room, even when the page head must clip. */
+	activityMinRows?: number;
+	/** Host-relative controls in the pinned Activity region, projected separately from scrolling content. */
+	activityRects?: Rect[];
 	/** Heading rows pinned above this lane's scrollable content, and any places on them. */
 	sticky: string[] = []; stickyRects: Rect[] = [];
 	/** Rows above the main lane and its rail, as wide as both. */
@@ -79,18 +85,20 @@ export const chip = (c: Pick<Ctx, "p">, label: string, on: boolean, at?: number,
 	return plain ? focused : c.p.button(focused, on);
 };
 export const statusText = (c: Ctx, st: Status) => c.p.fg(st.tone, `${st.glyph ? `${st.glyph} ` : ""}${st.word}`);
-export const section = (c: Ctx, title: string, info = "") => ` ${c.p.bold(c.p.fg("accent", title))}  ${c.p.fg("muted", info)}`;
-/** One filled, single-line list item. Labels are already safely styled by the caller. */
-export function listRow(c: Ctx, width: number, item: { title: string; detail?: string; right?: string; prefix?: string; focused?: boolean }): string {
+export const section = (c: Ctx, title: string, info = "") => ` ${c.p.bold(c.p.fg("pageHeading", title))}  ${c.p.fg("muted", info)}`;
+export type ListColumn = { text: string; width: number };
+/** A compact row: page background, quiet alternating tint, and a distinct keyboard-focus fill. */
+export function listRow(c: Ctx, width: number, item: { title: string; detail?: string; right?: string; prefix?: string; columns?: ListColumn[]; alternate?: boolean; focused?: boolean }): string {
 	const { p } = c, palette = paletteFor(c.t), focused = !!item.focused && p.active;
 	const room = Math.max(0, width - 3), prefix = item.prefix && width >= 48 ? `${item.prefix}  ` : "";
 	const right = item.right && W(prefix) + Math.min(8, W(item.title)) + W(item.right) + 2 <= room ? item.right : "";
 	const leftWidth = Math.max(0, room - (right ? W(right) + 2 : 0)), contentWidth = Math.max(0, leftWidth - W(prefix));
-	// Metadata follows the actual title, not an empty fixed-width column. The right-hand slot stays anchored.
-	const nameWidth = Math.min(W(item.title), 32, Math.max(12, Math.floor(width / 3))), details = !!item.detail && contentWidth - nameWidth >= 6;
+	// Generic label/detail rows also share a stable metadata start, regardless of title length.
+	const nameWidth = Math.min(32, Math.max(12, Math.floor(width / 3))), details = !!item.detail && contentWidth - nameWidth >= 6;
 	const left = prefix + fitTo(item.title, details ? nameWidth : contentWidth) + (details ? `  ${fitTo(item.detail!, contentWidth - nameWidth - 2)}` : "");
-	const text = `${focused ? p.fg("controlFocus", "▌") : " "} ${fitTo(left, leftWidth)}${right ? `  ${right}` : ""} `;
-	return p.surface(text, width, focused ? palette.focus : palette.button);
+	const content = item.columns ? item.columns.map((column) => fitTo(column.text, column.width)).join("  ") : `${fitTo(left, leftWidth)}${right ? `  ${right}` : ""}`;
+	const text = fitTo(`${focused ? p.fg("controlFocus", "▌") : " "} ${content} `, width);
+	return focused || item.alternate ? p.surface(text, width, focused ? palette.focus : palette.list.stripe) : text;
 }
 /** Shortcut hint and inline text entry, not an arrow-navigation stop. Keep the typing caret visible. */
 export function filterText(c: Pick<Ctx, "p">, filter: Filter, width: number): string {
@@ -102,14 +110,14 @@ export function filterText(c: Pick<Ctx, "p">, filter: Filter, width: number): st
 }
 /** A section rule with room for a right-inset shortcut hint. */
 export function listRule(c: Ctx, title: string, width: number, right = ""): string {
-	const { p } = c, left = `${p.fg("borderMuted", "──")} ${p.bold(p.fg("accent", title))} `;
-	return right ? `${left}${p.fg("borderMuted", "─".repeat(Math.max(0, width - W(left) - W(right) - 4)))} ${right} ${p.fg("borderMuted", "──")}`
-		: left + p.fg("borderMuted", "─".repeat(Math.max(0, width - W(left))));
+	const { p } = c, left = `${p.fg("pageBorder", "──")} ${p.bold(p.fg("pageHeading", title))} `;
+	return right ? `${left}${p.fg("pageBorder", "─".repeat(Math.max(0, width - W(left) - W(right) - 4)))} ${right} ${p.fg("pageBorder", "──")}`
+		: left + p.fg("pageBorder", "─".repeat(Math.max(0, width - W(left))));
 }
 /** The same unified diff colours serve reviews and, in the permissions commit, edit asks. */
 export const diff = (c: Pick<Ctx, "p" | "w">, text: string, w = c.w) => text.split("\n").flatMap((line) => wrap(c.p.fg(line.startsWith("+") ? "success" : line.startsWith("-") ? "error" : "dim", line), w));
 /** Content actions are compact bordered buttons; PLAIN keeps footer navigation flat. */
-export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; bordered?: boolean } = {}) {
+export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; bordered?: boolean; disabled?: readonly string[] } = {}) {
 	const start = sheet.lines.length;
 	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !opts.keys?.[l]), [...(opts.reserved ?? []), ...Object.values(opts.keys ?? {})]);
 	const focusable = opts.focusable ?? !opts.plain, bordered = opts.bordered ?? !opts.plain, rows = bordered ? 3 : 1;
@@ -120,15 +128,18 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 	for (const label of labels) {
 		const key = opts.keys?.[label], found = key ? label.toLowerCase().indexOf(key) : auto.get(label) ?? -1, id = `${opts.id ?? "a"}:${label}`;
 		const mark = opts.chosen === undefined ? "" : label === opts.chosen ? "● " : "○ ";
-		const on = focusable && isOn(c, id), external = found < 0 && key ? `${c.p.fg("key", key)} ` : "";
+		const disabled = opts.disabled?.includes(label), on = !disabled && focusable && isOn(c, id), external = found < 0 && key ? `${c.p.fg("key", key)} ` : "";
 		const text = bordered ? `${pad}${external}${mark}${hot(c, label, found >= 0 ? found : undefined, "controlText")}${pad}`
 			: chip(c, `${mark}${label}`, on, found >= 0 ? found + mark.length : undefined, found < 0 ? key : undefined, opts.plain);
 		const width = Math.min(W(text) + (bordered ? 2 : 0), c.w - W(lead));
 		if (x > W(lead) && x + width > c.w) { sheet.add(lines); lines = Array(rows).fill(" ".repeat(W(lead))); x = W(lead); }
-		const drawn = bordered ? c.p.control([text], width, opts.chosen === label, on) : [fitTo(text, width)];
-		sheet.place(id, sheet.lines.length, x, width, rows, () => act(label));
-		sheet.rects.at(-1)!.key = key ?? (found >= 0 ? label[found].toLowerCase() : undefined);
-		if (!focusable) sheet.rects.at(-1)!.mouseOnly = true;
+		let drawn = bordered ? c.p.control([text], width, opts.chosen === label, on) : [fitTo(text, width)];
+		if (disabled) drawn = drawn.map((line) => c.p.fg("dim", stripTerminalSequences(line)));
+		else {
+			sheet.place(id, sheet.lines.length, x, width, rows, () => act(label));
+			sheet.rects.at(-1)!.key = key ?? (found >= 0 ? label[found].toLowerCase() : undefined);
+			if (!focusable) sheet.rects.at(-1)!.mouseOnly = true;
+		}
 		lines = lines.map((line, i) => line + `${drawn[i]} `); x += width + 1;
 	}
 	sheet.add(lines.map((line) => fitTo(line.trimEnd(), c.w)));
@@ -195,8 +206,8 @@ export function minibox(c: Ctx, sheet: Sheet, id: string, title: string, key: st
 	sheet.rects.at(-1)!.key = key;
 }
 /** A titled box around another sheet, keeping its places and optional right-hand border text. */
-export function panel(c: Pick<Ctx, "p" | "w">, sheet: Sheet, title: string, inner: Sheet, tone: "accent" | "borderMuted" = "accent", right?: string) {
+export function panel(c: Pick<Ctx, "p" | "w">, sheet: Sheet, title: string, inner: Sheet, tone: "pageBorder" | "accent" | "borderMuted" = "pageBorder", right?: string) {
 	const y = sheet.lines.length, w = c.w - 1;
-	sheet.add(c.p.box(inner.lines.map((line) => ` ${line}`), w, inner.lines.length + 2, { title: ` ${c.p.bold(c.p.fg("accent", title))} `, right, tone: tone === "accent" ? "accent" : "borderMuted" }).map((line) => ` ${line}`));
+	sheet.add(c.p.box(inner.lines.map((line) => ` ${line}`), w, inner.lines.length + 2, { title: ` ${c.p.bold(c.p.fg("pageHeading", title))} `, right, tone }).map((line) => ` ${line}`));
 	sheet.take(inner, 3, y + 1, w - 4); sheet.add([""]);
 }

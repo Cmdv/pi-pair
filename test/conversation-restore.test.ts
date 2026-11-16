@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Conversation, ROUTE } from "../src/app/conversation.ts";
-import { call, harness, KEY } from "./fixtures/shell.ts";
+import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 const work = { key: "work", place: "work", label: "Work" };
 const said = (text: string) => ({ type: "text", text });
@@ -62,11 +62,14 @@ test("real Pi restores expandable writes without importing operational traces or
 	t.after(() => release()); h.state.gate = async (name) => { if (name === "write") { entered(); await gate; } };
 	const running = h.say("Save another file", [call("after-resume", "write", { path: "later.txt", content: "Later code\n" })], [said("Saved another file.")]);
 	try {
-		await ready; assert.match(h.text(), /Working…|Writing later.txt|Preparing · Write later.txt/); assert.match(h.nativeDock(), /working/);
-		assert.equal(h.draw().filter((line) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(line)).length, 1);
+		await ready;
+		await until(() => /Working…|write later.txt/.test(h.text()), "restored task's activity region opens");
+		assert.match(h.nativeDock(), /working/);
+		assert.equal(h.draw().filter((line) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(line)).length, 0, "the shared region has no spinner; Pi retains its native working status");
 	} finally { release(); await running; }
-	assert.match(h.text(), /Write later.txt/); assert.doesNotMatch(h.text(), /Working…|Writing later.txt/);
-	assert.ok(h.work().history!.every((item) => !/Working…|Writing later.txt/.test(item.text))); assert.deepEqual(h.errors, []);
+	await until(() => !/Working…|write later.txt/.test(h.text()), "restored task's activity region closes");
+	assert.match(h.text(), /Write later.txt/); assert.doesNotMatch(h.text(), /Working…|write later.txt/);
+	assert.ok(h.work().history!.every((item) => !/Working…|write later.txt/.test(item.text))); assert.deepEqual(h.errors, []);
 });
 
 test("queued edits retain their captured context across passive Plan browsing and stopped restoration", async (t) => {

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { resolveProjectRoot, type ProjectRoot } from "../../projects/root.ts";
-import { openGlobalWorkspaceReader } from "./connection.ts";
+import { openGlobalWorkspaceReader, prepareGlobalWorkspaceDatabase } from "./connection.ts";
 import { listGlobalProjects } from "./catalog.ts";
 import { WorkspaceStore } from "../workspace-store.ts";
 
@@ -22,8 +22,9 @@ export function globalWorkspaceLocation(start: string, directory = getAgentDir()
 	return { agentDirectory, projectId, project };
 }
 
-/** Called only when Pair is explicitly started. Read-only location lookup never imports or creates storage. */
+/** Explicit Pair startup migrates known legacy storage, then resolves roots and imports local SQLite if needed. */
 export async function prepareGlobalWorkspace(start: string, directory = getAgentDir()): Promise<{ location: GlobalWorkspaceLocation; warnings: string[] }> {
+	await prepareGlobalWorkspaceDatabase(directory);
 	const location = globalWorkspaceLocation(start, directory);
 	const global = new WorkspaceStore(location.project.root, { global: location });
 	if (global.inspect()) return { location, warnings: [] };

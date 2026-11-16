@@ -109,7 +109,7 @@ export function cardRail(c: Ctx, nav: Nav, groups: CardGroup[]): Sheet {
 	const { p } = c, sheet = new Sheet();
 	sheet.area = "talkrail";
 	sheet.fit = (height) => {
-		const edge = p.fg("borderMuted", DIVIDER), rows: string[] = [`${edge} ${p.bold(p.fg("key", "]"))}`, edge];
+		const edge = p.fg("pageBorder", DIVIDER), rows: string[] = [`${edge} ${p.bold(p.fg("key", "]"))}`, edge];
 		for (const group of groups) {
 			const tone = groupTone(c, group), cell = p.active ? c.t.style("  ", { bg: tone.bg }) : p.fg(group.done === group.cards.length ? "success" : "warning", "▒▒");
 			if (rows.length + 2 > height) break;
@@ -125,7 +125,7 @@ export function cardRail(c: Ctx, nav: Nav, groups: CardGroup[]): Sheet {
 /** An open group's cards as a column left of the open card. */
 export function cardColumn(c: Ctx, nav: Nav, sheet: Sheet, group: CardGroup, open: string | undefined, folded: boolean) {
 	const { p } = c, w = Math.max(3, c.w), key = p.bold(p.fg("key", "["));
-	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("text", "Cards"))}`, w - 2)}${key}`, ""];
+	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("pageHeading", "Cards"))}`, w - 2)}${key}`, ""];
 	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 1 : w - 2, y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	for (const card of group.cards) {
 		const id = `wcard:${card.id}`, on = isOn(c, id), here = card.id === open;
@@ -157,16 +157,17 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 	const dots = group.cards.map((item) => item.id === card.id ? p.fg("accent", "◆") : item.done ? p.fg("success", "●") : p.fg("dim", "○")).join("");
 	const then = after ? "then Next card." : "Esc goes back to the conversation.";
 	const [lines, labels]: [string[], string[]] = card.name === "You write"
-		? card.pinned.done ? [["Done. If there is more to write here, open it again."], ["Reopen"]]
+		? card.pinned.done ? [["Choose Reopen if there is more to write here."], ["Reopen"]]
 			: [["Write the code it describes and save, then have Pair check it, or mark it done yourself. Ask below if you are stuck."], ["Check my changes", "Mark done"]]
-		: card.name === "Change" ? [[`What Pair changed here. Ask about it below, ${then}`], []]
+		: card.name === "Change" ? [[`Review the change, ask about it below, ${then}`], []]
 		: [[`Read it, ask about it below, ${then}`], []];
-	const step: Step = { title: "Now", lines: lines.map((line) => p.fg("text", line)), labels, keys: { "Check my changes": "m", "Mark done": "d" },
+	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
+	const step: Step = { title: "Next", lines: lines.map((line) => p.fg("text", line)), labels, disabled: busy ? labels : [], keys: { "Check my changes": "m", "Mark done": "d" },
 		act: (label) => nav.workCard(label === "Mark done" ? "Done" : label, card.id) };
 	const content: Content = { title: group.title, sub: meta(group), meter: dots, card: card.id,
 		list: (into, sheet, folded) => cardColumn(into, nav, sheet, group, card.id, folded),
-		body: (left, sheet) => { sheet.add([` ${p.bold(p.fg("text", safeText(`${card.n}  ${firstLine(card.pinned.text) || card.name}`)))}`, ""]); cardBody(left, sheet, card); } };
-	const footer: Actions = { labels: [...(before ? ["Previous card"] : []), ...(after ? ["Next card"] : []), "Edit file", "Back"],
+		body: (left, sheet) => { sheet.add([` ${p.bold(p.fg("pageHeading", safeText(`${card.n}  ${firstLine(card.pinned.text) || card.name}`)))}`, ""]); cardBody(left, sheet, card); } };
+	const footer: Actions = { labels: ["Previous card", "Next card", "Edit file", "Back"], disabled: [...(!before ? ["Previous card"] : []), ...(!after ? ["Next card"] : [])],
 		keys: { Back: ctx.isIdle() ? "esc" : "b", "Previous card": "<", "Next card": ">", "Edit file": "enter" },
 		act: (label) => label === "Back" ? void nav.back() : label === "Previous card" ? nav.cards(group.id, before!.id) : label === "Next card" ? nav.cards(group.id, after!.id)
 			: void c.shell.editAt(range).catch(nav.error) };

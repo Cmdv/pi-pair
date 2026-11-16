@@ -25,7 +25,7 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 	sheet.stickyRects = [toggle.rect]; sheet.area = "changes";
 	const groups = reviewGroups(shell.reviewBatches(ctx.cwd), historyFor(shell.work(ctx.cwd), "work", shell.selectedTask(ctx.cwd)?.id));
 	const open = s.changes, m = open?.model;
-	const selected = groups.find((group) => group.id === s.changesSelected) ?? groups.findLast((group) => group.report) ?? groups.at(-1);
+	const selected = groups.find((group) => group.id === s.changesSelected) ?? groups.at(-1);
 	const at = selected ? groups.indexOf(selected) : -1;
 	const tinted = (text: string, focus: boolean, heading = false) => p.active && (focus || heading)
 		? p.surface(text, width, focus ? palette.review.focus : palette.review.heading) : fitTo(text, width);
@@ -49,18 +49,18 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 		if (expanded) sheet.add(lines.slice(1).map((line) => fitTo(`${" ".repeat(W(lead))}${p.fg("text", line)}`, width)));
 	}
 	if (m?.reader) {
-		sheet.add([p.fg("key", " Esc closes · r Reviewed"), fitTo(` ${safeText(m.active?.path ?? "")}`, width)]);
+		sheet.add([p.fg("key", " Esc closes · r Toggle mark"), fitTo(` ${safeText(m.active?.path ?? "")}`, width)]);
 		const body = m.lines(c, width);
 		sheet.place("change:reader", sheet.lines.length, 0, width, body.length); sheet.lines = sheet.lines.concat(body);
 		sheet.rects.at(-1)!.reading = true;
 	} else {
-		if (!groups.length) sheet.add(wrap(p.fg("muted", " No handbacks yet. Saved changes appear here."), width));
+		if (!groups.length) sheet.add(wrap(p.fg("muted", " No changes yet. Completed edits appear here as the model works."), width));
 		for (const group of selected ? [selected] : []) {
 			const paths = m?.files.map((row) => row.path) ?? [];
 			if (open?.group === group.id && m) {
 				sheet.add([""]);
 				if (m.typing || m.query) sheet.add([fitTo(` / ${safeText(m.query)}${m.typing ? "▏" : ""}`, width)]);
-				if (m.unreviewed) sheet.add([p.fg("muted", " Needs review only")]);
+				if (m.unreviewed) sheet.add([p.fg("muted", " Unmarked only")]);
 				const indices = m.visible();
 				for (const index of indices) {
 					const item = m.files[index], marked = item.records.filter((file) => m.reviewed.has(file)).length;
@@ -70,10 +70,11 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 						m.select(index);
 						if (open) open.passive = false;
 					};
-					const status = missing ? "Unavailable" : done ? "Reviewed" : "Needs review", tone = done ? "success" : "controlFocus";
+					const tone = missing ? "warning" : done ? "success" : "muted";
 					const lead = `${bar(c, fileId)} ${p.fg(tone, missing ? "!" : done ? "✓" : marked ? "◐" : "○")} `;
 					const name = p.fg(focus ? "controlFocus" : "text", fileLabel(item.path, paths));
-					const row = `${lead}${fitTo(name, Math.max(1, width - W(lead) - status.length - 2))} ${p.fg(tone, status)} `;
+					const warning = missing ? p.fg("warning", " Unavailable ") : "";
+					const row = `${lead}${fitTo(name, Math.max(1, width - W(lead) - W(warning)))}${warning}`;
 					sheet.add([tinted(row, focus)], fileId, () => { select(); m.open(); }, select);
 					if (index !== m.selected) continue;
 					const file = m.file()!, records = item.records, at = records.indexOf(file);
@@ -82,17 +83,17 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 						...(records.length > 1 ? detail(`Diff ${at + 1} of ${records.length} · [ switches diff`, "dim") : []),
 						...(file.why ? detail(file.why, "muted", 2) : []),
 						...(file.unavailable ? detail(file.unavailable, "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
-						...(!file.unavailable ? detail(m.showing && m.active === file ? m.mode === "loading" ? "Opening diff · Esc cancels" : "Esc closes diff · r Reviewed" : "Enter opens diff", "dim", 2) : []), ""]);
+						...(!file.unavailable ? detail(m.showing && m.active === file ? m.mode === "loading" ? "Opening diff · Esc cancels" : "Esc closes diff · r Toggle mark" : "Enter opens diff", "dim", 2) : []), ""]);
 				}
 				if (!indices.length) sheet.add(detail(m.files.length ? "No matching files." : m.notice));
 				const total = m.files.reduce((n, file) => n + file.records.length, 0);
-				if (total > m.files.length) sheet.add(detail(`${m.reviewed.size}/${total} diffs reviewed`, "dim"));
+				if (total > m.files.length) sheet.add(detail(`${m.reviewed.size}/${total} diffs marked`, "dim"));
 			}
 			sheet.add([""]);
 		}
 	}
 	const cards = new Sheet(), cardGroups = groupsOf(c), count = cardGroups.reduce((n, group) => n + group.cards.length, 0);
-	cards.sticky = [p.fg("borderMuted", rule(width)), section(c, "Cards", count ? `· ${count}` : "")];
+	cards.sticky = [p.fg("pageBorder", rule(width)), section(c, "Cards", count ? `· ${count}` : "")];
 	cards.add([fitTo(p.fg("muted", " Notes and guidance on your code."), width)]);
 	for (const group of cardGroups) for (const card of group.cards) {
 		const id = `cgroup:${group.id}:${card.id}`, focus = isOn(c, id), title = firstLine(card.pinned.text);

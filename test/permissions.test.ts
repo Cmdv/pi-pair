@@ -151,15 +151,18 @@ for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass 
 	t.after(async () => { permissions.reset(); await shell.dispose(); await storage.release(); rmSync(cwd, { recursive: true, force: true }); });
 	storage.acquire(); const plan = (await storage.createPlan({ title: "Draft", goal: "Plan only" })).value;
 	const work = (await storage.createWork({ title: "Learning", profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
+	await storage.setParticipation({ workId: work.id, revision: work.revision }, work.selectedContextId, true);
 	const ctx = { cwd, hasUI: false, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "workflow-test" }, ui: { notify() {} } } as unknown as ExtensionContext;
 	permissions.config(ctx).update("global", () => ({ permission: { "*": action } }));
 	const event = (toolName: string, toolCallId = toolName) => ({ type: "tool_call", toolName, toolCallId, input: {} }) as ToolCallEvent;
 	for (const tool of PAIR_TOOLS.filter((tool) => tool !== "pair_add_tasks")) {
-		const planning = tool === "pair_plan_write" || tool === "pair_read_task";
+		const planning = tool === "pair_plan_write" || tool === "pair_read_task", teaching = tool === "pair_lesson" || tool === "pair_card";
 		shell.subject = planning ? plan.id : work.id;
-		const home = planning ? { key: "plan", label: "Plan", place: "plan" as const } : tool === "pair_lesson" ? { key: "learn", label: "Learning", place: "learn" as const } : { key: "work", label: "Work", place: "work" as const };
+		const home = planning ? { key: "plan", label: "Plan", place: "plan" as const } : teaching ? { key: "learn", label: "Learning", place: "learn" as const } : { key: "work", label: "Work", place: "work" as const };
 		const route = tool === "pair_route";
-		const run = await shell.newRun(cwd, "An authorized request", home, planning ? "plan" : tool === "pair_lesson" || tool === "pair_card" || route ? "guide" : "work", { subject: shell.subject, ...(route ? { route: true as const } : {}) });
+		// These are already authorized requests, not the fresh learning prompt that first asks for a route.
+		const captured = !planning && !route ? shell.runtime(cwd).capture({ owner: { kind: "work", workId: work.id }, operation: teaching ? "teach" : "implement" }) : undefined;
+		const run = await shell.newRun(cwd, "An authorized request", home, planning ? "plan" : teaching || route ? "guide" : "work", { subject: shell.subject, ...(route ? { route: true as const } : {}) }, captured);
 		assert.equal(await permissions.authorize(event(tool), ctx, run), undefined, tool);
 		assert.equal(permissions.requireRun(cwd, tool, tool), run, "the auto-allow receipt keeps its originating request");
 		permissions.release(tool); run.close();
@@ -172,4 +175,21 @@ for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass 
 	assert.match((await permissions.authorize(event("pair_plan_write", "wrong-purpose"), ctx, implementation))!.reason, /not available/);
 	planning.close(); assert.ok((await permissions.authorize(event("pair_plan_write", "ended"), ctx, planning))?.block);
 	assert.equal(permissions.count, 0);
+
+	// Planning commands reach ordinary policy instead of a blanket implementation-only refusal.
+	shell.subject = plan.id;
+	const research = await shell.newRun(cwd, "Read the issue", { key: "plan", label: "Plan", place: "plan" }, "plan", { subject: plan.id, step: "outline" });
+	const input = { command: "gh issue view 2099 --repo IntersectMBO/cardano-db-sync --comments", timeout: null };
+	const command = (id: string) => ({ ...event("bash", id), input });
+	assert.match((await permissions.authorize(command("policy-command"), ctx, research))!.reason,
+		action === "ask" ? /Permission requires an interactive decision/ : /Permission denied: bash/);
+	permissions.config(ctx).saveRule("global", "bash", "*", "allow");
+	assert.equal(await permissions.authorize(command("allowed-command"), ctx, research), undefined);
+	assert.equal(permissions.assertCall("allowed-command", "bash", input).aborted, false);
+	assert.throws(() => permissions.assertCall("allowed-command", "bash", { command: "gh issue close 2099" }), /different input/);
+	const approval = new Run(4, "plan", "Approve", { step: "approve" }, defaultSettings());
+	assert.match((await permissions.authorize(command("approval-command"), ctx, approval))!.reason, /saved task data only/);
+	const check = Object.assign(new Run(5, "feedback", "Check saved code", {}, defaultSettings()), { codeCheck: {} });
+	assert.match((await permissions.authorize(command("check-command"), ctx, check))!.reason, /supplied saved snapshots/);
+	research.close(); assert.throws(() => permissions.assertCall("allowed-command", "bash", input));
 });

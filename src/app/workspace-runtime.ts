@@ -80,7 +80,13 @@ export class WorkspaceRuntime {
 	}
 	async sourceEffect<T>(binding: RequestBinding, controller: AbortController, execute: () => Promise<T>): Promise<T> {
 		if (binding.owner.kind !== "work" || binding.operation !== "implement") throw new Error("Teaching, assessment and inspection never grant implementation effects.");
-		const effect = { workId: binding.owner.workId, contextId: binding.contextId, cardIds: Object.keys(binding.cards ?? {}), ...(binding.planSnapshot ? { planId: binding.planSnapshot.planId } : {}) };
+		return this.commandEffect(binding, controller, execute);
+	}
+	/** Already permission-checked shell execution can have effects without granting edit/write authority. */
+	async commandEffect<T>(binding: RequestBinding, controller: AbortController, execute: () => Promise<T>): Promise<T> {
+		const planId = binding.owner.kind === "plan" ? binding.owner.planId : binding.planSnapshot?.planId;
+		const effect = { workId: binding.owner.kind === "work" ? binding.owner.workId : `plan:${binding.owner.planId}`, contextId: binding.contextId,
+			cardIds: Object.keys(binding.cards ?? {}), ...(planId ? { planId } : {}) };
 		return this.store.sourceEffect(effect, (state) => this.validate(binding, controller, false, state), async () => { this.validate(binding, controller); return execute(); });
 	}
 	cancel(workId?: string, planId?: string) {
@@ -114,7 +120,11 @@ export class WorkspaceRuntime {
 	}
 	async begin(token: WorkToken, contextId: string) { return this.guard(() => {}, (store) => store.setParticipation(token, contextId, true)); }
 	async acceptTask(token: PlanToken, taskId: string, done = true) { const receipt = await this.guard(() => {}, (store) => store.setTaskDone(token, taskId, done)); this.cancel(undefined, token.planId); return receipt; }
-	async selectTask(token: WorkToken, plan: PlanToken, taskId: string) { const receipt = await this.guard(() => {}, (store) => store.selectTask(token, plan, taskId)); this.cancel(token.workId); return receipt; }
+	async acceptWorkTask(token: WorkToken, taskId: string, done = true) {
+		const receipt = await this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before changing task completion."); }, (store) => store.setWorkTaskDone(token, taskId, done));
+		this.cancel(token.workId); return receipt;
+	}
+	async selectTask(token: WorkToken, plan: PlanToken | undefined, taskId: string) { const receipt = await this.guard(() => {}, (store) => store.selectTask(token, plan, taskId)); this.cancel(token.workId); return receipt; }
 	async dispose() {
 		this.cancel(); await this.store.drainEffects();
 		for (const [key, owner] of owners) if (owner.sessionId === this.sessionId) owners.delete(key);

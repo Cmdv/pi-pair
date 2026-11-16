@@ -4,7 +4,8 @@ import { profileOf } from "../../core/work/presentation.ts";
 import type { Plan } from "../../core/plans/plan.ts";
 import type { Goal } from "../../core/storage/model.ts";
 import type { WorkspaceStore, PlanToken } from "../../core/storage/workspace-store.ts";
-import { repository } from "./connection.ts";
+import { activeProject, repository } from "./connection.ts";
+import type { SessionOwner, SessionReference } from "../../core/storage/global/sessions.ts";
 import { entryOf, loadPlan, planRecord, snapshot } from "./queries.ts";
 
 async function write<T>(cwd: string, edit: (store: WorkspaceStore) => Promise<T>, guard = () => {}) { const store = repository(cwd, guard); store.acquire(); try { return await edit(store); } finally { await store.release(); } }
@@ -13,6 +14,11 @@ export async function createWork(cwd: string, title: string, input: { intent?: s
 	const record = !input.plan && input.planId ? planRecord(cwd, input.planId) : undefined;
 	const plan = input.plan ?? (record ? { planId: record.id, revision: record.revision } : undefined);
 	const receipt = await write(cwd, (store) => store.createWork({ title, ...(input.intent?.trim() ? { intent: input.intent.trim() } : {}), ...(input.profile ? { profile: input.profile } : {}), ...(plan ? { plan } : {}), ...(input.learningGoals ? { learningGoals: input.learningGoals } : {}) }), guard); return entryOf(cwd, receipt.value.id)!;
+}
+/** Session pointers are local metadata; legacy project-only stores have no native-session index. */
+export async function rememberSession(cwd: string, owner: SessionOwner, session: SessionReference, guard = () => {}) {
+	if (!activeProject(cwd)) return;
+	return write(cwd, (store) => store.rememberSession(owner, session), guard);
 }
 export async function saveDefaults(cwd: string, settings: Settings) { const state = snapshot(cwd); return write(cwd, (store) => store.updateDefaults(state?.defaults.revision ?? 0, profileOf(settings, state?.defaults.profile))); }
 export async function savePlan(cwd: string, id: string, plan: Plan, revision: number, guard = () => {}) {

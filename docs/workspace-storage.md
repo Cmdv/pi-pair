@@ -1,21 +1,29 @@
 # Workspace storage
 
-Pair stores independent Plan and Work records in a project-local SQLite database.
+Pair stores projects, independent Plan/Work records and reviewed learning memory
+in one user-wide SQLite database.
 Saved profiles, participation flags, history and session references are data, not
 live permissions. Runtime requests still use captured ownership and fresh guards;
 see [Work runtime](work-runtime.md) and [shared append](shared-append.md).
 
 ## Files and setup
 
-Paths are relative to the canonical project root:
+Paths are relative to Pi's agent directory (normally `~/.pi/agent`, overridden
+by `PI_CODING_AGENT_DIR`):
 
-- `.pi/pi-pair/workspace.sqlite` is authoritative. Its SQLite application ID and
-  schema version identify the database; foreign keys and application validation
-  enforce ownership. SQLite may use journal sidecars beside the database.
-- `.pi/pi-pair/writer.lock` identifies the one process allowed to change the
-  workspace. A dead process's lock can be taken over only when its host and PID
-  can be checked; an active or foreign-host lock is refused.
-- `.pi/pi-pair/exports/plans/<plan-uuid>.md` is generated, non-authoritative
+- `pi-pair/workspace.sqlite` is authoritative. Its SQLite application ID is
+  `0x50504757` (`PPGW`), distinct from the project-local layout, and its schema
+  version is **2**. Foreign keys and application validation enforce ownership.
+  SQLite may use journal sidecars beside the database.
+- `pi-pair/projects/<project-id>/writer.lock` identifies the one process allowed
+  to change that project. Its Works, Plans and native Pi sessions share the lease;
+  another project can run in a different Pair process at the same time.
+  A dead process's lock can be taken over only when its host and PID can be
+  checked; an active or foreign-host lock for the same project is refused.
+- `pi-pair/writer.lock` is a short-lived global maintenance/memory lease, not a
+  project runtime lock. Restart older Pair processes when upgrading from the
+  previous global runtime-lock layout; do not delete their live lock files.
+- `pi-pair/exports/projects/<project-id>/plans/<plan-uuid>.md` is generated, non-authoritative
   Markdown. Dirty exports are left alone with a committed warning.
 
 Pair uses Node's built-in `node:sqlite`; no SQLite server, command-line program or
@@ -23,18 +31,63 @@ native addon installation is needed. Local focused runtime and shell tests passe
 on Node 22.19.0 and 26.5.1 on macOS arm64; Node 22 prints the experimental SQLite
 warning. This is not a complete platform or live-editor acceptance. Merely
 loading Pair or inspecting an absent workspace creates no database or directories.
-The database is initialized on the first write. This is a greenfield format: Pair
-does not import, convert, dual-write or delete development `state.json` files.
+The database is initialized on the first write. Pair does not import, convert,
+dual-write or delete development `state.json` or learning memory JSON files.
+
+On explicit Pair startup, **global `PPAI` version 2** and **`PPGW` version 1**
+databases are migrated in place to **`PPGW` version 2**, before resolving remembered
+project roots. The migration preserves all project IDs, Plans, Work, history and
+learning memory. It adds native-session pointer tables; `PPAI` also needs the
+learning-memory tables. It uses the global maintenance lease/queue and one
+SQLite transaction: table creation and both schema headers commit together only
+after final ownership/file checks. A failure rolls back; retry after resolving the
+cause. Read-only inspection never migrates, and already-current storage needs no
+migration lease. Active, foreign-host or ambiguous writer locks are not bypassed.
+
+This targeted migration does not accept project-local `PPAI` version 1, unknown
+formats or future versions. Other incompatible development databases require
+explicit recovery after stopping Pair; they are never automatically deleted or
+relabeled. The supported global layout and targeted upgrade paths are defined in
+`src/core/storage/global/schema.ts`. Back up anything needed before manual recovery:
+the shared database includes Plans, Work history and learning memory.
+An existing project-local SQLite workspace can be copied into the global database
+on explicit Pair start; project identity scopes its owned rows.
 Unknown, malformed or inconsistent data must not be treated as an empty workspace.
 
 ## Ownership and reads
 
-`src/core/workspace-model.ts` validates record shapes and cross-record semantics;
-`src/core/workspace-store.ts` exposes guarded operations and committed receipts.
+`src/core/storage/model.ts` validates record shapes and cross-record semantics;
+`src/core/storage/workspace-store.ts` exposes guarded operations and committed receipts.
 `Work.planId` is the only live Plan/Work link. Plans own definitions, approvals,
 acceptance and closure; Works own profiles, contexts, evidence, history and
 provenance. Detach retains historical task contexts without reviving them on a
 later link. Work deletion removes its owned data, not its Plan or siblings.
+
+Standalone learning can instead own an optional `Work.outline`: numeric task IDs,
+names, concrete outcomes and local completion, with `work-task` context bindings.
+It is accepted through the same route review and uses the same context-owned
+history, paths, cards and evidence as Plan tasks. A proposal alone creates no
+task contexts, participation or source authority. Definitions remain fixed once
+accepted; a later route can change only unstarted learning choices, not replace
+task identity/progress. A Work cannot have both an outline and a live Plan link.
+These are validated JSON metadata/context fields in the existing SQLite tables;
+no SQL migration, new Plan record or second journey store is required. Fresh
+bindings include the exact local task fingerprint as well as Work epoch/path.
+
+Learning memory has independent settings/content revisions. Its observation rows
+capture original project identity/name, and separate local link rows add relevance
+without rewriting that provenance. Neither has project ownership foreign keys:
+deleting a project or Work leaves learning memory intact. These local links are
+part of the global layout. JSON is only a portable reviewed memory format (all memory or
+current project), excluding local links, preferences and workspace history; see
+[Learning memory](learning-memory.md). Deleting/backing up the shared database
+affects both workspace records and learning memory.
+
+`work_sessions` and `plan_sessions` store one last-used native session ID, absolute
+file path and use timestamp per project/item. They are machine-local resume hints,
+not conversation payloads, Work/Plan revisions or executable authority. Ordinary
+record updates retain them; deleting the owner cascades only its pointer. Native
+session files remain managed by Pi, and browsing never writes these associations.
 
 The schema stores histories, cards, evidence and review snapshots in separate
 owner-scoped rows. Work/Plan indexes and discussion/read-mark helpers use bounded
@@ -56,8 +109,11 @@ history never restores executable slices, read proofs or permissions.
 ## Writes, effects and failures
 
 A caller acquires the writer lease **before admitting a mutable request or source
-effect**, not only before saving. Same-process stores share a queue; another
-process may inspect but cannot acquire while the writer is live. Captured Plan
+effect**, not only before saving. Same-project stores share a queue; another
+process may inspect but cannot acquire that project's lease while its writer is
+live. Different projects use independent leases; SQLite waits up to five seconds
+for their short shared-database transactions. No transaction is retried with
+refreshed authority or consent. Captured Plan
 and Work revisions, Work epochs, selected context, path and card fingerprints
 are rechecked as applicable. A stale operation is refused, not silently recaptured.
 SQLite transactions do not replace the lease, session checks or effect ownership.

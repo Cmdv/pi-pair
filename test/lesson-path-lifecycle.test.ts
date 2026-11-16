@@ -8,11 +8,11 @@ import { learning, prepare, sibling, open, call, KEY, until, deferred } from "./
 const probe = { label: "Reasoning", question: "What changes after assignment, and why?", options: ["The binding changes, not the old value", "The old value changes too"] };
 const plan = (cwd: string, id: string, task?: string, expectation: "read" | "answer" = "answer") => async () => [call("plan", "pair_lesson", { action: "plan", basis: "Use actual reasoning about bindings", evidence: reasoningFor(store.loadWork(cwd, id), task).map((e) => e.id).slice(-1), steps: [{ title: "Follow the binding", expectation }, { title: "Apply the distinction", expectation: "answer" }] })];
 const teach = [call("teach", "pair_lesson", { action: "teach", cards: [{ title: "Bindings", body: "A binding names a value; assignment changes the binding." }] })];
-for (const driver of ["user", "model"] as const) test(`Explain under ${driver} answers without gates; requested practice is optional and teaching cannot edit`, async (t) => {
+for (const driver of ["user", "model"] as const) test(`Guided walkthrough under ${driver} answers without gates; requested practice is optional and teaching cannot edit`, async (t) => {
 	const e = await learning(t, { driver, approach: "explain", linked: driver === "model" }), { h } = e;
 	assert.equal(h.state.contracts.length, 0); assert.equal(e.path(), undefined);
 	await h.say("Explain bindings with an example", [{ type: "text", text: "Two names may refer to one value." }]);
-	assert.equal(e.path(), undefined); assert.deepEqual(e.work().cards, {}); assert.match(h.state.contracts.at(-1)!, /without mandatory probes|no mandatory probes/);
+	assert.equal(e.path(), undefined); assert.deepEqual(e.work().cards, {}); assert.match(h.state.contracts.at(-1)!, /No mandatory probes, quizzes/);
 	assert.ok(h.state.tools.at(-1)!.includes("pair_lesson")); assert.ok(!h.state.tools.at(-1)!.includes("write"));
 	await h.say("Discuss, do not implement", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: "unauthorized\n" })], []);
 	assert.ok(h.result("write")?.isError); assert.equal(h.read("a.txt"), "before\n");

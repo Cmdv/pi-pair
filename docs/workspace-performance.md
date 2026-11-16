@@ -71,5 +71,6 @@ earlier real-workspace sample was about 9 MB, approximately 97% saved review
 snapshots; removing reviews **in memory only** left about 0.29 MB.
 
 See [Storage](workspace-storage.md) for SQLite ownership, connection, failure
-and filesystem limits. Native Pi sessions and user-wide learning memory remain
-separate from the project database.
+and filesystem limits. Native Pi sessions remain separate files. Reviewed learning
+memory now shares the global workspace database, with independent revisions and
+retention from project-owned records; the measurements above predate that change.

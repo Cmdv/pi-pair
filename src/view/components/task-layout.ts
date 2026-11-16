@@ -1,7 +1,7 @@
-/** One page per task: a step bar, the task's cards and one conversation. Work and Learning history stay separate in storage
+/** One page per task: cards and conversation, pinned Next guidance and footer actions. Work and Learning history stay separate in storage
  * (they carry different permissions) but are shown together in time order. */
-import { DIVIDER, SPIN, W, fitTo, rule, safeText, wrap } from "../theme/paint.ts";
-import { liveActivity } from "../conversation/activity.ts";
+import { DIVIDER, W, fitTo, safeText, wrap } from "../theme/paint.ts";
+import { mountActivity } from "../conversation/activity.ts";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { Sheet, chips, section } from "./sheet.ts";
 import { conversation, EMPTY, pane, speakerColors } from "../conversation/conversation.ts";
@@ -10,11 +10,12 @@ import { cardPanel, cardRail, groupsOf } from "../pages/work/cards.ts";
 import { changesPanel } from "../pages/work/changes.ts";
 import { subjectOf, type Ctx, type Nav, type Rect } from "../shell/state.ts";
 import { scrollKey } from "../shell/navigation.ts";
+import { journeyFor } from "../../core/learning/lesson.ts";
 
-/** What the step bar shows: where the task is and the actions that move it on. The first label is the main one. */
-export type Step = { title: string; lines: string[]; labels: string[]; keys?: Record<string, string>; act: (label: string) => void };
-/** The footer: clicks and keys only, never the arrow keys' cursor. */
-export type Actions = { labels: string[]; keys?: Record<string, string>; act: (label: string) => void };
+/** App-written guidance, optional contextual suggestions and the footer's real actions. */
+export type Step = { title: string; lines: string[]; nextSteps?: readonly string[]; labels: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
+/** The footer: clicks and keys only; disabled items have neither a shortcut nor a hit target. */
+export type Actions = { labels: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
 export type Mode = "work" | "learn";
 const truncate = (text: string, width: number) => truncateToWidth(text, Math.max(1, width), "…");
 /** Below this an open conversation takes the page instead of sitting beside it. */
@@ -65,7 +66,7 @@ export function talkRail(c: Ctx, nav: Nav, homes: string[], card: string | null,
 			for (let y = Math.max(rect.y, first); y < Math.min(rect.y + rect.h, first + rows); y++) cells[y - first] = colors ? y === rect.y ? colors.bg : colors.body : palette.card;
 		}
 		// The rail's line runs up to the ] row, level with a list's [; a reply you haven't seen marks the ] with ● after it.
-		const edge = p.fg("borderMuted", DIVIDER), toggle = `${edge}${unread ? p.fg("warning", "●") : " "}${p.bold(p.fg("key", "]"))}`;
+		const edge = p.fg("pageBorder", DIVIDER), toggle = `${edge}${unread ? p.fg("warning", "●") : " "}${p.bold(p.fg("key", "]"))}`;
 		sheet.lines = []; sheet.rects = [];
 		sheet.add([toggle, ...(title ? [edge] : []), ...cells.map((color) => `${edge}${color ? p.active ? c.t.style("  ", { bg: color }) : p.fg("dim", "▒▒") : "  "}`)]);
 		sheet.place("fold:talk", 0, 0, 3, height, () => nav.fold("talk")); sheet.rects.at(-1)!.mouseOnly = true;
@@ -87,30 +88,25 @@ export const conversationShown = (c: Pick<Ctx, "s" | "w">, card: boolean) => c.s
 /** Whether Work's card panel is open: the user's ] once pressed, else only where it fits beside the conversation. */
 export const workPanel = (c: Pick<Ctx, "s" | "w">) => c.s.workPanel ?? c.w >= WIDE;
 export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actions, content?: Content): Sheet {
-	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = entry.onPlan ? shell.selectedTask(ctx.cwd) : undefined;
+	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd);
 	// Learning folds its conversation with ] as the user last chose (by default only a wide card shows its thread).
 	// A step's page lays out its list, card and conversation by what fits (see panels).
 	const wide = w >= WIDE, folds = content?.list ? panels(c) : undefined, hidden = folds ? !folds.talk : !!content && !conversationShown(c, content.card != null);
-	const layout = folds ? folds.card ? "cards" : "chat" : !content ? "work" : hidden ? "folded" : wide ? "split" : "chat";
+	// Steps is the navigation home, not a card that can fold out of sight behind its conversation.
+	const beside = wide || mode === "learn" && !!content && !content.list;
+	const layout = folds ? folds.card ? "cards" : "chat" : !content ? "work" : hidden ? "folded" : beside ? "split" : "chat";
 	const railW = folds ? folds.list === "open" ? folds.listW : RAIL : 0;
 	// Work's card panel: open beside the conversation where both fit, else in its place; folded, a rail at the right edge.
 	const panelW = Math.min(44, Math.max(30, Math.floor(w * 0.34))), panel = layout === "work" ? workPanel(c) ? w - panelW - 2 >= 40 ? "side" : "page" : "rail" : undefined;
 	const lw = layout === "cards" ? folds!.talk ? w - 3 - folds!.talkW : w - 6 : layout === "split" ? Math.floor(w * 0.6) : layout === "folded" ? w - 6
 		: panel === "side" ? w - panelW - 2 : panel === "rail" ? w - 4 : w, left = { ...c, w: lw }, sheet = new Sheet();
 	const homes = mode === "learn" ? ["learn", "work"] : ["work", "learn"];
-	const title = content?.title ?? (task ? `Task ${task.id} · ${task.name}` : entry.title);
-	const where = content?.sub ?? (mode === "learn" ? "Learning · prompts teach, practise and check" : entry.profile?.driver === "model" ? "Work · the model changes the code" : "Work · you write, the model guides");
+	// The Work title already lives in the breadcrumb; only task/card titles add another heading.
+	const title = content?.title ?? (task ? `Task ${task.id} · ${task.name}` : undefined);
+	const where = content?.sub ?? (mode === "learn" ? "Learning · prompts teach, practise and check" : undefined);
 	const meter = content?.meter && W(content.meter) + 13 <= lw ? content.meter : "";
-	const head = [` ${p.bold(p.fg("text", truncate(safeText(title), lw - 2)))}`, ` ${p.fg("muted", truncate(where, lw - 2 - (meter ? W(meter) + 3 : 0)))}${meter ? `   ${meter}` : ""}`, ""];
-	// Separate "Now:" and its buttons from the content with the same muted dashed style as the lane dividers.
-	const bar = new Sheet(), inner = { ...left, w: lw - 1 }, now = `${p.bold(p.fg("accent", `${step.title}:`))} `;
-	if (step.lines.length || step.labels.length) {
-		bar.add([p.fg("borderMuted", rule(lw))]); if (hidden) bar.add(activity(c, homes, lw - 2));
-		if (step.lines.length) bar.add(wrap(step.lines.join(" "), inner.w - 2 - W(now)).map((part, i) => ` ${i ? " ".repeat(W(now)) : now}${part}`));
-		if (step.labels.length) chips(inner, bar, step.labels, step.act, { id: "step", keys: step.keys, reserved: ["n", "a", "l", "r", "t", "v"] });
-		// The actions panel stays above the footer; an empty step leaves no dock or divider.
-		sheet.aboveFooter = bar;
-	}
+	const head = [...(title ? [` ${p.bold(p.fg("pageHeading", truncate(safeText(title), lw - 2)))}`] : []),
+		...(where ? [` ${p.fg("muted", truncate(where, lw - 2 - (meter ? W(meter) + 3 : 0)))}${meter ? `   ${meter}` : ""}`] : []), ...(title || where ? [""] : [])];
 	const card = content ? content.card ?? null : null, body = content?.body ?? (() => undefined);
 	// Learning's conversation (a card's, or the Steps page's) opens and folds with ].
 	const talkTitle = folds ? undefined : content?.chat ?? "Conversation";
@@ -133,7 +129,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		}
 	} else if (layout === "folded") {
 		sheet.add(head); body(left, sheet); sheet.split = lw;
-		sheet.side = talkRail(c, nav, homes, card, wide ? w - Math.floor(w * 0.6) - 3 : w, talkAt(wide), true);
+		sheet.side = talkRail(c, nav, homes, card, beside ? w - Math.floor(w * 0.6) - 3 : w, talkAt(beside), true);
 	} else if (layout === "split") {
 		sheet.add(head); body(left, sheet);
 		const side = content ? openTalk(c, nav, homes, w - lw - 3, card, talkTitle) : pane(c, nav, homes, w - lw - 3, card); side.bottom = true; sheet.side = side; sheet.split = lw;
@@ -149,7 +145,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 			const list = changes ? changesPanel(c, nav, w - 2, true) : cardPanel(c, nav, w - 2, groups);
 			sheet.head = head; sheet.area = list.area; sheet.sticky = list.sticky; sheet.stickyRects = list.stickyRects; sheet.add(list.lines); sheet.take(list, 0, 0, w - 2);
 		} else {
-			const chat = conversation(c, nav, homes, lw, null, "Talk about this task here. Cards Pair leaves on the code collect on the right, behind ].", mode === "work");
+			const chat = conversation(c, nav, homes, lw, null, "", mode === "work");
 			sheet.head = head; sheet.virtual = chat.virtual; sheet.add(chat.lines); sheet.take(chat, 0, 0, lw); sheet.bottom = true; sheet.chat = true; sheet.split = lw;
 			sheet.side = panel === "side" ? changes ? changesPanel(c, nav, panelW) : cardPanel(c, nav, panelW, groups) : cardRail(c, nav, groups);
 		}
@@ -157,18 +153,18 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	// A page opens on its topmost box (a step, card or answer) in view, since a card may reopen scrolled down; else the main button.
 	const top = layout === "chat" ? 0 : s.scroll[scrollKey(c)] ?? 0, shownBox = sheet.rects.find((rect) => !rect.mouseOnly && rect.y >= top)?.id ?? (top ? undefined : sheet.rects[0]?.id);
 	// A step's page starts on the open card in its list.
-	if (!s.sel[s.place]) s.sel[s.place] = folds && content?.card ? `${mode === "work" ? "wcard" : "card"}:${content.card}` : (folds ? undefined : shownBox) ?? (step.labels.length ? `step:${step.labels[0]}` : undefined);
+	if (!s.sel[s.place]) s.sel[s.place] = folds && content?.card ? `${mode === "work" ? "wcard" : "card"}:${content.card}` : folds ? undefined : shownBox;
+	// Reading order: advance/check, finish, mode/card tools, navigation, Manage, then Back.
+	// One row builder allocates shortcuts across both groups, including disabled placeholders.
+	const labels = [...new Set([...step.labels, ...footer.labels])], disabled = [...(step.disabled ?? []), ...(footer.disabled ?? [])];
 	sheet.fixed = new Sheet();
-	chips({ ...c, w: Math.max(1, w - 2) }, sheet.fixed, footer.labels, footer.act, { id: "foot", plain: true, keys: footer.keys, reserved: ["n", "a", ...Object.values(step.keys ?? {}), ...bar.rects.flatMap((rect) => rect.key ? [rect.key] : [])] });
+	chips({ ...c, w: Math.max(1, w - 2) }, sheet.fixed, labels, (label) => step.labels.includes(label) ? step.act(label) : footer.act(label),
+		{ id: "foot", plain: true, keys: { ...footer.keys, ...step.keys }, disabled });
+	const work = shell.work(ctx.cwd), journey = journeyFor(work, task?.id);
+	// Learning already has Steps and explicit card navigation; Next must not be a second, hidden path selector.
+	const outline = mode === "work" && journey?.steps.length ? { key: JSON.stringify([shell.subject, work.origin?.contextId, task?.id]),
+		steps: journey.steps.map((item, i) => ({ id: item.id, title: item.title, current: i === journey.position, done: i < journey.position, available: i <= journey.position })),
+		open: (id: string) => nav.lesson(id) } : undefined;
+	mountActivity(c, sheet, nav, { title: step.title, text: step.lines.join(" "), nextSteps: step.nextSteps }, outline);
 	return sheet;
-}
-/** With the conversation hidden, what Pair is doing for this task (or why it stopped) still shows above Now. */
-function activity(c: Ctx, homes: string[], w: number): string[] {
-	const { p, s, shell, ctx } = c, running = shell.runs.serving ?? shell.runs.pending[0], queued = homes.flatMap((home) => shell.queue.for(home)).length;
-	const lines: string[] = [];
-	if (running?.open && homes.includes(running.home.key)) lines.push(`${p.fg("warning", SPIN[s.frame % 10])} ${p.fg("muted", safeText(liveActivity(c) ?? "Pair is working…"))}`);
-	if (queued) lines.push(p.fg("warning", `⏳ ${queued} queued`));
-	const last = homes.flatMap((home) => shell.page(ctx.cwd, home)).filter((item) => !item.card && !item.check).sort((a, b) => a.time - b.time).at(-1);
-	if (!lines.length && last && (last.interruption || last.severity)) lines.push(p.fg("warning", safeText(`Stopped: ${last.text.split("\n")[0]}`)), p.fg("muted", "Open the conversation with ] to see what happened and ask Pair to carry on."));
-	return lines.flatMap((line) => wrap(line, w - 1).map((part) => ` ${part}`)).concat(lines.length ? [""] : []);
 }

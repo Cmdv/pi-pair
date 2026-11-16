@@ -14,6 +14,8 @@ import type { Run, Report } from "./requests/run.ts";
 export type ReviewBatch = {
 	id: string; request: number; partial: boolean; slices: ReviewSlice[]; why: Map<string, string>; reviewed: Set<string>;
 	report?: Report; reportId?: string;
+	/** Session-local inventory revision; publishing a completed edit never persists or grants authority. */
+	revision?: number;
 	/** Restored presentation data only: never reconstructed into an executable Slice. */
 	saved?: Pick<SavedReview, "files" | "recorded" | "approved">;
 	receipt?: SavedReview;
@@ -27,7 +29,12 @@ export function keepReview(batches: ReviewBatch[], run: Pick<Run, "id" | "histor
 		batches.push(batch);
 	}
 	batch.request = run.id; batch.partial = partial;
-	if (run.slice?.after.size) batch.slices.push({ request: run.id, slice: run.slice, partial });
+	batch.revision = (batch.revision ?? 0) + 1;
+	if (run.slice?.after.size) {
+		const existing = batch.slices.find((entry) => entry.slice === run.slice);
+		if (existing) existing.partial = partial;
+		else batch.slices.push({ request: run.id, slice: run.slice, partial });
+	}
 	if (run.report) {
 		batch.report = run.report; batch.reportId = run.historyId;
 		for (const { path, why } of run.report.changes) batch.why.set(path, why);
@@ -53,10 +60,10 @@ const recordedPaths = (root: string, batch?: ReviewBatch) => new Set([
 ]);
 /** Saved reports retain their place even when older versions saved no snapshots. */
 export function reviewGroups(batches: ReviewBatch[], history: HistoryEntry[]): ReviewGroup[] {
-	const groups: ReviewGroup[] = history.filter((entry) => entry.report && !entry.workCard).map((entry, i) => ({
-		id: entry.id, label: `Handback ${i + 1}${entry.report!.status === "blocked" ? " · blocked" : ""}`,
-		report: entry.report!, batch: batches.find((batch) => batch.reportId && entry.id.startsWith(`${batch.reportId}:`)),
-	}));
+	const groups: ReviewGroup[] = history.filter((entry) => entry.report && !entry.workCard).map((entry, i) => {
+		const batch = batches.find((batch) => batch.reportId && entry.id.startsWith(`${batch.reportId}:`));
+		return { id: batch?.id ?? entry.id, label: `Handback ${i + 1}${entry.report!.status === "blocked" ? " · blocked" : ""}`, report: entry.report!, batch };
+	});
 	for (const batch of batches) if (!groups.some((group) => group.batch === batch)) groups.push({
 		id: batch.id, label: batch.report ? `Handback ${groups.length + 1}` : "In-progress changes", batch, report: batch.report,
 	});

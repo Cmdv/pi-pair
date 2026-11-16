@@ -1,10 +1,9 @@
 /** Isolated, read-only presentation of a saved project. Nothing here can select a runtime subject. */
-import { basename } from "node:path";
 import { globalProjects, projectPresentation } from "../../../app/workspace/queries.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
 import { Sheet, chips, section } from "../../components/sheet.ts";
 import type { Ctx, Nav } from "../../shell/state.ts";
-import { projectControl } from "./selector.ts";
+import { projectSummary } from "./selector.ts";
 
 export function projectPreview(c: Ctx, nav: Nav): Sheet {
 	const { s, p, w } = c, preview = s.previewProject!, sheet = new Sheet();
@@ -12,9 +11,8 @@ export function projectPreview(c: Ctx, nav: Nav): Sheet {
 	const data = projectPresentation(c.ctx.cwd, preview.projectId);
 	const record = preview.kind === "plan" ? data?.plans[preview.entryId] : data?.works[preview.entryId];
 	if (!project || !record || !data) { sheet.add([` ${p.fg("error", "This project or item is no longer available.")}`]); return sheet; }
-	projectControl(c, sheet, nav);
-	sheet.add([` ${p.bold(p.fg("text", safeText(record.title)))}`,
-		` ${p.fg("muted", safeText(`${basename(project.root)} · ${project.root}`))}`, ""]);
+	sheet.head = [` ${p.bold(p.fg("pageHeading", safeText(record.title)))}`,
+		...projectSummary(c, project.root, preview.kind === "work" ? { driver: data.works[preview.entryId].profile.driver } : {})];
 	const text = (value: string) => wrap(p.fg("text", safeText(value)), Math.max(1, w - 4)).map((line) => `  ${line}`);
 	if (preview.kind === "plan") {
 		const plan = data.plans[preview.entryId];
@@ -35,6 +33,6 @@ export function projectPreview(c: Ctx, nav: Nav): Sheet {
 		if (!work.history.length) sheet.add([`  ${p.fg("dim", "No saved conversation.")}`]);
 	}
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["Back", "Switch project…"], (label) => label === "Back" ? nav.back() : nav.switchProject(preview.projectId), { plain: true });
+	chips(c, sheet.fixed, ["Back"], () => nav.back(), { plain: true });
 	return sheet;
 }

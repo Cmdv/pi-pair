@@ -205,6 +205,27 @@ drives. Recognized context-only tools still follow their configured policy.
 Active native Chat source effects share the workspace effect coordinator without
 acquiring Work authority; stopped Pair leaves ordinary Pi behavior alone.
 
+### Commands during planning and research
+
+The built-in `bash` tool is available for Plan outlining/discussion and Work
+research or guidance, not just implementation. For example, the model can run
+`gh issue view 2099 --repo IntersectMBO/cardano-db-sync --comments` rather than
+asking you to paste the issue and comments. Missing tools, authentication or a
+permission refusal are reported normally; Pair does not install or authenticate
+`gh` for you.
+
+Commands follow the existing command/path rules and permission prompts. There
+is no automatic `gh` approval or separate read-only command allowlist. An allowed
+command can have side effects, including file writes, even where native
+`edit`/`write` tools are unavailable: this gate is **not a shell sandbox**. Keep
+persistent command rules narrow. The model is still instructed not to implement
+source changes through shell commands.
+
+Execution retains the captured request, cancellation and project effect slot.
+A Plan command creates no Work or implementation approval. Saved-task approval,
+saved-snapshot lesson checks and append-only requests retain their narrower
+scope and do not gain shell execution.
+
 ### Shell aliases and command effects
 
 If an extension exposes shell execution under another name, declare its input

@@ -66,7 +66,10 @@ test("review inventory preserves separate versions and previews large reviews on
 		{ path: "a.txt", before: "user's intervening edit\n", after: "", requests: [2], changedSince: true },
 	]);
 	const batches: ReviewBatch[] = [], report = { status: "implemented" as const, summary: "First handback", changes: [{ path: "a.txt", why: "Two model versions" }] };
-	keepReview(batches, { id: 1, historyId: randomUUID(), slice: first }, true);
+	const liveRun = { id: 1, historyId: randomUUID(), slice: first };
+	keepReview(batches, liveRun, true); keepReview(batches, liveRun, true);
+	assert.equal(batches[0].slices.length, 1, "publishing completed writes never duplicates the live slice");
+	assert.equal(batches[0].revision, 2);
 	const pending = saveReview(root, batches[0], randomUUID());
 	batches.splice(0, batches.length, ...restoreReviews(JSON.parse(JSON.stringify([pending])), []));
 	assert.equal(batches[0].slices.length, 0, "restored text is not restored write authority");
@@ -74,6 +77,7 @@ test("review inventory preserves separate versions and previews large reviews on
 	keepReview(batches, { id: 3, historyId: randomUUID(), report }, false);
 	assert.equal(batches.length, 1, "pauses accumulate until an explicit report, including a report-only request");
 	const groups = () => reviewGroups(batches, []), inventory = () => reviewInventory(root, groups()[0]);
+	assert.equal(reviewGroups(batches, [{ id: `${batches[0].reportId}:tool:report`, channel: "work", kind: "message", who: "Model", time: 0, text: "", report }])[0].id, pending.id, "handback keeps the in-progress group's identity");
 	assert.deepEqual(inventory().files, result.files.map((file) => ({ ...file, why: "Two model versions" })));
 	const saved = saveReview(root, batches[0], pending.contextId); checkReview(saved);
 	const restoredBatch = restoreReviews(JSON.parse(JSON.stringify([saved])), [])[0];
@@ -171,7 +175,30 @@ test("review inventory preserves separate versions and previews large reviews on
 	const sameEvents = sent.length; manual.open(); await turn(); assert.equal(sent.length, sameEvents, "Enter never closes an already open comparison");
 	manual.select(4); manual.mark(); await turn(); assert.ok(manual.reviewed.has(files[3])); assert.ok(!manual.reviewed.has(files[4]));
 	const hiddenEvents = sent.length; manual.hide(); manual.hide(); await turn(); assert.equal(sent.length, hiddenEvents, "already hidden is a no-op");
-	manual.close();
+	manual.open(); await turn(); manual.local(); await turn();
+	const frozen = manual.active, liveEvents = sent.length;
+	manual.readerTop = 7; manual.top = 3; manual.query = "file-";
+	const changed = files.map((file, i) => i === 1 || i === 4 ? { ...file, after: "updated while working" } : { ...file });
+	const added = { path: "file-new.ts", before: null, after: "new file", requests: [3] };
+	manual.update({ files: [added, ...changed], request: 3, partial: true, scope: "In-progress changes" });
+	await turn();
+	assert.equal(sent.length, liveEvents, "refresh neither opens nor closes an editor preview");
+	assert.equal(manual.active, frozen); assert.equal(manual.reader, true); assert.equal(manual.readerTop, 7);
+	assert.equal(manual.top, 3); assert.equal(manual.query, "file-"); assert.equal(manual.file(), changed[4], "selection follows the path when rows shift");
+	assert.equal(manual.reviewed.size, 1, "only the unchanged exact comparison retains its mark");
+	manual.mark(); await turn();
+	assert.equal(manual.reviewed.size, 1, "marking the frozen reader cannot mark the file's new snapshot");
+	manual.mark(); assert.equal(manual.reviewed.size, 2, "the current snapshot can be marked separately");
+	manual.update({ files: [added, ...changed.filter((file) => file.path !== changed[4].path)], request: 3, partial: false, scope: "Handback 1" });
+	assert.equal(manual.reviewed.size, 1); assert.equal(manual.file(), added, "a removed net-zero row cannot leave an invalid selection");
+	manual.close(); await turn();
+	let redraws = 0, warnings = 0;
+	const retired = reviewNavigator({ files, request: 3, task: null, partial: false, connection, current: () => true,
+		redraw() { if (++redraws > 1) throw new Error("Retired view"); },
+		warn() { warnings++; throw new Error("Retired warning UI"); } });
+	retired.preview(); await turn();
+	assert.equal(warnings, 1, "a detached redraw failure is caught even when its warning UI has retired");
+	retired.close(); await turn();
 });
 
 test("VS Code native diffs preserve exact snapshots, dirty sources, labels and focus without opening real files", async (t) => {

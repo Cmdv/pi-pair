@@ -82,10 +82,11 @@ export function beginCode(work: Work, task: string | undefined, revision: number
 	next = update(next, task, journey, step, { ...code, attempts: [...attempts, attempt] });
 	return history(next, task, step, code.card, attempt.id, "checking", asked ? "Check my saved code changes" : "Checking your saved changes.", asked);
 }
-export function recordCode(work: Work, task: string | undefined, revision: number, step: string, id: string, passed: boolean, feedback: string): Work {
+export function recordCode(work: Work, task: string | undefined, revision: number, step: string, id: string, passed: boolean, feedback: string, nextSteps?: string[]): Work {
 	const { journey, current } = at(work, task, revision, step), code = current.code, attempt = code?.attempts.at(-1);
 	if (!attempt || attempt.id !== id || attempt.state !== "checking" || attempt.result || !feedback.trim()) throw new Error("This code assessment ended, changed or already has a result.");
-	return update(work, task, journey, step, { ...code!, attempts: code!.attempts.map((item) => item.id === id ? { ...item, result: { passed, feedback: feedback.trim() } } : item) });
+	if (passed && nextSteps) throw new Error("Only an unsuccessful code check can suggest next steps.");
+	return update(work, task, journey, step, { ...code!, attempts: code!.attempts.map((item) => item.id === id ? { ...item, result: { passed, feedback: feedback.trim(), ...(nextSteps ? { nextSteps: nextSteps.map((line) => line.trim()) } : {}) } } : item) });
 }
 /** Only the owning request's settlement can publish a pass; a tool result alone cannot unlock Next. */
 export function finishCode(work: Work, task: string | undefined, revision: number, step: string, id: string, valid: boolean): Work {

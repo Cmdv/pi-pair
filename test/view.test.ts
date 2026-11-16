@@ -1,6 +1,9 @@
 /** Headless render-and-key paths, using the real view and Pi lifecycle rather than the replaced menu model. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdirSync, writeFileSync, unlinkSync } from "node:fs";
+import { dirname } from "node:path";
+import { hostname } from "node:os";
 import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { paletteFor } from "../src/view/theme/palette.ts";
 import { painter } from "../src/view/theme/paint.ts";
@@ -168,7 +171,7 @@ test("the overlay follows Pi's chat rows and empty spacer, survives narrow/short
 
 test("a fresh project's New plan form makes real indexed tasks; filters belong to their lists and Escape clears them", async (t) => {
 	const h = await harness(t, { seed: false });
-	assert.match(h.text(), /Nothing here yet/); assert.equal(store.entries(h.cwd).length, 0);
+	assert.match(h.text(), /New plan/); assert.equal(store.entries(h.cwd).length, 0);
 	h.state.editorText = "Unsent native draft"; h.click("New plan");
 	for (const ch of "New design") h.key(ch);
 	h.key(KEY.tab);
@@ -176,7 +179,19 @@ test("a fresh project's New plan form makes real indexed tasks; filters belong t
 	h.key("\x1b[13;2u"); h.key("Preserve the current behaviour."); h.key(KEY.up); h.key(KEY.down);
 	assert.match(h.text(), /Build it from the prototype/); assert.match(h.text(), /Preserve the current behaviour/);
 	assert.equal(h.state.editorText, "Unsent native draft");
-	h.state.script = [[]]; h.key(KEY.enter); await until(() => h.state.contracts.length === 1, "outline request"); await h.turn();
+	const lock = store.repository(h.cwd).lockFile;
+	mkdirSync(dirname(lock), { recursive: true });
+	writeFileSync(lock, JSON.stringify({ nonce: "form-failure", pid: process.pid, host: hostname() }), { mode: 0o600 });
+	try {
+		h.click("Create plan"); h.click("Create plan"); await h.turn();
+		assert.match(h.text(), /Another Pair/); assert.match(h.text(), /New design/); assert.match(h.text(), /Preserve the current behaviour/);
+		assert.equal(store.entries(h.cwd).length, 0); assert.equal(h.state.editorText, "Unsent native draft");
+		h.key(KEY.enter); await h.turn(); // The keyboard path catches the same asynchronous save failure.
+		assert.match(h.text(), /Another Pair/); assert.deepEqual(h.errors, []);
+	} finally { unlinkSync(lock); }
+	h.state.script = [[]]; await h.pick("Create plan");
+	assert.match(h.text(), /Which Pi session/); await h.pick("Keep current session");
+	await until(() => h.state.contracts.length === 1, "outline request"); await h.turn();
 	assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.equal(store.entries(h.cwd).length, 1);
 	assert.match(store.entries(h.cwd)[0].id, /^[a-f0-9-]{36}$/);
 	assert.equal(store.planRecord(h.cwd, store.entries(h.cwd)[0].id).goal, "Build it from the prototype.\nPreserve the current behaviour.");
@@ -336,27 +351,32 @@ test("inline finished rows keep their collection filter and wheel does not wrap"
 	assert.match(h.text(), /Open library/); assert.deepEqual(h.errors, []);
 });
 
-test("a different subject uses a fresh session; returning restores local dialogue without native-session authority", async (t) => {
+test("a different subject uses a fresh session only by choice; returning restores saved dialogue", async (t) => {
 	const h = await harness(t); await h.say("Keep the original conversation"); const first = h.session.sessionFile!, saved = structuredClone(h.record());
 	const other = await store.createPlan(h.cwd, "Other", "Only the other plan.");
-	h.key("h"); h.click("Other");
-	await until(() => h.session.sessionFile !== first && h.shown(), "new subject session"); await h.turn();
+	h.key("h"); h.click("Other"); assert.equal(h.session.sessionFile, first);
+	await h.pick("Edit plan"); await h.pick("Start new session");
+	await until(() => h.session.sessionFile !== first && h.shown(), "explicitly chosen new subject session"); await h.turn();
 	h.key(KEY.focus); h.key("p"); assert.match(h.text(), /Only the other plan/); await h.say("Discuss the other plan");
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
 	assert.notEqual(h.session.sessionFile, first); assert.equal(h.session.messages.length, 0); assert.match(h.text(), /Keep the original conversation/);
 	assert.deepEqual(h.record(), saved); assert.equal(h.snapshot().plans[other.id].title, "Other"); assert.deepEqual(h.errors, []);
 });
 
-test("a new work opens its own session ready for the first prompt, without sending its name", async (t) => {
+test("a new Work stays passive until a fresh session is explicitly chosen, without sending its name", async (t) => {
 	const h = await harness(t); await h.say("Previous subject"); const first = h.session.sessionFile, calls = h.state.contracts.length;
 	h.key("h"); h.click("New work"); for (const ch of "Work title") h.key(ch);
-	h.click("Without a plan"); h.click("Continue to profile"); h.click("Create Work");
-	await until(() => h.session.sessionFile !== first && h.text().includes("Write your first prompt"), "new work ready"); await h.turn();
+	h.click("Without a plan"); h.click("Continue to profile"); h.click("Continue to goal"); h.click("Continue to start"); await h.turn();
+	assert.equal(h.session.sessionFile, first); assert.equal(h.state.contracts.length, calls);
+	assert.match(h.text(), /New work · Start/); await h.pick("Start a new conversation");
+	await until(() => h.session.sessionFile !== first && h.text().includes("Work title"), "new work ready"); await h.turn();
 	const entry = store.entries(h.cwd).find((item) => !item.onPlan)!;
 	assert.equal(entry.title, "Work title"); assert.equal(entry.kind, "work");
+	assert.doesNotMatch(h.text(), /╌╌ Next/, "a blank no-Plan, no-Learning conversation needs no prompt reminder");
 	assert.equal(h.state.contracts.length, calls); assert.equal(h.session.messages.filter((message) => message.role === "user").length, 0);
 	await h.say("My actual first request\nKeep this second line too.");
 	assert.equal(h.state.contracts.length, calls + 1); assert.match(h.text(), /Keep this second line too/);
+	await until(() => !/╌╌ Next/.test(h.text()), "ordinary standalone replies do not add Next");
 	assert.deepEqual(h.errors, []);
 });
 

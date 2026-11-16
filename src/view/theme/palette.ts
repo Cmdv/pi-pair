@@ -4,8 +4,11 @@ import { rgbColor } from "@earendil-works/pi-tui";
 
 const rgb = (hex: number) => rgbColor(hex >> 16, hex >> 8 & 255, hex & 255);
 const dark = {
+	/** Page identity never replaces focus, selection, message or status colours. */
+	pages: { home: rgb(0xa3adba), plans: rgb(0x91a6da), work: rgb(0x74c7b8), pi: rgb(0x63c9de), options: rgb(0xc4b19b), learning: rgb(0xbea2e8) },
 	button: rgb(0x353b43), focus: rgb(0x41474f), buttonText: rgb(0xc4c9d0), edge: rgb(0x87919e), focusBorder: rgb(0x63c9de),
 	key: rgb(0xf0646e), surface: rgb(0x2f343c), card: rgb(0x393f47),
+	list: { stripe: rgb(0x333840) },
 	review: { heading: rgb(0x343b47), focus: rgb(0x3e3b35) },
 	/** Behind a task's paragraphs the model just changed: a lighter green than your messages' header. */ changed: rgb(0x557a58),
 	control: { bg: rgb(0x2b3545), selected: rgb(0x193c4d), border: rgb(0x64748b), selection: rgb(0x86cee9), focus: rgb(0xf3c98b), text: rgb(0xe8eef8), description: rgb(0xafbdcf) },
@@ -15,8 +18,10 @@ const dark = {
 	failure: { bg: rgb(0x7a343d), body: rgb(0x332b30), fg: rgb(0xffe0df), edge: rgb(0xeaa09c) },
 };
 const light: typeof dark = {
+	pages: { home: rgb(0x596675), plans: rgb(0x526ca6), work: rgb(0x227568), pi: rgb(0x087f9c), options: rgb(0x7a6450), learning: rgb(0x8056a6) },
 	button: rgb(0xe4e7ea), focus: rgb(0xd6dce2), buttonText: rgb(0x39414a), edge: rgb(0x6d7885), focusBorder: rgb(0x087f9c),
 	key: rgb(0xc8323f), surface: rgb(0xf0f2f4), card: rgb(0xe3e7eb), changed: rgb(0xe4efde),
+	list: { stripe: rgb(0xe9edf0) },
 	review: { heading: rgb(0xe3e7eb), focus: rgb(0xf2eadb) },
 	control: { bg: rgb(0xe8edf4), selected: rgb(0xdceff7), border: rgb(0x7c8a9e), selection: rgb(0x176587), focus: rgb(0x93600b), text: rgb(0x263547), description: rgb(0x52647b) },
 	you: { bg: rgb(0xcddfc5), body: rgb(0xf1f4f0), fg: rgb(0x315332), edge: rgb(0x608a56) },
@@ -24,6 +29,8 @@ const light: typeof dark = {
 	warning: { bg: rgb(0xf5de8e), body: rgb(0xf7f4ec), fg: rgb(0x58420c), edge: rgb(0xad7f18) },
 	failure: { bg: rgb(0xf1c6c9), body: rgb(0xf7f0f1), fg: rgb(0x792d36), edge: rgb(0xbf5961) },
 };
+
+export type PageColour = keyof typeof dark.pages;
 
 /** Read the current appearance each time, including live system-theme changes. */
 export const paletteFor = (theme: Theme) => theme.appearance === "light" ? light : dark;

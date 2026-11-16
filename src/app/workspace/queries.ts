@@ -8,6 +8,7 @@ import { projectWork, settingsOf, type WorkView } from "../../core/work/presenta
 import { InvalidWorkspace, type PlanRecord, type PlanTalk, type Workspace, type WorkRecord } from "../../core/storage/model.ts";
 import type { Entry } from "../../core/storage/catalog.ts";
 import { openGlobalWorkspaceReader } from "../../core/storage/global/connection.ts";
+import { lastSession as readLastSession, type SessionOwner, type SessionReference } from "../../core/storage/global/sessions.ts";
 import { listGlobalProjects, type GlobalProject } from "../../core/storage/global/catalog.ts";
 import { planTalkPage, readCardsPage, readReview, reviewPage, type Page } from "../../core/storage/sqlite/read.ts";
 import { catalogPage } from "../../core/storage/sqlite/catalog.ts";
@@ -17,6 +18,13 @@ export { activeProject } from "./connection.ts";
 export type { Entry } from "../../core/storage/catalog.ts";
 export * from "../../core/work/presentation.ts";
 
+/** A saved resume pointer is presentation only, never permission to adopt or switch. */
+export function lastSession(cwd: string, owner: SessionOwner): SessionReference | undefined {
+	const location = activeProject(cwd), reader = location && openGlobalWorkspaceReader(location.agentDirectory);
+	if (!reader || !location) return;
+	try { return reader.snapshot((db) => readLastSession(db, location.projectId, owner)); } finally { reader.close(); }
+}
+
 /** Read saved project choices without creating storage or changing the active project. */
 export function globalProjects(cwd: string): GlobalProject[] {
 	const location = activeProject(cwd); if (!location) return [];
@@ -25,6 +33,13 @@ export function globalProjects(cwd: string): GlobalProject[] {
 }
 /** Cross-project presentation only. No location is registered and no write authority is returned. */
 export function projectEntries(cwd: string, selection: "all" | string): Entry[] {
+	const key = JSON.stringify([cwd, selection]);
+	if (frame?.projectCatalogs.has(key)) return frame.projectCatalogs.get(key)!;
+	const result = readProjectEntries(cwd, selection);
+	frame?.projectCatalogs.set(key, result);
+	return result;
+}
+function readProjectEntries(cwd: string, selection: "all" | string): Entry[] {
 	const active = activeProject(cwd); if (!active) return entries(cwd);
 	const reader = openGlobalWorkspaceReader(active.agentDirectory); if (!reader) return [];
 	try { return reader.snapshot((db) => {
@@ -41,20 +56,24 @@ export function projectEntries(cwd: string, selection: "all" | string): Entry[] 
 }
 /** Read one saved project for a preview; it must never become execution authority. */
 export function projectPresentation(cwd: string, projectId: string): Workspace | undefined {
-	const active = activeProject(cwd); if (!active) return undefined;
-	const reader = openGlobalWorkspaceReader(active.agentDirectory); if (!reader) return undefined;
-	try { return reader.snapshot((db) => listGlobalProjects(db).some((project) => project.id === projectId) ? readSqliteWorkspace(db, { projectId, omitReviews: true }) : undefined); }
-	finally { reader.close(); }
+	const key = JSON.stringify([cwd, projectId]);
+	if (frame?.projectSnapshots.has(key)) return frame.projectSnapshots.get(key);
+	const active = activeProject(cwd), reader = active && openGlobalWorkspaceReader(active.agentDirectory);
+	if (!reader) return undefined;
+	try {
+		const value = reader.snapshot((db) => listGlobalProjects(db).some((project) => project.id === projectId) ? readSqliteWorkspace(db, { projectId, omitReviews: true }) : undefined);
+		frame?.projectSnapshots.set(key, value); return value;
+	} finally { reader.close(); }
 }
-/** A synchronous UI pass reads each workspace presentation and catalog once. Nested
+/** A synchronous UI pass reads each workspace presentation, Work projection and catalog once. Nested
  * drawing/navigation helpers share those reads only until this pass ends; otherwise
  * dozens of ownership/title checks reopen SQLite while scrolling a single page.
  * Outside a UI pass every read is fresh. Repository writes and live authority checks
  * always use default, uncached inspection, never these presentation caches. */
-let frame: { snapshots: Map<string, Workspace | undefined>; catalogs: Map<string, Entry[]> } | undefined;
+let frame: { snapshots: Map<string, Workspace | undefined>; works: Map<string, WorkView>; catalogs: Map<string, Entry[]>; readCards: Map<string, string[]>; projectSnapshots: Map<string, Workspace | undefined>; projectCatalogs: Map<string, Entry[]> } | undefined;
 export function painting<T>(paint: () => T): T {
 	if (frame) return paint();
-	frame = { snapshots: new Map(), catalogs: new Map() };
+	frame = { snapshots: new Map(), works: new Map(), catalogs: new Map(), readCards: new Map(), projectSnapshots: new Map(), projectCatalogs: new Map() };
 	try { return paint(); } finally { frame = undefined; }
 }
 export const snapshot = (cwd: string): Workspace | undefined => {
@@ -93,14 +112,14 @@ export const planIdOf = (cwd: string, id: string): string => { const state = sna
 /** A Plan's saved discussion; `task` picks one task's, undefined the whole Plan's. */
 export const planTalk = (cwd: string, planId: string, task?: string): PlanTalk[] => pages(cwd, (db, after) => planTalkPage(db, planId, task, { after, limit: 200, projectId: activeProject(cwd)?.projectId }));
 /** Load only the selected Work/context's review snapshots, never as execution authority. */
-export function reviewsFor(cwd: string, workId: string, contextId: string) {
+export function reviewsFor(cwd: string, workId: string, contextId: string, projectId = activeProject(cwd)?.projectId) {
 	const reader = readerFor(cwd); if (!reader) return [];
 	try {
 		return reader.snapshot((db) => {
 			const owner = { workId, contextId }, reviews = []; let after: number | undefined;
 			do {
-				const page = reviewPage(db, owner, { after, limit: 200, projectId: activeProject(cwd)?.projectId });
-				for (const id of page.items) { const review = readReview(db, owner, id, activeProject(cwd)?.projectId); if (!review) throw new InvalidWorkspace("missing SQLite review payload."); reviews.push(review); }
+				const page = reviewPage(db, owner, { after, limit: 200, projectId });
+				for (const id of page.items) { const review = readReview(db, owner, id, projectId); if (!review) throw new InvalidWorkspace("missing SQLite review payload."); reviews.push(review); }
 				after = page.next;
 			} while (after !== undefined);
 			return reviews;
@@ -108,16 +127,52 @@ export function reviewsFor(cwd: string, workId: string, contextId: string) {
 	} finally { reader.close(); }
 }
 /** Cards the user has read in a Work (lesson and Work cards alike). */
-export const readCards = (cwd: string, workId: string): Set<string> => new Set(pages(cwd, (db, after) => readCardsPage(db, workId, { after, limit: 200, projectId: activeProject(cwd)?.projectId })) );
+export function readCards(cwd: string, workId: string): Set<string> {
+	const key = JSON.stringify([cwd, workId]);
+	let items = frame?.readCards.get(key);
+	if (!items) {
+		items = pages(cwd, (db, after) => readCardsPage(db, workId, { after, limit: 200, projectId: activeProject(cwd)?.projectId }));
+		frame?.readCards.set(key, items);
+	}
+	// Callers may add local markers; those must not affect another reader in this frame.
+	return new Set(items);
+}
+/** Read another project's saved card markers without adopting or changing that project. */
+export function projectReadCards(cwd: string, projectId: string, workId: string): Set<string> {
+	const active = activeProject(cwd), reader = active && openGlobalWorkspaceReader(active.agentDirectory);
+	if (!reader) return new Set();
+	try { return reader.snapshot((db) => {
+		const items = new Set<string>(); let after: number | undefined;
+		do { const page = readCardsPage(db, workId, { after, limit: 200, projectId }); for (const id of page.items) items.add(id); after = page.next; } while (after !== undefined);
+		return items;
+	}); } finally { reader.close(); }
+}
 export const planRecord = (cwd: string, id: string): PlanRecord => { const plan = snapshot(cwd)?.plans[planIdOf(cwd, id)]; if (!plan) throw new Error("Broken live Plan reference."); return plan; };
 export const workRecord = (cwd: string, id: string): WorkRecord => { const work = snapshot(cwd)?.works[id]; if (!work) throw new Error("The owning Work no longer exists."); return work; };
 export const planFile = (cwd: string, _id?: string) => repository(cwd).stateFile;
 export const workFileOf = planFile;
 export const planMarkdown = (cwd: string, id: string) => join(repository(cwd).dir, "exports", "plans", `${planIdOf(cwd, id)}.md`);
 export function loadPlan(cwd: string, id: string): Plan { const plan = planRecord(cwd, id); return { version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), tasks: structuredClone(plan.tasks) }; }
+/** Shared task-source projection. Local outlines are not Plans and carry no canonical approval. */
+export function presentationTasks(state: Workspace, id: string): Plan {
+	const work = state.works[id], plan = state.plans[work?.planId ?? id];
+	if (!work || work.planId) {
+		if (!plan) throw new Error("Broken live Plan reference.");
+		return { version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), tasks: structuredClone(plan.tasks) };
+	}
+	return { version: 1, title: work.title, goal: work.intent ?? work.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text).join("; "),
+		created: work.created, revision: work.revision, tasks: (work.outline ?? []).map((task) => ({ ...structuredClone(task), questions: [] })) };
+}
+export function loadTasks(cwd: string, id: string): Plan {
+	const state = snapshot(cwd); if (!state) throw new Error("The owning Work no longer exists.");
+	return presentationTasks(state, id);
+}
 export const defaults = (cwd: string) => settingsOf(snapshot(cwd)?.defaults.profile ?? defaultProfile());
 export function loadWork(cwd: string, id: string, contextId?: string): WorkView {
-	const state = snapshot(cwd); if (state?.plans[id]) return emptyWork(defaults(cwd)); // Read-only Plan presentation, never a default Work record.
-	const record = workRecord(cwd, id), plan = record.planId ? state?.plans[record.planId] : undefined;
-	return projectWork(record, contextId, plan);
+	const key = JSON.stringify([cwd, id, contextId]);
+	if (frame?.works.has(key)) return frame.works.get(key)!;
+	const state = snapshot(cwd), record = state?.plans[id] ? undefined : workRecord(cwd, id);
+	const value = record ? projectWork(record, contextId, record.planId ? state?.plans[record.planId] : undefined) : emptyWork(defaults(cwd));
+	frame?.works.set(key, value);
+	return value;
 }

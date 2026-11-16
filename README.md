@@ -78,19 +78,39 @@ are not approval. First use makes existing definitions read-only permanently.
 
 A **Work** item owns its title, intent, profile, learning goals, lifecycle,
 contexts, dialogue, cards, evidence and session provenance. It can be standalone
-or link an open, fully approved Plan. Several Works can share the same canonical
+or link an open, fully approved Plan. Standalone learning can clarify your goal
+and propose a small Work-local task outline, then use the same route, task,
+card, practice and check infrastructure—without creating a hidden Plan. Several Works can share the same canonical
 tasks without sharing local progress, learning results or tool authority. A
 Work's title need not match its Plan's title. **Plan: <title>** / **No plan** makes
 the relationship visible; Plan details list linked Works and **Start another work
 item** reuses the normal setup flow.
 
-Setup saves an editable profile and optional learning goals. Local goal
-suggestions are drafts, not a hidden model call, diagnosis or knowledge claim.
-**Create Work** is separate from the first prompt/Begin. Opening a task, viewing a
-Plan or selecting a context starts nothing. Each Plan or Work has its own Pi
-session: opening another one uses a fresh session (in place when the session owns
-nothing yet) and refuses while busy. Pair saves Plan and Work conversations, so a
-new session picks up where you left off. Late replies stay with their captured owner.
+Setup asks for a name and Plan choice, then a profile. Only without a Plan,
+a large goal editor asks what you want to work on or learn. Goal suggestions
+are drafts, not a hidden model call, diagnosis or knowledge claim.
+New Work ends with **Keep this conversation** or **Start a new conversation**,
+which creates and opens the Work with the cursor in the prompt. With Learning On,
+read-only route setup starts automatically, with or without a Plan; you review
+and accept its proposal before starting a task. Learning Off waits for your first
+prompt/action.
+Cancelling setup saves nothing. Opening a task, viewing a Plan or browsing
+another item starts nothing and keeps the current Pi session, even while busy.
+For another saved Work in the current project, the first message or model action
+asks which Pi session to use: **Keep current session**, **Start new session**, or
+**Resume previous session** when the item's last-used native session is available.
+Pair remembers this separately for each Work and Plan; restarting Pi or browsing
+an old item never silently resumes it. Previous restores the native conversation,
+then sends the held prompt once to the selected item. Cancel sends nothing and
+returns to the draft. Missing session files leave Current and New available.
+When you begin typing or choose an action that changes Work in another project,
+Pair asks to stop and restart there. After switching, type the prompt or repeat the action;
+nothing is carried across the restart. Plan editing and outlining also wait for
+an explicit session choice. Keeping the session retains Pi's
+conversation but releases the old item's authority. Changing the active item
+waits until requests and checks finish. Pair saves Plan and Work conversations,
+so a new session can pick up their saved context. Late replies stay with their
+captured owner.
 Typed messages appear locally as **Pending delivery** before preparation, then
 reconcile with delivered/saved history without duplicates. This is display only,
 not permission or a delivery guarantee; queued messages still show as queued.
@@ -100,13 +120,14 @@ not permission or a delivery guarantee; queued messages still show as queued.
 Choose these independently:
 
 - **Driving:** Model drives / You drive. Teaching never grants implementation.
-- **Learning:** Off / On. On offers **Explain as we go** or **Teach, practise and
-  check**, under either driver. Off preserves saved paths, answers and evidence.
+- **Learning:** Off / On. On offers **Guided walkthrough** or **Guided practice**,
+  under either driver. Focus either option to preview its description without
+  changing the selection. Off preserves saved paths, answers and evidence.
 - **Help:** Hints / Examples / Solution; **Model pauses:** small change / task.
 - **Create tests:** asked / with changes / TDD; **Run tests:** asked / handback /
   each change. TDD effectively runs each change while retaining your prior choice.
 
-Fresh defaults are Model, Learning Off, saved Explain approach, hints, small
+Fresh defaults are Model, Learning Off, saved Guided walkthrough approach, hints, small
 pauses, tests only when asked, and running before handback. Options explicitly
 chooses **This Work** or **Future Work defaults**. Hidden choices are retained;
 default changes do not alter existing Works or requests. Changing an affected
@@ -123,13 +144,18 @@ or change the profile in the Work's Options.
 
 ### Existing learning journeys, now inside Work
 
-Explain provides relevant explanation and optional practice without mandatory
-probes or understanding gates. Checked learning uses actual ungraded reasoning
-and small teaching/practice steps. Conceptual and non-code work needs no source
-card, editor or tests. Existing paths keep their originating approach.
+Guided walkthrough uses small explanation cards, code examples and source
+highlights without knowledge probes, quizzes or required exercises. The task
+conversation can create its path/cards directly; no Learn-mode detour is needed.
+Now's expandable step list opens current or visited steps without advancing them.
+Guided practice uses the same
+presentation plus actual reasoning, questions, exercises and feedback. Conceptual
+and non-code work needs no source card, editor or tests. Existing paths keep their
+originating approach; changing preference never removes saved checks.
 
-- Discussion/help does not advance a step. Optional Explain reading needs explicit
-  **Next**; checked learning cannot use unchecked reading as understanding evidence.
+- Discussion/help does not advance a step. Walkthrough reading needs explicit
+  **Next** and can start without reasoning evidence; assessed steps still require
+  actual user reasoning. Reading never counts as demonstrated understanding.
 - Choices are shuffled once with no recommended answer. **Submit answer** records
   one attempt. Feedback and a separate **Continue** follow either outcome;
   incorrect answers call for diagnosis/repair, not a retry or mastery claim.
@@ -179,9 +205,12 @@ eligible settled learner-code result. Reject is first; only your reviewed
 code check alone never becomes learner-code evidence.
 Model code/reports cannot become independent learner achievement.
 
-Recall is one grounded exact concept/context query per request, at most six dated
-observations—not eager transcript injection or mastery. Consent, content and
-location changes invalidate stale consumed memory. Work deletion keeps global
+Memory lives in the shared global `workspace.sqlite`, with a project ID and display
+name attached to reviewed observations. Recall prefers the current project's
+matching evidence: one grounded exact concept/context query per request, at most
+six dated observations—not eager transcript injection or mastery. JSON remains
+available for explicit import/export only. Consent and content changes invalidate
+stale consumed memory. Work deletion keeps global
 observations; Forget is separate and does not erase local history, Pi transcript
 copies or backups. See [Learning memory](docs/learning-memory.md).
 

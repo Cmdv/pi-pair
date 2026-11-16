@@ -10,7 +10,7 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell, ctx } = c, sheet = new Sheet(), all = entries(ctx.cwd), owner = shell.entry(ctx.cwd), library = scopedEntries(c);
 	s.sel.home ??= "door:plan";
 	const plans = all.filter((item) => item.kind === "plan"), work = all.filter((item) => item.kind === "work");
-	sheet.add([` ${p.bold(p.fg("accent", "Home"))}`, ""]);
+	sheet.add([` ${p.bold(p.fg("pageHeading", "Home"))}`, ""]);
 	const doors = [
 		{ place: "plan" as const, title: "Plan", item: plans.find((item) => item.id === owner?.planId), items: plans },
 		{ place: "work" as const, title: "Work", item: owner?.kind === "work" ? owner : undefined, items: work },
@@ -24,8 +24,8 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 			sheet.place(id, y, xs[j], ws[j], 5, () => { if (item) nav.pick(item); else { s.listing[place] = true; nav.go(place); } });
 			// Side-by-side cards share a navigation row; stacked cards remain separate rows.
 			sheet.rects.at(-1)!.row = `home-session:${i}`;
-			const heading = spread(` ${p.hot(title)}`, item ? p.bold(p.fg("accent", "Current")) : "", Math.max(1, ws[j] - 3));
-			return p.box([heading, ...body.map((line) => ` ${line}`)], ws[j], 5, { tone: isOn(c, id) ? "focus" : "borderMuted" });
+			const heading = spread(` ${p.hot(title, "pageHeading")}`, item ? p.bold(p.fg("accent", "Current")) : "", Math.max(1, ws[j] - 3));
+			return p.box([heading, ...body.map((line) => ` ${line}`)], ws[j], 5, { tone: isOn(c, id) ? "focus" : "pageBorder" });
 		});
 		sheet.add(Array.from({ length: 5 }, (_, row) => ` ${boxes.map((box) => box[row]).join(" ")}`));
 	}
@@ -40,7 +40,7 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	table.rects.at(-1)!.mouseOnly = true;
 	const list = homeLibrary(c, nav, library, tableWidth);
 	table.take(list, 0, table.lines.length, tableWidth); table.add(list.lines);
-	panel(c, sheet, "Plans & Work", table, "borderMuted");
+	panel(c, sheet, "Plans & Work", table);
 
 	sheet.fixed = new Sheet();
 	chips(c, sheet.fixed, ["New plan", "New work", "Switch project…"], (label) => label === "New plan" ? nav.newPlan() : label === "New work" ? nav.newWork() : nav.switchProject(), { plain: true });

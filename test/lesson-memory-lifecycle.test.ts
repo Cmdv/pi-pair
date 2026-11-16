@@ -1,7 +1,6 @@
 /** Reviewed memory is optional, compact and based on Work-local authentic evidence. */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+
 import { test } from "node:test";
 import { planPath, reasoningFor } from "../src/core/learning/lesson.ts";
 import { memoryEvidence } from "../src/core/memory/evidence.ts";
@@ -12,11 +11,11 @@ const remember = (e: Learning, id = "remember", change = {}) => [call(id, "pair_
 function start(e: Learning, id = "remember", change = {}) { e.h.state.script = [remember(e, id, change), []]; return e.h.session.prompt("Review a compact observation from my saved reasoning"); }
 for (const driver of ["user", "model"] as const) test(`${driver}: Learning On respects disabled memory; review defaults to rejection and only explicit save collects`, async (t) => {
 	const e = await learning(t, { driver, linked: false, memory: false }), { h, memory } = e; await e.reason();
-	await h.say("Discuss bindings without collecting", remember(e), []); assert.ok(h.result("remember")?.isError); assert.equal(existsSync(join(memory.defaultDirectory, "learning-memory.json")), false);
-	memory.setEnabled(memory.snapshot(), true); let running = start(e, "reject"); await until(() => h.text().includes("? questions")); assert.equal(memory.snapshot().observations.length, 0);
+	await h.say("Discuss bindings without collecting", remember(e), []); assert.ok(h.result("remember")?.isError); assert.equal(memory.snapshot().observations.length, 0);
+	await memory.setEnabled(memory.snapshot(), true); let running = start(e, "reject"); await until(() => h.text().includes("? questions")); assert.equal(memory.snapshot().observations.length, 0);
 	h.key("?"); assert.match(h.text(), /assistance unknown|Local evidence/); assert.doesNotMatch(h.text(), /recommended/); h.key(KEY.esc); await running; await h.turn(); assert.equal(memory.snapshot().observations.length, 0);
 	running = start(e, "save"); await choose(h, 1); await running; await h.turn(); assert.equal(h.result("save")?.isError, false);
-	const saved = memory.snapshot().observations[0]; assert.equal(saved.assistance, "unknown"); assert.equal(saved.observedAt, new Date(1).toISOString()); assert.doesNotMatch(JSON.stringify(saved), /Assignment rebinds|pair-shell|a\.txt/);
+	const saved = memory.snapshot().observations[0]; assert.equal(saved.assistance, "unknown"); assert.equal(saved.observedAt, new Date(1).toISOString()); assert.doesNotMatch(JSON.stringify(saved), /Assignment rebinds|a\.txt/); assert.deepEqual(saved.project, memory.project(h.cwd)); assert.ok(!JSON.stringify(saved).includes(h.cwd));
 	assert.equal(e.path(), undefined); assert.deepEqual(e.work().cards, {}); assert.deepEqual(h.errors, []);
 });
 test("editing assistance and interpretation requires a return to full review; rejection is not renewable consent", async (t) => {
@@ -28,10 +27,10 @@ test("editing assistance and interpretation requires a return to full review; re
 	h.state.script = [remember(e, "reject"), remember(e, "repeat"), []]; running = h.session.prompt("Review at most once"); await choose(h, 0); await running; await h.turn(); assert.ok(h.result("repeat")?.isError); assert.equal(memory.snapshot().observations.length, 1); assert.deepEqual(h.errors, []);
 });
 // Which relationship changes make a captured request stale is runtime-lifecycle's job; profile stands in for them here.
-for (const change of ["forget", "disable", "relocate", "import", "profile", "path", "cancel", "stop"] as const) test(`an open memory review refuses stale ${change} before saving`, async (t) => {
+for (const change of ["forget", "disable", "import", "profile", "path", "cancel", "stop"] as const) test(`an open memory review refuses stale ${change} before saving`, async (t) => {
 	const e = await learning(t, { memory: true }), { h, memory } = e; await e.reason(); const b = await sibling(e), running = start(e); await until(() => h.text().includes("? questions"));
-	if (change === "forget") memory.forget(memory.snapshot()); else if (change === "disable") memory.setEnabled(memory.snapshot(), false); else if (change === "relocate") memory.setDirectory(memory.snapshot(), join(e.home, "other"));
-	else if (change === "import") { const other = memory.approve(memory.snapshot(), { concept: "Old concept", context: "Other context", summary: "A prior observation.", kind: "self-report", outcome: "reported", assistance: "unknown", observedAt: new Date(2).toISOString(), source: { lesson: "a".repeat(64), evidence: "b".repeat(64) } }).observations[0]; memory.forget(memory.snapshot()); memory.importReviewed(memory.snapshot(), [other]); }
+	if (change === "forget") await memory.forget(memory.snapshot()); else if (change === "disable") await memory.setEnabled(memory.snapshot(), false);
+	else if (change === "import") { const other = (await memory.approve(memory.snapshot(), { concept: "Old concept", context: "Other context", summary: "A prior observation.", kind: "self-report", outcome: "reported", assistance: "unknown", observedAt: new Date(2).toISOString(), source: { lesson: "a".repeat(64), evidence: "b".repeat(64) } })).observations[0]; await memory.forget(memory.snapshot()); await memory.importReviewed(memory.snapshot(), [other]); }
 	else if (change === "profile") await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, driver: "model" } }));
 	else if (change === "path") await e.save((w) => planPath(w, e.task, 0, "New path during review", reasoningFor(w, e.task).map((x) => x.id), [{ title: "Apply", expectation: "answer" }]) as WorkView);
 	else if (change === "cancel") { await h.session.abort(); await running; await h.turn(); assert.equal(memory.snapshot().observations.length, 0); return; }
@@ -40,7 +39,7 @@ for (const change of ["forget", "disable", "relocate", "import", "profile", "pat
 });
 test("enabling memory midway grants no rights, and another Work's same-task evidence is not eligible", async (t) => {
 	const e = await learning(t, { memory: false }), { h, memory } = e; await e.reason(); const b = await sibling(e), gate = h.block("release", remember(e)); h.state.script = [gate.step, []]; const running = h.session.prompt("Old consent snapshot"); await gate.entered;
-	memory.setEnabled(memory.snapshot(), true); gate.release(); await running; await h.turn(); assert.ok(h.result("remember")?.isError);
+	await memory.setEnabled(memory.snapshot(), true); gate.release(); await running; await h.turn(); assert.ok(h.result("remember")?.isError);
 	await h.say("Never borrow evidence", remember(e, "borrow", { evidence: b.id }), []); assert.ok(h.result("borrow")?.isError); assert.equal(memory.snapshot().observations.length, 0); assert.deepEqual(h.errors, []);
 });
 test("a genuinely submitted conceptual answer is eligible, with its immutable difficulty and unknown assistance", async (t) => {

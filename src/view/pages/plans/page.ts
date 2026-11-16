@@ -1,7 +1,8 @@
 /** Plan's list, task cards, and the task's text beside its conversation. */
 import { approved, changedSinceApproval, findTask, openQuestions, paragraphs, stateOf, workable, type Plan, type Task } from "../../../core/plans/plan.ts";
 import { entries } from "../../../app/workspace/queries.ts";
-import { DIVIDER, SPIN, W, fitTo, wave, spread, wrap, safeText, type Status } from "../../theme/paint.ts";
+import { unreadKey } from "../../../app/requests/routing.ts";
+import { W, fitTo, spread, wrap, safeText, type Status } from "../../theme/paint.ts";
 import { Sheet, back, cards, chips, section, statusText } from "../../components/sheet.ts";
 import { isOn, ownsView, planOf, subjectOf, readOnlyPlan, showsItem, type Ctx, type Nav } from "../../shell/state.ts";
 import { addItem, placeList } from "../../components/library.ts";
@@ -10,6 +11,7 @@ import { openTalk, talkRail, talkToggle } from "../../components/task-layout.ts"
 import { scrollKey } from "../../shell/navigation.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { workBusy } from "../work/page.ts";
+import { liveActivity, mountActivity } from "../../conversation/activity.ts";
 
 /** Approval belongs to the Plan; delivery progress belongs to each independent Work. */
 function approvalProgress(c: Ctx, plan: Plan, w: number): string[] {
@@ -19,7 +21,7 @@ function approvalProgress(c: Ctx, plan: Plan, w: number): string[] {
 }
 function planNotice(c: Ctx): string[] {
 	const item = subjectOf(c)!;
-	const notice = !item.open ? "Plan closed" : item.used ? "Read only · plan in use" : !ownsView(c) ? "Preview" : undefined;
+	const notice = !item.open ? "Plan closed" : item.used ? "Plan in use" : !ownsView(c) ? "Preview" : undefined;
 	return notice ? wrap(c.p.fg("dim", notice), c.w - 2).map((line) => ` ${line}`) : [];
 }
 
@@ -27,10 +29,10 @@ export function taskStatus(c: Ctx, task: Task): Status {
 	const own = ownsView(c), run = own ? c.shell.runs.serving ?? c.shell.runs.pending[0] : undefined, queued = own ? c.shell.queue.items.filter((item) => item.task === task.id || item.home.key === `task:${task.id}`).length : 0;
 	const drafting = stateOf(task) === "drafting", planning = run?.purpose === "plan";
 	if (run?.open && run.scope.task === task.id && (!planning || !run.planWritten.has(task.id))) return {
-		glyph: planning ? wave(c.s.frame) : SPIN[c.s.frame % 10], word: `${run.scope.step === "approve" ? "building brief" : drafting ? "drafting" : "working"}${queued ? ` · ⏳ ${queued} queued` : ""}`, tone: "warning" };
-	if (drafting && run?.open && planning && run.scope.subject === c.shell.subject && (!run.scope.task || run.scope.task === task.id)) return { glyph: wave(c.s.frame), word: "drafting", tone: "warning" };
+		glyph: "○", word: `${run.scope.step === "approve" ? "building brief" : drafting ? "drafting" : "working"}${queued ? ` · ⏳ ${queued} queued` : ""}`, tone: "warning" };
+	if (drafting && run?.open && planning && run.scope.subject === c.shell.subject && (!run.scope.task || run.scope.task === task.id)) return { glyph: "○", word: "drafting", tone: "warning" };
 	if (queued) return { glyph: "⏳", word: `${queued} queued`, tone: "warning" };
-	if (own && c.s.unread.has(`task:${task.id}`)) return { glyph: "●", word: "new reply", tone: "notice" };
+	if (own && c.s.unread.has(unreadKey({ key: `task:${task.id}`, subject: subjectOf(c)?.id }))) return { glyph: "●", word: "new reply", tone: "notice" };
 	if (task.done || approved(task)) return { glyph: "✓", word: "task approved", tone: "success" };
 	if (changedSinceApproval(task)) return { glyph: "○", word: "changed · approve again", tone: "muted" };
 	return drafting ? { glyph: "○", word: "waiting for draft", tone: "muted" } : { glyph: "○", word: "ready to discuss", tone: "accent" };
@@ -51,7 +53,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	const readOnly = readOnlyPlan(c);
 	sheet.add([...approvalProgress(c, plan, lw), ...planNotice(left), "",
 		...wrap(p.fg("muted", safeText(plan.goal)), lw - 2).map((line) => ` ${line}`), "", section(c, "Tasks", "Enter opens a task")]);
-	if (!plan.tasks.length) sheet.add([` ${p.fg("warning", shell.runs.serving?.open || shell.runs.pending.length ? `${wave(s.frame)} Pair is outlining tasks from what you wrote.` : "No tasks yet. Ask Pair to outline them in the prompt.")}`, ""]);
+	if (!plan.tasks.length && !liveActivity(c)) sheet.add([` ${p.fg("muted", "No tasks yet. Ask Pair to outline them in the prompt.")}`, ""]);
 	cards(c, sheet, plan.tasks.map((task) => ({ id: `task:${task.id}`, title: `${task.id}  ${task.name}`, ...taskCard(c, task), text: "",
 		act: () => { s.task = task.id; if (s.routes?.plan) s.routes.plan.taskId = task.id; nav.go("task"); } })), lw - 1);
 	sheet.add(["", section(left, "Linked work", String(linked.length))]);
@@ -88,6 +90,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "More…" ? more() : label === "Add task" ? addTask() : nav.work(label),
 		{ keys: { [start]: "s", "Edit plan": "e", "Add task": "a", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true });
 	if (own) attachTalk(c, nav, sheet, "plan", lw, w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, EMPTY());
+	mountActivity(c, sheet, nav);
 	return sheet;
 }
 /** A Plan's and its tasks' conversation starts folded and opens only when you ask (] or a click on its rail); the choice holds
@@ -161,7 +164,7 @@ export function taskPanels(c: Pick<Ctx, "s" | "w">, talk = planTalk(c)): { list:
 }
 function taskColumn(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, open: Task, folded: boolean) {
 	const { p } = c, w = Math.max(3, c.w), key = p.bold(p.fg("key", "["));
-	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("text", "Tasks"))}`, w - 2)}${key}`, ""];
+	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("pageHeading", "Tasks"))}`, w - 2)}${key}`, ""];
 	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 1 : w - 2, y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	for (const task of plan.tasks) {
 		const id = `ptask:${task.id}`, here = task.id === open.id, on = isOn(c, id), status = taskStatus(c, task);
@@ -183,7 +186,7 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const list = taskPanels(c), railW = list.list === "open" ? list.listW : RAIL, opened = w >= 80 ? w - talkWidth(w, railW) - 2 : w;
 	const full = !own ? w : talk ? opened : w - FOLDED, lw = full - railW - 2;
 	const rail = new Sheet(); taskColumn({ ...c, w: railW }, nav, rail, plan, task, list.list === "rail"); sheet.rail = rail; sheet.railW = railW;
-	const title = p.fg("text", safeText(task.name)), status = statusText(c, taskStatus(c, task));
+	const title = p.fg("pageHeading", safeText(task.name)), status = liveActivity(c) ? "" : statusText(c, taskStatus(c, task));
 	const heading = W(title) + W(status) + 3 <= lw ? [spread(` ${title}`, `${status} `, lw)] : [...wrap(title, lw - 2).map((line) => ` ${line}`), ` ${status}`];
 	sheet.sticky = [...approvalProgress(c, plan, lw), ...planNotice({ ...c, w: lw }), "", ...heading, ""];
 	// Each paragraph is a place for the arrows, marked by the same bar as a chosen message, a cell clear of the text; the
@@ -199,9 +202,12 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const queuedApproval = ownsView(c) && shell.queue.items.some((item) => item.task === task.id && item.approval);
 	if (readOnly && task.questions.length) sheet.add([section(c, "Questions & answers"), "",
 		...task.questions.flatMap((q) => [...wrap(p.bold(p.fg("text", safeText(`${q.id} · ${q.q}`))), lw - 4).map((line) => `  ${line}`),
+			...q.options.flatMap((option) => wrap(p.fg("muted", safeText(`• ${option}`)), lw - 6).map((line) => `    ${line}`)),
 			...wrap(p.fg("muted", safeText(q.answer ?? "Not answered")), lw - 4).map((line) => `  ${line}`), ""])]);
 	const next = plan.tasks.length > 1 ? ["Next task"] : [];
-	const labels = readOnly || plan.closed ? next : ["Ask", ...next];
+	const entry = subjectOf(c)!, canAnswerPreview = !own && !s.previewProject && !entry.used && entry.open && !task.done && openQuestions(task).length > 0;
+	const answerLabel = `Answer question${openQuestions(task).length === 1 ? "" : "s"}`;
+	const labels = canAnswerPreview ? [answerLabel, ...next] : readOnly || plan.closed ? next : ["Ask", ...next];
 	sheet.fixed = new Sheet();
 	// Under the task's text, level with it: what comes next, then the task's research and brief.
 	const dock = new Sheet(), dockW = lw;
@@ -217,13 +223,11 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 		into.add(row.lines.map((line) => line.slice(1))); into.take(row, -1, y, width);
 	};
 	if (own && !readOnly && !plan.closed) taskDock(c, nav, dock, task, dockW, preparing || queuedApproval, links); else links(dock, dockW);
-	if (dock.lines.length) {
-		const bar = sheet.aboveFooter = new Sheet(), edge = `${" ".repeat(railW + 1)}${p.fg("borderMuted", DIVIDER)}`;
-		bar.add(dock.lines.map((line) => `${edge}${line}`)); bar.take(dock, railW + 2, 0, dockW);
-	}
-	back({ ...c, w: full }, sheet.fixed, nav, labels, (label) => label === "Ask" ? nav.type(`Task ${task.id} · ${task.name}`, (text) => shell.dispatch(ctx, text, { key: `task:${task.id}`, label: `Task ${task.id} · ${task.name}`, place: "task" }, "plan", { subject: shell.subject, task: task.id, step: "discuss" }))
+	if (dock.lines.length) sheet.aboveFooter = dock;
+	back({ ...c, w: full }, sheet.fixed, nav, labels, (label) => label === answerLabel ? nav.answer() : label === "Ask" ? nav.type(`Task ${task.id} · ${task.name}`, (text) => shell.dispatch(ctx, text, { key: `task:${task.id}`, label: `Task ${task.id} · ${task.name}`, place: "task" }, "plan", { subject: shell.subject, task: task.id, step: "discuss" }))
 		: (() => { showTask(c, plan.tasks[(plan.tasks.indexOf(task) + 1) % plan.tasks.length].id); s.sel.task = undefined; })(),
 	dock.rects.flatMap((r) => r.key ? [r.key] : [])); // The footer's letters never repeat the dock's (Approve keeps a, so Ask takes s).
 	if (own) attachTalk(c, nav, sheet, `task:${task.id}`, full, opened, EMPTY(task), lw);
+	mountActivity(c, sheet, nav);
 	return sheet;
 }

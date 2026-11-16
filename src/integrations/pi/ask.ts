@@ -14,7 +14,7 @@ export const QUESTION_TITLE = "Pair question";
 /** Always on, and repeated in each fresh brief so long conversations do not bury it. */
 export const UNCERTAINTY_GUIDANCE = "Investigate technical uncertainty within the agreed scope and continue when you can resolve it. When requirements, scope or a consequential choice need the user's decision after inspecting available context, ask before dependent work: use pair_ask when available, otherwise ask clearly in text and wait. Asking or waiting for an answer is not a blocked handback. Never silently guess or treat silence, skip or cancel as agreement.";
 /** When to ask; the tool's own description says how, and a skipped answer says what follows. */
-export const QUESTION_GUIDANCE = `${UNCERTAINTY_GUIDANCE} Use pair_ask only for real decisions the user must make, or ungraded initial probes explicitly requested by active Work learning (purpose: probe). `
+export const QUESTION_GUIDANCE = `${UNCERTAINTY_GUIDANCE} Use pair_ask only for real decisions the user must make, or ungraded initial probes in an active Work learning request or its read-only route setup (purpose: probe, no recommended answers). `
 	+ "Do not ask what inspecting code can answer, re-ask settled decisions or seek confirmation for routine implementation choices within the agreed scope. Wait for an essential answer before work that depends on it; never bury a question at the end of a reply. An answer covers only the decision asked.";
 export const OTHER = "Other…";
 const RECOMMENDED = " (recommended)";
@@ -31,6 +31,7 @@ export const askParameters = Type.Object({
 		Type.Object({
 			label: Type.String({ minLength: 1, maxLength: 16, description: "A word or two naming the question, shown on its tab" }),
 			question: Type.String({ minLength: 1, description: "One short question" }),
+			context: Type.Optional(Type.String({ minLength: 1, description: "Brief background or trade-offs needed to answer, shown with the question instead of in a separate message. For probes, do not reveal the answer." })),
 			recommended: Type.Optional(Type.Integer({ minimum: 0, maximum: 4, description: "Index of the recommended option, if there is one. Omit to mark none." })),
 			// Short enough to read on one line in a dialog, where each option is one row.
 			options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 2, maxItems: 5, description: "Real, distinct answers (no filler) of a few words each; the user can also type an answer" }),
@@ -47,10 +48,10 @@ export type Answers = (Answer | null)[];
 /** Ask each question in turn, stopping at the first one the developer dismisses: for frontends without tabs. */
 export async function askEach(ui: Pick<ExtensionUIContext, "select" | "input">, questions: Question[], signal?: AbortSignal, title?: string): Promise<Answers> {
 	const answers: Answers = questions.map(() => null);
-	for (const [i, { question, options, closed, recommended }] of questions.entries()) {
+	for (const [i, { question, context, options, closed, recommended }] of questions.entries()) {
 		if (signal?.aborted) return questions.map(() => null);
 		if (closed && !options.length) continue;
-		const heading = title ? `${title}\n${question}` : question;
+		const prompt = [context, question].filter(Boolean).join("\n\n"), heading = title ? `${title}\n${prompt}` : prompt;
 		const choice = options.length ? await ui.select(heading, [...labelled(options, recommended), ...(closed ? [] : [OTHER])], { signal }) : OTHER;
 		if (signal?.aborted) return questions.map(() => null);
 		const typed = !closed && choice === OTHER;
@@ -136,7 +137,9 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					`${theme.fg("muted", `${label}:`)} ${answers[i]?.answer ?? theme.fg("warning", "skipped")}`), ""];
 				const current = answers[tab];
 				if (tabbed) body.sticky = wrap(`← ${tabs.join(" ")} →`, width - 2);
-				body.add([p.bold(safeText(question?.question ?? "Check user answers")), "", ...review].flatMap((line) => wrap(line, inner)).map((line) => ` ${line}`));
+				body.add([p.bold(safeText(question?.question ?? "Check user answers")), "",
+					...(question?.context ? [...safeText(question.context).split("\n").map((line) => p.fg("muted", line)), ""] : []),
+					...review].flatMap((line) => wrap(line, inner)).map((line) => ` ${line}`));
 				if (typing) body.add([p.fg("muted", "Your answer"), ...inputField(theme, typing, inner, focused)].map((line) => ` ${line}`));
 				else for (const [i, text] of rows().entries()) {
 					const typed = current?.typed && question && i === question.options.length ? ` ${current.answer}` : "";

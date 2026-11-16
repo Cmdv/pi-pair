@@ -13,11 +13,12 @@ import { TALK, type Home } from "./routing.ts";
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
 export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; /** A Work card whose conversation this is. */ workCard?: string; approvalRevision?: number; appendRevision?: number; route?: true; /** A lesson card whose conversation this is. */ card?: string; /** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
-export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[] };
+export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[]; nextSteps?: string[] };
+export const NEXT_GUIDANCE = "Prefer Pair's app-written Next guidance. Only if this outcome needs specific user follow-up beyond the available controls, include up to three short nextSteps in this same tool call; otherwise omit them. Describe things to review, try or fix, not the status or what already happened. Use if/or for alternatives and numbers within the text only for ordered instructions. Suggestions are plain guidance, never buttons, automatic execution or permission. They disappear on the next prompt; never make an extra model request to fill Next.";
 /** Model guidance for a terminal handback, shared by the request brief and the report tool. */
-export const REPORT_GUIDANCE = "Use blocked only for a concrete obstacle that prevents further safe progress and cannot be resolved within the request's authority. Explain the obstacle and what is needed next. Difficulty, unfinished work or technical uncertainty alone is not a blocker: investigate and continue. If a user decision is needed, ask and wait instead of reporting blocked; if the question was skipped or cancelled, do not re-ask and wait for fresh instructions. An interim pause is not a handback.";
-/** This handback's readiness, not completion or acceptance of the whole Work or Plan. */
-export const reportLead = (status: Report["status"]) => status === "implemented" ? "Ready for your review." : "Work is blocked.";
+export const REPORT_GUIDANCE = "Use blocked only for a concrete obstacle that prevents further safe progress and cannot be resolved within the request's authority. Explain the obstacle and what is needed next. Difficulty, unfinished work or technical uncertainty alone is not a blocker: investigate and continue. If a user decision is needed, ask and wait instead of reporting blocked; if the question was skipped or cancelled, do not re-ask and wait for fresh instructions. An interim pause is not a handback. " + NEXT_GUIDANCE;
+/** Successful handbacks need no stock lead-in; blocked outcomes still explain their state. */
+export const reportLead = (status: Report["status"]) => status === "blocked" ? "Work is blocked." : undefined;
 
 export class Run {
 	readonly controller = new AbortController();
@@ -34,6 +35,7 @@ export class Run {
 	lesson?: { revision: number; step?: string };
 	/** Captured consent/data revision, never restored or exposed as teaching context. */
 	memory?: import("../../core/memory/memory.ts").MemorySnapshot;
+	memoryProject?: import("../../core/memory/memory.ts").MemoryProject;
 	/** Local topic captured at delivery; never send this detailed text to the global store. */
 	memoryTopic?: string;
 	/** Only explicitly queried, bounded historical observations, with no restored authority. */
@@ -43,6 +45,8 @@ export class Run {
 	readonly memoryReviewed = new Set<string>();
 	open = true;
 	report?: Report;
+	/** A nonblank assistant message arrived; tool-only output is not an unread conversation reply. */
+	hasReply = false;
 	/** Fixed when sent: browsing elsewhere never redirects this run's reply. */
 	home: Home = TALK;
 	custom = false;

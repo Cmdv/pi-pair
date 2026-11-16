@@ -1,22 +1,23 @@
 /** One persisted Work profile, shared by setup and current-Work Options. */
 import { effectiveRun, type Profile } from "../../../core/work/profile.ts";
+import { approachLabel, learningApproaches } from "../../../core/learning/approach.ts";
 import { isOn, type Ctx } from "../../shell/state.ts";
 import { fitTo, safeText, W, wrap } from "../../theme/paint.ts";
 import { modalRow, Sheet } from "../../components/sheet.ts";
 export type ProfileTarget = { kind: "work"; workId: string; revision: number };
-export const approachLabel = (approach: Profile["learning"]["approach"]) => approach === "explain" ? "Explain as we go" : "Teach, practise and check";
-/** Shown when the model writes while Learning is On: allowed, with a nudge. */
+export { approachLabel };
+/** Shown when the model writes while Guided practice is selected. */
 export const NUDGE = "Bold move. Watching someone else lift won't build your muscles.";
 export function profileSections(c: Ctx, profile: Profile, update: (change: Partial<Profile>) => void, focused?: number, compact = false): { pairing: Sheet; tests: Sheet } {
 	const pairing = new Sheet(), tests = new Sheet(); let index = 0;
-	const row = (sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string) => {
+	const row = (sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string | readonly string[]) => {
 		setting(c, sheet, label, id, values, chosen, set, note, focused === undefined ? undefined : focused - index); index += values.length;
 	};
 	row(pairing, "Driving", "who", ["You drive", "Model drives"], profile.driver === "user" ? 0 : 1, (i) => update({ driver: i ? "model" : "user" }));
 	row(pairing, "Learning", "learning", ["Off", "On"], profile.learning.enabled ? 1 : 0, (i) => update({ learning: { ...profile.learning, enabled: !!i } }));
-	if (profile.learning.enabled && profile.driver === "model") nudge(c, pairing);
-	if (profile.learning.enabled) row(pairing, "Approach", "approach", ["Explain as we go", "Teach, practise and check"], profile.learning.approach === "checked" ? 1 : 0,
-		(i) => update({ learning: { ...profile.learning, approach: i ? "checked" : "explain" } }));
+	if (profile.learning.enabled && profile.learning.approach === "checked" && profile.driver === "model") nudge(c, pairing);
+	if (profile.learning.enabled) row(pairing, "Approach", "approach", [approachLabel("explain"), approachLabel("checked")], profile.learning.approach === "checked" ? 1 : 0,
+		(i) => update({ learning: { ...profile.learning, approach: i ? "checked" : "explain" } }), [learningApproaches.explain.description, learningApproaches.checked.description]);
 	if (profile.driver === "user" || profile.learning.enabled) {
 		const values: Profile["help"][] = ["hints", "examples", "solution"];
 		row(pairing, "Help level", "help", ["Hints", "Examples", "Solution"], values.indexOf(profile.help), (i) => update({ help: values[i] }));
@@ -44,14 +45,15 @@ const LABEL = 15;
 const labelColumn = (c: Pick<Ctx, "w">) => c.w >= 52 ? LABEL + 1 : 2;
 /** One setting as a tab bar: a bold label, plain options and a thin bar under the chosen one (blue) or the focused one (amber). */
 /** `column` moves the options (default: after the label column); a column below LABEL puts the label on its own row. */
-export function setting(c: Ctx, sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string, focused?: number, column?: number) {
+export function setting(c: Ctx, sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string | readonly string[], focused?: number, column?: number) {
 	const start = sheet.lines.length;
 	const { p, w } = c, at = column ?? labelColumn(c), title = p.bold(p.fg("text", safeText(label))), GAP = 3;
 	if (at < LABEL) sheet.add([` ${title}`]);
 	const blank = " ".repeat(at);
-	let text = at < LABEL ? blank : fitTo(` ${title}`, at), bars = blank, x = at;
+	let text = at < LABEL ? blank : fitTo(` ${title}`, at), bars = blank, x = at, preview = chosen;
 	for (const [i, value] of values.entries()) {
 		const picked = chosen === i, on = focused === undefined ? isOn(c, `${id}:${i}`) : focused === i;
+		if (on) preview = i;
 		// The tick's place is kept when not chosen, so options never shift as the choice changes.
 		const word = safeText(value), width = Math.min(W(word) + 2, Math.max(4, w - at));
 		if (x > at && x + width > w) { sheet.add([text.trimEnd(), bars.trimEnd()]); text = blank; bars = blank; x = at; }
@@ -64,7 +66,8 @@ export function setting(c: Ctx, sheet: Sheet, label: string, id: string, values:
 	}
 	sheet.add([text.trimEnd(), bars.trimEnd()]);
 	modalRow(c, sheet, start, id, true, focused === undefined ? undefined : focused >= 0 && focused < values.length);
-	if (note) sheet.add([...wrap(p.fg("dim", note), Math.max(1, w - at - 1)).map((l) => `${blank}${l}`), ""]);
+	const description = typeof note === "string" ? note : note?.[preview];
+	if (description) sheet.add([...wrap(p.fg("dim", description), Math.max(1, w - at - 1)).map((l) => `${blank}${l}`), ""]);
 }
 export function profileSummary(profile: Profile): string[] {
 	return [profile.driver === "user" ? `You drive · ${profile.help}` : `Model drives · pauses after ${profile.pauses === "small" ? "a small change" : "the task"}`,

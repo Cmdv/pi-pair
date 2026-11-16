@@ -17,6 +17,13 @@ Profiles, selection, participation, dialogue, cards, local progress and evidence
 belong to the Work and its context. Canonical task acceptance is shared; local
 learner results and source-read proof are not.
 
+Without a Plan, accepting a learning route saves a lightweight `Work.outline`
+and `work-task` contexts. These reuse the same participation, paths, cards,
+checks, evidence, editor and memory infrastructure as `plan-task` contexts.
+The outline is not a canonical Plan or an implementation grant. Its task IDs
+are Work-local; accepted definitions and existing progress cannot be replaced
+by another route proposal. A Work with this task source cannot also link a Plan.
+
 Creating a Plan creates no Work; it opens the Plan and sends its outline request,
 since the form already says what to work on. Creating Work, opening a task,
 browsing a Plan or restoring history sends no model turn. A new explicit prompt/start/continue
@@ -25,18 +32,18 @@ record remains a Plan. The narrow shared-append exception uses one frozen-batch
 coordinator across Plan actions, explicit Work requests and the underlying tool.
 It never refreshes an older implementation grant.
 
-`src/core/runtime-store.ts` projects only one owned context into the existing
+`src/core/work/presentation.ts` projects only one owned context into the existing
 pure card/journey algorithms. These values are never persisted as whole Work
 snapshots. Updates become narrow owned deltas over the latest envelope. A
 historical task context cannot alias a newly linked task with the same number.
 
 ## Live ownership and effects
 
-`src/core/lifecycle.ts` provides the common eligibility/binding policy used by
-request admission, queued delivery, workflow writes and Work action controls.
-`src/runtime.ts` captures canonical root, workspace/session/generation/request,
+`src/core/work/lifecycle.ts` provides the common eligibility/binding policy used
+by request admission, queued delivery, workflow writes and Work action controls.
+`src/app/workspace-runtime.ts` captures canonical root, workspace/session/generation/request,
 explicit Plan or Work owner, Work epoch/context, relevant Plan revision/task
-hash, path revision/step and guidance fingerprints. Queues retain this captured
+hash or Work-local task fingerprint, path revision/step and guidance fingerprints. Queues retain this captured
 request; delivery never upgrades it to a newer Plan or profile. Only an exact
 own path/card commit receipt can acknowledge that local token.
 
@@ -58,14 +65,16 @@ Pair retains ordinary Pi behavior.
 
 Existing permission, source-read/version, target-path and editor-buffer checks
 remain required. After waits, captured identity and eligibility are rechecked.
-Teaching and assessment cannot acquire implementation effects, including when
-the saved driver is Model. Provisional assessment results settle only into the
-owning context; saved source/connection guards run again immediately before
-publication. A cancelled or stale result cannot become a passing result or Next.
+Native edit/write tools still require implementation authority, including when
+the saved driver is Model. Permission-checked research commands can use the same
+effect slot during planning or guidance without granting native source edits;
+saved-snapshot lesson checks remain shell-free. Provisional assessment results
+settle only into the owning context; saved source/connection guards run again
+immediately before publication. A cancelled or stale result cannot become a passing result or Next.
 
 ## What the model is told
 
-Pair's standing rules (`RULES` in `src/prompt.ts`) are one section of Pi's
+Pair's standing rules (`RULES` in `src/app/requests/prompt.ts`) are one section of Pi's
 system prompt, the same text for every request, so the provider caches it once
 per session. Each request's own data — its job, the Work's profile, testing
 policy, Plan goal and task, lesson position — is a **brief** (`brief()`): a
@@ -122,8 +131,10 @@ prefix on providers that support it (OpenAI Codex/Responses, Anthropic).
 ## Independent lifecycles
 
 - A completed model report is a handback, **not task acceptance**.
-- Explicit task acceptance changes the canonical task only. It does not finish
-  either Work, advance a path, fabricate evidence or close the Plan.
+- Explicit task acceptance changes the canonical Plan task, or only the
+  Work-local task when there is no Plan. Both require a fresh user action and
+  invalidate old task bindings; reopening never revives them. Neither finishes
+  Work, advances a path, fabricates evidence or closes a Plan.
 - Finishing/pausing Work is local. Learning can continue in open or
   finished Work when enabled, for either driver, after canonical task acceptance
   and while the Plan is closed. Paused Work needs explicit resume; finished delivery needs reopen before implementation.

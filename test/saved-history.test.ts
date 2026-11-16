@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { page, recent, RECENT, type Message } from "../src/core/work/saved.ts";
+import { entries } from "../src/app/workspace.ts";
 import { call, harness, KEY } from "./fixtures/shell.ts";
 import { learning, prepare } from "./fixtures/learning.ts";
 
@@ -20,11 +21,13 @@ test("a brief shows the latest messages and says how to read back; pair_read pag
 	assert.match(page(said(3)), /^#1 User: message 1\n#2 Model: message 2\n#3 User: message 3\nThat is the start of this conversation\.$/);
 });
 
-/** Opens another item from the Library: in a session that owns something else, that is a new Pi session. */
+/** Browse first, then explicitly request a fresh Pi session to exercise saved-history restoration. */
 async function open(h: Harness, place: "w" | "p", title: string) {
+	const session = h.session;
 	h.key(place); for (let i = 0; i < 3 && !h.text().includes(title); i++) h.key(KEY.esc);
-	h.click(title, true); await h.turn();
-	for (let i = 0; i < 50 && !h.text().includes(`› ${title}`); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+	h.click(title, true); await h.turn(); assert.equal(h.session, session);
+	const item = entries(h.cwd).find((entry) => entry.title === title && entry.kind === (place === "w" ? "work" : "plan"))!;
+	await h.command(`/pair:start --session ${JSON.stringify({ id: item.id, start: true })}`);
 	h.key(KEY.focus);
 }
 

@@ -2,8 +2,8 @@
 import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, backgroundAnsi, mixColors, rgbColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { paletteFor } from "./palette.ts";
-export type Tone = "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription";
+import { paletteFor, type PageColour } from "./palette.ts";
+export type Tone = "pageHeading" | "pageBorder" | "pageAccent" | "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription";
 export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 /** Short dashed rules: terminal cells are taller than wide, so use more vertical segments. */
@@ -68,7 +68,7 @@ function fillBackground(text: string, width: number, at: (column: number) => str
 }
 
 export type Paint = ReturnType<typeof painter>;
-export function painter(theme: Theme, active: boolean) {
+export function painter(theme: Theme, active: boolean, page?: PageColour) {
 	const mode = theme.getColorMode(), palette = paletteFor(theme);
 	const surface = (text: string, width: number, background = palette.surface) => {
 		const ansi = backgroundAnsi(background, mode);
@@ -76,6 +76,7 @@ export function painter(theme: Theme, active: boolean) {
 	};
 	const fg = (tone: Tone | "border" | "borderAccent" | "borderMuted", text: string) => {
 		if (!active) return theme.fg("dim", text);
+		if (tone === "pageHeading" || tone === "pageBorder" || tone === "pageAccent") return page ? theme.style(text, { fg: palette.pages[page] }) : theme.fg("accent", text);
 		if (tone === "notice") return theme.style(text, { fg: ORANGE });
 		if (tone === "focus") return theme.style(text, { fg: palette.edge });
 		if (tone === "key") return theme.style(text, { fg: palette.key });
@@ -89,7 +90,7 @@ export function painter(theme: Theme, active: boolean) {
 	};
 	const mix = (from: Parameters<Theme["fg"]>[0] | "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg",
 		to: typeof from, amount: number) => mixColors(theme.colors[from], theme.colors[to], amount);
-	const box = (lines: string[], width: number, rows: number, o: { title?: string; right?: string; bottom?: string; tone?: "border" | "borderAccent" | "borderMuted" | "accent" | "focus" | "selection" | "controlFocus" | "controlBorder" | "warning"; corners?: string } = {}) => {
+	const box = (lines: string[], width: number, rows: number, o: { title?: string; right?: string; bottom?: string; tone?: "pageBorder" | "border" | "borderAccent" | "borderMuted" | "accent" | "focus" | "selection" | "controlFocus" | "controlBorder" | "warning"; corners?: string } = {}) => {
 		const [tl, tr, bl, br, h, v] = [...(o.corners ?? "╭╮╰╯─│")];
 		// Keyboard focus is amber on every outlined box, the same as buttons, so the cursor is never mistaken for "current".
 		const edge = (text: string) => active && o.tone === "focus" ? theme.style(text, { fg: palette.control.focus }) : fg(o.tone ?? "border", text);

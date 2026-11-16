@@ -1,0 +1,163 @@
+/** Browsing is presentation; only an explicit choice may adopt an item or replace Pi. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { workRecord } from "../src/app/workspace.ts";
+import { task } from "./workspace-fixtures.ts";
+import { navigation } from "./fixtures/navigation.ts";
+import { harness, KEY, call, textOf, until } from "./fixtures/shell.ts";
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
+const messages = (h: Harness, text: string) => h.session.messages.filter((message) => message.role === "user").filter((message) => textOf(message).trimEnd() === text);
+
+test("same-project Plan/Work browsing retains the overlay, native session, owner and unsent draft", async (t) => {
+	const e = await navigation(t), { h } = e, before = h.snapshot(), session = h.session, overlay = h.pair;
+	h.state.editorText = "Unsent original draft 界";
+	for (const id of [e.beta, e.otherPlan, e.solo, h.planId, h.workId]) {
+		await h.command(`/pair:start ${id}`);
+		assert.equal(h.session, session); assert.equal(h.pair, overlay); assert.equal(h.shown(), true);
+		assert.equal(owner(h), h.workId); assert.equal(h.state.editorText, "Unsent original draft 界");
+		assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0);
+	}
+	assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
+});
+
+test("another Work shows its saved tasks and conversation without starting anything", async (t) => {
+	const e = await navigation(t), { h } = e, before = h.snapshot().works[e.beta];
+	await h.command(`/pair:start ${e.beta}`);
+	assert.doesNotMatch(h.text(), /Browsing only|Read only|Open work/); assert.match(h.text(), /1  First/);
+	await h.pick("1  First");
+	assert.match(h.text(), /Beta's independently saved draft discussion/);
+	assert.equal(owner(h), h.workId); assert.deepEqual(h.snapshot().works[e.beta], before);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+	await h.say("Keep this task draft");
+	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.seen.length, 0);
+	await h.pick("Cancel"); assert.equal(h.state.editorText, "Keep this task draft");
+	assert.equal(h.key("x"), false); assert.deepEqual(h.snapshot().works[e.beta], before);
+});
+
+for (const choice of ["Keep current session", "Start new session"] as const) test(`a model action asks first and runs once after confirmation: ${choice}`, async (t) => {
+	const e = await navigation(t), { h } = e, previous = h.session.sessionManager.getSessionId(), before = h.snapshot().works[e.solo];
+	await h.say("Keep this native conversation"); const turns = h.state.seen.length;
+	await h.command(`/pair:start ${e.solo}`); await h.pick("Adjust learning");
+	assert.match(h.dialogText(), /What would you like to change/); assert.equal(h.state.seen.length, turns);
+	h.key("Focus on conceptual traces rather than writing a parser"); h.key(KEY.enter); await h.turn();
+	assert.match(h.text(), /Which Pi session/); assert.equal(owner(h), h.workId);
+	assert.equal(h.session.sessionManager.getSessionId(), previous); assert.equal(h.state.seen.length, turns);
+	assert.deepEqual(h.snapshot().works[e.solo], before);
+	await h.pick(choice); await until(() => h.state.seen.length === turns + 1 && !h.session.isStreaming, "confirmed Work action"); await h.turn();
+	assert.equal(owner(h), e.solo); assert.equal(h.state.seen.length, turns + 1);
+	assert.equal(h.session.sessionManager.getSessionId() === previous, choice === "Keep current session");
+	assert.equal(messages(h, "Keep this native conversation").length, choice === "Keep current session" ? 1 : 0);
+	assert.match(JSON.stringify(h.session.messages), /Focus on conceptual traces rather than writing a parser/, "the submitted adjustment survives session replay");
+	assert.deepEqual(h.errors, []);
+});
+
+for (const cancel of ["button", "escape"] as const) test(`cancel via ${cancel} keeps the owner and restores the held message`, async (t) => {
+	const e = await navigation(t), { h } = e, previous = h.session.sessionManager.getSessionId(), before = h.snapshot();
+	await h.command(`/pair:start ${e.solo}`);
+	await h.say("A held message that must not run");
+	assert.match(h.text(), /Which Pi session/); assert.equal(messages(h, "A held message that must not run").length, 0);
+	if (cancel === "button") await h.pick("Cancel"); else { h.key(KEY.esc); await h.turn(); }
+	assert.equal(h.state.editorText, "A held message that must not run");
+	assert.equal(h.key("x"), false, "typing returns to Pi's native prompt after cancellation");
+	assert.equal(h.session.sessionManager.getSessionId(), previous); assert.equal(owner(h), h.workId);
+	assert.equal(h.state.seen.length, 0); assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
+});
+
+for (const choice of ["Keep current session", "Start new session"] as const) test(`held Plan-task input replays once at its captured task: ${choice}`, async (t) => {
+	const h = await harness(t), original = h.plan(), previous = h.session.sessionManager.getSessionId();
+	const plan = (await h.edit((storage) => storage.createPlan({ title: "Other design", goal: "A separate design", tasks: [task("1"), task("2")] }))).value;
+	await h.command(`/pair:start ${plan.id}`); await h.pick("1  Retain an approval");
+	await h.say("Rewrite only this captured task", [call("right", "pair_plan_write", { kind: "task", id: "1", text: "Captured task rewrite." }), call("wrong", "pair_plan_write", { kind: "task", id: "2", text: "Must not write." })]);
+	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.seen.length, 0); assert.equal(owner(h), h.workId);
+	await h.pick(choice); await until(() => !!h.result("wrong") && !h.session.isStreaming, "captured task request"); await h.turn();
+	assert.equal(owner(h), plan.id); assert.equal(h.session.sessionManager.getSessionId() === previous, choice === "Keep current session");
+	assert.equal(messages(h, "Rewrite only this captured task").length, 1);
+	assert.equal(h.result("right")?.isError, false); assert.equal(h.result("wrong")?.isError, true);
+	assert.equal(h.snapshot().plans[plan.id].tasks[0].text, "Captured task rewrite.");
+	assert.equal(h.snapshot().plans[plan.id].tasks[1].text, plan.tasks[1].text); assert.deepEqual(h.plan(), original);
+	assert.deepEqual(h.errors, []);
+});
+
+for (const choice of ["Keep current session", "Start new session"] as const) test(`held Work input retains text/images and uses the selected Work: ${choice}`, async (t) => {
+	const h = await harness(t), a = h.record(), previous = h.session.sessionManager.getSessionId();
+	const work = (await h.edit((storage) => storage.createWork({ title: "Standalone destination", intent: "Discuss only this Work" }))).value;
+	const image = { type: "image" as const, mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==" };
+	await h.command(`/pair:start ${work.id}`);
+	await h.session.prompt("Discuss this destination", { images: [image] }); await h.turn();
+	assert.equal(h.state.seen.length, 0); assert.match(h.text(), /Which Pi session/);
+	await h.pick(choice); await until(() => h.state.contracts.length === 1 && !h.session.isStreaming, "captured Work request"); await h.turn();
+	assert.equal(owner(h), work.id); assert.equal(h.session.sessionManager.getSessionId() === previous, choice === "Keep current session");
+	const sent = messages(h, "Discuss this destination"); assert.equal(sent.length, 1);
+	assert.ok(Array.isArray(sent[0].content) && sent[0].content.some((part) => part.type === "image" && part.data === image.data));
+	assert.match(h.state.contracts.at(-1)!, /Explicit Work intent: Discuss only this Work/);
+	assert.match(JSON.stringify(workRecord(h.cwd, work.id).history), /Discuss this destination/);
+	assert.deepEqual(h.record(), a); assert.deepEqual(h.errors, []);
+});
+
+test("a stale Work-context confirmation cannot adopt the newer task", async (t) => {
+	const e = await navigation(t), { h } = e, previous = h.session.sessionManager.getSessionId();
+	await h.command(`/pair:start ${e.beta}`); await h.say("Held for beta's first task");
+	const before = h.snapshot().works[e.beta];
+	await h.edit((storage) => storage.selectTask({ workId: e.beta, revision: before.revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
+	await h.pick("Keep current session");
+	assert.match(h.text(), /selected task changed/); assert.equal(owner(h), h.workId);
+	assert.equal(h.session.sessionManager.getSessionId(), previous); assert.equal(h.state.seen.length, 0);
+	assert.equal(h.state.editorText, "Held for beta's first task"); assert.deepEqual(h.errors, []);
+});
+
+test("busy sessions still allow browsing; activation cannot retarget the running request", async (t) => {
+	const e = await navigation(t), { h } = e, previous = h.session.sessionManager.getSessionId();
+	const hold = h.block("release"); h.state.script = [hold.step]; const running = h.session.prompt("Current owner's request"); await hold.entered;
+	try {
+		h.key("w"); for (let i = 0; i < 3 && !h.text().includes("Sketch beta"); i++) h.key(KEY.esc);
+		h.click("Sketch beta", true); assert.doesNotMatch(h.text(), /Browsing only|Finish or stop/);
+		h.click("1  First"); h.click("Start learning");
+		assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(h.state.seen.length, 1);
+		assert.equal(owner(h), h.workId); assert.equal(h.session.sessionManager.getSessionId(), previous);
+	} finally { hold.release(); await running; await h.turn(); }
+	assert.deepEqual(h.errors, []);
+});
+
+test("a native before-switch cancellation restores the held message without changing owners", async (t) => {
+	const h = await harness(t, { extensions: [(pi) => { pi.on("session_before_switch", () => ({ cancel: true })); }] });
+	const session = h.session;
+	const work = (await h.edit((storage) => storage.createWork({ title: "Cancelled destination" }))).value;
+	await h.command(`/pair:start ${work.id}`); await h.say("Keep my cancelled request"); await h.pick("Start new session");
+	await until(() => h.state.editorText === "Keep my cancelled request", "cancelled message restoration");
+	assert.equal(h.session, session); assert.equal(owner(h), h.workId);
+	assert.equal(h.state.editorText, "Keep my cancelled request"); assert.equal(h.state.seen.length, 0);
+	assert.equal(h.key("x"), false, "a cancelled native session switch returns to the prompt");
+	assert.deepEqual(h.errors, []);
+});
+
+for (const choice of ["Keep current session", "Start new session"] as const) test(`browsing during an earlier extension's input wait cannot redirect replay: ${choice}`, async (t) => {
+	let entered!: () => void, release!: () => void;
+	const waiting = new Promise<void>((resolve) => { entered = resolve; }), gate = new Promise<void>((resolve) => { release = resolve; });
+	const h = await harness(t, { extensions: [(pi) => { pi.on("input", async (event) => {
+		if (event.source === "extension" && event.text === "Bound destination request") { entered(); await gate; }
+	}); }] });
+	const work = (await h.edit((storage) => storage.createWork({ title: "Captured destination", intent: "Only this destination's context" }))).value;
+	await h.command(`/pair:start ${work.id}`); await h.say("Bound destination request"); h.click(choice);
+	try {
+		await waiting;
+		h.key("p"); // Change the visible route while the earlier input extension is waiting.
+		assert.equal(h.state.seen.length, 0); assert.equal(owner(h), work.id);
+	} finally { release(); }
+	await until(() => h.state.contracts.length === 1 && !h.session.isStreaming, "captured replay"); await h.turn();
+	assert.equal(messages(h, "Bound destination request").length, 1);
+	assert.match(h.state.contracts[0], /Explicit Work intent: Only this destination's context/);
+	assert.equal(owner(h), work.id); assert.deepEqual(h.errors, []);
+});
+
+test("a Work route whose selected context already changed refuses input rather than following the new task", async (t) => {
+	const e = await navigation(t), { h } = e;
+	await h.command(`/pair:start ${e.beta}`);
+	const work = h.snapshot().works[e.beta];
+	await h.edit((storage) => storage.selectTask({ workId: e.beta, revision: work.revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
+	await h.say("Do not follow the newer task");
+	assert.match(h.text(), /selected task changed/); assert.equal(h.state.seen.length, 0);
+	assert.equal(owner(h), h.workId); assert.equal(h.state.editorText, "Do not follow the newer task");
+	assert.deepEqual(h.errors, []);
+});

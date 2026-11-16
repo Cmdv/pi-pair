@@ -40,8 +40,8 @@ export function contentViewport(p: Paint, lines: string[], width: number, rows: 
 export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: string; right?: string } = {}): Sheet {
 	const sheet = new Sheet(), room = Math.max(0, width - 6), title = opts.title ? truncateToWidth(opts.title, room, "…") : undefined;
 	const right = W(title ?? "") + W(opts.right ?? "") + 6 <= width ? opts.right : undefined;
-	const [top, bottom] = p.box([], width, 2, { title, right, tone: "accent" });
-	const line = (text: string) => p.fg("accent", "│") + fitTo(text, width - 2) + p.fg("accent", "│");
+	const [top, bottom] = p.box([], width, 2, { title, right, tone: "pageBorder" });
+	const line = (text: string) => p.fg("pageBorder", "│") + fitTo(text, width - 2) + p.fg("pageBorder", "│");
 	sheet.sticky = [top, ...body.sticky.map(line)];
 	sheet.stickyRects = body.stickyRects.map((r) => ({ ...r, x: r.x + 1, y: r.y + 1 }));
 	sheet.lines = body.lines.map(line); sheet.take(body, 1, 0, width - 2);
@@ -66,7 +66,7 @@ export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: n
 	const body = contentViewport(p, card.lines.map((line) => sliceByColumn(line, 1, Math.max(0, width - 2), true)), width - 2, rows, state,
 		{ focus, reveal, caret: opts.caret, bar: opts.bar, redraw: opts.redraw, activity: opts.activity });
 	state.choice = opts.choice; state.tab = opts.tab;
-	const lines = [...head, ...body.map((line) => p.fg("accent", "│") + line + p.fg("accent", "│")), ...fixed].map((line) => p.modal(line, width));
+	const lines = [...head, ...body.map((line) => p.fg("pageBorder", "│") + line + p.fg("pageBorder", "│")), ...fixed].map((line) => p.modal(line, width));
 	const rects: Rect[] = [...card.stickyRects.filter((r) => r.y + r.h <= head.length)];
 	for (const r of card.rects) if (r.y + r.h > state.top && r.y < state.top + rows) rects.push({ ...r,
 		y: Math.max(r.y, state.top) - state.top + head.length, h: Math.min(r.y + r.h, state.top + rows) - Math.max(r.y, state.top) });

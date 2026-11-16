@@ -13,7 +13,7 @@ import { answerText, askParameters, QUESTION_TITLE, UNCERTAINTY_GUIDANCE } from 
 import { appendBatch } from "../../app/plans/append.ts";
 import { appendSchema } from "../../core/plans/append.ts";
 import { sha256 } from "../../core/files/hash.ts";
-import { appendHistory } from "../../core/work/history.ts";
+import { appendHistory, nextStepsSchema } from "../../core/work/history.ts";
 import { currentStep, expectRevision, journeyFor, cardDraftSchema, planPath, questionDraftSchema, questionStep, reviseCard, shuffled, stepDraftSchema, stepOfCard, teachStep, type Journey } from "../../core/learning/lesson.ts";
 import { beginCode, codeGuidance, guidanceVersion, linkCode, recordCode } from "../../core/learning/code.ts";
 import { dirtyFiles } from "../../core/files/changed.ts";
@@ -82,7 +82,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		const input = params as Record<string, unknown>;
 		const nativeParams = input.timeout === null ? (({ timeout: _timeout, ...rest }) => rest)(input) : params;
 		const run = shell.runs.ownerOf(id), execute = () => bash(ctx.cwd).execute(id, nativeParams, signal ? AbortSignal.any([signal, approved]) : approved, update, ctx);
-		return shell.sourceEffect(ctx.cwd, run, async () => { permissions.assertCall(id, "bash", params); return execute(); });
+		return shell.commandEffect(ctx.cwd, run, async () => { permissions.assertCall(id, "bash", params); return execute(); });
 	} });
 
 	for (const [name, define] of [["edit", createEditToolDefinition], ["write", createWriteToolDefinition]] as const) {
@@ -102,15 +102,15 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_ask",
 		label: QUESTION_TITLE,
-		description: `${UNCERTAINTY_GUIDANCE} Open an explicit Pair question for a real user decision, not a question hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options. Set a recommended index only when you recommend an option; otherwise mark none. The user can also type an answer or skip. `
-			+ "Wait for essential answers. On skip or cancel, explain the blocked action and wait; do not reopen it. Never ask what inspecting code can answer or re-ask settled decisions. An active Work learning request under either driver may use purpose: probe for ungraded initial reasoning probes, without recommended answers.",
+		description: `${UNCERTAINTY_GUIDANCE} Open an explicit Pair question for a real user decision, not a question hidden in a reply. Ask 1–5 short questions with tab labels and 2–5 distinct options. Put the background needed to decide in each question's context, not in a separate message before opening the dialog; keep the question itself short. Set a recommended index only when you recommend an option; otherwise mark none. The user can also type an answer or skip. `
+			+ "Wait for essential answers. On skip or cancel, explain the blocked action and wait; do not reopen it. Never ask what inspecting code can answer or re-ask settled decisions. An active Work learning request or its read-only route setup under either driver may use purpose: probe for ungraded initial reasoning probes, without recommended answers. This does not authorize teaching or assessment during route setup.",
 		parameters: askParameters,
 		executionMode: "sequential",
 		async execute(id, raw, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_ask");
 			// Probes have no recommendation, so their options are shown in a fresh random order.
 			const params = raw.purpose === "probe" ? { ...raw, questions: raw.questions.map((question) => ({ ...question, options: shuffled(question.options) })) } : raw;
-			if (params.purpose === "probe" && (!run.lesson || !shell.canTeach(ctx.cwd, run) || params.questions.some((question) => question.recommended !== undefined))) throw new Error("Ungraded probes require this request's active Work learning scope and no recommended answers.");
+			if (params.purpose === "probe" && (!shell.canProbe(ctx.cwd, run) || params.questions.some((question) => question.recommended !== undefined))) throw new Error("Ungraded probes require this request's active Work learning scope and no recommended answers.");
 			if (params.questions.some((question) => question.recommended !== undefined && question.recommended >= question.options.length)) throw new Error("A recommendation must name one of the offered options.");
 			if (!ctx.hasUI) throw new Error("No interactive Pair question UI is available. Ask one clearly labelled Pair question in text and wait for the user's reply; do not claim a dialog appeared.");
 			if (questionOpen) throw new Error("A Pair question is already open. Wait for its answer.");
@@ -118,11 +118,11 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
 			try {
 				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:question`, kind: "question", who: "Model", ...(params.purpose === "probe" ? { probe: true as const } : {}),
-					text: params.questions.map((q) => `${q.question}\n${q.options.map((option) => `- ${option}`).join("\n")}`).join("\n\n") });
+					text: params.questions.map((q) => `${q.context ? `${q.context}\n\n` : ""}${q.question}\n${q.options.map((option) => `- ${option}`).join("\n")}`).join("\n\n") });
 				const answers = await shell.ask(ctx, params.questions, cancelled, QUESTION_TITLE);
 				cancelled.throwIfAborted();
 				permissions.requireRun(ctx.cwd, id, "pair_ask");
-				if (params.purpose === "probe" && !shell.canTeach(ctx.cwd, run)) throw new Error("The lesson changed; no probe answer was accepted.");
+				if (params.purpose === "probe" && !shell.canProbe(ctx.cwd, run)) throw new Error("The learning request changed; no probe answer was accepted.");
 				const response = answerText(params.questions, answers);
 				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:answer`, kind: "answer", who: "You", ...(params.purpose === "probe" ? { probe: true as const } : {}),
 					text: params.questions.map((q, i) => `${q.question}\n→ ${answers[i]?.answer ?? "Skipped (no decision)."}`).join("\n\n") });
@@ -137,13 +137,13 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	// --- Work-local practice; never model submission or advancement ---
 	registerPairTool({
 		name: "pair_lesson", label: "Save learning step",
-		description: "In an active Work learning request under either driver: save requested practice from real user reasoning, teach the current step, or prepare its single-attempt question. Explain has no mandatory gates; checked practice requires answer/code steps, not unchecked reading. Teaching never authorizes implementation or proves learner achievement from model artifacts. For plan give basis, evidence ids and steps; only future material changes. For teach give cards: 1–6 cards, each a short title and a complete markdown body, with at {path, start_line, end_line} when it is about specific code. A card is one idea; questions and code checks are their own cards, so never put a question in a Read card. In a card conversation (the request names the card), revise improves that card in place with a new title and/or body, and teach adds a follow-up card only for a new code place or a new idea. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, pin a guidance card with pair_card where the user writes, then link it with action code, card (its id) and expect: your answer key, a short checklist of what passing code does (never shown to the user). Action assess (passed and feedback to the user) is only for code Pair captured: Check my changes, or the user's message on the code card. Never advance. Only when request context explicitly enables memory, action remember with observation may propose compact evidence for user review/edit/rejection. Supply a real saved evidence id, concept, conceptual context, summary, kind and outcome; never private project material or assumed independence. Action recall with query {concept, context} reads at most six dated historical hypotheses matching both labels exactly and grounded in the captured local topic, once per request. It never grants evidence, progress or authority, and always requires current application rechecks. Global saves still require review.",
+		description: "In an active Work learning request under either driver: save a Guided walkthrough or Guided practice path, teach its current step, or prepare its single-attempt question. For Guided walkthrough, use read expectations and evidence: []; ground the basis in the requested topic and actual code, without knowledge probes, quizzes or required exercises. Guided practice and requested assessed exercises still require actual saved user reasoning and answer/code steps, not unchecked reading. Teaching never authorizes implementation or proves learner achievement from model artifacts. For plan give basis, evidence ids and steps; only future material changes. For teach give cards: 1–6 cards, each a short title and a complete markdown body, with at {path, start_line, end_line} when it is about specific code. A card is one idea; questions and code checks are their own cards, so never put a question in a Read card. In a card conversation (the request names the card), revise improves that card in place with a new title and/or body, and teach adds a follow-up card only for a new code place or a new idea. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, pin a guidance card with pair_card where the user writes, then link it with action code, card (its id) and expect: your answer key, a short checklist of what passing code does (never shown to the user). Action assess (passed and feedback to the user) is only for code Pair captured: Check my changes, or the user's message on the code card. For an unsuccessful check only, optional nextSteps may add specific repair guidance beyond the app's retry instructions; otherwise omit them. Never advance. Only when request context explicitly enables memory, action remember with observation may propose compact evidence for user review/edit/rejection. Supply a real saved evidence id, concept, conceptual context, summary, kind and outcome; never private project material or assumed independence. Action recall with query {concept, context} reads at most six dated historical hypotheses matching both labels exactly and grounded in the captured local topic, once per request. It never grants evidence, progress or authority, and always requires current application rechecks. Global saves still require review.",
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("plan"), Type.Literal("teach"), Type.Literal("question"), Type.Literal("code"), Type.Literal("assess"), Type.Literal("remember"), Type.Literal("recall"), Type.Literal("revise")]),
 			query: Type.Optional(memoryQuerySchema),
 			observation: Type.Optional(memoryProposalSchema),
 			basis: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
-			evidence: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 10 })),
+			evidence: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10, description: "plan: [] only for a reading-only Guided walkthrough; assessed paths require real saved user reasoning ids." })),
 			steps: Type.Optional(Type.Array(stepDraftSchema, { minItems: 1, maxItems: 20 })),
 			cards: Type.Optional(Type.Array(cardDraftSchema, { minItems: 1, maxItems: 6 })),
 			card: Type.Optional(Type.String({ minLength: 1, description: "revise: the lesson card to improve in place. code: the id of the guidance card you pinned with pair_card." })),
@@ -152,6 +152,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			question: Type.Optional(questionDraftSchema),
 			passed: Type.Optional(Type.Boolean()),
 			feedback: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
+			nextSteps: Type.Optional(nextStepsSchema),
 			expect: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 300 }), { minItems: 1, maxItems: 12, description: "code: the answer key, one line per thing passing code does." })),
 		}, { additionalProperties: false }), executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
@@ -161,7 +162,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const captured = run.capture && "snapshot" in run.capture && run.scope.card === run.capture.card.id ? run.capture : undefined;
 			if (run.codeCheck && run.purpose === "feedback" && params.action !== "assess") throw new Error("Check my changes only assesses the saved code; it cannot prepare or advance a step.");
 			if (params.action === "assess" && !run.codeCheck && !captured) throw new Error(run.capture && "why" in run.capture ? `There is no saved code to assess here: ${run.capture.why}` : "Only code Pair captured can be assessed: Check my changes, or the user's message on the code card.");
-			const fields = { plan: ["basis", "evidence", "steps"], teach: ["cards"], question: ["question"], code: ["card", "expect"], assess: ["passed", "feedback"], remember: ["observation"], recall: ["query"], revise: ["card"] }[params.action], optional = params.action === "revise" ? ["title", "body"] : [];
+			const fields = { plan: ["basis", "evidence", "steps"], teach: ["cards"], question: ["question"], code: ["card", "expect"], assess: ["passed", "feedback"], remember: ["observation"], recall: ["query"], revise: ["card"] }[params.action], optional = params.action === "revise" ? ["title", "body"] : params.action === "assess" && params.passed === false ? ["nextSteps"] : [];
 			if (fields.some((key) => params[key as keyof typeof params] === undefined) || Object.keys(params).some((key) => key !== "action" && params[key as keyof typeof params] !== undefined && !fields.includes(key) && !optional.includes(key)) || params.action === "revise" && !params.title && !params.body) throw new Error("Supply only the required fields for the lesson action.");
 			const card = run.scope.card;
 			if (card && !["teach", "revise", "remember", "recall", "assess"].includes(params.action)) throw new Error("A card conversation improves that card or adds a follow-up card; it cannot plan or ask a question.");
@@ -205,7 +206,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 					: params.action === "revise" ? reviseCard(work, run.scope.task, token.revision, params.card!, { ...(params.title ? { title: params.title } : {}), ...(params.body ? { body: params.body } : {}) })
 					: params.action === "question" ? questionStep(work, run.scope.task, token.revision, token.step!, params.question!, key)
 					: params.action === "code" ? linkCode(work, run.scope.task, token.revision, token.step!, params.card!, params.expect, await dirtyFiles(ctx.cwd))
-					: recordCode(work, run.scope.task, token.revision, token.step!, run.codeCheck!.attempt, params.passed!, params.feedback!);
+					: recordCode(work, run.scope.task, token.revision, token.step!, run.codeCheck!.attempt, params.passed!, params.feedback!, params.nextSteps);
 				const saved = journeyFor(next, run.scope.task)!, owner = card ? saved.steps[stepOfCard(saved, card)] : currentStep(saved);
 				// The conversation records that cards changed; the cards themselves hold the teaching.
 				if (["plan", "teach", "code", "revise"].includes(params.action)) next = appendHistory(next, { id: key, time: Date.now(), channel: "learn", kind: "message", who: "Model", step: owner!.id, ...(run.scope.task ? { task: run.scope.task } : {}),
@@ -229,23 +230,25 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	const words = Type.String({ minLength: 1, maxLength: 200 });
 	const piece = Type.String({ minLength: 1, maxLength: 80, description: "A short name for one piece of code, like \"Mix parameter and its default\"; no full stop." });
 	registerPairTool({
-		name: "pair_route", label: "Propose learning route",
-		description: "Only in an explicit learning-route request: save one proposed route for the whole Work after a few questions. Give up to six learning goals in the user's terms, and for each Plan task whether the user learns by writing it (learn, listing the concrete pieces they will write) or it is built without a path (build). Without a Plan, list what they will write in targets. The user reviews and accepts it; saving starts nothing.",
+		name: "pair_route", label: "Propose learning setup",
+		description: "Only in a learning-setup request: save one proposal after any necessary goal/scope questions. Reuse Plan task ids, or without a Plan supply a small Work-local outline (numeric ids, name and text per new task). Choose learn for shared walkthrough/practice or build for delivery; writes lists concrete user-written code only where relevant and can be empty for conceptual learning. The user reviews the same learning setup either way. Saving starts nothing and grants no implementation authority.",
 		parameters: Type.Object({
-			basis: Type.String({ minLength: 1, maxLength: 400, description: "Shown to the user as \"What Pair heard\": one or two short sentences, addressed to them, on what their answers and the code mean for this route. No process notes, file paths or judgement of ability." }),
+			basis: Type.String({ minLength: 1, maxLength: 400, description: "Shown to the user as \"What Pair heard\": one or two short sentences, addressed to them, on what their answers and the code mean for this learning setup. No process notes, file paths or judgement of ability." }),
 			goals: Type.Array(words, { minItems: 1, maxItems: 6 }),
-			tasks: Type.Optional(Type.Array(Type.Object({ id: Type.String({ pattern: "^[1-9][0-9]*$" }), focus: Type.Union([Type.Literal("learn"), Type.Literal("build")]), writes: Type.Array(piece, { maxItems: 6 }) }, { additionalProperties: false }), { maxItems: 100 })),
-			targets: Type.Optional(Type.Array(piece, { maxItems: 6, description: "Without a Plan: the pieces of code the user will write." })),
+			tasks: Type.Optional(Type.Array(Type.Object({ id: Type.String({ pattern: "^[1-9][0-9]*$" }),
+				name: Type.Optional(Type.String({ minLength: 1, maxLength: 160, description: "New standalone task's short title; omit for an existing task or Plan." })),
+				text: Type.Optional(Type.String({ minLength: 1, maxLength: 16000, description: "New standalone task's concrete outcome and scope. No approval or implementation brief is needed." })),
+				focus: Type.Union([Type.Literal("learn"), Type.Literal("build")]), writes: Type.Array(piece, { maxItems: 6 }) }, { additionalProperties: false }), { maxItems: 100 })),
+			targets: Type.Optional(Type.Array(piece, { maxItems: 6, description: "Leave empty; put concrete user-written code on each task's writes list." })),
 		}, { additionalProperties: false }), executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_route");
 			if (!run.scope.route || !run.scope.workId || !run.binding) throw new Error("Only an explicit learning-route request can propose a route.");
 			signal?.throwIfAborted();
-			const tasks = (params.tasks ?? []).map((task) => ({ taskId: task.id, focus: task.focus, targets: task.focus === "learn" ? task.writes : [] }));
-			if (tasks.some((task) => task.focus === "learn" && !task.targets.length)) throw new Error("Say what the user writes in each learn task, or mark it build.");
+			const tasks = (params.tasks ?? []).map((task) => ({ taskId: task.id, focus: task.focus, targets: task.focus === "learn" ? task.writes : [], ...(task.name !== undefined ? { name: task.name.trim() } : {}), ...(task.text !== undefined ? { text: task.text.trim() } : {}) }));
 			await shell.runtime(ctx.cwd).draftRoute(run.binding, run.controller, { basis: params.basis.trim(), goals: params.goals.map((goal) => goal.trim()), targets: params.targets ?? [], tasks });
 			shell.changed();
-			return text("Route proposed. The user reviews it in Pair; stop here without teaching or starting a task.");
+			return text("Learning setup proposed. The user reviews it in Pair; stop here without teaching or starting a task.");
 		},
 	});
 
@@ -260,6 +263,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			commitMessage: Type.Optional(Type.String({ minLength: 1, maxLength: 4000, description: "Required when implemented; omit when blocked. A ready-to-use git commit message for the completed task, with a concise subject and optional body. This does not create a commit." })),
 			checks: Type.String({ minLength: 1, maxLength: 1000, description: "Tests added or updated, checks actually run with results, and checks not run with reasons. Say which results the user reported. Use separate bullets for results and checks not run." }),
 			changes: Type.Optional(Type.Array(Type.Object({ path: Type.String(), why: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }), { maxItems: 40, description: "Each changed file, with one line on why." })),
+			nextSteps: Type.Optional(nextStepsSchema),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
@@ -275,8 +279,8 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const finish = async () => {
 				if (permissions.requireRun(ctx.cwd, id, "pair_report") !== run) throw new Error("This report request has ended.");
 				signal?.throwIfAborted();
-				const report = { status: params.status, summary: params.summary, checks: params.checks, changes, ...(commitMessage ? { commitMessage } : {}) };
-				const outcome = [reportLead(report.status), ...(commitMessage ? [`Commit message:\n${commitMessage}`] : [])].join("\n\n");
+				const report = { status: params.status, summary: params.summary, checks: params.checks, changes, ...(commitMessage ? { commitMessage } : {}), ...(params.nextSteps ? { nextSteps: params.nextSteps.map((line) => line.trim()) } : {}) };
+				const outcome = [reportLead(report.status), ...(commitMessage ? [`Commit message:\n${commitMessage}`] : [])].filter(Boolean).join("\n\n");
 				const subject = run.scope.subject, channel = run.home.key;
 				if (subject && (channel === "work" || channel === "learn")) {
 					const work = shell.work(ctx.cwd, subject);
@@ -380,9 +384,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		async execute(id, params, _signal, _update, ctx): Promise<Text> {
 			permissions.requireRun(ctx.cwd, id, "pair_read_task");
 			const run = shell.runs.ownerOf(id)!;
-			if (!run.scope.subject || !store.entryOf(ctx.cwd, run.scope.subject)?.onPlan) throw new Error("There is no plan open.");
-			const task = findTask(shell.load(ctx.cwd, run.scope.subject), params.id);
-			if (!task) throw new Error(`The plan has no task ${params.id}.`);
+			const entry = run.scope.subject ? store.entryOf(ctx.cwd, run.scope.subject) : undefined;
+			if (!entry || !entry.onPlan && (entry.kind !== "work" || !store.workRecord(ctx.cwd, entry.id).outline?.length)) throw new Error("There is no task source open.");
+			const task = findTask(shell.load(ctx.cwd, entry.id), params.id);
+			if (!task) throw new Error(`This task source has no task ${params.id}.`);
 			return text(taskText(task));
 		},
 	});
@@ -396,7 +401,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			before: Type.Optional(Type.Integer({ minimum: 1, description: "messages: the message number to read back from; omit for the latest." })),
 			step: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "step: its number in the path; omit for the current step." })),
 			id: Type.Optional(Type.String({ minLength: 1, description: "card: a card id (lesson or pinned)." })),
-			task: Type.Optional(Type.String({ pattern: "^[0-9]+$", description: "Another task of this Plan; omit for this request's own." })),
+			task: Type.Optional(Type.String({ pattern: "^[0-9]+$", description: "Another task of this Work's Plan or local outline; omit for this request's own." })),
 			mode: Type.Optional(Type.Union([Type.Literal("work"), Type.Literal("learn")], { description: "messages in a Work: its Work or Learning conversation; omit for this request's own." })),
 		}, { additionalProperties: false }),
 		async execute(id, params, _signal, _update, ctx): Promise<Text> {

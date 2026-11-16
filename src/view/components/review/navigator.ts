@@ -22,13 +22,17 @@ type Options = {
 // Reopening review must wait for the previous navigator's in-flight preview to retire.
 const previewQueues = new WeakMap<Options["connection"], Promise<void>>();
 export type Review = ReturnType<typeof reviewNavigator>;
-export function reviewNavigator(options: Options) {
+function fileRows(records: DiffFile[]): FileRow[] {
 	const grouped = new Map<string, FileRow>();
-	for (const record of options.files) {
+	for (const record of records) {
 		if (!grouped.has(record.path)) grouped.set(record.path, { path: record.path, records: [] });
 		grouped.get(record.path)!.records.push(record);
 	}
-	const files = [...grouped.values()], reviewed = new Set(options.files.filter((file) => !file.unavailable && (options.marks?.has(comparisonKey(file)) || options.approved?.has(comparisonKey(file))))), comparisons = new Map<number, number>();
+	return [...grouped.values()];
+}
+export function reviewNavigator(options: Options) {
+	const warn = (message: string) => { try { options.warn(message); } catch { /* Retired UI; cleanup must still finish. */ } };
+	const files = fileRows(options.files), reviewed = new Set(options.files.filter((file) => !file.unavailable && (options.marks?.has(comparisonKey(file)) || options.approved?.has(comparisonKey(file))))), comparisons = new Map<number, number>();
 	let closed = false, running = false, revision = 0, pending: { revision: number; focus: boolean; file?: DiffFile; hide?: boolean } | undefined;
 	let shown: { connection: Connected; id: string } | undefined;
 	const text = reviewText();
@@ -78,7 +82,7 @@ export function reviewNavigator(options: Options) {
 		} finally {
 			running = false;
 			try {
-				if (!live()) { try { await release(); } catch (error) { options.warn(`Could not close the review preview: ${String(error)}`); } }
+				if (!live()) { try { await release(); } catch (error) { warn(`Could not close the review preview: ${String(error)}`); } }
 				else options.redraw();
 			} finally {
 				if (previewQueues.get(options.connection) === finished) previewQueues.delete(options.connection);
@@ -94,6 +98,30 @@ export function reviewNavigator(options: Options) {
 		query: "", typing: false, unreviewed: false, pane: "files" as "files" | "details",
 		reader: false, showing: false, active: undefined as DiffFile | undefined, readerTop: 0, readerEnd: 0, readerRows: 1,
 		mode: "loading" as "loading" | "editor" | "local", status: "Loading preview…",
+		/** Refresh the inventory, not the open comparison, preview queue or reader position. */
+		update(next: Pick<Options, "files" | "approved" | "request" | "partial" | "scope" | "notice">) {
+			const selectedPath = files[model.selected]?.path;
+			const chosen = new Map(files.map((row, index) => [row.path, { key: comparisonKey(row.records[comparisons.get(index) ?? 0]), index: comparisons.get(index) ?? 0 }]));
+			const previous = new Map(files.flatMap((row) => row.records.map((file) => [comparisonKey(file), file] as const)));
+			const marks = new Set([...reviewed].map(comparisonKey));
+			const records = next.files.map((file) => {
+				const old = previous.get(comparisonKey(file));
+				return old && old.unavailable === file.unavailable && old.why === file.why && old.changedSince === file.changedSince ? old : file;
+			});
+			Object.assign(options, next);
+			files.splice(0, files.length, ...fileRows(records)); comparisons.clear(); reviewed.clear();
+			files.forEach((row, index) => {
+				const was = chosen.get(row.path), same = row.records.findIndex((file) => comparisonKey(file) === was?.key);
+				comparisons.set(index, same >= 0 ? same : Math.min(was?.index ?? 0, row.records.length - 1));
+				for (const file of row.records) if (!file.unavailable && (marks.has(comparisonKey(file)) || options.marks?.has(comparisonKey(file)) || options.approved?.has(comparisonKey(file)))) reviewed.add(file);
+			});
+			model.selected = files.findIndex((row) => row.path === selectedPath);
+			const visible = model.visible();
+			if (!visible.includes(model.selected)) model.selected = visible[0] ?? -1;
+			model.title = options.scope ? `Review changes · ${options.scope}` : "Review changes";
+			model.scope = `${options.scope ?? "This session"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`;
+			model.notice = options.notice ?? "No recorded file changes.";
+		},
 		visible() {
 			const query = model.query.toLowerCase();
 			return files.flatMap((row, index) => (!query || `${row.path} ${row.records.map((file) => file.why ?? "").join(" ")}`.toLowerCase().includes(query))
@@ -105,13 +133,13 @@ export function reviewNavigator(options: Options) {
 			const file = model.file(); if (options.manual && (!file || file.unavailable)) return;
 			pending = { revision: ++revision, focus, file }; model.active = file; model.showing = !!file && !file.unavailable; model.readerTop = 0; model.mode = "loading"; model.status = "Loading preview…";
 			// A burst of keys, including keys while an acknowledgement is pending, keeps only the latest selection.
-			queueMicrotask(() => { void pump(); }); options.redraw();
+			queueMicrotask(() => { void pump().catch((error) => warn(`Could not update the review preview: ${String(error)}`)); }); options.redraw();
 		},
 		hide() {
 			if (closed || !model.showing && !model.reader) return;
 			model.showing = false; model.reader = false; model.active = undefined;
 			pending = { revision: ++revision, focus: false, hide: true };
-			queueMicrotask(() => { void pump(); }); options.redraw();
+			queueMicrotask(() => { void pump().catch((error) => warn(`Could not update the review preview: ${String(error)}`)); }); options.redraw();
 		},
 		select(index: number, comparison = comparisons.get(index) ?? 0) {
 			if (index === model.selected && comparison === (comparisons.get(index) ?? 0)) return;
@@ -136,7 +164,10 @@ export function reviewNavigator(options: Options) {
 			const file = options.manual && model.showing ? model.active : model.file();
 			if (!live() || !file || file.unavailable) return;
 			if (options.manual) {
-				reviewed.add(file); if (!options.approved?.has(comparisonKey(file))) options.marks?.add(comparisonKey(file));
+				const key = comparisonKey(file);
+				if (!options.approved?.has(key)) options.marks?.add(key);
+				// The reader may still show an older snapshot of a file that changed again.
+				for (const row of files) for (const record of row.records) if (!record.unavailable && comparisonKey(record) === key) reviewed.add(record);
 				model.hide();
 			} else if (!options.approved?.has(comparisonKey(file))) {
 				if (reviewed.delete(file)) options.marks?.delete(comparisonKey(file));
@@ -158,7 +189,7 @@ export function reviewNavigator(options: Options) {
 		},
 		text() { return text.text(options.manual ? model.active : model.file()); },
 		lines(c: Ctx, width: number) { return text.lines(options.manual ? model.active : model.file(), c, width); },
-		close() { if (closed) return; closed = true; pending = undefined; if (!running) void release().catch((error) => options.warn(`Could not close the review preview: ${String(error)}`)); },
+		close() { if (closed) return; closed = true; pending = undefined; if (!running) void release().catch((error) => warn(`Could not close the review preview: ${String(error)}`)); },
 	};
 	return model;
 }
@@ -206,12 +237,12 @@ export function reviewKey(m: Review, data: string, close: () => void) {
 
 export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Sheet {
 	const { p } = c, sheet = new Sheet(), w = Math.max(1, width - 4);
-	const line = (text: string) => p.fg("accent", "│") + ` ${fitTo(text, w)} ` + p.fg("accent", "│");
+	const line = (text: string) => p.fg("pageBorder", "│") + ` ${fitTo(text, w)} ` + p.fg("pageBorder", "│");
 	const file = m.file(), selected = m.files[m.selected], visible = m.visible();
 	// Leave room for headings/details, but do not stretch a two-file review into a screen of blank rows.
 	const h = Math.max(1, Math.min(maxH, m.reader ? maxH : Math.max(4, visible.length) + 14));
 	const title = `${width < 60 ? m.title.replace("Review changes · ", "") : m.title}${m.handback ? ` · ${m.handback.index + 1}/${m.handback.total}` : ""}`;
-	const frame = modalBox(p, new Sheet(), width, { title: ` ${p.bold(p.fg("accent", truncateToWidth(title, width - 6)))} ` });
+	const frame = modalBox(p, new Sheet(), width, { title: ` ${p.bold(p.fg("pageHeading", truncateToWidth(title, width - 6)))} ` });
 	const top = frame.sticky[0], bottom = frame.fixed!.lines.at(-1)!;
 	const header = [line(p.fg("muted", `${m.files.length} files · ${m.files.reduce((n, row) => n + row.records.length, 0)} diffs · ${m.reviewed.size} reviewed`)),
 		line(p.fg("dim", m.query || m.typing ? `Filter: ${safeText(m.query)}${m.typing ? "█" : ""} · ${m.unreviewed ? "Unreviewed" : "All recorded"}`
@@ -260,7 +291,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Shee
 		p.fg("text", `Diff ${(m.comparisons.get(m.selected) ?? 0) + 1} of ${selected.records.length} · requests ${file.requests?.join(", ") ?? "unknown"}${m.reviewed.has(file) ? " · reviewed" : ""}`),
 		...(file.changedSince ? [p.fg("warning", "Source changed since this snapshot; this is not the current file.")] : []),
 		p.fg(file.unavailable ? "warning" : "dim", safeText(m.status)),
-		p.fg("dim", "Recorded before → model result · read-only · review does not accept or commit."),
+		p.fg("dim", "Recorded before → model result · review does not accept or commit."),
 	] : [p.fg("dim", !m.files.length ? safeText(m.notice) : "No comparison selected.")];
 	const details = detail.flatMap((text) => wrap(text, w));
 	const detailView = { top: m.detailTop, end: m.detailEnd, rows: m.detailRows };

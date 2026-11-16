@@ -8,7 +8,7 @@ import { call, harness, KEY, textOf } from "./fixtures/shell.ts";
 
 for (const driver of ["model", "user"] as const) test(`${driver} footer uses the saved Work profile and opening stays passive`, async (t) => {
 	const h = await harness(t); await h.setSettings({ driver });
-	assert.match(h.text(), /Write first prompt/); assert.equal(h.state.contracts.length, 0);
+	assert.match(h.text(), /Start task/); assert.doesNotMatch(h.text(), /Write first prompt|Talk about this task here|collect on the right/); assert.equal(h.state.contracts.length, 0);
 	assert.ok(Object.values(h.record().contexts).every((context) => !context.participates));
 	await h.say("Discuss this task without implementation");
 	assert.match(h.state.contracts.at(-1)!, new RegExp(`Driving: ${driver === "model" ? "Model drives" : "You drive"}`));
@@ -20,7 +20,7 @@ for (const driver of ["model", "user"] as const) test(`${driver} footer uses the
 	assert.deepEqual(h.errors, []);
 });
 
-test("linked Plan browsing is passive and ordinary Chat has no shared-append grant", async (t) => {
+test("linked Plan browsing is passive and cancelling its first interaction sends no request", async (t) => {
 	const h = await harness(t), before = structuredClone(h.plan()), history = h.work().history;
 	h.click("View plan"); assert.match(h.text(), /Read only/); assert.match(h.text(), /Back/);
 	assert.match(h.text(), /Add task/); assert.doesNotMatch(h.text(), /Send to Plan/);
@@ -28,7 +28,9 @@ test("linked Plan browsing is passive and ordinary Chat has no shared-append gra
 	assert.doesNotMatch(h.text(), /Send to Task|Approve task|Answer questions/);
 	const delivered = h.state.contracts.length;
 	await h.say("A normal Chat question", [{ type: "text", text: "A normal Chat answer" }]);
-	assert.equal(h.state.contracts.length, delivered); assert.ok(!h.state.tools.at(-1)!.includes("pair_plan_write"));
+	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, delivered);
+	await h.pick("Cancel"); assert.equal(h.state.editorText, "A normal Chat question");
+	assert.equal(h.state.seen.length, 0);
 	assert.deepEqual(h.plan(), before); assert.deepEqual(h.work().history, history); assert.deepEqual(h.errors, []);
 });
 
@@ -39,8 +41,9 @@ test("model handback keeps acceptance available after a blocker but not during e
 	try { await gate.entered; assert.match(h.text(), /Choose task.*View plan/); assert.doesNotMatch(h.text(), /Mark task complete|Continue/); }
 	finally { gate.release(); await running; await h.turn(); }
 	assert.match(h.text(), /Continue.*Mark task complete/); assert.doesNotMatch(h.text(), /Review changes|View changes/);
-	assert.match(h.text(), /Ready for your review\.[\s\S]*Summary[\s\S]*Commit message/);
-	assert.match(textOf(h.result("ready")), /^Ready for your review\.\n\nCommit message:\n/);
+	assert.match(h.text(), /Summary[\s\S]*Commit message/);
+	assert.doesNotMatch(h.text(), /Ready for your review\./);
+	assert.match(textOf(h.result("ready")), /^Commit message:\n/);
 	assert.doesNotMatch(h.text(), /Task implementation|Awaiting your acceptance/);
 	assert.doesNotMatch(h.text(), /Check progress/);
 	assert.match(h.text(), /▸ Finished the change\./);
@@ -158,10 +161,21 @@ test("new completed reports require commit text and incomplete reports cannot of
 		assert.equal(h.result(id).isError, true); assert.match(JSON.stringify(h.result(id).content), error);
 		assert.ok(h.work().history!.every((entry) => !entry.report)); assert.doesNotMatch(h.text(), /Mark task complete/);
 	}
-	await h.say("Report a block", [call("incomplete", "pair_report", { status: "blocked", summary: "Need a decision", checks: "No checks run" })]);
+	for (const [i, nextSteps] of [[], ["   "], ["one", "two", "three", "four"], ["x".repeat(301)]].entries()) {
+		await h.say("Reject malformed guidance", [call(`invalid-next-${i}`, "pair_report", { status: "blocked", summary: "Not saved", checks: "No checks run", nextSteps })]);
+		assert.equal(h.result(`invalid-next-${i}`).isError, true); assert.ok(h.work().history!.every((entry) => !entry.report));
+	}
+	const nextSteps = ["Check the local editor connection.", "If unavailable, reconnect it."];
+	await h.say("Report a block", [call("incomplete", "pair_report", { status: "blocked", summary: "Editor connection unavailable", checks: "No checks run", nextSteps })]);
 	assert.match(h.text(), /Work is blocked\./); assert.doesNotMatch(h.text(), /Mark task complete|Commit message/);
 	assert.equal(textOf(h.result("incomplete")), "Work is blocked.");
+	assert.deepEqual(h.work().history!.find((entry) => entry.report)?.report?.nextSteps, nextSteps);
+	for (const line of nextSteps) assert.ok(h.text().includes(line), h.text());
 	await h.say("Finish after the decision", [call("complete", "pair_report", { status: "implemented", summary: "Finished", checks: "No checks needed", commitMessage: "  fix: finish the task\n\nKeep explicit acceptance.\n" })]);
 	assert.equal(h.result("complete").isError, false); assert.equal(h.result("complete").details.report.commitMessage, "fix: finish the task\n\nKeep explicit acceptance.");
-	assert.match(h.text(), /Mark task complete/); assert.ok(!h.plan().tasks[0].done); assert.deepEqual(h.errors, []);
+	assert.match(textOf(h.result("complete")), /^Commit message:\nfix: finish the task/);
+	assert.doesNotMatch(h.text(), /Ready for your review\./);
+	assert.match(h.text(), /Mark task complete/); assert.ok(!h.plan().tasks[0].done);
+	for (const line of nextSteps) assert.ok(!h.text().includes(line), "the next prompt supersedes blocked suggestions too");
+	assert.deepEqual(h.errors, []);
 });

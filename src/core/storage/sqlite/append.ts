@@ -7,6 +7,7 @@ import { WorkspaceSqliteWriter } from "./connection.ts";
 import type { ProjectRoot } from "../../projects/root.ts";
 import { assertGlobalProject } from "../global/project.ts";
 import { sqliteWorkMetadataSchema } from "./snapshot.ts";
+import { rememberSession, type SessionOwner, type SessionReference } from "../global/sessions.ts";
 
 type Scope = { clause: string; bind: (...values: (string | number | null)[]) => (string | number | null)[]; projectId?: string; project?: ProjectRoot };
 function scopeFor(projectId?: string, project?: ProjectRoot): Scope { return { clause: projectId === undefined ? "" : "project_id = ? AND ", bind: (...values) => projectId === undefined ? values : [projectId, ...values], projectId, project }; }
@@ -56,6 +57,17 @@ function committed<T>(writer: WorkspaceSqliteWriter, scope: Scope, change: (db: 
 		return result;
 	});
 	return { committed: true, ...receipt.value, warnings: receipt.warnings };
+}
+
+/** Update resume metadata without revising the Work or Plan. */
+export function rememberSqliteSession(writer: WorkspaceSqliteWriter, owner: SessionOwner, session: SessionReference, projectId: string, project: ProjectRoot): Commit<SessionReference> {
+	const scope = scopeFor(projectId, project);
+	return committed(writer, scope, (db) => {
+		const state = workspace(db, scope);
+		if (owner.kind === "work") verifyWork(db, owner.id, scope); else verifyPlan(db, owner.id, scope);
+		rememberSession(db, projectId, owner, session);
+		return { ...state, value: session };
+	});
 }
 
 /** Append deduplicated discussion in delivery order without revising the Plan. */

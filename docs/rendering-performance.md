@@ -5,7 +5,123 @@ Investigation and scoped implementation against the installed Pi / pi-tui
 covered-transcript gate below removes hidden rendering work, but does not
 establish which component dominates live input latency.
 
-## What is loaded versus displayed
+## Activity viewport and Work scroll frames
+
+`src/view/shell/frame.ts` already allocates Activity/Next outside the chat lane.
+The former Activity-specific tail memory nevertheless froze the first chat row
+when that allocation changed. The lane now uses its ordinary follow-end rule:
+shrinking/growing the viewport keeps the last row visible while at the tail;
+explicit wheel/page reading keeps its existing message/row anchor instead.
+Native selection receives that same resized viewport.
+
+A CPU sample of fast Work scrolling also showed repeated history projection in
+`src/core/work/presentation.ts`. `src/app/workspace/queries.ts` now shares the
+Work/context projection within one synchronous UI pass, alongside the existing
+presentation/catalog caches. Nested drawing shares the result; the cache ends
+with the pass. Execution authority and reads outside drawing remain uncached.
+
+A local real-Pi fixture measured 400 messages with 12 paragraphs each, 130 columns,
+40 terminal rows, and 100 wheel-event/frame pairs (53-row deltas, up then down):
+
+| Operation | Before | After |
+|---|---:|---:|
+| Mean wheel handler | 2.04 ms | 1.61 ms |
+| Mean frame render | 16.14 ms | 11.46 ms |
+| Whole 100-event loop | 1,818 ms | 1,307 ms |
+
+These are single-run synthetic measurements, not a live terminal latency claim.
+Regression checks cover batched versus individually drawn wheel events, monotonic
+rapid scrolling, scoped projection reuse/freshness, tail following and explicit
+reading anchors as Activity/Next changes height. Message paint/copy caches, native
+Pi scroll handling and request execution are unchanged.
+
+### Follow-up: share the complete native draw
+
+Restarting did not remove the reported fast-scroll lag. A fresh fixture profile
+showed that prompt measurement and Pair's overlay each opened their own UI pass:
+one screen draw reopened SQLite ten times, despite each individual pass caching
+its reads. Saved-data reads dominated much of both paths.
+
+`src/integrations/pi/layout.ts` now brackets Pi's synchronous `doRender` through
+the existing reload-safe method dispatcher. `src/view/shell/view.ts` uses that
+boundary to share presentation reads across prompt measurement, native layout
+and overlay composition. Card-read markers are also shared within that pass;
+each caller still receives its own mutable Set. The scope ends even on errors,
+so the next frame sees new history and markers. Writes, execution authority,
+storage validation and reads outside a UI pass are unchanged. Pair Off and
+foreign UI bypass the scope; disposal removes the frame callback. If Pi lacks
+that private hook, the existing smaller per-operation scopes still work.
+
+The same 400-message × 12-paragraph fixture at 130 columns/40 rows, with ten
+warm-up events and 150 measured wheel(-3)/draw pairs, measured:
+
+| Operation | Before | After |
+|---|---:|---:|
+| Mean frame draw | 10.50 ms | 5.57 ms |
+| p95 frame draw | 12.43 ms | 7.43 ms |
+| Checked SQLite opens per draw | 10 | 3 |
+| Catalog reads per draw | 4 | 1 |
+| Card-marker reads per draw | 2 | 1 |
+
+The wheel handler stayed around 1.6 ms. These are single-run, CPU-profiled
+fixture measurements including native layout/prompt and the Pair overlay, not
+terminal diff/write or live Emacs latency. Existing regressions now check one
+catalog/marker read per frame, marker isolation/freshness, failed-pass cleanup,
+and the complete frame boundary through Pi's real TUI proxy, reload and disposal.
+No new test definitions were added. Live fast-scroll feel remains to be checked.
+
+### Follow-up: use Pi's geometry-only wheel path
+
+The live report persisted after restarting. The installed Pi **1.5.2** retains
+its message components and cached Markdown rows. Its `ScrollView.scrollBy`
+updates existing geometry and queues a render; wheel packets are accelerated
+before dispatch and renders are coalesced. Pair uses that same fullscreen
+terminal writer: it diffs visible rows and emits changed rows in one synchronized
+output buffer. There is no separate native terminal-scroll shortcut to copy.
+
+Pair nevertheless resolved the side-lane identity through saved-data queries on
+**every** wheel packet, even when the last layout already supplied the exact
+viewport key. Its scrollbar activity callbacks also ran full review validation.
+A 100-packet fixture burst with Changes open took 187.92 ms and 1,400 SQL prepare
+calls; the geometry-only path took 0.34 ms and zero SQL prepare calls. With the
+pane folded, the same input-only measurement was 128.33 ms / 1,000 calls versus
+0.15 ms / zero calls. These are synthetic burst timings, not terminal latency.
+
+`src/view/shell/view.ts` now scrolls the known painted lane and queues paint.
+`src/view/shell/frame.ts` uses that same lightweight callback for lane scrollbar
+activity. Every delta still accumulates and clamps against the last layout;
+review validation is deferred to the queued frame, not removed. Other actions
+retain their existing validation, and ordinary non-scroll frames do not gain
+extra review reads. Presentation caches still end with each drawing pass.
+
+A second check used the actual installed **1.5.2** `TuiAltScreen`, including raw
+mouse decoding/acceleration, its frame scheduler, visible-row diff and output
+buffer construction. A no-op terminal counted bytes instead of displaying them.
+Native Pi retained its real message components; Pair rendered the real fixture
+view (with Changes open) inside that writer. Both used the same 400-message,
+10-paragraph history, 130 columns, 40 body rows plus a two-row dock, and 120
+frames of eight wheel packets, reversing direction every 15 frames:
+
+| Operation | Native Pi | Pair after this change |
+|---|---:|---:|
+| Mean decoded wheel packet | 0.010 ms | 0.017 ms |
+| p95 decoded wheel packet | 0.016 ms | 0.021 ms |
+| Mean frame CPU including diff/output construction | 1.99 ms | 6.14 ms |
+| p95 frame CPU | 2.31 ms | 6.94 ms |
+| Mean output bytes per frame | 8,129 | 10,621 |
+| SQL prepares during the 960 input packets | 0 | 0 |
+
+The check verified that wheel input changed the actual screen and that all 960
+packets reached Pair. This is not pixel-identical UI or a live emulator/PTY
+benchmark: Pair has additional chrome and saved-data work, and its fixture
+render is embedded in the writer rather than a complete interactive host.
+Pair still has a frame-cost gap; this slice removes per-packet I/O, not that
+remaining gap. Existing regressions now assert zero saved reads during wheel
+bursts both with and without Changes, followed by fresh reads in the queued
+frame. No new test definitions were added. Live fast-scroll feel still needs
+verification in the user's terminal.
+
+## What is loaded versus what is displayed
 
 - **Displayed:** Changes shows one selected handback. Its file list is not
   virtualized: `src/view/work-changes.ts` builds all matching file rows, and

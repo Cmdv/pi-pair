@@ -3,30 +3,73 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { planPath, questionStep, teachStep } from "../src/core/learning/lesson.ts";
+import { painter } from "../src/view/theme/paint.ts";
 import { memoryEvidence } from "../src/core/memory/evidence.ts";
 import type { WorkView } from "../src/app/workspace.ts";
 import { learning, prepare, submit, sibling, draft, call, KEY, until } from "./fixtures/learning.ts";
-for (const driver of ["user", "model"] as const) test(`${driver}: hidden saved choices, explicit submission, real evidence and one automatic step finish`, async (t) => {
+for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal choices, hidden key, keyboard answer and one automatic step finish`, async (t) => {
 	const e = await learning(t, { driver }), { h } = e, b = await sibling(e, driver === "user" ? "model" : "user"); await prepare(e, "answer", false);
 	await h.say("Prepare the application question", [call("question", "pair_lesson", { action: "question", question: draft })], []);
 	const check = structuredClone(e.step().check!); assert.equal(check.options.length, 3); assert.equal(new Set(check.options.map((x) => x.id)).size, 3);
 	assert.doesNotMatch(JSON.stringify(h.result("question").content), /KEY_|"correct"|recommended/); assert.doesNotMatch(h.state.contracts.at(-1)!, /KEY_|"correct"/);
-	e.answer(); assert.doesNotMatch(h.text(), /KEY_|recommended|Other…/); const screen = h.text(); assert.ok(screen.indexOf(check.options[0].text) < screen.indexOf(check.options[1].text)); h.key(KEY.esc);
-	assert.deepEqual(e.step().check, check);
-	// Submitting finishes the step and asks for the next step's cards at once.
-	h.state.script = [[{ type: "text", text: "Step 2's notes." }], []]; const saved = await submit(e);
+	e.answer(); assert.match(h.text(), /Choose answer/); assert.ok(h.text().includes(`○ ${check.options[0].text}`), "the modal's circular choices are embedded in the middle panel");
+	h.key("]"); // Preparing the question opened its conversation; exercise the folded journey too.
+	const focus = `${painter(h.theme, true).fg("controlFocus", "│").split("│")[0]}│`;
+	for (const width of [80, 130, 200]) {
+		h.draw(width); h.key(KEY.left); h.key(KEY.right);
+		const focused = () => h.draw(width).some((line) => stripTerminalSequences(line).includes(check.options[0].text) && line.includes(focus));
+		assert.ok(focused(), `Right reaches the answers with conversation folded at ${width} columns`);
+		h.key(KEY.left); h.key(KEY.tab); assert.ok(focused(), "Tab reaches the middle panel without activating a card");
+		h.key(KEY.tab); assert.doesNotMatch(h.text(width), /[▾▸] Choose|▶ 1\./, "Tab never expands a second step list in Next");
+		h.key("\u001b[Z"); assert.ok(focused(), "Shift+Tab returns to the answers");
+		assert.equal(e.step().check!.attempt, undefined, "panel traversal never submits an answer");
+		h.key(KEY.left);
+	}
+	h.key(KEY.right); assert.doesNotMatch(h.text(), /KEY_|recommended|Other…|Submit answer|1\. /); const screen = h.text(); assert.ok(screen.indexOf(check.options[0].text) < screen.indexOf(check.options[1].text));
+	h.key(KEY.down); assert.equal(e.step().check!.attempt, undefined, "moving focus is not answering"); h.key(KEY.esc);
+	assert.deepEqual(e.step().check, check); assert.match(h.text(), /Path\s+0 of 2 done/, "Escape leaves the step without an attempt");
+	e.answer(); assert.match(h.text(), /Choose answer/); assert.doesNotMatch(h.text(), /KEY_/);
+	// Enter on an answer saves it and asks for the next step's cards at once.
+	let release!: () => void; const writing = new Promise<void>((resolve) => { release = resolve; });
+	h.state.script = [async () => { await writing; return [call("next-notes", "pair_lesson", { action: "teach", cards: [{ title: "The repair", body: "Apply the binding distinction again." }] })]; },
+		[call("next-question", "pair_lesson", { action: "question", question: draft })], []]; h.key(KEY.tab);
+	for (let i = 0; i < check.options.findIndex((option) => option.id === check.correct); i++) h.key(KEY.down);
+	h.key(KEY.enter); h.key(KEY.enter); // A repeated activation cannot manufacture a second attempt.
+	await until(() => !!e.path()!.steps[0].check!.attempt, "keyboard submission"); const saved = e.path()!.steps[0].check!;
+	try {
+		await until(() => h.session.isStreaming, "next-step teaching has started");
+		const requests = h.state.contracts.length;
+		h.key("e"); assert.match(h.text(), /Step 2/, "the onward action works even while the next cards are being written");
+		h.key("b"); assert.match(h.text(), /Path\s+1 of 2 done/);
+		h.click("Predict assignment"); h.key(KEY.enter); h.key(">");
+		assert.match(h.text(), /KEY_RIGHT/); assert.equal(h.state.contracts.length, requests, "browsing never duplicates teaching or cancels it");
+	} finally { release(); }
 	await until(() => !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.match(h.text(), /KEY_RIGHT/); assert.match(h.state.contracts.at(-1)!, /Write step 2/);
 	assert.equal(saved.attempt!.correct, true); assert.equal(e.path()!.steps.length, 2);
 	const evidence = memoryEvidence(e.work(), e.task).find((x) => x.kind === "question")!; assert.equal(evidence.outcome, "demonstrated"); assert.equal(e.record().evidence[evidence.id].authorship, "user"); assert.equal(e.record().evidence[evidence.id].assistance, "unknown");
 	assert.equal(e.record().history.filter((x) => x.id === `${check.id}:answer`).length, 1); assert.equal(e.record().history.filter((x) => x.id === `${check.id}:continue`).length, 1); assert.deepEqual(e.work().cards, {});
 	assert.equal(Object.values(e.record().evidence).filter((x) => x.kind === "question").length, 1);
-	assert.deepEqual(h.snapshot().works[b.id], b); assert.ok(!h.plan().tasks[0].done); assert.deepEqual(h.errors, []);
+	assert.deepEqual(h.snapshot().works[b.id], b); assert.ok(!h.plan().tasks[0].done);
+	assert.match(h.text(), /Read the feedback, then choose Next step/); assert.match(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
+	const requests = h.state.contracts.length;
+	h.key("e"); assert.match(h.text(), /Step 2 › Card 1/); assert.match(h.text(), /Apply the binding distinction again/);
+	h.key(">"); h.key(KEY.tab);
+	const last = e.step().check!; h.state.script = [[]];
+	for (let i = 0; i < last.options.findIndex((option) => option.id === last.correct); i++) h.key(KEY.down);
+	h.key(KEY.enter); await until(() => e.path()!.position === 2); await h.turn();
+	assert.match(h.text(), /Back to steps/); assert.doesNotMatch(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
+	await h.pick("Keep Plan open"); // Path completion offers Plan closure separately; it never marks the task done.
+	h.click("Back to steps", true); assert.match(h.text(), /Path\s+2 of 2 done/);
+	assert.equal(h.state.contracts.length, requests, "following saved cards and finishing the path never requests them again");
+	assert.deepEqual(e.path()!.steps[0].check, saved); assert.deepEqual(h.errors, []);
 });
 test("an incorrect answer stays immutable; a review step then asks a fresh question on the same idea", async (t) => {
 	const e = await learning(t, { driver: "model", linked: false }), { h } = e; await prepare(e);
 	h.state.script = [[{ type: "text", text: "Repairing the distinction." }], []]; const check = await submit(e, false); await until(() => !h.session.isStreaming); await h.turn();
 	assert.equal(e.path()!.position, 1); assert.equal(e.path()!.steps[1].review, true); assert.equal(e.path()!.steps.length, 3); assert.match(h.state.contracts.at(-1)!, /Step 2 reviews the question the user just missed/);
 	assert.equal(memoryEvidence(e.work()).find((x) => x.kind === "question")!.outcome, "difficulty");
+	assert.match(h.text(), /Read the feedback, then choose Next step.*review/i); assert.match(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
+	h.key("e"); assert.match(h.text(), /Step 2/); assert.match(h.text(), /Try again/);
 	await h.say("Let me answer again", [call("again", "pair_lesson", { action: "question", question: draft })], []); assert.ok(h.result("again")?.isError);
 	assert.deepEqual(e.path()!.steps[0].check, check); assert.equal(Object.values(e.record().evidence).filter((x) => x.kind === "question").length, 1);
 	// A missed review question does not add yet another review.
@@ -35,26 +78,26 @@ test("an incorrect answer stays immutable; a review step then asks a fresh quest
 	h.state.script = [[{ type: "text", text: "Next." }], []]; await submit(e, false); await until(() => !h.session.isStreaming); await h.turn();
 	assert.equal(e.path()!.steps.length, 3); assert.equal(e.path()!.position, 2); assert.deepEqual(h.errors, []);
 });
-for (const change of ["off", "context", "stop"] as const) test(`a chosen answer cannot be submitted once ${change} removes its authority`, async (t) => {
+for (const change of ["off", "context", "stop"] as const) test(`an embedded answer cannot submit once ${change} removes its authority`, async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e); const context = e.record().selectedContextId, check = e.step().check!;
-	e.answer(); h.click(`○ ${check.options[0].text}`); assert.match(h.text(), /Submit answer/);
+	e.answer(); h.key("s"); assert.equal(e.step().check!.attempt, undefined);
 	if (change === "off") await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, learning: { enabled: false, approach: "explain" } } }));
 	else if (change === "context") await h.edit((s) => s.selectTask({ workId: e.id, revision: e.record().revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
 	else { await h.session.prompt("/pair:stop"); await h.turn(); assert.equal(e.record().contexts[context].path!.steps[0].check!.attempt, undefined); return; }
-	await h.turn(); if (h.text().includes("Submit answer")) { h.click("Submit answer", true); await h.turn(); }
+	await h.turn(); if (h.text().includes(check.options[0].text)) { h.click(check.options[0].text); await h.turn(); }
 	assert.equal(e.record().contexts[context].path!.steps[0].check!.attempt, undefined); assert.ok(!e.record().history.some((x) => x.id === `${check.id}:answer`)); assert.deepEqual(h.errors, []);
 });
 test("checked-origin steps cannot become reading-only completion after a profile switch; narrow choices remain cancellable", async (t) => {
 	const e = await learning(t, { linked: false }), { h } = e; await prepare(e, "answer", false);
 	const long = { ...draft, text: "Predict and explain. ".repeat(30), options: draft.options.map((x) => ({ ...x, text: `${x.text}: ${"binding and value ".repeat(20)}` })) };
-	await h.say("Prepare a long question", [call("long", "pair_lesson", { action: "question", question: long })], []); const saved = structuredClone(e.path()); e.answer();
+	await h.say("Prepare a long question", [call("long", "pair_lesson", { action: "question", question: long })], []); const saved = structuredClone(e.path()); e.answer(); h.key("s");
 	for (const rows of [12, 16, 30]) for (const width of [38, 64, 130]) { h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) === width)); } h.key(KEY.esc); assert.deepEqual(e.path(), saved); h.resize(48);
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, learning: { enabled: true, approach: "explain" } } })); h.key("e"); await h.turn(); assert.deepEqual(e.path(), saved); assert.deepEqual(h.errors, []);
 });
 test("a step opens on the card that needs you; < > and the card list's arrows move between its cards", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e);
 	h.click("Open step", true); assert.match(h.text(), /Step 1 › Card 1/, "an unread note comes first"); assert.match(h.text(), /1  Assignment rebinds/);
-	h.key(">"); assert.match(h.text(), /Step 1 › Card 2/); assert.match(h.text(), /Choose an answer/);
+	h.key(">"); assert.match(h.text(), /Step 1 › Card 2/); assert.match(h.text(), /Choose answer/);
 	h.key(">"); assert.match(h.text(), /Card 2/);
 	h.key("<"); assert.match(h.text(), /Step 1 › Card 1/);
 	h.key(KEY.down); assert.match(h.text(), /Step 1 › Card 2/, "arrows in the card list open the card they reach");
@@ -62,7 +105,9 @@ test("a step opens on the card that needs you; < > and the card list's arrows mo
 });
 test("Esc leaves a step for its steps", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e); await submit(e);
+	assert.match(h.draw().map(stripTerminalSequences).at(-1)!, /Back to steps/);
 	h.key(KEY.esc); assert.match(h.text(), /Path\s+1 of 2 done/); assert.doesNotMatch(h.text(), /Previous step|Next card/);
+	assert.doesNotMatch(h.text(), /[▾▸] Choose|▶ 1\./, "Steps already has a path, not a second outline hidden in Next");
 });
 test("[ and ] fold a step's card list and its conversation; ] holds on the Steps page until Pair is left, and a prompt opens the conversation", async (t) => {
 	const e = await learning(t), { h } = e, cards = /Cards\s+\[/, talk = /Ask about this card in the prompt/; await prepare(e);
@@ -70,6 +115,19 @@ test("[ and ] fold a step's card list and its conversation; ] holds on the Steps
 	h.key("]"); assert.match(h.text(), talk); h.key("<"); assert.match(h.text(), talk, "it stays open on another card");
 	h.key("["); assert.doesNotMatch(h.text(), cards); h.key("["); assert.match(h.text(), cards);
 	h.key(KEY.esc); assert.match(h.text(), /Conversation\s+\]/, "the Steps page follows the same choice");
+	const saved = structuredClone(e.path());
+	await h.say("A question about the whole path", [{ type: "text", text: "Path-wide reply." }]);
+	const requests = h.state.contracts.length;
+	for (const width of [64, 80, 130, 200]) {
+		const rows = h.draw(width).map(stripTerminalSequences), view = rows.join("\n");
+		assert.match(view, /Path\s+0 of 2 done/, "opening the conversation never replaces Steps");
+		assert.match(view, /Path-wide reply\./);
+		const title = rows.find((row) => row.includes("Conversation"))!;
+		assert.ok(title.indexOf("Conversation") > width / 2, "the Steps conversation stays in the right panel");
+		assert.doesNotMatch(view, /[▾▸] Choose|▶ 1\./);
+	}
+	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((row) => visibleWidth(row) === width));
+	assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, requests);
 	h.key("]"); assert.doesNotMatch(h.text(), /Conversation\s+\]/, "] folds the Steps page's conversation too"); h.key("]");
 	h.key(KEY.toggle); h.key(KEY.toggle); assert.doesNotMatch(h.text(), /Conversation\s+\]/, "leaving Pair resets it");
 	h.click("Open step", true); assert.doesNotMatch(h.text(), talk);

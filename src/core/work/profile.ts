@@ -3,7 +3,7 @@ import { Type, type Static } from "typebox";
 
 export const settingsSchema = Type.Object({
 	driver: Type.Union([Type.Literal("user"), Type.Literal("model")]),
-	/** Internal engine projection of Profile: Explain offers optional practice; lesson/deep mean checked practice under either driver. */
+	/** Internal engine projection: explain is a walkthrough; lesson/deep mean checked practice under either driver. */
 	learning: Type.Union([Type.Literal("off"), Type.Literal("explain"), Type.Literal("lesson"), Type.Literal("deep")]),
 	help: Type.Union([Type.Literal("hints"), Type.Literal("examples"), Type.Literal("solution")]),
 	pauses: Type.Union([Type.Literal("small"), Type.Literal("task")]), // After each small change / After finishing the task.

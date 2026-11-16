@@ -7,6 +7,15 @@ import { modalBox, modalViewport, viewportKey, viewportState, scrollViewport } f
 import { Scrollbar } from "../shell/scrollbar.ts";
 
 export const textEditor = (tui: TUI, theme: Theme) => new Editor(tui, { borderColor: (text) => theme.fg("accent", text), selectList: getSelectListTheme() }, { paddingX: 0 });
+/** Let the editor move through wrapped/multiline text first; only an arrow at its edge leaves the field. */
+export function fieldKey(input: Editor, data: string): "up" | "down" | undefined {
+	const dir = matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : undefined;
+	if (!dir) { input.handleInput(data); return; }
+	const before = input.getCursor(), text = input.getText(), completing = input.isShowingAutocomplete();
+	input.handleInput(data);
+	const after = input.getCursor();
+	if (!completing && before.line === after.line && before.col === after.col && text === input.getText()) return dir;
+}
 /** Fields grow with wrapped text, then use the native editor's cursor-following viewport. */
 export function inputField(theme: Pick<Theme, "fg">, input: Editor, width: number, focused: boolean, placeholder = "", maxRows = Infinity): string[] {
 	width = Math.max(1, width); input.focused = focused;
@@ -20,12 +29,13 @@ export function inputField(theme: Pick<Theme, "fg">, input: Editor, width: numbe
 		top + rows < lines.length - 1 ? edge(`↓${"─".repeat(width - 1)}`) : lines.at(-1)!];
 }
 
-/** Native custom dialogs own their keys and lifetime, even when Pair's page is hidden. */
-export function textDialog(ctx: ExtensionContext, label: string, signal: AbortSignal, maxHeight?: () => number): Promise<string | undefined> {
+/** Native custom dialogs own their keys and lifetime; initial text stays in the local TUI editor. */
+export function textDialog(ctx: ExtensionContext, label: string, signal: AbortSignal, maxHeight?: () => number, initial = ""): Promise<string | undefined> {
 	if (signal.aborted) return Promise.resolve(undefined);
 	if (ctx.mode !== "tui") return ctx.ui.input(label, "", { signal });
 	return ctx.ui.custom<string | undefined>((tui, theme, _keys, done) => {
 		const editor = textEditor(tui, theme), view = viewportState(), bar = new Scrollbar(); let finished = false, focused = true, reveal = true;
+		if (initial) editor.setText(initial);
 		const finish = (value?: string) => { if (finished) return; finished = true; bar.dispose(); editor.focused = false; signal.removeEventListener("abort", cancel); done(value); };
 		const cancel = () => finish();
 		editor.onSubmit = (text) => finish(text);

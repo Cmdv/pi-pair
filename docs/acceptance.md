@@ -104,6 +104,12 @@ A22 and A26. It does not promote an observation to a real-model or live-editor
 result. Every row gives a procedure, expected invariant, observed result, status
 and artifact/source pointer. C17 is deliberately pending.
 
+Later setup change: completing creation with Learning On now starts read-only
+route setup in the chosen conversation, with or without a Plan. C04/C10's passive
+creation observations below describe the earlier runs, not this exception.
+Browsing, restoration and profile edits stay passive; route acceptance and task
+starts remain explicit. See [Work setup](work-setup.md) and `test/work-setup.test.ts`.
+
 | Invariant / procedure | Expected result | Observed result | Status | Artifact / proving tests |
 | --- | --- | --- | --- | --- |
 | **C01 Identity** — create Plan alone, two linked Works and standalone Work; compare records and foreign references. | Independent UUIDs, titles, profiles and contexts; one canonical task collection; no sibling evidence transfer. | Fresh round trips and cross-feature sibling comparisons pass; invalid owner/context/step references refuse. | **Passed — automated** | A22/A26; `test/workspace-store.test.ts`, `test/workspace-evidence.test.ts`, `test/acceptance.test.ts` |

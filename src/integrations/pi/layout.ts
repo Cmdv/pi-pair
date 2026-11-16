@@ -100,8 +100,11 @@ function watchMethod<Args extends unknown[], Result>(tui: TUI, name: string, run
 	};
 }
 
-// shortcut: private in Pi 1.3, pin Pi; ask Pi for a current-frame layout hook.
-export function watchLayout(tui: TUI, cursorOwner?: () => "pair" | "native" | undefined): () => void {
+// shortcut: private in Pi, pin Pi; ask Pi for a current-frame layout hook.
+export function watchLayout(tui: TUI, cursorOwner?: () => "pair" | "native" | undefined, paint?: <T>(draw: () => T) => T): () => void {
+	// Prompt measurement, native layout and Pair's overlay belong to the same synchronous
+	// frame. Starting at compositeOverlays is too late to share their presentation reads.
+	const render = paint ? watchMethod<[], void>(tui, "doRender", (next) => paint(next)) : () => {};
 	// True from Pair parking the cursor until Pi has written that frame (one synchronous render).
 	let parked = false;
 	const layout = watchMethod<[string[], number, number], string[]>(tui, "compositeOverlays", (next, lines, width, height) => {
@@ -138,7 +141,7 @@ export function watchLayout(tui: TUI, cursorOwner?: () => "pair" | "native" | un
 		parked = false;
 		return false;
 	});
-	return () => { layout(); shown(); };
+	return () => { render(); layout(); shown(); };
 }
 
 /** Give Pi's selection engine a geometry/text source for each selectable part of Pair's screen: its lanes

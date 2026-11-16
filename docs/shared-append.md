@@ -65,7 +65,7 @@ or retry. The real Pi tool lifecycle also ends malformed tool attempts that fail
 SDK validation before the implementation is entered. A genuinely new explicit
 request is a different operation.
 
-## What changes, and what does not
+## What changes and what stays the same
 
 A successful append changes only the target Plan and workspace bookkeeping:
 

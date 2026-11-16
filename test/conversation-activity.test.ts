@@ -82,18 +82,20 @@ test("real Pi keeps execution noise out of Work and expands file writes inline",
 		assert.equal(h.session.messages.some((message) => message.role === "user" && contentText(message.content) === "Check the build"), false);
 		assert.equal((h.work().history ?? []).some((item) => item.text === "Check the build"), false, "the echo is not saved history");
 		release();
-		await until(() => h.text().includes("Running sh progress.sh"), "live conversation activity");
+		await until(() => h.text().includes("bash sh progress.sh"), "live conversation activity");
 		assert.equal(h.text().split("Check the build").length - 1, 1, "delivery and saving reconcile the same row");
 		assert.doesNotMatch(h.text(), /Pending delivery|Not sent/);
 		assert.equal(h.result("live-progress"), undefined);
-		assert.equal(h.text().split("Running sh progress.sh").length - 1, 1);
-		assert.match(h.draw().join("\n"), /Running sh/);
-		assert.doesNotMatch(h.nativeDock(), /Running sh/); assert.match(h.nativeDock(), /working/);
+		assert.equal(h.text().split("bash sh progress.sh").length - 1, 1);
+		assert.match(h.draw().join("\n"), /bash sh/);
+		assert.doesNotMatch(h.nativeDock(), /bash sh/); assert.match(h.nativeDock(), /working/);
 		assert.doesNotMatch(h.text(), /STREAM_READY|Run sh|Thinking/);
 	} finally { release(); h.write("progress-release", ""); await running; }
-	assert.equal(h.result("live-progress").isError, false); assert.doesNotMatch(h.text(), /STREAM_DONE|Running sh progress.sh/);
+	assert.equal(h.result("live-progress").isError, false);
+	await until(() => !h.text().includes("bash sh progress.sh"), "the activity region finishes closing");
+	assert.doesNotMatch(h.text(), /STREAM_DONE|bash sh progress.sh/);
 	assert.equal(h.state.workingMessage, undefined);
-	assert.ok((h.work().history ?? []).every((item) => !/Running sh progress.sh|STREAM_/.test(item.text)));
+	assert.ok((h.work().history ?? []).every((item) => !/bash sh progress.sh|STREAM_/.test(item.text)));
 	assert.match(h.text(), /Write progress.txt/); assert.doesNotMatch(h.text(), /Visible write content/);
 	h.click("Write progress.txt"); assert.match(h.text(), /Visible write content/); assert.doesNotMatch(h.text(), /\[π\]/);
 	h.click("Write progress.txt"); assert.doesNotMatch(h.text(), /Visible write content/);

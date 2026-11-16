@@ -1,39 +1,62 @@
 /** Work handback/review lifetime. Live getters keep post-await and modal guards tied to the current view. */
 import { historyFor } from "../../../core/work/history.ts";
-import { reviewGroups, reviewInventory } from "../../../app/reviews.ts";
+import { reviewGroups, reviewInventory, type ReviewGroup } from "../../../app/reviews.ts";
 import { painting } from "../../../app/workspace/queries.ts";
 import { reviewNavigator, type Review } from "../../components/review/navigator.ts";
 import { workPanel } from "../../components/task-layout.ts";
 import { safeText } from "../../theme/paint.ts";
-import { workDetail } from "../../shell/state.ts";
+import { foreignWork, ownsView, subjectOf, workDetail } from "../../shell/state.ts";
+import { presentWork } from "../../shell/presentation.ts";
 import type { PageActionHost } from "../../shell/action-host.ts";
 
 export function createReviewActions(host: PageActionHost) {
 	const { shell, c, askModal, close, toPrompt, redraw } = host;
+	function display() { const view = c(); return subjectOf(view)?.kind === "work" && !ownsView(view) ? presentWork(view) : view; }
+	const destination = () => { const view = c(); return JSON.stringify([host.ctx.cwd, subjectOf(view)?.id, view.s.routes?.work?.contextId, view.s.browseTask?.id, view.s.previewProject?.projectId]); };
+	const root = () => { const view = c(); return foreignWork(view) ? subjectOf(view)?.project?.root ?? host.ctx.cwd : host.ctx.cwd; };
 	function reviews() {
-		const task = shell.selectedTask(host.ctx.cwd);
-		return reviewGroups(shell.reviewBatches(host.ctx.cwd), historyFor(shell.work(host.ctx.cwd), "work", task?.id));
+		const view = display();
+		if (subjectOf(view)?.kind !== "work") return [];
+		const task = view.shell.selectedTask(host.ctx.cwd);
+		return reviewGroups(view.shell.reviewBatches(host.ctx.cwd), historyFor(view.shell.work(host.ctx.cwd), "work", task?.id));
 	}
 	function closeChanges() { const open = host.state.changes; host.state.changes = undefined; open?.model.close(); }
-	function review(id?: string, passive = false) {
-		const task = shell.selectedTask(host.ctx.cwd), groups = reviews();
-		const group = id ? groups.find((item) => item.id === id) : groups.findLast((item) => item.report) ?? groups.at(-1);
-		if (!group) return askModal({ kind: "choice", title: "Review changes", text: "No recorded changes are available for this Work context.", options: [["Back", () => {}]] });
-		const { files, notice, approved } = reviewInventory(host.ctx.cwd, group);
-		const inline = host.state.place === "work" && workDetail(c()) && shell.settings(host.ctx.cwd).driver === "model";
-		const stamp = `${group.batch?.request}:${group.batch?.reportId}`;
-		closeChanges();
-		const state = host.state, generation = shell.generation, subject = shell.subject, connection = shell.editor.connection, context = host.ctx, key = shell.taskKey(task?.id);
-		const current = () => host.state === state && shell.on && shell.active && shell.generation === generation && shell.subject === subject && shell.taskKey(shell.selectedTask(host.ctx.cwd)?.id) === key;
-		const handbacks = () => {
+	function navigation(id: string, groups: ReviewGroup[], current: () => boolean) {
+		const index = groups.findIndex((group) => group.id === id);
+		return { handbacks: groups.length > 1 ? () => {
 			if (!current()) return;
 			askModal({ kind: "choice", title: "Handbacks", text: "Newest first. Each review contains only that handback's recorded changes. Marks stay with their exact comparisons for this session.",
-				options: [...groups.toReversed().map((item): [string, () => void] => [
+				options: [...reviews().toReversed().map((item): [string, () => void] => [
 					`${item.label} · ${safeText(item.report?.summary ?? "Not yet handed back").slice(0, 70)}`,
 					() => { if (current()) review(item.id); },
-				]), ["Back", () => { if (current()) review(group.id); }]] });
-		};
-		const index = groups.indexOf(group), adjacent = (offset: number) => () => { if (current()) review(groups[index + offset].id); };
+				]), ["Back", () => { if (current()) review(id); }]] });
+		} : undefined, handback: groups.length > 1 ? { index, total: groups.length,
+			...(index > 0 ? { older: () => { if (current()) review(groups[index - 1].id); } } : {}),
+			...(index < groups.length - 1 ? { newer: () => { if (current()) review(groups[index + 1].id); } } : {}),
+		} : undefined };
+	}
+	function refreshChanges(groups = reviews()) {
+		const open = host.state.changes, group = groups.find((item) => item.id === open?.group);
+		if (!open || !group) return;
+		if (!open.model.valid()) return closeChanges();
+		Object.assign(open.model, navigation(group.id, groups, open.model.valid));
+		if (open.revision === group.batch?.revision) return;
+		const { files, notice, approved } = reviewInventory(root(), group);
+		open.model.update({ files, approved, notice, request: group.batch?.request ?? 1, partial: group.batch?.partial ?? false, scope: group.label });
+		open.revision = group.batch?.revision;
+		if (host.state.sel.work?.startsWith("change:file:")) host.state.sel.work = `change:file:${open.model.selected}`;
+	}
+	function review(id?: string, passive = false) {
+		const view = display(), task = view.shell.selectedTask(host.ctx.cwd), groups = reviews();
+		const group = id ? groups.find((item) => item.id === id) : groups.at(-1);
+		if (!group) return askModal({ kind: "choice", title: "Review changes", text: "No recorded changes are available for this Work context.", options: [["Back", () => {}]] });
+		const { files, notice, approved } = reviewInventory(root(), group);
+		const inline = host.state.place === "work" && workDetail(c()) && view.shell.settings(host.ctx.cwd).driver === "model";
+		closeChanges();
+		const state = host.state, generation = shell.generation, subject = shell.subject, editorConnection = shell.editor.connection, context = host.ctx, key = destination();
+		// Foreign saved snapshots can be read locally, never opened against this project's editor.
+		const connection = foreignWork(view) ? Promise.resolve(undefined) : editorConnection;
+		const current = () => host.state === state && host.ctx === context && shell.on && shell.active && shell.generation === generation && shell.subject === subject && destination() === key;
 		const modal: Review = reviewNavigator({ files, request: group.batch?.request ?? 1, task: task ? `${task.id}: ${task.name}` : null,
 			partial: group.batch?.partial ?? false, connection, manual: inline, redraw: () => {
 				if (inline && host.state.changes?.model === modal) {
@@ -42,17 +65,15 @@ export function createReviewActions(host: PageActionHost) {
 				}
 				redraw();
 			}, marks: group.batch?.reviewed, approved, scope: group.label, notice,
-			...(groups.length > 1 ? { handbacks, handback: { index, total: groups.length,
-				...(index > 0 ? { older: adjacent(-1) } : {}), ...(index < groups.length - 1 ? { newer: adjacent(1) } : {}),
-			} } : {}),
-			current: () => painting(() => current() && shell.editor.connection === connection && (inline
+			...navigation(group.id, groups, current),
+			current: () => painting(() => current() && shell.editor.connection === editorConnection && (inline
 				? host.state.changes?.model === modal && host.state.place === "work" && workDetail(c()) && !host.state.workCards && workPanel(c())
-					&& shell.settings(host.ctx.cwd).driver === "model" && stamp === `${group.batch?.request}:${group.batch?.reportId}`
+					&& display().shell.settings(host.ctx.cwd).driver === "model"
 				: host.state.modal === modal)),
 			warn: (message) => { if (host.ctx === context && shell.active && shell.generation === generation) context.ui.notify(safeText(message), "warning"); },
 		});
 		if (inline) {
-			host.state.changes = { group: group.id, model: modal, passive }; host.state.changesSelected = group.id;
+			host.state.changes = { group: group.id, model: modal, passive, revision: group.batch?.revision }; host.state.changesSelected = group.id;
 			if (!passive) {
 				close(false); host.state.workCards = undefined; host.state.workPanel = true;
 				host.state.inPanel = true; host.state.chatFocus = undefined; host.state.sel.work = files.length ? "change:file:0" : `change:group:${group.id}`;
@@ -61,5 +82,5 @@ export function createReviewActions(host: PageActionHost) {
 		} else askModal(modal);
 		if (!passive && !inline) modal.preview();
 	}
-	return { reviews, review, closeChanges };
+	return { reviews, review, refreshChanges, closeChanges };
 }

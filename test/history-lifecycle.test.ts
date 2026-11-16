@@ -22,15 +22,38 @@ test("report persistence precedes completion; followups and empty native session
 	const h = await harness(t, { extensions: [(pi) => { pi.on("tool_execution_end", (event, ctx) => {
 		if (event.toolName === "pair_report" && !event.isError) atCompletion = structuredClone(store.loadWork(ctx.cwd, owner).history);
 	}); }] }); owner = h.workId;
-	const b = await sibling(h), report = { status: "implemented", summary: "Implementation, not acceptance", checks: "Fixture only", commitMessage: "fix: preserve the local report\n\nKeep acceptance explicit.", changes: [] };
-	await h.say("Hand back A", [call("report", "pair_report", report)]);
+	const b = await sibling(h), report = { status: "implemented", summary: "Implementation, not acceptance", checks: "Fixture only", commitMessage: "fix: preserve the local report\n\nKeep acceptance explicit.", changes: [{ path: "a.txt", why: "A recorded implementation" }], nextSteps: ["Try a fresh local handback.", "If it differs, ask for another review."] };
+	const gate = h.block("release", [call("report", "pair_report", report)]);
+	h.state.script = [[call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: "handoff snapshot\n" })], gate.step];
+	const running = h.session.prompt("Hand back A");
+	try {
+		await gate.entered; assert.match(h.text(), /Changes in progress/);
+		h.click("○ a.txt"); h.key("r"); assert.match(h.text(), /✓ a.txt/);
+		h.key("v"); assert.match(h.text(), /\+handoff snapshot/);
+	} finally { gate.release(); await running; await h.turn(); }
+	assert.match(h.text(), /\+handoff snapshot/, "handback preserves the reader opened during execution");
+	h.key(KEY.esc); assert.match(h.text(), /✓ a.txt/, "exact snapshot marks survive live-to-handback refresh");
+	h.key(KEY.left);
 	assert.equal(h.result("report").isError, false); assert.deepEqual(atCompletion?.at(-1)?.report, report); assert.deepEqual(h.work().history, atCompletion);
 	assert.equal(h.plan().tasks[0].done, undefined); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b);
-	await h.say("What should I commit?"); assert.equal(h.work().progress["1"].outcome, "paused"); assert.match(h.text(), /Mark task complete/);
+	await until(() => /╌╌ Next/.test(h.text()), "idle Next after handback");
+	for (const line of report.nextSteps) assert.ok(h.text().includes(line), h.text());
+	await fresh(h, h.workId); await h.pick("1  First");
+	for (const line of report.nextSteps) assert.ok(h.text().includes(line), "saved handback suggestions survive a fresh conversation");
+	const followup = h.block("release"), asking = h.say("What should I commit?", followup.step);
+	try {
+		await followup.entered;
+		for (const line of report.nextSteps) assert.ok(!h.text().includes(line), "sending a prompt immediately hides old suggestions");
+	} finally { followup.release(); await asking; await h.turn(); }
+	assert.equal(h.work().progress["1"].outcome, "paused"); assert.match(h.text(), /Mark task complete/);
+	for (const line of report.nextSteps) assert.ok(!h.text().includes(line), "a normal reply cannot revive old suggestions");
+	await until(() => !/╌╌ Next/.test(h.text()), "ordinary followup has no repetitive Next reminder");
+	assert.deepEqual(h.work().history?.find((entry) => entry.report)?.report?.nextSteps, report.nextSteps, "clearing display does not rewrite the handback");
 	const oldFile = h.session.sessionFile!, turns = h.state.contracts.length;
 	await fresh(h, h.workId); rmSync(oldFile);
 	assert.equal(h.session.messages.length, 0); assert.equal(h.state.contracts.length, turns);
 	await h.pick("1  First"); assert.match(h.text(), /Mark task complete/); assert.match(h.text(), /Commit message[\s\S]*fix: preserve the local report/);
+	for (const line of report.nextSteps) assert.ok(!h.text().includes(line), "restoration does not revive superseded suggestions");
 	assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });
 

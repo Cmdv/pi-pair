@@ -3,67 +3,113 @@
 Work uses the existing journey engine with either implementation driver and either
 learning approach. Setup, editable goals and profile controls remain described in
 [Work setup](work-setup.md); identity, ownership and independent completion remain
-in [Work runtime](work-runtime.md). There is no legacy-record loader or migration.
+in [Work runtime](work-runtime.md). Plan-backed and standalone Work use one
+route, task, card, assessment, editor, evidence and memory system. Only the task
+source differs: canonical Plan tasks, or a lightweight outline owned by the Work.
+No hidden Plan, Plan approval ceremony or separate teaching engine is created.
+Existing Work-level paths remain readable and usable without being converted.
 
 ## One collaboration, separate authority
 
-- **Explain as we go** gives relevant explanations without mandatory probes,
-  paths or understanding gates. Practice is optional and explicitly requested.
-- **Teach, practise and check** uses small saved answer/code steps, relevant
+- **Guided walkthrough** uses short explanation cards, code snippets and source
+  highlights for substantial walkthroughs, without knowledge probes, quizzes or
+  required exercises. A reading-only path may use `evidence: []`, grounded in the
+  requested topic and actual code. Short answers need no path; exercises are on request.
+- **Guided practice** uses the same presentation plus small saved answer/code steps, relevant
   ungraded reasoning probes, predictions, applications and diagnosis/repair.
   Skipping a probe supplies no evidence and does not cause an automatic re-ask.
-- Both approaches reuse Work intent/objectives, task brief/research and genuine
-  saved reasoning. Suggested goals are possibilities, not prior-knowledge claims.
+- Both approaches reuse Work intent/objectives and task brief/research. Assessed
+  steps still require genuine saved reasoning. Suggested goals are possibilities,
+  not prior-knowledge claims.
 - **You drive** guides and assesses your actual changes. **Model drives** permits
   implementation only in a separate explicit implementation request. Teaching
-  and assessment never inherit write or shell-effect authority from that driver.
+  and assessment never inherit source-edit authority from that driver. Shell
+  research uses the separate [command permission gate](permissions.md#commands-during-planning-and-research),
+  not the driver; saved-snapshot lesson checks remain shell-free.
 - Conceptual exercises need no source cards, editor connection, code assessment
   or task completion. A Work can mix discussion, code and conceptual practice
   without changing its activity type.
 
-Creating/opening/restoring Work and viewing a path never start a turn. Begin,
-practice requests, Submit, Check my changes and Next step remain explicit
+Creating Learning Work starts read-only learning setup automatically; creating
+Learning Off Work, opening/restoring existing Work and viewing a path start no
+turn. Begin, practice requests, Submit, Check my changes and Next step remain explicit
 actions; finishing a step then asks for the next step's cards by itself. Turning
 learning off retains the saved path and evidence. Changing profile, context or
 relationship invalidates affected operations; turning it back on cannot revive
 an old request. An originating checked path retains its answer/code gates even
-when the current approach changes to Explain.
+when the current preference changes to Guided walkthrough.
 
-## Learning route, task order and the task page
+## Learning setup, task order and the task page
 
-- A learning Work's overview first offers **Work out my route** (or Skip route).
-  It is one explicit request that only reads, asks a few `pair_ask` questions and
-  saves one proposal with `pair_route`. It cannot teach, write cards, start a task
-  or change participation; `pair_route` is refused in any other request.
-- Until the route is accepted or skipped every task is greyed and waits; opening
-  one only explains why and offers the two choices.
-- The proposal is a draft on the Work (the Plan stays learner-independent). The
-  review shows "What Pair heard" (the basis, one or two sentences to you), your
-  goals and, per task, **Learn** (you write it, listed as short pieces) or
-  **Build** (built for you), with Accept / Ask again / Skip held above the footer. Accept copies the goals in as explicit goals and
-  the focus/targets onto each task's context. A route proposed against an older
-  Plan revision cannot be accepted; "Plan changed · Update route" asks again.
-  Skipping keeps per-task scoping. Manage… can redo the route at any time.
+- Completing new Learning Work setup starts its read-only learning request automatically,
+  with or without a Plan, in the chosen conversation. Its overview shows the
+  saved goal as wrapped text, rather than truncating it beside Tasks.
+  **Set up learning** remains available for retrying unfinished learning setup;
+  a standalone Work prompt can also enter this same request. It
+  reads and asks only necessary goal, scope or reasoning questions with
+  `pair_ask`, then saves one proposal with `pair_route`. Saved answers carry into
+  task requests as historical decisions, not assessment evidence; onboarding is
+  not repeated. The request cannot teach, write cards, begin participation or
+  implement. `pair_route` is refused in other requests. Ungraded initial reasoning
+  questions may use `purpose: probe` during this read-only setup, with no
+  recommended answer. They are revalidated after the dialog; a changed learning
+  scope cannot save a late answer. This is not lesson, assessment or source-edit
+  authority, and Guided walkthrough still does not require knowledge probes.
+- With a Plan, the proposal references its existing task IDs. Without a Plan,
+  it supplies a small outline of task IDs, names and concrete outcomes. Drafting
+  creates no task contexts or source authority. The outline is saved on Work
+  only when accepted; existing task definitions/progress cannot be silently
+  rewritten or removed by another proposal.
+- Until the learning setup is accepted tasks wait. Review shows "What Pair heard", goals
+  and **Learn** (walkthrough/practice) or **Build** (delivery) for each task.
+  Concrete user-written code is listed only when relevant: conceptual learning
+  can have no code targets. Accept copies goals, focus and targets into the
+  same owned task contexts; it never starts a task or grants implementation.
+  Plan-backed Work may **Skip setup** and retain per-task scoping. A new standalone
+  Work needs an accepted outline first, so has Accept setup / Ask again, not Skip.
+  The separate **Adjust learning** footer action asks what you want to change about
+  what you learn or write in these tasks. Cancel or blank input sends nothing;
+  submitting uses the normal read-only setup request and explicit review. It does
+  not edit Plan tasks or reset progress; started learning cannot change focus.
+  A proposal against an older Plan revision cannot be accepted.
 - Detailed paths are still built lazily when a task's learning starts. When the
-  accepted route has you write a task and you drive, that path must contain code
-  steps and end with one. With Model drives, steps are **Explain it back**
-  questions about the code the model wrote; **I'll write this one** hands a
-  single step to you without changing the profile. Setup and Options show a
-  nudge when Model drives and Learning On are chosen together.
-- Learning Work follows plan order: later, unbegun tasks wait (preview only) until
+  accepted route has you write a task and you drive, a practice path must contain
+  code steps and end with one; a walkthrough may still explain that code without
+  requiring an exercise. In Guided practice with Model drives, steps are **Explain
+  it back** questions about the model's code; **I'll write this one** hands a single
+  step to you without changing the profile. Setup and Options show the model-driving
+  nudge only for Guided practice, not Guided walkthrough.
+- Learning Work follows its task source's order: later, unbegun tasks wait (preview only) until
   you **Skip ahead**. The Next card on the overview says Start learning, Start
-  task or Continue task; lifecycle actions live under Manage….
-- Each task is one page with a **Now** panel above the footer that always names
-  the one thing that moves learning on. Work mode (on the task's Steps page) and
-  Learn mode switch which requests the prompt sends (Learn and Work history stay
-  stored separately). Inside a step or card the footer only moves through the
-  lesson and goes Back; choosing another task or viewing the Plan starts from
-  the Tasks page.
+  task or Continue task; lifecycle actions live under **Manage Work**.
+- Each task is one workspace with **Next** guidance in the shared region when
+  the model pauses, naming actions and choices rather than repeating its status.
+  While working, **Activity** shows chronological public events, not Next. Its actions are in the full-width footer:
+  advance/check first, completion next, then mode/card tools, navigation and Back.
+  Unavailable actions stay grey and inert. Learning keeps the task conversation
+  and Cards workspace visible before the first path, without an onboarding article
+  or Task conversation/Choose task footer controls. Back returns to Tasks. A Work
+  prompt can create its shared learning path/cards directly, including under
+  Model drives; there is no `l` onboarding detour. Work and Learning dialogue
+  remain stored separately, while sharing the saved path and card infrastructure.
+  The Approach description follows the focused option without changing it.
+  Next's disclosure shows the current learning focus and expandable step list:
+  click it, or focus it and press Tab, to expand/collapse. Current/visited steps
+  can be opened; future steps are grey and cannot be used to advance progress.
+  Longer lists page in place rather than growing the footer or conversation.
+  Inside a step or card the footer combines the current action with Previous/Next
+  card, Edit file when applicable and Back; choosing another task or viewing the
+  Plan starts from the Tasks page.
 
 ## Steps are cards
 
-Learning has two pages, a step opened with Enter and left with Back (Esc). The
-breadcrumb's last part, where you are, is coloured:
+Before a path exists, Learning shows the task conversation and Cards workspace.
+When the first requested cards arrive, that task opens its current step if you
+have stayed there; explicit browsing or changing context takes precedence. This
+opens cards only, without advancing progress or sending another model request.
+
+Learning then has two pages, a step opened with Enter and left with Back (Esc).
+The breadcrumb's last part, where you are, is coloured:
 
 1. **The path** (`… › Tasks › Steps`): a `Path  5 of 6 done` line with
    progress dots (green ● done, ◆ now, ○ later), then the task's steps as
@@ -83,8 +129,12 @@ breadcrumb's last part, where you are, is coloured:
      and all of them do once the step is finished. `[` (red, at the top)
      folds the list to a rail of card numbers and unfolds it.
    - **The card**: its whole markdown text on the page, unframed: a Read card, a
-     question with its outlined answers, or the code you write with the last
-     check's result. PgUp/PgDn read it.
+     question with inline choices or its saved result, or the code you write
+     with the last check's result. → or Tab from the card list reaches the
+     choices, including with the conversation folded; Shift+Tab returns to the
+     previous panel. **Choose answer** (`s`, or Enter on its open card in the
+     Cards column) also focuses them. ↑↓ moves; Enter or a click answers once,
+     just like the question modal. PgUp/PgDn read the card.
    - **Its conversation**, on the right, starts folded to a thin rail that
      marks where messages are (coloured by who wrote them, an amber ● when
      Pair replied since you last looked). `]` (red, at the top) opens and
@@ -100,10 +150,12 @@ breadcrumb's last part, where you are, is coloured:
 The path starts with its conversation folded to the same rail as a step's
 (its tiles take the width); the red `]` at the top opens it beside the tiles:
 the task's own conversation (starting questions, the path being made, asking
-to change the path). The path's `]` and the step page's are one setting: it
+to change the path). Opening it never replaces the Steps path, even at narrow
+widths. Next stays as guidance, without a second, expandable copy of the steps.
+The path's `]` and the step page's are one setting: it
 holds on every Learning page until you leave Pair or `/reload`. While it is
-folded, what Pair is doing for the task, or why its last request stopped, shows
-above **Now**.
+folded, live activity still appears in the main lane, alongside the pinned
+**Now** guidance; neither depends on the conversation being open.
 A card reopens scrolled to where you left it, unless Pair's width changed
 since (the text wraps differently, so it starts at the top). Keyboard
 selections are outlined amber; what is still to do is marked ▶ and named by
@@ -115,26 +167,37 @@ selections are outlined amber; what is still to do is marked ▶ and named by
   when you move on (in Emacs a light read-only preview that starts no LSP);
   Enter on the open card in the Cards column (the footer's **enter Edit file**)
   opens the real file and leaves it open, the cursor at the start of the range
-  and the highlight gone. No card's text is framed; only a question's answers
-  keep outlines, since they are what you pick.
+  and the highlight gone. No card's text is framed. A question's choices are
+  the existing question modal's circular, bold controls embedded in the middle
+  panel, not a separate modal or a different renderer. Clicking an answer or
+  pressing Enter submits it once. The choices then stay as a read-only result
+  with feedback. Escape before answering leaves the step without an attempt.
 - Finishing a step asks for the next step's cards at once: **Next step** on a
-  reading step, **Submit answer** on a question (one attempt; the result and
+  reading step, choosing an answer on a question (one attempt; the result and
   feedback stay on the card), or a code check that passes and is revalidated.
+  After an answer, **Next step** opens the next step's cards without submitting
+  again or requesting teaching again; it also works while those cards are being
+  written. A missed answer points to the inserted review. After the last answer,
+  **Back to steps** returns to the completed path. Feedback stays visible until
+  you choose where to go.
 - A missed question is not retried. The next step is a review step inserted by
   Pair: one card repairing the misconception and a fresh question on the same
   idea. A missed review question does not add another.
-- A choice keeps the authority it was made under; a Plan, profile or task change
-  before Submit makes the submission refuse.
+- Choosing an answer activates its Work/task before capturing authority and
+  saving it. Browsing or moving focus never submits an answer; stale page or
+  activation intent cannot answer a changed question.
 - Once a code step's guidance exists, its card lists files you changed since the
   guidance or the last check; nothing is checked on save.
 - Button order is the same everywhere: what moves the step on first, then actions
-  on this card, then navigation; footers end with Back.
+  on this card, then navigation; inside a learning step, the footer ends with
+  **Back to steps** (Esc, or `b` while a request is running).
 
 ## Existing journey mechanics, owned results
 
 Paths, dialogue, cards, attempts and evidence belong to a Work UUID and context
-UUID, not merely to the canonical task number. Two Work items selecting the same
-Plan task can have different drivers, paths and results. Narrow local commits
+UUID, not merely to a task number. A Work-local task uses the same context,
+path and evidence ownership as a Plan-backed task. Two Work items selecting the
+same Plan task can have different drivers, paths and results. Narrow local commits
 cannot replace another Work's state or overwrite unrelated newer fields.
 
 Question choices receive stable identities and are shuffled once. The answer key
@@ -142,7 +205,8 @@ and feedback stay hidden until one genuine UI submission. The saved result and
 feedback stay on the question card; the model cannot submit or advance for you.
 An incorrect answer is difficulty calling for repair, not a score or mastery.
 Repeated Submit or a reading-only Next step cannot manufacture attempts or
-reasoning. Reading steps are optional Explain practice, not checked assessment.
+reasoning. Walkthrough reading uses explanation cards without knowledge probes;
+it does not count as assessed understanding.
 
 A real code step links guidance pinned where you write (on code the model read,
 or line 1 of a file you have yet to create) with a short answer key the model
@@ -182,10 +246,10 @@ back to the task's steps: the finished step is ticked and the next one spins wit
 "writing…" until Pair has saved its cards. A submitted answer stays on its card so
 you can read the feedback; Esc then returns to the steps. A finished step offers
 no Next step: Pair has already moved on, and Next step only remains to finish a
-reading step or a step whose result was saved but not yet moved past. While Pair works, the conversation's last row, or the
-status line above Now when the conversation is hidden, says what it is doing
-("Reading src/lib.rs", "Writing cards…", "Checking your saved code…"), as in Work
-and Plan.
+reading step or a step whose result was saved but not yet moved past. While Pair
+works, Activity shows what it is doing ("Reading src/lib.rs", "Writing cards…",
+"Checking your saved code…"), as in Work and Plan. Now stays pinned in that region,
+and unavailable footer actions remain visible but grey until usable.
 
 Task acceptance, Work completion, path position and Plan closure remain separate.
 Learning can continue in open or finished Work after delivery acceptance and Plan
@@ -268,3 +332,11 @@ subsequent [Task 6 navigation](work-navigation.md) has its own focused results.
 Subsequent [Task 7 shared append](shared-append.md) has its own focused results;
 complete-journey acceptance remains Task 8.
 No new frontend, dependency, journey engine or migration was added.
+
+The shared task-source update extends the existing route and mixed-flow fixtures:
+standalone clarification → outline acceptance → direct task teaching, both
+implementation drivers, read/answer/code steps, settled saved-source checks,
+sibling isolation and fresh-session restoration. Local runtime checks also
+reject forged task fingerprints, stale completion/reopen bindings and attempts
+to replace an accepted local definition. These are deterministic fixture checks,
+not live model/editor or minimum-Node acceptance.

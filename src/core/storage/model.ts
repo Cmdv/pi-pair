@@ -28,7 +28,7 @@ export const scopedCardSchema = Type.Object({ ...cardPayload, id: uuidSchema, ..
 export const scopedJourneySchema = Type.Object({ ...journeySchema.properties, id: uuidSchema, ...scope,
 	/** Origin of this path, not the current profile: changing modes must not rewrite saved checks. */
 	approach: Type.Union([Type.Literal("explain"), Type.Literal("checked")]), revision: integer(1),
-	evidence: Type.Array(uuidSchema, { minItems: 1, maxItems: 10, uniqueItems: true }), position: integer(),
+	evidence: Type.Array(uuidSchema, { maxItems: 10, uniqueItems: true }), position: integer(),
 }, strict);
 export const scopedEvidenceSchema = Type.Object({ id: uuidSchema, ...scope, ...refs, historyId: text,
 	kind: Type.Union([Type.Literal("self-report"), Type.Literal("reasoning"), Type.Literal("question"), Type.Literal("code"), Type.Literal("delivery")]),
@@ -40,16 +40,20 @@ export const scopedEvidenceSchema = Type.Object({ id: uuidSchema, ...scope, ...r
 export const goalSchema = Type.Object({ id: uuidSchema, text, origin: Type.Union([Type.Literal("explicit"), Type.Literal("suggested")]),
 	status: Type.Union([Type.Literal("active"), Type.Literal("finished")]), evidenceIds: Type.Array(uuidSchema, { uniqueItems: true }),
 }, strict);
-/** Learn: the user learns by writing this task's listed pieces. Build: the task is delivered without a learning path. */
+/** Learn follows the shared learning path (with code targets when appropriate); Build delivers the task. */
 export const focusSchema = Type.Union([Type.Literal("learn"), Type.Literal("build")]);
 /** One proposal for the whole Work, made before any task starts. A draft grants nothing; accepting copies it into goals and contexts. */
 export const routeSchema = Type.Object({ status: Type.Union([Type.Literal("draft"), Type.Literal("accepted"), Type.Literal("skipped")]),
 	basis: Type.String(), goals: Type.Array(text, { maxItems: 6 }), targets: Type.Array(text, { maxItems: 6 }), planRevision: Type.Optional(integer(1)),
-	tasks: Type.Array(Type.Object({ taskId, focus: focusSchema, targets: Type.Array(text, { maxItems: 6 }) }, strict), { maxItems: 100 }),
+	tasks: Type.Array(Type.Object({ taskId, focus: focusSchema, targets: Type.Array(text, { maxItems: 6 }),
+		/** Only new Work-local tasks need definitions. A route never rewrites a Plan. */
+		name: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })), text: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
+	}, strict), { maxItems: 100 }),
 }, strict);
 export const contextSchema = Type.Object({ id: uuidSchema, binding: Type.Union([
 	Type.Object({ kind: Type.Literal("work") }, strict),
 	Type.Object({ kind: Type.Literal("plan-task"), planId: uuidSchema, taskId }, strict),
+	Type.Object({ kind: Type.Literal("work-task"), taskId }, strict),
 	Type.Object({ kind: Type.Literal("historical-task"), formerPlanId: uuidSchema, taskId, planTitle: text, taskTitle: text, taskHash: digest }, strict),
 ]), participates: Type.Boolean(), progress: Type.Union([Type.Literal("idle"), Type.Literal("active"), Type.Literal("handed-back"), Type.Literal("finished")]),
 	targets: Type.Array(text), focus: Type.Optional(focusSchema), path: Type.Optional(scopedJourneySchema),
@@ -65,6 +69,8 @@ export const workRecordSchema = Type.Object({ id: uuidSchema, revision: integer(
 	contexts: Type.Record(uuidSchema, contextSchema), history: Type.Array(scopedHistorySchema), cards: Type.Record(uuidSchema, scopedCardSchema),
 	evidence: Type.Record(uuidSchema, scopedEvidenceSchema), tracked: Type.Record(Type.String(), fileFactSchema), sessionProvenance: Type.Array(sessionSchema),
 	route: Type.Optional(routeSchema),
+	/** The standalone task source; accepted by the user, never a hidden Plan or canonical approval. */
+	outline: Type.Optional(Type.Array(Type.Pick(taskSchema, ["id", "name", "text", "done"]), { minItems: 1, maxItems: 100 })),
 }, strict);
 /** One saved message of a Plan's discussion: the whole Plan's (no task) or one task's. Kept beside the
  * Plan, not in it, so talking never changes the Plan's revision. */
@@ -231,6 +237,10 @@ export function checkWorkspace(value: unknown): Workspace {
 		requireValid(work.title.trim() && (!work.intent || work.intent.trim()), "Work title/intent is blank.");
 		requireValid(work.contexts[work.selectedContextId], "missing selected context.");
 		requireValid(!work.planId || value.plans[work.planId]?.usedAt, "missing linked Plan or used latch.");
+		if (work.outline) {
+			requireValid(!work.planId && new Set(work.outline.map((task) => task.id)).size === work.outline.length, "invalid standalone task source.");
+			for (const task of work.outline) requireValid(/^[1-9][0-9]*$/.test(task.id) && Number.isSafeInteger(Number(task.id)) && task.name.trim() && task.text.trim(), "invalid standalone task definition.");
+		}
 		const liveTasks = new Set<string>(); let general = 0;
 		for (const context of Object.values(work.contexts)) {
 			unique(context.id);
@@ -238,6 +248,10 @@ export function checkWorkspace(value: unknown): Workspace {
 			else if (context.binding.kind === "plan-task") {
 				const binding = context.binding;
 				requireValid(binding.planId === work.planId && value.plans[binding.planId]?.tasks.some((task) => task.id === binding.taskId), "missing live Plan/task reference.");
+				requireValid(!liveTasks.has(binding.taskId), "duplicate live task context."); liveTasks.add(binding.taskId);
+			} else if (context.binding.kind === "work-task") {
+				const binding = context.binding;
+				requireValid(!work.planId && work.outline?.some((task) => task.id === binding.taskId), "missing Work-local task reference.");
 				requireValid(!liveTasks.has(binding.taskId), "duplicate live task context."); liveTasks.add(binding.taskId);
 			} else requireValid(!context.participates, "historical context cannot participate.");
 			if (context.path) unique(context.path.id);
@@ -261,7 +275,10 @@ export function checkWorkspace(value: unknown): Workspace {
 		}
 		for (const evidence of Object.values(work.evidence)) { unique(evidence.id); requireValid(evidence.workId === work.id, "evidence Work owner mismatch."); checkEvidence(work, evidence); }
 		for (const context of Object.values(work.contexts)) checkPath(work, context);
-		if (work.route) requireValid(new Set(work.route.tasks.map((task) => task.taskId)).size === work.route.tasks.length && (!work.route.tasks.length || !!work.planId), "invalid learning route.");
+		if (work.route) {
+			requireValid(new Set(work.route.tasks.map((task) => task.taskId)).size === work.route.tasks.length, "invalid learning route.");
+			if (!work.planId && work.route.status === "accepted") requireValid(work.route.tasks.every((task) => work.outline?.some((item) => item.id === task.taskId)), "accepted route needs its Work-local tasks.");
+		}
 		for (const goal of work.learningGoals) { unique(goal.id); for (const id of goal.evidenceIds) requireValid(work.evidence[id], "orphaned goal evidence."); }
 		for (const file of Object.keys(work.tracked)) requireValid(isProjectPath(file), "tracked file must be project-relative.");
 		for (const session of work.sessionProvenance) requireValid(work.contexts[session.contextId], "orphaned session provenance context.");

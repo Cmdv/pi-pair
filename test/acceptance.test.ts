@@ -35,9 +35,9 @@ test("You-driven approved implementation, checked learning and a differently pro
 	await h.edit((s) => s.updateWork({ workId: b.id, revision: s.inspect()!.works[b.id].revision }, { profile: { ...b.profile, learning: { enabled: true, approach: "explain" } } }));
 	const other = structuredClone(h.snapshot().works[b.id]); await prepare(e); h.state.script = [[said("Step 2's notes.")], []]; await submit(e); await until(() => !h.session.isStreaming); await h.turn();
 	const path = structuredClone(e.path()); assert.equal(path!.position, 1);
-	// Work mode lives on the task's Steps page; Back climbs there from the card.
-	for (let i = 0; i < 2 && !h.text().includes("Work mode"); i++) h.key(KEY.esc);
-	h.click("Work mode", true);
+	// The task conversation lives on the Steps page; Back climbs there from the card.
+	for (let i = 0; i < 2 && !h.text().includes("Task conversation"); i++) h.key(KEY.esc);
+	h.click("Task conversation", true);
 	await h.say("Guide my implementation", [call("no-user-write", "write", { path: "a.txt", content: "not mine" })]);
 	assert.equal(h.result("no-user-write").isError, true); assert.equal(h.read("a.txt"), "before\n");
 	await h.pick("Mark task complete"); assert.equal(h.plan().tasks.find((task) => task.id === "1")!.done, true);

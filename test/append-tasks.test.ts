@@ -86,7 +86,7 @@ test("ordinary Work, teaching and native Chat cannot infer append authority from
 	h.key("π"); await h.say("Add tasks to whatever Plan is visible", [call("native", "pair_add_tasks", { tasks: [added] })], []); assert.equal(h.result("native")?.isError, true); assert.deepEqual(h.plan(), before); assert.deepEqual(h.errors, []);
 });
 
-test("another Plan opens in its own Pi session, so adding to it never borrows the open Work", async (t) => {
+test("another Plan browses passively; only an explicit new session replaces the Work", async (t) => {
 	const e = await liveAppend(t), { h } = e;
 	const target = await h.edit(async (s) => {
 		const plan = (await s.createPlan({ title: "Separate Plan", goal: "An independent target", tasks: [task()] })).value;
@@ -94,8 +94,10 @@ test("another Plan opens in its own Pi session, so adding to it never borrows th
 		return plan.id;
 	});
 	const first = h.session.sessionManager.getSessionId(), work = h.snapshot().works[h.workId];
-	h.key("p"); h.key(KEY.esc); h.click("Separate Plan", true);
-	await until(() => h.session.sessionManager.getSessionId() !== first, "the Plan's own session");
+	h.key("p"); h.key(KEY.esc); h.click("Separate Plan", true); await h.turn();
+	assert.equal(h.session.sessionManager.getSessionId(), first); assert.equal(h.state.contracts.length, 0);
+	await h.command(`/pair:start --session ${JSON.stringify({ id: target, start: true })}`);
+	await until(() => h.session.sessionManager.getSessionId() !== first, "the explicitly requested Plan session");
 	await until(() => h.text().includes("Plans › Separate Plan"), "the Plan's page");
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot().works[h.workId], work);
 	assert.equal(h.snapshot().plans[target].tasks.length, 1); assert.deepEqual(h.errors, []);

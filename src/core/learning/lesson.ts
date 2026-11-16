@@ -2,7 +2,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
-import { appendHistory } from "../work/history.ts";
+import { appendHistory, nextStepsSchema } from "../work/history.ts";
 import { lessonDepth } from "../work/profile.ts";
 import type { Work } from "../work/work.ts";
 
@@ -26,7 +26,7 @@ const sourceSchema = Type.Record(Type.String(), Type.Object({ digest: Type.Union
 export const codeSchema = Type.Object({ card: Type.String({ minLength: 1 }), attempts: Type.Array(Type.Object({
 	id: Type.String({ minLength: 1 }), guidance: Type.String(), snapshot: sourceSchema,
 	state: Type.Union([Type.Literal("checking"), Type.Literal("failed"), Type.Literal("passed"), Type.Literal("cancelled")]),
-	result: Type.Optional(Type.Object({ passed: Type.Boolean(), feedback: Type.String({ minLength: 1, maxLength: 16000 }) }, { additionalProperties: false })),
+	result: Type.Optional(Type.Object({ passed: Type.Boolean(), feedback: Type.String({ minLength: 1, maxLength: 16000 }), nextSteps: Type.Optional(nextStepsSchema) }, { additionalProperties: false })),
 }, { additionalProperties: false })), continued: Type.Optional(Type.Literal(true)),
 	/** The answer key: what passing code does. Check my changes compares against it; the user never sees it. */
 	expect: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 300 }), { minItems: 1, maxItems: 12 })),
@@ -53,7 +53,7 @@ export type Check = Static<typeof checkSchema>;
 export const journeySchema = Type.Object({
 	revision: Type.Integer({ minimum: 1 }),
 	basis: Type.String({ minLength: 1, maxLength: 4000 }),
-	evidence: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 10 }),
+	evidence: Type.Array(Type.String({ minLength: 1 }), { maxItems: 10 }),
 	steps: Type.Array(stepSchema, { minItems: 1, maxItems: 20 }),
 	position: Type.Integer({ minimum: 0 }),
 }, { additionalProperties: false });
@@ -67,11 +67,12 @@ export const stepOfCard = (journey: Journey | undefined, card: string) => journe
 export const journeyFor = (work: Work, task?: string): Journey | undefined => work.lesson?.paths?.[task ?? "0"];
 export const currentStep = (journey?: Journey) => journey?.steps[journey.position];
 export const canReadNext = (journey?: Journey) => taught(currentStep(journey)) && currentStep(journey)?.expectation === "read";
-/** The projected path retains its originating policy even if the current approach is Explain. */
+/** A saved practice path retains its checks when the current preference becomes a walkthrough. */
 export const checked = (work: Work) => !!lessonDepth(work.settings) || work.lesson?.depth === "deep";
 
 export function checkJourney(journey: Journey) {
 	if (!Value.Check(journeySchema, journey)) throw new Error("Invalid lesson path data.");
+	if (!journey.evidence.length && journey.steps.some((step) => step.expectation !== "read")) throw new Error("Assessed steps need saved user reasoning.");
 	const checks = journey.steps.flatMap((step) => step.check ? [step.check.id] : []), cards = journey.steps.flatMap((step) => step.cards?.map((card) => card.id) ?? []);
 	if (new Set(cards).size !== cards.length || journey.steps.some((step) => step.cards?.some((card) => !card.title.trim() || !card.body.trim() || card.at && card.at.end_line < card.at.start_line || card.from && (card.from === card.id || !cardIds(step).includes(card.from))))) throw new Error("Invalid lesson cards.");
 	if (!journey.basis.trim() || new Set(journey.evidence).size !== journey.evidence.length || journey.position > journey.steps.length || new Set(journey.steps.map((step) => step.id)).size !== journey.steps.length || new Set(checks).size !== checks.length
@@ -126,14 +127,15 @@ export function expectRevision(work: Work, task: string | undefined, revision: n
 /** Adapt only the unvisited future. Already visited and currently taught material keeps its identity and teaching. */
 export function planPath(work: Work, task: string | undefined, revision: number, basis: string, evidence: string[], drafts: StepDraft[]): Work {
 	const current = expectRevision(work, task, revision);
-	observed(work, task, basis, evidence);
 	if (!drafts.length || drafts.some((step) => !Value.Check(stepDraftSchema, step) || !step.title.trim())) throw new Error("Give the path at least one concrete step.");
+	const kept = current ? current.steps.slice(0, Math.min(current.steps.length, current.position + 1)) : [];
+	const walkthrough = !checked(work) && [...kept, ...drafts].every((step) => step.expectation === "read");
+	if (!walkthrough || evidence.length) observed(work, task, basis, evidence);
 	if (checked(work) && drafts.some((step) => step.expectation === "read")) throw new Error("Checked practice needs an answer or code check, not unchecked reading.");
 	// A task the accepted route says the user writes is learnt by writing it: its path has code steps and ends with one.
 	const origin = (work as Work & { origin?: { record: { contexts: Record<string, { focus?: string; targets: string[] }> }; contextId: string } }).origin, local = origin?.record.contexts[origin.contextId];
-	if (task && local?.focus === "learn" && local.targets.length && work.settings.driver === "user" && drafts.at(-1)!.expectation !== "code")
+	if (!walkthrough && task && local?.focus === "learn" && local.targets.length && work.settings.driver === "user" && drafts.at(-1)!.expectation !== "code")
 		throw new Error(`The route has the user write ${local.targets.join(", ")}. Slice that into code steps with guidance, and end the path with a code step.`);
-	const kept = current ? current.steps.slice(0, Math.min(current.steps.length, current.position + 1)) : [];
 	if (current && !currentStep(current)) throw new Error("This path has ended; do not append more steps to completed reading.");
 	if (kept.length + drafts.length > 20) throw new Error("Keep the path to at most 20 steps.");
 	return save(work, task, { revision: revision + 1, basis: basis.trim(), evidence: [...new Set(evidence)], position: current?.position ?? 0,

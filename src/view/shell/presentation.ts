@@ -1,0 +1,69 @@
+/** Saved Work presentation, isolated from the session's execution owner. */
+import * as store from "../../app/workspace/queries.ts";
+import { historyFor } from "../../core/work/history.ts";
+import type { Home } from "../../app/requests/routing.ts";
+import type { Said } from "../../app/conversation.ts";
+import type { Shell } from "../../app/session.ts";
+import type { Range } from "../../integrations/editor/protocol.ts";
+import { foreignWork, subjectOf, viewSnapshot, type Ctx } from "./state.ts";
+import { contextTask, projectWork } from "../../core/work/presentation.ts";
+import type { LocalContext } from "../../core/storage/model.ts";
+import { eligibility } from "../../core/work/lifecycle.ts";
+
+/** A rendering facade is never an execution owner. */
+export const PRESENTATION_OWNER = Symbol("presentation owner");
+const PRESENTATION_RECORD = Symbol("presentation record");
+type PresentedShell = Shell & { [PRESENTATION_OWNER]?: Shell; [PRESENTATION_RECORD]?: { work: import("../../core/storage/model.ts").WorkRecord; plan?: import("../../core/storage/model.ts").PlanRecord } };
+export const actualShell = (shell: Shell): Shell => (shell as PresentedShell)[PRESENTATION_OWNER] ?? shell;
+export const isPresentation = (shell: Shell): boolean => !!(shell as PresentedShell)[PRESENTATION_OWNER];
+export const presentedRecord = (shell: Shell, cwd: string, id: string) => (shell as PresentedShell)[PRESENTATION_RECORD]?.work ?? store.workRecord(cwd, id);
+export const presentedPlan = (shell: Shell, cwd: string, id: string) => (shell as PresentedShell)[PRESENTATION_RECORD]?.plan ?? (isPresentation(shell) ? undefined : store.planRecord(cwd, id));
+
+/** Only expose saved display data; no live messages, runs, source watching or mutations. */
+export function presentWork(c: Ctx): Ctx {
+	const route = c.s.routes?.work, cwd = c.ctx.cwd;
+	if (!route) throw new Error("Choose a Work first.");
+	const entry = subjectOf(c), state = viewSnapshot(c);
+	if (!entry || entry.kind !== "work" || !state?.works[entry.id]) throw new Error("This Work is no longer here.");
+	const saved = state.works[entry.id], savedPlan = saved.planId ? state.plans[saved.planId] : undefined;
+	const otherProject = foreignWork(c) ? c.s.previewProject!.projectId : undefined;
+	const selected = c.s.browseTask?.workId === entry.id ? c.s.browseTask.id : undefined;
+	const plan = store.presentationTasks(state, entry.id);
+	if (selected && !plan.tasks.some((item) => item.id === selected)) throw new Error("This task is no longer here.");
+	let context = selected ? Object.values(saved.contexts).find((item) => contextTask(item) === selected) : saved.contexts[route.contextId];
+	if (!context && !selected) throw new Error("This task is no longer here.");
+	if (!context) context = { id: `preview:${selected}`, binding: saved.planId ? { kind: "plan-task", planId: saved.planId, taskId: selected! } : { kind: "work-task", taskId: selected! }, participates: false, progress: "idle", targets: [] } satisfies LocalContext;
+	const record = { ...saved, selectedContextId: context.id, contexts: saved.contexts[context.id] ? saved.contexts : { ...saved.contexts, [context.id]: context } };
+	const work = projectWork(record, context.id, savedPlan);
+	const task = plan.tasks.find((item) => item.id === work.selection);
+	const page = (_cwd: string, key: string): Said[] => {
+		if (key !== "work" && key !== "learn") return [];
+		const home: Home = { key, place: key, label: key === "work" ? "Work" : "Learning" };
+		return historyFor(work, key, work.selection).map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home, kind: "said",
+			...(item.report ? { report: item.report } : {}), ...(item.kind === "card" ? { workCard: item.workCard } : {}),
+			...(item.card ? { card: item.card } : key === "work" && item.workCard && item.kind !== "card" ? { card: item.workCard } : {}),
+			...(item.check && item.workCard && !item.card ? { card: item.workCard } : item.check ? { check: item.check } : {}) }));
+	};
+	const values: Record<PropertyKey, unknown> = {
+		[PRESENTATION_OWNER]: actualShell(c.shell), [PRESENTATION_RECORD]: { work: record, plan: savedPlan }, subject: entry.id, selection: work.selection,
+		entry: () => entry, work: () => work, load: () => plan, settings: () => work.settings, selectedTask: () => task,
+		page, readCards: () => foreignWork(c) ? store.projectReadCards(cwd, c.s.previewProject!.projectId, entry.id) : store.readCards(cwd, entry.id), markRead: () => {}, reviewBatches: () => actualShell(c.shell).reviewBatches(cwd, entry.id, context.id, otherProject),
+		label: () => undefined, lessonOpen: () => !eligibility(record, context, savedPlan, "teach"), editedSince: () => undefined, unwatch: () => {},
+		editAt: async (range: Range) => {
+			if (otherProject) {
+				if (!c.switchForeignWork) throw new Error("Switch to this project before opening its files in the editor.");
+				c.switchForeignWork(entry.id, otherProject); return;
+			}
+			await actualShell(c.shell).editAt(range);
+		},
+		runs: { serving: undefined, pending: [] }, queue: { length: 0, items: [], for: () => [] },
+	};
+	const shell = new Proxy(c.shell, {
+		get(_target, property) {
+			if (property in values) return values[property];
+			throw new Error(`Unavailable in a saved Work view: ${String(property)}`);
+		},
+		set() { throw new Error("A saved Work view cannot change the active session."); },
+	}) as Shell;
+	return { ...c, shell };
+}

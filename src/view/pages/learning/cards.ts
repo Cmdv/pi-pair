@@ -88,7 +88,7 @@ export function stepList(c: Ctx, nav: Nav, sheet: Sheet, journey: Journey, work:
 	const { p } = c;
 	// Progress as on a step's page: green ● done, ◆ the step you're on, ○ later.
 	const dots = journey.steps.map((_, i) => i < journey.position ? p.fg("success", "●") : i === journey.position ? p.fg("accent", "◆") : p.fg("dim", "○")).join(" ");
-	sheet.add([` ${p.bold(p.fg("text", "Path"))}  ${p.fg("muted", `${Math.min(journey.position, journey.steps.length)} of ${journey.steps.length} done`)}   ${dots}`, ""]);
+	sheet.add([` ${p.bold(p.fg("pageHeading", "Path"))}  ${p.fg("muted", `${Math.min(journey.position, journey.steps.length)} of ${journey.steps.length} done`)}   ${dots}`, ""]);
 	for (const [i, step] of journey.steps.entries()) {
 		const past = i < journey.position, now = i === journey.position, cards = taught(step) ? cardsOf(work, step) : [];
 		const question = cards.find((card) => card.kind === "question"), write = cards.find((card) => card.kind === "write");
@@ -111,10 +111,11 @@ export function startCard(c: Pick<Ctx, "shell" | "ctx">, cards: StepCard[], fini
 }
 /** A step's cards as a column left of the open card, in reading order; follow-ups sit indented under the card they came from.
  * ↑↓ or a click opens a card, which highlights its code in the editor (a light preview there); Enter or a click on the open card
- * opens that file for real, as Edit file does. A red [ folds the column to a rail of card numbers. */
+ * opens that file for real, as Edit file does; on an unanswered question it focuses the inline answers.
+ * A red [ folds the column to a rail of card numbers. */
 export function cardColumn(c: Ctx, nav: Nav, sheet: Sheet, step: LessonStep, cards: StepCard[], open: string | undefined, model: boolean, folded: boolean, finished = false) {
 	const { p, s } = c, w = Math.max(3, c.w), key = p.bold(p.fg("key", "[")), read = c.shell.readCards(c.ctx.cwd);
-	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("text", "Cards"))}`, w - 2)}${key}`, ""];
+	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("pageHeading", "Cards"))}`, w - 2)}${key}`, ""];
 	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 1 : w - 2, y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	if (!cards.length) { if (!folded) sheet.add(wrap(p.fg("dim", "This step's cards appear here as soon as Pair writes them."), w - 2).map((line) => ` ${line}`)); return; }
 	for (const card of cards) {
@@ -122,7 +123,8 @@ export function cardColumn(c: Ctx, nav: Nav, sheet: Sheet, step: LessonStep, car
 		const glyph = card.state === "done" ? p.fg("success", "✓") : card.state === "missed" || card.state === "failed" ? p.fg("warning", "✗") : todo ? p.fg("accent", "▶") : p.fg(finished || read.has(card.id) ? "success" : "muted", "•");
 		// The open card is marked blue; the keyboard's place amber, as everywhere.
 		const mark = on ? p.fg("controlFocus", "▌") : here ? p.fg("muted", "▌") : " ", number = p.fg(here ? "text" : "muted", String(card.n));
-		const act = () => here && card.at ? void c.shell.editAt(card.at).catch(nav.error) : nav.lesson(step.id, card.id);
+		const act = () => here && card.at ? void c.shell.editAt(card.at).catch(nav.error)
+			: here && card.kind === "question" && card.state === "todo" && !finished ? nav.lessonChoice?.() : nav.lesson(step.id, card.id);
 		if (folded) { sheet.add([`${mark}${glyph} ${number}`], id, act); sheet.rects.at(-1)!.current = here; sheet.add([""]); continue; }
 		const indent = card.from ? 2 : 0, room = Math.max(4, w - 7 - indent), tone = here ? "text" : card.state === "done" || card.state === "missed" ? "muted" : "text";
 		const title = wrap(safeText(card.title), room).slice(0, 2), word = cardName(card, model);
@@ -136,10 +138,9 @@ export function cardColumn(c: Ctx, nav: Nav, sheet: Sheet, step: LessonStep, car
 		sheet.add([""]);
 	}
 }
-/** An open card: its whole text (markdown), then what it asks of you: a question's choices or the code you write and its checks. */
-export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[], step: LessonStep, work: Work, model: boolean) {
-	const { p, s, shell, ctx } = c, iw = Math.max(16, c.w - 2);
-	// Everything a card holds sits on the page, unframed: its text, its question with outlined answers, the code you write.
+/** An open card: its text, inline question or result, or the code you write and its checks. */
+export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[], step: LessonStep, work: Work, model: boolean, nav: Nav) {
+	const { p, shell, ctx } = c, iw = Math.max(16, c.w - 2);
 	const text = (inner: Sheet, markdownText: string, style = (line: string) => line) => inner.add(markdown(markdownText, iw).map((line) => ` ${style(line)}`));
 	const gap = () => { if (sheet.lines.length && sheet.lines.at(-1) !== "") sheet.add([""]); };
 	const from = card.from ? cards.find((item) => item.id === card.from) : undefined;
@@ -147,20 +148,20 @@ export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[]
 	if (about) sheet.add([` ${p.fg("dim", about)}`, ""]);
 	if (card.lesson) text(sheet, card.lesson.body);
 	if (card.kind === "question" && step.check) {
-		// Laid out like Pair's question prompt: the whole question, then one outlined answer per row.
-		// After the single attempt the right answer is ticked and the one you picked carries its feedback.
-		const check = step.check, attempt = check.attempt, inner = sheet;
-		gap(); text(inner, check.text, (line) => p.bold(line)); inner.add([""]);
-		if (attempt) inner.add([` ${p.bold(p.fg(attempt.correct ? "success" : "warning", attempt.correct ? "Right." : "Not quite. The right answer is ticked."))}`, ""]);
-		choiceCards({ ...c, w: iw + 1 }, inner, check.options.map((option) => {
-			const picked = attempt?.choice === option.id;
-			return { id: `qopt:${option.id}`, label: `${attempt && picked && !attempt.correct ? "✗ Your answer: " : ""}${option.text}`,
-				selected: attempt ? option.id === check.correct : s.lesson?.choice === option.id, ...(picked ? { description: option.feedback } : {}),
-				...(attempt ? {} : { act: () => {
-					// The choice keeps the authority it was made under; a later Plan, profile or task change makes Submit refuse it.
-					if (s.lesson) Object.assign(s.lesson, { choice: option.id, target: shell.lessonTarget(ctx.cwd, lessonOf(c).journey!.revision, step.id, check.id) });
-				} }) };
-		}), 1);
+		const check = step.check, attempt = check.attempt;
+		gap(); text(sheet, check.text, (line) => p.bold(line)); sheet.add([""]);
+		const answers = new Sheet(), pending = c.s.lessonSubmission?.question === check.id ? c.s.lessonSubmission : undefined;
+		if (attempt) sheet.add([` ${p.bold(p.fg(attempt.correct ? "success" : "warning", attempt.correct ? "Right." : "Not quite. The right answer is ticked."))}`, ""]);
+		else sheet.add([...wrap(p.fg("dim", pending ? "Saving your answer…" : "→ / Tab focus answers · ↑↓ move · Enter or click to answer · one attempt"), iw).map((line) => ` ${line}`), ""]);
+		// The modal's own choice controls, embedded in the card instead of a modal frame.
+		choiceCards(c, answers, check.options.map((option) => ({
+			id: `qopt:${option.id}`, label: `${attempt && option.id === attempt.choice && option.id !== check.correct ? "✗ Your answer: " : ""}${option.text}`,
+			selected: option.id === (attempt ? check.correct : pending?.choice), focused: !attempt && isOn(c, `qopt:${option.id}`),
+			...(attempt && attempt.choice === option.id ? { description: option.feedback } : {}), act: () => nav.lessonChoice?.(option.id),
+		})), 1);
+		// Results stay on the card but cannot be activated or manufacture another attempt.
+		if (!attempt) sheet.take(answers, 0, sheet.lines.length, c.w);
+		sheet.add(answers.lines);
 	}
 	if (card.kind === "write" && step.code) {
 		// The guidance and the last check's result; its feedback is in the card's conversation, where the user can answer it.

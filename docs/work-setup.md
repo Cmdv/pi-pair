@@ -6,30 +6,49 @@ There is no separate lesson record or creation flow. See the reviewed
 
 ## Draft, create, then begin
 
-1. Give Work a short name and an optional intent. Conceptual discussion,
-   practice and other non-code work are valid; no activity classification or
-   Starting point questionnaire is required.
-2. Choose no Plan, or an open, fully approved Plan. Linking creates a new Work
-   UUID; it does not inherit another Work's profile or change the Plan.
-3. Choose the profile for this Work. Every new setup asks explicitly, starting
-   from Model drives / Learning Off rather than saved future defaults. Back, edits and cancellation remain
-   local to the draft. **Create Work** commits it, except when Learning is On and
-   global memory is Off: first choose **Enable memory** or **Keep memory off**.
-   Either choice creates the Work. Back/Cancel changes neither Work nor memory.
-4. Begin through a separate explicit prompt/action. Creation, task selection,
-   preview and goal suggestions send no model request.
+1. Give Work a short name and choose **Without a plan**, or an open, fully
+   approved Plan. The first screen has no goal editor. Linking creates a new
+   Work UUID; it does not inherit another Work's profile or change the Plan.
+2. Choose the profile for this Work. Every new setup asks explicitly, starting
+   from Model drives / Learning Off rather than saved future defaults. Back,
+   edits and cancellation remain local to the draft.
+3. Only without a Plan, **Continue to goal** opens a large editor asking what
+   you want to learn or work on, according to the profile. The goal is optional:
+   the model can clarify it later. With a Plan, **Continue to start** skips this
+   screen because the Plan supplies the context. Goal text survives Back and
+   profile edits. When Learning is On and global memory is Off, choose **Enable
+   memory** or **Keep memory off** before Start; consent is still only a draft.
+4. At **Start**, choose **Keep this conversation** or **Start a new conversation**
+   to create and open the Work directly. There is no intermediate preview or
+   second confirmation. Finishing new Work setup places the cursor in the
+   prompt; opening existing Work or editing its profile does not auto-focus it.
+   Back/Cancel changes neither Work nor memory.
+5. With Learning On, completing creation starts read-only learning setup
+   automatically, in either conversation and with or without a Plan. Pair uses
+   the saved goal, asks necessary questions and proposes learning choices for review.
+   **Accept setup** remains explicit; no task, teaching or implementation starts
+   automatically. Learning Off still waits for an explicit prompt/action.
+   Opening/restoring existing Work, editing its profile, task selection, preview
+   and goal suggestions send no model request. **Set up learning** remains
+   available to retry unfinished setup.
 
-Setup preserves the native unsent prompt. Escape/Cancel publishes neither a
+Draft setup and keeping the current session preserve the native unsent prompt.
+Escape/Cancel publishes neither a
 Work nor chosen goals and does not change another Work's profile. Reopening starts a
 new draft. Plan revisions and request/session ownership are checked again when
 creating, so a changed/reopened Plan requires a fresh choice rather than silently
-upgrading the draft's link.
+upgrading the draft's link. If Pi cancels a requested native session switch after
+creation, the saved Work remains available to open later; the old owner is kept.
 
 ## One saved profile, independent choices
 
 - **Driving:** Model drives or You drive.
-- **Learning:** Off, or On with **Explain as we go** or
-  **Teach, practise and check**. Neither approach changes Driving.
+- **Learning:** Off, or On with **Guided walkthrough** or **Guided practice**.
+  Both support explanation cards and code examples. Walkthrough has no quizzes or
+  required exercises; practice adds questions, exercises and feedback. The sentence
+  below Approach previews the focused option, falling back to the selected one
+  when focus leaves the row. Moving focus never saves a different choice. Neither
+  approach changes Driving.
 - Help is shown for user driving or Learning On; Model pause controls are
   hidden for user driving. Hidden preferences remain saved.
 - Test controls explicitly apply only when code/tests are relevant. They do
@@ -81,8 +100,10 @@ that preference or publishes observations. Every observation still needs review.
 
 Focused deterministic Pi tests cover both drivers and all three effective
 learning states, linked/standalone non-code setup, editable goals, cancellation,
-explicit start, current-Work isolation and ignored legacy defaults, retained hidden/TDD preferences and held
+automatic route setup versus explicit task start, current-Work isolation and ignored legacy defaults, retained hidden/TDD preferences and held
 queue/editor/assessment invalidation. Keyboard and mouse tests use widths 38,
 42, 64, 80 and 130 and short heights. These checks are not live terminal/editor
-acceptance or minimum Node 22.19 validation. Broader teaching integration,
-navigation, shared append and complete-journey acceptance remain later tasks.
+acceptance or minimum Node 22.19 validation. Shared route tests also cover
+standalone goal questions, proposal versus acceptance, both drivers, direct
+teaching from the task conversation and restoration without a hidden Plan.
+See [integrated learning](work-learning.md) for the shared journey safeguards.

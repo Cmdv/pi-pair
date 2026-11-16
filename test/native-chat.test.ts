@@ -3,6 +3,7 @@ import test from "node:test";
 import { AssistantMessageComponent, initTheme, UserMessageComponent, type ExtensionUIContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Container, ScrollView, Text, TuiAltScreen, VStack, stripTerminalSequences, type Component, type Terminal } from "@earendil-works/pi-tui";
 import { getThemeByName, setThemeInstance, theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { createInteractiveTuiReference } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/tui-renderer.js";
 import { boundChat, chatRows, nativeChatRows, nativeInputFocused, watchLayout } from "../src/integrations/pi/layout.ts";
 import { pairTheme } from "../src/view/theme/native.ts";
 
@@ -22,15 +23,27 @@ test("real fullscreen layout bounds the same live Pi viewport, preserves native 
 	document.addChild(new UserMessageComponent("**Native user**"));
 	document.addChild(new AssistantMessageComponent({ role: "assistant", content: [{ type: "text", text: Array.from({ length: 45 }, (_, i) => `Native row ${i}`).join("\n\n") }], timestamp: 0 } as any));
 	const viewport = new ScrollView(document, { follow: "end", primary: true, scrollbar: "auto" });
-	const dock = new VStack([{ component: new Text("NATIVE PROMPT\nSTATUS", 0, 0), shrink: 0 }]);
+	let drawing = false, watching = true, draws = 0;
+	const paint = <T>(draw: () => T): T => {
+		assert.equal(drawing, false, "reloads do not stack native-frame callbacks");
+		drawing = true; draws++;
+		try { return draw(); } finally { drawing = false; }
+	};
+	const prompt = new Text("NATIVE PROMPT\nSTATUS", 0, 0);
+	const dock = new VStack([{ component: { invalidate() { prompt.invalidate(); }, render(width) {
+		assert.equal(drawing, watching, "prompt measurement belongs to the whole native frame"); return prompt.render(width);
+	} }, shrink: 0 }]);
 	const entry = { component: viewport as Component, basis: 0, grow: 1, shrink: 1, minSize: 1 };
 	const root = new VStack([entry, { component: dock, shrink: 0 }]);
 	tui.setLayoutRoot(root);
 	let active = true;
-	const header = { invalidate() {}, render: () => active ? ["PAIR NAV", "PAIR TABS", "PAIR RULE"] : [] };
+	const header = { invalidate() {}, render: () => {
+		assert.equal(drawing, true, "native layout shares the prompt's drawing pass"); return active ? ["PAIR NAV", "PAIR TABS", "PAIR RULE"] : [];
+	} };
 	const restore = boundChat(tui, header);
 	assert.ok(restore, "can bind before the first native layout exists");
-	const unwatch = watchLayout(tui);
+	const reference = createInteractiveTuiReference(() => tui);
+	let unwatch = watchLayout(reference, undefined, paint);
 	t.after(() => { unwatch(); restore(); tui.stop(); });
 	tui.start(); await flush();
 	let lines = tui.getScreenLines();
@@ -54,7 +67,8 @@ test("real fullscreen layout bounds the same live Pi viewport, preserves native 
 	tty.send("\x1b"); await flush(); assert.equal(nativeInputFocused(tui), false);
 	tty.send("h"); assert.deepEqual(captured, ["h"]); removeInput();
 	const overlay = tui.showOverlay({ invalidate() {}, render(width) {
-		const under = nativeChatRows(tui); assert.ok(under);
+		assert.equal(drawing, true, "overlay composition shares the prompt and native-layout pass");
+		const under = nativeChatRows(reference); assert.ok(under);
 		const rows = under.slice(0, chatRows(tui, "", 2, 3)); rows[5] = "PAIR MODAL".padEnd(width); return rows;
 	} }, { anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
 	await flush(); assert.match(plain(tui.getScreenLines()), /PAIR MODAL/); assert.match(plain(tui.getScreenLines().slice(20)), /NATIVE PROMPT/);
@@ -64,6 +78,11 @@ test("real fullscreen layout bounds the same live Pi viewport, preserves native 
 	restore(); tui.requestRender(); await flush(); assert.equal(root.children[0], viewport); assert.equal(viewport.viewportHeight, 14);
 	assert.doesNotMatch(plain(tui.getScreenLines()), /PAIR NAV|PAIR FOOTER/);
 	const writes = tty.writes; await flush(); assert.equal(tty.writes, writes, "idle native rendering does not loop");
+	const previous = unwatch, before = draws;
+	unwatch = watchLayout(reference, undefined, paint); previous();
+	tui.requestRender(); await flush(); assert.equal(draws, before + 1, "an old disposer cannot remove the reloaded frame callback");
+	unwatch(); watching = false;
+	tui.requestRender(); await flush(); assert.equal(draws, before + 1, "disposal restores native rendering without retaining the frame callback");
 	lines = tui.getScreenLines(); assert.ok(lines.every((line) => !/[\n\r\t]/.test(line)));
 });
 

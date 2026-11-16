@@ -2,13 +2,15 @@
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { Editor, ScrollView } from "@earendil-works/pi-tui";
 import type { Answers, Question } from "../../integrations/pi/ask.ts";
-import type { LessonTarget, Shell } from "../../app/session.ts";
-import { entryOf, loadPlan, snapshot, type Entry } from "../../app/workspace/queries.ts";
+import type { Shell } from "../../app/session.ts";
+import { entryOf, loadPlan, projectEntries, projectPresentation, snapshot, type Entry } from "../../app/workspace/queries.ts";
 import type { Home, Place, Route } from "../../app/requests/routing.ts";
 import type { Paint } from "../theme/paint.ts";
+import { actualShell } from "./presentation.ts";
 import type { Scrollbar } from "./scrollbar.ts";
 
-export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; reading?: boolean; scroll?: string;
+export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; reading?: boolean; scroll?: string; dropdown?: boolean;
+	/** A reserved blank column where the frame can paint a focus cursor without covering content. */ focusGutter?: boolean;
 	/** The open row of a panel's list (the open task or card): moving into that panel lands here. */ current?: boolean;
 	/** Choices in one logical row, even when they wrap onto several lines. */ row?: string };
 /** A part of Pair's screen that Pi's native text selection keeps to: a drag, double or triple click there copies only
@@ -28,12 +30,12 @@ export type Modal = (Ask
 	| OptionsModal
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
-	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; keys?: Record<string, string>; options: [string, () => unknown][]; close?: () => void }
+	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; toolError?: string; layout?: "actions"; secondary?: number; disabled?: string[]; keys?: Record<string, string>; options: [string, () => unknown][]; close?: () => void; anchor?: string; selected?: number }
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
 	| { kind: "projects"; title: string; items: import("../../core/storage/global/catalog.ts").GlobalProject[]; current?: string; filter: Filter; top: number; rows: number; done: (id: string) => unknown }
-	| { kind: "form"; name: Editor; goal: Editor; field: 0 | 1 | 2; error: string; done: (name: string, goal: string) => unknown }
+	| { kind: "form"; name: Editor; goal: Editor; field: 0 | 1 | 2; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }
 	| { kind: "keys"; here: [string, string][] }) & { returnOptions?: OptionsModal; rowSel?: Record<string, string>; controlsRect?: Rect[] };
 export type State = {
 	/** Browsed identities never replace Shell.subject or its captured requests. */
@@ -44,7 +46,7 @@ export type State = {
 	planFilter?: "all" | "open" | "closed";
 	workFilter?: "all" | "open" | "finished";
 	workLearningFilter?: "all" | "on" | "off";
-	place: Place; task?: string; workTask?: true; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
+	place: Place; task?: string; workTask?: true; browseTask?: { workId: string; id: string }; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
 	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; scrollbars: Record<string, Scrollbar>; filters: Partial<Record<Place, Filter>>;
 	/** Chat message focus is separate from the last selected task/footer control. */
 	chatFocus?: "main" | "side";
@@ -56,7 +58,7 @@ export type State = {
 	/** Work's cards panel opened or folded with ], once chosen, until Pair is left or reloaded. */ workPanel?: boolean;
 	/** Arrow focus sits in Work's cards panel rather than the conversation. */ inPanel?: boolean;
 	/** Work's open request of cards, and the card read in it. */ workCards?: { group: string; card?: string };
-	/** One owned, read-only preview controller for the visible handback's files. */ changes?: { group: string; model: import("../components/review/navigator.ts").Review; passive?: boolean };
+	/** One owned, read-only preview controller for the visible handback's files. */ changes?: { group: string; model: import("../components/review/navigator.ts").Review; passive?: boolean; revision?: number };
 	/** Selected handback, separate from its disposable preview controller. */ changesSelected?: string;
 	/** Present a new handback once without moving keyboard focus. */ changesSeen?: string;
 	/** The handback whose description is expanded; its files stay visible either way. */ changesDescription?: string;
@@ -78,18 +80,22 @@ export type State = {
 	highlightError?: string;
 	/** The task page remembers each zone's selection across Tab. */ zones?: Record<string, string>;
 	/** Learn/Build choices made while reviewing a proposed route, kept until it is accepted. */ routeFocus?: Record<string, "learn" | "build">;
-	/** Learning's open step and card for a task, and a question choice not yet submitted. */ lesson?: { task?: string; step?: string; card?: string; choice?: string; target?: LessonTarget };
+	/** Ephemeral expansion of the current task's saved learning steps, never progress or authority. */
+	nowSteps?: { key: string; open: boolean; page: number };
+	/** Learning's open step and card for a task; presentation intent only. */ lesson?: { task?: string; step?: string; card?: string };
+	/** An answer being saved, separate from card navigation; never a reusable authority grant. */ lessonSubmission?: { question: string; choice: string };
 	modal?: Modal; modalSel: number;
 	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>; legend: [string, string][];
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
 };
-export type Ctx = { redraw(): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
+export type Ctx = { redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type Nav = {
-	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown): void; filter(): void;
+	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void; switchProject(projectId?: string): void; chooseProject(): void;
-	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void;
+	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
+	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;
 	/** Opens the cards one Work request left, on one card or the first still to do. */ cards(group: string, card?: string): void;
 	/** Selects a handback, or toggles the selected handback's description without hiding its files. */ changes(id: string): void;
@@ -106,12 +112,24 @@ export const PARENT: Partial<Record<Place, Place>> = { task: "plan", learn: "wor
 export const filterOf = (s: State) => s.filters[s.place] ??= { query: "", typing: false };
 export const isOn = (c: Ctx, id: string) => c.s.modal?.kind === "options" ? c.s.sel.options === id : !c.s.modal && !c.s.chatFocus && c.s.sel[c.s.place] === id;
 export const routeOf = (c: Pick<Ctx, "s">) => c.s.place === "plan" || c.s.place === "task" ? c.s.routes?.plan : ["work", "learn"].includes(c.s.place) ? c.s.routes?.work : undefined;
-export const subjectOf = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const route = routeOf(c); return route ? entryOf(c.ctx.cwd, route.kind === "plan" ? route.planId : route.workId) : c.shell.entry(c.ctx.cwd); };
-export const ownsView = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const item = subjectOf(c), route = routeOf(c); return !!item && item.id === c.shell.subject && (route?.kind !== "work" || snapshot(c.ctx.cwd)?.works[item.id]?.selectedContextId === route.contextId); };
+export const foreignWork = (c: Pick<Ctx, "s">) => c.s.previewProject?.kind === "work" && (c.s.place === "work" || c.s.place === "learn");
+/** Saved presentation only; never use this snapshot for request authority. */
+export const viewSnapshot = (c: Pick<Ctx, "s" | "ctx">) => foreignWork(c) ? projectPresentation(c.ctx.cwd, c.s.previewProject!.projectId) : snapshot(c.ctx.cwd);
+export const subjectOf = (c: Pick<Ctx, "s" | "ctx" | "shell">) => {
+	const route = routeOf(c);
+	if (foreignWork(c)) return projectEntries(c.ctx.cwd, c.s.previewProject!.projectId).find((item) => item.kind === "work" && item.id === c.s.previewProject!.entryId);
+	return route ? entryOf(c.ctx.cwd, route.kind === "plan" ? route.planId : route.workId) : c.shell.entry(c.ctx.cwd);
+};
+export const ownsView = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const item = subjectOf(c), route = routeOf(c), shell = actualShell(c.shell); return !foreignWork(c) && !!item && item.id === shell.subject && !c.s.browseTask && (route?.kind !== "work" || snapshot(c.ctx.cwd)?.works[item.id]?.selectedContextId === route.contextId); };
 export const planOf = (c: Ctx) => { const item = subjectOf(c); if (!item?.planId) throw new Error("Choose an existing Plan."); return loadPlan(c.ctx.cwd, item.planId); };
 export const readOnlyPlan = (c: Ctx) => { const item = subjectOf(c); return !ownsView(c) || item?.kind !== "plan" || !!item.used || !item.open; };
 export const fits = (place: Place, item: Entry) => place === "plan" ? item.kind === "plan" : place === "work" ? item.kind === "work" : place === "learn" ? item.kind === "work" : false;
 export const showsItem = (c: Ctx, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(place, item) && !c.s.listing[place]; };
-export const workDetail = (c: Ctx) => c.s.place === "work" && showsItem(c) && (!subjectOf(c)?.onPlan || !!c.s.workTask);
+export const hasTaskWorkflow = (c: Pick<Ctx, "s" | "ctx" | "shell">) => {
+	const item = subjectOf(c); if (item?.kind !== "work") return false;
+	const work = viewSnapshot(c)?.works[item.id], legacyPath = work && !work.planId && !work.outline && Object.values(work.contexts).some((context) => context.binding.kind === "work" && !!context.path);
+	return !!item.onPlan || !!work?.outline?.length || !!item.profile?.learning.enabled && !legacyPath;
+};
+export const workDetail = (c: Ctx) => c.s.place === "work" && showsItem(c) && (!hasTaskWorkflow(c) || !!c.s.workTask);
 export const chatPage = (c: Ctx) => c.s.place === "talk" || ownsView(c) && (workDetail(c) || c.s.place === "learn" && showsItem(c));
 export const listy = (c: Ctx) => c.s.place === "home" || ["plan", "work"].includes(c.s.place) && !showsItem(c);

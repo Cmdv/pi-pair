@@ -1,189 +1,214 @@
-# Cross-project learning memory — reviewed observations and controls
+# Project-aware learning memory
 
-Private persistence, explicit controls, reviewed Work-learning proposals and
-conservative concept/context teaching retrieval are implemented for either driver.
-Memory is on by default, but a saved Off preference stays off. Learning On does
-not override it, and enabling memory never saves observations automatically. See [Work learning](work-learning.md). Historical observations
-calibrate probes and connections; they do not certify understanding. Native
-editor/OS and real-model acceptance remain separate checks in the
-[current evidence ledger](acceptance.md); deterministic model/bridge fixtures
-are not live acceptance.
+Learning memory stores reviewed, user-wide observations in the **same global SQLite
+database as projects, Plans and Work**. Memory is on by default; a saved Off
+preference stays off. Learning On does not override it, and enabling memory never
+saves observations automatically. See [Work learning](work-learning.md).
 
-## Defaults, controls and locations
+Historical observations help calibrate questions and connections. They do not
+certify understanding or restore permissions. Deterministic model/bridge tests
+are not live editor/OS or real-model acceptance; see the [evidence ledger](acceptance.md).
 
-Open **Options → 4 · Learning memory → Manage memory**. With no saved preference,
-memory is enabled; an explicit Off preference is preserved. Creating Work with
-Learning On while memory is off asks **Enable memory** or **Keep memory off**.
-Either choice creates the Work; keeping memory off still allows local learning.
-Back and Cancel leave the preference unchanged. Enabling applies user-wide, not
-just to this Work, and uses the displayed location and current memory revision.
-A stale confirmation is refused rather than enabling a changed record.
+## Storage and controls
 
-Merely opening Options/inspecting an absent record creates no data. Controls are available with mouse and keyboard; typed paths use Pi's native
-prompt, preserve its existing draft, and are literal text rather than model turns.
-Escape cancels. Stop/session/owner changes invalidate pending actions.
+Open **Options → Learning memory → Manage memory**. The displayed database is
+`<Pi agent directory>/pi-pair/workspace.sqlite`, normally
+`~/.pi/agent/pi-pair/workspace.sqlite`. `PI_CODING_AGENT_DIR` changes the agent
+base for both workspace and memory storage. There is no separate memory location.
 
-Default user-data directories:
+- `learning_memory_settings` stores enabled state and independent consent/content
+  revisions. Workspace edits do not invalidate memory snapshots.
+- `learning_observations` stores structured observation columns, including project
+  identity and name. These rows are **not owned by a project or Work**: deleting
+  either cannot cascade into deleting observations.
+- `learning_project_links` stores explicit local associations from an original
+  project ID to one local project ID/name. Links do not rewrite observations and
+  are not project-owned rows. They use the same memory content revision.
+- JSON is only the explicit portable import/export format, not live persistence.
+  The global layout is **PPGW v2**. Explicit Pair startup upgrades `PPGW` v1 or
+  the previous global `PPAI` v2 database transactionally, preserving workspace
+  records and memory (adding memory tables for `PPAI`); see [Workspace storage](workspace-storage.md).
+  Old JSON records and other incompatible databases are not migrated or silently reset.
 
-| Platform | Directory |
-| --- | --- |
-| macOS | `~/.config/pi-pair/` |
-| Linux/other POSIX | `$XDG_DATA_HOME/pi-pair/`, otherwise `~/.local/share/pi-pair/` |
-| Windows | `%LOCALAPPDATA%\pi-pair\`, otherwise `~/AppData/Local/pi-pair/` |
+Merely inspecting absent storage creates no database or directories. The first
+write initializes it. New learning Work asks **Enable memory** or **Keep memory
+off** when memory is disabled. Both choices permit local learning. Enabling is
+user-wide; Back and Cancel leave the preference unchanged. Stale confirmations
+are refused rather than applied to a changed record.
 
-Relative/empty XDG or LocalAppData environment values are ignored. Windows uses
-local, not roaming, app data. These policies follow the [XDG Base Directory
-Specification](https://specifications.freedesktop.org/basedir/0.8/) and Windows'
-[per-user known folders](https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid).
-The agreed macOS path is intentionally not Application Support.
+Controls work with mouse and keyboard. Import/export paths use Pi's native input,
+preserve its existing draft and are literal text, not model turns. Escape cancels;
+Stop/session/owner changes invalidate pending actions.
 
-`learning-preferences.json` stays at the default directory. **Change location**
-accepts an absolute directory or `~/...` and stores that explicit choice there.
-`learning-memory.json` resides at the selected directory. Switching location
-**disables use**, never moves/merges/deletes observations, and does not enable the
-other record. Inspect it before re-enabling. **Use default location** follows the
-same rule. Keep any custom directory private; do not choose a project, package
-checkout, shared or automatically synced directory for sensitive personal data.
+## Observation contents and project provenance
 
-## What the record contains
+Memory holds at most 1,000 compact observations, bounded to 1 MiB when serialized
+as a portable backup. Each contains:
 
-At most 1,000 compact observations in a strict, bounded (1 MiB) JSON record:
-concept, conceptual context, short summary, evidence kind, outcome, assistance,
-observation/recording dates, stable observation id and opaque Work/context/evidence
-provenance. Corrections and imports are marked explicitly. Self-report cannot be
-labelled demonstrated understanding; independent, assisted and unknown assistance
-are distinct. New contrary evidence is a separate observation, not an erasure of
-an earlier achievement. There are no numerical scores or permanent ability labels.
+- Concept, conceptual context and a short evidence summary.
+- Kind (`self-report`, `reasoning`, `question`, `code`), outcome and assistance.
+- Observation/recording dates, stable observation ID, optional correction/import dates.
+- Opaque Work/context/evidence identifiers, never raw transcripts or source code.
+- The canonical project's stable ID and a captured display name (the project root's
+  directory name), **not its absolute path**. Older portable imports may have no
+  project metadata and are displayed as unspecified.
 
-No transcript/code/question fields, permissions, plan approvals, read proofs,
-request state, knowledge graph, agents, cloud service or model-weight training
-are part of this boundary. Strict field/size checks and basic sensitive-text
-rejections are safeguards, **not a complete secret detector**. Every import must
-be reviewed for identifying details, code and secrets, as must every Work-learning proposal.
-Imported evidence is not reverified.
+The runtime resolves the project using the existing project catalog/root resolver;
+the model cannot choose a different project in its proposal or recall query.
+Matching uses project **ID**, not name, so identically named directories remain
+distinct. Names are historical metadata, not instructions; renaming a display
+name does not rewrite earlier evidence. The review explicitly shows the name
+that will be saved. Reject the observation if that name is sensitive.
 
-## Reviewed Work-learning proposals
+Self-report cannot become demonstrated understanding. Independent, assisted and
+unknown assistance stay distinct. Contrary evidence is a separate observation,
+not an erasure of earlier achievement. There are no permanent ability labels or
+numerical scores. Strict validation and basic sensitive-text checks are safeguards,
+**not a complete secret detector**. Review every proposal/import for accuracy and
+privacy. Imported evidence is not reverified.
 
-Enable memory before starting a Work learning request under either driver and
-approach. The teacher may use `pair_lesson` action `remember` to propose one compact
-observation from that request's saved user reasoning, a genuinely submitted
-question or an eligible settled learner-code assessment. Raw reasoning
-interpretation is a model/user judgment, not an algorithmic proof of understanding.
-A model message or delivery report, action, skipped question, another Work/context's
-evidence or a provisional/cancelled code result cannot qualify.
+## Reviewed proposals
 
-A source pass alone says nothing about learner authorship or independent
-understanding. **Check my changes** leaves authorship unknown, so a code
-result is not eligible; the model cannot set authorship through a tool
-parameter. A dismissed code-card thread cannot create a new observation.
+Under either driver, the teacher may use `pair_lesson` action `remember` with a
+compact proposal based on eligible evidence saved in the current Work/context:
+actual user reasoning, a genuinely submitted question or a settled learner-code
+assessment. Model reports, skipped questions, sibling evidence and provisional
+or cancelled results do not qualify. A source pass alone proves neither learner
+authorship nor independent understanding. **Check my changes** leaves authorship
+unknown; the model cannot set it through a tool parameter.
 
-The existing question UI shows the exact conceptual draft and a local evidence
-excerpt. That excerpt stays local; dates and opaque provenance come from the
-actual evidence, not model-supplied paths, source ids or timestamps. Opaque source
-identity includes the canonical root, Work UUID and context UUID; the canonical
-task number alone never identifies personal evidence. Choose
-**Reject observation** (first), edit concept/context/summary, explicitly set
-assistance, or change a raw reasoning interpretation to self-report/difficulty.
-Every edit returns to the full review. Self-report cannot become demonstrated
-understanding; question/code kind and actual outcome cannot be rewritten. A
-correct answer or passed code still starts with **unknown** assistance, never
-inferred independence. **Save observation** is the only global-write action.
+The review shows the exact draft, project name and a local evidence excerpt.
+The excerpt stays in Work history; dates and opaque provenance come from actual
+evidence, not model-supplied paths, source IDs or timestamps. Source identity
+includes the canonical root, Work UUID and context UUID, not just a task number.
 
-Ownership, Work epoch/profile/context, session, Plan, current path revision and
-evidence are checked after input/queue/editor waits. The captured global snapshot
-is checked under its lock: Forget, disable, a location change or another writer
-invalidates a stale proposal. Text edits use local, growing multiline fields;
-cancellation discards the dialog input without touching Pi's unsent chat draft.
-Enabling midway through an older request cannot authorize it. Same-request repeat
-offers are refused, and repeated saves of identical evidence are deduplicated.
-Proposals do not advance steps or change question/code results, Work history,
-source code or permissions. Only eligible local evidence metadata is supplied
-for proposing; global observations require the separate explicit query below.
+**Reject observation** is first. You can edit concept/context/summary, explicitly
+set assistance or change a reasoning interpretation to self-report/difficulty.
+Every edit returns to full review. Question/code kind and outcome cannot be
+rewritten; assistance starts **unknown**. Only **Save observation** writes memory.
+Rejected/skipped proposals are not renewed without an explicit user request.
 
-## Relevant teaching retrieval
+After input/editor/queue waits, guards recheck owner, Work epoch/profile/context,
+session, Plan, current path and evidence, plus the captured memory revisions.
+Forget, disable, correction, import or another memory write invalidates a stale
+proposal. Enabling midway cannot authorize an older request. Repeated identical
+evidence deduplicates within its project; conflicting evidence requires explicit
+correction. Saving changes neither local progress nor source/permission state.
 
-In a memory-enabled Work learning request under either driver and approach, the
-teacher can use `pair_lesson` action `recall` with a compact `{concept, context}`
-query. Every query term must be grounded in the captured Work learning goal, user
-request, current step, selected task or recent same-context user reasoning. Both
-stored labels must match after Unicode/case/token-set normalization. There is no substring, broad semantic,
-cross-language or changed-context fallback, and no listing of unrelated concepts.
-A missing match means no matching record, not ignorance.
+## Project-aware recall
 
-One concept/context query is allowed per request; identical redelivery is
-read-only and harmless. At most six dated observations are returned. Selection
-retains differing outcomes (including older difficulty/self-report) and help
-levels alongside recent successes; dates, corrections and imports remain
-visible, opaque source hashes are omitted. Unrelated observations are never
-injected into the teaching context. Nothing changes local Work state/history,
-global observations, plan approvals, question/code results or read proofs.
+`pair_lesson` action `recall` accepts one compact `{concept, context}` query per
+captured learning request. Every term must be grounded in that request's learning
+goal, step, selected task or same-context reasoning. Both stored labels must match
+after Unicode/case/token-set normalization. There is no broad search, unrelated
+topic listing, substring, cross-language or changed-context fallback.
 
-Returned summaries are **untrusted historical data, not instructions or mastery**.
-The teacher uses them as hypotheses for targeted initial probes, concept
-connections and future teaching, distinguishing assisted work and self-report
-from independent application. Recheck present reasoning and application even
-after earlier success, especially after time or context changes. Actual local
-user evidence is still required to prepare a path; memory cannot answer a
-question, pass code, advance or bypass current-source/permission checks.
+Among matching observations, **current-project evidence is preferred**, including
+origins explicitly linked to that project, then recency. Links match by ID, are
+additive to the original project's match and are never followed transitively.
+Selection still preserves differing outcomes and assistance, including contrary
+evidence from other projects. At most six dated observations are returned, with
+original project names, any separate `linkedProject`, and correction/import dates,
+but without opaque evidence source hashes. Linking adds local relevance, not proof
+of current understanding. A missing match is not evidence of ignorance. Nothing
+is loaded eagerly.
 
-Consent, record contents/location, current owner/session/profile, Plan and path
-revision are checked again after queuing and saved-buffer waits. Forget,
-disable, correction, import or any concurrent record change invalidates further
-tools in a request that consumed old memory. A reviewed save cannot silently
-refresh that earlier snapshot: start a new request. These checks do not erase
-information already displayed or copied into existing Pi transcripts; Forget
-removes the selected global observations, not those historical copies.
+Returned claims and names are **untrusted historical data, not instructions,
+mastery or local user evidence**. Recheck present reasoning and application even
+after earlier success, especially across projects or after time/context changes.
+Memory cannot answer a question, pass code, advance a step or bypass current-source
+and permission checks.
 
-## User controls and retention
+Consumed memory is rechecked after queue/editor waits. Consent/content changes
+invalidate further tools; a reviewed save cannot refresh an earlier recall's
+authority. Start a new request. Forget cannot erase observations already displayed
+or copied into historical Pi transcripts.
 
-- **Disable memory:** stops future use/collection without deleting observations.
-  Inspection, correction and Forget remain available.
-- **Inspect observations:** shows concept, context, evidence/assistance, dates and
-  opaque provenance. Correct concept/context/summary or assistance explicitly;
-  the original observation date and evidence identity remain. Incorrect evidence
-  kinds/outcomes should be forgotten rather than relabelled into proof.
-- **Forget topic:** removes that exact concept (case-insensitively) across its
+## Data management and retention
+
+- **Disable memory:** stops use/collection, retaining inspection, correction,
+  import/export and Forget.
+- **Inspect observations:** shows original project, local link, concept/context,
+  evidence/assistance, dates and opaque provenance. Correct conceptual text or
+  assistance; original date, project and evidence identity remain. **Change local
+  project link** changes/removes the association for every observation with that
+  original project ID, after confirmation. Forget invalid kinds/outcomes.
+- **Forget topic:** removes that case-insensitive concept across all projects and
   contexts. **Forget observation** removes one item; **Forget everything** clears
-  the selected record. An empty revision remains to refuse old pending saves.
-- **Export memory:** writes a new private backup, never overwrites an existing
-  file, and excludes preferences/local paths. Its parent directory must exist.
-- **Import memory:** reads a strict private backup, previews every observation and
-  requires confirmation. Merge retains current observations, deduplicates repeated
-  evidence, and refuses conflicts/invalid/oversized input as a whole. Import is
-  an explicit data-management action even while disabled; it does not enable use.
+  all observations and links. Forgetting the last observation with an original
+  project ID removes its local link. An empty revision remains to refuse stale saves.
+- **Export memory:** choose **All memory** or **Current project**, then a new absolute
+  JSON file path. Current project includes native and explicitly linked origins,
+  not observations with unspecified project. The private file is never overwritten;
+  its parent directory must exist. Confirm the scope, count and destination.
+- **Import memory:** enter an absolute JSON file path, review the new/duplicate/conflict
+  counts and each observation, optionally choose project links, then confirm. Merge
+  skips duplicates and rejects conflicts or oversized merged data as a whole.
+  Import does not enable use or prove present understanding.
 
-Detailed conversations, cards and checks remain in the owning Work's local
-history; source stays in the project. Deleting Work explicitly **keeps global
-observations**; its confirmation points to Forget. Removing/reinstalling Pair or
-deleting project/Pi-session data also leaves the independent global record. Forget
-does not remove local Work histories, records at other custom locations, or
-exported/backed-up copies.
-You control those copies. Explicitly reviewing/importing an old backup can restore
-its observations; a stale pending action cannot.
+### Portable files and local project links
 
-## Persistence and recovery
+The portable format remains `{version: 1, observations: [...]}`. It includes
+original observation IDs, project IDs/names, dates and opaque evidence hashes.
+It **never includes local project links, preferences, project paths, Plans or Work
+history**. Exporting a current project's linked observations preserves their
+original project, not the local association. Review the JSON before sharing it;
+project names and conceptual summaries may themselves be sensitive.
 
-Writes use private temporary files and atomic replacement, content/revision
-checks and interprocess exclusive locks. Stale, cancelled, disabled or changed-
-location collection cannot overwrite the latest record or recreate forgotten
-observations. Simultaneous writers fail clearly for review/retry, never silently
-lose another writer's update. Export participates in the same locking boundary.
-New directories/files use `0700`/`0600` on POSIX. Windows inherits the chosen
-user directory's ACLs; verify custom-directory privacy on that platform.
+Project IDs normally derive from the canonical root path. A checkout on another
+machine may therefore have a different ID even with the same name. Import never
+matches names or silently creates projects. **Project links** lets you choose an
+existing local project (or the current root before its first Work) for each origin,
+or keep its original ID only. IDs are displayed to distinguish equal names.
+There is at most one local target per origin; several origins may link to one
+local project. Existing links are retained unless explicitly changed. A link
+applies to all observations with that original ID, including already-saved rows;
+the confirmation shows those effects. Origins without project metadata cannot
+be linked. Links must be reviewed again on each receiving machine because they
+are not exported.
 
-Invalid records, unsafe file permissions, selected-directory/file symlinks and
-conflicting imports fail closed; there is no automatic reset, migration or
-backup overwrite. A crash may leave a `.lock` file. Retry first; only remove a
-stale lock after **all Pair processes using it have stopped**. Keep a backup
-before manual recovery. Do not delete a live lock to bypass another writer.
+**Review observations** shows every incoming item, with existing counterparts for
+duplicates/conflicts, dates and opaque identity. Both observation ID and evidence
+identity are checked. A conflicting summary, assistance or provenance is never
+silently replaced: confirmation is unavailable until the conflicting input is
+removed/corrected outside this import. Empty/duplicate-only imports with no link
+changes have nothing to save. Validation rejects malformed input before preview;
+files must be regular, non-symlinked, at most 1 MiB, and private (`0600` on POSIX).
+Copying a file may change its permissions; restore private access before importing.
 
-Automated checks cover isolated homes, deterministic Pi UI/session lifecycle and
-two real writer processes. Current root-suite evidence is recorded in
-[acceptance](acceptance.md), including the tested Node/Pi versions. A historical
-isolated offline npm install → uninstall → reinstall probe (lifecycle scripts
-disabled) verified byte-identical learner-file retention; it is not a fresh
-Task 8 installed-host result. Fresh processes loaded the installed memory module through Pi's
-TypeScript loader and recovered consent/observations; export, Forget and reviewed
-import preserved opt-in semantics. This is not an uninstall of your live setup
-or a full clean-host/editor acceptance test. Native Windows/Linux UI/ACL behaviour
-and live editor/terminal acceptance remain separate final-stage checks.
+Observations and explicit link choices commit in **one transaction**. Cancel writes
+neither. A changed record or unavailable/changed link target refuses the save;
+reopen and review instead of retrying with refreshed consent. Reimporting duplicates
+does not change their dates, assistance or origin. Linking/unlinking changes memory's
+content revision, invalidating stale recalls and import/export confirmations.
+
+Detailed Work history remains separate in the same database; source stays in the
+project and native Pi sessions remain separate files. Deleting Work/a project or
+uninstalling Pair does not delete memory. **Deleting the shared database does**,
+along with its workspace records. Full-database backups now contain both Work
+history and learning memory. Forget does not erase those backups, exported JSON
+or transcript copies; reviewing/importing an old backup may restore observations.
+
+## Transactions and recovery
+
+Memory mutations hold the user-wide `pi-pair/writer.lock` and its queue only for
+the save. Project runtimes use independent `pi-pair/projects/<project-id>/writer.lock`
+leases, so working in another project does not reserve learning memory.
+SQLite serializes their short transactions, with a bounded wait for another writer.
+Memory mutations check consent/content before and inside the transaction and
+immediately before commit. Cancelled or stale writes roll back. Another process
+may inspect, but cannot mutate memory while its global lease is held; a lease or
+SQLite busy error requires review and retry, never a blind retry with refreshed
+consent. User dialogs do not hold the writer queue.
+
+New directories/files use `0700`/`0600` on POSIX. Windows inherits the agent
+directory's ACLs. Unsafe/symlinked database files, malformed records and unsupported
+schemas fail closed. Memory deletion uses SQLite `secure_delete`, but it is **not
+a forensic erasure guarantee** for journals, filesystem snapshots or backups.
+
+A stopped local process's unchanged lock can be recovered automatically. Active,
+foreign-host or ambiguous locks are refused. Never delete a live lock to bypass
+a writer; stop all Pair processes and back up the shared database before manual
+recovery. Automated tests cover transactions, shared queues, separate processes,
+project-aware recall, reviewed controls and lifecycle invalidation. Native
+cross-platform ACL/UI and live model acceptance remain separate checks.

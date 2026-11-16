@@ -2,6 +2,10 @@
 import { Type, type Static } from "typebox";
 import type { Work } from "./work.ts";
 
+/** Optional, contextual guidance only; never actions, authority or a reason for another model turn. */
+export const nextStepsSchema = Type.Array(Type.String({ minLength: 1, maxLength: 300, pattern: "\\S" }), { minItems: 1, maxItems: 3,
+	description: "Optional specific things the user can try next. Omit when app-written guidance is enough. Plain guidance, not status, buttons or commands to execute; use if/or for alternatives." });
+
 export const historyEntrySchema = Type.Object({
 	id: Type.String({ minLength: 1 }),
 	time: Type.Number({ minimum: 0 }),
@@ -28,6 +32,7 @@ export const historyEntrySchema = Type.Object({
 		/** Blocked reports and older completed reports omit this. */
 		commitMessage: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
 		changes: Type.Array(Type.Object({ path: Type.String(), why: Type.String() }, { additionalProperties: false })),
+		nextSteps: Type.Optional(nextStepsSchema),
 	}, { additionalProperties: false })),
 }, { additionalProperties: false });
 export type HistoryEntry = Static<typeof historyEntrySchema>;
@@ -39,6 +44,16 @@ export function appendHistory(work: Work, entry: HistoryEntry): Work {
 }
 export const historyFor = (work: Work, channel: HistoryEntry["channel"], task?: string, card?: string) =>
 	(work.history ?? []).filter((entry) => entry.channel === channel && entry.task === task && (!card || entry.workCard === card));
+
+/** A new prompt/action supersedes suggestions immediately, even if its reply has no new suggestions.
+ * Work projections already limit history to the owning context; task filtering also supports pure-engine callers. */
+export function currentOutcome(work: Work, task: string | undefined, id: string): boolean {
+	const history = (work.history ?? []).filter((entry) => entry.task === task), at = history.findIndex((entry) => entry.id === id);
+	return at >= 0 && !history.slice(at + 1).some((entry) => entry.who === "You");
+}
+export function nextStepsAfter(work: Work, task: string | undefined, id: string, steps?: readonly string[]): readonly string[] | undefined {
+	return steps?.length && currentOutcome(work, task, id) ? steps : undefined;
+}
 
 /** Acknowledgement is history, not a permission or an executable request. */
 export const blockResolutionId = (reportId: string) => `block-resolved:${reportId}`;

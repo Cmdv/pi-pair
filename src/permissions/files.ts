@@ -63,6 +63,7 @@ function guardedOps(ctx: ExtensionContext, run: Run, tool: "edit" | "write", pat
 					const digest = sha256(Buffer.from(content, "utf-8")); run.reads.set(final, digest);
 					if (tool === "write") run.saw(final, digest, 1, content.split("\n").length);
 				});
+				shell.publishChanges(ctx.cwd, run);
 			},
 		};
 	}

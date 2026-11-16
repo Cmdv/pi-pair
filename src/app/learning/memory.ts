@@ -25,7 +25,7 @@ export async function recallLearningMemory(shell: Shell, permissions: Permission
 	guard();
 	const memory = new LearningMemory(), snapshot = memory.readEnabled(expected, guard);
 	if (run.memoryRecall && JSON.stringify(run.memoryRecall.query) !== JSON.stringify(query)) throw new Error("Only one concept/context query is allowed per captured learning request; do not enumerate memory topics.");
-	const recalled = run.memoryRecall ?? recallObservations(snapshot.observations, query, run.memoryTopic!);
+	const recalled = run.memoryRecall ?? recallObservations(snapshot.observations, query, run.memoryTopic!, run.memoryProject, snapshot.projectLinks);
 	memory.readEnabled(snapshot, guard);
 	run.memoryRecallSnapshot = snapshot; run.memoryRecall = recalled;
 	return JSON.stringify({ guidance: MEMORY_RECALL_GUIDANCE, recall: recalled });
@@ -37,7 +37,8 @@ export async function reviewLearningMemory(shell: Shell, permissions: Permission
 	const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
 	const identity = JSON.stringify([realpathSync(ctx.cwd), subject, run.scope.contextId]);
 	const original = proposeObservation(shell.work(ctx.cwd, subject), run.scope.task, identity, proposal);
-	let draft = structuredClone(original.draft);
+	if (!run.memoryProject) throw new Error("This request has no captured memory project; start a new learning request.");
+	let draft = { ...structuredClone(original.draft), project: { ...run.memoryProject } };
 	const guard = () => {
 		cancelled.throwIfAborted();
 		if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.on || !shell.canTeach(ctx.cwd, run) || ctx.sessionManager.getSessionId() !== session || run.lesson?.revision !== token.revision) throw new Error("The memory proposal's lesson request ended or changed; nothing was saved.");
@@ -54,7 +55,7 @@ export async function reviewLearningMemory(shell: Shell, permissions: Permission
 		guard(); validateObservationDraft(draft);
 		const choices = ["Reject observation", "Save observation", ...fields.map((field) => `Edit ${field}`), "Change assistance", ...(original.evidence.kind === "reasoning" ? ["Change interpretation"] : [])];
 		const answer = (await shell.ask(ctx, [{ label: "Memory", closed: true,
-			question: `Review learning memory\nConcept: ${draft.concept}\nContext: ${draft.context}\n${draft.summary}\n${draft.kind} · ${draft.outcome} · assistance ${draft.assistance}\nObserved ${draft.observedAt}\n\nCheck accuracy, help received and privacy. No code, transcripts, project identifiers or secrets belong in global memory. Validation cannot detect every sensitive detail. This is evidence, not a permanent ability label.\n\nLocal evidence (not saved globally):\n${original.evidence.text.slice(0, 2000)}${original.evidence.text.length > 2000 ? "\n[Excerpt; full evidence remains in this lesson.]" : ""}`,
+			question: `Review learning memory\nProject: ${draft.project.name}\nConcept: ${draft.concept}\nContext: ${draft.context}\n${draft.summary}\n${draft.kind} · ${draft.outcome} · assistance ${draft.assistance}\nObserved ${draft.observedAt}\n\nCheck accuracy, help received and privacy. The project name is saved with this observation. No code, transcripts, project paths or secrets belong in global memory. Validation cannot detect every sensitive detail. This is evidence, not a permanent ability label.\n\nLocal evidence (not saved globally):\n${original.evidence.text.slice(0, 2000)}${original.evidence.text.length > 2000 ? "\n[Excerpt; full evidence remains in this lesson.]" : ""}`,
 			options: choices }], cancelled, "Review learning memory"))[0];
 		guard();
 		if (!answer || answer.answer === choices[0]) return "The observation was rejected or skipped; nothing was saved. Do not propose it again unless the user explicitly asks.";
@@ -62,7 +63,7 @@ export async function reviewLearningMemory(shell: Shell, permissions: Permission
 			guard();
 			if (store.entryOf(ctx.cwd, subject)?.onPlan) await shell.requireSavedPlan(subject);
 			guard();
-			new LearningMemory().approve(expected, draft, guard);
+			await new LearningMemory().approve(expected, draft, guard);
 			return "The user reviewed and saved this compact learning observation. It grants no mastery, progress or tool authority. Start a new learning request to query the updated memory; the original consent and recall snapshots are not refreshed by saving.";
 		}
 		if (answer.answer === "Change assistance") {

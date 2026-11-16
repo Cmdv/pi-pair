@@ -3,19 +3,21 @@ import { relative } from "node:path";
 import { open as openInEditor } from "../../../integrations/editor/adapter.ts";
 import { workable } from "../../../core/plans/plan.ts";
 import { appendHistory, blockResolutionId, blockState } from "../../../core/work/history.ts";
+import { setDone } from "../../../core/work/cards.ts";
 import * as store from "../../../app/workspace/queries.ts";
-import { reviewInventory } from "../../../app/reviews.ts";
 import type { Home, Place } from "../../../app/requests/routing.ts";
-import { ownsView, subjectOf } from "../../shell/state.ts";
+import { foreignWork, ownsView, subjectOf } from "../../shell/state.ts";
+import { presentWork } from "../../shell/presentation.ts";
 import type { PageActionHost } from "../../shell/action-host.ts";
 import { beginLearning } from "../learning/page.ts";
 import { nextUp, workBusy } from "./page.ts";
 import type { createReviewActions } from "./review-actions.ts";
 
-type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "reviews" | "review"> & {
+type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
 	pick(item: store.Entry): void;
 	setupWork(entry?: store.Entry, linkedPlan?: store.Entry): void;
 	deleteItem(item: store.Entry): void;
+	stopWork(id: string): Promise<void>;
 	offerClosePlan(chosen?: string): void;
 	back(): boolean;
 	workOverview(back?: boolean): void;
@@ -24,13 +26,15 @@ type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "reviews" | "
 };
 export function createWorkActions(host: PageActionHost, navigation: WorkNavigation) {
 	const { shell, c, go, toPrompt, dispatch, askModal, redraw } = host;
-	const { pick, setupWork, deleteItem, offerClosePlan, back, workOverview, openWorkTask, visit, review, reviews } = navigation;
-	async function work(action: string, reviewOverride?: string) {
+	const { pick, setupWork, deleteItem, stopWork, offerClosePlan, back, workOverview, openWorkTask, visit, review } = navigation;
+	async function work(action: string, adjustment?: string) {
 		const visible = subjectOf(c());
 		if (!visible) throw new Error("This item is no longer here.");
 		if (["View plan", "View task plan"].includes(action)) {
 			if (!visible.planId) throw new Error("This Work has no live Plan link.");
-			pick(store.entryOf(host.ctx.cwd, visible.planId)!); if (action === "View task plan") { host.state.task = shell.selection; go("task"); } return;
+			const view = ownsView(c()) ? c() : presentWork(c()), task = view.shell.selectedTask(host.ctx.cwd);
+			const plan = store.entryOf(host.ctx.cwd, visible.planId); if (!plan) throw new Error("This Plan is no longer here.");
+			pick(plan); if (action === "View task plan") { host.state.task = task?.id; go("task"); } return;
 		}
 		if (visible.kind === "plan") {
 			const plan = store.planRecord(host.ctx.cwd, visible.id);
@@ -40,45 +44,54 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			if (action === "Reopen plan") return shell.runtime(host.ctx.cwd).closePlan({ planId: plan.id, revision: plan.revision }, false);
 			if (action === "Show plan file") { const connected = await shell.editor.require("open"); return openInEditor(connected.send, relative(host.ctx.cwd, store.planMarkdown(host.ctx.cwd, plan.id)), connected.signal); }
 		}
+		if (foreignWork(c())) throw new Error("Switch to this Work's project first.");
 		if (action === "Delete work") return deleteItem(visible);
-		if (!ownsView(c())) throw new Error("Open this item in its own session before working on it.");
-		const entry = shell.entry(host.ctx.cwd);
-		const task = entry?.onPlan ? shell.selectedTask(host.ctx.cwd) : undefined;
+		const owned = ownsView(c());
+		if (!owned && !["Write first prompt", "More", "Back", "Choose task", "Continue task", "Accept setup", "Skip setup", "Stop work", "Reopen work", "Finish work", "Pause work", "Resume work", "Detach plan", "Mark task complete", "Reopen task", "Mark blocker resolved"].includes(action)) throw new Error("Choose the Work's session before sending a request.");
+		const view = owned ? c() : presentWork(c());
+		const entry = view.shell.entry(host.ctx.cwd);
+		const task = entry?.kind === "work" ? view.shell.selectedTask(host.ctx.cwd) : undefined;
 		if (action === "Write first prompt") { go("work"); toPrompt(true); return; }
 		if (action === "More") { host.state.inPanel = false; toPrompt(true); return; }
 		if (action === "Back") return back();
 		if (!entry) throw new Error("Choose a plan or start a work first.");
-		if (["Reopen work", "Finish work", "Pause work", "Resume work", "Detach plan", "Mark task complete", "Reopen task", "Mark blocker resolved"].includes(action) && workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
+		if (["Stop work", "Reopen work", "Finish work", "Pause work", "Resume work", "Detach plan", "Mark task complete", "Reopen task", "Mark blocker resolved"].includes(action) && workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
+		if (action === "Stop work") return stopWork(entry.id);
 		if (action === "Mark blocker resolved") {
-			const cwd = host.ctx.cwd, generation = shell.generation, work = shell.work(cwd), block = blockState(work, task?.id);
-			if (!block || block.resolved) throw new Error("There is no unresolved blocker to mark resolved.");
+			const cwd = host.ctx.cwd, generation = shell.generation, owner = shell.subject, work = view.shell.work(cwd), block = blockState(work, task?.id);
+			if (!block || block.resolved || !work.origin) throw new Error("There is no unresolved blocker to mark resolved.");
+			const contextId = work.origin.contextId;
 			const guard = () => {
-				const current = blockState(shell.work(cwd, entry.id), task?.id);
-				if (shell.generation !== generation || shell.subject !== entry.id || workBusy(c()) || current?.report.id !== block.report.id || current.resolved) throw new Error("The Work changed; choose the blocker again.");
+				const current = blockState(shell.work(cwd, entry.id, contextId), task?.id);
+				if (shell.generation !== generation || shell.subject !== owner || subjectOf(c())?.id !== entry.id || workBusy(c()) || current?.report.id !== block.report.id || current.resolved) throw new Error("The Work changed; choose the blocker again.");
 			};
 			const next = appendHistory(work, { id: blockResolutionId(block.report.id), time: Date.now(), channel: "work", ...(task ? { task: task.id } : {}), kind: "message", who: "You", action: true, text: "Marked the blocker resolved." });
 			await shell.saveWork(cwd, next, entry.id, undefined, false, guard);
 			return;
 		}
 		if (action === "Choose task") return workOverview();
-		if (["Work out my route", "Ask again", "Update route"].includes(action)) {
+		if (["Set up learning", "Ask again", "Adjust learning"].includes(action)) {
+			if (action === "Adjust learning" && !adjustment?.trim()) throw new Error("Say what you want to adjust before sending the request.");
 			host.state.routeFocus = undefined;
-			return shell.dispatch(host.ctx, "Work out my learning route for this Work: ask me a few questions, then propose goals and, for each task, whether I learn by writing it or it is built for me.", { key: "route", place: "work", label: "Learning route" }, "guide", { subject: entry.id, route: true }, action);
+			const text = action === "Adjust learning"
+				? `Adjust my learning setup. Here is what I want to change:\n\n${adjustment!.trim()}\n\nKeep existing task definitions, progress, paths and evidence. Clarify where needed, then propose revised learning goals and Learn/Build choices for review. Do not start implementation or teaching; nothing changes until I accept the setup.`
+				: "Work out my learning route from the saved Work goal and any earlier answers. Ask questions where needed to clarify the outcome, scope and relevant reasoning. Reuse Plan tasks, or without a Plan propose a small Work-local outline. Then use the shared Learn/Build learning setup review; do not start implementation.";
+			return shell.dispatch(host.ctx, text, { key: "route", place: "work", label: "Learning setup" }, "guide", { subject: entry.id, route: true }, action);
 		}
-		if (action === "Accept route" || action === "Skip route") {
+		if (action === "Accept setup" || action === "Skip setup") {
 			const record = store.workRecord(host.ctx.cwd, entry!.id);
-			await shell.runtime(host.ctx.cwd).settleRoute({ workId: record.id, revision: record.revision }, action === "Skip route" ? { status: "skipped" } : { status: "accepted", focus: host.state.routeFocus ?? {} });
+			await shell.runtime(host.ctx.cwd).settleRoute({ workId: record.id, revision: record.revision }, action === "Skip setup" ? { status: "skipped" } : { status: "accepted", focus: host.state.routeFocus ?? {} });
 			host.state.routeFocus = undefined; shell.changed(); return;
 		}
 		if (action === "Start task" || action === "Start learning" || action === "Continue task") {
 			// From the overview this is the Next card's task; on a task's page it is that task (it may have been skipped ahead to).
-			const onTask = host.state.place === "learn" || host.state.place === "work" && !!host.state.workTask, next = onTask ? undefined : nextUp(c());
+			const onTask = host.state.place === "learn" || host.state.place === "work" && !!host.state.workTask, next = onTask ? undefined : nextUp(view);
 			if (!onTask && !next) throw new Error("Every task is done; reopen one to keep going.");
-			if (!entry.open && action !== "Start learning") throw new Error("This Work is finished. Reopen it from Manage… first.");
+			if (!entry.open && action !== "Start learning") throw new Error("This Work is finished. Reopen it from Manage Work first.");
 			if (next) await openWorkTask(next.task.id);
 			if (action === "Continue task") return;
 			if (action === "Start learning") { visit("learn"); beginLearning(c(), action); redraw(); return; }
-			const chosen = entry.onPlan ? shell.selectedTask(host.ctx.cwd) : undefined; go("work");
+			const chosen = shell.selectedTask(host.ctx.cwd); go("work");
 			return dispatch(chosen ? `Start task ${chosen.id}: ${chosen.name}.` : "Start the work.", { key: "work", label: `Work · ${store.displayTitle(entry)}`, place: "work" }, undefined, { subject: entry.id, task: chosen?.id });
 		}
 		if (action === "Show plan file") {
@@ -91,15 +104,25 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (["Reopen work", "Finish work", "Pause work", "Resume work"].includes(action)) {
 			const record = store.workRecord(host.ctx.cwd, entry.id), status = action === "Finish work" ? "finished" : action === "Pause work" ? "paused" : "open";
 			await shell.runtime(host.ctx.cwd).controlWork({ workId: record.id, revision: record.revision }, { status });
-			if (status === "finished") offerClosePlan(); return;
+			if (status === "finished" && entry.planId) offerClosePlan(entry.planId); return;
 		}
 		if (action === "Detach plan") {
-			const record = store.workRecord(host.ctx.cwd, entry.id), plan = store.planRecord(host.ctx.cwd, entry.id), generation = shell.generation;
-			return askModal({ kind: "choice", title: "Detach Plan?", text: "Only this Work is detached. Historical task titles, progress, paths, cards and evidence remain owned here; implementation participation is cleared. The Plan and siblings are unchanged.", options: [["Cancel", () => {}], ["Detach this Work", async () => { if (generation !== shell.generation) throw new Error("Session changed; ask again."); await shell.runtime(host.ctx.cwd).detach({ workId: record.id, revision: record.revision }, { planId: plan.id, revision: plan.revision }); shell.selection = undefined; shell.persist(); }]] });
+			const record = store.workRecord(host.ctx.cwd, entry.id), plan = store.planRecord(host.ctx.cwd, entry.id), generation = shell.generation, owner = shell.subject;
+			return askModal({ kind: "choice", title: "Detach Plan?", text: "Only this Work is detached. Historical task titles, progress, paths, cards and evidence remain owned here; implementation participation is cleared. The Plan and siblings are unchanged.", options: [["Cancel", () => {}], ["Detach this Work", async () => {
+				if (generation !== shell.generation || shell.subject !== owner || subjectOf(c())?.id !== record.id || foreignWork(c())) throw new Error("The selected Work or session changed; ask again.");
+				await shell.runtime(host.ctx.cwd).detach({ workId: record.id, revision: record.revision }, { planId: plan.id, revision: plan.revision });
+				if (owner === record.id) { shell.selection = undefined; shell.persist(); }
+				else { const current = store.entryOf(host.ctx.cwd, record.id); if (current) pick(current); }
+			}]] });
 		}
 		if (action === "View plan") { host.state.listing.plan = false; return go("plan"); }
 		if (action === "View task plan") { host.state.listing.plan = false; host.state.task = task?.id; return go("task"); }
-		if (action === "Mark task complete" || action === "Reopen task") { if (!task) return; const plan = store.planRecord(host.ctx.cwd, entry.id); await shell.runtime(host.ctx.cwd).acceptTask({ planId: plan.id, revision: plan.revision }, task.id, action === "Mark task complete"); workOverview(); return; }
+		if (action === "Mark task complete" || action === "Reopen task") {
+			if (!task) return;
+			if (entry.onPlan) { const plan = store.planRecord(host.ctx.cwd, entry.id); await shell.runtime(host.ctx.cwd).acceptTask({ planId: plan.id, revision: plan.revision }, task.id, action === "Mark task complete"); }
+			else { const record = store.workRecord(host.ctx.cwd, entry.id); await shell.runtime(host.ctx.cwd).acceptWorkTask({ workId: record.id, revision: record.revision }, task.id, action === "Mark task complete"); }
+			workOverview(); return;
+		}
 		if (action === "Review changes" || action === "View changes") return review();
 		if (action === "Check my changes") return shell.checkCards(host.ctx);
 		const target: Home = { key: "work", label: `Work · ${store.displayTitle(entry)}`, place: "work" };
@@ -107,25 +130,8 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (entry.onPlan && entry.kind === "plan" && !workable(shell.load(host.ctx.cwd))) throw new Error("Approve every task before creating linked Work.");
 		if (entry.kind === "plan") return setupWork(undefined, entry);
 		if (task?.done) throw new Error("Reopen the task before continuing it.");
-		if (action === "Continue") {
-			if (workBusy(c())) throw new Error("Finish or stop the model before continuing.");
-			const latest = reviews().findLast((item) => item.report);
-			if (latest && latest.id !== reviewOverride) {
-				const inventory = reviewInventory(host.ctx.cwd, latest);
-				if (inventory.unreviewed || inventory.unavailable) {
-					const state = host.state, generation = shell.generation, key = shell.taskKey(task?.id);
-					const stamp = () => (shell.ledger.get(key) ?? []).map((batch) => `${batch.id}:${batch.request}`).join("|");
-					const before = stamp();
-					const guard = () => {
-						if (host.state !== state || !shell.on || !shell.active || generation !== shell.generation || key !== shell.taskKey(shell.selectedTask(host.ctx.cwd)?.id)
-							|| workBusy(c()) || before !== stamp() || reviews().findLast((item) => item.report)?.id !== latest.id)
-							throw new Error("The Work changed. Choose Continue again to review its current handback.");
-					};
-					return askModal({ kind: "choice", title: "Continue without reviewing?", text: `${latest.label}: ${inventory.unreviewed ? `${inventory.unreviewed} file${inventory.unreviewed === 1 ? " is" : "s are"} not marked reviewed.` : "review coverage is unknown."}\nUnavailable snapshots cannot count as reviewed. Continuing does not accept the task or mark these files reviewed.`,
-						options: [["Review changes", () => { guard(); review(latest.id); }], ["Continue anyway", () => { guard(); return work(action, latest.id); }], ["Cancel", () => {}]] });
-				}
-			}
-		}
+		// Review marks are optional reading progress, not authority or a prerequisite for continuing.
+		if (action === "Continue" && workBusy(c())) throw new Error("Finish or stop the model before continuing.");
 		go("work");
 		dispatch(`${action === "Start" || action === "Start work" ? "Start" : "Continue"}${task ? ` task ${task.id}: ${task.name}` : " the work"}.`, target, undefined, { subject: entry.id, task: task?.id });
 	}
@@ -133,11 +139,19 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 	async function workCard(action: string, id?: string) {
 		id ??= host.state.workCards?.card;
 		if (!id) throw new Error("Choose a card first.");
-		const selected = shell.work(host.ctx.cwd).cards[id];
-		if (!selected) throw new Error("The card is no longer here.");
+		if (foreignWork(c())) throw new Error("Switch to this Work's project first.");
+		const owned = ownsView(c()), view = owned ? c() : presentWork(c()), entry = view.shell.entry(host.ctx.cwd), work = view.shell.work(host.ctx.cwd), selected = work.cards[id];
+		if (!selected || entry?.kind !== "work" || !work.origin) throw new Error("The card is no longer here.");
 		if (action === "Edit file") return shell.editAt({ path: selected.path, start_line: selected.start_line, end_line: selected.end_line });
-		if (action === "Done" || action === "Reopen") return shell.markDone(host.ctx, id, action === "Done", new AbortController().signal);
-		if (action === "Check my changes") return shell.checkCards(host.ctx, [id]);
+		if (action === "Done" || action === "Reopen") {
+			if (owned) return shell.markDone(host.ctx, id, action === "Done", new AbortController().signal);
+			const cwd = host.ctx.cwd, generation = shell.generation, owner = shell.subject, contextId = work.origin.contextId, revision = work.origin.record.revision;
+			const binding = shell.runtime(cwd).capture({ owner: { kind: "work", workId: entry.id }, contextId, operation: "feedback", cardIds: [id] });
+			const guard = () => { if (shell.generation !== generation || shell.subject !== owner || subjectOf(c())?.id !== entry.id || foreignWork(c()) || store.workRecord(cwd, entry.id).revision !== revision) throw new Error("The Work changed; choose the card again."); };
+			guard();
+			return shell.saveWork(cwd, { ...work, cards: setDone(work.cards, id, action === "Done") }, entry.id, binding, false, guard);
+		}
+		if (action === "Check my changes" && owned) return shell.checkCards(host.ctx, [id]);
 		throw new Error(`Unknown card action: ${action}`);
 	}
 	return { work, workCard };

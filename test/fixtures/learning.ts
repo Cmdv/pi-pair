@@ -27,15 +27,23 @@ export function privateMemory(t: TestContext) {
 	const home = realpathSync(mkdtempSync(join(tmpdir(), "pair-learning-home-"))), keys = ["HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"], old = keys.map((key) => process.env[key]);
 	Object.assign(process.env, { HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, "AppData", "Local"), XDG_DATA_HOME: join(home, ".local", "share") });
 	t.after(() => { keys.forEach((key, i) => { if (old[i] === undefined) delete process.env[key]; else process.env[key] = old[i]; }); rmSync(home, { recursive: true, force: true }); });
-	return { home, memory: new LearningMemory() };
+	return { home, get memory() { return new LearningMemory(); } };
 }
-export async function learning(t: TestContext, options: { driver?: Profile["driver"]; approach?: Profile["learning"]["approach"]; linked?: boolean; editor?: boolean; bufferState?: boolean; memory?: boolean } = {}) {
-	const env = privateMemory(t); if (options.memory !== undefined) env.memory.setEnabled(env.memory.snapshot(), options.memory);
-	const h = await harness(t, { seed: options.linked !== false, editor: options.editor, bufferState: options.bufferState });
+export async function learning(t: TestContext, options: { driver?: Profile["driver"]; approach?: Profile["learning"]["approach"]; linked?: boolean; outline?: boolean; editor?: boolean; bufferState?: boolean; memory?: boolean } = {}) {
+	const env = privateMemory(t);
+	const h = await harness(t, { seed: options.outline ? false : options.linked !== false, editor: options.editor, bufferState: options.bufferState });
+	if (options.memory !== undefined) await env.memory.setEnabled(env.memory.snapshot(), options.memory);
 	const profile: Profile = { ...defaultProfile(), driver: options.driver ?? "user", learning: { enabled: true, approach: options.approach ?? "checked" } };
 	let id = h.workId;
 	if (!id) { id = (await store.createWork(h.cwd, "Bindings", { intent: "Distinguish assignment and mutation", profile })).id; await open(h, id); }
 	else { await h.edit((s) => s.updateWork({ workId: id, revision: h.record().revision }, { profile, intent: "Distinguish assignment and mutation" })); h.key("l"); }
+	if (options.outline) {
+		await h.edit(async (s) => {
+			await s.draftRoute(id, { basis: "Use a Work-local task for the same learning flow", goals: ["Distinguish assignment and mutation"], targets: [], tasks: [{ taskId: "1", name: "Explore bindings", text: "Explain and apply the binding distinction.", focus: "learn", targets: [] }] });
+			await s.settleRoute({ workId: id, revision: s.inspect()!.works[id].revision }, { status: "accepted", focus: { "1": "learn" } });
+		});
+		h.key(KEY.esc); await h.pick("1  Explore bindings"); h.key("l");
+	}
 	const work = () => store.loadWork(h.cwd, id), record = () => store.workRecord(h.cwd, id), task = work().selection;
 	const path = () => journeyFor(work(), task), step = () => currentStep(path())!;
 	const save = async (edit: (work: store.WorkView) => store.WorkView, attribution?: store.CodeAttribution) => {
@@ -48,7 +56,7 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	const go = (...labels: string[]) => { for (const label of labels) if (h.text().includes(label)) h.click(label, true); h.draw(); };
 	const to = (here: (text: string) => boolean) => { for (let i = 0; i < 8 && !here(h.text()) && /> Next card/.test(h.text()); i++) h.key(">"); h.draw(); };
 	// A finished step has no Next step: Esc returns to the steps, where Open step opens the current one.
-	const answer = () => { if (!/Next step|Open step|Choose an answer|Submit when/.test(h.text())) h.key(KEY.esc); go("Next step", "Open step"); to((text) => /Choose an answer|Submit when/.test(text)); };
+	const answer = () => { if (!/Next step|Open step|Choose answer/.test(h.text())) h.key(KEY.esc); go("Next step", "Open step"); to((text) => /Choose answer/.test(text)); };
 	const code = () => { go("Open step"); to((text) => /Write and save the code|Not yet\. Change|Check passed|Checking your saved/.test(text)); };
 	return { ...env, h, id, task, profile, work, record, path, step, save, reason, answer, code, go };
 }
@@ -68,8 +76,7 @@ export async function prepare(e: Learning, expectation: StepDraft["expectation"]
 export async function submit(e: Learning, correct = true) {
 	const id = e.step().id, check = e.step().check!, option = check.options.find((option) => (option.id === check.correct) === correct)!;
 	const saved = () => e.path()!.steps.find((step) => step.id === id)!.check!;
-	e.answer(); e.h.click(`○ ${option.text}`); assert.equal(saved().attempt, undefined);
-	e.h.click("Submit answer", true); await until(() => !!saved().attempt, "saved answer"); await e.h.turn();
+	e.answer(); e.h.click(option.text); await until(() => !!saved().attempt, "saved answer"); await e.h.turn();
 	return saved();
 }
 /** An assessment ends its request; a companion call keeps the loop going so a test can hold the check between its result and settlement. */
@@ -77,6 +84,13 @@ export const held = (passed = true) => [...assess(passed), call("hold", "read", 
 export const assess = (passed = true, id = "assess") => [call(id, "pair_lesson", { action: "assess", passed, feedback: passed ? "The saved artifact applies the distinction." : "Repair the edge case before continuing." })];
 export async function choose(h: Harness, index: number) { await until(() => h.text().includes("? questions"), "review prompt"); h.key("?"); for (let i = 0; i < index; i++) h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); }
 export async function sibling(e: Learning, driver: Profile["driver"] = "model") {
-	return e.h.edit(async (s) => { const plan = s.inspect()!.plans[e.h.planId], b = (await s.createWork({ title: "Delivery B", plan: { planId: plan.id, revision: plan.revision }, profile: { ...e.profile, driver } })).value;
-		return (await s.selectTask({ workId: b.id, revision: b.revision }, { planId: plan.id, revision: s.inspect()!.plans[plan.id].revision }, e.task!)).value; });
+	return e.h.edit(async (s) => {
+		const plan = e.record().planId ? s.inspect()!.plans[e.record().planId!] : undefined;
+		let b = (await s.createWork({ title: "Delivery B", ...(plan ? { plan: { planId: plan.id, revision: plan.revision } } : {}), profile: { ...e.profile, driver } })).value;
+		if (!plan) {
+			await s.draftRoute(b.id, { basis: "An independent Work owns independent learning", goals: ["Distinguish bindings"], targets: [], tasks: e.record().outline!.map((task) => ({ taskId: task.id, name: task.name, text: task.text, focus: "learn", targets: [] })) });
+			b = (await s.settleRoute({ workId: b.id, revision: s.inspect()!.works[b.id].revision }, { status: "accepted", focus: Object.fromEntries(e.record().outline!.map((task) => [task.id, "learn"])) })).value;
+		}
+		return (await s.selectTask({ workId: b.id, revision: b.revision }, plan ? { planId: plan.id, revision: s.inspect()!.plans[plan.id].revision } : undefined, e.task!)).value;
+	});
 }

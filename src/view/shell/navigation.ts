@@ -6,7 +6,7 @@ import { Scrollbar } from "./scrollbar.ts";
 export const scrollbar = (c: Pick<Ctx, "s">, key: string) => c.s.scrollbars[key] ??= new Scrollbar();
 export function hideScrollbars(s: State) { for (const bar of Object.values(s.scrollbars)) bar.dispose(); s.scrollbars = {}; }
 /** An explicit user scroll. Rendering and follow-end updates deliberately do not use this. */
-export function scrollTo(c: Ctx, key: string, top: number) {
+export function scrollTo(c: Pick<Ctx, "s">, key: string, top: number) {
 	const before = c.s.scroll[key] ?? 0;
 	c.s.scroll[key] = Math.max(0, Math.min(top, c.s.scroll[`${key}:end`] ?? 0));
 	c.s.reveal = false;

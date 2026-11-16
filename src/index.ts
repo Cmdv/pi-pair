@@ -66,8 +66,8 @@ export default function (pi: ExtensionAPI) {
 			try { permissions.config(ctx).initialize(); }
 			catch (error) { ctx.ui.notify(`Pair could not create its permission config; missing rules still ask. ${String(error)}`, "warning"); }
 			shell.editor.connect(ctx, { version: pkg.version, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
-			void shell.editor.connection.then(view.refresh);
-			void shell.returnCheck(ctx);
+			void shell.editor.connection.then(view.refresh).catch(view.error);
+			void shell.returnCheck(ctx).catch(view.error);
 		})().finally(() => { starting = undefined; });
 		return starting;
 	}
@@ -146,13 +146,16 @@ export default function (pi: ExtensionAPI) {
 		if (!shell.active) return;
 		if (event.source !== "extension" && view.typed()) return { action: "handled" as const };
 		const queued = shell.nextInput; shell.nextInput = undefined;
+		// Browsing never authorizes a different Plan/Work. Hold this input until the user chooses a session.
+		if (!queued && painting(() => view.interact(event))) return { action: "handled" as const };
 		const target: Home = queued?.home ?? painting(() => shell.on ? view.home() : TALK);
 		if (!shell.on && !queued) { shell.route(TALK); return; }
 		const generation = shell.generation, previous = inputAdmission;
 		let release!: () => void;
 		const admission = inputAdmission = new Promise<void>((resolve) => { release = resolve; });
-		let input: Said | undefined, run = queued;
+		let input: Said | undefined, run = queued, releasePreparing = () => {};
 		try {
+			releasePreparing = shell.holdAdmission();
 			if (!previous && ctx.isIdle() && !shell.runs.pending.some((pending) => pending !== queued && pending.open && !pending.queued)) {
 				// A presentation may choose where an echo is painted, never authorize the request below.
 				const display = queued?.scope ?? painting(() => shell.scopeFor(ctx.cwd, target, shell.purposeFor(ctx.cwd, target)));
@@ -175,15 +178,16 @@ export default function (pi: ExtensionAPI) {
 			const why = shell.refusal(ctx.cwd, run); if (why) throw new Error(why);
 			if (!ctx.isIdle() || shell.runs.pending.some((pending) => pending !== run && pending.open && !pending.queued)) {
 				if (input) shell.conversation.discard(input);
-				shell.queueInput(event.text, run, event.images); view.sent(target, true); return { action: "handled" as const };
+				shell.queueInput(event.text, run, event.images); view.sent(run.home, true); return { action: "handled" as const };
 			}
-			if (input) { shell.conversation.identify(input, `${run.historyId}:request`); input.scope = run.scope; inputs.set(run, input); }
-			run.queued = false; shell.route(target, run.scope); view.sent(target, true); sync(ctx);
+			if (input) { shell.conversation.identify(input, `${run.historyId}:request`); input.home = run.home; input.scope = run.scope; inputs.set(run, input); }
+			// Admission may classify a first Work prompt as route setup. Execution follows that captured home, not the provisional echo.
+			run.queued = false; shell.route(run.home, run.scope); view.sent(run.home, true); sync(ctx);
 		} catch (error) {
 			if (input) input.delivery = "failed";
 			if (run) { run.close(); shell.runs.pending = shell.runs.pending.filter((pending) => pending !== run); }
 			view.error(error); return { action: "handled" as const };
-		} finally { release(); if (inputAdmission === admission) inputAdmission = undefined; }
+		} finally { releasePreparing(); release(); if (inputAdmission === admission) inputAdmission = undefined; }
 	});
 	pi.on("message_start", async (event, ctx) => {
 		if (!shell.active) return;
@@ -238,7 +242,7 @@ export default function (pi: ExtensionAPI) {
 		const content = state === false ? event.content : [{ type: "text" as const, text: `Pair: ${state ? `${path} has unsaved changes in the editor` : `could not check the editor for unsaved changes to ${path}`}; this is the saved file.` }, ...event.content];
 		return { content: await withLineCount(target, content) ?? content };
 	});
-	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = await shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run.home); sync(ctx); await shell.advancePassed(ctx); shell.next(ctx); });
+	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = await shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run); sync(ctx); await shell.advancePassed(ctx); shell.next(ctx); });
 	pi.on("model_select", (event) => { if (shell.active && event.source !== "restore") shell.conversation.event(`Model · ${event.model.provider}/${event.model.id}`); });
 	pi.on("session_compact", () => { if (shell.active) shell.conversation.event("Context compacted"); });
 }

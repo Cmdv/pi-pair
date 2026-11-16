@@ -1,7 +1,9 @@
 /** Pair's non-capturing overlay. Pi keeps its prompt; Pair routes navigation and shared cancellation unless a Pi dialog is up. */
-import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isKeyRelease, Key, matchesKey, parseKey, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type InputEvent } from "@earendil-works/pi-coding-agent";
+import { isKeyRelease, Key, matchesKey, parseKey, truncateToWidth, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { pairFocus } from "../../integrations/editor/adapter.ts";
+import { previousSession, sessionAvailable } from "../../integrations/pi/sessions.ts";
+import type { SessionReference } from "../../core/storage/global/sessions.ts";
 import type { GlobalProject } from "../../core/storage/global/catalog.ts";
 import { approved, findTask, workable } from "../../core/plans/plan.ts";
 import * as store from "../../app/workspace/queries.ts";
@@ -17,27 +19,37 @@ import { createReviewActions } from "../pages/work/review-actions.ts";
 import type { PageActionHost } from "./action-host.ts";
 import { ENTRY, type Shell } from "../../app/session.ts";
 import { painter, safeText } from "../theme/paint.ts";
+import { pageColour } from "../theme/pages.ts";
 import { frame, atPage } from "./frame.ts";
-import { homeOf, pageKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
-import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, subjectOf, ownsView, routeOf, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
+import { homeOf, pageKey, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
+import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
+import { presentWork } from "./presentation.ts";
+import { lessonView } from "../pages/learning/page.ts";
 import { hit, move, moveRows, scrollbar, hideScrollbars, scrollTo, scrollKey } from "./navigation.ts";
-import { choose, formKey, modalOptions } from "../components/modal.ts";
+import { choose, formKey, goQuestion, modalOptions } from "../components/modal.ts";
 import { moveOptions } from "../pages/settings/options.ts";
 import { boundChat, boundSelection, chatRows, nativeChatRows, nativeInputFocused, scrollNativeChat, watchLayout, watchPromptMouse } from "../../integrations/pi/layout.ts";
 import { pairTheme } from "../theme/native.ts";
 import { pairPrompt, type PromptDock } from "../../integrations/pi/prompt.ts";
 import { invalidateConversation } from "../conversation/conversation.ts";
-import { focusOf, nextUp, workActions, workBusy, workStatus } from "../pages/work/page.ts";
-import { cardRange, cardsOf, startCard } from "../pages/learning/cards.ts";
-import { journeyFor } from "../../core/learning/lesson.ts";
+import { activityAnimating, openActivityError } from "../conversation/activity.ts";
+import { focusOf, nextUp, routeState, workActions, workBusy, workStatus } from "../pages/work/page.ts";
+import { cardRange, cardsOf, lessonOf, startCard } from "../pages/learning/cards.ts";
+import { currentStep, journeyFor } from "../../core/learning/lesson.ts";
 import { conversationShown, panels, workPanel } from "../components/task-layout.ts";
-import { groupsOf } from "../pages/work/cards.ts";
+import { cardsView, groupsOf } from "../pages/work/cards.ts";
 import { planTalk, showTask, taskPanels } from "../pages/plans/page.ts";
 import { goalDraft, setupKey, type WorkSetup } from "../pages/work/setup.ts";
 import { textDialog, textEditor } from "../components/text-input.ts";
 import { viewportKey } from "../components/modal-frame.ts";
+import type { Run } from "../../app/requests/run.ts";
+import { replyHome } from "./unread.ts";
 
 export type PairView = ReturnType<typeof createView>;
+/** Plain intent can cross Pi's runtime replacement; no callbacks or captured request grants. */
+type LearningSelection = { task?: string; step: string; card?: string; pathRevision: number };
+type WorkCardSelection = { group: string; card: string; revision: number };
+type Interaction = { id: string; resume?: string; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; answer?: true | string[]; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; text?: string; revision?: number }; input?: Pick<InputEvent, "text" | "images"> };
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
 const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
@@ -45,62 +57,82 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
 	let followed: string | undefined, promptBeforeDialog = false, prompt: ReturnType<typeof pairPrompt> | undefined;
+	let firstCards: { state: State; key: string } | undefined;
+	const learningKey = () => JSON.stringify([ctx?.cwd, shell.generation, shell.subject, ctx && shell.work(ctx.cwd).origin?.contextId, shell.selection]);
 	let restoreChat: (() => void) | undefined, theme: ReturnType<typeof pairTheme> | undefined;
 	let selection: ReturnType<typeof boundSelection> | undefined;
 	let rendered: { key: unknown[]; lines: string[] } | undefined, questionStatus = false, presentedAsk: Ask | undefined;
 	const native = () => s.place === "talk" && !!s.nativeChat;
 	const composing = () => s.prompt && !s.error && !s.modal;
 	const textInputs = new Map<AbortController, Modal | undefined>();
-	async function readText(next: ExtensionContext, label: string, signal?: AbortSignal) {
+	async function readText(next: ExtensionContext, label: string, signal?: AbortSignal, initial?: string) {
 		const controller = new AbortController(), state = s, generation = shell.generation;
 		const cancelled = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
 		textInputs.set(controller, s.modal);
-		try { const value = await textDialog(next, label, cancelled, () => Math.max(3, last.h - 5)); return !cancelled.aborted && s === state && generation === shell.generation ? value : undefined; }
+		try { const value = await textDialog(next, label, cancelled, () => Math.max(3, last.h - 5), initial); return !cancelled.aborted && s === state && generation === shell.generation ? value : undefined; }
 		finally { textInputs.delete(controller); }
 	}
 	const rows = () => chatRows(tui!, ctx!.ui.getEditorText(), prompt?.height(), native() && shell.on ? 3 : 0);
 	let focusConnection: typeof shell.editor.connection | undefined, reportedNavigation: boolean | undefined, enterAfter = 0;
-	const c = (width = last.w): Ctx => ({ redraw, p: painter(ctx!.ui.theme, !s.modal && !s.error), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
-	function redraw() { return store.painting(redrawFrame); }
+	const c = (width = last.w): Ctx => ({ redraw, switchForeignWork(workId, projectId) {
+		const view = c(), item = subjectOf(view);
+		if (!foreignWork(view) || s.previewProject?.projectId !== projectId || item?.kind !== "work" || item.id !== workId) throw new Error("The selected Work changed. Choose it again.");
+		openForeignWork(item);
+	}, repaint, p: painter(ctx!.ui.theme, !s.modal && !s.error, pageColour(s.place)), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
+	function redraw() {
+		try { return store.painting(redrawFrame); }
+		catch (error) { failed(error, false); try { tui?.requestRender(); } catch { /* Retired terminal. */ } }
+	}
+	/** Like Pi's ScrollView, wheel/scrollbar input only changes geometry and queues paint.
+	 * Saved-data validation belongs to the coalesced frame, not every wheel packet. */
+	let reviewCheckPending = false;
+	function repaint() { rendered = undefined; reviewCheckPending = true; tui?.requestRender(); }
+	function validateReviews() {
+		if (s.modal?.kind === "review" && !s.modal.valid()) close(false);
+		if (s.changes && !s.changes.model.valid()) closeChanges();
+	}
 	function redrawFrame() {
 		rendered = undefined;
 		if (!tui) return;
-		if (s.modal?.kind === "review" && !s.modal.valid()) close(false);
-		if (s.changes && !s.changes.model.valid()) closeChanges();
+		validateReviews(); reviewCheckPending = false;
 		// Reveal each new question once, without replacing another interaction or discarding a draft.
 		const ask = s.ask;
 		if (shell.on && ask && ask !== presentedAsk && !foreign && !nativeInputFocused(tui) && !permissions.count && !s.modal && !s.error && !filterOf(s).typing) {
 			presentedAsk = ask;
-			// Plan task questions are already visible in their fixed, interactive dock.
-			if (!(s.place === "task" && ask.home.key === `task:${s.task}` && ownsView(c()))) {
-				s.prompt = false; s.modal = ask; s.modalSel = 0;
-				delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab;
-			}
+			s.prompt = false; s.modal = ask; s.modalSel = 0;
+			delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab;
 		}
 		if (!shell.on || foreign || s.modal || s.error || native()) selection?.reset();
 		theme?.refresh(shell.on);
 		// Keep the actionable question cue visible without hiding Pi's loader.
 		const waiting = shell.on && !foreign && !!s.ask;
-		if (waiting !== questionStatus) { questionStatus = waiting; ctx?.ui.setWorkingMessage(waiting ? "? questions · waiting for answers" : undefined); }
+		if (waiting !== questionStatus) { questionStatus = waiting; ctx?.ui.setWorkingMessage(waiting ? "? questions · Waiting for your answers" : undefined); }
 		const connection = shell.editor.connection, navigation = shell.on && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing;
 		if (connection !== focusConnection || navigation !== reportedNavigation) {
 			focusConnection = connection; reportedNavigation = navigation;
 			void connection.then(async (connected) => {
 				if (!tui || connection !== focusConnection || navigation !== reportedNavigation || !connected?.capabilities.has("pair_focus") || connected.signal.aborted) return;
 				await pairFocus(connected.send, navigation, connected.signal);
-			}).catch((error) => { if (tui && connection === focusConnection) ctx?.ui.notify(`Emacs leader unavailable: ${safeText(String(error))}`, "warning"); });
+			}).catch((error) => { if (tui && connection === focusConnection) ctx?.ui.notify(`Emacs leader unavailable: ${safeText(String(error))}`, "warning"); }).catch(failed);
 		}
 		tui.requestRender();
 	}
-	function failed(error: unknown) {
+	function failed(error: unknown, repaint = true) {
 		const text = safeText(error instanceof Error ? error.message : String(error));
 		if (!shell.on) { try { if (ctx?.hasUI && ctx.mode === "tui") void ctx.ui.select(`Pair error\n\n${text}`, ["Close"]).catch(() => {}); else ctx?.ui.notify(text, "warning"); } catch { /* Retired session. */ } return; }
-		s.error = { text: s.error ? `${s.error.text}\n\n${text}` : text, prompt: s.error?.prompt ?? s.prompt, top: 0, end: 0 };
-		s.prompt = false; redraw();
+		s.error = { text: s.error && !s.error.text.includes(text) ? `${s.error.text}\n\n${text}` : text, prompt: s.error?.prompt ?? s.prompt, top: 0, end: 0 };
+		s.prompt = false; if (repaint) redraw();
 	}
 	function dismissError() { const error = s.error; s.error = undefined; s.scrollbars.error?.dispose(); delete s.scrollbars.error; s.rects = []; s.navRects = []; if (error) s.prompt = error.prompt; redraw(); }
-	function run(action: () => unknown) { const generation = shell.generation; try { const value = action(); if (value instanceof Promise) void value.then(redraw, (error) => { if (generation === shell.generation) failed(error); }); } catch (error) { failed(error); } redraw(); }
-	function toPrompt(on: boolean) { s.prompt = on && !s.previewProject; redraw(); }
+	function run(action: () => unknown) {
+		const generation = shell.generation;
+		try {
+			const value = action();
+			if (value && typeof (value as PromiseLike<unknown>).then === "function") void Promise.resolve(value).then(() => { if (generation === shell.generation) redraw(); }).catch((error) => { if (generation === shell.generation) failed(error); });
+		} catch (error) { failed(error); }
+		redraw();
+	}
+	function toPrompt(on: boolean) { s.prompt = on && (!s.previewProject || !!foreignWork(c())); redraw(); }
 	function close(restore = true) {
 		const modal = s.modal;
 		s.scrollbars.modal?.dispose(); delete s.scrollbars.modal;
@@ -113,13 +145,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		} else if (restore && modal?.kind === "options") s.prompt = modal.prompt;
 	}
 	function go(place: Place, resume = false, preserveScroll = false) {
+		firstCards = undefined; // Navigation cancels following a not-yet-written first step.
 		selection?.reset();
 		if (place === "options") {
 			const modal: Extract<Modal, { kind: "options" }> = { kind: "options", controls: [], jumps: [], prompt: s.prompt, top: s.scroll["options:main"] ?? 0 };
 			s.sel.options = "who:0"; askModal(modal); s.scroll.modal = modal.top; toPrompt(false); return;
 		}
 		if (place === "task" && !s.task) return;
-		s.previewProject = undefined;
+		if (place === "talk") shell.conversation.dismissFailures();
+		if (!(foreignWork(c()) && (place === "work" || place === "learn"))) s.previewProject = undefined;
 		keepCard(); close(false); hideScrollbars(s); s.chatFocus = undefined;
 		// New chat visits start at the latest message; returning from cards keeps the reading position.
 		// A task's page keeps its conversation in the side lane when wide and the main lane when narrow.
@@ -128,7 +162,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if ((place === "learn" || place === "work") && !preserveScroll) reopenCard(place);
 		if (place === "task" && !resume) { delete s.scroll["task:main"]; delete s.scroll["task:side"]; delete s.scroll["task:side:fixed"]; s.sel.task = undefined; }
 		s.place = place; s.visited[PARENT[place] ?? place] = place; s.came = undefined;
-		if ((place === "work" || place === "learn") && s.routes?.work) s.routes.work.panel = place === "learn" ? "learning" : s.workTask || !subjectOf(c())?.onPlan ? "conversation" : "tasks";
+		if ((place === "work" || place === "learn") && s.routes?.work) s.routes.work.panel = place === "learn" ? "learning" : s.workTask || !hasTaskWorkflow(c()) ? "conversation" : "tasks";
 		if ((place === "task" || place === "plan") && s.routes?.plan) s.routes.plan.taskId = place === "task" ? s.task : undefined;
 		if (place === "talk" && !resume) { delete s.scroll["talk:main"]; s.sel.talk = undefined; }
 		followCard(); redraw();
@@ -145,9 +179,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function askModal(modal: Modal) {
 		if (modal.kind === "ask") { presentedAsk = modal; s.prompt = false; }
 		const options = s.modal?.kind === "options" ? s.modal : s.modal?.returnOptions;
-		close(false); modal.returnOptions = options; s.modal = modal; s.modalSel = 0; delete s.scroll.modal; redraw();
+		close(false); modal.returnOptions = options; s.modal = modal; s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0; delete s.scroll.modal; redraw();
 	}
-	const home = () => s.previewProject ? TALK : homeOf(atPage({ s, ctx: ctx!, shell }));
+	const home = () => s.previewProject && !foreignWork(c()) ? TALK : homeOf(atPage({ s, ctx: ctx!, shell }));
 	/** The prompt's border redraws with every keystroke; like a frame, it reads the saved workspace once. */
 	const promptDock = (): PromptDock => store.painting(dock);
 	function dock(): PromptDock {
@@ -163,6 +197,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	/** Typing on a narrow Learning page shows the conversation it was sent to; Show cards goes back. */
 	function sent(target: Home, typed = false) {
 		if (!shell.on) return;
+		if (s.place === "learn" && !s.lesson?.step && target.key === "learn" && ownsView(c())
+			&& (!target.subject || target.subject === shell.subject) && (!target.contextId || target.contextId === shell.work(ctx!.cwd).origin?.contextId)) {
+			const work = shell.work(ctx!.cwd), step = currentStep(journeyFor(work, shell.selectedTask(ctx!.cwd)?.id));
+			if (!step || !cardsOf(work, step).length) firstCards = { state: s, key: learningKey() };
+		}
 		if (typed && (target.place === "learn" && s.place === "learn" || ["plan", "task"].includes(s.place) && ["plan", "task"].includes(target.place))) fold("talk", true);
 		if (target.key === "talk" && s.place !== "talk") { const from = s.place; go("talk"); s.came = from; }
 		redraw();
@@ -171,19 +210,26 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function dispatch(text: string, target = home(), purpose?: Parameters<Shell["dispatch"]>[3], scope?: Parameters<Shell["dispatch"]>[4], label?: string) {
 		shell.dispatch(ctx!, text, target, purpose, scope, label); sent(target);
 	}
-	function ready() {
-		s.workTask = undefined; s.listing.work = false; go("work"); toPrompt(false); enterAfter = Date.now() + 500;
+	function ready(focusPrompt = false) {
+		s.workTask = undefined; s.listing.work = false; go("work"); toPrompt(focusPrompt); enterAfter = Date.now() + 500;
 		const next = nextUp(c()); s.sel.work = next ? `next:${next.action}` : undefined; // Enter does the next thing once the guard passes.
 	}
 	/** Opening the task list starts on its topmost box; coming Back from a task lands on that task's card. */
 	function workOverview(back = false) {
-		s.workTask = undefined; s.workCards = undefined; s.inPanel = false; s.sel.work = back && shell.selection ? `work-task:${shell.selection}` : undefined;
+		const selected = s.browseTask?.id ?? shell.selection;
+		s.workTask = undefined; s.browseTask = undefined; s.workCards = undefined; s.inPanel = false; s.sel.work = back && selected ? `work-task:${selected}` : undefined;
 		go("work"); s.reveal = true; toPrompt(false);
 	}
 	async function openWorkTask(id: string) {
-		if (!ownsView(c())) throw new Error("Open this Work in its own session before selecting its working context.");
+		if (!ownsView(c())) {
+			const entry = subjectOf(c()), state = viewSnapshot(c());
+			if (!entry || entry.kind !== "work" || !state || !findTask(store.presentationTasks(state, entry.id), id)) throw new Error("Choose an existing task in this Work first.");
+			s.browseTask = { workId: entry.id, id }; s.workTask = true; s.sel.work = s.sel.learn = undefined; s.lesson = undefined; s.workCards = undefined; s.inPanel = false;
+			s.listing.work = s.listing.learn = false;
+			go(state.works[entry.id].profile.learning.enabled && focusOf(presentWork(c()), id)?.focus !== "build" ? "learn" : "work"); toPrompt(false); return;
+		}
 		const cwd = ctx!.cwd, entry = shell.entry(cwd);
-		if (entry?.kind !== "work" || !entry.onPlan || !findTask(shell.load(cwd), id)) throw new Error("Choose an existing task in linked Work first.");
+		if (entry?.kind !== "work" || !findTask(shell.load(cwd), id)) throw new Error("Choose an existing task in this Work first.");
 		await shell.selectTask(ctx!, id); setWorkRoute(store.entryOf(cwd, entry.id)!); s.workTask = true; s.sel.work = s.sel.learn = undefined; s.lesson = undefined; s.workCards = undefined; s.inPanel = false;
 		s.listing.work = s.listing.learn = false;
 		// Learning Work opens its tasks in Learning, so prompts teach. Selection is passive, never Start or Continue.
@@ -212,19 +258,25 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			},
 			selectPlan(plan) { revisions.set(plan.id, store.planRecord(cwd, plan.id).revision); },
 			readMemory() { currentSession(); return memory.snapshot(); },
-			async done(draft, plan, enableMemory) {
+			async done(draft, plan, enableMemory, session) {
 				if (saved) {
 					await shell.runtime(cwd).controlWork({ workId: saved.id, revision: saved.revision }, { title: draft.title, intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals }, currentSession);
 					if (shell.generation !== generation) return;
 					close(); go(before.place); toPrompt(before.prompt); sync(ctx!); return;
 				}
 				const idle = () => { currentSession(); if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error("Finish or stop the model and queued requests before creating another Work."); };
-				if (enableMemory) memory.setEnabled(enableMemory, true, () => { idle(); return s.modal === modal; });
+				if (enableMemory) await memory.setEnabled(enableMemory, true, () => { idle(); return s.modal === modal; });
 				const created = await createWork(cwd, draft.title, { intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals, ...(plan ? { plan: { planId: plan.id, revision: revisions.get(plan.id)! } } : {}) }, idle);
 				if (shell.generation !== generation) return;
-				close();
-				if (owner && owner !== created.id) { toPrompt(false); session(created.id, false, false, true); return; }
-				startItem(created, "work"); ready();
+				close(); pick(created); // A cancelled or failed activation leaves the saved Work available to open later.
+				if (session === "new") {
+					pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: created.id, created: true })}`, { expandPromptTemplates: true });
+					return;
+				}
+				try {
+					await shell.retarget(ctx!, created.id);
+					await startCreatedWork(created);
+				} catch (error) { failed(error); }
 			},
 			cancel() { close(); toPrompt(before.prompt); },
 		};
@@ -232,14 +284,18 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function setWorkRoute(item: store.Entry) {
 		const record = store.workRecord(ctx!.cwd, item.id);
-		(s.routes ??= {}).work = { kind: "work", workId: record.id, contextId: record.selectedContextId, panel: record.planId ? "tasks" : "conversation" };
+		(s.routes ??= {}).work = { kind: "work", workId: record.id, contextId: record.selectedContextId, panel: record.planId || record.outline?.length || record.profile.learning.enabled ? "tasks" : "conversation" };
 	}
 	function startItem(item: store.Entry, from?: Place) {
-		shell.select(ctx!, item.id); s.workTask = undefined; s.listing = {}; s.visited = {}; s.sel = {}; s.scroll = {}; s.routes = {};
+		shell.select(ctx!, item.id); s.lessonSubmission = undefined; s.workTask = undefined; s.listing = {}; s.visited = {}; s.sel = {}; s.scroll = {}; s.routes = {};
 		if (item.kind === "work") setWorkRoute(item); else s.routes.plan = { kind: "plan", planId: item.id };
 		go(from && fits(from, item) ? from : item.kind === "work" ? "work" : "plan"); sync(ctx!);
 	}
-	function session(id: string, last = false, start = false, ready = false, view?: "plan", outline = false) { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id, last, start, ready, view, ...(outline ? { outline } : {}) })}`, { expandPromptTemplates: true }); }
+	/** Only completed creation starts route setup; opening/restoring existing Work stays passive. */
+	async function startCreatedWork(item: store.Entry) {
+		startItem(item); ready(true);
+		if (store.workRecord(ctx!.cwd, item.id).profile.learning.enabled) await work("Set up learning");
+	}
 	function offerClosePlan(chosen?: string) {
 		const cwd = ctx!.cwd, generation = shell.generation, state = store.snapshot(cwd), subject = shell.subject;
 		const planId = chosen ?? (subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId)), plan = planId && state?.plans[planId];
@@ -278,32 +334,203 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				go("home"); sync(ctx!);
 			}]] });
 	}
-	/** A session holds one Plan or Work. Picking it again, or the Plan the open Work follows, just
-	 * shows it; a session without one opens the pick in place; anything else opens in a new Pi
-	 * session, where Pair's saved data carries on. Opening never starts a model turn. */
+	/** Browsing changes presentation only, even while another item is working. */
 	function pick(item: store.Entry, _from?: Place) {
 		const active = store.activeProject(ctx!.cwd);
 		if (item.project && item.project.id !== active?.projectId) {
 			const latest = store.projectEntries(ctx!.cwd, item.project.id).find((entry) => entry.id === item.id && entry.kind === item.kind);
 			if (!latest) throw new Error("This item is no longer available in that project.");
-			close(); go(item.kind === "plan" ? "plan" : "work", true); s.previewProject = { projectId: item.project.id, entryId: item.id, kind: item.kind }; s.prompt = false; s.sel[s.place] = undefined; redraw(); return;
+			close(); s.previewProject = undefined; go(item.kind === "plan" ? "plan" : "work", true);
+			s.previewProject = { projectId: item.project.id, entryId: item.id, kind: item.kind }; s.workTask = undefined; s.browseTask = undefined; s.lesson = undefined; s.workCards = undefined;
+			if (item.kind === "work") {
+				const record = store.projectPresentation(ctx!.cwd, item.project.id)?.works[item.id];
+				if (!record) throw new Error("This Work is no longer available in that project.");
+				(s.routes ??= {}).work = { kind: "work", workId: record.id, contextId: record.selectedContextId, panel: record.planId || record.outline?.length || record.profile.learning.enabled ? "tasks" : "conversation" };
+				s.listing.work = s.listing.learn = false;
+			}
+			s.prompt = false; s.sel[s.place] = undefined; redraw(); return;
 		}
 		const latest = store.entryOf(ctx!.cwd, item.id);
 		if (!latest || latest.kind !== item.kind) throw new Error("This item is no longer here.");
-		const owner = shell.subject ? shell.entry(ctx!.cwd) : undefined;
-		if (latest.id !== owner?.id && !(latest.kind === "plan" && owner?.planId === latest.id)) { close(); return openItem(latest); }
-		close(); s.routes ??= {}; s.workTask = undefined;
+		close(); s.previewProject = undefined; s.routes ??= {}; s.workTask = undefined; s.browseTask = undefined; s.lesson = undefined; s.workCards = undefined;
 		const place = latest.kind === "plan" ? "plan" : "work";
 		if (latest.kind === "plan") { s.routes.plan = { kind: "plan", planId: latest.id }; s.task = undefined; }
 		else setWorkRoute(latest);
 		s.listing[place] = false; s.sel[place] = undefined; go(place, true, true); toPrompt(false);
 	}
-	function openItem(item: store.Entry) {
+	/** A saved card selection is display intent, never a captured lesson or source grant. */
+	function learningSelection(): LearningSelection | undefined {
+		if (s.place !== "learn" || !s.lesson?.step) return undefined;
+		const selected = lessonOf(ownsView(c()) ? c() : presentWork(c()));
+		if (!selected.journey || !selected.step || s.lesson.card && !selected.card) throw new Error("The learning card changed. Choose it again.");
+		return { ...(selected.task ? { task: selected.task } : {}), step: selected.step.id, ...(selected.card ? { card: selected.card.id } : {}), pathRevision: selected.journey.revision };
+	}
+	/** A Work card selection is also display intent; the saved card is checked again after activation. */
+	function workCardSelection(): WorkCardSelection | undefined {
+		if (s.place !== "work" || !s.workCards) return undefined;
+		const view = ownsView(c()) ? c() : presentWork(c()), item = subjectOf(c());
+		const group = groupsOf(view).find((entry) => entry.id === s.workCards!.group);
+		const card = group?.cards.find((entry) => entry.id === s.workCards!.card);
+		const record = item?.kind === "work" ? viewSnapshot(c())?.works[item.id] : undefined;
+		if (!group || !card || !record) throw new Error("The Work card changed. Choose it again.");
+		return { group: group.id, card: card.id, revision: record.revision };
+	}
+	async function activateItem(request: Interaction) {
+		const item = store.entryOf(ctx!.cwd, request.id);
+		if (!item || shell.subject !== item.id) throw new Error("The selected Plan/Work changed. Choose it again.");
+		if (item.kind === "work" && request.contextId && store.workRecord(ctx!.cwd, item.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
+		if (request.workCard && (item.kind !== "work" || request.place !== "work" || store.workRecord(ctx!.cwd, item.id).revision !== request.workCard.revision)) throw new Error("The Work card changed. Choose it again.");
+		if (request.action?.label === "Adjust learning" && (item.kind !== "work" || request.action.revision !== store.workRecord(ctx!.cwd, item.id).revision)) throw new Error("The Work changed; choose Adjust learning again.");
+		if (item.kind === "work" && request.task) await shell.selectTask(ctx!, request.task);
+		s.browseTask = undefined; startItem(item);
+		if (item.kind === "work") {
+			s.workCards = undefined;
+			if (request.workCard) {
+				const group = groupsOf(c()).find((entry) => entry.id === request.workCard!.group);
+				if (!group?.cards.some((entry) => entry.id === request.workCard!.card)) throw new Error("The Work card changed. Choose it again.");
+				s.workCards = { group: group.id, card: request.workCard.card };
+			}
+		}
+		if (item.kind === "work" && request.place === "learn") {
+			s.lesson = undefined;
+			if (request.lesson) {
+				const task = shell.selectedTask(ctx!.cwd)?.id, journey = journeyFor(shell.work(ctx!.cwd), task), selected = request.lesson;
+				const step = journey?.steps.find((entry) => entry.id === selected.step);
+				if (task !== selected.task || journey?.revision !== selected.pathRevision || !step || selected.card && !cardsOf(shell.work(ctx!.cwd), step).some((card) => card.id === selected.card)) throw new Error("The learning card changed. Choose it again.");
+				s.lesson = { ...(task ? { task } : {}), step: step.id, ...(selected.card ? { card: selected.card } : {}) };
+			}
+		}
+		if (item.kind === "plan" && request.place === "task" && request.task) { s.task = request.task; go("task"); }
+		if (item.kind === "work") {
+			if (request.input || request.action && (request.task || request.place === "learn")) { s.workTask = true; go(request.place === "learn" ? "learn" : "work"); }
+			else ready();
+		}
+		toPrompt(false);
+		if (request.action?.kind === "work-card") {
+			const step = cardsView(c(), nav)?.step;
+			if (!request.workCard || request.action.label !== "Check my changes" || !step?.labels.includes(request.action.label) || step.disabled?.includes(request.action.label)) throw new Error("The Work card action changed. Choose it again.");
+			return workCard(request.action.label, request.workCard.card);
+		}
+		if (request.action?.kind === "lesson-choice") return chooseLesson(request.action.label || undefined);
+		if (request.action?.kind === "learning") {
+			const step = lessonView(c(), nav).step;
+			if (!step.labels.includes(request.action.label) || step.disabled?.includes(request.action.label)) throw new Error("The learning action changed. Choose it again.");
+			return step.act(request.action.label);
+		}
+		if (request.action?.kind === "work") {
+			const label = request.action.label;
+			const route = routeState(c());
+			const routeAction = route && item.open && !route.working && (label === "Set up learning" && route.route?.status !== "accepted" || label === "Ask again" && route.route?.status === "draft" || label === "Adjust learning" && !!request.action.text?.trim());
+			if (!workActions(c()).includes(label) && nextUp(c())?.action !== label && !routeAction) throw new Error("The Work action changed. Choose it again.");
+			return work(label, request.action.text);
+		}
+		if (request.answer) return requestAnswer(request.answer === true ? undefined : request.answer);
+		if (request.outline) outline();
+		if (request.input) {
+			const { text, images } = request.input;
+			// Bind before sending: another extension may await input while the user browses elsewhere.
+			return shell.newRun(ctx!.cwd, text, home()).then((run) => {
+				shell.nextInput = run;
+				pi.sendUserMessage(images?.length ? [{ type: "text", text }, ...images] : text);
+			});
+		}
+	}
+	function openItem(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action"> = {}) {
+		if (foreignWork(c())) return openForeignWork(item, intent);
 		const latest = store.entryOf(ctx!.cwd, item.id);
 		if (!latest) throw new Error("This item is no longer here.");
-		if (workBusy(c())) throw new Error("Finish or stop the model and queued requests before opening another session.");
-		if (!shell.subject || shell.subject === latest.id) { startItem(latest); toPrompt(false); }
-		else session(latest.id, false, latest.kind === "plan", latest.kind === "work"); // A Plan opens on its page, a Work on its tasks.
+		const route = routeOf(c());
+		const contextId = latest.kind === "work" ? route?.kind === "work" && route.workId === latest.id ? route.contextId : store.workRecord(ctx!.cwd, latest.id).selectedContextId : undefined;
+		if (contextId && store.workRecord(ctx!.cwd, latest.id).selectedContextId !== contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
+		const lesson = learningSelection(), selectedCard = workCardSelection();
+		const request: Interaction = { id: latest.id, place: s.place, ...(s.place === "task" ? { task: s.task } : s.browseTask?.workId === latest.id ? { task: s.browseTask.id } : {}), ...(contextId ? { contextId } : {}), ...(lesson ? { lesson } : {}), ...(selectedCard ? { workCard: selectedCard } : {}), ...intent };
+		if (shell.subject === latest.id) {
+			const current = ctx!, generation = shell.generation;
+			void activateItem(request).catch((error) => {
+				if (intent.input && ctx === current && shell.generation === generation && shell.subject === request.id && !current.ui.getEditorText()) { current.ui.setEditorText(intent.input.text); s.prompt = true; }
+				failed(error);
+			});
+			return;
+		}
+		shell.requireIdle(ctx!);
+		const current = ctx!, state = s, generation = shell.generation, owner = shell.subject, draft = intent.input?.text, place = s.place;
+		let chosen = false, acceptedGeneration: number | undefined;
+		const restoreDraft = () => {
+			if (draft === undefined || ctx !== current || shell.generation !== generation && (shell.generation !== acceptedGeneration || shell.subject !== request.id)) return;
+			if (!current.ui.getEditorText()) current.ui.setEditorText(draft);
+			// Return to the native prompt only if this is still the same view and no other dialog owns focus.
+			if (s === state && s.place === place && subjectOf(c())?.id === request.id && !s.modal && !foreign) s.prompt = true;
+		};
+		let previous: SessionReference | undefined;
+		const confirm = (choice: "current" | "new" | "previous") => {
+			chosen = true;
+			void (async () => {
+				if (ctx !== current || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The session changed during confirmation. Choose the item again.");
+				shell.requireIdle(current);
+				const target = store.entryOf(current.cwd, request.id);
+				if (!target) throw new Error("This item is no longer here.");
+				if (request.contextId && store.workRecord(current.cwd, request.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
+				if (choice === "previous") {
+					if (!previous || !await sessionAvailable(current.cwd, previous)) throw new Error("The previous Pi session is no longer available. Choose Current or New instead.");
+					pi.sendUserMessage(`/pair:start --resume ${JSON.stringify({ session: previous, interaction: request })}`, { expandPromptTemplates: true }); return;
+				}
+				if (choice === "new") { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: request.id, interaction: request })}`, { expandPromptTemplates: true }); return; }
+				await shell.retarget(current, request.id);
+				acceptedGeneration = shell.generation;
+				await activateItem(request);
+			})().catch((error) => { try { restoreDraft(); } finally { failed(error); } }).catch(failed);
+		};
+		const discovery = new AbortController();
+		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Which Pi session?", text: `Work on ${store.displayTitle(latest)} using the current Pi conversation, a new session, or its previous session when available.\nBrowsing has not changed the current session or sent a request.`,
+			options: [["Keep current session", () => confirm("current")], ["Start new session", () => confirm("new")], ["Resume previous session", () => confirm("previous")], ["Cancel", () => {}]], disabled: ["Resume previous session"],
+			close: () => { discovery.abort(); queueMicrotask(() => run(() => { if (!chosen) restoreDraft(); })); } };
+		askModal(chooser); toPrompt(false);
+		void previousSession(current, { kind: latest.kind, id: latest.id }, store.lastSession(current.cwd, latest), discovery.signal).then((session) => {
+			if (ctx !== current || s !== state || s.modal !== chooser || shell.generation !== generation || chosen) return;
+			previous = session;
+			// Keep option positions stable while discovery finishes (especially Cancel).
+			chooser.disabled = previous ? [] : ["Resume previous session"];
+			chooser.text += previous ? `\nPrevious session last used: ${previous.usedAt}` : "\nNo other resumable session is available for this item.";
+			redraw();
+		}).catch((error) => { if (ctx === current && s.modal === chooser) failed(error); });
+	}
+	/** A foreign Work can be browsed, but interaction first switches the project. */
+	function openForeignWork(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action"> = {}) {
+		const current = ctx!, preview = s.previewProject, state = s, generation = shell.generation, owner = shell.subject, mark = { activity: activity(), generation };
+		if (!preview || preview.kind !== "work" || preview.entryId !== item.id) throw new Error("Choose a Work in that project first.");
+		const project = store.globalProjects(current.cwd).find((entry) => entry.id === preview.projectId);
+		if (!project || !store.projectPresentation(current.cwd, preview.projectId)?.works[item.id]) throw new Error("This Work or project is no longer available.");
+		shell.requireIdle(current);
+		const wasPrompt = s.prompt, submitted = intent.input?.text;
+		let chosen = false, cleared: string | undefined;
+		const restore = () => {
+			if (ctx !== current || shell.generation !== generation) return;
+			const draft = cleared ?? submitted;
+			if (draft !== undefined && !current.ui.getEditorText()) current.ui.setEditorText(draft);
+			if (s === state && s.previewProject === preview && !s.modal && !foreign && (wasPrompt || submitted !== undefined)) s.prompt = true;
+		};
+		const confirm = () => {
+			chosen = true;
+			void (async () => {
+				if (ctx !== current || shell.generation !== generation || shell.subject !== owner || s !== state || s.previewProject !== preview) throw new Error("The view changed. Choose the Work again.");
+				if (!store.projectPresentation(current.cwd, preview.projectId)?.works[item.id]) throw new Error("This Work is no longer available.");
+				cleared = current.ui.getEditorText() || submitted;
+				if (current.ui.getEditorText()) current.ui.setEditorText("");
+				await switchProject(current, project, mark);
+			})().catch((error) => { try { restore(); } finally { failed(error); } }).catch(failed);
+		};
+		askModal({ kind: "choice", title: "Switch project?", text: `Current: ${current.cwd}\nDestination: ${project.root}\n\nPair and the current Pi session will stop, then Pair will restart there. Your prompt or action will not be carried over; type it or repeat it after switching.`,
+			options: [["Switch project", confirm], ["Cancel", () => {}]], close: () => { queueMicrotask(() => run(() => { if (!chosen) restore(); })); } });
+		toPrompt(false);
+	}
+	/** Called before input admission: a preview cannot silently send into Pi or the old owner. */
+	function interact(input: Pick<InputEvent, "text" | "images">): boolean {
+		if (!shell.on || s.previewProject && !foreignWork(c()) || input.text.trimStart().startsWith("/") || !["plan", "task", "work", "learn"].includes(s.place) || s.listing[s.place] || ownsView(c())) return false;
+		const item = subjectOf(c());
+		if (!item) { if (foreignWork(c())) { if (!ctx!.ui.getEditorText()) ctx!.ui.setEditorText(input.text); s.prompt = true; failed(new Error("This Work is no longer available. Choose it again.")); return true; } return false; }
+		try { openItem(item, { input: structuredClone(input) }); }
+		catch (error) { if (!ctx!.ui.getEditorText()) ctx!.ui.setEditorText(input.text); s.prompt = true; failed(error); }
+		return true;
 	}
 	/** A new Plan's first request: Pair outlines its tasks from what the user wrote, while the Plan's page shows them arrive. */
 	function outline() { dispatch("Outline the tasks for this plan from what I want to work on.", home(), undefined, undefined, "Outline tasks"); }
@@ -311,12 +538,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!tui || !ctx) return;
 		const goal = textEditor(tui, ctx.ui.theme);
 		askModal({ kind: "form", name: textEditor(tui, ctx.ui.theme), goal, field: 0, error: "", done: (name, text) => {
-			// Another item's session opens the Plan in its own Pi session, which needs the model idle.
+			// Outlining is the first interaction; the user chooses which session should perform it.
 			if (shell.subject && workBusy(c())) throw new Error("Finish or stop the model and queued requests before starting a new plan.");
 			return (async () => {
-				const item = await createPlan(ctx!.cwd, name, text); close();
-				if (shell.subject) return session(item.id, false, true, false, undefined, true);
-				startItem(item, "plan"); outline();
+				const current = ctx!, generation = shell.generation, modal = s.modal;
+				const item = await createPlan(current.cwd, name, text);
+				if (ctx !== current || shell.generation !== generation || s.modal !== modal) return;
+				close(); pick(item); openItem(item, { outline: true });
 			})();
 		} });
 	}
@@ -324,8 +552,20 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 
 	const actionHost: PageActionHost = { get ctx() { return ctx!; }, get state() { return s; }, shell, c, home, dispatch, askModal, close, go, toPrompt, redraw, failed };
 	const { answer, approve } = createPlanActions(actionHost);
-	const { reviews, review, closeChanges } = createReviewActions(actionHost);
-	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, back, workOverview, openWorkTask, visit, review, reviews });
+	function requestAnswer(ids?: string[]) {
+		const item = subjectOf(c());
+		if (s.previewProject || !item || item.kind !== "plan" || item.used || !item.open) return;
+		const task = findTask(store.loadPlan(ctx!.cwd, item.id), s.task ?? "");
+		if (!task || task.done || !task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id)))) return;
+		if (!ownsView(c())) return openItem(item, { answer: ids ?? true });
+		return answer(ids);
+	}
+	const { reviews, review, refreshChanges, closeChanges } = createReviewActions(actionHost);
+	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, back, workOverview, openWorkTask, visit, review, async stopWork(id) {
+		if (shell.subject !== id) throw new Error("Only the current Work can be stopped.");
+		await shell.retarget(ctx!);
+		closeChanges(); s = fresh(); go("home"); sync(ctx!);
+	} });
 	/** A card reopens where it was left, unless Pair's width changed since; a narrow card showing only its conversation has no reading place to keep. */
 	const openCardOf = (place: Place) => place === "learn" ? s.lesson?.step ? s.lesson.card : undefined : place === "work" ? s.workCards?.card : undefined;
 	function keepCard() {
@@ -336,27 +576,49 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	/** Learning opens the path, or a step on one of its cards: the first not read or still to do, unless one is named.
 	 * The page starts on that card in the step's card list, its conversation at its end. */
 	function openLesson(step?: string, card?: string) {
-		const cwd = ctx!.cwd, task = shell.selectedTask(cwd)?.id, before = s.lesson?.step;
+		firstCards = undefined; // Explicit browsing always wins over following a newly-created first step.
+		const cwd = ctx!.cwd, owned = ownsView(c()), view = owned ? c() : presentWork(c()), task = view.shell.selectedTask(cwd)?.id, before = s.lesson?.step;
 		if (step && !card) {
-			const work = shell.work(cwd), journey = work.lesson && journeyFor(work, task), at = journey ? journey.steps.findIndex((item) => item.id === step) : -1;
-			if (at >= 0) card = startCard(c(), cardsOf(work, journey!.steps[at]), at < journey!.position)?.id;
+			const work = view.shell.work(cwd), journey = work.lesson && journeyFor(work, task), at = journey ? journey.steps.findIndex((item) => item.id === step) : -1;
+			if (at >= 0) card = startCard(view, cardsOf(work, journey!.steps[at]), at < journey!.position)?.id;
 		}
 		keepCard(); s.lesson = step ? { task, step, ...(card ? { card } : {}) } : undefined;
-		if (card) shell.markRead(cwd, [card]);
+		if (card && owned) shell.markRead(cwd, [card]);
 		s.sel.learn = undefined; s.chatFocus = undefined; s.reveal = false;
 		for (const lane of ["main", "side"]) { delete s.scroll[`learn:${lane}`]; delete s.scroll[`learn:${lane}:end`]; delete s.chatMessage?.[`learn:${lane}`]; }
 		if (step !== before) delete s.scroll["learn:rail"];
 		reopenCard("learn");
 		if (s.place !== "learn") go("learn"); else redraw();
 	}
+	/** An inline answer captures authority only after its Work/task is active, never while browsing. */
+	function chooseLesson(choice?: string) {
+		if (!ownsView(c())) {
+			const item = subjectOf(c());
+			if (item?.kind === "work") openItem(item, { action: { kind: "lesson-choice", label: choice ?? "" } });
+			return;
+		}
+		const { journey, step, card, task } = lessonOf(c());
+		if (!step?.check || step.check.attempt || card?.kind !== "question" || step !== currentStep(journey) || s.lessonSubmission || !shell.lessonOpen(ctx!.cwd, shell.subject, task)) return;
+		shell.requireIdle(ctx!);
+		if (!panels(c()).card) fold("talk");
+		s.chatFocus = undefined; s.sel.learn = `qopt:${choice ?? step.check.options[0].id}`; s.reveal = true;
+		if (!choice) { redraw(); return; }
+		if (!step.check.options.some((option) => option.id === choice)) throw new Error("The question choices changed. Choose again.");
+		const target = shell.lessonTarget(ctx!.cwd, journey!.revision, step.id, step.check.id), submission = { question: step.check.id, choice };
+		s.lessonSubmission = submission; redraw();
+		return shell.submitLessonAnswer(ctx!, target, choice).finally(() => {
+			if (s.lessonSubmission === submission) s.lessonSubmission = undefined;
+			redraw();
+		});
+	}
 	/** Work opens a request's cards like a Learning step: on the card named, else the first still to do, else the first. */
 	function openCards(group: string, card?: string) {
-		const cwd = ctx!.cwd, found = groupsOf(c()).find((item) => item.id === group);
+		const cwd = ctx!.cwd, owned = ownsView(c()), view = owned ? c() : presentWork(c()), found = groupsOf(view).find((item) => item.id === group);
 		if (!found) return;
 		const before = s.workCards?.group;
 		card ??= (found.cards.find((item) => !item.done) ?? found.cards[0])?.id;
 		keepCard(); s.workCards = { group, ...(card ? { card } : {}) }; s.inPanel = false;
-		if (card) shell.markRead(cwd, [card]);
+		if (card && owned) shell.markRead(cwd, [card]);
 		s.sel.work = card ? `wcard:${card}` : undefined; s.chatFocus = undefined; s.reveal = true;
 		for (const lane of ["main", "side"]) { delete s.scroll[`work:${lane}`]; delete s.scroll[`work:${lane}:end`]; delete s.chatMessage?.[`work:${lane}`]; }
 		if (group !== before) delete s.scroll["work:rail"];
@@ -368,7 +630,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const group = s.workCards?.group, card = s.workCards?.card;
 		keepCard(); s.workCards = undefined; s.chatFocus = undefined;
 		for (const lane of ["main", "side"]) { delete s.scroll[`work:${lane}`]; delete s.scroll[`work:${lane}:end`]; delete s.chatMessage?.[`work:${lane}`]; }
-		if (group) { s.sel.work = `cgroup:${group}${card && shell.settings(ctx!.cwd).driver === "model" ? `:${card}` : ""}`; s.inPanel = true; s.reveal = true; }
+		const view = ownsView(c()) ? c() : presentWork(c());
+		if (group) { s.sel.work = `cgroup:${group}${card && view.shell.settings(ctx!.cwd).driver === "model" ? `:${card}` : ""}`; s.inPanel = true; s.reveal = true; }
 		redraw();
 	}
 	/** [ folds or unfolds a page's left list (a step's cards, a Plan task's tasks); ] its conversation. Unfolding the list where it
@@ -429,7 +692,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		askModal({ kind: "choice", title: "Switch project", text: projects.length ? `Choose a project${query ? ` matching ${query}` : ""}.` : "No matching projects.", options });
 	}
 	const nav: Nav = {
-		go, visit, back, lesson: openLesson, cards: openCards, fold,
+		go, visit, back, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
 		switchProject(projectId) { run(() => { const project = projectId && store.globalProjects(ctx!.cwd).find((item) => item.id === projectId); if (project) confirmProject(project); else if (projectId) throw new Error("That project is no longer available."); else projectPicker(); }); },
 		chooseProject() { run(() => {
 			const active = store.activeProject(ctx!.cwd), current = active?.projectId ?? "current", items = store.globalProjects(ctx!.cwd);
@@ -445,18 +708,81 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			s.changesDescription = s.changesDescription === id ? undefined : id;
 			s.changes.passive = false; s.workPanel = true; s.inPanel = true; s.sel.work = `change:group:${id}`; s.reveal = true;
 		}); },
-		async type(label, submit) {
-			const state = s, modal = s.modal, text = await readText(ctx!, label);
+		async type(label, submit, initial) {
+			const state = s, modal = s.modal, text = await readText(ctx!, label, undefined, initial);
 			if (text !== undefined && s === state && s.modal === modal) return submit(text);
 		}, filter() { filterOf(s).typing = true; }, error: failed,
 		toggle(id) { if (!s.open.delete(id)) s.open.add(id); }, modal: askModal, close, pick, openItem, newPlan, newWork,
-		editWork() { const entry = subjectOf(c()); if (!ownsView(c())) throw new Error("Open the owning Work before editing its profile."); if (entry?.kind === "work") setupWork(entry); },
-		answer(ids) { run(() => answer(ids)); }, approve() { run(approve); }, work(action) { run(() => work(action)); }, workTask(id) { run(() => openWorkTask(id)); }, workCard(action, id) { run(() => workCard(action, id)); },
+		editWork() { run(() => {
+			const entry = (s.place === "work" || s.place === "learn") && showsItem(c()) ? subjectOf(c()) : shell.entry(ctx!.cwd);
+			if (entry?.kind !== "work") throw new Error("Choose a Work first.");
+			if (foreignWork(c())) return openForeignWork(entry);
+			return setupWork(entry);
+		}); },
+		answer(ids) { run(() => requestAnswer(ids)); }, approve() { run(approve); },
+		work(action) { run(async () => {
+			if (action === "Adjust learning") {
+				const item = subjectOf(c());
+				if (item?.kind !== "work") throw new Error("Choose a Work first.");
+				if (foreignWork(c())) return openForeignWork(item);
+				shell.requireIdle(ctx!);
+				const current = ctx!, state = s, generation = shell.generation, owner = shell.subject, record = store.workRecord(current.cwd, item.id);
+				if (!item.open || !record.profile.learning.enabled) throw new Error("Reopen the Work and turn Learning on before adjusting it.");
+				const text = (await readText(current, "What would you like to change about what you learn or write in these tasks?"))?.trim();
+				if (!text) return;
+				if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || subjectOf(c())?.id !== item.id || store.workRecord(current.cwd, item.id).revision !== record.revision) throw new Error("The Work changed; choose Adjust learning again.");
+				shell.requireIdle(current);
+				if (ownsView(c())) return work(action, text);
+				return openItem(item, { action: { kind: "work", label: action, text, revision: record.revision } });
+			}
+			if (foreignWork(c()) && ["View plan", "View task plan"].includes(action)) {
+				const preview = s.previewProject!, record = viewSnapshot(c())?.works[preview.entryId];
+				const plan = record?.planId && store.projectEntries(ctx!.cwd, preview.projectId).find((entry) => entry.kind === "plan" && entry.id === record.planId);
+				if (!plan) throw new Error("This Work's Plan is no longer available.");
+				const task = action === "View task plan" ? presentWork(c()).shell.selectedTask(ctx!.cwd)?.id : undefined;
+				pick(plan); if (task && s.previewProject?.kind === "plan") s.previewProject.taskId = task;
+				return;
+			}
+			if (ownsView(c()) || ["View plan", "View task plan"].includes(action)) return work(action);
+			if (action === "Choose task") return workOverview();
+			if (action === "More" || action === "Write first prompt") return toPrompt(true);
+			const item = subjectOf(c());
+			if (item?.kind !== "work") throw new Error("Choose a Work first.");
+			if (action === "Continue task") {
+				if (s.place === "learn" || s.place === "work" && s.workTask) return;
+				const next = nextUp(presentWork(c())); if (!next) throw new Error("Every task is done; reopen one to keep going.");
+				return openWorkTask(next.task.id);
+			}
+			if (foreignWork(c())) return openForeignWork(item);
+			if (["Set up learning", "Ask again", "Start task", "Start learning", "Continue", "Start", "Check my changes"].includes(action)) return openItem(item, { action: { kind: "work", label: action } });
+			return work(action);
+		}); },
+		learningAction(action) { run(() => {
+			if (ownsView(c())) {
+				const step = lessonView(c(), nav).step;
+				if (step.labels.includes(action) && !step.disabled?.includes(action)) return step.act(action);
+				return;
+			}
+			const item = subjectOf(c()); if (item?.kind === "work") openItem(item, { action: { kind: "learning", label: action } });
+		}); },
+		workTask(id) { run(() => openWorkTask(id)); }, workCard(action, id) { run(() => {
+			if (ownsView(c())) return workCard(action, id);
+			const item = subjectOf(c());
+			if (item?.kind !== "work") throw new Error("Choose a Work first.");
+			if (foreignWork(c())) return openForeignWork(item);
+			if (action === "Check my changes" && id === s.workCards?.card) return openItem(item, { action: { kind: "work-card", label: action } });
+			return workCard(action, id);
+		}); },
 		profile(profile: Profile, target: ProfileTarget) {
-			const cwd = ctx!.cwd, generation = shell.generation, owner = shell.subject;
-			const current = () => { if (ctx!.cwd !== cwd || generation !== shell.generation || shell.subject !== owner || !shell.active) throw new Error("The session changed; reopen Options before saving."); };
+			const cwd = ctx!.cwd, generation = shell.generation, owner = shell.subject, state = s;
+			const selected = (s.place === "work" || s.place === "learn") && showsItem(c()) ? subjectOf(c()) : undefined;
+			const current = () => {
+				if (ctx!.cwd !== cwd || generation !== shell.generation || shell.subject !== owner || !shell.active || s !== state || selected?.kind === "work" && (!showsItem(c()) || subjectOf(c())?.id !== selected.id || foreignWork(c()))) throw new Error("The Work or session changed; reopen Options before saving.");
+			};
 			run(async () => {
-				if (target.workId !== owner) throw new Error("Choose the owning Work before editing its profile.");
+				if (target.workId !== (selected?.kind === "work" ? selected.id : owner)) throw new Error("The Work changed; reopen Options before saving.");
+				if (selected?.kind === "work" && foreignWork(c())) return openForeignWork(selected);
+				current();
 				await shell.runtime(cwd).controlWork({ workId: target.workId, revision: target.revision }, { profile }, current);
 				sync(ctx!); redraw();
 			});
@@ -464,7 +790,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	};
 	function back(): boolean {
 		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); if (modal.kind === "ask") modal.cancel?.(); return true; }
-		if (s.previewProject) { if (s.previewProject.taskId) s.previewProject.taskId = undefined; else { s.previewProject = undefined; s.listing[s.place] = true; } s.sel[s.place] = undefined; redraw(); return true; }
+		if (s.previewProject && !foreignWork(c())) { if (s.previewProject.taskId) s.previewProject.taskId = undefined; else { s.previewProject = undefined; s.listing[s.place] = true; } s.sel[s.place] = undefined; redraw(); return true; }
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {
 			const { group, model } = s.changes;
 			if (model.showing) { model.hide(); s.sel.work = `change:file:${model.selected}`; }
@@ -480,11 +806,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const filter = filterOf(s);
 		if (filter.typing || listy(c()) && filter.query) { filter.query = ""; filter.typing = false; return true; }
 		if (s.place === "talk" && s.came) { const from = s.came; go(from, true); return true; }
-		if (s.place === "learn" && s.lesson?.step && ownsView(c())) {
+		if (s.place === "learn" && s.lesson?.step && subjectOf(c())?.kind === "work") {
 			const { step } = s.lesson; openLesson(); s.sel.learn = `lstep:${step}`; return true;
 		}
-		if (s.place === "work" && s.workCards && ownsView(c())) { closeCards(); return true; }
-		if ((s.place === "work" && s.workTask || s.place === "learn" && subjectOf(c())?.onPlan) && showsItem(c()) && ownsView(c())) { workOverview(true); return true; }
+		if (s.place === "work" && s.workCards && subjectOf(c())?.kind === "work") { closeCards(); return true; }
+		if ((s.place === "work" && s.workTask || s.place === "learn" && hasTaskWorkflow(c())) && showsItem(c()) && subjectOf(c())?.kind === "work") { workOverview(true); return true; }
+		if (foreignWork(c())) { s.previewProject = undefined; s.listing.work = true; s.place = "work"; s.sel.work = undefined; redraw(); return true; }
 		if (PARENT[s.place]) { go(PARENT[s.place]!); return true; }
 		if (ctx && showsItem(c())) { const item = subjectOf(c()); s.listing[s.place] = true; s.sel[s.place] = item?.id; s.reveal = true; return true; }
 		return false;
@@ -501,8 +828,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.reveal = reveal;
 	}
 	/** Message focus never enters the footer or replaces the remembered task control. */
-	/** Work's task page (conversation and card panel), or a request's cards, in a session that owns the Work. */
-	const workCardsPage = () => s.place === "work" && !!ctx && ownsView(c()) && workDetail(c()) && s.navRects.some((rect) => rect.id === "fold:talk" || rect.id.startsWith("cgroup:") || rect.id.startsWith("wcard:"));
+	/** Work's task page (conversation and card panel), or a request's cards. */
+	const workCardsPage = () => s.place === "work" && !!ctx && subjectOf(c())?.kind === "work" && workDetail(c()) && s.navRects.some((rect) => rect.id === "fold:talk" || rect.id.startsWith("cgroup:") || rect.id.startsWith("wcard:"));
 	function chatKey(data: string, dir: ReturnType<typeof arrow>): boolean {
 		// Work's card panel sits right of its conversation: → steps into the panel, ← back to the conversation.
 		if (s.place === "work" && !s.workCards && s.navRects.some((rect) => rect.lane === "side" && /^(cgroup|change):/.test(rect.id))) {
@@ -562,8 +889,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function activate(rect: Rect | undefined, expand = false) {
 		if (!rect) return;
 		if (rect.region === "modal") {
+			if (rect.id === "dropdown-menu") return;
 			if (rect.id === "list-filter" && isListModal(s.modal)) { s.modal.filter.typing = true; return; }
-			return s.modal?.kind === "review" ? rect.act?.() : choose(s, nav, Number(rect.id.slice(4)));
+			return s.modal?.kind === "review" || s.modal?.kind === "ask" && rect.act ? rect.act?.() : choose(s, nav, Number(rect.id.slice(4)));
 		}
 		if (rect.region === "place") return rect.act?.();
 		if (rect.chat) {
@@ -590,12 +918,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.userScroll = !!dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown);
 		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") scrollError((dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
 		// A foreign preview is presentation only: none of the owning session's keyboard actions apply.
-		if (s.previewProject && !modal) {
+		if (s.previewProject && !foreignWork(c()) && !modal) {
 			if (matchesKey(data, Key.escape) || data === "b") back();
 			else if (data === "h") visit("home");
 			else if (data === "p") visit("plan");
 			else if (data === "w") visit("work");
-			else if (data === "s") nav.switchProject(s.previewProject.projectId);
 			else if (dir) move(s, dir, true);
 			else if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) { const key = scrollKey(c()); scrollTo(c(), key, (s.scroll[key] ?? 0) + (matchesKey(data, Key.pageUp) ? -1 : 1) * Math.max(1, last.h - 6)); }
 			else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => s.navRects.find((rect) => !rect.mouseOnly && rect.id === s.sel[s.place])?.act?.());
@@ -615,7 +942,19 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else { const i = modal.controls.findIndex((rect) => rect.key === data); if (i >= 0) run(() => choose(s, nav, i)); }
 			if (s.modal === modal) s.modalSel = Math.max(0, modal.controls.findIndex((control) => control.id === s.sel.options));
 		}
-		else if (modal?.kind === "form") formKey(s, nav, data);
+		else if (modal?.kind === "choice" && modal.anchor) {
+			const n = modal.options.length;
+			if (matchesKey(data, Key.escape)) close();
+			else if (dir === "up" || dir === "down") s.modalSel = Math.max(0, Math.min(n - 1, s.modalSel + (dir === "up" ? -1 : 1)));
+			else if (matchesKey(data, Key.home) || matchesKey(data, Key.end)) s.modalSel = matchesKey(data, Key.home) ? 0 : n - 1;
+			else if (matchesKey(data, Key.enter) || data === " ") run(() => choose(s, nav, s.modalSel));
+			else if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
+				const controls = s.navRects.filter((rect) => rect.region === "page" && !rect.mouseOnly && rect.w > 0), at = controls.findIndex((rect) => rect.id === modal.anchor);
+				close(); const next = controls[Math.max(0, Math.min(controls.length - 1, at + (matchesKey(data, "shift+tab") ? -1 : 1)))];
+				if (next) { s.sel[s.place] = next.id; s.reveal = true; }
+			}
+		}
+		else if (modal?.kind === "form") run(() => formKey(s, nav, data));
 		else if (isListModal(modal)) {
 			if (modal.filter.typing) { const before = modal.filter.query; filterKey(modal.filter, data); if (before !== modal.filter.query) { s.modalSel = 0; s.scroll.modal = 0; s.reveal = true; } }
 			else if (matchesKey(data, Key.escape) || data === "b") { if (modal.filter.query) { modal.filter.query = ""; s.modalSel = 0; s.scroll.modal = 0; s.reveal = true; } else close(); }
@@ -629,11 +968,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (data === "i" && !modal) toPrompt(true);
 		else if (modal) {
 			const n = modalOptions(modal).length;
-			if (modal.kind === "choice" && modal.reading && (dir === "up" || dir === "down" || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown))) {
+			if (modal.kind === "choice" && modal.reading && (matchesKey(data, Key.home) || matchesKey(data, Key.end))) scrollTo(c(), "modal", matchesKey(data, Key.home) ? 0 : s.scroll["modal:end"] ?? 0);
+			else if (modal.kind === "choice" && modal.reading && (dir === "up" || dir === "down" || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown))) {
 				const by = (dir === "up" || matchesKey(data, Key.pageUp) ? -1 : 1) * (dir ? 1 : Math.max(1, (s.scroll["modal:rows"] ?? last.h - 6) - 1));
 				scrollTo(c(), "modal", (s.scroll.modal ?? 0) + by);
 			}
-			else if (modal.kind === "ask" && (data === "[" || data === "]")) { modal.tab = Math.max(0, Math.min(modal.questions.length - (modal.save ? 1 : 0), modal.tab + (data === "[" ? -1 : 1))); s.modalSel = 0; }
+			else if (modal.kind === "ask" && (data === "[" || data === "]" || !modal.save && (dir === "left" || dir === "right"))) goQuestion(s, modal, modal.tab + (data === "[" || dir === "left" ? -1 : 1));
 			else if (pageModal(data)) { /* Every modal pages only its content. */ }
 			else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && n) s.modalSel = (s.modalSel + n + (matchesKey(data, "shift+tab") ? -1 : 1)) % n;
 			else if (dir && n) {
@@ -650,7 +990,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (data === "b") back();
 		else if ((data === "f" || data === "/") && listy(c())) filter.typing = true;
 		else if (data === "k") askModal({ kind: "keys", here: s.legend });
-		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task") run(() => answer()); }
+		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task") run(() => requestAnswer()); }
+		else if (data === "e" && openActivityError(c(), nav)) { /* Visible Activity errors take precedence over the task brief. */ }
 		else if (native() && !/^[a-z0-9? ]$/.test(data) && !piKey(data)) {
 			if (dir === "up" || dir === "down") scrollNativeChat(tui, dir === "up" ? -1 : 1);
 			else if (!dir && !matchesKey(data, Key.enter) && !matchesKey(data, Key.tab)) return false;
@@ -675,7 +1016,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		else if (data === "]" && (s.place === "learn" || workCardsPage() || ["plan", "task"].includes(s.place) && showsItem(c(), "plan") && ownsView(c()))) fold("talk");
 		else if (data === "[" && (s.place === "learn" && s.lesson?.step || s.place === "work" && !!s.workCards && workCardsPage() || s.place === "task" && showsItem(c(), "plan"))) fold("cards");
+		else if (matchesKey(data, Key.tab) && !s.chatFocus && s.sel[s.place] === "now:steps") run(() => activate(s.rects.find((rect) => rect.id === "now:steps"), true));
 		else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && taskZones().length) cycleZone(matchesKey(data, "shift+tab") ? -1 : 1);
+		else if (data === " ") run(() => activate(s.rects.find((rect) => rect.dropdown && rect.id === s.sel[s.place])));
 		else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) {
 			const rect = s.chatFocus ? s.rects.find((r) => r.message && (r.lane ?? "main") === s.chatFocus && r.id === s.chatMessage?.[scrollKey(c(), s.chatFocus!)])
 				: s.rects.find((r) => r.region === "page" && !r.mouseOnly && r.id === s.sel[s.place]);
@@ -693,12 +1036,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		followCard(); redraw(); return true;
 	}
-	/** A task's page is three zones (step bar, cards, conversation); Tab and Shift+Tab move between them. */
+	/** Tab and Shift+Tab visit the task's visible panels in order, including its read-only card. */
 	function taskZones(): [string, Rect[]][] {
-		// Narrow pages stack into one chat lane, which keeps Pi's usual Tab; letter keys reach the step bar there.
-		if (!ownsView(c()) || !(workDetail(c()) || s.place === "learn" && showsItem(c())) || !s.navRects.some((rect) => rect.chat && rect.lane === "side")) return [];
-		const zones: [string, (rect: Rect) => boolean][] = [["step", (rect) => rect.id.startsWith("step:")], ["cards", (rect) => /^(lstep|card|qopt|wcard):/.test(rect.id)], ["chat", (rect) => !!rect.chat && rect.lane === "side"]];
-		return zones.map(([name, test]): [string, Rect[]] => [name, s.navRects.filter(test)]).filter(([, rects]) => rects.length);
+		if (subjectOf(c())?.kind !== "work" || !(workDetail(c()) || s.place === "learn" && showsItem(c()))) return [];
+		// Learning's card list and middle panel remain distinct even with the conversation folded.
+		// A narrow, conversation-only card still keeps normal chat keys.
+		if (s.place !== "learn" && !s.navRects.some((rect) => rect.chat && rect.lane === "side")) return [];
+		const zones: [string, (rect: Rect) => boolean][] = [["step", (rect) => rect.id.startsWith("step:")], ["cards", (rect) => /^(lstep|card|wcard):/.test(rect.id)], ["content", (rect) => !!rect.focusGutter || rect.id.startsWith("qopt:")], ["chat", (rect) => !!rect.chat && rect.lane === "side"]];
+		const visible = zones.map(([name, test]): [string, Rect[]] => [name, s.navRects.filter((rect) => rect.w > 0 && (!rect.mouseOnly || rect.chat) && test(rect))]).filter(([, rects]) => rects.length);
+		return visible.length > 1 ? visible : [];
 	}
 	function cycleZone(by: 1 | -1) {
 		const zones = taskZones(), chosen = s.sel[s.place], at = s.chatFocus ? zones.findIndex(([name]) => name === "chat") : zones.findIndex(([, rects]) => rects.some((rect) => rect.id === chosen));
@@ -783,7 +1129,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.error.top = Math.max(0, Math.min(before + by, s.error.end));
 		if (s.error.top !== before) scrollbar(c(), "error").activity();
 	}
-	function mouse(event: TuiMouseEvent) { return store.painting(() => handleMouse(event)); }
+	function mouse(event: TuiMouseEvent) {
+		try { return store.painting(() => handleMouse(event)); }
+		catch (error) { failed(error); return { handled: true }; }
+	}
 	function handleMouse(event: TuiMouseEvent) {
 		if (foreign || !shell.on) return undefined;
 		if (native() && !s.modal && !s.error && event.y >= 3 && event.y < last.h) return undefined;
@@ -806,37 +1155,58 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (!s.modal && event.type === "wheel" && !s.prompt) s.chatFocus = undefined;
 		if (s.prompt && event.type === "click") {
 			const target = hit(s.rects, event.x, event.y);
+			if (target?.id.startsWith("activity:error")) { run(() => activate(target)); return { handled: true }; }
 			toPrompt(false);
 			if (s.place !== "talk" && target?.region !== "place") return { handled: true };
 		}
 		if (event.type === "wheel") {
 			const by = event.wheelDelta ?? 0;
+			if (viewport?.scroll) {
+				// The last layout already resolved this lane, including browsed contexts.
+				// Accumulate every delta before Pi's next frame without reopening SQLite.
+				scrollTo({ s }, viewport.scroll, (s.scroll[viewport.scroll] ?? 0) + by);
+				repaint(); return { handled: true };
+			}
 			if (s.modal?.kind === "review") {
 				const m = s.modal;
 				if (m.reader) m.readerTop = Math.max(0, Math.min(m.readerEnd, m.readerTop + by));
 				else if (m.pane === "details") m.detailTop = Math.max(0, Math.min(m.detailEnd, m.detailTop + by));
 				else m.move(by);
-			} else if (s.modal) scrollTo(c(), "modal", (s.scroll.modal ?? 0) + by);
+			} else if (s.modal?.kind === "choice" && s.modal.anchor) s.modalSel = Math.max(0, Math.min(s.modal.options.length - 1, s.modalSel + Math.sign(by)));
+			else if (s.modal) scrollTo(c(), "modal", (s.scroll.modal ?? 0) + by);
 			else { const side = s.scroll[`${scrollKey(c(), "side")}:left`], lane = chat ? chat.lane ?? "main" : side !== undefined && event.x >= side ? "side" : "main", key = viewport?.scroll ?? scrollKey(c(), lane); scrollTo(c(), key, (s.scroll[key] ?? 0) + by); }
 			followCard(); redraw(); return { handled: true };
 		}
 		if (event.type !== "click" || event.button !== "left") return undefined;
 		const rect = hit(s.rects.filter((r) => !s.modal || r.region === "modal"), event.x, event.y);
+		if (s.modal?.kind === "choice" && s.modal.anchor && !rect) {
+			const anchor = s.modal.anchor, field = hit(s.rects.filter((r) => r.dropdown), event.x, event.y);
+			close(); if (field && field.id !== anchor) run(() => activate(field));
+			redraw(); return { handled: true }; // Dismiss without activating a list row underneath.
+		}
 		if (rect?.id === "modal-scroll") scrollTo(c(), "modal", Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll["modal:end"]));
 		else if (rect?.id.startsWith("scroll:")) { const key = scrollKey(c(), rect.id.slice(7)); scrollTo(c(), key, Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll[`${key}:end`])); }
 		else if (rect?.id.startsWith("field:") && s.modal?.kind === "form") s.modal.field = Number(rect.id.slice(6)) as 0 | 1;
 		else run(() => activate(rect, !!rect?.expand));
 		followCard(); redraw(); return { handled: true };
 	}
-	function render(width: number) { return store.painting(() => renderFrame(width)); }
+	function render(width: number) {
+		try { return store.painting(() => renderFrame(width)); }
+		catch (error) {
+			failed(error, false);
+			const text = s.error?.text ?? safeText(error instanceof Error ? error.message : String(error));
+			return ["Pair error", "", ...text.split("\n"), "", "Esc to dismiss / retry"].map((line) => truncateToWidth(line, width));
+		}
+	}
 	function renderFrame(width: number) {
 		if (!ctx || !tui) return [];
+		if (reviewCheckPending) { validateReviews(); reviewCheckPending = false; }
 		theme?.refresh(shell.on);
 		last = { w: width, h: rows() };
-		// Present saved changes without moving focus, opening an editor or sending a request.
-		if (shell.on && shell.active && ctx.isIdle() && !shell.runs.serving && !foreign && !s.modal && !s.error && !s.workCards && workDetail(c(width)) && ownsView(c(width))
-			&& workPanel(c(width)) && shell.settings(ctx.cwd).driver === "model") {
-			const groups = reviews(), latest = groups.findLast((group) => group.report) ?? groups.at(-1);
+		// Present each completed edit, even during execution, without moving focus or opening a diff.
+		if (shell.on && shell.active && !foreign && !s.modal && !s.error && !s.workCards && workDetail(c(width))
+			&& workPanel(c(width)) && (ownsView(c(width)) ? shell : presentWork(c(width)).shell).settings(ctx.cwd).driver === "model") {
+			const groups = reviews(), latest = groups.at(-1);
 			if (latest && s.changesSeen !== latest.id) {
 				s.changesSeen = latest.id;
 				if (!s.changes || !s.inPanel) { review(latest.id, true); delete s.scroll["work:changes"]; }
@@ -844,6 +1214,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const selected = groups.find((group) => group.id === s.changesSelected) ?? latest;
 				if (selected) review(selected.id, true);
 			}
+			refreshChanges(groups);
 		}
 		// Editor/foreign-dialog redraws don't change the underlay. Reuse its geometry
 		// while Pi owns the dialog, but still observe width/theme and external saves.
@@ -857,7 +1228,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (prior && key.length === prior.key.length && key.every((value, i) => value === prior.key[i])) return prior.lines;
 		}
 		const lines = frame(c(width), nav, last.h, native() ? nativeChatRows(tui) : undefined);
-		queueMicrotask(() => store.painting(followCard));
+		queueMicrotask(() => { try { store.painting(followCard); } catch (error) { failed(error); } });
 		rendered = key ? { key, lines } : undefined;
 		return native() && !s.modal && !s.error ? [] : lines;
 	}
@@ -866,8 +1237,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (shell.active) { reveal(); return Promise.resolve(); }
 		return start(ctx!).then(reveal);
 	}
-	function hide() { closeChanges(); if (s.modal?.kind === "review") close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.talkScroll = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { closeChanges(); if (s.modal?.kind === "review") close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function hide() { shell.conversation.dismissFailures(); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.talkScroll = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function dispose() { closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
 	permissions.changed = redraw;
 	shell.problem = failed;
@@ -885,16 +1256,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			tui = t; theme = pairTheme(next.ui);
 			const chrome = (width: number) => {
 				if (!shell.on || !native()) return [];
-				theme?.refresh(true);
-				const lines = frame(c(width), nav, Math.max(12, rows()));
-				return lines.slice(0, 3);
+				try { return store.painting(() => { theme?.refresh(true); return frame(c(width), nav, Math.max(12, rows())).slice(0, 3); }); }
+				catch (error) { failed(error, false); return [truncateToWidth(`Pair error: ${s.error?.text ?? "Unable to render"}`, width)]; }
 			};
 			restoreChat = boundChat(t, { invalidate() {}, render: chrome, handleMouse: mouse },
 				() => shell.on && !!handle && !handle.isHidden() && !native() && !foreign && !nativeInputFocused(t));
 			s.nativeChat = !!restoreChat;
 			handle = t.showOverlay({ invalidate() { rendered = undefined; invalidateConversation(s); }, render, handleMouse: mouse }, { anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
 			handle.setHidden(!shell.on);
-			restoreLayout = watchLayout(t, () => shell.on ? foreign || composing() ? "native" : "pair" : undefined);
+			restoreLayout = watchLayout(t, () => shell.on ? foreign || composing() ? "native" : "pair" : undefined,
+				(draw) => shell.on && !foreign ? store.painting(draw) : draw());
 			selection = boundSelection(t, () => shell.on && !foreign && !native() && !nativeInputFocused(t) ? s.textAreas : undefined,
 				(source, top) => {
 					rendered = undefined;
@@ -905,7 +1276,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return { invalidate() { redraw(); }, render: () => [], dispose };
 		});
 		prompt = pairPrompt(next.ui, () => !composing(), () => shell.on && !foreign, promptDock);
-		unsub = next.ui.onTerminalInput((data) => {
+		const terminalInput = (data: string) => {
 			// Raw listeners run before Pi filters releases; matchesKey also matches key-up.
 			// Leave those events to Pi without navigating or changing focus a second time.
 			if (isKeyRelease(data) || foreign || data === "\x1f") return undefined;
@@ -928,16 +1299,28 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (s.error) return input(data) ? { consume: true } : undefined;
 			// Keep Shift+Esc as an alias for terminals that already provide it.
 			if ((s.prompt && matchesKey(data, Key.escape)) || (parseKey(data) === "shift+escape" && !s.modal)) { toPrompt(false); return { consume: true }; }
+			// Browsing another project stays passive until the user starts typing.
+			if (s.prompt && !s.modal && foreignWork(c())) {
+				const key = parseKey(data);
+				const typing = data.startsWith("\x1b[200~") || !data.startsWith("\x1b") && [...data].some((ch) => ch >= " " && ch !== "\x7f")
+					|| !!key && !key.includes("ctrl+") && !key.includes("alt+") && ([...key].length === 1 || key.startsWith("shift+") && [...key.slice(6)].length === 1);
+				if (typing) { const item = subjectOf(c()); if (!item) throw new Error("This Work is no longer available."); openForeignWork(item); return { consume: true }; }
+			}
+			// A waiting question may use ? from an empty composer, never steal punctuation from a draft.
+			if (data === "?" && s.ask && !s.modal && !next.ui.getEditorText()) { askModal(s.ask); return { consume: true }; }
 			// Pi forwards to the real editor, then requests its immediate render itself.
 			if (s.prompt) return undefined;
 			return input(data) ? { consume: true } : undefined;
-		});
+		};
+		unsub = next.ui.onTerminalInput((data) => { try { return terminalInput(data); } catch (error) { failed(error); return { consume: true }; } });
+		let pulse = Date.now();
 		timer = setInterval(() => {
 			// Pi's foreground dialog/loader owns repainting; don't invalidate its static underlay.
 			if (foreign) return;
-			s.frame++;
-			if (shell.on && (shell.runs.serving?.open || shell.runs.pending.length)) redraw();
-		}, 120); timer.unref();
+			const now = Date.now(), tick = now - pulse >= 120;
+			if (tick) { s.frame++; pulse = now; }
+			if (shell.on && (activityAnimating(s) || tick && (shell.runs.serving?.open || shell.runs.pending.length))) redraw();
+		}, 16); timer.unref();
 		redraw();
 	}
 	return {
@@ -956,30 +1339,86 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		get state() { return s; },
 		home: () => shell.on && ctx ? home() : TALK,
 		show, hide,
-		sent,
+		sent, interact,
 		/** Setup cannot accidentally dispatch a native prompt; dialog text never enters this path. */
 		typed(): boolean { return shell.on && s.modal?.kind === "work-setup"; },
 		beforeWork(): boolean { return false; }, // Setup is saved explicitly, never inserted into a pending request.
-		replied(target: Home) { if (!shell.on || s.modal || s.error || !ownsView(c()) || target.subject && target.subject !== subjectOf(c())?.id || target.contextId && target.contextId !== (routeOf(c())?.kind === "work" ? s.routes?.work?.contextId : undefined) || pageKey(s.place, s.task) !== target.key || s.listing[s.place]) s.unread.add(target.key); redraw(); },
+		replied(run: Run) {
+			const target = replyHome(run);
+			if (run.hasReply || run.report) s.unread.add(unreadKey(target));
+			if (shell.on && !s.modal && !s.error && ownsView(c()) && unreadKey(home()) === unreadKey(target) && !s.listing[s.place]
+				&& s.place === "learn" && !s.lesson?.step && firstCards?.state === s && firstCards.key === learningKey()) {
+				const work = shell.work(ctx!.cwd), step = currentStep(journeyFor(work, shell.selectedTask(ctx!.cwd)?.id));
+				if (step && cardsOf(work, step).length) openLesson(step.id);
+			}
+			redraw();
+		},
 		async command(command: ExtensionCommandContext, args: string) {
 			if (!shell.active && !command.isIdle()) throw new Error("Finish or stop the model before starting Pair.");
 			await show();
+			if (args.startsWith("--resume ")) {
+				const request = JSON.parse(args.slice(9)) as { session: SessionReference; interaction: Interaction }, interaction = request.interaction;
+				const generation = shell.generation, state = s, text = interaction?.input?.text;
+				const restore = () => {
+					if (text === undefined || generation !== shell.generation || ctx?.cwd !== command.cwd) return;
+					if (!command.ui.getEditorText()) command.ui.setEditorText(text);
+					if (s === state && !s.modal && !foreign) { s.prompt = true; redraw(); }
+				};
+				try {
+					shell.requireIdle(command);
+					const item = interaction && store.entryOf(command.cwd, interaction.id), saved = item && store.lastSession(command.cwd, item);
+					if (!item) throw new Error("This subject is no longer in the Library.");
+					if (saved && (saved.id !== request.session?.id || saved.file !== request.session?.file)) throw new Error("The last used Pi session changed. Choose the item again.");
+					if (!request.session || !await sessionAvailable(command.cwd, request.session)) throw new Error("The previous Pi session is no longer available. Choose Current or New instead.");
+					if (interaction.contextId && store.workRecord(command.cwd, item.id).selectedContextId !== interaction.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
+					const result = await command.switchSession(request.session.file, { withSession: async (next) => {
+						await next.sendUserMessage(`/pair:start --activate ${JSON.stringify({ ...interaction, resume: request.session.id })}`, { expandPromptTemplates: true });
+					} });
+					if (result.cancelled) restore();
+					return result;
+				} catch (error) { restore(); throw error; }
+			}
 			if (args.startsWith("--session ")) {
-				if (!command.isIdle()) throw new Error("Finish or stop the model before opening another session.");
-				const request = JSON.parse(args.slice(10)) as { id: string; last?: boolean; start?: boolean; ready?: boolean; view?: "plan"; outline?: boolean }, item = store.entryOf(command.cwd, request.id);
+				shell.requireIdle(command);
+				const request = JSON.parse(args.slice(10)) as { id: string; last?: boolean; start?: boolean; ready?: boolean; created?: boolean; view?: "plan"; outline?: boolean; interaction?: Interaction }, item = store.entryOf(command.cwd, request.id);
 				if (!item) throw new Error("This subject is no longer in the Library.");
 				if (request.view === "plan" && !item.onPlan) throw new Error("This item has no plan to view.");
-				const open = `/pair:start${request.view === "plan" ? " --view-plan" : request.ready ? " --ready" : request.outline ? " --outline" : request.start ? " --start" : ""}`;
-				// Native session references are provenance, not paths to switch or execution grants.
-				return command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(open, { expandPromptTemplates: true }); } });
+				if (request.interaction && request.interaction.id !== item.id) throw new Error("The requested interaction belongs to another item.");
+				const open = request.interaction ? `/pair:start --activate ${JSON.stringify(request.interaction)}` : `/pair:start${request.view === "plan" ? " --view-plan" : request.created ? " --created" : request.ready ? " --ready" : request.outline ? " --outline" : request.start ? " --start" : ""}`;
+				const generation = shell.generation, state = s, place = s.place, text = request.interaction?.input?.text;
+				const restore = () => {
+					if (text === undefined || generation !== shell.generation || ctx?.cwd !== command.cwd) return;
+					if (!command.ui.getEditorText()) command.ui.setEditorText(text);
+					if (s === state && s.place === place && subjectOf(c())?.id === request.id && !s.modal && !foreign) { s.prompt = true; redraw(); }
+				};
+				try {
+					// Native session references are provenance, not paths to switch or execution grants.
+					const result = await command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(open, { expandPromptTemplates: true }); } });
+					if (result.cancelled) restore();
+					return result;
+				} catch (error) { restore(); throw error; }
+			}
+			if (args.startsWith("--activate ")) {
+				const request = JSON.parse(args.slice(11)) as Interaction;
+				if (request.resume) {
+					if (command.sessionManager.getSessionId() !== request.resume || !store.entryOf(command.cwd, request.id)) throw new Error("The resumed Pi session changed. Choose the item again.");
+					if (request.contextId && store.workRecord(command.cwd, request.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
+					await shell.retarget(command, request.id);
+				}
+				await activateItem(request); return;
 			}
 			if (args === "--view-plan" && shell.subject) {
 				if (!shell.entry(command.cwd)?.onPlan) throw new Error("This item has no plan to view.");
 				const owner = shell.entry(command.cwd)!; pick(store.entryOf(command.cwd, owner.planId!)!); return;
 			}
+			if (args === "--created" && shell.subject) {
+				const item = shell.entry(command.cwd)!;
+				if (item.kind !== "work") throw new Error("Only Work can finish Work setup.");
+				await startCreatedWork(item); return;
+			}
 			if (args === "--ready" && shell.subject) {
 				const item = shell.entry(command.cwd)!;
-				startItem(item, "work"); ready(); return;
+				startItem(item, "work"); ready(true); return;
 			}
 			if (args === "--start" && shell.subject) { startItem(shell.entry(command.cwd)!); return; }
 			if (args === "--outline" && shell.subject) {

@@ -24,6 +24,7 @@ export function refusal(run: Run | undefined, tool: string, driver: Settings["dr
 	if (tool === "pair_add_tasks" && (!run?.append || run.binding?.operation !== "append" || run.scope.step !== "append")) return "Append needs an explicit addition request bound to this operation; the current page or driver grants nothing.";
 	if (run?.append && ![...READ_TOOLS, "pair_read_task", "pair_read", "pair_ask", "pair_add_tasks"].includes(tool)) return "This append-only operation cannot edit source, rewrite a Plan, change Work or start another task.";
 	if (run?.codeCheck && run.purpose === "feedback" && CONTEXT_TOOLS.includes(tool)) return "Check my changes has only its own short brief; there is no context to manage. Record the verdict with pair_lesson action assess.";
+	if (tool === "bash" && run?.codeCheck && run.purpose === "feedback") return "Check my changes assesses the supplied saved snapshots; shell commands are not available in this assessment.";
 	if (nativeChat(run)) {
 		if (!run!.open) return "This request has ended; send another message before anything more can change.";
 		if (!PAIR_TOOLS.includes(tool)) return undefined;

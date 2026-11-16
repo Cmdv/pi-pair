@@ -1,14 +1,19 @@
-/** One transient final conversation row, alongside Pi's native prompt loader, never durable history. */
+/** Shared main-lane activity and pinned Now status; Pi's native loader remains independent. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { join } from "node:path";
+import { stripTerminalSequences, visibleWidth, type ScrollView } from "@earendil-works/pi-tui";
 import { Conversation } from "../src/app/conversation.ts";
 import type { Scope } from "../src/app/requests/run.ts";
 import { liveActivity } from "../src/view/conversation/activity.ts";
 import { TALK, type Home } from "../src/app/requests/routing.ts";
 import type { Ctx } from "../src/view/shell/state.ts";
-import { call, harness, KEY } from "./fixtures/shell.ts";
+import { call, harness, KEY, until } from "./fixtures/shell.ts";
+import { ActivityRegion } from "../src/view/components/activity.ts";
+import { painter } from "../src/view/theme/paint.ts";
+import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 
+const foreground = (row: string) => row.replace(/\x1b\[(?:48;(?:2;\d+;\d+;\d+|5;\d+)|49)m/g, "");
 const work: Home = { key: "work", place: "work", label: "Work" };
 const assistant = (content: any[]) => ({ role: "assistant", content, timestamp: 1 }) as any;
 const start = (id: string, toolName: string, args: Record<string, unknown> = {}) => ({ type: "tool_execution_start" as const, toolCallId: id, toolName, args });
@@ -19,41 +24,113 @@ const waiting = () => {
 	return { ready, release, gate: async () => { entered(); await done; } };
 };
 
-test("generated calls do not displace the tool that is actually executing; only one activity is returned", () => {
+test("public preparation joins the feed without displacing the tool that is actually executing", () => {
 	const log = new Conversation(); log.route(work); log.end({ role: "user", content: "Go", timestamp: 0 });
 	log.end(assistant([call("first", "read", { path: "a.ts" }), call("later", "bash", { command: "npm test" })]));
 	assert.equal(log.activity(work), undefined, "generation is not execution");
-	log.toolStart(start("first", "read", { path: "a.ts" })); assert.equal(log.activity(work)?.text, "Reading a.ts");
+	assert.deepEqual(log.activities(work).map((item) => item.text), ["Working…", "read a.ts", "bash npm test"]);
+	assert.equal(log.activities(work).filter((item) => item.kind === "tool").length, 2);
+	log.toolStart(start("first", "read", { path: "a.ts" })); assert.equal(log.activity(work)?.text, "read a.ts");
+	assert.equal(log.activities(work).filter((item) => item.id === "first").length, 1, "generation and execution update one tool entry");
 	log.toolUpdate({ ...start("first", "read"), type: "tool_execution_update", partialResult: end("first").result });
-	assert.equal(log.activity(work)?.text, "Reading a.ts", "never echo output into the dock");
-	log.toolStart(start("later", "bash", { command: "npm test" })); assert.equal(log.activity(work)?.text, "Running npm test");
-	log.toolEnd(end("later", true)); assert.equal(log.activity(work)?.text, "Reading a.ts", "resume an earlier still-running parallel call");
+	assert.equal(log.activity(work)?.text, "read a.ts", "never echo output into the dock");
+	log.toolStart(start("later", "bash", { command: "npm test" })); assert.equal(log.activity(work)?.text, "bash npm test");
+	log.toolEnd(end("later", true)); assert.equal(log.activity(work)?.text, "read a.ts", "resume an earlier still-running parallel call");
 	log.toolEnd(end("first")); assert.equal(log.activity(work), undefined);
 	assert.deepEqual(log.page("work").map((item) => item.interruption ? "notice" : item.who), ["You"], "activities are not transcript entries, and a failed command is the model's to handle");
+	assert.deepEqual(log.activities(work).filter((item) => item.kind === "tool").map(({ text, state }) => ({ text, state })), [{ text: "read a.ts", state: "success" }, { text: "bash npm test", state: "error" }]);
+	assert.doesNotMatch(JSON.stringify(log.activities(work)), /Private output/);
+	for (let i = 0; i < 30; i++) { log.toolStart(start(`bounded-${i}`, "read", { path: `${i}.ts` })); log.toolEnd(end(`bounded-${i}`)); }
+	assert.equal(log.activities(work).length, 24); assert.equal(log.activities(work)[0].text, "read 18.ts");
+	assert.equal(log.activities(work).at(-1)?.text, "Working…", "returning to the model is a new chronological entry");
 });
 
-test("thinking, replying and preparing are transient generic descriptions, not private content", () => {
+test("working, generic thinking, concise public replies and preparation push the same transient feed", () => {
 	const log = new Conversation(); log.route(work); log.end({ role: "user", content: "Go", timestamp: 0 });
 	log.update(assistant(Array.from({ length: 6 }, () => ({ type: "thinking", thinking: "Private reasoning" }))));
 	assert.equal(log.activity(work)?.text, "Thinking…"); assert.equal(log.page("work").length, 1);
-	log.update(assistant([{ type: "text", text: "Public reply" }])); assert.equal(log.activity(work)?.text, "Replying…");
+	log.update(assistant([{ type: "text", text: "Public" }])); assert.equal(log.activity(work)?.text, "Replying…");
+	log.update(assistant([{ type: "text", text: "Public reply" }])); assert.equal(log.activities(work).filter((item) => item.kind === "message").length, 1, "streamed text updates its existing entry");
 	log.update(assistant([call("save", "pair_plan_write", { op: "task" })])); assert.equal(log.activity(work)!.text, "Updating plan…");
 	log.update(assistant([call("cards", "pair_lesson", { action: "teach" })])); assert.equal(log.activity(work)!.text, "Writing cards…");
-	log.update(assistant([call("file", "write", { path: "a.ts" })])); assert.equal(log.activity(work)!.text, "Preparing · Write a.ts");
+	log.update(assistant([call("file", "write", { path: "a.ts" })])); assert.equal(log.activity(work)!.text, "write a.ts");
 	log.end(assistant([])); assert.equal(log.activity(work), undefined);
 	assert.equal(log.items.length, 1);
+	assert.deepEqual(log.activities(work).map((item) => item.text), ["Working…", "Thinking…", "Public reply", "Updating plan…", "Writing cards…", "write a.ts"]);
+	assert.doesNotMatch(JSON.stringify(log.activities(work)), /Private reasoning/);
+	const root = "/project/cardano-db-sync", path = `${root}/cardano-db-sync/src/Cardano/DbSync/Database.hs`;
+	log.toolStart(start("lines", "read", { path, offset: 103, limit: 44 }), work);
+	assert.equal(log.activities(work, undefined, root).at(-1)?.text, "read /src/Cardano/DbSync/Database.hs:103-146");
+	assert.equal(log.activity(work, undefined, root)?.text, "read /src/Cardano/DbSync/Database.hs:103-146");
+	log.toolStart(start("outside", "read", { path: "/outside/Database.hs", offset: 8, limit: 1 }), work);
+	assert.equal(log.activities(work, undefined, root).at(-1)?.text, "read /outside/Database.hs:8", "outside paths must not look project-relative");
+	log.toolStart(start("neighbor", "read", { path: "/project/cardano-db-sync-old/Database.hs" }), work);
+	assert.equal(log.activity(work, undefined, root)?.text, "read /project/cardano-db-sync-old/Database.hs", "a string-prefix neighbor is not in the project");
+	log.toolStart(start("search", "grep", { pattern: "MANAGE|TALK", path: "src/view/shell/view.ts", limit: 10 }), work);
+	assert.equal(log.activity(work)?.text, "grep /MANAGE|TALK/ in src/view/shell/view.ts limit 10");
+	log.end(assistant([{ type: "text", text: "An explanation before the question." }]));
+	assert.equal(log.hasExplanation(work), true);
+	log.end({ role: "user", content: "A fresh turn", timestamp: 5 });
+	assert.equal(log.hasExplanation(work), false, "old explanations do not block a new question-first dialog");
 });
 
 test("activity is owned by the original home and exact request scope; settle/restore clear it", () => {
 	const log = new Conversation(), scope: Scope = { subject: "flow", task: "1" };
 	log.scope = scope; log.toolStart(start("read", "read", { path: "a.ts" }), work, scope);
 	log.route(TALK); log.end({ role: "user", content: "Elsewhere", timestamp: 2 });
-	assert.equal(log.activity(work, scope)?.text, "Reading a.ts");
+	assert.equal(log.activity(work, scope)?.text, "read a.ts");
 	assert.equal(log.activity(TALK, scope), undefined); assert.equal(log.activity(work, { ...scope }), undefined);
-	log.settle(); assert.equal(log.activity(work, scope), undefined);
+	assert.equal(log.activities(work, scope).length, 1); assert.deepEqual(log.activities(work, { ...scope }), []);
+	log.settle(); assert.equal(log.activity(work, scope), undefined); assert.deepEqual(log.activities(work, scope), []);
 	log.toolUpdate({ ...start("read", "read"), type: "tool_execution_update", partialResult: end("read").result });
 	assert.equal(log.activity(work, scope), undefined);
-	log.toolStart(start("new", "read"), work, scope); log.restore([]); assert.equal(log.activity(work, scope), undefined);
+	log.toolStart(start("new", "read"), work, scope); log.restore([]); assert.equal(log.activity(work, scope), undefined); assert.deepEqual(log.activities(work, scope), []);
+	const route = { ...work, key: "route" }, routeScope = { ...scope, contextId: "goal-context", route: true as const };
+	log.scope = routeScope; log.route(work, routeScope); log.end({ role: "user", content: "First learning prompt", timestamp: 3 });
+	log.end(assistant([{ type: "text", text: "An explanation before moving to learning setup." }, call("probe", "pair_ask", {})]));
+	log.toolStart(start("probe", "pair_ask"), route, routeScope);
+	assert.equal(log.hasExplanation(route, routeScope), true, "the same request's explanation still counts after its home is captured");
+	assert.equal(log.hasExplanation(route, { ...routeScope }), false, "display matching does not merge different requests");
+	assert.equal(log.activities(route, routeScope).at(-1)?.text, "Asking questions…", "the live captured owner replaces provisional call provenance");
+	assert.deepEqual(log.activities(work, routeScope), []);
+	log.toolEnd(end("probe", true));
+	assert.equal(log.failure(["route"], { ...routeScope })?.text, "Asking questions…");
+	assert.doesNotMatch(JSON.stringify(log.failure(["route"], routeScope)), /Private output/);
+	for (const changed of [{ subject: "elsewhere" }, { contextId: "other-context" }, { task: "2" }]) assert.equal(log.failure(["route"], { ...routeScope, ...changed }), undefined);
+	assert.equal(log.failure(["work"], routeScope), undefined, "a route failure cannot leak into a task lane");
+	log.route(TALK); assert.ok(log.failure(["route"], routeScope), "routing elsewhere does not acknowledge the warning");
+	log.dismissFailures(); assert.equal(log.failure(["route"], routeScope), undefined, "opening Pi acknowledges the warning");
+	assert.equal(log.inspectFailure("probe", routeScope), undefined, "a remaining feed entry cannot reopen an acknowledged warning");
+	log.toolEnd(end("probe", true));
+	log.end({ role: "toolResult", toolCallId: "probe", toolName: "pair_ask", content: [{ type: "text", text: "Private output" }], isError: true, timestamp: 4 });
+	assert.equal(log.failure(["route"], routeScope), undefined, "duplicate tool/message notifications cannot revive a dismissed warning");
+	log.toolStart(start("fresh-failure", "pair_ask"), route, routeScope); log.toolEnd(end("fresh-failure", true));
+	assert.ok(log.failure(["route"], routeScope), "a new failure can still warn after acknowledgement");
+	log.route(route, { ...routeScope }); assert.equal(log.failure(["route"], routeScope), undefined, "a fresh request clears its destination's warning");
+	log.toolStart(start("late", "pair_ask"), route, routeScope); log.scope = { ...routeScope }; log.toolEnd(end("late", true));
+	assert.equal(log.failure(["route"], log.scope), undefined, "late failures from an older request cannot replace the fresh request's warning");
+	log.scope = routeScope; log.toolStart(start("another", "pair_ask"), route, routeScope); log.toolEnd(end("another", true));
+	const failure = log.failure(["route"], routeScope)!; assert.ok(failure);
+	assert.ok(log.failure(["route"], routeScope, undefined, failure.time + 6999));
+	assert.equal(log.failure(["route"], routeScope, undefined, failure.time + 7000), undefined, "a warning expires after seven seconds without replaying the error");
+	assert.equal(log.inspectFailure("another", { ...routeScope }, undefined, failure.time + 4000), undefined, "inspection requires the exact captured request");
+	assert.equal(log.inspectFailure("another", routeScope, undefined, failure.time + 7000), undefined, "expired errors cannot be reopened");
+	const finished = log.activities(route, routeScope).find((item) => item.id === "another")!.finished;
+	const inspection = log.inspectFailure("another", routeScope, undefined, failure.time + 4000)!;
+	assert.equal(inspection.text, "Private output");
+	assert.equal(log.failure(["route"], routeScope, undefined, failure.time + 64000)?.time, failure.time + 60000, "the warning clock freezes during inspection");
+	assert.equal(log.activities(route, routeScope).find((item) => item.id === "another")!.finished, finished, "reading pauses only the bottom warning, not the feed event");
+	inspection.resume(failure.time + 64000); inspection.resume(failure.time + 90000);
+	assert.equal(log.activities(route, routeScope).find((item) => item.id === "another")!.finished, finished, "closing does not retime the feed");
+	assert.ok(log.failure(["route"], routeScope, undefined, failure.time + 66999));
+	assert.equal(log.failure(["route"], routeScope, undefined, failure.time + 67000), undefined, "closing resumes the remaining time, rather than resetting it");
+	const reopened = log.inspectFailure("another", routeScope, undefined, failure.time + 65000)!;
+	log.toolStart(start("unfinished", "pair_ask"), route, routeScope); log.settle(); reopened.resume(failure.time + 100000);
+	assert.equal(log.failure(["route"], routeScope), undefined, "settlement clears warnings");
+	log.toolEnd(end("another", true)); log.toolEnd(end("unfinished", true));
+	assert.equal(log.failure(["route"], routeScope), undefined, "late results after stopping cannot restore warnings");
+	log.toolStart(start("restored", "pair_ask"), route, routeScope); log.toolEnd(end("restored", true)); log.restore([]);
+	assert.equal(log.failure(["route"], routeScope), undefined, "restoration never revives an execution warning");
 });
 
 function fixture() {
@@ -68,8 +145,93 @@ function fixture() {
 
 test("conversation activity is sanitized and scoped to the visible work task in either mode, never a listing or pending run", () => {
 	const { c, run } = fixture();
-	assert.equal(liveActivity(c), "Running echo hello there");
-	c.s.place = "learn"; assert.equal(liveActivity(c), "Running echo hello there", "the task page in Learning shows the same activity");
+	const region = new ActivityRegion(), p = painter(theme, true), items = [{ id: "unsafe", text: "Running echo\n\u001b[31mhello\u001b[0m\tthere\nnot a third row" }];
+	const render = (now: number, active = true, next = items, width = 32, maxRows = 8) => region.render({ theme, p, width, maxRows, active, items: next, now });
+	assert.equal(render(0).length, 1); assert.equal(region.animating(50), true);
+	const open = render(120).map(stripTerminalSequences); assert.equal(open.length, 8);
+	assert.match(open.join("\n"), /Running echo[\s\S]*\n   hello  there/); assert.doesNotMatch(open.join("\n"), /third row|[\t\x1b]|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
+	// A wrapped activity is one visual message, including while the oldest message fades.
+	for (const state of ["running", "success", "cancelled", "error"] as const) {
+		const grouped = new ActivityRegion(), messages = Array.from({ length: 4 }, (_, i) => ({ id: `group-${i}`, text: `message-${i}\ncontinuation-${i}`, state }));
+		const show = (now: number) => grouped.render({ theme, p, width: 38, maxRows: 8, active: true, items: messages, now });
+		show(0);
+		for (const now of [120, 140, 280, 420, 480, 800, 6000]) {
+			const rows = show(now);
+			let pairs = 0;
+			for (let i = 0; i < messages.length; i++) {
+				const first = rows.find((row) => stripTerminalSequences(row).trim() === `message-${i}`);
+				const second = rows.find((row) => stripTerminalSequences(row).trim().startsWith(`continuation-${i}`));
+				if (!first || !second) continue;
+				assert.deepEqual(first.match(/\x1b\[[\d;]*m/g), second.match(/\x1b\[[\d;]*m/g), `${state} message rows share colour and opacity at ${now} ms`);
+				assert.ok(stripTerminalSequences(second).startsWith("   "), "the shared style keeps hanging indentation"); pairs++;
+			}
+			assert.ok(pairs > 0, "the colour comparison includes a visible two-row message");
+		}
+	}
+	const many = Array.from({ length: 20 }, (_, i) => ({ id: String(i), text: `Reading file-${i}.ts\nsecond row\nclipped row` }));
+	assert.equal(render(1000, true, many).length, 8); assert.equal(region.animating(1100), true);
+	assert.doesNotMatch(render(1100, true, many).map(stripTerminalSequences).join("\n"), /file-1.ts|file-19.ts/, "a burst does not replace the whole feed in one frame");
+	for (let i = 1; i < many.length; i++) render(1000 + i * 140, true, many);
+	const tail = render(4000, true, many).map(stripTerminalSequences).join("\n");
+	assert.match(tail, /file-19.ts/); assert.doesNotMatch(tail, /clipped row|file-0.ts/);
+	assert.equal(render(4100, false).length, 8); assert.deepEqual(render(4220, false), []);
+	const fading = new ActivityRegion(), failed = [{ id: "timed", text: "read timed.txt", state: "error" as const }];
+	const fade = (now: number) => fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: failed, warning: "e details · read timed.txt failed", warningTime: 0, now });
+	const feedRow = (rows: string[]) => rows.find((row) => stripTerminalSequences(row).trim() === "read timed.txt · failed");
+	fade(0); const held = fade(5000), dimmed = fade(6000);
+	assert.ok(feedRow(held)); assert.equal(feedRow(dimmed), feedRow(held), "the feed error has no timed colour fade");
+	assert.match(stripTerminalSequences(dimmed[fading.warningRow]), /e details/, "only the bottom warning has a reader target");
+	assert.notDeepEqual(dimmed, held, "the bottom warning fades during the last two seconds");
+	for (const now of [7000, 7020, 7060, 7120, 9000]) {
+		const expired = fade(now);
+		assert.equal(expired.length, held.length, "warning expiry never moves the open Activity border");
+		assert.equal(feedRow(expired), feedRow(held), "the feed error remains after the warning expires");
+		assert.doesNotMatch(expired.map(stripTerminalSequences).join("\n"), /e details/);
+		assert.equal(fading.warningRow, -1, "expired warnings leave no reader target");
+	}
+	const later = [...failed, ...Array.from({ length: 8 }, (_, i) => ({ id: `later-${i}`, text: `read later-${i}.txt`, state: "success" as const }))];
+	for (let i = 0; i < later.length; i++) fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: later, now: 9200 + i * 140 });
+	assert.doesNotMatch(fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: later, now: 11000 }).map(stripTerminalSequences).join("\n"), /timed.txt/, "failed entries scroll away like any other feed event");
+	for (const width of [1, 12, 38, 130]) for (const maxRows of [0, 1, 2, 8]) {
+		assert.deepEqual(render(5000, false, items, width, maxRows), [], "no idle dotted rules without Next guidance");
+	}
+	for (const maxRows of [0, 1, 2, 3, 4, 6, 8, 40]) {
+		const arriving = new ActivityRegion(), warning = "e details · read timed.txt failed";
+		arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, now: 0 });
+		const before = arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, now: 120 });
+		for (const now of [140, 160, 200, 260, 5140, 6140, 7139, 7140, 7160, 7260]) {
+			const rows = arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, warning, warningTime: 140, now });
+			assert.equal(rows.length, before.length, `warning arrival/fade/expiry keeps Activity height at ${maxRows} rows, ${now} ms`);
+			if (arriving.warningRow >= 0) assert.match(stripTerminalSequences(rows[arriving.warningRow]), /e details/, "warning hit geometry stays on its displayed row");
+		}
+	}
+	const pinned = new ActivityRegion(), status = { title: "Next", text: "Send a prompt." };
+	const withStatus = (now: number, active: boolean) => pinned.render({ theme, p, width: 38, maxRows: 8, active, items: many, status, now }).map(stripTerminalSequences);
+	assert.equal(withStatus(0, false).length, 3); assert.match(withStatus(0, false).join("\n"), /Next[\s\S]*Send a prompt\.[\s\S]*╌/);
+	assert.match(withStatus(100, true).join("\n"), /Activity[\s\S]*Send a prompt\./, "live Activity retains its heading and never clips pinned guidance");
+	assert.equal(withStatus(220, true).length, 8);
+	assert.match(withStatus(240, false).join("\n"), /Send a prompt\./);
+	const closed = withStatus(360, false); assert.equal(closed.length, 3); assert.match(closed.join("\n"), /Next[\s\S]*Send a prompt\./); assert.doesNotMatch(closed.join("\n"), /Reading/);
+	for (const width of [1, 12, 38, 130]) for (const maxRows of [0, 1, 2, 3, 8]) {
+		const warned = new ActivityRegion(), warning = "⚠ e details · Asking questions failed";
+		const show = (now: number, active: boolean) => warned.render({ theme, p, width, maxRows, active, items: many, status, warning, now });
+		show(0, true); show(120, true); show(240, false);
+		const idle = show(360, false); assert.ok(idle.length <= maxRows); assert.ok(idle.every((row) => visibleWidth(row) === width));
+		const text = idle.map(stripTerminalSequences).join("\n");
+		if (width >= 38 && maxRows) assert.match(text, /e details/, "the warning's local-reader affordance survives feed close and overflow");
+		if (width >= 38 && maxRows === 8) assert.match(stripTerminalSequences(idle[warned.layout.status]), /Send a prompt\./, "Next hit geometry accounts for pinned warning");
+		assert.deepEqual(warned.render({ theme, p, width, maxRows, active: false, items: [], now: 480 }), []);
+		assert.deepEqual(warned.layout, { status: -1, details: -1, detailRows: 0 }, "hidden Activity leaves no hit geometry");
+	}
+	const hints = ["Try a fresh session.", "If it differs, ask here.", "Otherwise, finish the work."];
+	for (const width of [12, 38, 130]) for (const maxRows of [1, 3, 6, 8]) {
+		const rows = new ActivityRegion().render({ theme, p, width, maxRows, active: false, items: [], status: { ...status, nextSteps: hints }, now: 0 });
+		assert.ok(rows.length <= maxRows); assert.ok(rows.every((row) => visibleWidth(row) === width));
+		const text = rows.map(stripTerminalSequences).join("\n"); assert.doesNotMatch(text, /Now:|Paused/);
+		if (width >= 38 && maxRows >= 6) for (const hint of hints) assert.ok(text.includes(hint), text);
+	}
+	assert.equal(liveActivity(c), "bash echo hello there");
+	c.s.place = "learn"; assert.equal(liveActivity(c), "bash echo hello there", "the task page in Learning shows the same activity");
 	for (const place of ["home", "talk", "plan", "task"] as const) { c.s.place = place; assert.equal(liveActivity(c), undefined); }
 	c.s.place = "work"; c.s.workTask = undefined; assert.equal(liveActivity(c), undefined);
 	c.s.workTask = true; c.s.listing.work = true; assert.equal(liveActivity(c), undefined);
@@ -91,48 +253,205 @@ test("Plan and task share live activity and approval fallback, not other tasks o
 	c.s.task = "2"; assert.equal(liveActivity(c), undefined);
 });
 
-for (const task of [false, true]) test(`real Pi shows one transient conversation activity in ${task ? "task" : "Plan"}, alongside the native prompt loader`, async (t) => {
+for (const task of [false, true]) test(`real Pi pins shared main-lane activity in ${task ? "task" : "Plan"}, alongside the native prompt loader`, async (t) => {
 	const h = await harness(t, { place: "plan" }); if (task) h.click("1  First");
-	const gate = waiting(); h.state.gate = async (name) => { if (name === "read") await gate.gate(); };
-	const running = h.say("Read the context", [call("context", "read", { path: "a.txt" })], [{ type: "text", text: "Context checked." }]);
+	const gate = waiting(), finish = h.block("release", [{ type: "text", text: "Context checked." }]);
+	const errorCommand = `node -e 'console.error("**literal error**"); for (let i = 0; i < 180; i++) console.error("ERROR line " + i); process.exit(1)'`;
+	h.state.gate = async (name, input) => { if (name === "read" && input.path === "a.txt") await gate.gate(); };
+	const running = h.say("Read the context", [call("missing", "read", { path: "missing.txt" })], [call("context", "read", { path: "a.txt" })],
+		[call("missing-again", "read", { path: "missing-again.txt" })], [call("long-error", "bash", { command: errorCommand })], finish.step);
 	try {
-		await gate.ready; assert.equal(h.state.workingMessage, undefined);
-		assert.equal(h.text().split("Reading a.txt").length - 1, 1);
-		assert.match(h.draw().map(stripTerminalSequences).join("\n"), /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Reading a.txt/);
-		assert.doesNotMatch(h.nativeDock(), /Reading/); assert.match(h.nativeDock(), /working/);
+		await gate.ready; await until(() => h.text().includes("read a.txt"), "activity opening"); assert.equal(h.state.workingMessage, undefined);
+		assert.equal(h.text().split("read a.txt").length - 1, 1);
+		for (let fold = 0; fold < 2; fold++) {
+			h.draw(); await new Promise((resolve) => setTimeout(resolve, 320)); // Let the overflowing feed settle after each width change.
+			const rows = h.draw().map(stripTerminalSequences), row = rows.find((line) => line.includes("read a.txt"))!;
+			assert.equal(rows.join("\n").split("read a.txt").length - 1, 1, rows.join("\n"));
+			assert.doesNotMatch(rows.join("\n"), /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]|▁▂▃/);
+			assert.ok(row.indexOf("read") < row.lastIndexOf("┆"), "activity is left of the conversation divider");
+			if (task) assert.ok(row.indexOf("read") > row.indexOf("┆"), "activity is right of the task rail");
+			h.key("]");
+		}
+		assert.doesNotMatch(h.nativeDock(), /read a.txt/); assert.match(h.nativeDock(), /working/);
 		for (const width of [38, 64, 130]) {
 			assert.ok(h.text(width).split("\n").every((line) => visibleWidth(line) <= width));
-			assert.equal(h.draw(width).filter((line) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(stripTerminalSequences(line))).length, 1);
+			assert.equal(h.draw(width).filter((line) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(stripTerminalSequences(line))).length, 0);
 		}
-		h.key("h"); assert.doesNotMatch(h.text(), /Reading a.txt/, "Home never borrows the activity");
+		h.key("h"); assert.doesNotMatch(h.text(), /read a.txt/, "Home never borrows the activity");
 		h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
-		if (task && !h.text().includes("Task 1")) h.click("1  First"); assert.match(h.text(), /Reading a.txt/);
-	} finally { gate.release(); await running; }
-	assert.equal(h.state.workingMessage, undefined); assert.doesNotMatch(h.text(), /Reading a.txt/);
+		if (task && !h.text().includes("Task 1")) h.click("1  First"); await until(() => h.text().includes("read a.txt"), "activity after navigation");
+		assert.match(h.text(), /e details · read missing.txt failed/, "ordinary navigation preserves the warning");
+		const requests = h.state.contracts.length;
+		if (task) {
+			h.key(KEY.toggle); assert.equal(h.shown(), false); h.key(KEY.toggle);
+		} else {
+			h.key("π"); h.key("p");
+			if (h.text().includes("Opening starts nothing")) h.click("Flow");
+		}
+		assert.doesNotMatch(h.text(), /e details ·/, "Pi and Pair Off acknowledge warnings");
+		await until(() => h.text().includes("read a.txt"), "activity after acknowledging the warning");
+		assert.equal(h.state.contracts.length, requests, "acknowledging a warning does not stop or restart the request");
+		gate.release(); await finish.entered;
+		assert.match(h.text(), /e details · bash node/, "a later failure can warn again");
+		h.state.editorText = "Keep this unsent draft";
+		h.key("e"); assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/);
+		assert.match(h.text(), /\*\*literal error\*\*/, "Pi-style tool output keeps Markdown markers literal");
+		const output = h.draw().find((line) => stripTerminalSequences(line).includes("ERROR line 0"))!;
+		assert.ok(output.includes(h.theme.getFgAnsi("toolOutput")), "error output uses Pi's tool-output foreground");
+		assert.ok(output.includes(h.theme.getBgAnsi("toolErrorBg")), "the error body uses Pi's tool-error background");
+		assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("bash node") && line.includes(h.theme.getFgAnsi("toolTitle"))), "the command uses Pi's tool-title colour");
+		for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width), "the themed reader wraps on resize");
+		const firstPage = h.text(); h.key(KEY.down); assert.notEqual(h.text(), firstPage, "arrow keys scroll the error body"); h.key(KEY.up);
+		assert.doesNotMatch(h.text(), /ERROR line 179/);
+		h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /ERROR line 0\s/);
+		h.key("\x1b[F"); assert.match(h.text(), /ERROR line 179/); assert.match(h.text(), /Close/);
+		h.mouse({ type: "wheel", x: 60, y: 12, wheelDelta: -15 }); assert.doesNotMatch(h.text(), /ERROR line 179/);
+		h.key("\x1b[H"); assert.match(h.text(), /ERROR line 0/);
+		if (!task) await new Promise((resolve) => setTimeout(resolve, 7200));
+		h.key(KEY.esc); assert.match(h.text(), /e details · bash node/, "time spent reading does not expire the warning");
+		if (!task) {
+			await until(() => h.draw().map(stripTerminalSequences).filter((line) => line.includes("bash node")).length >= 2, "the paced failed row and pinned warning are both visible");
+			h.click("bash node"); // The feed row is above the pinned warning.
+			assert.doesNotMatch(h.text(), /Tool error/, "failed feed rows do not open the warning's modal");
+		}
+		h.click("e details");
+		assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/, "only the pinned warning opens on click as well as e");
+		h.click("Close"); assert.doesNotMatch(h.text(), /Tool error/);
+		assert.equal(h.state.editorText, "Keep this unsent draft"); assert.equal(h.state.contracts.length, requests + 3, "reading details creates no model request");
+	} finally { gate.release(); finish.release(); await running; }
+	assert.equal(h.state.workingMessage, undefined); await until(() => !h.text().includes("read a.txt"), "activity closing");
+	assert.doesNotMatch(h.text(), /e details ·/, "normal completion removes the warning");
+	await until(() => !h.draw().map(stripTerminalSequences).join("\n").includes("╌"), "idle Activity borders fully disappear");
 	assert.equal(Object.keys(h.snapshot().works).length, 0, "Plan-only activity creates no Work or semantic history");
+	if (!h.text().includes("Context checked")) h.key("]"); // Pair Off resets the conversation fold.
 	assert.match(h.text(), /Context checked/); assert.deepEqual(h.errors, []);
 });
 
 test("Work clears/restores its conversation row on navigation and native-chat detours; abort removes it", async (t) => {
-	const h = await harness(t), block = h.block("abort"); h.state.script = [block.step];
-	const running = h.session.prompt("Take a look"); await block.entered;
+	const inspected = t.mock.method(Conversation.prototype, "inspectFailure");
+	const h = await harness(t, { editor: true }), block = h.block("abort"), paused = h.block("release", [call("abort-warning", "read", { path: "missing.txt" })]), edited = h.block("release", [
+		call("again", "write", { path: "a.txt", content: "second live snapshot\n" }),
+	]);
+	// Separate turns: concurrent guarded mutations correctly refuse an overlapping effect.
+	h.state.script = [[call("read", "read", { path: "a.txt" })], [call("first", "write", { path: "a.txt", content: "first live snapshot\n" })], edited.step,
+		[call("new-file", "write", { path: "b.txt", content: "new live file\n" })], paused.step, block.step];
+	const running = h.session.prompt("Take a look");
 	try {
+		await edited.entered;
+		assert.equal(h.result("first").isError, false); assert.equal(h.result("again"), undefined);
+		assert.match(h.text(), /Changes in progress\.[\s\S]*○ a.txt/);
+		assert.equal(h.snapshot().reviews?.[h.workId]?.length ?? 0, 0, "live publication does not persist an unsettled receipt");
+		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "completed edits do not open previews");
+		h.click("○ a.txt"); h.key("v"); assert.match(h.text(), /first live snapshot/);
+		edited.release(); await paused.entered;
+		assert.equal(h.result("again").isError, false); assert.equal(h.result("new-file").isError, false);
+		assert.match(h.text(), /first live snapshot/); assert.doesNotMatch(h.text(), /\+second live snapshot/, "new edits do not replace the open reader");
+		h.key("r");
+		assert.match(h.text(), /○ a.txt/); assert.match(h.text(), /○ b.txt/);
+		assert.doesNotMatch(h.text(), /✓ a.txt/, "reviewing the earlier snapshot does not review the later edit");
+		h.key("v"); assert.match(h.text(), /second live snapshot/); assert.doesNotMatch(h.text(), /\+first live snapshot/);
+		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0);
+		h.key(KEY.esc); h.key(KEY.left);
+		const before = h.snapshot(), requests = h.state.contracts.length, footer = foreground(h.draw().at(-1)!);
+		assert.ok(footer.includes(h.theme.fg("dim", " Continue ")), "busy Continue stays visible and grey");
+		h.click("Continue", true); h.key("n"); h.click("Manage Work");
+		assert.ok(h.draw().map(stripTerminalSequences).some((line) => line.includes("Stop Work") && line.includes("Finish Work") && line.includes("Delete Work")), "Manage Work uses one button row");
+		h.click("Stop Work", true); h.click("Finish Work", true); h.click("Delete Work", true); h.key(KEY.enter); h.key("g"); h.key(KEY.esc);
+		assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.snapshot(), before);
 		assert.match(h.text(), /Working…/); assert.match(h.nativeDock(), /working/);
 		h.key(KEY.toggle); assert.equal(h.shown(), false); assert.match(h.nativeDock(), /working/);
 		h.key(KEY.toggle); assert.match(h.text(), /Working…/); assert.match(h.nativeDock(), /working/);
 		h.key("h"); assert.doesNotMatch(h.text(), /Working…/);
 		h.key("w"); assert.match(h.text(), /Working…/);
-	} finally { await h.session.abort(); await running; await h.turn(); }
-	assert.doesNotMatch(h.text(), /Working…/); assert.doesNotMatch(h.nativeDock(), /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
+		paused.release(); await block.entered; assert.match(h.text(), /e details · read missing.txt failed/);
+		h.key("i"); h.click("e details"); assert.equal(inspected.mock.calls.length, 1, "click reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
+	} finally { edited.release(); paused.release(); await h.session.abort(); await running; await h.turn(); }
+	assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "settlement does not remove the open error snapshot");
+	h.key(KEY.esc); assert.doesNotMatch(h.text(), /e details ·/, "closing after abort does not revive the warning");
+	h.key(KEY.esc); // Leave the restored native composer before navigating again.
+	assert.equal(h.snapshot().reviews?.[h.workId].length, 1);
+	assert.equal(h.snapshot().reviews?.[h.workId][0].files.length, 2, "settlement saves the live slice once");
+	assert.ok(h.snapshot().reviews?.[h.workId][0].files.every((file) => file.requests?.length === 1));
+	await until(() => !h.text().includes("Working…"), "Work activity closing"); assert.doesNotMatch(h.text(), /╌╌ Next|Choose Continue or send another prompt/, "an abort without a handback adds no repetitive Next reminder");
+	assert.doesNotMatch(h.nativeDock(), /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
 	assert.equal(h.state.workingMessage, undefined); assert.deepEqual(h.errors, []);
+	// The same Work switches to the requested user-driven host, independently of its Cards pane.
+	await h.setSettings({ driver: "user" });
+	await h.say("Earlier context", [{ type: "text", text: Array.from({ length: 80 }, (_, i) => `Earlier note ${String(i).padStart(3, "0")}`).join("\n\n") }]);
+	await new Promise((resolve) => setTimeout(resolve, 140));
+	h.state.editorText = "Keep this unsent draft";
+	const gate = waiting(), finish = h.block("release", [{ type: "text", text: "User context checked." }]);
+	h.state.gate = async (name, input) => { if (name === "read" && input.path === "a.txt") await gate.gate(); };
+	const guided = h.say("Explain the saved context", [call("user-read", "read", { path: "a.txt" })],
+		Array.from({ length: 8 }, (_, i) => call(`user-context-${i}`, "read", { path: "b.txt" })), finish.step);
+	const topNote = () => h.draw().map(stripTerminalSequences).find((line) => line.includes("Earlier note"));
+	const viewport = () => {
+		const frame = { root: { children: [] as { rect: { height: number }; scrollView: ScrollView; scrollContentLines: string[] }[] } };
+		h.screen.applySelection(h.draw(), frame);
+		const box = frame.root.children.find((part) => part.scrollContentLines.some((line) => line.includes("Earlier note")))!;
+		return { top: box.scrollView.scrollTop, height: box.rect.height, total: box.scrollContentLines.length };
+	};
+	let reading: string | undefined, readingTop: number | undefined;
+	try {
+		await gate.ready; const anchor = topNote(), before = viewport(); assert.ok(anchor, h.text());
+		await until(() => h.text().includes("read a.txt"), "user Work activity opening");
+		const footer = stripTerminalSequences(h.draw().at(-1)!);
+		assert.ok(footer.indexOf("Continue") < footer.indexOf("Mark task complete") && footer.indexOf("Mark task complete") < footer.indexOf("View changes") && footer.indexOf("View changes") < footer.indexOf("Choose task") && footer.indexOf("Choose task") < footer.indexOf("Manage Work") && footer.indexOf("Manage Work") < footer.indexOf("Back"), footer);
+		const requests = h.state.contracts.length; h.click("Continue", true); h.key("n");
+		assert.equal(h.state.contracts.length, requests, "a grey footer shortcut cannot queue a second request");
+		await new Promise((resolve) => setTimeout(resolve, 140));
+		const opened = topNote(); assert.ok(opened); assert.notEqual(opened, anchor, "opening Activity shrinks the chat viewport while following the tail");
+		assert.match(h.text(), /Earlier note 079/, "the latest saved chat remains visible above Activity");
+		const active = viewport(); assert.ok(active.height < before.height);
+		assert.equal(active.top, active.total - active.height, "the reduced native selection viewport follows the last chat row");
+		for (let fold = 0; fold < 2; fold++) {
+			const rows = h.draw().map(stripTerminalSequences), row = rows.find((line) => line.includes("read a.txt"))!;
+			assert.equal(rows.join("\n").split("read a.txt").length - 1, 1);
+			assert.doesNotMatch(rows.join("\n"), /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
+			assert.ok(row.indexOf("read") < row.lastIndexOf("┆"), "user Work activity is not inside Cards"); h.key("]");
+		}
+		gate.release(); await finish.entered;
+		assert.equal(h.result("user-context-7").isError, false, "all reads have already executed while their display is paced");
+		await until(() => h.text().includes("read b.txt"), "paced burst reaches the first completed read");
+		assert.match(h.text(), /read b.txt/); assert.equal(topNote(), opened, "feed overflow keeps the chat viewport height stable");
+		h.mouse({ type: "wheel", x: 8, y: 12, wheelDelta: -5 }); reading = topNote(); readingTop = viewport().top; assert.ok(reading); assert.notEqual(reading, opened);
+	} finally { gate.release(); finish.release(); await guided; }
+	// Fast frames can observe the empty feed while its height is still animating closed.
+	// Wait for the region itself before asserting that its space has been returned.
+	await until(() => !h.text().includes("╌╌ Activity"), "user Work activity closing");
+	assert.equal(topNote(), reading, "new replies and closing preserve an explicit wheel reading position");
+	assert.equal(viewport().top, readingTop, "closing restores chat space without moving an explicit row anchor");
+	assert.match(h.text(), /User context checked/, "released Activity space can reveal the new reply without scrolling");
+	h.mouse({ type: "wheel", x: 8, y: 12, wheelDelta: 10_000 }); assert.match(h.text(), /User context checked/);
+	await h.setSettings({ driver: "model" });
+	await h.say("Hand back the context", [call("viewport-report", "pair_report", { status: "implemented", summary: "Context reviewed.", checks: "No source changes.", commitMessage: "docs: record context review" })]);
+	assert.equal(h.result("viewport-report")?.isError, false, `${JSON.stringify(h.result("viewport-report"))}\n${h.text()}`);
+	await until(() => h.text().includes("╌╌ Next"), "handback guidance takes its own space");
+	const next = viewport(); assert.equal(next.top, next.total - next.height, "Next keeps the handback's final row in the chat viewport");
+	const release = h.block("release", [{ type: "text", text: "Viewport tail marker." }]);
+	const followup = h.say("Continue the conversation", release.step);
+	try {
+		await release.entered;
+		assert.ok(viewport().height > next.height, "removing Next immediately returns its space to the chat");
+	} finally { release.release(); await followup; }
+	await until(() => !h.text().includes("╌╌ Activity"), "followup Activity closes");
+	const closed = viewport(); assert.ok(closed.height > next.height);
+	assert.equal(closed.top, closed.total - closed.height, "closing Activity follows the tail down into the restored chat space");
+	assert.match(h.text(), /Viewport tail marker/);
+	assert.equal(h.state.editorText, "Keep this unsent draft"); assert.deepEqual(h.errors, []);
 });
 
 test("Learning describes what Pair is doing, like Work, and the native status stays generic", async (t) => {
 	const h = await harness(t); await h.setSettings({ learning: "explain" });
 	h.key("l");
 	const gate = waiting(); h.state.gate = async (name) => { if (name === "read") await gate.gate(); };
-	const running = h.say("Explain this", [call("look", "read", { path: "a.txt" })], [{ type: "text", text: "Explained." }]);
-	try { await gate.ready; assert.equal(h.state.workingMessage, undefined); assert.match(h.text(), /Reading a\.txt/); assert.doesNotMatch(h.nativeDock(), /Reading/); }
-	finally { gate.release(); await running; }
-	assert.doesNotMatch(h.text(), /Reading a\.txt/); assert.deepEqual(h.errors, []);
+	const running = h.say("Explain this", [{ type: "thinking", thinking: "Private analysis must never appear" }, { type: "text", text: "I will inspect the first line." }, call("look", "read", { path: join(h.cwd, "a.txt"), offset: 1, limit: 1 })], [{ type: "text", text: "Explained." }]);
+	try {
+		await gate.ready; await until(() => /Working…[\s\S]*read \/a\.txt:1/.test(h.text()), "Learning activity fully opening");
+		const rows = h.draw().map(stripTerminalSequences).join("\n"), feed = rows.slice(rows.lastIndexOf("╌╌ Activity"));
+		assert.match(feed, /Working…[\s\S]*Thinking…[\s\S]*I will inspect the first line\.[\s\S]*read \/a\.txt:1/);
+		assert.doesNotMatch(rows, /╌╌ Next|Pair is working|Private analysis|How learning works here|Task conversation|Choose task/);
+		assert.equal(h.state.workingMessage, undefined); assert.doesNotMatch(h.nativeDock(), /read \/a.txt/);
+	} finally { gate.release(); await running; }
+	await until(() => !h.text().includes("read /a.txt:1"), "Learning activity closing"); assert.match(h.text(), /╌╌ Next/); assert.deepEqual(h.errors, []);
 });

@@ -33,8 +33,13 @@ export function sendsTo(at: At, text: string, pending?: string): string {
 }
 /** The page on screen, as a home's key. */
 export const pageKey = (place: Place, task?: string) => place === "task" ? `task:${task}` : place;
-/** A place in the header is highlighted while one of its homes has a reply not yet seen (Plan for its tasks too). */
-export const unreadPlace = (unread: ReadonlySet<string>, place: Place) => [...unread].some((key) => key === place || (place === "plan" && key.startsWith("task:")));
+/** A reply is seen only in its own subject, context and card, not any page with the same name. */
+export const unreadKey = (home: Pick<Home, "key" | "subject" | "contextId" | "card">) => [home.key, home.subject ?? "", home.contextId ?? "", home.card ?? ""].join("\0");
+/** Highlight the parent tab too: Plan for task replies, Work for Learning replies. */
+export const unreadPlace = (unread: ReadonlySet<string>, place: Place) => [...unread].some((key) => {
+	const page = key.split("\0", 1)[0];
+	return page === place || place === "plan" && page.startsWith("task:") || place === "work" && page === "learn";
+});
 
 /** Requests waiting for the model while it works: each keeps its own home, and they run in turn. */
 export type Waiting = { label: string; home: Home; task?: string; approval?: boolean; run: () => void };

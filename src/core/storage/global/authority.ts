@@ -32,6 +32,11 @@ export function captureGlobalBinding(db: DatabaseSync, projectId: string, sessio
 			const task = taskId && plan.tasks.find((item) => item.id === taskId);
 			binding.planSnapshot = { planId: plan.id, revision: plan.revision, ...(task ? { taskId: task.id, taskHash: taskHash(task) } : {}) };
 		}
+		if (context.binding.kind === "work-task") {
+			const id = context.binding.taskId, task = work.outline?.find((task) => task.id === id);
+			if (!task) throw new Error("The captured Work-local task no longer exists.");
+			binding.taskSnapshot = { taskId: task.id, taskHash: fingerprint(task) };
+		}
 		if (context.path) binding.pathSnapshot = { pathId: context.path.id, revision: context.path.revision, stepId: context.path.steps[context.path.position]?.id };
 		if (input.cardIds?.length) {
 			binding.cards = {};

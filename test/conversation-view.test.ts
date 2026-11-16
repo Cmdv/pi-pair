@@ -27,7 +27,7 @@ function fixture() {
 		make("thinking", work, "Private reasoning detail", { kind: "thinking", toolState: "running" }));
 	const visits: string[] = [];
 	const c = { p: painter(theme, true), t: theme, s: { frame: 0, place: "work", workTask: true, task: "1", listing: {}, open: new Set(), sel: {} }, ctx: { cwd: "." }, shell: {
-		subject: "flow", entry: () => ({ id: "flow", kind: "work", onPlan: true }), selectedTask: () => ({ id: "1" }), page: (_cwd: string, key: string) => messages.page(key), conversation: messages, runs: { pending: [] }, queue: new Queue(),
+		subject: "flow", settings: () => ({ driver: "model" }), entry: () => ({ id: "flow", kind: "work", onPlan: true }), selectedTask: () => ({ id: "1" }), page: (_cwd: string, key: string) => messages.page(key), conversation: messages, runs: { pending: [] }, queue: new Queue(),
 	} } as unknown as Ctx;
 	const nav = { go(place: string) { visits.push(place); }, toggle(id: string) { if (!c.s.open.delete(id)) c.s.open.add(id); } } as unknown as Nav;
 	return { c, visits, render: (width = 127, key = "work") => conversation(c, nav, key, width) };
@@ -35,9 +35,19 @@ function fixture() {
 const plain = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
 
 test("Work keeps scoped words and file changes, not reads, commands or thinking", () => {
-	const { render } = fixture();
+	const { c, render } = fixture();
+	c.shell.conversation.items.find((item) => item.id === "reply")!.text = "\n\nWork reply\n\nSecond paragraph\n\n";
 	const sheet = render(60), text = plain(sheet.lines);
 	assert.match(text, /Work request/); assert.match(text, /Work reply/); assert.match(text, /Edit/); assert.match(text, /Write/);
+	for (const id of ["user", "reply"]) {
+		const rect = sheet.rects.find((rect) => rect.id === `talk:${id}`)!;
+		const rows = sheet.lines.slice(rect.y, rect.y + rect.h).map((line) => stripTerminalSequences(line).slice(2).trim());
+		assert.equal(rows[1], "", "one blank row separates the header from the body");
+		assert.notEqual(rows[2], "", "Markdown must not double the gap below the header");
+		assert.equal(rows.at(-1), "", "messages have bottom padding inside their rail");
+		assert.notEqual(rows.at(-2), "", "existing Markdown padding is not doubled");
+		if (id === "reply") assert.deepEqual(rows.slice(2, -1), ["Work reply", "", "Second paragraph"], "internal paragraph spacing stays intact");
+	}
 	assert.doesNotMatch(text, /Ordinary Chat|Plan reply|secret|reasoning|Thinking|Run |Read /);
 	for (const id of ["edit", "write"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`)?.h, 1);
 	for (const id of ["ok", "error", "pending", "thinking"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`), undefined);
@@ -122,7 +132,7 @@ test("copy rows remove painted controls, preserve literal pipes/indentation and 
 	}
 });
 
-test("Work paints one temporary last activity line, never one per declared file change or pending request", () => {
+test("Work leaves transient activity to the shared region, never the transcript or declared file changes", () => {
 	for (const pending of [false, true]) {
 		const { c, render } = fixture(), scope = { subject: "flow", task: "1" }, run = { open: true, home: work, scope };
 		for (let i = 0; i < 6; i++) c.shell.conversation.items.push(make(`pending-write-${i}`, work, `Write pending-${i}.ts`, { kind: "tool", toolName: "write", toolState: "running" }));
@@ -131,35 +141,33 @@ test("Work paints one temporary last activity line, never one per declared file 
 		const before = c.shell.conversation.items.length;
 		const first = render(), text = plain(first.lines);
 		assert.doesNotMatch(text, /Write pending|Thinking|Building module/i);
-		assert.equal((text.match(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g) ?? []).length, pending ? 0 : 1);
-		if (!pending) {
-			assert.match(stripTerminalSequences(first.lines.at(-1)!), /^ ⠋ Working…/);
-			assert.match(stripTerminalSequences(first.lines.at(-2)!), /queued.*Follow-up/);
-			c.s.frame++; assert.match(stripTerminalSequences(render().lines.at(-1)!), /^ ⠙ Working…/);
-			run.open = false; assert.doesNotMatch(plain(render().lines), /Working…/);
-		}
+		assert.doesNotMatch(text, /Working…|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
+		assert.match(text, /queued.*Follow-up/);
+		c.s.frame++; assert.doesNotMatch(plain(render().lines), /Working…|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
+		run.open = false; assert.doesNotMatch(plain(render().lines), /Working…/);
 		assert.equal(c.shell.conversation.items.length, before, "painting activity never adds history");
 	}
 });
 
-test("live read descriptions are sanitized and clipped to one physical line, then disappear", () => {
+test("live read metadata is sanitized and kept out of transcript text and copy rows", () => {
 	const { c, render } = fixture(), scope = { subject: "flow", task: "1" }, log = c.shell.conversation;
 	const run = { open: true, home: work, scope };
 	Object.assign(c.shell.runs, { serving: run });
 	log.toolStart({ type: "tool_execution_start", toolCallId: "active-read", toolName: "read", args: { path: `src/${"long-directory/".repeat(30)}file.ts\n\u001b[31munsafe\ttext` } }, work, scope);
 	const before = log.items.length;
 	for (const width of [8, 20, 38, 64, 130]) {
-		const sheet = render(width), last = stripTerminalSequences(sheet.lines.at(-1)!);
-		assert.match(last, /^ ⠋ /); if (width >= 20) assert.match(last, /^ ⠋ Reading /);
-		assert.doesNotMatch(last, /[\t\r\n\u001b]/);
-		assert.ok(visibleWidth(last) <= width); assert.ok(last.endsWith("..."));
-		assert.equal((plain(sheet.lines).match(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g) ?? []).length, 1);
+		const sheet = render(width);
+		assert.doesNotMatch(plain(sheet.lines), /Reading|long-directory|⠋/);
+		assert.doesNotMatch([...sheet.copy.values()].join("\n"), /Reading|long-directory/);
+		assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
+		assert.equal(log.activities(work, scope).length, 1);
+		assert.doesNotMatch(log.activities(work, scope)[0].text, /[\t\r\n\u001b]/);
 	}
 	assert.equal(log.items.length, before);
 	run.open = false; assert.doesNotMatch(plain(render().lines), /Reading|⠋/);
 });
 
-test("reports show review readiness, aligned sections, hanging file descriptions and copyable commit text", () => {
+test("reports align summary, checks and copyable commit text without repeating file lists or readiness", () => {
 	for (const status of ["implemented", "blocked"] as const) {
 		const { c, render } = fixture();
 		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Requested change**\n\n- First change\n- Second change", checks: "`npm test` passed", changes: [
@@ -170,25 +178,24 @@ test("reports show review readiness, aligned sections, hanging file descriptions
 			const sheet = render(width), text = plain(sheet.lines), rect = sheet.rects.find((item) => item.id === "talk:report")!;
 			const rows = sheet.lines.slice(rect.y, rect.y + rect.h).map((line) => stripTerminalSequences(line).slice(CHAT_TEXT_INSET).trimEnd()), content = rows.join("\n");
 			assert.match(text, status === "implemented" ? /✓ Handed back/ : /! Blocked/);
-			assert.match(content, status === "implemented" ? /Ready for your\s+review\./ : /Work is blocked\./);
-			assert.doesNotMatch(text, /Task implementation|Awaiting your acceptance/);
+			if (status === "blocked") assert.match(content, /Work is blocked\./);
+			assert.doesNotMatch(text, /Ready for your\s+review\.|Task implementation|Awaiting your acceptance/);
 			const inset = rows.find((line) => line.trim() === "Summary")!.indexOf("Summary");
-			for (const label of ["Summary", "Checks", "Changes", ...(status === "implemented" ? ["Commit message"] : [])]) {
+			for (const label of ["Summary", "Checks", ...(status === "implemented" ? ["Commit message"] : [])]) {
 				const index = rows.findIndex((line) => line.trim() === label);
 				assert.equal(rows[index].indexOf(label), inset, `${label} uses the same content column`);
 				assert.equal(rows[index - 1], "", "one blank row separates sections");
 				assert.notEqual(rows[index - 2], "", "Markdown must not double section gaps");
 			}
-			const first = rows.findIndex((line) => line.includes("• src/main.ts")), next = rows.findIndex((line) => line.includes("• src/next.ts"));
-			assert.ok(first >= 0 && next > first);
-			for (const line of rows.slice(first + 1, next)) assert.match(line, new RegExp(`^ {${inset + 2}}\\S`), "wrapped descriptions hang under the file text");
+			assert.doesNotMatch(content, /Changes\s*\n|src\/main.ts|src\/next.ts|longer descriptions/, "file details belong to the Changes panel, not the handback");
+			assert.equal(c.shell.conversation.items.find((item) => item.id === "report")!.report!.changes.length, 2, "painting preserves file metadata for reviews");
 			if (status === "implemented") {
 				const copied = [...sheet.copy.values()].join("\n");
 				assert.match(content, /Commit message[\s\S]*fix:\s+preserve\s+handback/);
 				assert.match(copied, /fix:\s+preserve\s+handback/);
 				if (width >= 60) assert.match(copied, /Keep explicit user acceptance available\./);
 			} else assert.doesNotMatch(text, /Commit message/);
-			assert.match(text, /Requested\s+change/); assert.match(text, /Checks\s*\n/); assert.match(text, /npm test/); assert.match(text, /Changes\s*\n/); assert.match(text, /src\/main.ts/);
+			assert.match(text, /Requested\s+change/); assert.match(text, /Checks\s*\n/); assert.match(text, /npm test/);
 			assert.doesNotMatch(text, /flattened fallback|\*\*Requested change\*\*|`npm test`/);
 			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 		}
@@ -198,7 +205,8 @@ test("reports show review readiness, aligned sections, hanging file descriptions
 test("legacy plain-text handbacks also get the structured presentation", () => {
 	const { c, render } = fixture();
 	c.shell.conversation.items.push(make("legacy", work, "Handed back: Old summary\nChecks: Old checks"));
-	assert.match(plain(render().lines), /✓ Handed back[\s\S]*Ready for your review\.[\s\S]*Old summary[\s\S]*Checks[\s\S]*Old checks/);
+	assert.match(plain(render().lines), /✓ Handed back[\s\S]*Old summary[\s\S]*Checks[\s\S]*Old checks/);
+	assert.doesNotMatch(plain(render().lines), /Ready for your review\./);
 });
 
 test("a request's cards show once in its conversation, as one box that opens them", () => {

@@ -45,9 +45,9 @@ test("waiting questions keep an actionable cue and the native loader, then resto
 	const running = h.say("Ask me", [call("question", "pair_ask", { questions: [{ label: "Choice", question: "Which direction?", options: ["Left", "Right"] }] })]);
 	try {
 		await until(() => h.nativeDock().includes("? questions"), "question cue");
-		assert.match(h.nativeDock(), spinner); assert.match(h.nativeDock(), /waiting for answers/);
+		assert.match(h.nativeDock(), spinner); assert.match(h.nativeDock(), /Press \? to answer/);
 	} finally { await h.session.abort(); await running; await h.turn(); }
-	assert.equal(h.state.workingMessage, undefined); assert.doesNotMatch(h.nativeDock(), /waiting for answers/);
+	assert.equal(h.state.workingMessage, undefined); assert.doesNotMatch(h.nativeDock(), /Press \? to answer/);
 	assert.deepEqual(h.errors, []);
 });
 

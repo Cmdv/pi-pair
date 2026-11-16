@@ -1,7 +1,7 @@
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { PathNormalizer } from "./path/path-normalizer.ts";
 import { contentText } from "../app/conversation.ts";
-import { entryOf } from "../app/workspace.ts";
+import { entryOf, workRecord } from "../app/workspace.ts";
 import type { Run } from "../app/requests/run.ts";
 import type { Shell } from "../app/session.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";
@@ -68,7 +68,6 @@ export class Permissions {
     const extension = ![...READ_TOOLS, ...PAIR_TOOLS, "edit", "write"].includes(tool);
     return (run && !nativeChat(run) ? this.shell.refusal(cwd, run) : undefined)
       ?? (extension && this.shell.active && !nativeChat(run) && !["bash", "compress", "decompress", "search_context", "acp_status", "acp_cache"].includes(tool) ? "Unknown extension effects are unavailable while Pair coordinates this workspace. Stop Pair to use native extension tools." : undefined)
-      ?? (tool === "bash" && !nativeChat(run) && run?.binding?.operation !== "implement" ? "Bash can mutate source; teaching and inspection use the read-only tools instead." : undefined)
       ?? refusal(run, tool, this.shell.settings(cwd).driver, extension)
       ?? (run && !this.shell.memoryCurrent(run) ? "Recalled learning memory changed or was disabled. Start a new lesson request; old context grants no authority." : undefined)
       ?? (tool === "pair_lesson" && (!run?.lesson || !this.shell.canTeach(cwd, run)) ? "This request does not own an eligible Work learning context." : undefined);
@@ -99,7 +98,7 @@ export class Permissions {
     const check = !!run.codeCheck && run.purpose === "feedback";
     const wanted = [...READ_TOOLS, ...this.loadout!.filter((name) => ![...READ_TOOLS, "edit", "write", ...(check ? CONTEXT_TOOLS : [])].includes(name))], purpose = run.purpose;
     if (purpose !== "progress") wanted.push("pair_ask");
-    if (run?.scope.planId) wanted.push("pair_read_task");
+    if (run.scope.planId || run.scope.workId && workRecord(ctx.cwd, run.scope.workId).outline?.length) wanted.push("pair_read_task");
     // Saved conversation, steps and cards stay on file; the brief shows only the latest.
     if (run.scope.workId || run.scope.planId) wanted.push("pair_read");
     if (purpose === "plan" && run.scope.step !== "append") wanted.push("pair_plan_write");
@@ -157,7 +156,11 @@ export class Permissions {
     this.pi.appendEntry(PERMISSION_ENTRY, { text }); this.shell.conversation.event(text); this.changed();
   }
   private enqueue(request: PermissionRequest, signal: AbortSignal, run: () => Promise<PermissionAnswer>): Promise<PermissionAnswer> {
-    return new Promise((resolve, reject) => { this.waiting.push({ request, signal, run, resolve, reject }); this.changed(); void this.pump(); });
+    return new Promise((resolve, reject) => {
+      this.waiting.push({ request, signal, run, resolve, reject });
+      try { this.changed(); } catch (error) { this.shell.problem(error); }
+      void this.pump().catch(this.shell.problem);
+    });
   }
   private async pump() {
     if (this.showing) return;
@@ -169,7 +172,11 @@ export class Permissions {
       item.resolve(answer);
     } catch (error) { item.reject(error); }
     finally {
-      if (generation === this.generation) { this.waiting.shift(); this.showing = false; this.changed(); void this.pump(); }
+      if (generation === this.generation) {
+        this.waiting.shift(); this.showing = false;
+        try { this.changed(); } catch (error) { this.shell.problem(error); }
+        void this.pump().catch(this.shell.problem);
+      }
     }
   }
   async authorize(event: ToolCallEvent, ctx: ExtensionContext, run = this.shell.runs.ownerOf(event.toolCallId)): Promise<{ block: true; reason: string } | undefined> {

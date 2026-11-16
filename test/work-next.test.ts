@@ -8,7 +8,7 @@ const learning = (h: Awaited<ReturnType<typeof harness>>) => h.edit((storage) =>
 const selected = (h: Awaited<ReturnType<typeof harness>>) => { const record = h.record(), binding = record.contexts[record.selectedContextId].binding; return binding.kind === "plan-task" ? binding.taskId : undefined; };
 
 test("learning Work follows plan order; Skip ahead opens a later task without sending anything", async (t) => {
-	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Skip route");
+	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Skip setup");
 	assert.match(h.text(), /Start learning/);
 	h.click("2  Second"); assert.match(h.text(), /Skip ahead to this task/); assert.equal(selected(h), "1"); assert.equal(h.state.contracts.length, 0);
 	await h.pick("Skip ahead to this task"); assert.equal(selected(h), "2"); assert.equal(h.state.contracts.length, 0);
@@ -16,7 +16,7 @@ test("learning Work follows plan order; Skip ahead opens a later task without se
 });
 
 test("Start learning opens the current task and sends exactly one guide request", async (t) => {
-	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Skip route");
+	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Skip setup");
 	await h.pick("Start learning");
 	assert.equal(h.state.contracts.length, 1); assert.match(h.state.contracts[0], /Begin checked learning|teaching request/);
 	assert.equal(selected(h), "1"); assert.deepEqual(h.errors, []);

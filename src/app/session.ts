@@ -58,6 +58,7 @@ export class Shell {
 	active = false; on = false;
 	subject?: string; selection?: string; named?: string; tools?: string[];
 	generation = 0; checking = false;
+	private retargeting = false; private preparing = 0;
 	readonly runs = new Runs(); readonly queue = new Queue(); readonly conversation = new Conversation(); readonly editor = new Editor();
 	private readonly learningSources = createLearningSources(this);
 	readonly ledger = new Map<string, ReviewBatch[]>();
@@ -93,15 +94,23 @@ export class Shell {
 			if (this.watched !== watched || watched.paths?.join("\0") === paths.join("\0")) return;
 			watched.paths = paths; this.changed();
 		};
+		const refresh = () => { void compare().catch(this.problem); };
 		// Editors often save by renaming a temporary file, so watch each file's folder rather than the file.
 		for (const folder of new Set(Object.keys(against).map((path) => dirname(join(cwd, path))))) {
 			const names = new Set(Object.keys(against).filter((path) => dirname(join(cwd, path)) === folder).map((path) => basename(path)));
-			try { watched.watchers.push(watch(folder, { persistent: false }, (_event, name) => { if (!name || names.has(String(name))) void compare(); })); } catch { /* a missing folder simply stays unchanged */ }
+			try {
+				const watcher = watch(folder, { persistent: false }, (_event, name) => { if (!name || names.has(String(name))) refresh(); });
+				watcher.on("error", (error) => { watcher.close(); if (this.watched === watched) { watched.paths = undefined; this.problem(error); } });
+				watched.watchers.push(watcher);
+			} catch { /* a missing folder simply stays unchanged */ }
 		}
-		void compare();
+		refresh();
 		return undefined;
 	}
 	unwatch() { for (const watcher of this.watched?.watchers ?? []) watcher.close(); this.watched = undefined; }
+	async commandEffect<T>(cwd: string, run: Run | undefined, execute: () => Promise<T>): Promise<T> {
+		return run?.binding ? this.runtime(cwd).commandEffect(run.binding, run.controller, execute) : this.sourceEffect(cwd, run, execute);
+	}
 	async sourceEffect<T>(cwd: string, run: Run | undefined, execute: () => Promise<T>): Promise<T> {
 		if (run?.binding) return this.runtime(cwd).sourceEffect(run.binding, run.controller, execute);
 		const runtime = this.runtime(cwd), generation = this.generation;
@@ -110,27 +119,35 @@ export class Shell {
 		return runtime.store.sourceEffect({ workId: `native:${this.sessionId}` }, check, async () => { check(); return execute(); });
 	}
 	entry = (cwd: string) => this.subject ? store.entryOf(cwd, this.subject) : undefined;
-	load = (cwd: string, subject = this.subject!) => store.loadPlan(cwd, subject);
+	load = (cwd: string, subject = this.subject!) => store.loadTasks(cwd, subject);
 	file = (cwd: string, subject = this.subject!) => store.planFile(cwd, subject);
 	work = (cwd: string, subject = this.subject!, contextId?: string) => store.loadWork(cwd, subject, contextId);
 	settings = (cwd: string) => this.subject ? this.work(cwd).settings : store.defaults(cwd);
 	taskKey = (task?: string, subject = this.subject) => `${subject ?? ""}:${(this.workspace ? store.snapshot(this.workspace.store.root) : undefined)?.works[subject ?? ""]?.selectedContextId ?? task ?? ""}`;
 	/** Lazy presentation restore only: no Run, source proof, permission or reviewed mark is revived. */
-	reviewBatches(cwd: string, workId = this.subject, contextId?: string): ReviewBatch[] {
-		const state = store.snapshot(cwd), work = workId ? state?.works[workId] : undefined;
+	reviewBatches(cwd: string, workId = this.subject, contextId?: string, projectId?: string): ReviewBatch[] {
+		const state = projectId ? store.projectPresentation(cwd, projectId) : store.snapshot(cwd), work = workId ? state?.works[workId] : undefined;
 		if (!work || !state) return [];
 		contextId ??= work.selectedContextId;
-		const key = `${work.id}:${contextId}`;
+		const key = `${projectId ? `${projectId}:` : ""}${work.id}:${contextId}`;
 		if (!this.ledger.has(key)) {
-			const history = work.history.filter((entry) => entry.contextId === contextId), reviews = store.reviewsFor(cwd, work.id, contextId);
+			const history = work.history.filter((entry) => entry.contextId === contextId), reviews = store.reviewsFor(cwd, work.id, contextId, projectId);
 			for (const review of reviews) if (review.reportId && !history.some((entry) => entry.report && entry.id.startsWith(`${review.reportId}:`))) throw new Error("Review handback belongs to another context or is missing.");
 			this.ledger.set(key, restoreReviews(reviews, history));
 		}
 		return this.ledger.get(key)!;
 	}
+	/** Publish completed guarded writes for live browsing; durable review receipts still wait for settlement. */
+	publishChanges(cwd: string, run: Run) {
+		if (!run.scope.workId || !run.scope.contextId || !run.slice?.after.size) return;
+		try {
+			keepReview(this.reviewBatches(cwd, run.scope.workId, run.scope.contextId), run, true);
+			this.changed();
+		} catch (error) { this.problem(error); } // Presentation failure must not report an already-saved edit as failed.
+	}
 	selectedTask(cwd: string) {
+		if (this.entry(cwd)?.kind === "work") { const work = store.workRecord(cwd, this.subject!), id = store.contextTask(work.contexts[work.selectedContextId]); return id ? findTask(this.load(cwd), id) : undefined; }
 		if (!this.entry(cwd)?.onPlan) return;
-		if (this.entry(cwd)?.kind === "work") { const work = store.workRecord(cwd, this.subject!), context = work.contexts[work.selectedContextId]; return context.binding.kind === "plan-task" ? findTask(this.load(cwd), context.binding.taskId) : undefined; }
 		return findTask(this.load(cwd), this.selection ?? "");
 	}
 	refusal(cwd: string, run?: Run): string | undefined {
@@ -161,7 +178,7 @@ export class Shell {
 		if (next !== work) await this.saveWork(cwd, next, subject, request, settlement);
 	}
 	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { workCard?: string; time?: number; action?: true; probe?: true; report?: HistoryEntry["report"] }) {
-		const subject = run.scope.workId, channel = run.home.key; if (run.append) return;
+		const subject = run.scope.workId, channel = run.home.key === "route" ? "work" : run.home.key; if (run.append) return;
 		if (!subject && run.scope.planId && planHome(channel)) {
 			if (this.refusal(cwd, run) || !run.open) return;
 			const task = planHome(channel)!.task;
@@ -172,7 +189,8 @@ export class Shell {
 		await this.changeWork(cwd, subject, (work) => {
 			// A card's conversation belongs to the step that holds the card, which may be an earlier one.
 			const card = run.scope.card, journey = card ? journeyFor(work, run.scope.task) : undefined, step = card ? journey?.steps[stepOfCard(journey, card)]?.id : run.lesson?.step;
-			return appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel, ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}), ...(step ? { step } : {}), ...(card && step ? { card } : {}) });
+			// Teaching can enter from either task view; step dialogue keeps the existing learning channel.
+			return appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel: step ? "learn" : channel, ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}), ...(step ? { step } : {}), ...(card && step ? { card } : {}) });
 		}, () => !this.refusal(cwd, run) && run.open, run);
 	}
 	async captureMessage(cwd: string, message: Message) {
@@ -183,7 +201,10 @@ export class Shell {
 		else if (message.role === "custom" && message.customType === ENTRY && run.codeCheck && run.purpose === "feedback") return;
 		else if (message.role === "custom" && message.customType === ENTRY) { who = "You"; text = (message.details as { label?: string } | undefined)?.label ?? run.text; id = `${run.historyId}:request`; }
 		else if (message.role === "assistant") text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
-		if (text.trim()) await this.remember(cwd, run, { id: id ?? `${run.historyId}:message:${sha256(Buffer.from(JSON.stringify(message)))}`, kind: "message", who, text, time: message.timestamp, ...(message.role === "custom" ? { action: true } : {}) });
+		if (text.trim()) {
+			await this.remember(cwd, run, { id: id ?? `${run.historyId}:message:${sha256(Buffer.from(JSON.stringify(message)))}`, kind: "message", who, text, time: message.timestamp, ...(message.role === "custom" ? { action: true } : {}) });
+			if (who === "Model") run.hasReply = true;
+		}
 	}
 	page(cwd: string, key: string): Said[] {
 		const entry = this.subject ? this.entry(cwd) : undefined, plan = planHome(key);
@@ -191,7 +212,7 @@ export class Shell {
 		if (!this.subject || entry?.kind === "plan" || key !== "work" && key !== "learn") return this.conversation.page(key);
 		const work = this.work(cwd), contextId = work.origin!.contextId, task = work.selection;
 		const home: Home = { key, place: key, label: key === "work" ? "Work" : "Learning" };
-		const saved: Said[] = historyFor(work, key, task).map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home, kind: "said", ...(item.report ? { report: item.report } : {}), ...(item.kind === "card" ? { workCard: item.workCard } : {}), ...(item.card ? { card: item.card } : key === "work" && item.workCard && item.kind !== "card" ? { card: item.workCard } : {}),
+		const saved: Said[] = historyFor(work, key, task).map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home, kind: "said", ...(item.kind === "question" ? { question: true as const } : {}), ...(item.report ? { report: item.report } : {}), ...(item.kind === "card" ? { workCard: item.workCard } : {}), ...(item.card ? { card: item.card } : key === "work" && item.workCard && item.kind !== "card" ? { card: item.workCard } : {}),
 			// A code check is part of its card's conversation; a question's answer stays on the question card itself.
 			...(item.check && item.workCard && !item.card ? { card: item.workCard } : item.check ? { check: item.check } : {}) }));
 		const savedIds = new Set(saved.map((item) => item.id));
@@ -200,10 +221,10 @@ export class Shell {
 	}
 	/** A Plan's saved discussion, with this session's live tool activity. Sessions from before it was saved keep their transcript. */
 	private planPage(cwd: string, planId: string | undefined, key: string, task?: string): Said[] {
-		const live = this.conversation.page(key).filter((item) => !item.delivery || item.scope?.planId === planId && item.scope?.task === task), saved = planId && store.entryOf(cwd, planId) ? store.planTalk(cwd, planId, task) : [];
+		const live = this.conversation.page(key).filter((item) => item.scope ? item.scope.planId === planId && item.scope.task === task : !item.delivery), saved = planId && store.entryOf(cwd, planId) ? store.planTalk(cwd, planId, task) : [];
 		if (!saved.length) return live;
 		const home: Home = { key, place: task ? "task" : "plan", label: key }, first = saved[0].time;
-		const said: Said[] = saved.map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home, kind: "said" }));
+		const said: Said[] = saved.map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home, kind: "said", ...(item.id.endsWith(":question") ? { question: true as const } : {}) }));
 		const savedIds = new Set(saved.map((item) => item.id));
 		const rest = live.filter((item) => !savedIds.has(item.id) && (item.delivery || item.time < first || item.kind === "tool" || item.kind === "thinking" || item.interruption || item.id.startsWith("stream:")));
 		return [...rest, ...said].sort((a, b) => a.time - b.time);
@@ -218,14 +239,43 @@ export class Shell {
 		this.named = data?.named; this.tools = Array.isArray(data?.tools) && data.tools.every((name) => typeof name === "string") ? data.tools : undefined;
 		this.conversation.restore(branch); // Display provenance only: no lease, owner, queue, reads or provisional grant.
 	}
+	/** Cover input admission's render yield as well as asynchronous request binding. */
+	holdAdmission(): () => void {
+		if (this.retargeting) throw new Error("Wait for the session's Plan or Work to finish changing before sending a request.");
+		this.preparing++;
+		return () => { this.preparing--; };
+	}
+	requireIdle(ctx: ExtensionContext) {
+		if (!ctx.isIdle() || this.retargeting || this.preparing || this.runs.serving?.open || this.runs.pending.some((run) => run.open) || this.queue.length || this.checking) throw new Error("Finish or stop the model and queued requests before changing the session's Plan or Work.");
+	}
+	/** Explicitly adopt or stop an item: retain Pi's transcript, not the old owner's authority. */
+	async retarget(ctx: ExtensionContext, id?: string) {
+		this.requireIdle(ctx);
+		if (id && !store.entryOf(ctx.cwd, id)) throw new Error("The selected Plan/Work no longer exists.");
+		if (this.subject === id) return;
+		this.retargeting = true;
+		const generation = ++this.generation;
+		try {
+			await this.dispose(); // Drain effects and release the previous Work's ownership before adopting another.
+			if (!this.active || generation !== this.generation || !ctx.isIdle()) throw new Error("The session changed during confirmation. Choose the item again.");
+			if (id && !store.entryOf(ctx.cwd, id)) throw new Error("The selected Plan/Work no longer exists.");
+			this.ledger.clear(); this.returned = undefined; this.nextInput = undefined; this.passed = undefined;
+			this.subject = undefined; this.selection = undefined;
+			if (id) this.select(ctx, id);
+			else {
+				this.conversation.scope = undefined; this.conversation.dismissFailures();
+				this.persist(); this.route(TALK); this.changed();
+			}
+		} finally { this.retargeting = false; }
+	}
 	select(ctx: ExtensionContext, id: string) {
-		if (this.subject && this.subject !== id) throw new Error("This session already has an owner. Open the other item in a new session.");
+		if (this.subject && this.subject !== id) throw new Error("Choose whether to keep this Pi session or start a new one before working on another item.");
 		if (!store.entryOf(ctx.cwd, id)) throw new Error("The selected Plan/Work no longer exists.");
 		this.subject = id; this.selection = this.entry(ctx.cwd)?.kind === "work" ? this.work(ctx.cwd).selection : undefined;
-		this.persist(); void this.returnCheck(ctx); this.changed();
+		this.persist(); void this.returnCheck(ctx).catch(this.problem); this.changed();
 	}
 	async selectTask(ctx: ExtensionContext, id: string) {
-		if (this.entry(ctx.cwd)?.kind === "work") { const work = store.workRecord(ctx.cwd, this.subject!), plan = store.planRecord(ctx.cwd, this.subject!); await this.runtime(ctx.cwd).selectTask({ workId: work.id, revision: work.revision }, { planId: plan.id, revision: plan.revision }, id); }
+		if (this.entry(ctx.cwd)?.kind === "work") { const work = store.workRecord(ctx.cwd, this.subject!), plan = work.planId ? store.planRecord(ctx.cwd, this.subject!) : undefined; await this.runtime(ctx.cwd).selectTask({ workId: work.id, revision: work.revision }, plan ? { planId: plan.id, revision: plan.revision } : undefined, id); }
 		this.selection = id; this.persist(); this.changed();
 	}
 	async changePlan(ctx: ExtensionContext, edit: (plan: Plan) => Plan, subject = this.subject!) {
@@ -242,7 +292,13 @@ export class Shell {
 	}
 	memoryCurrent(run: Run) { return !run.memoryRecall || !!run.memoryRecallSnapshot && new LearningMemory().available(run.memoryRecallSnapshot); }
 	canTeach(cwd: string, run?: Run): boolean {
-		return !!run && run.open && run.generation === this.generation && (run.purpose === "guide" && !run.scope.workCard || run.purpose === "feedback" && !!run.codeCheck && run.codeCheck.connection === this.editor.connection) && run.home.key === "learn" && !!run.scope.workId && this.lessonOpen(cwd, run.scope.workId, run.scope.task) && !this.refusal(cwd, run) && this.memoryCurrent(run);
+		return !!run && run.open && run.generation === this.generation && (run.purpose === "guide" && !run.scope.workCard || run.purpose === "feedback" && !!run.codeCheck && run.codeCheck.connection === this.editor.connection) && !run.scope.route && (run.home.key === "learn" || run.binding?.operation === "teach") && !!run.scope.workId && this.lessonOpen(cwd, run.scope.workId, run.scope.task) && !this.refusal(cwd, run) && this.memoryCurrent(run);
+	}
+	/** Route clarification can ask for ungraded reasoning without acquiring teaching or assessment authority. */
+	canProbe(cwd: string, run: Run): boolean {
+		if (!run.scope.route) return !!run.lesson && this.canTeach(cwd, run);
+		return run.open && run.generation === this.generation && run.purpose === "guide" && run.home.key === "route" && run.binding?.operation === "progress"
+			&& !run.scope.workCard && !run.scope.card && !!run.scope.workId && this.lessonOpen(cwd, run.scope.workId, run.scope.task) && !this.refusal(cwd, run) && this.memoryCurrent(run);
 	}
 	lessonTarget(cwd: string, revision: number, step: string, question: string): LessonTarget {
 		const work = this.work(cwd), card = work.cards[question], binding = this.runtime(cwd).capture({ owner: { kind: "work", workId: this.subject! }, operation: "assess", ...(card ? { cardIds: [card.id] } : {}) });
@@ -324,8 +380,9 @@ export class Shell {
 	purposeFor(cwd: string, home: Home): Purpose {
 		const entry = this.entry(cwd); if (!entry || home.key === "talk") return "ordinary";
 		if (entry.kind === "plan") return entry.used || !entry.open ? "progress" : "plan";
-		// Asking about a card is discussion, never a change to the code, whoever drives.
-		if (home.place === "learn" || home.card) return "guide";
+		// Asking about a card is discussion; an existing Work-level path keeps its shared teaching entry too.
+		const work = store.workRecord(cwd, entry.id), context = work.contexts[work.selectedContextId];
+		if (home.place === "learn" || home.card || this.settings(cwd).learning !== "off" && (context.focus === "learn" || !store.contextTask(context) && !!context.path)) return "guide";
 		return this.settings(cwd).driver === "model" ? "work" : "guide";
 	}
 	scopeFor(cwd: string, home: Home, purpose: Purpose): Scope {
@@ -335,6 +392,20 @@ export class Shell {
 		return { subject: this.subject, ...(work ? { workId: work.id, contextId: work.selectedContextId, ...(work.planId ? { planId: work.planId } : {}) } : { planId: this.subject }), ...(task ? { task } : {}), ...(purpose === "plan" ? { step: "discuss" } : {}), ...(home.card && work ? home.place === "work" ? { workCard: home.card } : { card: home.card } : {}) };
 	}
 	async newRun(cwd: string, text: string, home: Home, purpose = this.purposeFor(cwd, home), scope = this.scopeFor(cwd, home, purpose), captured?: RequestBinding): Promise<Run> {
+		const release = this.holdAdmission();
+		try {
+			// A displayed destination is not authority. Never admit a Work-labelled Talk fallback.
+			if (home.key !== "talk" && (!scope.subject || home.subject && home.subject !== scope.subject || home.contextId && home.contextId !== scope.contextId)) {
+				throw new Error("This conversation is not bound to the selected Work or Plan. Activate it and send the prompt again.");
+			}
+			if (!captured && home.key === "work" && !home.card && !scope.task && this.entry(cwd)?.kind === "work" && this.settings(cwd).learning !== "off") {
+				const record = store.workRecord(cwd, this.subject!);
+				if (!record.contexts[record.selectedContextId].path && (!record.route || record.route.status === "draft")) { purpose = "guide"; scope = { ...scope, route: true }; home = { key: "route", place: "work", label: "Learning setup" }; }
+			}
+			return await this.prepareRun(cwd, text, home, purpose, scope, captured);
+		} finally { release(); }
+	}
+	private async prepareRun(cwd: string, text: string, home: Home, purpose: Purpose, scope: Scope, captured?: RequestBinding): Promise<Run> {
 		let binding = captured; const entry = scope.subject ? store.entryOf(cwd, scope.subject) : undefined;
 		const addition = scope.step === "append" || !captured && home.key === "work" && !!entry && entry.kind === "work" && explicitAddition(text);
 		if (addition) {
@@ -345,7 +416,7 @@ export class Shell {
 		}
 		if (entry) {
 			const runtime = this.runtime(cwd), work = entry.kind === "work" ? store.workRecord(cwd, entry.id) : undefined;
-			const operation = addition ? "append" : scope.route ? "progress" : purpose === "plan" ? "plan-draft" : purpose === "progress" || purpose === "ordinary" ? "progress" : home.place === "learn" ? purpose === "feedback" ? "assess" : "teach" : purpose === "feedback" ? "feedback" : purpose === "work" ? "implement" : "guide";
+			const operation = addition ? "append" : scope.route ? "progress" : purpose === "plan" ? "plan-draft" : purpose === "progress" || purpose === "ordinary" ? "progress" : home.place === "learn" || purpose === "guide" && !scope.workCard && !!work?.profile.learning.enabled && work.contexts[work.selectedContextId].focus !== "build" ? purpose === "feedback" ? "assess" : "teach" : purpose === "feedback" ? "feedback" : purpose === "work" ? "implement" : "guide";
 			if (work) {
 				const context = work.contexts[work.selectedContextId]; scope = { ...scope, workId: work.id, contextId: context.id, ...(work.planId ? { planId: work.planId } : {}), task: store.contextTask(context) };
 				if (!binding && (operation === "implement" || operation === "guide")) {
@@ -373,11 +444,11 @@ export class Shell {
 		if (this.canTeach(cwd, run)) {
 			const work = this.work(cwd, run.scope.workId), journey = journeyFor(work, run.scope.task), step = currentStep(journey); run.lesson = { revision: journey?.revision ?? 0, step: step?.id };
 			if (purpose === "guide" && run.scope.card && step?.code?.card === run.scope.card) run.capture = await this.learningSources.capture(cwd, work, run.scope.task, step);
-			try { const memory = new LearningMemory().snapshot(); if (memory.enabled) { run.memory = memory; run.memoryTopic = [work.lesson?.goal, text, step?.title, ...(step?.cards ?? []).map((card) => `${card.title}\n${card.body}`), ...reasoningFor(work, run.scope.task).slice(-10).map((entry) => entry.text)].filter(Boolean).join("\n"); } } catch { /* Memory remains optional. */ }
+			try { const store = new LearningMemory(), memory = store.snapshot(); if (memory.enabled) { run.memoryProject = store.project(cwd); run.memory = memory; run.memoryTopic = [work.lesson?.goal, text, step?.title, ...(step?.cards ?? []).map((card) => `${card.title}\n${card.body}`), ...reasoningFor(work, run.scope.task).slice(-10).map((entry) => entry.text)].filter(Boolean).join("\n"); } } catch { /* Memory remains optional. */ }
 		}
 		return run;
 	}
-	route(home: Home, scope?: Scope) { const display = home.key !== "talk" && scope?.subject ? structuredClone(scope) : null; this.pi.appendEntry(ROUTE, { ...home, scope: display }); this.conversation.route(home); }
+	route(home: Home, scope?: Scope) { const display = home.key !== "talk" && scope?.subject ? structuredClone(scope) : null; this.pi.appendEntry(ROUTE, { ...home, scope: display }); this.conversation.route(home, scope); }
 	/** A Plan request that waited its turn starts on the Plan as it is now: the requests before it moved the Plan's revision with their
 	 * saves, which is no reason to refuse it. Only a change to its own task (or a deleted Plan) still makes it stale. */
 	private catchUp(run: Run): string | undefined {
@@ -404,6 +475,10 @@ export class Shell {
 	async delivered(ctx: ExtensionContext, run: Run) {
 		const why = this.refusal(ctx.cwd, run); if (why) { run.close(); this.problem(why); return; }
 		if (run.append) { this.changed(); return; }
+		const owner = run.scope.subject && store.entryOf(ctx.cwd, run.scope.subject), file = ctx.sessionManager.getSessionFile();
+		if (owner && file) await store.rememberSession(ctx.cwd, { kind: owner.kind, id: owner.id }, { id: ctx.sessionManager.getSessionId(), file, usedAt: new Date().toISOString() }, () => {
+			if (!this.active || !run.open || run.controller.signal.aborted || run.generation !== this.generation || this.subject !== owner.id) throw new Error("The session changed before its resume reference could be saved.");
+		});
 		if ((run.purpose === "work" || run.purpose === "guide") && run.scope.workId && !run.scope.route) {
 			await this.progress(ctx.cwd, run, () => start()); const title = this.entry(ctx.cwd)?.title; if (title && (!this.pi.getSessionName() || this.pi.getSessionName() === this.named)) { this.pi.setSessionName(title); this.named = title; this.persist(); }
 		}
@@ -439,19 +514,24 @@ export class Shell {
 			const local = work.origin.record.contexts[work.origin.contextId];
 			if (!run.scope.route && local?.focus) context.route = { focus: local.focus, targets: local.targets };
 		}
-		if (work?.lesson && run.home.key === "learn") { context.goal = work.lesson.goal; if (this.canTeach(cwd, run)) { const journey = journeyFor(work, run.scope.task), about = run.scope.card ? stepOfCard(journey, run.scope.card) : -1;
+		if (work?.lesson && (run.home.key === "learn" || this.canTeach(cwd, run))) { context.goal = work.lesson.goal; if (this.canTeach(cwd, run)) { const journey = journeyFor(work, run.scope.task), about = run.scope.card ? stepOfCard(journey, run.scope.card) : -1;
 			// Full cards for the current step and the one a card conversation is about; titles for the rest, which the model wrote earlier.
 			context.lesson = { checked: !!lessonDepth(run.settings) || work.lesson.depth === "deep", journey: viewJourney(journey, journey ? [journey.position, ...(about >= 0 ? [about] : [])] : []), evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })), ...(run.memory ? { memoryEvidence: memoryEvidence(work, run.scope.task).slice(-10).map(({ id, kind, outcome, observedAt }) => ({ id, kind, outcome, observedAt })) } : {}), ...(run.memoryRecall ? { memoryRecall: structuredClone(run.memoryRecall) } : {}) }; } }
 		if (run.files?.length) context.files = run.files;
 		if (run.capture && work) context.capture = "why" in run.capture ? { why: run.capture.why } : { ...(currentStep(journeyFor(work, run.scope.task))?.code?.expect ? { expect: currentStep(journeyFor(work, run.scope.task))!.code!.expect } : {}), files: codeSources(run.capture.card, run.capture.snapshot) };
-		if (!run.scope.planId) return context;
-		const plan = this.load(cwd, run.scope.planId), task = run.scope.task ? findTask(plan, run.scope.task) : undefined;
+		if (work?.origin && run.scope.task && history) {
+			const general = Object.values(work.origin.record.contexts).find((item) => item.binding.kind === "work")!;
+			const decisions = saved.recent(work.origin.record.history.filter((entry) => entry.contextId === general.id).map((entry) => ({ who: entry.who, text: entry.text, time: entry.time, ...(entry.action ? { action: true as const } : {}) })));
+			if (decisions) context.history = ["Earlier goal and route discussion (historical decisions, not assessment evidence):", decisions, context.history].filter(Boolean).join("\n\n");
+		}
+		if (!run.scope.planId && !work?.origin?.record.outline) return context;
+		const plan = this.load(cwd, run.scope.workId ?? run.scope.planId!), task = run.scope.task ? findTask(plan, run.scope.task) : undefined;
 		return { ...context, goal: context.intent || context.objectives?.length ? context.goal ?? plan.goal : plan.goal, ...(task ? { task: { id: task.id, name: task.name, text: taskText(task) } } : {}), others: plan.tasks.filter((other) => other !== task).map((other) => `${other.id}: ${other.name} (${stateOf(other)})`) };
 	}
 	/** A conversation's saved messages: the Work's, by mode and task, or the Plan's, whole or one task's. */
 	messages(cwd: string, run: Run, mode?: "work" | "learn", task = run.scope.task): saved.Message[] {
 		if (run.scope.workId) {
-			const record = store.workRecord(cwd, run.scope.workId), context = task === run.scope.task ? run.scope.contextId : Object.values(record.contexts).find((item) => item.binding.kind === "plan-task" && item.binding.taskId === task)?.id;
+			const record = store.workRecord(cwd, run.scope.workId), context = task === run.scope.task ? run.scope.contextId : Object.values(record.contexts).find((item) => store.contextTask(item) === task)?.id;
 			if (task !== run.scope.task && !context) return [];
 			const channel = mode ?? (run.home.key === "learn" ? "learn" : "work");
 			return historyFor(this.work(cwd, run.scope.workId, context), channel, task).filter((entry) => entry.kind !== "card" && !entry.probe).map((entry) => ({ who: entry.who, text: entry.text, time: entry.time,
@@ -466,7 +546,7 @@ export class Shell {
 		const task = ask.task ?? run.scope.task;
 		if (ask.what === "messages") return saved.page(this.messages(cwd, run, ask.mode ?? (ask.task === undefined ? undefined : run.home.key === "learn" ? "learn" : "work"), task), ask.before);
 		if (!run.scope.workId) throw new Error("Steps and cards belong to a Work; this request has none.");
-		const record = store.workRecord(cwd, run.scope.workId), context = task === run.scope.task ? run.scope.contextId : Object.values(record.contexts).find((item) => item.binding.kind === "plan-task" && item.binding.taskId === task)?.id;
+		const record = store.workRecord(cwd, run.scope.workId), context = task === run.scope.task ? run.scope.contextId : Object.values(record.contexts).find((item) => store.contextTask(item) === task)?.id;
 		if (task !== run.scope.task && !context) return `Task ${task} has nothing saved in this Work yet.`;
 		const work = this.work(cwd, run.scope.workId, context), journey = journeyFor(work, task), messages = this.messages(cwd, run, "learn", task);
 		if (ask.what === "card") { if (!ask.id) throw new Error("Name the card id."); return saved.cardText(work, journey, ask.id, [...messages, ...this.messages(cwd, run, "work", task)]); }
@@ -525,7 +605,7 @@ export class Shell {
 		const known = this.readCards(cwd), fresh = ids.filter((card) => !known.has(card)); if (!fresh.length) return;
 		const pending = this.reading.get(id) ?? new Set<string>(); for (const card of fresh) pending.add(card); this.reading.set(id, pending);
 		const settle = () => { for (const card of fresh) pending.delete(card); if (!pending.size && this.reading.get(id) === pending) this.reading.delete(id); };
-		void this.runtime(cwd).markRead(id, fresh).then(() => { settle(); this.changed(); }, settle);
+		void Promise.resolve().then(() => this.runtime(cwd).markRead(id, fresh)).then(() => { settle(); this.changed(); }).catch((error) => { settle(); this.problem(error); });
 	}
 	async showCard(ctx: ExtensionContext, id: string) { const card = this.work(ctx.cwd).cards[id]; if (!card) throw new Error("This card is no longer here."); await this.showRange({ path: card.path, start_line: card.start_line, end_line: card.end_line }); }
 	/** Highlights code in a temporary editor buffer that goes away when the highlight moves on. */

@@ -30,23 +30,47 @@ unbadged. Rows omit driver/profile details; those remain in Work Options.
 **This session** uses bold accent colour, distinct from keyboard focus. Clicking
 or pressing Enter on the main row opens details without starting execution.
 
-Opening another Plan or Work never starts a model turn. In a session that owns
-nothing yet it opens in place; otherwise it opens in a new Pi session, and is
-refused while busy. There is no read-only preview of another Work. Back retains
-the collection query and stable row focus. Refresh/deletion cannot turn an Enter
-intended for a removed row into activation of a replacement.
+Opening another Plan or Work never starts a model turn, switches project or
+adopts a session owner. Saved Work uses the normal task, conversation, learning
+and card views, including for another project. A first prompt or model action
+asks for a session in the current project. Beginning to type or choosing an action
+that changes Work in another project instead offers a stop and restart there; the prompt
+or action is not carried across. Cancellation sends nothing and preserves the
+existing draft and prompt focus. Back retains the collection query and stable row focus.
+Refresh/deletion cannot turn an Enter intended for a removed row into activation
+of a replacement.
+
+Project selectors and switching actions appear only on Home and the Plans and
+Work collections, never on detail pages. Return to the collection to choose or
+switch projects. Work details show the title once in the breadcrumb, followed by
+**Model is driving · project: <name>** (or **You are driving**, from the saved
+profile). This context is static, uses the displayed Work's actual project rather
+than the collection filter, and wraps at narrow widths. Distinct task and card
+headings remain. The overview shows the saved Work goal (or linked Plan goal)
+as wrapped text in its own **Goal** section, not as a truncated Tasks subtitle.
+An empty outline does not show a Tasks heading. Browsing does not change the selected Work or mark cards read.
+Available non-model actions in the current project apply to the displayed Work
+without changing the session owner. Opening a foreign project's source file offers
+to switch projects first.
 
 Linked Work has a task overview and task conversations. Opening a task is also
-passive; a first prompt/Begin is separate. The **Learning** footer panel and
-**Conversation** return share the Work, profile and scoped history. There is no
+passive; a first prompt/Begin is separate. **Learning** shares the Work, profile
+and scoped history; Back returns to the task overview. There is no
 standalone Learn creation/list door. Learning context selection starts no turn.
 
 ## Setup and current-Work Options
 
 Title, intent and optional Plan lead to one editable Work profile and up to three
 learning goals. Bounded local suggestions are editable drafts, not assessment or
-a hidden model request. **Create Work** saves setup; the first prompt starts work.
-A linked Plan must be open, nonempty and fully approved/done.
+a hidden model request. **Continue to session** leads to a final **Keep current
+session / Start new session** choice (after memory consent when needed). That
+choice creates and opens Work directly, without a read-only detour or repeated
+session confirmation. With Learning On it automatically starts read-only route
+setup, with or without a Plan; route acceptance and task starts stay explicit.
+Learning Off waits for a prompt/action. Opening/restoring existing Work stays
+passive. Choice dialogs show their
+title only in the frame. A linked Plan must be open, nonempty and fully
+approved/done.
 
 Options shows the current Work's saved profile directly, for inspection or
 mid-Work changes. There is no future-profile-defaults editor; new Work setup
@@ -98,9 +122,96 @@ input UI.
 
 Work keeps user/model messages, the cards each request left and completed edit/write activity.
 Reads, shell/helper outputs and private thinking are not copied into this
-semantic history. One temporary activity row follows the owning visible request;
-it is never saved or restored as a running spinner. Only execution-started tools
-count as running. Native Pi retains its prompt loader and retry indicators.
+semantic history. Activity is transient presentation, never saved or restored as
+running work. Only execution-started tools count as running. Native Pi retains
+its own prompt loader and retry indicators.
+
+The shared region appears below the main content in Plan overview, Plan task
+(above its pinned Next/Approve actions), Work in either driving mode, and Learning,
+including open cards. It is outside collapsible conversation/Cards panes. While
+working it is **Activity**, showing only the chronological feed and any failure
+warning. At a handback or an explicit decision point it becomes **Next**: actions
+and choices, not another status summary (the prompt already shows the state).
+Ordinary conversation, a first prompt and an aborted turn need no repeated reminder
+to prompt again. Learning and code-card steps keep their actionable guidance.
+Its learning-path disclosure has no hidden
+hit targets while running. In a short terminal Next can collapse to one guidance row.
+
+App-written guidance is the default and follows the controls actually available.
+Completed/blocked `pair_report` handbacks and unsuccessful `pair_lesson` code
+assessments may add an optional `nextSteps` list: up to three nonblank suggestions,
+300 characters each, only when outcome-specific guidance is useful. They are plain
+text, not buttons, permissions or automatically executed commands; alternatives
+use if/or rather than pretending every option is required. They use the existing
+handback/assessment turn, never an extra request just to populate Next. Failed-code
+suggestions appear only after the result settles and source/guidance are revalidated.
+
+Suggestions belong to the saved Work/context/task and relevant card. Sending the
+next prompt hides them immediately, including pending/queued requests, and a later
+reply without suggestions cannot revive them. New user actions also supersede them.
+The original handback/result stays intact; restoring an unsuperseded saved report
+can display its suggestions. Older reports still get app-written handback guidance;
+a subsequent ordinary reply or stop does not revive the handback's Next region.
+
+A failed tool leaves a pinned warning in Activity while the request runs:
+**e details**, the public operation label, and **failed**. Click the bottom warning
+or press **e** while navigating to open the full returned error
+in a local **Tool error** modal instead of switching to π. This takes precedence
+over a task's **e** shortcut only while an Activity error is visible; typing in
+the native composer is unchanged. Long errors scroll with arrows, PgUp/PgDn,
+Home/End or the mouse wheel, with the title and Close action pinned. The reader
+uses Pi's native tool-title and tool-output colours on its tool-error background,
+following the current theme. Output stays literal rather than being reflowed as
+Markdown, preserving stack traces, line breaks and indentation; terminal controls
+are stripped. Wrapped, coloured rows are cached until the output, width or theme changes.
+
+The warning stays with its Work/context/task and lane, outside feed overflow.
+Only the bottom warning holds for five seconds, fades for two, then disappears.
+Failed feed entries remain ordinary feed messages: they scroll away with later
+events, have no expiry timer, and do not open the error reader. Reading the bottom
+warning pauses only its remaining fade time; closing resumes that same countdown
+rather than restarting it. Opening π or turning Pair off
+acknowledges it sooner; completion or stopping the model clears it too. An
+already-open reader keeps its captured output, but closing it cannot revive a
+cleared warning. The native transcript retains the details; no tool output or
+error payload is added to saved Work history. A fresh request there or session
+restoration also clears the warning. Opening or dismissing the reader never
+retries, stops or sends a model request, and duplicate or late results cannot
+revive a dismissed warning.
+
+Next's actions live in the full-width footer, in reading order: current-step
+advance/check actions, task/Work completion, mode and card tools, task/Plan
+navigation, Manage, then Back. Contextually relevant but unavailable actions stay
+grey, including their shortcut letter, and have no mouse target or active
+shortcut. Previous/Next card remain visible and grey at collection boundaries.
+The footer wraps as needed; neither it nor Next scrolls with the content.
+
+The live feed opens/closes with the prompt's 100 ms row animation; hosts without
+Next guidance disappear completely when idle, with no empty dotted rules. A warning
+borrows a row from the live feed instead of increasing its height; its arrival,
+fade and expiry keep the open Activity border in place. The region shares up to
+six body rows with pinned guidance, with at most two rows per message and the oldest rows fading
+out as new public events arrive. Working, generic Thinking, concise public replies
+and concrete tool labels join one chronological feed, rather than replacing a
+single status row. Tool names and available arguments use Pi-style wording, such as
+`read src/app/session.ts:1-24`, `bash npm test`, and
+`grep /MANAGE|TALK/ in src/view/shell/view.ts limit 10`, not “preparing a tool”.
+Generated arguments and execution update the same entry. Streamed text updates its
+entry instead of appending every token. Bursts enter the bounded display queue one
+at a time (140 ms apart); execution, permission checks and result delivery are never
+delayed. Stopping discards any unshown display backlog. Wrapped continuation rows
+are indented by two extra columns and share the message's colour and fading, rather
+than dimming independently. Read labels shorten paths inside the project and
+include requested line ranges; outside-project absolute paths stay absolute.
+The session-local trail is bounded to 24 public events, not tool output or private
+reasoning. It neither adds conversation entries nor changes request/permission
+authority. Activity and Next are separate from the conversation and resize its
+viewport as they grow or close. At the tail, the last chat row follows that height
+change; after an explicit wheel/page scroll, the message and row being read stay
+anchored instead. Returned space can reveal later rows without moving that anchor.
+Footer controls keep
+hit targets aligned with their displayed rows after wrapping. Plan task's separate
+Next/Approve dock is unchanged.
 
 File-change rows expand in place with Enter/Tab or a click; source paths remain
 recognisable terminal links. Expanded writes and edit replacements use Pi's
@@ -115,7 +226,10 @@ controls and conversation without copying controls as dialogue.
 
 The main Work conversation uses measured message heights and a bounded paint
 cache, assembling viewport rows plus warming nearby messages rather than
-flattening the whole conversation on every scroll. It preserves message focus,
+flattening the whole conversation on every scroll. Repeated reads of the same
+Work/context also share one projection during each synchronous drawing pass;
+the next pass reads fresh saved state. Fast wheel bursts accumulate their deltas
+without depending on how often a frame is painted. It preserves message focus,
 reading position and follow-end. Initial layout and width changes still measure
 content; native selection builds its complete clean copy source on demand and
 reuses it across drag frames. This does not unload saved history or change the
@@ -140,9 +254,9 @@ or its check passes) and **Change** (what the model changed, done once read). A
 Work task page keeps its conversation on the left and a panel behind a red `]`
 on the right. With **Model drives**, **Changes** occupies the upper section and
 compact **Cards** groups stay below, with their own scrolling space. Empty Cards
-shrinks to its heading. While the model is working, live activity stays in the
-conversation without a duplicate Now dock. The Cards divider and the idle
-conversation's Now divider have independent heights; both use the same muted horizontal dash pattern. Terminal
+shrinks to its heading. Live Activity and idle Next guidance share the main-lane
+region, with no duplicate in the conversation. The Cards divider and
+Activity rules have independent heights; both use the same muted horizontal dash pattern. Terminal
 font/cell proportions still determine their physical match to the vertical dashes.
 
 With **You drive**, the full Cards panel retains one item per request, newest
@@ -175,8 +289,11 @@ are required. Opening source/highlights is not a check or permission decision.
 
 ### Review changes
 
-After a model handback, **Changes** shows the latest handback's files without moving
-focus, opening an editor preview or sending a request. From the conversation, Right enters the Changes/Cards panel and Left
+As each guarded model edit finishes saving, **Changes** updates its file list while
+the model continues working. These in-progress snapshots are available without
+waiting for a handback, moving focus, opening an editor preview or sending a request.
+The same group becomes the handback when the request finishes; review receipts are
+still saved at settlement, not after every edit. From the conversation, Right enters the Changes/Cards panel and Left
 returns to the conversation. Returning to the panel remembers its selected control;
 otherwise it starts at the first file. Model-driven Work has no duplicate **Review
 changes** / **View changes** button or shortcut in Now.
@@ -211,7 +328,12 @@ already open comparison does nothing; Escape closes it. Without a working editor
 it uses Pair's scrollable viewer; `v` always uses this local viewer.
 `[` cycles comparisons for the same file; `]` folds the panel, including from
 inside Changes. Moving the selection alone does not replace or close the open
-comparison, and no separate “Open: …” banner is shown. `r` reviews the open
+comparison, and no separate “Open: …” banner is shown. Live updates preserve the
+selected path, filters and reader position. An open diff stays on its frozen
+snapshot if the model edits that file again; reopening the file shows its latest
+recorded comparison. Marks apply only to the exact snapshot you reviewed, so a
+later edit needs review again. If you are reading an older handback, a new group
+does not replace it. `r` reviews the open
 comparison and closes it, even if a different file is highlighted. With no
 diff open, `r` marks the selected comparison directly. Switching handbacks closes the old preview. Escape
 otherwise clears an active filter, collapses an expanded description, or leaves
@@ -280,13 +402,12 @@ Folder grouping, pinned comparisons and cross-session manual review marks are no
 
 ## Independent endpoints and footer controls
 
-A completed handback opens with **Ready for your review.**; a blocked one says
-**Work is blocked.** These describe this delivery, not completion of the whole
-Work or Plan. Summary, Checks, Changes and Commit message share one content
-column and consistent section spacing. Changed files are a bulleted list with
-bold paths and hanging continuation lines, so long descriptions stay aligned.
-Markdown formatting and copyable commit text are preserved, including for older
-saved handbacks.
+Handbacks show Summary, Checks and the copyable Commit message in one content
+column with consistent section spacing. There is no stock readiness sentence or
+duplicate Changes section: file details remain in the Changes panel, and reports
+retain their file metadata for review. A blocked handback still says **Work is
+blocked.** Neither outcome completes the whole Work or Plan. Markdown formatting
+and copyable commit text are preserved, including for older saved handbacks.
 
 The report still records implementation **complete** (`implemented`) or
 **incomplete** (`blocked`). A new completed report requires a ready-to-use commit
@@ -297,7 +418,7 @@ followups.
 
 | State | Available implementation actions, subject to current eligibility |
 | --- | --- |
-| Not started | Write first prompt; passive task/Plan navigation. |
+| Not started | Start task for linked Work; passive task/Plan navigation. The Next guidance invites a first prompt without a redundant button, and the empty Work conversation has no introductory prose. |
 | Active/queued/settling | Inspect available changes and navigate; no completion/revocation halfway through an executing effect. |
 | Model-driving checkpoint, abort or blocker | Continue for linked tasks, or write a follow-up; inspect changes. A small pause is not handback. |
 | You-driving work started and idle | Check my changes when guidance is present, Continue for linked tasks, available review, explicit finish. |
@@ -316,22 +437,27 @@ learning is allowed for its own eligible open/finished Work.
 
 ## Learning and explicit advancement
 
-**Explain as we go** offers relevant explanations and optional practice without
-mandatory probes or gates. **Teach, practise and check** uses actual reasoning,
-small teaching and explicit assessment. Both work under either driver; teaching
-never implements source. Pure conceptual steps need no editor, code card or test.
+**Guided walkthrough** uses small explanation cards, code examples and source
+highlights without knowledge probes, quizzes or required exercises. **Guided
+practice** uses the same cards plus actual reasoning, questions, exercises and
+feedback. Both work under either driver; teaching never implements source. Pure
+conceptual steps need no editor, code card or test. The Approach help sentence
+follows keyboard focus without changing the selection; leaving the row restores
+the selected option's description. Work mode points to Learn mode for cards.
 
-A path saves its origin approach and actual evidence. Discussion, help and model
+A path saves its origin approach. Assessed steps require actual user reasoning;
+a reading-only walkthrough may have no evidence ids. Discussion, help and model
 output never advance it or establish mastery. Off preserves the path and results
 without teaching/assessment actions; changing settings does not rewrite an
 unfinished checked step as unchecked reading.
 
-- Optional Explain reading waits for taught content and explicit **Next**.
-  Checked learning cannot use unchecked reading as understanding evidence.
-- A question card shows stable, once-shuffled opaque choices with no
-  recommendation or visible key. **Submit answer** records one attempt; feedback
-  stays until separate **Continue**, after either outcome. Incorrect feedback
-  asks for diagnosis/repair, not a retry or mastery claim.
+- Walkthrough reading waits for taught content and explicit **Next**.
+  Reading never counts as understanding evidence.
+- **Answer question** opens a modal with stable, once-shuffled opaque choices,
+  with no recommendation or visible key. **Submit answer** records one attempt
+  and finishes the step; the result and feedback stay on the question card while
+  Pair requests the next step's cards. Escape discards an unsubmitted choice.
+  Incorrect feedback asks for diagnosis/repair, not a retry or mastery claim.
 - Code practice links a real guidance card and source baseline. **Check my
   changes** captures saved source/editor state. A model result is provisional
   until settlement; a pass waits for explicit **Next**, which checks source,
@@ -389,6 +515,16 @@ the light green band). With nothing left to answer, the same place offers **Appr
 once the text reads right. A question Pair asks live in the task's conversation
 counts there too, and the button opens it.
 
+A live model question can open automatically when it is the first public content
+in the current turn, without replacing another dialog or stealing the editor's
+draft. If the model explained something first, the explanation stays readable and
+the question appears once in amber in the conversation, with **Press ? to answer**.
+Use `?` from navigation or an empty composer, or open the question by clicking it.
+A draft's question-mark punctuation stays native editor input. The answer dialog
+hides only its pending conversation copy and has one title; the saved question and
+answer remain in history. The Activity feed closes while an answer is pending.
+Earlier turns' explanations do not suppress a later question-first dialog.
+
 A first link permanently makes existing Plan definitions read-only. Linked Work
 rows and **Start another work item** reuse the normal setup with an independent
 profile. That action is not implementation and consumes no Plan.
@@ -417,8 +553,10 @@ Model/unknown code, provisional checks and sibling evidence cannot qualify.
 Assistance defaults unknown, not independent.
 
 Recall is one exact grounded concept/context per request, at most six dated,
-untrusted observations. It cannot substitute for current reasoning, code checks
-or permission. Forget, consent/content/location changes invalidate stale recall
+untrusted observations, preferring the current project's matching evidence.
+Reviewed observations include a project name and live in the shared global SQLite
+database. Recall cannot substitute for current reasoning, code checks
+or permission. Forget and consent/content changes invalidate stale recall
 and proposals; reviewed Save cannot refresh an old request. See
 [Learning memory](learning-memory.md).
 

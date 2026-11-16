@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { harness, call, KEY } from "./fixtures/shell.ts";
+import * as store from "../src/app/workspace.ts";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
 
 const arrows = ["\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D", "\x1b[5~", "\x1b[6~"];
 const content = (text: string) => text.replace(/[┃│▌]/g, " ");
@@ -26,6 +29,58 @@ test("Work chat navigates messages and scrolls long replies without selecting fo
 	}
 	h.key("h"); h.key("w");
 	assert.match(h.text(), /Conversation line 69/, "returning to chat starts at the bottom, not the old selection");
+	const wheel = (delta: number) => h.mouse({ type: "wheel", x: 40, y: 10, wheelDelta: delta });
+	const burst = (drawEach: boolean) => {
+		wheel(10_000); h.draw();
+		for (const delta of [-3, -5, -2, -7, 4, 2]) { wheel(delta); if (drawEach) h.draw(); }
+		return content(h.text());
+	};
+	assert.equal(burst(false), burst(true), "coalesced fast wheel events retain every delta in both directions");
+	wheel(10_000); h.draw();
+	const firstLine = () => Number(h.draw().map(stripTerminalSequences).join("\n").match(/Conversation line (\d+)/)?.[1]);
+	for (const direction of [-1, 1]) {
+		let previous = firstLine();
+		for (let i = 0; i < 14; i++) {
+			wheel(3 * direction); const next = firstLine();
+			assert.ok(direction < 0 ? next <= previous : next >= previous, "rapid scrolling never snaps backwards"); previous = next;
+		}
+	}
+	const queries: string[] = [], prepare = DatabaseSync.prototype.prepare;
+	try {
+		DatabaseSync.prototype.prepare = function (sql: string) { queries.push(sql); return prepare.call(this, sql); };
+		for (const delta of [-3, -5, -2, -7, 4, 2]) wheel(delta);
+		assert.equal(queries.length, 0, "wheel packets use the painted viewport without reading saved data");
+		h.draw();
+	} finally { DatabaseSync.prototype.prepare = prepare; }
+	assert.equal(queries.filter((sql) => sql.startsWith("SELECT p.id, p.revision")).length, 1, "prompt measurement and overlay share one catalog read per native frame");
+	assert.equal(queries.filter((sql) => sql.includes("FROM read_cards")).length, 1, "card markers are read once per native frame");
+	const record = h.record(), root = Object.values(record.contexts).find((context) => context.binding.kind === "work")!;
+	const first = h.work();
+	store.painting(() => {
+		const projected = h.work();
+		assert.equal(h.work(), projected, "one scroll frame shares its Work projection");
+		store.painting(() => assert.equal(h.work(), projected, "nested drawing shares the same projection"));
+		assert.notEqual(store.loadWork(h.cwd, h.workId, root.id), projected, "context projections stay separate");
+		store.readCards(h.cwd, h.workId).add("local-only-marker");
+		assert.equal(store.readCards(h.cwd, h.workId).has("local-only-marker"), false, "read-marker callers cannot mutate the shared frame data");
+	});
+	assert.notEqual(h.work(), first, "presentation projections do not escape a drawing pass");
+	let interrupted: ReturnType<typeof h.work> | undefined;
+	assert.throws(() => store.painting(() => { interrupted = h.work(); throw new Error("interrupted paint"); }), /interrupted paint/);
+	assert.notEqual(h.work(), interrupted, "a failed draw also releases its presentation scope");
+	await h.edit((storage) => storage.markRead(h.workId, ["saved-scroll-marker"]));
+	store.painting(() => assert.equal(store.readCards(h.cwd, h.workId).has("saved-scroll-marker"), true, "the next frame sees newly saved read markers"));
+	await h.say("A newer reply", [call("scroll-edit", "edit", { path: "a.txt", oldText: "before", newText: "after" })], [{ type: "text", text: "Fresh history after scrolling." }]);
+	assert.match(h.text(), /Changes/);
+	queries.length = 0;
+	try {
+		DatabaseSync.prototype.prepare = function (sql: string) { queries.push(sql); return prepare.call(this, sql); };
+		for (const delta of [-3, -5, -2, -7, 4, 2]) wheel(delta);
+		assert.equal(queries.length, 0, "an open Changes pane and scrollbar pulses do not validate saved data per wheel packet");
+		h.draw();
+		assert.ok(queries.length > 0, "the queued frame still checks current saved data");
+	} finally { DatabaseSync.prototype.prepare = prepare; }
+	store.painting(() => assert.ok(h.work().history?.some((entry) => entry.text === "Fresh history after scrolling."), "the next frame sees newly delivered history"));
 	h.key("i");
 	for (const key of arrows) assert.equal(h.key(key), false, "the native prompt retains its navigation keys");
 	assert.deepEqual(h.errors, []);
@@ -53,7 +108,7 @@ test("an open Work card scrolls with page keys, and up and down move between its
 	const h = await harness(t);
 	await h.say("A long card", [call("long-note", "pair_card", { path: "a.txt", start_line: 1, kind: "explain",
 		text: Array.from({ length: 80 }, (_, i) => `Note paragraph ${i}.`).join("\n\n") }), call("short-note", "pair_card", { path: "a.txt", start_line: 1, kind: "explain", text: "Short card." })]);
-	h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /Cards › Card 1/);
+	h.key(KEY.right); h.key(KEY.up); h.key(KEY.enter); assert.match(h.text(), /Cards › Card 1/);
 	const start = content(h.text());
 	assert.equal(h.key("\x1b[6~"), true); assert.notEqual(content(h.text()), start, "the card must scroll, not just flash its gutter");
 	assert.equal(h.key("\x1b[5~"), true); assert.equal(content(h.text()), start);

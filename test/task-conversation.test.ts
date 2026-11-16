@@ -17,7 +17,26 @@ test("model questions open without ?, accept keys from the composer and preserve
 		await running; await h.turn();
 		assert.match(JSON.stringify(h.result("question")), /Right/);
 		assert.equal(h.state.editorText, "keep this unsent draft");
+		assert.equal(h.work().history!.filter((item) => item.kind === "question").length, 1);
 	} finally { await h.session.abort(); await running; }
+	// An explanation in this turn no longer suppresses the automatic question dialog.
+	h.state.editorText = ""; h.key("i");
+	const pendingQuestion = "What should follow the explanation?";
+	h.state.script = [[{ type: "text", text: "Read this explanation before deciding." }, call("explained-question", "pair_ask", { questions: [{ label: "Followup", question: pendingQuestion, options: ["Review", "Continue"] }] })]];
+	const explained = h.session.prompt("Explain, then ask");
+	try {
+		await until(() => h.nativeDock().includes("? questions"));
+		assert.match(h.text(), /Pair question/);
+		assert.equal(h.draw().join("\n").split("Pair question").length - 1, 1, "the dialog title is not repeated inside it");
+		assert.equal(h.draw().join("\n").split(pendingQuestion).length - 1, 1, "the automatic dialog hides its pending chat copy");
+		h.key(KEY.enter); h.key(KEY.enter); await explained; await h.turn();
+	} finally { await h.session.abort(); await explained; }
+	// A new question-first turn can auto-open despite the previous turn's explanation.
+	h.state.script = [[call("fresh-question", "pair_ask", { questions: [{ label: "Fresh", question: "Which direction now?", options: ["Left", "Right"] }] })]]; const again = h.session.prompt("A new question first");
+	try {
+		await until(() => h.nativeDock().includes("? questions")); assert.match(h.text(), /Pair question/);
+		h.key(KEY.enter); h.key(KEY.enter); await again; await h.turn();
+	} finally { await h.session.abort(); await again; }
 	assert.deepEqual(h.errors, []);
 });
 

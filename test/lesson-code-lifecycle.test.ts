@@ -29,7 +29,7 @@ test("a pass whose source changed before settlement does not finish the step", a
 	h.write("a.txt", "unassessed\n"); block.release(); await h.turn(); assert.equal(e.path()!.position, 0); assert.notEqual(e.step().code!.attempts.at(-1)!.state, "passed"); assert.deepEqual(h.errors, []);
 });
 test("a separate Model implementation and delivery report never become learner achievement; teaching/assessment cannot write", async (t) => {
-	const e = await learning(t, { driver: "model", editor: true }), { h } = e; await prepare(e, "code"); h.click("Work mode", true);
+	const e = await learning(t, { driver: "model", editor: true }), { h } = e; await prepare(e, "code"); h.click("Task conversation", true);
 	await h.say("Implement this explicitly", [call("source", "read", { path: "a.txt" })], [call("implementation", "write", { path: "a.txt", content: "model artifact\n" })], [call("report", "pair_report", { status: "implemented", summary: "Changed the artifact.", checks: "Fixture only.", commitMessage: "fix: apply binding" })], []);
 	assert.equal(h.result("implementation")?.isError, false); assert.equal(h.read("a.txt"), "model artifact\n"); assert.ok(Object.values(e.record().evidence).some((x) => x.kind === "delivery" && x.authorship === "model")); h.key("l");
 	await h.say("Explain, never inherit implementation authority", [call("read-guide", "read", { path: "a.txt" })], [call("guide-write", "write", { path: "a.txt", content: "no\n" })], []); assert.ok(h.result("guide-write")?.isError);
@@ -77,11 +77,13 @@ test("guidance for a file the user has yet to create links its code step; files 
 });
 test("Check my changes is one lean request: the card, its answer key and the changed files, without the session's history; the verdict ends it", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e, git = (...args: string[]) => execFileSync("git", args, { cwd: h.cwd });
-	writeFileSync(join(h.cwd, ".gitignore"), "sessions/\n"); git("init", "-q"); git("add", "."); git("-c", "user.email=pair@example.com", "-c", "user.name=Pair", "commit", "-qm", "start");
+	// The fixture puts its private agent directory inside the project; it is not learner source.
+	writeFileSync(join(h.cwd, ".gitignore"), ".pi/\nagent/\nsessions/\n"); git("init", "-q"); git("add", "."); git("-c", "user.email=pair@example.com", "-c", "user.name=Pair", "commit", "-qm", "start");
 	await prepare(e, "code", true, await dirtyFiles(h.cwd));
 	await h.say("Some earlier talk a check does not need.", [{ type: "text", text: "Noted." }]);
 	// The user put part of the code in a file the card never named: git still shows it to the check.
-	e.code(); h.write("a.txt", "after\n"); h.write("b.txt", "helper\n"); h.state.script = [assess(false)]; const calls = h.state.seen.length;
+	const nextSteps = ["Keep the other binding unchanged.", "If unsure, ask about line 1."];
+	e.code(); h.write("a.txt", "after\n"); h.write("b.txt", "helper\n"); h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: false, feedback: "Repair the edge.", nextSteps })]]; const calls = h.state.seen.length;
 	h.key("m"); await until(() => e.step().code!.attempts.at(-1)?.state === "failed", "failed check"); await h.turn();
 	assert.equal(h.state.seen.length, calls + 1, "one model call"); assert.equal(h.state.seen.at(-1), 3, "the system prompt, the check's message and its contract");
 	assert.ok(h.state.tools.at(-1)!.includes("pair_lesson") && h.state.tools.at(-1)!.includes("read"), "a check records its verdict and may read");
@@ -89,14 +91,23 @@ test("Check my changes is one lean request: the card, its answer key and the cha
 	const contract = h.state.contracts.at(-1)!;
 	assert.equal(contract.split("\n\n")[1], UNCERTAINTY_GUIDANCE, "the lean check keeps the always-on decision rule without pulling in history");
 	assert.match(contract, /Changes one binding and keeps the other\./); assert.match(contract, /a\.txt:\n```\nafter\n/); assert.match(contract, /b\.txt:\n```\nhelper\n/);
-	assert.doesNotMatch(contract, /Saved Pair dialogue|earlier talk/);
+	assert.doesNotMatch(contract, /Saved Pair dialogue|earlier talk|agent\/pi-pair\/workspace\.sqlite|\.pi\/pi-pair\/workspace\.sqlite/);
 	// The feedback is the start of the card's conversation, where the user can answer it.
-	assert.match(h.text(200), /Repair the edge/); assert.match(h.text(200), /reply if you think it is right/); assert.equal(h.text().match(/▐ Check my/g)?.length, 1, "the check once in the conversation"); assert.deepEqual(h.errors, []);
+	assert.match(h.text(200), /Repair the edge/); assert.match(h.text(200), /reply if you think it is right/); assert.equal(h.text().match(/▐ Check my/g)?.length, 1, "the check once in the conversation");
+	assert.deepEqual(e.step().code!.attempts.at(-1)!.result!.nextSteps, nextSteps);
+	for (const line of nextSteps) assert.ok(h.text(200).includes(line), h.text(200));
+	assert.match(h.text(), /╌╌ Next/); assert.equal(e.path()!.position, 0, "suggestions cannot pass or advance the step");
+	const gate = h.block("release"), replying = h.say("Explain the edge again", gate.step);
+	try { await gate.entered; for (const line of nextSteps) assert.ok(!h.text(200).includes(line), "the next prompt hides assessment suggestions immediately"); }
+	finally { gate.release(); await replying; await h.turn(); }
+	for (const line of nextSteps) assert.ok(!h.text(200).includes(line), "an ordinary reply cannot revive old assessment suggestions");
+	assert.deepEqual(h.errors, []);
 });
 test("a reply on the code card carries the saved code, so the model can pass it there and the step finishes", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code"); const step = e.step().id;
 	e.code(); h.write("a.txt", "after\n"); h.state.script = [assess(false)]; h.key("m"); await until(() => e.step().code!.attempts.at(-1)?.state === "failed", "failed check"); await h.turn();
-	await h.say("It does keep the other binding: look at line 1 again.", assess(true, "agreed"));
+	await h.say("It does keep the other binding: look at line 1 again.", [call("no-pass-hints", "pair_lesson", { action: "assess", passed: true, feedback: "agreed", nextSteps: ["Not for a passed check."] }), ...assess(true, "agreed")]);
+	assert.equal(h.result("no-pass-hints")?.isError, true, "successful assessments use app-written navigation, not model suggestions");
 	await until(() => e.path()!.steps.find((item) => item.id === step)!.code!.attempts.at(-1)?.state === "passed", "pass from the conversation"); await h.turn();
 	assert.match(h.state.contracts.find((text) => /captured with this message/.test(text))!, /a\.txt:\n```\nafter\n/);
 	assert.equal(e.path()!.position, 1); assert.deepEqual(h.errors, []);

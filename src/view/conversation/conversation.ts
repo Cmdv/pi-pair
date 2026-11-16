@@ -9,13 +9,14 @@ import { fitTo, wrap, SPIN, safeText } from "../theme/paint.ts";
 import { CHAT_TEXT_INSET, Sheet, section } from "../components/sheet.ts";
 import type { Ctx, Nav, State } from "../shell/state.ts";
 import { paletteFor } from "../theme/palette.ts";
-import { liveActivity } from "./activity.ts";
+import { liveActivity, usesActivityRegion } from "./activity.ts";
 import { cardAt, groupTone, groupsOf, meta } from "../pages/work/cards.ts";
 import { ConversationWindow, type BlockRows, type ConversationBlock } from "./window.ts";
 
 export const words = (item: Said) => item.kind === "said" || item.kind === "request";
 export const speakerColors = (c: Ctx, item: Said) => {
 	const palette = paletteFor(c.t);
+	if (item.question) return palette.warning;
 	if (item.who === "You") return palette.you;
 	if (item.who === "Model") return palette.model;
 	return item.severity === "error" ? palette.failure : palette.warning;
@@ -23,6 +24,8 @@ export const speakerColors = (c: Ctx, item: Said) => {
 /** Keep the speaker header distinct, with only a subdued tint beneath it. */
 function messageBlock(c: Ctx, item: Said, lines: string[], width: number): string[] {
 	const { p } = c, colors = speakerColors(c, item), inner = Math.max(1, width - 2);
+	// Give every message bottom padding, reusing Markdown's trailing blank row when present.
+	if (stripTerminalSequences(lines.at(-1) ?? "").trim()) lines = [...lines, ""];
 	return lines.map((line, index) => {
 		const background = index === 0 ? colors.bg : colors.body;
 		const edge = p.active ? c.t.style("▐", { fg: background }) : p.fg("dim", "│");
@@ -37,32 +40,28 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 	const legacy = item.who === "Model" ? /^(Handed back|Blocked): ([\s\S]*)$/.exec(item.text) : null;
 	const [summary, checks] = legacy?.[2].split("\nChecks: ") ?? [];
 	const report: Report | undefined = item.report ?? (legacy ? { status: legacy[1] === "Handed back" ? "implemented" : "blocked", summary, checks, changes: [] } : undefined);
-	const markdown = (text: string) => render(text, w - 4).map((line) => ` ${line}`);
+	// Message padding and report sections supply the outer gaps; keep Markdown's internal spacing.
+	const prose = (text: string) => {
+		const lines = render(text, w - 4).map((line) => ` ${line}`);
+		while (lines.length && !stripTerminalSequences(lines[0]).trim()) lines.shift();
+		while (lines.length && !stripTerminalSequences(lines.at(-1)!).trim()) lines.pop();
+		return lines;
+	};
 	if (report) {
-		const title = report.status === "implemented" ? "✓ Handed back" : "! Blocked", tone = report.status === "implemented" ? "success" : "warning";
+		const title = report.status === "implemented" ? "✓ Handed back" : "! Blocked", tone = report.status === "implemented" ? "success" : "warning", lead = reportLead(report.status);
 		const heading = (label: string) => ` ${c.p.bold(c.p.fg("accent", label))}`;
-		// The renderer supplies section gaps; Markdown's outer blank rows must not double them.
-		const prose = (text: string) => {
-			const lines = markdown(text);
-			while (lines.length && !stripTerminalSequences(lines[0]).trim()) lines.shift();
-			while (lines.length && !stripTerminalSequences(lines.at(-1)!).trim()) lines.pop();
-			return lines;
-		};
 		return messageBlock(c, item, [` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`, "",
-			...prose(reportLead(report.status)), "", heading("Summary"), ...prose(report.summary),
+			...(lead ? [...prose(lead), ""] : []), heading("Summary"), ...prose(report.summary),
 			...(report.checks ? ["", heading("Checks"), ...prose(report.checks)] : []),
-			...(report.changes.length ? ["", heading("Changes"),
-				...report.changes.flatMap((change) => wrap(`${c.p.bold(safeText(change.path))} · ${safeText(change.why)}`, w - 6)
-					.map((line, i) => `${i ? "   " : ` ${c.p.fg("dim", "•")} `}${line}`))] : []),
 			...(report.commitMessage ? ["", heading("Commit message"),
 				...wrap(safeText(report.commitMessage), w - 4).map((line) => ` ${line}`)] : [])], w);
 	}
 	const delivery = item.delivery === "pending" ? ` · ${c.p.fg("muted", "Pending delivery")}` : item.delivery === "failed" ? ` · ${c.p.fg("warning", "Not sent")}` : "";
-	return messageBlock(c, item, [` ${c.p.bold(item.who)} ${time}${delivery}`, "",
-		...(item.who === "Model" ? markdown(item.text) : wrap(safeText(item.text), w - 4).map((line) => ` ${line}`))], w);
+	return messageBlock(c, item, [` ${c.p.bold(item.question ? "? Question" : item.who)} ${time}${delivery}`, "",
+		...(item.who === "Model" ? prose(item.text) : wrap(safeText(item.text), w - 4).map((line) => ` ${line}`))], w);
 }
 type PaintedMessage = {
-	text: string; who: Said["who"]; time: Said["time"]; severity: Said["severity"]; delivery: Said["delivery"]; report: string | undefined;
+	text: string; who: Said["who"]; time: Said["time"]; severity: Said["severity"]; delivery: Said["delivery"]; question: Said["question"]; report: string | undefined;
 	width: number; active: boolean; colors: Ctx["t"]["colors"]; appearance: Ctx["t"]["appearance"]; mode: ReturnType<Ctx["t"]["getColorMode"]>;
 	lines: string[]; copy: string[];
 };
@@ -74,8 +73,8 @@ const copyLines = (lines: string[], width: number) => lines.map((line) => sliceB
 function paintedMessage(c: Ctx, item: Said, width: number, cache: Map<string, PaintedMessage>): PaintedMessage {
 	const report = item.report ? JSON.stringify(item.report) : undefined, mode = c.t.getColorMode(), prior = cache.get(item.id);
 	if (prior && prior.width === width && prior.active === c.p.active && prior.colors === c.t.colors && prior.appearance === c.t.appearance && prior.mode === mode &&
-		prior.text === item.text && prior.who === item.who && prior.time === item.time && prior.severity === item.severity && prior.delivery === item.delivery && prior.report === report) return prior;
-	const lines = talkLines(c, item, width), next = { text: item.text, who: item.who, time: item.time, severity: item.severity, delivery: item.delivery, report,
+		prior.text === item.text && prior.who === item.who && prior.time === item.time && prior.severity === item.severity && prior.delivery === item.delivery && prior.question === item.question && prior.report === report) return prior;
+	const lines = talkLines(c, item, width), next = { text: item.text, who: item.who, time: item.time, severity: item.severity, delivery: item.delivery, question: item.question, report,
 		width, active: c.p.active, colors: c.t.colors, appearance: c.t.appearance, mode, lines, copy: copyLines(lines, width) };
 	cache.set(item.id, next); return next;
 }
@@ -119,11 +118,15 @@ function activityLine(c: Ctx, item: Said, w: number): string {
 export const EMPTY = "talk:empty";
 /** KEYS merges homes into one time-ordered conversation (a task's Work and Learning history); storage stays per home. */
 /** CARD keeps a lesson card's conversation on that card: a card id shows only its thread, null hides every card's thread. */
-/** EMPTY is what an empty conversation says it is for. */
+/** EMPTY is what an empty conversation says it is for; an empty string leaves it blank. */
 export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null, empty?: string, windowed = false): Sheet {
 	const homes = typeof keys === "string" ? [keys] : keys, key = homes[0];
 	const { p, s, shell } = c, sheet = new Sheet(), items = homes.flatMap((home) => shell.page(c.ctx.cwd, home)).sort((a, b) => a.time - b.time).filter((item) => item.workCard || words(item) || homes.includes("work") && fileChange(item) && item.toolState !== "running")
 		.filter((item) => card === undefined || !item.check && (item.card ?? item.scope?.card ?? item.scope?.workCard ?? null) === card);
+	const ask = s.ask, question = ask && homes.includes(ask.home.key) ? items.findLast((item) => item.question && ask.questions.every((q) => item.text.includes(q.question))) : undefined;
+	// Keep the semantic question saved, but show its text only once while the answer dialog is open.
+	const shown = items.filter((item) => item !== question || s.modal !== ask).map((item) => item === question && s.modal !== ask
+		? { ...item, text: `${item.text}\n\nThe question dialog opens when the current interaction finishes.` } : item);
 	const cache = painted.get(s) ?? new Map<string, PaintedMessage>();
 	if (windowed) painted.delete(s);
 	else {
@@ -147,13 +150,13 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 	// An empty conversation's explanation is where the message cursor rests, so moving into it shows where you are.
 	if (!items.length) {
 		add(EMPTY, [empty, card], () => {
-			const lines = wrap(empty ? p.fg("muted", empty) : p.fg("dim", card ? "Ask about this card in the prompt. Pair replies here." : "Nothing said yet."), w - 4).map((line) => `  ${line}`);
+			const lines = wrap(empty !== undefined ? p.fg("muted", empty) : p.fg("dim", card ? "Ask about this card in the prompt. Pair replies here." : "Nothing said yet."), w - 4).map((line) => `  ${line}`);
 			return { lines, copy: lines.map(() => "") };
 		});
 	}
 	// The cards a request left show once, where it left them: one grey box; its marks say which are still to do.
 	const seenGroups = new Set<string>(), groups = items.some((item) => item.workCard) ? groupsOf(c) : [];
-	for (const item of items) {
+	for (const item of shown) {
 		if (item.workCard) {
 			const group = groups.find((group) => group.cards.some((card) => card.id === item.workCard));
 			if (!group || seenGroups.has(group.id)) continue;
@@ -174,10 +177,10 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 			continue;
 		}
 		if (words(item)) {
-			add(`talk:${item.id}`, [item.text, item.who, item.time, item.severity, item.delivery, item.report && JSON.stringify(item.report)], () => {
+			add(`talk:${item.id}`, [item.text, item.who, item.time, item.severity, item.delivery, item.question, item.report && JSON.stringify(item.report)], () => {
 				if (!windowed) return paintedMessage(c, item, w, cache);
 				const lines = talkLines(c, item, w); return { lines, copy: copyLines(lines, w) };
-			});
+			}, item.id === question?.id ? () => nav.modal(ask!) : undefined);
 		} else {
 			const id = `talk:${item.id}`, toggle = () => nav.toggle(id), input = item.input, open = s.open.has(id);
 			const edits = Array.isArray(input?.edits) ? input.edits : [input];
@@ -200,9 +203,9 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 	for (const [i, item] of homes.flatMap((home) => shell.queue.for(home)).entries()) add(`queued:${i}`, [item.label], () => ({
 		lines: [` ${p.fg("warning", "⏳ queued")} ${p.fg("muted", safeText(item.label))}`], copy: [""],
 	}), undefined, undefined, false);
-	// Paint, don't append to history. This is always the last row, even after queued messages.
-	const activity = homes.includes(shell.runs.serving?.home.key ?? "") ? liveActivity(c) : undefined;
-	if (activity) add("live:activity", [activity, s.frame % 10], () => ({ lines: [fitTo(` ${p.fg("warning", SPIN[s.frame % 10])} ${p.fg("muted", activity)}`, w)], copy: [""] }), undefined, undefined, false);
+	// Paint, don't append to history. Keep it last, with a blank row before the footer/prompt.
+	const activity = !usesActivityRegion(c) && homes.includes(shell.runs.serving?.home.key ?? "") ? liveActivity(c) : undefined;
+	if (activity) add("live:activity", [activity, s.frame % 10], () => ({ lines: [fitTo(`  ${p.fg("warning", SPIN[s.frame % 10])} ${p.fg("muted", activity)}`, w), ""], copy: ["", ""] }), undefined, undefined, false);
 	if (windowed) {
 		const context = snapshot(c.ctx.cwd)?.works[shell.subject ?? ""]?.selectedContextId;
 		const key = JSON.stringify([c.ctx.cwd, shell.subject, context, homes, card]);

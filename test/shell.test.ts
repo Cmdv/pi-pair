@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
 import * as store from "../src/app/workspace.ts";
@@ -89,20 +91,26 @@ test("browsing while a reply streams never moves the page back; its home is mark
 
 test("outlining keeps its brief across task saves, whose results confirm them; the next request is discussion", async (t) => {
 	const h = await harness(t, { seed: false });
+	// A local gh stand-in exercises actual shell execution without network or account credentials.
+	writeFileSync(join(h.cwd, "gh"), '#!/bin/sh\nprintf "Issue research: %s\\n" "$*"\n', { mode: 0o700 });
 	h.click("New plan");
 	for (const ch of "New design") h.key(ch);
 	h.key(KEY.tab);
 	for (const ch of "Build the flow.") h.key(ch);
 	const questions = [{ q: "Which direction?", options: ["Left", "Right"] }];
 	h.state.script = [
+		[call("issue", "bash", { command: "./gh issue view 2099 --repo IntersectMBO/cardano-db-sync --comments", timeout: null })],
 		[call("names", "pair_plan_write", { kind: "tasks", goal: "Build the saved flow.", names: ["First", "Second"] })],
 		[call("research", "read", { path: "a.txt" })],
 		[call("first", "pair_plan_write", { kind: "task", id: "1", text: "First outcome.", questions, research: "a.txt contains before." })],
 		[call("second", "pair_plan_write", { kind: "task", id: "2", text: "Second outcome." })],
 	];
-	// Creating the Plan starts its outline request.
-	h.key(KEY.enter); await until(() => !h.state.script.length, "outline request"); await h.turn();
-	for (const id of ["names", "research", "first", "second"]) assert.equal(h.result(id).isError, false);
+	// Creating saves the Plan; outlining waits for an explicit session choice.
+	h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0);
+	await h.pick("Keep current session"); await until(() => !h.state.script.length, "outline request"); await h.turn();
+	for (const id of ["issue", "names", "research", "first", "second"]) assert.equal(h.result(id).isError, false);
+	assert.match(textOf(h.result("issue")), /Issue research: issue view 2099 --repo IntersectMBO\/cardano-db-sync --comments/);
+	assert.ok(h.state.tools.every((tools) => tools.includes("bash")), "research commands remain available during outlining");
 	const plan = store.loadPlan(h.cwd, store.entries(h.cwd).find((entry) => entry.title === "New design")!.id);
 	assert.deepEqual(plan.tasks.map((task) => task.text), ["First outcome.", "Second outcome."]);
 	assert.deepEqual(plan.tasks[0].questions.map(({ q, options }) => ({ q, options })), questions);
@@ -110,7 +118,8 @@ test("outlining keeps its brief across task saves, whose results confirm them; t
 	assert.ok(plan.tasks.every((task) => !task.brief && !task.approved));
 	const [initial, ...continuations] = h.state.contracts;
 	assert.equal(initial.split("\n\n")[1], UNCERTAINTY_GUIDANCE, "planning has the same always-on decision rule");
-	assert.equal(continuations.length, 4);
+	assert.match(initial, /use available tools.*gh issue view.*before asking the user to paste/);
+	assert.equal(continuations.length, 5);
 	for (const next of continuations) assert.equal(next, initial, "saves never rewrite or re-send the request's brief");
 	assert.match(textOf(h.result("names")), /Saved the goal and task list/); assert.match(textOf(h.result("first")), /Saved task 1/);
 	const job = (contract: string) => contract.split("\n")[0].replace(/^Pair request \d+: /, "");
@@ -122,6 +131,8 @@ test("outlining keeps its brief across task saves, whose results confirm them; t
 
 test("typed planning stays inside its task, stale plan writes fail, and approval writes only the brief", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
+	await h.say("Research only", [call("plan-source-write", "write", { path: "a.txt", content: "not planning" })]);
+	assert.equal(h.result("plan-source-write").isError, true); assert.equal(h.read("a.txt"), "before\n");
 	await h.say("Change this task", [call("wrong-task", "pair_plan_write", { kind: "task", id: "2", text: "No" })]);
 	assert.equal(h.result("wrong-task").isError, true); assert.equal(findTask(h.plan(), "2")!.text, "First paragraph.\n\nSecond paragraph.");
 	h.state.gate = async (name) => { if (name === "pair_plan_write") await savePlan(h, (plan) => ({ ...plan, goal: "User changed the goal" })); };

@@ -1,7 +1,8 @@
-/** Canonical workspace persistence. All writes and source-effect admissions share one process-owned queue. */
+/** Canonical workspace persistence. Each project's writes and source-effect admissions share one process-owned queue. */
 import { randomUUID } from "node:crypto";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync, type BigIntStats } from "node:fs";
-import { hostname } from "node:os";
+import { WorkspaceWriterLease, WorkspaceLeaseError, workspaceLeaseAt, type Lease, type EffectOwner } from "./lease.ts";
+export { WorkspaceLeaseError, type EffectOwner } from "./lease.ts";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { approved, markdown, taskHash, type Task } from "../plans/plan.ts";
@@ -14,7 +15,8 @@ import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, type Focus, 
 import { openWorkspaceReader, openWorkspaceWriter, type WorkspaceSqliteWriter } from "./sqlite/connection.ts";
 import { inspectSqliteWorkspace, readSqliteWorkspace } from "./sqlite/snapshot.ts";
 import { publishSqliteWorkspace } from "./sqlite/publish.ts";
-import { markSqliteRead, rememberSqlitePlan } from "./sqlite/append.ts";
+import { markSqliteRead, rememberSqlitePlan, rememberSqliteSession } from "./sqlite/append.ts";
+import type { SessionOwner, SessionReference } from "./global/sessions.ts";
 import { saveSqliteReview } from "./sqlite/review.ts";
 import { appendSqliteMessages } from "./sqlite/history.ts";
 import type { RequestBinding } from "../work/lifecycle.ts";
@@ -44,9 +46,6 @@ function presentationVersion(file: string): string {
 export class StaleWorkspaceWrite extends Error {
 	constructor(message = "The captured record changed; make a fresh explicit request.") { super(message); this.name = "StaleWorkspaceWrite"; }
 }
-export class WorkspaceLeaseError extends Error {
-	constructor(message: string) { super(message); this.name = "WorkspaceLeaseError"; }
-}
 export type PlanToken = { planId: string; revision: number };
 export type WorkToken = { workId: string; revision: number };
 export type LocalToken = { workId: string; authorityEpoch: number; contextId: string; plan?: PlanToken; path?: { id: string; revision: number } };
@@ -60,18 +59,10 @@ export type StoreOptions = {
 	/** Fault injection only. Production callers must not perform effects or waits here. */
 	fault?: (point: PublishPoint) => void;
 };
-export type EffectOwner = { workId: string; planId?: string; contextId?: string; cardIds?: string[] };
-type SourceEffect = EffectOwner & { id: string; project: string; drained: Promise<void> };
-type Lease = { nonce: string; identity: string; directory: string; owners: Set<WorkspaceStore>; queue: Promise<void>; effect?: SourceEffect; exit: () => void };
-const leases = new Map<string, Lease>();
+
 const identity = (stat: { dev: number | bigint; ino: number | bigint }) => `${stat.dev}:${stat.ino}`;
 const clone = <T>(value: T): T => structuredClone(value);
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
-const busy = (pid: unknown) => `Another Pair${typeof pid === "number" ? ` (process ${pid})` : ""} is changing this workspace. Close it, then try again.`;
-/** Whether the process that wrote a lock on this machine is still running. A process of another user still counts. */
-const running = (pid: number) => {
-	try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
-};
 function directory(path: string, create: boolean): boolean {
 	try {
 		const stat = lstatSync(path);
@@ -184,14 +175,21 @@ export class WorkspaceStore {
 	readonly dir: string;
 	readonly stateFile: string;
 	readonly lockFile: string;
-	private lease?: Lease;
-	private releasing = false;
+	private readonly leaseDir: string;
+	private readonly writerLease: WorkspaceWriterLease;
+	private get lease() { return this.writerLease.current; }
+	private get releasing() { return this.writerLease.releasing; }
 	private readonly options: StoreOptions;
 	constructor(root: string, options: StoreOptions = {}) {
 		this.root = realpathSync(root);
 		if (options.global && (options.global.project.root !== this.root || realpathSync(options.global.agentDirectory) !== options.global.agentDirectory || !/^[a-zA-Z0-9_-]+$/.test(options.global.projectId))) throw new Error("Global workspace requires canonical directories and a safe project identity.");
 		this.dir = options.global ? join(options.global.agentDirectory, "pi-pair") : join(this.root, ".pi", "pi-pair");
-		this.stateFile = join(this.dir, "workspace.sqlite"); this.lockFile = join(this.dir, "writer.lock"); this.options = options;
+		this.leaseDir = options.global ? join(this.dir, "projects", options.global.projectId) : this.dir;
+		this.stateFile = join(this.dir, "workspace.sqlite"); this.lockFile = join(this.leaseDir, "writer.lock"); this.options = options;
+		this.writerLease = new WorkspaceWriterLease(this.leaseDir, (create) => {
+			if (!this.directories(create)) return false;
+			return !options.global || [join(this.dir, "projects"), this.leaseDir].every((path) => directory(path, create));
+		});
 	}
 	private directories(create: boolean): boolean {
 		if (realpathSync(this.root) !== this.root) throw new Error("Canonical workspace target changed.");
@@ -215,74 +213,11 @@ export class WorkspaceStore {
 			});
 		} finally { reader.close(); }
 	}
-	/** Same-process sessions share one lease and queue. A different process can still inspect. */
-	acquire(): void {
-		if (this.releasing) throw new WorkspaceLeaseError("This store is releasing its writer lease.");
-		if (this.lease) { this.assertLease(); return; }
-		this.directories(true);
-		const shared = leases.get(this.dir);
-		if (shared) { this.lease = shared; shared.owners.add(this); try { this.assertLease(); } catch (error) { shared.owners.delete(this); this.lease = undefined; throw error; } return; }
-		const nonce = randomUUID(); let fd: number;
-		try { fd = openSync(this.lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
-		catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			this.takeOver();
-			try { fd = openSync(this.lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
-			catch (again) { if ((again as NodeJS.ErrnoException).code === "EEXIST") throw new WorkspaceLeaseError(busy(undefined)); throw again; }
-		}
-		let lockIdentity: string;
-		try { lockIdentity = identity(fstatSync(fd)); writeFileSync(fd, JSON.stringify({ nonce, pid: process.pid, host: hostname() })); }
-		catch (error) { closeSync(fd); throw error; }
-		closeSync(fd);
-		// A process that ends without its normal shutdown (Pi exits at once when its terminal is gone) still unlinks its own
-		// lock: an exiting process can write nothing more. Only this lease's own file goes, the same check release() makes;
-		// a killed process (SIGKILL) leaves it, and the next Pair takes it over (takeOver).
-		const lockFile = this.lockFile, exit = () => {
-			try { if (JSON.parse(readRegular(lockFile) ?? "{}").nonce === nonce && identity(lstatSync(lockFile)) === lockIdentity) unlinkSync(lockFile); } catch { /* leave it for recovery */ }
-		};
-		process.once("exit", exit);
-		this.lease = { nonce, identity: lockIdentity, directory: identity(lstatSync(this.dir)), owners: new Set([this]), queue: Promise.resolve(), exit };
-		leases.set(this.dir, this.lease);
-	}
-	/**
-	 * Removes a lock left by a Pair that stopped without removing it (killed, crashed, or its editor quit), so the next
-	 * Pair can write. Only a lock written on this machine by a process that is no longer running goes; a running writer,
-	 * another machine's lock (a shared folder) or a lock still being written (no process yet) is refused.
-	 */
-	private takeOver(): void {
-		let held: { pid?: unknown; host?: unknown }, before: string;
-		try { before = identity(lstatSync(this.lockFile)); held = JSON.parse(readRegular(this.lockFile) ?? ""); }
-		catch (error) { if (missing(error)) return; throw new WorkspaceLeaseError(busy(undefined)); }
-		const pid = held?.pid, host = held?.host;
-		if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid || host !== undefined && host !== hostname() || running(pid)) throw new WorkspaceLeaseError(busy(pid));
-		// The same file, unchanged since it was read: never another Pair's lock that replaced it meanwhile.
-		try { if (identity(lstatSync(this.lockFile)) === before && JSON.parse(readRegular(this.lockFile) ?? "").pid === pid) unlinkSync(this.lockFile); }
-		catch (error) { if (!missing(error)) throw error; }
-	}
-	private assertLease(): Lease {
-		const lease = this.lease;
-		if (!lease || !lease.owners.has(this)) throw new WorkspaceLeaseError("Acquire the workspace writer lease before a mutable request or guarded source effect.");
-		if (!this.directories(false) || identity(lstatSync(this.dir)) !== lease.directory) throw new WorkspaceLeaseError("Workspace storage target changed; writer authority was lost.");
-		const text = readRegular(this.lockFile);
-		let nonce: unknown; try { nonce = text && JSON.parse(text).nonce; } catch { /* refuse below */ }
-		if (nonce !== lease.nonce || !existsSync(this.lockFile) || identity(lstatSync(this.lockFile)) !== lease.identity) throw new WorkspaceLeaseError("Workspace writer nonce/ownership changed; stop and inspect before recovery.");
-		return lease;
-	}
-	/** Call only after the runtime has cancelled requests/effects; this drains saved mutations, not external effects. */
-	async release(): Promise<void> {
-		const lease = this.lease; if (!lease) return;
-		if (lease.effect && lease.owners.size === 1) throw new WorkspaceLeaseError("Stop and drain the guarded source effect before releasing the workspace.");
-		this.releasing = true; await lease.queue;
-		try {
-			this.assertLease();
-			if (lease.owners.size === 1) unlinkSync(this.lockFile);
-		} finally {
-			lease.owners.delete(this);
-			if (!lease.owners.size) process.off("exit", lease.exit);
-			if (!lease.owners.size && leases.get(this.dir) === lease) leases.delete(this.dir);
-			this.lease = undefined;
-		}
-	}
+	/** Works, Plans and sessions in this project share one lease and queue. */
+	acquire(): void { this.writerLease.acquire(); }
+	private assertLease(): Lease { return this.writerLease.assert(); }
+	/** Call only after the runtime has cancelled requests/effects. */
+	release(): Promise<void> { return this.writerLease.release(); }
 	/** Only tiny synchronous validation/registration runs here; never hold this queue across an external wait. */
 	coordinate<T>(check: (state: Workspace | undefined) => T): Promise<T> {
 		if (this.releasing) return Promise.reject(new WorkspaceLeaseError("This store is releasing its writer lease."));
@@ -340,8 +275,8 @@ export class WorkspaceStore {
 		try { this.assertLease(); check(this.inspect()); return await execute(); }
 		finally { if (lease.effect?.id === id) delete lease.effect; drained(); }
 	}
-	hasEffect(workId?: string, planId?: string): boolean { const effect = leases.get(this.dir)?.effect; return !!effect && effect.project === this.root && (!workId || effect.workId === workId) && (!planId || effect.planId === planId); }
-	async drainEffects(): Promise<void> { await leases.get(this.dir)?.effect?.drained; }
+	hasEffect(workId?: string, planId?: string): boolean { const effect = workspaceLeaseAt(this.leaseDir)?.effect; return !!effect && effect.project === this.root && (!workId || effect.workId === workId) && (!planId || effect.planId === planId); }
+	async drainEffects(): Promise<void> { await workspaceLeaseAt(this.leaseDir)?.effect?.drained; }
 	private checkEffect(before: Workspace | undefined, state: Workspace) {
 		const effect = this.lease?.effect; if (!effect || effect.project !== this.root) return;
 		const old = before?.works[effect.workId], work = state.works[effect.workId];
@@ -502,14 +437,25 @@ export class WorkspaceStore {
 			return work;
 		});
 	}
-	selectTask(token: WorkToken, planToken: PlanToken, taskId: string): Promise<Commit<WorkRecord>> {
-		const captured = clone(token), capturedPlan = clone(planToken);
+	selectTask(token: WorkToken, planToken: PlanToken | undefined, taskId: string): Promise<Commit<WorkRecord>> {
+		const captured = clone(token), capturedPlan = planToken && clone(planToken);
 		return this.mutate((state) => {
-			const work = workAt(state, captured), plan = planAt(state, capturedPlan);
-			if (work.planId !== plan.id || !plan.tasks.some((task) => task.id === taskId)) throw new Error("Select a task of this Work's linked Plan.");
-			let context = Object.values(work.contexts).find((context) => context.binding.kind === "plan-task" && context.binding.planId === plan.id && context.binding.taskId === taskId);
-			if (!context) { const id = randomUUID(); context = { id, binding: { kind: "plan-task", planId: plan.id, taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
+			const work = workAt(state, captured), plan = capturedPlan ? planAt(state, capturedPlan) : undefined;
+			if (work.planId ? work.planId !== plan?.id || !plan.tasks.some((task) => task.id === taskId) : !work.outline?.some((task) => task.id === taskId)) throw new Error("Select a task of this Work's current task source.");
+			let context = Object.values(work.contexts).find((context) => (context.binding.kind === "plan-task" || context.binding.kind === "work-task") && context.binding.taskId === taskId);
+			if (!context) { const id = randomUUID(); context = { id, binding: plan ? { kind: "plan-task", planId: plan.id, taskId } : { kind: "work-task", taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
 			if (work.selectedContextId !== context.id) { work.selectedContextId = context.id; changeEpoch(work); } return work;
+		});
+	}
+	/** Standalone completion is a Work-local user decision, never canonical Plan acceptance. */
+	setWorkTaskDone(token: WorkToken, taskId: string, done: boolean): Promise<Commit<WorkRecord>> {
+		const captured = clone(token);
+		return this.mutate((state) => {
+			const work = workAt(state, captured), task = !work.planId && work.outline?.find((task) => task.id === taskId);
+			if (!task) throw new Error("Choose this Work's current standalone task.");
+			if (work.status !== "open") throw new Error("Reopen Work before changing task completion.");
+			if (done) task.done = true; else delete task.done;
+			changeEpoch(work); return work;
 		});
 	}
 	/** A proposed route is only a draft: it changes no goal, context or authority until the user accepts it. */
@@ -518,7 +464,17 @@ export class WorkspaceStore {
 		return this.mutate((state) => {
 			const work = state.works[workId], plan = work?.planId ? state.plans[work.planId] : undefined;
 			if (!work || !work.profile.learning.enabled) throw new Error("A learning route needs this Work with Learning On.");
-			if (plan ? frozen.tasks.some((task) => !plan.tasks.some((item) => item.id === task.taskId)) || frozen.targets.length : frozen.tasks.length) throw new Error(plan ? "Route the Plan's own tasks; put what the user writes on each task." : "Without a Plan, list what the user writes in targets, not tasks.");
+			if (plan && (frozen.tasks.some((task) => !plan.tasks.some((item) => item.id === task.taskId) || task.name !== undefined || task.text !== undefined) || frozen.targets.length)) throw new Error("Route the Plan's own tasks; put what the user writes on each task.");
+			if (!plan) {
+				if (!frozen.tasks.length) throw new Error("A standalone learning route needs a Work-local task outline.");
+				if (frozen.targets.length) throw new Error("Put what the user writes on each standalone task, not the whole Work.");
+				for (const task of frozen.tasks) {
+					const existing = work.outline?.find((item) => item.id === task.taskId);
+					if (!existing && (!task.name?.trim() || !task.text?.trim())) throw new Error("New standalone tasks need a name and a concrete learning or build outcome.");
+					if (existing && (task.name !== undefined && task.name !== existing.name || task.text !== undefined && task.text !== existing.text)) throw new Error("An existing task's definition cannot be rewritten by a route proposal.");
+				}
+				if (work.outline?.some((task) => !frozen.tasks.some((item) => item.taskId === task.id))) throw new Error("Keep the existing task outline and its progress when proposing a new route.");
+			}
 			work.route = { status: "draft", ...frozen, ...(plan ? { planRevision: plan.revision } : {}) }; return work;
 		});
 	}
@@ -531,10 +487,12 @@ export class WorkspaceStore {
 			const route = work.route;
 			if (route?.status !== "draft") throw new Error("There is no proposed route to accept.");
 			if (plan && route.planRevision !== plan.revision) throw new Error("The Plan changed since this route was proposed. Ask again for a fresh route.");
+			if (!plan && route.tasks.length) work.outline = route.tasks.map((item) => work.outline?.find((task) => task.id === item.taskId) ?? { id: item.taskId, name: item.name!, text: item.text! });
 			for (const item of route.tasks) {
 				item.focus = frozen.focus[item.taskId] ?? item.focus;
-				let context = Object.values(work.contexts).find((context) => context.binding.kind === "plan-task" && context.binding.taskId === item.taskId);
-				if (!context) { const id = randomUUID(); context = { id, binding: { kind: "plan-task", planId: plan!.id, taskId: item.taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
+				let context = Object.values(work.contexts).find((context) => (context.binding.kind === "plan-task" || context.binding.kind === "work-task") && context.binding.taskId === item.taskId);
+				if (!context) { const id = randomUUID(); context = { id, binding: plan ? { kind: "plan-task", planId: plan.id, taskId: item.taskId } : { kind: "work-task", taskId: item.taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
+				if (context.focus !== item.focus && (context.participates || context.path)) throw new Error("A started task keeps its learning/build choice; use the task's existing learning controls.");
 				context.focus = item.focus; context.targets = item.focus === "learn" ? item.targets : [];
 			}
 			if (!plan) Object.values(work.contexts).find((context) => context.binding.kind === "work")!.targets = route.targets;
@@ -563,7 +521,7 @@ export class WorkspaceStore {
 		const captured = clone(token), capturedPlan = clone(planToken);
 		return this.mutate((state) => {
 			const work = workAt(state, captured), plan = planAt(state, capturedPlan);
-			if (work.planId) throw new Error("Explicitly detach an existing link before linking a Work.");
+			if (work.planId || work.outline) throw new Error("A Work with an existing task source cannot be linked to another Plan.");
 			linkable(plan); work.planId = plan.id; if (!plan.usedAt) plan.usedAt = new Date().toISOString(); changeEpoch(work); return work;
 		});
 	}
@@ -601,6 +559,12 @@ export class WorkspaceStore {
 	appendMessages(binding: RequestBinding, history: ScopedHistory[], evidence: ScopedEvidence[] = []): Promise<Commit<{ workId: string; revision: number }>> {
 		const captured = clone(binding), messages = clone(history), proof = clone(evidence);
 		return this.narrow((writer) => appendSqliteMessages(writer, captured, messages, proof, this.options.global?.projectId));
+	}
+	/** Machine-local resume metadata: no Work/Plan revision or executable owner is restored. */
+	rememberSession(owner: SessionOwner, session: SessionReference): Promise<Commit<SessionReference>> {
+		const global = this.options.global, captured = clone(owner), reference = clone(session);
+		if (!global) return Promise.reject(new Error("Pi session references require the global workspace."));
+		return this.narrow((writer) => rememberSqliteSession(writer, captured, reference, global.projectId, global.project));
 	}
 	/** Saves Plan discussion without loading unrelated payloads. */
 	rememberPlan(planId: string, entries: PlanTalk[]): Promise<Commit<number>> {

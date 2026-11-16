@@ -7,7 +7,7 @@ import { memoryEvidence } from "../src/core/memory/evidence.ts";
 import { learning, sibling, open, call, until } from "./fixtures/learning.ts";
 
 for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes conceptual and source practice, settles evidence and resumes without its old Pi transcript`, async (t) => {
-	const e = await learning(t, { driver, approach: "explain", editor: true }), { h } = e, b = await sibling(e, driver === "user" ? "model" : "user");
+	const e = await learning(t, { driver, approach: "explain", editor: true, outline: driver === "model" }), { h } = e, b = await sibling(e, driver === "user" ? "model" : "user");
 	const probe = { label: "Reasoning", question: "What does rebinding change, and why?", options: ["The binding changes, not the old value", "Both old and new values change"] };
 	h.state.script = [[call("probe", "pair_ask", { purpose: "probe", questions: [probe] })], async () => [call("path", "pair_lesson", {
 		action: "plan", basis: "Apply the actual distinction submitted in optional practice", evidence: reasoningFor(e.work(), e.task).map((entry) => entry.id).slice(-1), steps: [
@@ -24,7 +24,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	h.state.script = [[call("code-teaching", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Apply rebinding while preserving the other association. Implementation is a separate request." }] })],
 		[call("read-source", "read", { path: "a.txt" })], [call("guidance", "pair_card", { path: "a.txt", start_line: 1, text: "Change one binding while preserving the other association.", kind: "guidance" })],
 		async () => [call("link", "pair_lesson", { action: "code", card: Object.values(e.work().cards)[0].id, expect: ["Changes one binding and keeps the other."] })], []];
-	h.key("e"); h.draw(); h.key("e"); await until(() => !!e.step()?.code && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.equal(h.result("link")?.isError, false);
+	h.click("Next step", true); await until(() => !!e.step()?.code && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.equal(h.result("link")?.isError, false);
 	const original = structuredClone(Object.values(e.work().cards)[0]);
 	h.write("a.txt", "saved application preserving the other binding\n");
 	// A passing check finishes the code step and step 3's cards are written next.
@@ -40,7 +40,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 
 	// Submitting the answer finishes the last step.
 	const check = structuredClone(e.step().check!); e.answer(); assert.doesNotMatch(h.text(), /recommended|other association survives/);
-	h.click(`○ ${check.options.find((option) => option.id === check.correct)!.text}`); assert.equal(e.step().check!.attempt, undefined); h.click("Submit answer", true);
+	h.click(check.options.find((option) => option.id === check.correct)!.text);
 	await until(() => e.path()!.position === 3); await h.turn(); assert.equal(e.path()!.steps[2].check!.attempt!.correct, true);
 	const saved = structuredClone(e.path()), old = h.session.sessionFile!, turns = h.state.contracts.length;
 	await open(h, e.id); rmSync(old); assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, turns); assert.deepEqual(e.path()!.steps[2].check!.options, check.options);
@@ -48,5 +48,5 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	assert.match(h.state.contracts.at(-1)!, /Why can another binding keep the old value/); assert.match(h.state.contracts.at(-1)!, /saved artifact changes one association/); assert.deepEqual(e.path(), saved);
 	assert.equal(e.record().history.filter((entry) => entry.kind === "answer" && entry.check).length, 1); assert.equal(e.record().history.filter((entry) => entry.id.endsWith(":continue")).length, 1);
 	assert.equal(e.record().history.filter((entry) => entry.id.endsWith(":next")).length, 1); assert.deepEqual(h.snapshot().works[b.id], b);
-	assert.equal(h.plan().tasks.find((task) => task.id === e.task)!.done, undefined); assert.deepEqual(h.errors, []);
+	assert.equal((driver === "model" ? e.record().outline! : h.plan().tasks).find((task) => task.id === e.task)!.done, undefined); assert.deepEqual(h.errors, []);
 });

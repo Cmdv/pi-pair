@@ -8,12 +8,12 @@ export const MAX_WORK_TITLE = 40;
 export type WorkView = Work & { origin?: { record: WorkRecord; contextId: string } };
 export function settingsOf(profile: Profile): Settings { return { ...profile, learning: profile.learning.enabled ? profile.learning.approach === "checked" ? "lesson" : "explain" : "off" }; }
 export function profileOf(settings: Settings, saved = defaultProfile()): Profile { return { ...settings, learning: { enabled: settings.learning !== "off", approach: settings.learning === "off" ? saved.learning.approach : settings.learning === "explain" ? "explain" : "checked" } }; }
-export const contextTask = (context: LocalContext) => context.binding.kind === "plan-task" ? context.binding.taskId : undefined;
+export const contextTask = (context: LocalContext) => context.binding.kind === "plan-task" || context.binding.kind === "work-task" ? context.binding.taskId : undefined;
 /** The learning goal names what is learnt: explicit goals, then intent, then the linked task and Plan goal; the title is the last resort. */
 export function goalOf(record: WorkRecord, context: LocalContext, plan?: PlanRecord): string {
 	const goals = record.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text).join("; ");
 	if (goals || record.intent) return goals || record.intent!;
-	const binding = context.binding, task = binding.kind === "plan-task" ? plan?.tasks.find((item) => item.id === binding.taskId)?.name : binding.kind === "historical-task" ? binding.taskTitle : undefined;
+	const binding = context.binding, task = binding.kind === "plan-task" ? plan?.tasks.find((item) => item.id === binding.taskId)?.name : binding.kind === "work-task" ? record.outline?.find((item) => item.id === binding.taskId)?.name : binding.kind === "historical-task" ? binding.taskTitle : undefined;
 	return [task, plan?.goal].filter(Boolean).join(" · ") || record.title;
 }
 export function projectWork(record: WorkRecord, contextId = record.selectedContextId, plan?: PlanRecord): WorkView {

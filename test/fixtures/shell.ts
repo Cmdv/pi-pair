@@ -93,7 +93,9 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const stopWorking = () => { working?.dispose(); working = undefined; (nativeEditor as CustomEditor | undefined)?.setWorkingStatusIndicator(undefined); };
 	t.after(() => { unsubscribeWorking(); stopWorking(); });
 	const listeners = new Set<(data: string) => { consume?: boolean } | undefined>();
+	let screenLines: string[] = [];
 	const screen: any = { mode: "fullscreen", terminal: { rows: 56, columns: 130, hideCursor() {} }, requestRender() { state.renders++; }, getShowHardwareCursor: () => false,
+		doRender() { screenLines = compose(screen.terminal.columns); },
 		getPrimaryScrollView: () => transcript, getMountedRoots: () => [nativeRoot], isOverlayFocused: () => state.nativeOverlay, compositeOverlays: (lines: string[], width: number) => { const overlay = comp?.render(width) ?? []; chatHeight = overlay.length || viewport; return overlay.length ? [...overlay, ...lines.slice(overlay.length)] : lines; }, get currentLayout() { return { lines: layout }; }, dispatchMouseToLayout() {}, applySelection: (lines: string[]) => lines,
 		showOverlay(component: Component) { comp = component; let removed = false; hidden = false; return { hide() { removed = true; hidden = true; }, setHidden(value: boolean) { hidden = removed || value; }, isHidden: () => hidden, isFocused: () => false, getBounds: () => undefined, focus() {}, unfocus() {} }; } };
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
@@ -168,8 +170,10 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		if (below.length) layout = below;
 		return screen.compositeOverlays(layout, width);
 	};
-	const draw = (width = 130) => compose(width).slice(0, chatHeight);
-	const text = (width = 130) => compose(width).map(stripTerminalSequences).join("\n");
+	// Match Pi's outer synchronous draw boundary, including its repeated prompt measurement.
+	const rendered = (width: number) => { screen.terminal.columns = width; screen.doRender(); return screenLines; };
+	const draw = (width = 130) => rendered(width).slice(0, chatHeight);
+	const text = (width = 130) => rendered(width).map(stripTerminalSequences).join("\n");
 	const h = {
 		cwd, planId, workId, edit, snapshot: () => fresh.repository(cwd).inspect()!, record: () => fresh.workRecord(cwd, workId), agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripTerminalSequences).join("\n"), get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
 		draw, text, get pair() { return comp; }, nativeDock: (width = 130) => editorDock.render(width).map(stripTerminalSequences).join("\n"), shown: () => !hidden, mouse: (event: Pick<TuiMouseEvent, "type" | "x" | "y"> & Partial<TuiMouseEvent>) => comp?.handleMouse?.({ button: "none", screenX: event.x, screenY: event.y, width: 130, height: viewport, shift: false, alt: false, ctrl: false, ...event }),
