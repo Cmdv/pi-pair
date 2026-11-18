@@ -6,9 +6,17 @@ import type { TextArea } from "../../view/shell/state.ts";
 const nativeRows = new WeakMap<TUI, string[]>();
 export const nativeChatRows = (tui: TUI) => nativeRows.get(tui);
 
-/** Native search and other capturing overlays own input ahead of Pair navigation. */
+/** Native search, settings pages, completion and other capturing UI own input
+ * ahead of Pair navigation. Mirror Pi's own `shouldDeferViewportInput`: a focused
+ * component that captures viewport input (e.g. the `/options` settings page) must
+ * receive Escape and every other key itself, not have Pair treat it as navigation. */
 export function nativeInputFocused(tui: TUI): boolean {
-	return (tui as unknown as { isOverlayFocused?: () => boolean }).isOverlayFocused?.() ?? false;
+	const t = tui as unknown as {
+		isOverlayFocused?: () => boolean;
+		getFocusedComponent?: () => { capturesViewportInput?: boolean } | undefined;
+	};
+	if (t.isOverlayFocused?.()) return true;
+	return t.getFocusedComponent?.()?.capturesViewportInput === true;
 }
 
 /** Pi 1.5's scroll layout can keep its viewport/dock geometry without walking a

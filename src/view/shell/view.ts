@@ -5,6 +5,7 @@ import { pairFocus } from "../../integrations/editor/adapter.ts";
 import { previousSession, sessionAvailable } from "../../integrations/pi/sessions.ts";
 import type { SessionReference } from "../../core/storage/global/sessions.ts";
 import type { GlobalProject } from "../../core/storage/global/catalog.ts";
+import { editProjectLocation, deleteSavedProject } from "../../app/projects/manage.ts";
 import { approved, findTask, workable } from "../../core/plans/plan.ts";
 import * as store from "../../app/workspace/queries.ts";
 import { createPlan, createWork } from "../../app/workspace/commands.ts";
@@ -534,19 +535,47 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	/** A new Plan's first request: Pair outlines its tasks from what the user wrote, while the Plan's page shows them arrive. */
 	function outline() { dispatch("Outline the tasks for this plan from what I want to work on.", home(), undefined, undefined, "Outline tasks"); }
+	function savedPlanError(item: store.Entry, error: unknown) {
+		const reason = error instanceof Error ? error.message : String(error);
+		return new Error(`Plan "${item.title}" remains saved (${item.id}). Reopen it from Plans to outline its tasks. ${reason}`);
+	}
 	function newPlan() {
 		if (!tui || !ctx) return;
-		const goal = textEditor(tui, ctx.ui.theme);
-		askModal({ kind: "form", name: textEditor(tui, ctx.ui.theme), goal, field: 0, error: "", done: (name, text) => {
-			// Outlining is the first interaction; the user chooses which session should perform it.
+		const current = ctx, generation = shell.generation, owner = shell.subject, state = s, place = s.place, beforePrompt = s.prompt;
+		const goal = textEditor(tui, current.ui.theme);
+		const form: Extract<Modal, { kind: "form" }> = { kind: "form", name: textEditor(tui, current.ui.theme), goal, field: 0, error: "", done: (name, text) => {
+			// Choosing a session is still reversible: do not persist the Plan until confirmation.
 			if (shell.subject && workBusy(c())) throw new Error("Finish or stop the model and queued requests before starting a new plan.");
-			return (async () => {
-				const current = ctx!, generation = shell.generation, modal = s.modal;
-				const item = await createPlan(current.cwd, name, text);
-				if (ctx !== current || shell.generation !== generation || s.modal !== modal) return;
-				close(); pick(item); openItem(item, { outline: true });
-			})();
-		} });
+			close();
+			let chosen = false;
+			const confirm = (choice: "current" | "new") => {
+				chosen = true;
+				void (async () => {
+					let item: store.Entry | undefined;
+					try {
+						if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The session changed during confirmation. Create the Plan again.");
+						shell.requireIdle(current);
+						item = await createPlan(current.cwd, name, text);
+						if (ctx !== current || s !== state || s.place !== place || s.modal || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The view or session changed after saving the Plan.");
+						if (choice === "new") {
+							pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: item.id, createdPlan: true })}`, { expandPromptTemplates: true });
+						} else {
+							await shell.retarget(current, item.id);
+							await activateItem({ id: item.id, place: "plan", outline: true });
+						}
+					} catch (error) {
+						if (item) failed(savedPlanError(item, error));
+						else if (ctx === current && s === state && shell.generation === generation) { form.error = error instanceof Error ? error.message : String(error); askModal(form); toPrompt(false); }
+						else failed(error);
+					}
+				})();
+			};
+			askModal({ kind: "choice", title: "Which Pi session?", text: "Choose where to outline the new Plan. Nothing has been saved or sent yet.",
+				options: [["Keep current session", () => confirm("current")], ["Start new session", () => confirm("new")], ["Cancel", () => {}]],
+				close: () => { queueMicrotask(() => { if (!chosen && ctx === current && s === state && !s.modal) toPrompt(beforePrompt); }); } });
+			toPrompt(false);
+		} };
+		askModal(form);
 	}
 	function newWork() { setupWork(); }
 
@@ -675,34 +704,39 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		redraw();
 	}
-	function confirmProject(project: import("../../core/storage/global/catalog.ts").GlobalProject) {
-		const context = ctx!, mark = { activity: activity(), generation: shell.generation };
-		askModal({ kind: "choice", title: "Switch project?", text: `Current: ${context.cwd}\nDestination: ${project.root}\n\nThe current Pi session will close. A fresh Pair session will open in the destination.`, options: [["Switch project", () => switchProject(context, project, mark)], ["Cancel", () => {}]] });
+	function projectManager(project: GlobalProject, filter: string) {
+		const context = ctx!, active = store.activeProject(context.cwd), same = project.id === active?.projectId;
+		const back = () => chooseProjects("manage", filter, project.id);
+		const changed = (id: string) => { if (s.projectScope === id) s.projectScope = undefined; if (s.previewProject?.projectId === id) s.previewProject = undefined; redraw(); };
+		askModal({ kind: "choice", title: `Manage ${project.root}`, text: `${project.plans} Plans · ${project.works} Work\n${same ? "This is the current session's project. Open Pair from another project to manage it." : "Editing keeps its saved data and ID. Deleting permanently removes its saved Plans and Work, not source files, native Pi sessions or learning memory."}`,
+			options: [["Edit location", () => nav.type("New project directory", (path) => {
+				askModal({ kind: "choice", title: "Change project location?", text: `From: ${project.root}\nTo: ${path.trim()}\n\nThe project's saved Plans and Work keep their IDs. No source files are moved.`, options: [["Cancel", back], ["Save location", async () => {
+					if (ctx !== context || !active) throw new Error("The session changed. Choose the project again.");
+					const result = await editProjectLocation(active, project, path);
+					for (const warning of result.warnings) context.ui.notify(warning, "warning");
+					if (ctx === context) chooseProjects("manage", filter, project.id);
+				}]] });
+			}, project.root)], ["Delete project", () => askModal({ kind: "choice", title: "Delete saved project?", text: `Delete ${project.root} and its ${project.plans} Plans and ${project.works} Work permanently?\n\nThe project directory, source files, native Pi conversations and learning memory are NOT deleted. This cannot be undone.`, options: [["Cancel", back], ["Delete saved project", async () => {
+				if (ctx !== context || !active) throw new Error("The session changed. Choose the project again.");
+				const result = await deleteSavedProject(active, project);
+				for (const warning of result.warnings) context.ui.notify(warning, "warning");
+				if (ctx === context) { changed(project.id); chooseProjects("manage", filter); }
+			}]] })], ["Back", back]], disabled: same ? ["Edit location", "Delete project"] : undefined });
 	}
-	function projectPicker(query = "") {
-		const context = ctx!;
-		const current = store.activeProject(context.cwd);
-		const projects = store.globalProjects(context.cwd).filter((project) => project.id !== current?.projectId && project.root.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-		const options: [string, () => unknown][] = [["Filter projects…", async () => {
-			const text = await readText(context, "Filter projects by directory");
-			if (text !== undefined && ctx === context) projectPicker(text.trim());
-		}]];
-		for (const project of projects) options.push([project.root, () => confirmProject(project)]);
-		options.push(["Cancel", () => {}]);
-		askModal({ kind: "choice", title: "Switch project", text: projects.length ? `Choose a project${query ? ` matching ${query}` : ""}.` : "No matching projects.", options });
+	function chooseProjects(tab: "choose" | "manage" = "choose", query = "", selected?: string) {
+		const active = store.activeProject(ctx!.cwd), current = active?.projectId ?? "current", items = store.globalProjects(ctx!.cwd);
+		if (!items.some((item) => item.id === current)) items.unshift({ id: current, root: active?.project.root ?? ctx!.cwd, kind: active?.project.kind ?? "directory", plans: 0, works: 0 });
+		const visible = items.filter((item) => `${item.root}`.toLowerCase().includes(query.toLowerCase()));
+		askModal({ kind: "projects", title: "Choose project", items, current, tab, filter: { query, typing: false }, top: 0, rows: 10, done: (id) => {
+			s.projectScope = id === current ? undefined : id; s.previewProject = undefined;
+			s.sel[s.place] = undefined; delete s.scroll[`${s.place}:main`];
+			if (s.place === "plan" || s.place === "work") s.listing[s.place] = true;
+		}, manage: (project) => projectManager(project, query) });
+		if (selected) s.modalSel = Math.max(0, visible.findIndex((item) => item.id === selected) + (tab === "choose" && !query ? 1 : 0));
 	}
 	const nav: Nav = {
 		go, visit, back, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
-		switchProject(projectId) { run(() => { const project = projectId && store.globalProjects(ctx!.cwd).find((item) => item.id === projectId); if (project) confirmProject(project); else if (projectId) throw new Error("That project is no longer available."); else projectPicker(); }); },
-		chooseProject() { run(() => {
-			const active = store.activeProject(ctx!.cwd), current = active?.projectId ?? "current", items = store.globalProjects(ctx!.cwd);
-			if (!items.some((item) => item.id === current)) items.unshift({ id: current, root: active?.project.root ?? ctx!.cwd, kind: active?.project.kind ?? "directory", plans: 0, works: 0 });
-			askModal({ kind: "projects", title: "Choose project", items, current, filter: { query: "", typing: false }, top: 0, rows: 10, done: (id) => {
-				s.projectScope = id === current ? undefined : id; s.previewProject = undefined;
-				s.sel[s.place] = undefined; delete s.scroll[`${s.place}:main`];
-				if (s.place === "plan" || s.place === "work") s.listing[s.place] = true;
-			} });
-		}); },
+		chooseProject() { run(() => chooseProjects()); },
 		changes(id) { run(() => {
 			if (s.changes?.group !== id) return review(id);
 			s.changesDescription = s.changesDescription === id ? undefined : id;
@@ -891,6 +925,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (rect.region === "modal") {
 			if (rect.id === "dropdown-menu") return;
 			if (rect.id === "list-filter" && isListModal(s.modal)) { s.modal.filter.typing = true; return; }
+			if (rect.id.startsWith("project-tab:") && s.modal?.kind === "projects") return rect.act?.();
 			return s.modal?.kind === "review" || s.modal?.kind === "ask" && rect.act ? rect.act?.() : choose(s, nav, Number(rect.id.slice(4)));
 		}
 		if (rect.region === "place") return rect.act?.();
@@ -959,6 +994,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (modal.filter.typing) { const before = modal.filter.query; filterKey(modal.filter, data); if (before !== modal.filter.query) { s.modalSel = 0; s.scroll.modal = 0; s.reveal = true; } }
 			else if (matchesKey(data, Key.escape) || data === "b") { if (modal.filter.query) { modal.filter.query = ""; s.modalSel = 0; s.scroll.modal = 0; s.reveal = true; } else close(); }
 			else if (data === "f") modal.filter.typing = true;
+			else if (modal.kind === "projects" && (dir === "left" || dir === "right")) {
+				const id = (modal.tab === "choose" && !modal.filter.query ? [{ id: "all" }] : []).concat(modal.items.filter((item) => `${item.root}`.toLowerCase().includes(modal.filter.query.toLowerCase()))).at(s.modalSel)?.id;
+				modal.tab = dir === "left" ? "choose" : "manage";
+				const choices = [...(modal.tab === "choose" && !modal.filter.query ? [{ id: "all" }] : []), ...modal.items.filter((item) => `${item.root}`.toLowerCase().includes(modal.filter.query.toLowerCase()))];
+				s.modalSel = Math.max(0, choices.findIndex((item) => item.id === id)); s.reveal = true;
+			}
 			else if (dir) { const next = moveRows(modal.controlsRect ?? [], `opt:${s.modalSel}`, dir, modal.rowSel ??= {}); if (next) { s.modalSel = Number(next.id.slice(4)); s.reveal = true; } }
 			else if (pageModal(data)) { /* Shared content viewport. */ }
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
@@ -990,6 +1031,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (data === "b") back();
 		else if ((data === "f" || data === "/") && listy(c())) filter.typing = true;
 		else if (data === "k") askModal({ kind: "keys", here: s.legend });
+		else if (data === "o") go("options");
 		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task") run(() => requestAnswer()); }
 		else if (data === "e" && openActivityError(c(), nav)) { /* Visible Activity errors take precedence over the task brief. */ }
 		else if (native() && !/^[a-z0-9? ]$/.test(data) && !piKey(data)) {
@@ -1339,6 +1381,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		get state() { return s; },
 		home: () => shell.on && ctx ? home() : TALK,
 		show, hide,
+		async options(command: ExtensionCommandContext) {
+			if (!shell.active) { command.ui.notify("Start Pair with /pair:start before opening Options.", "info"); return; }
+			if (ctx?.cwd !== command.cwd) throw new Error("The Pair session changed; reopen Options.");
+			if (s.modal?.kind === "options") return;
+			if (s.modal || s.error) throw new Error("Close the current Pair dialog before opening Options.");
+			await show();
+			go("options");
+		},
 		sent, interact,
 		/** Setup cannot accidentally dispatch a native prompt; dialog text never enters this path. */
 		typed(): boolean { return shell.on && s.modal?.kind === "work-setup"; },
@@ -1379,12 +1429,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				} catch (error) { restore(); throw error; }
 			}
 			if (args.startsWith("--session ")) {
-				shell.requireIdle(command);
-				const request = JSON.parse(args.slice(10)) as { id: string; last?: boolean; start?: boolean; ready?: boolean; created?: boolean; view?: "plan"; outline?: boolean; interaction?: Interaction }, item = store.entryOf(command.cwd, request.id);
+				const request = JSON.parse(args.slice(10)) as { id: string; last?: boolean; start?: boolean; ready?: boolean; created?: boolean; createdPlan?: boolean; view?: "plan"; outline?: boolean; interaction?: Interaction }, item = store.entryOf(command.cwd, request.id);
 				if (!item) throw new Error("This subject is no longer in the Library.");
 				if (request.view === "plan" && !item.onPlan) throw new Error("This item has no plan to view.");
 				if (request.interaction && request.interaction.id !== item.id) throw new Error("The requested interaction belongs to another item.");
-				const open = request.interaction ? `/pair:start --activate ${JSON.stringify(request.interaction)}` : `/pair:start${request.view === "plan" ? " --view-plan" : request.created ? " --created" : request.ready ? " --ready" : request.outline ? " --outline" : request.start ? " --start" : ""}`;
+				const open = request.interaction ? `/pair:start --activate ${JSON.stringify(request.interaction)}` : `/pair:start${request.view === "plan" ? " --view-plan" : request.createdPlan ? " --outline-created" : request.created ? " --created" : request.ready ? " --ready" : request.outline ? " --outline" : request.start ? " --start" : ""}`;
 				const generation = shell.generation, state = s, place = s.place, text = request.interaction?.input?.text;
 				const restore = () => {
 					if (text === undefined || generation !== shell.generation || ctx?.cwd !== command.cwd) return;
@@ -1392,11 +1441,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					if (s === state && s.place === place && subjectOf(c())?.id === request.id && !s.modal && !foreign) { s.prompt = true; redraw(); }
 				};
 				try {
+					shell.requireIdle(command);
 					// Native session references are provenance, not paths to switch or execution grants.
 					const result = await command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(open, { expandPromptTemplates: true }); } });
-					if (result.cancelled) restore();
+					if (result.cancelled) {
+						restore();
+						if (request.createdPlan) throw new Error("The new Pi session was cancelled after saving the Plan.");
+					}
 					return result;
-				} catch (error) { restore(); throw error; }
+				} catch (error) { restore(); throw request.createdPlan && item.kind === "plan" ? savedPlanError(item, error) : error; }
 			}
 			if (args.startsWith("--activate ")) {
 				const request = JSON.parse(args.slice(11)) as Interaction;
@@ -1421,10 +1474,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				startItem(item, "work"); ready(true); return;
 			}
 			if (args === "--start" && shell.subject) { startItem(shell.entry(command.cwd)!); return; }
-			if (args === "--outline" && shell.subject) {
+			if ((args === "--outline" || args === "--outline-created") && shell.subject) {
 				// A Plan just created from another item's session: its page, and Pair outlining its tasks.
-				const item = shell.entry(command.cwd)!; startItem(item, "plan");
-				if (item.kind === "plan" && !store.planRecord(command.cwd, item.id).tasks.length) outline();
+				const item = shell.entry(command.cwd)!;
+				try {
+					startItem(item, "plan");
+					if (item.kind === "plan" && !store.planRecord(command.cwd, item.id).tasks.length) outline();
+				} catch (error) { throw args === "--outline-created" && item.kind === "plan" ? savedPlanError(item, error) : error; }
 				return;
 			}
 			if (args.trim()) {

@@ -315,7 +315,7 @@ test("queued asks get their own arm and timeout; input stops the timer, and expi
 });
 
 test("Options edits real session policy; sequential rule inputs preserve the draft, and filtered rules can be removed", async (t) => {
-	const h = await harness(t); h.key("o"); h.key("3"); h.text();
+	const h = await harness(t); await h.command("/pair:options"); h.key("3"); h.text();
 	h.click("This session", true); h.draw(); h.click("Off", true);
 	h.state.editorText = "keep my draft"; h.click("Add rule");
 	await until(() => h.dialogText().includes("tool/surface")); h.key("bash"); h.key(KEY.enter);

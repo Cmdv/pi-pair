@@ -83,6 +83,26 @@
         (should-not line-number-mode)
         (should-not column-number-mode)))))
 
+(ert-deftest pi-pair-launch-disables-evil-ghostel-before-emacs-state ()
+  (pi-pair-test-with-setup
+    (fset 'ghostel--new #'ignore)
+    (cl-letf (((symbol-function 'ghostel-exec)
+               (lambda (buffer &rest _)
+                 (cl-incf launches)
+                 (push buffer terminals)
+                 (with-current-buffer buffer
+                   (setq major-mode 'ghostel-mode)
+                   (setq-local evil-ghostel-mode t))))
+              ((symbol-function 'evil-ghostel-mode)
+               (lambda (arg)
+                 (should (= arg -1))
+                 (setq evil-ghostel-mode nil)))
+              ((symbol-function 'evil-emacs-state)
+               (lambda () (should-not evil-ghostel-mode))))
+      (let ((terminal (pi-pair root)))
+        (should (= launches 1))
+        (should-not (buffer-local-value 'evil-ghostel-mode terminal))))))
+
 (ert-deftest pi-pair-setup-missing-module-finishes-before-resources-and-second-launch ()
   (pi-pair-test-with-setup
     (let ((terminal (pi-pair root)))

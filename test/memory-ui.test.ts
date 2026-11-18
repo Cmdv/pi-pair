@@ -14,8 +14,8 @@ async function setup(t: TestContext) {
 	t.after(() => { keys.forEach((key, i) => { if (old[i] === undefined) delete process.env[key]; else process.env[key] = old[i]; }); rmSync(home, { recursive: true, force: true }); });
 	return { h: await harness(t), memory: new LearningMemory(), home };
 }
-function open(h: Harness) {
-	const x = h.text().split("\n")[1].indexOf("Options") + 1; h.mouse({ type: "click", button: "left", x, y: 1 });
+async function open(h: Harness) {
+	await h.command("/pair:options");
 	h.key("4"); pick(h, "Manage memory");
 }
 function pick(h: Harness, label: string) {
@@ -27,7 +27,7 @@ async function seed(memory: LearningMemory) { return memory.approve(await memory
 
 test("Options exposes default-on memory without creating user data or running the model", async (t) => {
 	const { h, memory } = await setup(t), before = h.plan().revision;
-	open(h); assert.equal(memory.snapshot().observations.length, 0);
+	await open(h); assert.equal(memory.snapshot().observations.length, 0);
 	assert.match(h.text(), /Enabled/); assert.match(h.text(), /explicitly recall matching/); assert.match(h.text(), /Deleting Work/);
 	pick(h, "Disable memory"); assert.equal(memory.snapshot().enabled, true); pick(h, "Cancel");
 	pick(h, "Disable memory"); pick(h, "Confirm"); await h.turn(); assert.equal(memory.snapshot().enabled, false);
@@ -38,20 +38,20 @@ test("Options exposes default-on memory without creating user data or running th
 });
 test("memory uses the shared database and inspection shows project provenance", async (t) => {
 	const { h, memory } = await setup(t); await seed(memory); h.state.editorText = "Unsent prompt draft";
-	open(h); assert.match(h.text(), /workspace.sqlite/); assert.doesNotMatch(h.text(), /Change location|Use default location/);
+	await open(h); assert.match(h.text(), /workspace.sqlite/); assert.doesNotMatch(h.text(), /Change location|Use default location/);
 	pick(h, "Inspect observations"); pick(h, "Closures"); assert.match(h.text(), /Example project/);
 	assert.equal(h.state.editorText, "Unsent prompt draft"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 test("cancelling local path input and stopping Pair cannot apply its pending action", async (t) => {
 	const { h, memory } = await setup(t); const original = await seed(memory); h.state.editorText = "keep me";
-	open(h); pick(h, "Export memory"); pick(h, "All memory"); await h.turn(); h.key(KEY.esc); await h.turn();
+	await open(h); pick(h, "Export memory"); pick(h, "All memory"); await h.turn(); h.key(KEY.esc); await h.turn();
 	assert.equal(h.state.editorText, "keep me"); assert.deepEqual(memory.snapshot(), original);
 	pick(h, "Export memory"); pick(h, "All memory"); await h.turn(); await h.command("/pair:stop");
 	assert.deepEqual(memory.snapshot(), original); assert.equal(h.shown(), false); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 test("inspect/correct/forget work while disabled and never mutate local Work or Plan state", async (t) => {
 	const { h, memory } = await setup(t), s = await seed(memory); await memory.setEnabled(s, false); const work = h.work(), plan = h.plan();
-	open(h); pick(h, "Inspect observations"); pick(h, "Closures"); assert.match(h.text(), /independent/);
+	await open(h); pick(h, "Inspect observations"); pick(h, "Closures"); assert.match(h.text(), /independent/);
 	pick(h, "Correct summary"); await h.turn(); h.key("Needed one hint to explain captured state."); h.key(KEY.enter); await h.turn();
 	assert.equal(memory.snapshot().observations[0].summary, draft().summary); pick(h, "Save correction"); await h.turn();
 	assert.match(memory.snapshot().observations[0].summary, /one hint/); pick(h, "Closures"); pick(h, "Correct assistance"); pick(h, "assisted"); pick(h, "Save correction"); await h.turn();
@@ -62,7 +62,7 @@ test("inspect/correct/forget work while disabled and never mutate local Work or 
 });
 test("reviewed export/import and Forget topic/all preserve independent backups and refuse stale confirmations", async (t) => {
 	const { h, memory, home } = await setup(t); await seed(memory); const path = join(home, "backup.json");
-	open(h); pick(h, "Export memory"); pick(h, "All memory"); await h.turn(); h.key(path); h.key(KEY.enter); await h.turn(); assert.equal(existsSync(path), false); pick(h, "Confirm"); await h.turn(); assert.ok(existsSync(path));
+	await open(h); pick(h, "Export memory"); pick(h, "All memory"); await h.turn(); h.key(path); h.key(KEY.enter); await h.turn(); assert.equal(existsSync(path), false); pick(h, "Confirm"); await h.turn(); assert.ok(existsSync(path));
 	pick(h, "Forget topic"); pick(h, "Closures"); pick(h, "Confirm"); await h.turn(); assert.equal(memory.snapshot().observations.length, 0);
 	pick(h, "Import memory"); await h.turn(); h.key(path); h.key(KEY.enter); await h.turn(); assert.match(h.text(), /Review memory import/); assert.equal(memory.snapshot().observations.length, 0);
 	pick(h, "Cancel"); assert.equal(memory.snapshot().observations.length, 0);
@@ -73,9 +73,9 @@ test("reviewed export/import and Forget topic/all preserve independent backups a
 });
 test("fresh Pi sessions inspect the same user record without original transcript or restored execution authority", async (t) => {
 	const { h, memory } = await setup(t), saved = await seed(memory); const old = h.session.sessionManager.getSessionFile();
-	open(h); pick(h, "Inspect observations"); assert.match(h.text(), /Closures/); h.key(KEY.esc); h.key(KEY.esc);
+	await open(h); pick(h, "Inspect observations"); assert.match(h.text(), /Closures/); h.key(KEY.esc); h.key(KEY.esc);
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key(KEY.focus); if (old) rmSync(old, { force: true });
-	open(h); pick(h, "Inspect observations"); assert.match(h.text(), /Closures/); assert.deepEqual(memory.snapshot(), saved); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+	await open(h); pick(h, "Inspect observations"); assert.match(h.text(), /Closures/); assert.deepEqual(memory.snapshot(), saved); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 test("Work deletion discloses independent global retention and leaves observations for explicit Forget", async (t) => {
 	const { h, memory } = await setup(t), saved = await seed(memory), original = structuredClone(h.record());
@@ -86,6 +86,6 @@ test("Work deletion discloses independent global retention and leaves observatio
 	h.key(KEY.enter); assert.ok(h.snapshot().works[item.id], "Cancel is first");
 	pick(h, "Manage Work"); pick(h, "Delete Work"); await h.pick("Delete work");
 	assert.equal(h.snapshot().works[item.id], undefined); assert.deepEqual(h.record(), original); assert.deepEqual(memory.snapshot(), saved);
-	open(h); pick(h, "Forget everything"); pick(h, "Confirm"); await h.turn(); assert.equal(memory.snapshot().observations.length, 0);
+	await open(h); pick(h, "Forget everything"); pick(h, "Confirm"); await h.turn(); assert.equal(memory.snapshot().observations.length, 0);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

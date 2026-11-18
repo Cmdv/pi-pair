@@ -64,8 +64,7 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 
 test("approach help follows focus without selecting and falls back to the saved choice", async (t) => {
 	const e = await learning(t, { driver: "model", approach: "explain", linked: false }), { h } = e;
-	const x = h.text().split("\n")[1].indexOf("Options") + 1;
-	h.mouse({ type: "click", button: "left", x, y: 1 });
+	await h.command("/pair:options");
 	h.click("Guided walkthrough"); await h.turn();
 	const description = () => h.text().replace(/[│┆]/g, " ").replace(/\s+/g, " ");
 	assert.match(description(), /No quizzes or required exercises/); assert.doesNotMatch(h.text(), /you explain it back|Watching someone/i);

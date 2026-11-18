@@ -17,7 +17,7 @@ export async function promptOptionAsMeta(vscode: typeof VSCode, memento: VSCode.
 	const terminal = vscode.workspace.getConfiguration("terminal.integrated");
 	if (terminal.get("macOptionIsMeta") === true || memento.get(OPTION_META_DECLINED) === true) return;
 	const choice = await vscode.window.showInformationMessage(
-		"Pi's Alt shortcuts (including Pair's Ctrl+Alt+O Options) need the integrated terminal to send Option as Meta. Enable \"terminal.integrated.macOptionIsMeta\"?",
+		"Pi's Alt shortcuts (including Pair's ⌥P tab) need the integrated terminal to send Option as Meta. Enable \"terminal.integrated.macOptionIsMeta\"?",
 		"Enable", "Don't ask again");
 	if (choice === "Enable") await terminal.update("macOptionIsMeta", true, vscode.ConfigurationTarget.Global);
 	else if (choice === "Don't ask again") await memento.update(OPTION_META_DECLINED, true);

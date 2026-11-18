@@ -10,8 +10,8 @@ import { LearningMemory } from "../src/core/memory/memory.ts";
 import { richEvidence, scope } from "./workspace-fixtures.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 type Harness = Awaited<ReturnType<typeof harness>>;
-function options(h: Harness) { const x = h.text().split("\n")[1].indexOf("Options") + 1; assert.ok(x > 0); h.mouse({ type: "click", button: "left", x, y: 1 }); }
-async function current(h: Harness) { options(h); }
+async function options(h: Harness) { await h.command("/pair:options"); }
+async function current(h: Harness) { await options(h); }
 function reveal(h: Harness, label: string) { for (let i = 0; i < 70 && !h.text().includes(label); i++) h.key(KEY.tab); h.click(label); }
 async function pick(h: Harness, label: string) { reveal(h, label); await h.turn(); }
 const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;
@@ -42,7 +42,7 @@ test("Learn creates the same Work draft with independent Model driving and optio
 });
 
 test("Options shows no profile without a current Work and leaves memory/permissions separate", async (t) => {
-	const h = await harness(t, { seed: false }), memory = new LearningMemory(), before = memory.snapshot(); options(h);
+	const h = await harness(t, { seed: false }), memory = new LearningMemory(), before = memory.snapshot(); await options(h);
 	assert.match(h.text(), /No current Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults|Model drives|You drive/);
 	assert.match(h.text(), /Permissions/); assert.match(h.text(), /User-wide/); assert.equal(store.snapshot(h.cwd), undefined);
 	assert.equal(store.snapshot(h.cwd), undefined, "viewing Options creates no defaults or Work");
@@ -63,7 +63,7 @@ test("future defaults do not invalidate a captured implementation request on an 
 	const h = await harness(t), gate = h.block("release", [call("still-owned", "write", { path: "a.txt", content: "valid existing request\n" })]);
 	h.state.script = [[call("read-existing", "read", { path: "a.txt" })], gate.step]; const running = h.session.prompt("Implement in this Work");
 	try {
-		await gate.entered; const profile = structuredClone(h.record().profile), epoch = h.record().authorityEpoch; options(h);
+		await gate.entered; const profile = structuredClone(h.record().profile), epoch = h.record().authorityEpoch; h.key("o");
 		await h.edit((storage) => storage.updateDefaults(0, { ...defaultProfile(), driver: "user" })); assert.deepEqual(h.record().profile, profile); assert.equal(h.record().authorityEpoch, epoch); h.key(KEY.esc);
 	} finally { gate.release(); await running; await h.turn(); }
 	assert.equal(h.result("still-owned").isError, false); assert.equal(h.read("a.txt"), "valid existing request\n"); assert.equal(h.record().profile.driver, "model"); assert.deepEqual(h.errors, []);
@@ -98,7 +98,7 @@ test("turning Learning off and on cannot revive a provisional assessment; saved 
 	try {
 		h.click("Check my changes", true); await until(() => !!h.result("provisional"), "provisional assessment"); await gate.entered;
 		const data = { path: structuredClone(pathOf(h)), evidence: structuredClone(h.record().evidence), cards: structuredClone(h.record().cards) };
-		options(h); h.click("Off");
+		h.key("o"); h.click("Off");
 		await until(() => !h.record().profile.learning.enabled, "profile invalidated");
 		h.click("On"); await until(() => h.record().profile.learning.enabled, "learning reenabled");
 		assert.deepEqual(pathOf(h), data.path); assert.deepEqual(h.record().evidence, data.evidence); assert.deepEqual(h.record().cards, data.cards); h.key(KEY.esc);
@@ -112,9 +112,9 @@ test("Learning Off preserves a readable path and a queued action cannot replay a
 	let retained = saved.evidence;
 	h.state.script = [gate.step]; const running = h.session.prompt("Discuss the saved learning");
 	try {
-		await gate.entered; retained = structuredClone(h.record().evidence); await h.session.prompt("Queued teaching", { streamingBehavior: "steer" }); options(h); h.click("Off");
+		await gate.entered; retained = structuredClone(h.record().evidence); await h.session.prompt("Queued teaching", { streamingBehavior: "steer" }); h.key("o"); h.click("Off");
 		await until(() => !h.record().profile.learning.enabled, "learning paused"); h.key(KEY.esc); assert.ok(h.work().lesson?.paths); assert.ok(h.work().history?.some((entry) => entry.kind === "answer")); assert.deepEqual(pathOf(h), saved.contexts[saved.selectedContextId].path); assert.deepEqual(h.record().evidence, retained);
-		options(h); h.click("On"); await until(() => h.record().profile.learning.enabled, "learning on"); h.key(KEY.esc);
+		h.key("o"); h.click("On"); await until(() => h.record().profile.learning.enabled, "learning on"); h.key(KEY.esc);
 	} finally { gate.release(); await running; await h.turn(); }
 	assert.equal(h.state.contracts.length, 1); assert.equal(pathOf(h).position, 2); assert.deepEqual(h.record().evidence, retained);
 	await h.say("A fresh learning request"); assert.equal(h.state.contracts.length, 2); assert.match(h.state.contracts.at(-1)!, /Learning: Guided practice/); assert.deepEqual(h.errors, []);
@@ -126,7 +126,7 @@ test("changing Driving during an editor wait rejects the old implementation with
 	h.state.gate = async (name) => { if (name === "write") armed = true; }; h.state.bridgeGate = async (method) => { if (armed && method === "buffer_state") { enter(); await held; } };
 	h.state.script = [[call("read-before-profile", "read", { path: "a.txt" })], [call("old-driver-write", "write", { path: "a.txt", content: "obsolete assumptions\n" })]];
 	const running = h.session.prompt("Implement with the captured driver");
-	try { await entered; options(h); h.click("You drive"); await until(() => h.record().profile.driver === "user", "driver changed"); h.key(KEY.esc); }
+	try { await entered; h.key("o"); h.click("You drive"); await until(() => h.record().profile.driver === "user", "driver changed"); h.key(KEY.esc); }
 	finally { release(); await running; await h.turn(); }
 	assert.notEqual(h.result("old-driver-write")?.isError, false); assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.record().profile.driver, "user"); assert.deepEqual(h.errors, []);
 });

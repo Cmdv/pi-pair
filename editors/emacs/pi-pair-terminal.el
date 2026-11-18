@@ -7,7 +7,8 @@
 (require 'pi-pair-bridge)
 (declare-function ghostel-exec "ghostel" (buffer program &optional args identity))
 (declare-function ghostel--load-module "ghostel-module-install" (&optional prompt-user))
-(declare-function evil-insert-state "evil-states" (&optional arg))
+(declare-function evil-emacs-state "evil-states" (&optional arg))
+(declare-function evil-ghostel-mode "evil-ghostel" (&optional arg))
 (declare-function which-key-add-keymap-based-replacements "which-key" (keymap key replacement &rest more))
 (defvar doom-leader-key)
 (defvar doom-leader-map)
@@ -116,6 +117,15 @@ once which function made it."
 (pi-pair-terminal--leader-map)
 (add-hook 'after-init-hook #'pi-pair-terminal--leader-map)
 
+(defun pi-pair-terminal--evil-emacs-state ()
+  "Let Pi handle terminal keys, not Evil's Ghostel shell integration."
+  (when (derived-mode-p 'ghostel-mode)
+    ;; Evil-Ghostel is for editing a shell prompt.  Its state-entry hook
+    ;; assumes Ghostel already has a cursor position, which may be nil when
+    ;; Pair first enters Emacs state after launching the terminal.
+    (when (bound-and-true-p evil-ghostel-mode) (evil-ghostel-mode -1))
+    (when (fboundp 'evil-emacs-state) (evil-emacs-state))))
+
 ;;;###autoload
 (defun pi-pair-switch ()
   "Switch to the sole Pair terminal, or choose among several, without starting Pi."
@@ -128,7 +138,7 @@ once which function made it."
                     (car buffers))))
       (when source (with-current-buffer buffer (setq pi-pair-terminal--source source)))
       (pop-to-buffer buffer)
-      (when (and (derived-mode-p 'ghostel-mode) (fboundp 'evil-insert-state)) (evil-insert-state)))))
+      (pi-pair-terminal--evil-emacs-state))))
 
 ;;;###autoload
 (defun pi-pair-to-editor ()
@@ -262,7 +272,11 @@ only displays source, snapshots and unsaved-buffer state."
             ;; Point only follows Pi's hidden cursor, so the mode line's line and column say nothing.
             (setq-local line-number-mode nil)
             (setq-local column-number-mode nil)
-            (add-hook 'kill-buffer-hook #'pi-pair-terminal--stop nil t))
+            (add-hook 'kill-buffer-hook #'pi-pair-terminal--stop nil t)
+            ;; Forward keys (including ESC) to Pi, with the leader caught by
+            ;; the emulation map.  The Evil-Ghostel shell integration must not
+            ;; intercept them or inspect Ghostel's still-unset cursor position.
+            (pi-pair-terminal--evil-emacs-state))
           (setq started t)
           buffer)
       (unless started

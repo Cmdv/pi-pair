@@ -43,6 +43,6 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	panel(c, sheet, "Plans & Work", table);
 
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["New plan", "New work", "Switch project…"], (label) => label === "New plan" ? nav.newPlan() : label === "New work" ? nav.newWork() : nav.switchProject(), { plain: true });
+	chips(c, sheet.fixed, ["New plan", "New work"], (label) => label === "New plan" ? nav.newPlan() : nav.newWork(), { plain: true });
 	return sheet;
 }

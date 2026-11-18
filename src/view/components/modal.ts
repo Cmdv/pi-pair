@@ -45,7 +45,7 @@ function readingCard(c: Ctx, m: Extract<Modal, { kind: "choice" }>, width: numbe
 
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
 const matchingProjects = (m: Extract<Modal, { kind: "projects" }>) => m.items.filter((project) => matchesText(`${basename(project.root)} ${project.root}`, m.filter.query));
-const projectChoices = (m: Extract<Modal, { kind: "projects" }>) => [...(!m.filter.query ? [{ id: "all", root: "All projects" }] : []), ...matchingProjects(m)];
+const projectChoices = (m: Extract<Modal, { kind: "projects" }>) => [...(m.tab === "choose" && !m.filter.query ? [{ id: "all", root: "All projects" }] : []), ...matchingProjects(m)];
 
 const questionChoices = (m: Ask): string[] => m.tab === m.questions.length ? ["Send answers"]
 	: [...labelled(m.questions[m.tab].options, m.questions[m.tab].recommended), ...(m.questions[m.tab].closed ? [] : ["Other…"])];
@@ -132,12 +132,22 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 		const right = ` ${filterText(c, m.filter, m.kind === "rules" ? Math.max(6, width - 20) : Math.max(10, width - W(title) - 8))} `;
 		// Keep the border filter visible while typing, shortening the title only when space is tight.
 		const heading = m.kind === "rules" ? title : truncateToWidth(title, Math.max(0, width - W(right) - 6), "…");
-		if (m.kind !== "rules") sheet.sticky = [""];
+		if (m.kind === "projects") {
+			const tabs = new Sheet();
+			chips({ ...c, w: width - 3 }, tabs, ["Choose", "Manage"], (label) => {
+				const id = projectChoices(m)[s.modalSel]?.id;
+				m.tab = label === "Choose" ? "choose" : "manage";
+				s.modalSel = Math.max(0, projectChoices(m).findIndex((project) => project.id === id));
+				s.reveal = true; c.redraw();
+			}, { id: "project-tab", plain: true, noKeys: true, chosen: m.tab === "choose" ? "Choose" : "Manage" });
+			sheet.sticky = [...tabs.lines, ""];
+			sheet.stickyRects = tabs.rects.map((rect) => ({ ...rect, region: "modal" as const }));
+		} else if (m.kind !== "rules") sheet.sticky = [""];
 		sheet.add(lines.length ? lines : [" Nothing matches."]);
 		for (let i = 0; i < count; i++) sheet.place(`opt:${i}`, i, 1, width - 4, 1);
 		sheet.fixed = new Sheet();
 		if (m.kind === "projects") sheet.fixed.add([""]);
-		sheet.fixed.add([` ${p.fg("dim", m.kind === "projects" ? "Switching sessions is a separate action." : count ? `${count} items` : "Nothing matches.")}`]);
+		sheet.fixed.add([` ${p.fg("dim", m.kind === "projects" ? m.tab === "choose" ? "Enter scopes browsing only; typing in another Work asks before switching." : "Enter to edit the location or delete saved data. ←/→ changes tab." : count ? `${count} items` : "Nothing matches.")}`]);
 		const framed = modalBox(p, sheet, width, { title: heading, right });
 		if (m.kind !== "rules") framed.stickyRects.push({ id: "list-filter", x: width - W(right) - 2, y: 0, w: W(right), h: 1, region: "modal", mouseOnly: true });
 		return framed;
@@ -170,7 +180,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	if (m.kind === "keys") {
 		const row = ([key, value]: [string, string]) => `   ${p.bold(p.fg("accent", key.padEnd(12)))} ${p.fg("muted", value)}`;
 		inner = [` ${p.bold(p.fg("pageHeading", "Keys"))}`, "", ` ${p.fg("pageHeading", "Here")}`, ...m.here.map(row), "", ` ${p.fg("pageHeading", "Everywhere")}`,
-			...([ ["h p w l o", "Home, Plans, Work, Learn, Options"], [PI_KEY, "π, Pi's own chat"], ["←↑↓→", "move controls/lists"], ["↑↓ in chat", "focus messages; scroll inside long blocks"], ["PgUp/PgDn / wheel", "scroll chat"], ["⏎ / ⇥", "open / expand"], ["f", "filter a list"], ["esc", "back/close; leave the prompt, keeping its draft"], ["i", "compose in Pi's prompt"], ["Ctrl+C", "stop; Pair navigation → prompt"], ["Ctrl+Alt+/", "Pair or Pi's chat"], ["?", "the model's waiting questions"], ["e", "visible Activity error details"], ["k", "this list"] ] as [string, string][]).map(row), ""];
+			...([ ["h p w l", "Home, Plans, Work, Learn"], ["/pair:options / o", "Options (o while browsing)"], [PI_KEY, "π, Pi's own chat"], ["←↑↓→", "move controls/lists"], ["↑↓ in chat", "focus messages; scroll inside long blocks"], ["PgUp/PgDn / wheel", "scroll chat"], ["⏎ / ⇥", "open / expand"], ["f", "filter a list"], ["esc", "back/close; leave the prompt, keeping its draft"], ["i", "compose in Pi's prompt"], ["Ctrl+C", "stop; Pair navigation → prompt"], ["Ctrl+Alt+/", "Pair or Pi's chat"], ["?", "the model's waiting questions"], ["e", "visible Activity error details"], ["k", "this list"] ] as [string, string][]).map(row), ""];
 	} else if (m.kind === "choice") inner = ["", ...safeText(m.text).split("\n").flatMap((line) => wrap(p.fg("muted", line), tw).map((text) => ` ${text}`)), ...(m.diff ? ["", ...diff(c, safeText(m.diff), tw).map((line) => ` ${line}`)] : []), ""];
 	else {
 		// Saved Plan questions keep their immediate-save, next-unanswered flow.
@@ -216,7 +226,7 @@ export function choose(s: State, nav: Nav, i: number) {
 	if (m.kind === "keys") return nav.close();
 	if (m.kind === "list") { const item = matching(m.items, m.filter.query)[i]; if (item) { nav.close(); return nav.pick(item, m.from); } return; }
 	if (m.kind === "rules") { const rule = matchingRules(m)[i]; if (rule) { nav.close(); return m.done(rule); } return; }
-	if (m.kind === "projects") { const project = projectChoices(m)[i]; if (project) { nav.close(); return m.done(project.id); } return; }
+	if (m.kind === "projects") { const project = projectChoices(m)[i]; if (project) { nav.close(); return m.tab === "manage" ? m.manage(project as import("../../core/storage/global/catalog.ts").GlobalProject) : m.done(project.id); } return; }
 	if (m.kind === "form") {
 		if (m.pending) return;
 		const name = m.name.getExpandedText().trim(), goal = m.goal.getExpandedText().trim();

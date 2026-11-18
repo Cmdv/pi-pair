@@ -71,7 +71,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	try { const before = s.sel[s.place]; sheet = page(pc, nav); if (before === undefined && s.sel[s.place] !== undefined) sheet = page(pc, nav); } catch (error) { sheet = new Sheet(); sheet.add([` ${p.fg("error", safeText((error as Error).message))}`, "", ` ${p.fg("dim", "h Home · Esc back")}`]); }
 	const home = homeOf(atPage(pc));
 	if (!s.modal && !c.permissions.count && home.key === pageKey(s.place, s.task) && (sheet.chat || sheet.side?.chat)) acknowledgeReply(s.unread, home);
-	const pages = PLACES.filter(([place]) => place !== "options");
+	const pages = PLACES;
 	const parts = pages.map(([place, name, key, tab], i) => {
 		const label = tab ?? name;
 		const selected = s.place === place || PARENT[s.place] === place;
@@ -80,7 +80,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const tabs = parts.map((part) => part.text).join(" ");
 	let x = w - 2 - W(tabs);
 	for (const part of parts) { rects.push({ id: `tab:${part.place}`, x, y: 0, w: W(part.text), h: 1, region: "place", act: () => nav.visit(part.place) }); x += W(part.text) + 1; }
-	const utilities = [{ id: "keys", label: "Keys", act: () => nav.modal({ kind: "keys", here: s.legend }) }, { id: "options", label: "Options", act: () => nav.visit("options") }];
+	const utilities = [{ id: "keys", label: "Keys", act: () => nav.modal({ kind: "keys", here: s.legend }) }];
 	const tools = utilities.map((item) => hot(pc, item.label, 0, "muted")).join("  ");
 	let toolX = w - 2 - W(tools);
 	for (const item of utilities) { const size = W(item.label); rects.push({ id: `utility:${item.id}`, x: toolX, y: 1, w: size, h: 1, region: "place", act: item.act }); toolX += size + 2; }

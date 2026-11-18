@@ -12,6 +12,7 @@ import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import { fixture } from "./workspace-fixtures.ts";
 
 const outline = () => addTasks(newPlan("Flow", "Build it"), ["First", "Second"]);
+const owner = (h: Awaited<ReturnType<typeof harness>>) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
 
 test("saved task text means ready to discuss, never implicit approval or implementation authority", () => {
 	let plan = outline(); assert.equal(stateOf(plan.tasks[0]), "drafting");
@@ -73,11 +74,50 @@ test("outline cards update readiness independently, with shared activity outside
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
 });
 
+for (const cancel of ["button", "escape"] as const) test(`cancelling new Plan session choice via ${cancel} leaves no Plan or request`, async (t) => {
+	const h = await harness(t, { overview: true }), session = h.session, before = h.snapshot(), first = session.sessionManager.getSessionId(), previousOwner = owner(h);
+	h.state.editorText = "Unsent native draft";
+	h.key("h"); h.click("New plan"); for (const ch of "Not yet saved") h.key(ch); h.key(KEY.tab); for (const ch of "Outline later") h.key(ch);
+	h.key(KEY.enter); await h.turn();
+	assert.match(h.text(), /Which Pi session/); assert.deepEqual(h.snapshot(), before);
+	if (cancel === "button") await h.pick("Cancel"); else { h.key(KEY.esc); await h.turn(); }
+	assert.deepEqual(h.snapshot(), before); assert.equal(h.session, session); assert.equal(h.session.sessionManager.getSessionId(), first); assert.equal(owner(h), previousOwner);
+	assert.equal(h.state.editorText, "Unsent native draft"); assert.equal(h.state.contracts.length, 0);
+	assert.deepEqual(h.errors, []);
+});
+
+test("a created Plan adopts the current Pi session only after confirmation and starts outlining", async (t) => {
+	const h = await harness(t, { overview: true }), session = h.session, previous = owner(h);
+	h.key("h"); h.click("New plan"); for (const ch of "Current plan") h.key(ch); h.key(KEY.tab); for (const ch of "Outline in current session") h.key(ch);
+	h.state.script = [[]]; h.key(KEY.enter); await h.turn();
+	assert.equal(owner(h), previous); assert.equal(Object.values(h.snapshot().plans).filter((plan) => plan.title === "Current plan").length, 0);
+	await h.pick("Keep current session"); await until(() => h.state.contracts.length === 1, "current session outline request"); await h.turn();
+	const saved = Object.values(h.snapshot().plans).find((plan) => plan.title === "Current plan");
+	assert.ok(saved); assert.equal(owner(h), saved.id); assert.equal(h.session, session); assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/);
+	assert.deepEqual(h.errors, []);
+});
+
+test("a cancelled native session switch reports the already saved Plan and how to reopen it", async (t) => {
+	const h = await harness(t, { overview: true, extensions: [(pi) => { pi.on("session_before_switch", () => ({ cancel: true })); }] });
+	const first = h.session.sessionManager.getSessionId(), previousOwner = owner(h); h.state.editorText = "Keep this draft";
+	h.key("h"); h.click("New plan"); for (const ch of "Saved despite failure") h.key(ch); h.key(KEY.tab); for (const ch of "Outline in another session") h.key(ch);
+	h.key(KEY.enter); await h.turn(); assert.equal(Object.values(h.snapshot().plans).filter((plan) => plan.title === "Saved despite failure").length, 0);
+	await h.pick("Start new session");
+	await until(() => h.text().includes("remains saved"), "saved Plan failure feedback");
+	const saved = Object.values(h.snapshot().plans).find((plan) => plan.title === "Saved despite failure");
+	assert.ok(saved); assert.equal(saved.tasks.length, 0);
+	assert.match(h.text(), /Reopen it from Plans to outline/);
+	assert.equal(h.session.sessionManager.getSessionId(), first); assert.equal(owner(h), previousOwner);
+	assert.equal(h.state.editorText, "Keep this draft"); assert.equal(h.state.contracts.length, 0);
+	assert.deepEqual(h.errors, []);
+});
+
 test("a created Plan outlines in a fresh Pi session only after explicit confirmation", async (t) => {
 	const h = await harness(t, { overview: true }), first = h.session.sessionManager.getSessionId();
 	h.key("h"); h.click("New plan"); for (const ch of "Side plan") h.key(ch); h.key(KEY.tab); for (const ch of "Try the other flow") h.key(ch);
 	h.state.script = [[]]; h.key(KEY.enter); await h.turn();
 	assert.equal(h.session.sessionManager.getSessionId(), first); assert.equal(h.state.contracts.length, 0);
+	assert.equal(Object.values(h.snapshot().plans).filter((plan) => plan.title === "Side plan").length, 0);
 	await h.pick("Start new session");
 	await until(() => h.state.contracts.length === 1, "outline request in the new session"); await h.turn();
 	assert.notEqual(h.session.sessionManager.getSessionId(), first); assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/);

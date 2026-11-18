@@ -165,7 +165,7 @@
   (unless (file-directory-p root) (user-error "Pair root is not a directory"))
   (let* ((token (with-temp-buffer
                   (set-buffer-multibyte nil)
-                  (insert-file-contents-literally "/dev/urandom" nil 0 32)
+                  (insert-file-contents-literally "/dev/urandom" nil nil 32)
                   (unless (= (buffer-size) 32) (error "Cannot obtain a secure bridge token"))
                   (mapconcat (lambda (byte) (format "%02x" byte)) (buffer-string) "")))
          (bridge (pi-pair-bridge--make :root root :terminal terminal :token token)))

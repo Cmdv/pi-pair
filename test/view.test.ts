@@ -183,10 +183,13 @@ test("a fresh project's New plan form makes real indexed tasks; filters belong t
 	mkdirSync(dirname(lock), { recursive: true });
 	writeFileSync(lock, JSON.stringify({ nonce: "form-failure", pid: process.pid, host: hostname() }), { mode: 0o600 });
 	try {
-		h.click("Create plan"); h.click("Create plan"); await h.turn();
+		h.click("Create plan"); await h.turn();
+		assert.match(h.text(), /Which Pi session/); assert.equal(store.entries(h.cwd).length, 0);
+		await h.pick("Keep current session");
 		assert.match(h.text(), /Another Pair/); assert.match(h.text(), /New design/); assert.match(h.text(), /Preserve the current behaviour/);
 		assert.equal(store.entries(h.cwd).length, 0); assert.equal(h.state.editorText, "Unsent native draft");
-		h.key(KEY.enter); await h.turn(); // The keyboard path catches the same asynchronous save failure.
+		h.key(KEY.enter); await h.turn(); // The keyboard path reaches the same confirmation boundary.
+		await h.pick("Keep current session");
 		assert.match(h.text(), /Another Pair/); assert.deepEqual(h.errors, []);
 	} finally { unlinkSync(lock); }
 	h.state.script = [[]]; await h.pick("Create plan");
@@ -221,14 +224,14 @@ test("foreign extension dialogs receive keys and restore the view's focus withou
 
 test("profile options show the current Work, preserve the native draft and never send a request", async (t) => {
 	const h = await harness(t); h.state.editorText = "keep these words"; const original = structuredClone(h.record());
-	h.key("o"); assert.match(h.text(), /Current Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults/);
+	await h.command("/pair:options"); assert.match(h.text(), /Selected Work|Current Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults/);
 	const firstScope = h.draw(); h.key(KEY.tab); const nextScope = h.draw(); h.key("\x1b[Z");
 	assert.deepEqual(h.draw(), firstScope); h.key(KEY.right); assert.deepEqual(h.draw(), nextScope, "Right visits the other choice within the Driving row");
 	h.key(KEY.down); assert.match(h.text(), /▌Learning/, "Down skips the remaining Driving choices and visits the next row");
 	h.key(KEY.up); assert.deepEqual(h.draw(), nextScope, "Up remembers the focused choice in the previous row");
 	h.key(KEY.left); assert.deepEqual(h.draw(), firstScope, "Left returns to the first choice without leaving the row"); h.key(KEY.esc);
 	assert.equal(h.state.editorText, "keep these words"); assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
-	h.key("o"); h.key("2"); await h.pick("Before implementation (TDD)");
+	await h.command("/pair:options"); h.key("2"); await h.pick("Before implementation (TDD)");
 	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by TDD/);
 	await h.pick("Only when asked", true); assert.equal(h.record().profile.run, "handback"); await h.pick("With changes");
 	assert.equal(h.record().profile.run, "handback"); assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "keep these words");

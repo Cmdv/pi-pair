@@ -34,7 +34,7 @@ export type Modal = (Ask
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
-	| { kind: "projects"; title: string; items: import("../../core/storage/global/catalog.ts").GlobalProject[]; current?: string; filter: Filter; top: number; rows: number; done: (id: string) => unknown }
+	| { kind: "projects"; title: string; items: import("../../core/storage/global/catalog.ts").GlobalProject[]; current?: string; tab: "choose" | "manage"; filter: Filter; top: number; rows: number; done: (id: string) => unknown; manage: (project: import("../../core/storage/global/catalog.ts").GlobalProject) => unknown }
 	| { kind: "form"; name: Editor; goal: Editor; field: 0 | 1 | 2; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }
 	| { kind: "keys"; here: [string, string][] }) & { returnOptions?: OptionsModal; rowSel?: Record<string, string>; controlsRect?: Rect[] };
 export type State = {
@@ -93,7 +93,7 @@ export type Ctx = { redraw(): void; repaint?(): void; switchForeignWork?(workId:
 export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
-	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void; switchProject(projectId?: string): void; chooseProject(): void;
+	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;
@@ -105,7 +105,7 @@ export type Nav = {
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" | "projects" }> => modal?.kind === "list" || modal?.kind === "rules" || modal?.kind === "projects";
 /** Pair's top-level places: name, key and, where it differs from the name, the tab's text. Pi's own chat is the π tab, typed with
  * ⌥P on a Mac; Alt+P works too, since p opens Plans and i writes in Pi's prompt. */
-export const PLACES: [Place, string, string, string?][] = [["home", "Home", "h"], ["plan", "Plans", "p"], ["work", "Work", "w"], ["talk", "Pi", "π", "π"], ["options", "Options", "o"]];
+export const PLACES: [Place, string, string, string?][] = [["home", "Home", "h"], ["plan", "Plans", "p"], ["work", "Work", "w"], ["talk", "Pi", "π", "π"]];
 /** How to type the π tab's key here, for the Keys list. */
 export const PI_KEY = process.platform === "darwin" ? "π (⌥P)" : "Alt+P";
 export const PARENT: Partial<Record<Place, Place>> = { task: "plan", learn: "work" };

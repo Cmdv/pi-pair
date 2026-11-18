@@ -149,8 +149,8 @@ export function placeList(c: Ctx, nav: Nav, place: Scope): Sheet {
 	sheet.place("filter", top, w - W(filter) - 2, W(filter), 1, () => nav.filter());
 	sheet.rects.at(-1)!.mouseOnly = true;
 	sheet.fixed = new Sheet();
-	const foreign = s.projectScope && s.projectScope !== "all" && s.projectScope !== activeProjectId(c);
-	const action = foreign ? "Switch project…" : place === "plan" ? "New plan" : "New work";
-	chips(c, sheet.fixed, [action], () => foreign ? nav.switchProject(s.projectScope) : place === "plan" ? nav.newPlan() : nav.newWork(), { plain: true });
+	if (!s.projectScope || s.projectScope === "all" || s.projectScope === activeProjectId(c)) {
+		chips(c, sheet.fixed, [place === "plan" ? "New plan" : "New work"], () => place === "plan" ? nav.newPlan() : nav.newWork(), { plain: true });
+	}
 	return sheet;
 }

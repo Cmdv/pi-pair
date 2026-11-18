@@ -12,7 +12,7 @@ const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((en
 for (const existing of [false, true]) test(`a modal cannot turn an unowned Work prompt into Talk (${existing ? "another owner" : "no owner"})`, async (t) => {
 	const h = await harness(t, { seed: existing });
 	const work = (await h.edit((storage) => storage.createWork({ title: "Modal destination", intent: "Save this Work's replies" }))).value;
-	await h.command(`/pair:start ${work.id}`); h.key("o"); assert.match(h.text(), /Options/);
+	await h.command(`/pair:start ${work.id}`); await h.command("/pair:options"); assert.match(h.text(), /Options/);
 	await h.say("A prompt from the displayed Work", [{ type: "text", text: "MODAL_BOUND_REPLY" }]);
 	assert.match(h.text(), /Which Pi session/);
 	assert.equal(h.state.contracts.length, 0, "no ordinary Talk turn can escape the activation prompt");

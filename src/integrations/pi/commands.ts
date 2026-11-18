@@ -1,4 +1,4 @@
-/** Two discoverable slash commands; named plans and session choices remain arguments to /pair:start. */
+/** Discoverable Pair commands; named plans and session choices remain arguments to /pair:start. */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { PairView } from "../../view/shell/view.ts";
 export function registerCommand(pi: ExtensionAPI, view: PairView, stop: (ctx: ExtensionContext) => void | Promise<void>) {
@@ -8,6 +8,15 @@ export function registerCommand(pi: ExtensionAPI, view: PairView, stop: (ctx: Ex
 			try {
 				if (ctx.mode !== "tui") { ctx.ui.notify("Pair's view needs Pi's terminal UI. The editor connects through the bridge.", "info"); return; }
 				await view.command(ctx, args.trim());
+			} catch (error) { view.error(error); }
+		},
+	});
+	pi.registerCommand("pair:options", {
+		description: "Open Pair options",
+		handler: async (_args, ctx) => {
+			try {
+				if (ctx.mode !== "tui") { ctx.ui.notify("Pair's options need Pi's terminal UI.", "info"); return; }
+				await view.options(ctx);
 			} catch (error) { view.error(error); }
 		},
 	});

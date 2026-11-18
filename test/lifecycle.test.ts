@@ -12,19 +12,26 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 function assertStopped(pi: ExtensionAPI) {
 	assert.ok(pi.getAllTools().filter((tool) => PAIR_TOOLS.includes(tool.name)).every((tool) => tool.exposure === "hidden"));
 	assert.ok(pi.getActiveTools().every((name) => !PAIR_TOOLS.includes(name)));
-	assert.deepEqual(pi.getCommands().filter((command) => command.name.startsWith("pair")).map((command) => command.name), ["pair:start", "pair:stop"]);
+	assert.deepEqual(pi.getCommands().filter((command) => command.name.startsWith("pair")).map((command) => command.name), ["pair:start", "pair:options", "pair:stop"]);
 }
 
-test("the slash menu advertises exactly /pair:start and /pair:stop, whether Pair is running or stopped", async (t) => {
+test("the slash menu advertises /pair:start, /pair:options and /pair:stop, whether Pair is running or stopped", async (t) => {
 	let pi!: ExtensionAPI;
 	const h = await harness(t, { pairOn: false, extensions: [(api) => { pi = api; }] });
 	const commands = () => pi.getCommands().filter(({ name }) => name.startsWith("pair")).map(({ name, description }) => ({ name, description }));
 	const expected = [
 		{ name: "pair:start", description: "Start Pair" },
+		{ name: "pair:options", description: "Open Pair options" },
 		{ name: "pair:stop", description: "Stop Pair and return to normal Pi" },
 	];
 	assert.deepEqual(commands(), expected);
+	await h.command("/pair:options"); assert.equal(h.shown(), false); assert.match(h.notices.join(" "), /Start Pair/);
 	await h.command("/pair:start"); assert.equal(h.shown(), true); assert.deepEqual(commands(), expected);
+	assert.doesNotMatch(h.text().split("\n")[1], /Options/);
+	await h.command("/pair:options"); assert.match(h.text(), /Work profile|No current Work/); h.key(KEY.esc);
+	h.state.editorText = "unsent"; h.key(KEY.toggle); assert.equal(h.shown(), false);
+	await h.command("/pair:options"); assert.equal(h.shown(), true); assert.match(h.text(), /Work profile|No current Work/);
+	assert.equal(h.state.editorText, "unsent"); h.key(KEY.esc);
 	await h.command("/pair:start"); assert.deepEqual(commands(), expected);
 	await h.command("/pair:stop"); assert.equal(h.shown(), false); assert.deepEqual(commands(), expected);
 	assert.equal(h.state.tools.length, 0, "lifecycle commands do not start model turns");

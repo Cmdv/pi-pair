@@ -81,6 +81,26 @@
             (should (internal-show-cursor-p window)))
         (internal-show-cursor window t)))))
 
+(ert-deftest pi-pair-disables-evil-ghostel-before-entering-emacs-state ()
+  (with-temp-buffer
+    (setq major-mode 'ghostel-mode)
+    (setq-local evil-ghostel-mode t)
+    (let (entered)
+      (cl-letf (((symbol-function 'evil-ghostel-mode)
+                 (lambda (arg)
+                   (should (= arg -1))
+                   (setq evil-ghostel-mode nil)))
+                ((symbol-function 'evil-emacs-state)
+                 (lambda ()
+                   (should-not evil-ghostel-mode)
+                   (setq entered t))))
+        (pi-pair-terminal--evil-emacs-state)
+        (should entered)
+        ;; A returning Pair terminal must also remain free of the shell hook.
+        (setq evil-ghostel-mode t entered nil)
+        (pi-pair-terminal--evil-emacs-state)
+        (should entered)))))
+
 (ert-deftest pi-pair-switch-reuses-terminal-and-remembers-source ()
   (save-window-excursion
     (let ((source (generate-new-buffer " *Pair source test*"))
