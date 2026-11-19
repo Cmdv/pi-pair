@@ -189,9 +189,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.error) return { label: "Pair error", hint: false };
 		if (s.modal?.kind === "work-setup") return { label: "Work setup", hint: false };
 		const busy = !!shell.runs.serving?.open || shell.runs.pending.length > 0 || !ctx!.isIdle(), text = ctx!.ui.getEditorText();
-		const at = atPage({ s, ctx: ctx!, shell }), target = homeOf(at);
-		const destination = target.card && at.card ? `${at.card.label}` : target.key !== "talk" && at.task ? `Task ${at.task.id}` : target.place === "learn" ? "Learning" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
-		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : (target.card ? busy || shell.queue.length ? "Queue a question about" : "Ask about" : `${busy || shell.queue.length ? "Queue" : "Send"} to`);
+		const at = atPage({ s, ctx: ctx!, shell }), target = homeOf(at), displayed = subjectOf(c());
+		const previewPlan = displayed?.kind === "plan" && (s.place === "plan" || s.place === "task") && !ownsView(c());
+		const destination = previewPlan ? displayed.open ? at.task ? `Plan task ${at.task.id}` : `Plan · ${displayed.title}` : "Pi (closed Plan)"
+			: target.card && at.card ? `${at.card.label}` : target.key !== "talk" && at.task ? `Task ${at.task.id}` : target.place === "learn" ? "Learning" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
+		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : previewPlan ? "Choose session for" : (target.card ? busy || shell.queue.length ? "Queue a question about" : "Ask about" : `${busy || shell.queue.length ? "Queue" : "Send"} to`);
 		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : workStatus(c());
 		return { label, destination: command ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, hint: s.prompt || !s.modal && !filterOf(s).typing };
 	}
@@ -482,7 +484,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			})().catch((error) => { try { restoreDraft(); } finally { failed(error); } }).catch(failed);
 		};
 		const discovery = new AbortController();
-		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Which Pi session?", text: `Work on ${store.displayTitle(latest)} using the current Pi conversation, a new session, or its previous session when available.\nBrowsing has not changed the current session or sent a request.`,
+		const planState = latest.kind === "plan" ? store.planRecord(current.cwd, latest.id) : undefined;
+		const promptIntent = planState?.closed ? `Discuss ${store.displayTitle(latest)} in Pi. This Plan is closed; reopen it before editing tasks.`
+			: planState?.usedAt ? `Discuss ${store.displayTitle(latest)}. This Plan is in use; existing task definitions are read-only.`
+			: `Work on ${store.displayTitle(latest)}`;
+		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Which Pi session?", text: `${promptIntent} Choose the current Pi conversation, a new session, or its previous session when available.\nBrowsing has not changed the current session or sent a request.`,
 			options: [["Keep current session", () => confirm("current")], ["Start new session", () => confirm("new")], ["Resume previous session", () => confirm("previous")], ["Cancel", () => {}]], disabled: ["Resume previous session"],
 			close: () => { discovery.abort(); queueMicrotask(() => run(() => { if (!chosen) restoreDraft(); })); } };
 		askModal(chooser); toPrompt(false);
@@ -777,7 +783,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				pick(plan); if (task && s.previewProject?.kind === "plan") s.previewProject.taskId = task;
 				return;
 			}
-			if (ownsView(c()) || ["View plan", "View task plan"].includes(action)) return work(action);
+			if (ownsView(c()) || ["View plan", "View task plan"].includes(action) || s.place === "plan" && showsItem(c()) && subjectOf(c())?.kind === "plan") return work(action);
 			if (action === "Choose task") return workOverview();
 			if (action === "More" || action === "Write first prompt") return toPrompt(true);
 			const item = subjectOf(c());

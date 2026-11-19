@@ -1,5 +1,6 @@
 /** Explicit Work page actions. Presentation checks precede the runtime's fresh publication guards. */
-import { relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { isAbsolute, relative, sep } from "node:path";
 import { open as openInEditor } from "../../../integrations/editor/adapter.ts";
 import { workable } from "../../../core/plans/plan.ts";
 import { appendHistory, blockResolutionId, blockState } from "../../../core/work/history.ts";
@@ -38,11 +39,29 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		}
 		if (visible.kind === "plan") {
 			const plan = store.planRecord(host.ctx.cwd, visible.id);
-			if (action === "Start work" || action === "Start another work item") return setupWork(undefined, visible);
-			if (action === "Delete plan") return deleteItem(visible);
-			if (action === "Close plan") return offerClosePlan(plan.id);
-			if (action === "Reopen plan") return shell.runtime(host.ctx.cwd).closePlan({ planId: plan.id, revision: plan.revision }, false);
-			if (action === "Show plan file") { const connected = await shell.editor.require("open"); return openInEditor(connected.send, relative(host.ctx.cwd, store.planMarkdown(host.ctx.cwd, plan.id)), connected.signal); }
+			if (action === "Start work" || action === "Start another work item") {
+				if (plan.closed) throw new Error("Reopen this Plan before creating linked Work.");
+				if (!workable(store.loadPlan(host.ctx.cwd, plan.id))) throw new Error("Accept every task in this Plan before creating linked Work.");
+				return setupWork(undefined, visible);
+			}
+			if (action === "Delete plan") {
+				if (Object.values(store.snapshot(host.ctx.cwd)?.works ?? {}).some((work) => work.planId === plan.id)) throw new Error("This Plan cannot be deleted while Work remains linked. Detach every linked Work first.");
+				return deleteItem(visible);
+			}
+			if (action === "Close plan") { if (plan.closed) throw new Error("This Plan is already closed."); return offerClosePlan(plan.id); }
+			if (action === "Reopen plan") { if (!plan.closed) throw new Error("This Plan is already open."); return shell.runtime(host.ctx.cwd).closePlan({ planId: plan.id, revision: plan.revision }, false); }
+			if (action === "Show plan file") {
+				const file = store.planMarkdown(host.ctx.cwd, plan.id), path = relative(host.ctx.cwd, file);
+				if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) && shell.editor.capabilities.has("open")) {
+					const connected = await shell.editor.require("open");
+					return openInEditor(connected.send, path, connected.signal);
+				}
+				let markdown: string;
+				try { markdown = readFileSync(file, "utf8"); }
+				catch (error) { throw new Error(`This Plan's generated Markdown file is unavailable: ${(error as Error).message}`); }
+				return askModal({ kind: "choice", title: `Plan file · ${plan.title}`, text: `${file}\n\n${markdown}`, reading: true, options: [["Close", () => {}]] });
+			}
+			throw new Error(`The ${action} action is unavailable for this Plan. Reopen its overview.`);
 		}
 		if (foreignWork(c())) throw new Error("Switch to this Work's project first.");
 		if (action === "Delete work") return deleteItem(visible);

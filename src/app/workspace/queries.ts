@@ -151,7 +151,10 @@ export const planRecord = (cwd: string, id: string): PlanRecord => { const plan 
 export const workRecord = (cwd: string, id: string): WorkRecord => { const work = snapshot(cwd)?.works[id]; if (!work) throw new Error("The owning Work no longer exists."); return work; };
 export const planFile = (cwd: string, _id?: string) => repository(cwd).stateFile;
 export const workFileOf = planFile;
-export const planMarkdown = (cwd: string, id: string) => join(repository(cwd).dir, "exports", "plans", `${planIdOf(cwd, id)}.md`);
+export const planMarkdown = (cwd: string, id: string) => {
+	const project = activeProject(cwd);
+	return join(repository(cwd).dir, "exports", ...(project ? ["projects", project.projectId] : []), "plans", `${planIdOf(cwd, id)}.md`);
+};
 export function loadPlan(cwd: string, id: string): Plan { const plan = planRecord(cwd, id); return { version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), ...(plan.initialOutline ? { initialOutline: plan.initialOutline } : {}), tasks: structuredClone(plan.tasks) }; }
 /** Shared task-source projection. Local outlines are not Plans and carry no canonical approval. */
 export function presentationTasks(state: Workspace, id: string): Plan {

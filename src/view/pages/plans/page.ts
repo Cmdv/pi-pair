@@ -21,8 +21,16 @@ function approvalProgress(c: Ctx, plan: Plan, w: number): string[] {
 	return (W(label) + 11 <= w - 2 ? [`${label} ${meter}`] : [...wrap(label, w - 2), meter]).map((line) => ` ${line}`);
 }
 function planNotice(c: Ctx): string[] {
-	const item = subjectOf(c)!;
-	const notice = !item.open ? "Plan closed" : item.used ? "Plan in use" : !ownsView(c) ? "Preview" : undefined;
+	const item = subjectOf(c)!, preview = !ownsView(c);
+	const lifecycle = [!item.open ? "Plan closed" : "", item.used ? "Plan in use" : ""].filter(Boolean).join(" · ");
+	const destination = preview ? !item.open ? "Submitting a prompt asks you to choose a Pi session, then opens Pi."
+		: "Submitting a Plan prompt asks you to choose a Pi session before discussion."
+		: !item.open ? "Prompts open Pi, not Plan drafting." : "";
+	const limits = !item.open ? "Reopen before drafting; closed Plans cannot be edited."
+		: item.used ? "Existing task definitions are read-only; additions require an active linked Work."
+		: preview ? "Browsing alone does not edit this Plan." : "";
+	const notice = [preview ? "Preview · Pi session unchanged" : "", lifecycle, destination, limits,
+		...(!item.open && item.used ? ["Existing task definitions remain read-only while this Plan is in use."] : [])].filter(Boolean).join(" · ");
 	return notice ? wrap(c.p.fg("dim", notice), c.w - 2).map((line) => ` ${line}`) : [];
 }
 /** A live, pre-task decision stays actionable even when the Plan conversation is folded. */
@@ -115,6 +123,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	const addTask = () => {
 		const origin = shell.subject, generation = shell.generation, owner = shell.entry(ctx.cwd);
 		const originBinding = entry.used && owner ? shell.runtime(ctx.cwd).capture({ owner: owner.kind === "work" ? { kind: "work", workId: owner.id } : { kind: "plan", planId: owner.id }, operation: "progress" }) : undefined;
+		if (entry.used && owner?.planId !== entry.id) throw new Error("Open a linked Work for this Plan before requesting additions.");
 		if (entry.used && plan.closed) ctx.ui.notify("Adding complete tasks will disclose and reopen only this Plan, not any Work or implementation scope.", "info");
 		nav.type("Add task", (text) => {
 			if (origin !== shell.subject || generation !== shell.generation) throw new Error("The originating session changed while preparing additions. Make a fresh explicit request.");
@@ -123,13 +132,14 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 			else shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
 		});
 	};
-	const canAdd = !outlining && (!readOnly || entry.used && !!shell.entry(ctx.cwd));
+	const owner = shell.entry(ctx.cwd);
+	const canAdd = !outlining && (!readOnly || entry.used && owner?.kind === "work" && owner.planId === entry.id);
 	const more = () => {
 		const options: [string, () => unknown][] = [["View plan file", () => nav.work("Show plan file")]];
 		// Used-Plan additions retain their separate, explicit reopen disclosure.
 		if (plan.closed && canAdd) options.push(["Add task", addTask]);
 		if (!plan.closed && !busy) options.push(["Close plan", () => nav.work("Close plan")]);
-		if (!linked.length && !busy) options.push(["Delete plan", () => nav.work("Delete plan")]);
+		if (!busy) options.push(["Delete plan", () => nav.work("Delete plan")]);
 		nav.modal({ kind: "choice", title: "Plan actions", text: "", options, keys: { "View plan file": "v", "Add task": "a", "Close plan": "e", "Delete plan": "d" } });
 	};
 	const labels = [
@@ -140,7 +150,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	];
 	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "More…" ? more() : label === "Add task" ? addTask() : nav.work(label),
 		{ keys: { [start]: "s", "Edit plan": "e", "Add task": "a", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true });
-	if (own) attachTalk(c, nav, sheet, "plan", lw, w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, EMPTY());
+	if (own) attachTalk(c, nav, sheet, "plan", lw, w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, EMPTY(entry));
 	mountActivity(c, sheet, nav);
 	return sheet;
 }
@@ -150,9 +160,14 @@ export const planTalk = (c: Pick<Ctx, "s">) => c.s.planChat ?? false;
 /** Columns a folded conversation's rail takes from the page. */
 const FOLDED = 3;
 /** What an empty conversation is for. */
-const EMPTY = (task?: Task) => task
-	? `Talk about task ${task.id} here. Pair can reword the task, ask you questions or look through the code to answer. It won't change your files.`
-	: "Talk about the plan here. Pair can add and reword tasks, ask you questions or look through the code to answer. It won't change your files.";
+const EMPTY = (entry: { open: boolean; used?: boolean }, task?: Task) => {
+	const topic = task ? `task ${task.id}` : "the plan";
+	if (!entry.open) return entry.used
+		? `Talk about ${topic} in Pi. This Plan is closed and in use; reopen it for linked additions from Work. Existing task definitions remain read-only.`
+		: `Talk about ${topic} in Pi. This Plan is closed; reopen it before drafting or editing tasks.`;
+	if (entry.used) return `Talk about ${topic} here. This Plan is in use; existing task definitions cannot be edited in ordinary discussion.`;
+	return `Talk about ${topic} here. Pair can ${task ? "reword the task" : "add and reword tasks"}, ask you questions or look through the code to answer. It won't change your files.`;
+};
 /** The page's conversation: beside the page (`left` wide) where it fits, else below it; folded by ] to a rail of message blocks
  * at the right edge, laid out where its messages sit when open (`opened` is the page's width then). */
 function attachTalk(c: Ctx, nav: Nav, sheet: Sheet, key: string, left: number, opened: number, empty: string, below = c.w): void {
@@ -272,6 +287,6 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const labels = canAnswerPreview ? [answerLabel] : [];
 	sheet.fixed = new Sheet();
 	back({ ...c, w: full }, sheet.fixed, nav, labels, () => nav.answer());
-	if (own && !outlining) attachTalk(c, nav, sheet, `task:${task.id}`, full, opened, EMPTY(task), lw);
+	if (own && !outlining) attachTalk(c, nav, sheet, `task:${task.id}`, full, opened, EMPTY(entry, task), lw);
 	return sheet;
 }
