@@ -39,7 +39,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		}
 		if (visible.kind === "plan") {
 			const plan = store.planRecord(host.ctx.cwd, visible.id);
-			if (action === "Start work" || action === "Start another work item") {
+			if (action === "Create new work") {
 				if (plan.closed) throw new Error("Reopen this Plan before creating linked Work.");
 				if (!workable(store.loadPlan(host.ctx.cwd, plan.id))) throw new Error("Accept every task in this Plan before creating linked Work.");
 				return setupWork(undefined, visible);

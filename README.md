@@ -83,14 +83,14 @@ and propose a small Work-local task outline, then use the same route, task,
 card, practice and check infrastructure—without creating a hidden Plan. Several Works can share the same canonical
 tasks without sharing local progress, learning results or tool authority. A
 Work's title need not match its Plan's title. **Plan: <title>** / **No plan** makes
-the relationship visible; Plan details list linked Works and **Start another work
-item** reuses the normal setup flow.
+the relationship visible; open, fully accepted Plan details offer **Create new work**
+for the first or any additional independent linked Work. This opens setup, not implementation.
 
 Setup asks for a name and Plan choice, then a profile. Only without a Plan,
 a large goal editor asks what you want to work on or learn. Goal suggestions
 are drafts, not a hidden model call, diagnosis or knowledge claim.
-New Work ends with **Keep this conversation** or **Start a new conversation**,
-which creates and opens the Work with the cursor in the prompt. With Learning On,
+New Work ends with **Keep current session** or **Start new session**,
+which creates and opens the Work in the chosen Pi session with the cursor in the prompt. With Learning On,
 read-only route setup starts automatically, with or without a Plan; you review
 and accept its proposal before starting a task. Learning Off waits for your first
 prompt/action.
@@ -100,14 +100,14 @@ For another saved Work in the current project, the first message or model action
 asks which Pi session to use: **Keep current session**, **Start new session**, or
 **Resume previous session** when the item's last-used native session is available.
 Pair remembers this separately for each Work and Plan; restarting Pi or browsing
-an old item never silently resumes it. Previous restores the native conversation,
+an old item never silently resumes it. Previous restores the native Pi session,
 then sends the held prompt once to the selected item. Cancel sends nothing and
 returns to the draft. Missing session files leave Current and New available.
 When you begin typing or choose an action that changes Work in another project,
 Pair asks to stop and restart there. After switching, type the prompt or repeat the action;
 nothing is carried across the restart. Plan editing and outlining also wait for
 an explicit session choice. Keeping the session retains Pi's
-conversation but releases the old item's authority. Changing the active item
+message thread but releases the old item's authority. Changing the active item
 waits until requests and checks finish. Pair saves Plan and Work conversations,
 so a new session can pick up their saved context. Late replies stay with their
 captured owner.

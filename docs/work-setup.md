@@ -18,13 +18,13 @@ There is no separate lesson record or creation flow. See the reviewed
    screen because the Plan supplies the context. Goal text survives Back and
    profile edits. When Learning is On and global memory is Off, choose **Enable
    memory** or **Keep memory off** before Start; consent is still only a draft.
-4. At **Start**, choose **Keep this conversation** or **Start a new conversation**
-   to create and open the Work directly. There is no intermediate preview or
+4. At **Start**, choose **Keep current session** or **Start new session**
+   to create and open the Work in that Pi session. There is no intermediate preview or
    second confirmation. Finishing new Work setup places the cursor in the
    prompt; opening existing Work or editing its profile does not auto-focus it.
    Back/Cancel changes neither Work nor memory.
 5. With Learning On, completing creation starts read-only learning setup
-   automatically, in either conversation and with or without a Plan. Pair uses
+   automatically, in either Pi session and with or without a Plan. Pair uses
    the saved goal, asks necessary questions and proposes learning choices for review.
    **Accept setup** remains explicit; no task, teaching or implementation starts
    automatically. Learning Off still waits for an explicit prompt/action.

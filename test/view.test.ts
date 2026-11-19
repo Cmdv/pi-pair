@@ -373,7 +373,7 @@ test("a new Work stays passive until a fresh session is explicitly chosen, witho
 	h.key("h"); h.click("New work"); for (const ch of "Work title") h.key(ch);
 	h.click("Without a plan"); h.click("Continue to profile"); h.click("Continue to goal"); h.click("Continue to start"); await h.turn();
 	assert.equal(h.session.sessionFile, first); assert.equal(h.state.contracts.length, calls);
-	assert.match(h.text(), /New work · Start/); await h.pick("Start a new conversation");
+	assert.match(h.text(), /New work · Start/); await h.pick("Start new session");
 	await until(() => h.session.sessionFile !== first && h.text().includes("Work title"), "new work ready"); await h.turn();
 	const entry = store.entries(h.cwd).find((item) => !item.onPlan)!;
 	assert.equal(entry.title, "Work title"); assert.equal(entry.kind, "work");

@@ -119,7 +119,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		for (const item of linked) addItem(left, sheet, nav, item, lw, "plan");
 	}
 	sheet.fixed = new Sheet();
-	const busy = workBusy(c) || shell.checking, start = linked.length ? "Start another work item" : "Start work";
+	const busy = workBusy(c) || shell.checking, create = "Create new work";
 	const addTask = () => {
 		const origin = shell.subject, generation = shell.generation, owner = shell.entry(ctx.cwd);
 		const originBinding = entry.used && owner ? shell.runtime(ctx.cwd).capture({ owner: owner.kind === "work" ? { kind: "work", workId: owner.id } : { kind: "plan", planId: owner.id }, operation: "progress" }) : undefined;
@@ -143,13 +143,13 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		nav.modal({ kind: "choice", title: "Plan actions", text: "", options, keys: { "View plan file": "v", "Add task": "a", "Close plan": "e", "Delete plan": "d" } });
 	};
 	const labels = [
-		...(!busy ? plan.closed ? ["Reopen plan"] : workable(plan) ? [start] : [] : []),
+		...(!busy ? plan.closed ? ["Reopen plan"] : workable(plan) ? [create] : [] : []),
 		...(!plan.closed && !entry.used && !ownsView(c) && !busy ? ["Edit plan"] : []),
 		...(!plan.closed && canAdd ? ["Add task"] : []),
 		"More…", "Back",
 	];
 	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "More…" ? more() : label === "Add task" ? addTask() : nav.work(label),
-		{ keys: { [start]: "s", "Edit plan": "e", "Add task": "a", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true });
+		{ keys: { [create]: "c", "Edit plan": "e", "Add task": "a", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true });
 	if (own) attachTalk(c, nav, sheet, "plan", lw, w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, EMPTY(entry));
 	mountActivity(c, sheet, nav);
 	return sheet;

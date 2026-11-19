@@ -526,8 +526,8 @@ answer remain in history. The Activity feed closes while an answer is pending.
 Earlier turns' explanations do not suppress a later question-first dialog.
 
 A first link permanently makes existing Plan definitions read-only. Linked Work
-rows and **Start another work item** reuse the normal setup with an independent
-profile. That action is not implementation and consumes no Plan.
+rows and **Create new work** reuse the normal setup with an independent
+profile, whether first or additional. That action is not implementation and consumes no Plan.
 
 Used Plan **Add task**, an explicit Work-conversation addition request (either
 driver), and its bound `pair_add_tasks` tool share one coordinator. The request

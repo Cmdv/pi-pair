@@ -11,8 +11,8 @@ Home offers **Plans** and **Work**, not mutually exclusive Work/Learn creation
 choices. Plans remain in Plans, with canonical task/accepted totals and a count
 of every linked Work, including finished items. Tasks are counted
 once, not once per Work. Within a Plan, linked Work rows lead to those records;
-**Start another work item** reuses setup without consuming or renaming the Plan.
-The ordinary one-Work flow uses **Start work**.
+**Create new work** opens setup for the first or another independent linked Work
+without consuming or renaming the open, fully accepted Plan. Setup is not task implementation.
 
 Every Work appears in Work under its own title. Compact single-line rows align
 title, status, Learning, relationship (**Plan: Shimmer plugin** or **No plan**) and

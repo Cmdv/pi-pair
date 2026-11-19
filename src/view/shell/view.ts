@@ -270,16 +270,18 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const idle = () => { currentSession(); if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error("Finish or stop the model and queued requests before creating another Work."); };
 				if (enableMemory) await memory.setEnabled(enableMemory, true, () => { idle(); return s.modal === modal; });
 				const created = await createWork(cwd, draft.title, { intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals, ...(plan ? { plan: { planId: plan.id, revision: revisions.get(plan.id)! } } : {}) }, idle);
-				if (shell.generation !== generation) return;
-				close(); pick(created); // A cancelled or failed activation leaves the saved Work available to open later.
-				if (session === "new") {
-					pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: created.id, created: true })}`, { expandPromptTemplates: true });
-					return;
+				if (shell.generation !== generation) {
+					ctx?.ui.notify(savedWorkError(created, new Error("The session changed after saving the Work.")).message, "warning"); return;
 				}
 				try {
+					close(); pick(created); // A cancelled or failed activation leaves the saved Work available to open later.
+					if (session === "new") {
+						pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: created.id, created: true })}`, { expandPromptTemplates: true });
+						return;
+					}
 					await shell.retarget(ctx!, created.id);
 					await startCreatedWork(created);
-				} catch (error) { failed(error); }
+				} catch (error) { failed(savedWorkError(created, error)); }
 			},
 			cancel() { close(); toPrompt(before.prompt); },
 		};
@@ -488,7 +490,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const promptIntent = planState?.closed ? `Discuss ${store.displayTitle(latest)} in Pi. This Plan is closed; reopen it before editing tasks.`
 			: planState?.usedAt ? `Discuss ${store.displayTitle(latest)}. This Plan is in use; existing task definitions are read-only.`
 			: `Work on ${store.displayTitle(latest)}`;
-		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Which Pi session?", text: `${promptIntent} Choose the current Pi conversation, a new session, or its previous session when available.\nBrowsing has not changed the current session or sent a request.`,
+		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Which Pi session?", text: `${promptIntent} Choose the current Pi session, a new session, or its previous session when available.\nBrowsing has not changed the current session or sent a request.`,
 			options: [["Keep current session", () => confirm("current")], ["Start new session", () => confirm("new")], ["Resume previous session", () => confirm("previous")], ["Cancel", () => {}]], disabled: ["Resume previous session"],
 			close: () => { discovery.abort(); queueMicrotask(() => run(() => { if (!chosen) restoreDraft(); })); } };
 		askModal(chooser); toPrompt(false);
@@ -544,6 +546,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function savedPlanError(item: store.Entry, error: unknown) {
 		const reason = error instanceof Error ? error.message : String(error);
 		return new Error(`Plan "${item.title}" remains saved (${item.id}). Reopen it from Plans to outline its tasks. ${reason}`);
+	}
+	function savedWorkError(item: store.Entry, error: unknown) {
+		const reason = error instanceof Error ? error.message : String(error);
+		return new Error(`Work "${item.title}" remains saved (${item.id}) in Work. Its Pi-session activation did not complete. ${reason}`);
 	}
 	function newPlan() {
 		if (!tui || !ctx) return;
@@ -1451,11 +1457,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					// Native session references are provenance, not paths to switch or execution grants.
 					const result = await command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(open, { expandPromptTemplates: true }); } });
 					if (result.cancelled) {
-						restore();
 						if (request.createdPlan) throw new Error("The new Pi session was cancelled after saving the Plan.");
+						if (request.created) throw new Error("The new Pi session was cancelled after saving the Work.");
+						restore();
 					}
 					return result;
-				} catch (error) { restore(); throw request.createdPlan && item.kind === "plan" ? savedPlanError(item, error) : error; }
+				} catch (error) {
+					restore();
+					throw request.createdPlan && item.kind === "plan" ? savedPlanError(item, error) : request.created && item.kind === "work" ? savedWorkError(item, error) : error;
+				}
 			}
 			if (args.startsWith("--activate ")) {
 				const request = JSON.parse(args.slice(11)) as Interaction;
@@ -1473,7 +1483,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (args === "--created" && shell.subject) {
 				const item = shell.entry(command.cwd)!;
 				if (item.kind !== "work") throw new Error("Only Work can finish Work setup.");
-				await startCreatedWork(item); return;
+				try { await startCreatedWork(item); } catch (error) { throw savedWorkError(item, error); }
+				return;
 			}
 			if (args === "--ready" && shell.subject) {
 				const item = shell.entry(command.cwd)!;

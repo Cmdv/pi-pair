@@ -71,9 +71,9 @@ test("independent renames update relationships and search without redirecting si
 test("Plan details list linked Work once and create another without consuming or renaming the Plan", async (t) => {
 	const e = await navigation(t), { h } = e, plan = h.plan(); e.list("plan"); e.search("Shimmer"); h.key(KEY.enter);
 	assert.match(h.text(), /2 of 2 approved/); assert.match(h.text(), /Linked work\s+3/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/);
-	const before = new Set(Object.keys(h.snapshot().works)); await h.pick("Start another work item");
+	const before = new Set(Object.keys(h.snapshot().works)); await h.pick("Create new work");
 	assert.match(h.text(), /New work · Profile/); assert.doesNotMatch(h.text(), /Work name|Continue to profile|Suggested/);
-	await h.pick("Continue to start"); await h.pick("Keep this conversation"); await h.turn();
+	await h.pick("Continue to start"); await h.pick("Keep current session"); await h.turn();
 	const gamma = Object.values(h.snapshot().works).find((work) => !before.has(work.id))!; assert.equal(gamma.title, plan.title);
 	assert.ok(gamma); assert.equal(gamma.planId, h.planId); assert.equal(h.plan().title, "Shimmer plugin"); assert.deepEqual(h.plan().tasks, plan.tasks);
 	assert.equal(e.entry(h.planId).linkedCount, 4); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);

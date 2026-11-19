@@ -8,10 +8,10 @@ const report = { status: "implemented", summary: "Delivery is implemented, not a
 
 test("linked Learning Work creation retains canonical Plan identity and starts only route setup", async (t) => {
 	const h = await harness(t, { place: "plan" }), original = h.plan();
-	h.state.editorText = "Keep this unsent draft"; h.click("Start work");
+	h.state.editorText = "Keep this unsent draft"; h.click("Create new work");
 	assert.match(h.text(), /New work · Profile/); assert.match(h.text(), /Driving/); assert.match(h.text(), /Learning/); assert.match(h.text(), /Test style/);
 	assert.doesNotMatch(h.text(), /Work name|Continue to profile|Back to name|Suggested|Model pauses|Run tests/);
-	h.click("You drive"); h.click("On"); h.click("With changes"); await h.pick("Continue to start"); await h.pick("Keep this conversation");
+	h.click("You drive"); h.click("On"); h.click("With changes"); await h.pick("Continue to start"); await h.pick("Keep current session");
 	await h.turn();
 	const state = h.snapshot(), works = Object.values(state.works);
 	assert.equal(works.length, 1); assert.notEqual(works[0].id, h.planId); assert.equal(works[0].planId, h.planId); assert.equal(works[0].title, original.title);

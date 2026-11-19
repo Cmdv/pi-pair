@@ -86,7 +86,7 @@ test("partial outline cards are browse-only across an interruption, and explicit
 		await first.entered; assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.match(h.text(), /Plans › Wave plan/);
 		assert.equal(h.result("names").isError, false); assert.equal((h.text().match(/drafting/g) ?? []).length, 2);
 		assert.match(h.text(), /Build the flow/); assert.match(h.text(), /Outlining the initial task set/);
-		assert.doesNotMatch(h.text(), /approved|Enter opens a task|Linked work|No linked work yet|Add task|Start work/);
+		assert.doesNotMatch(h.text(), /approved|Enter opens a task|Linked work|No linked work yet|Add task|Create new work/);
 		await until(() => h.text().includes("Updating plan"), "shared outlining activity");
 		await new Promise((resolve) => setTimeout(resolve, 120));
 		assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)));
@@ -102,7 +102,7 @@ test("partial outline cards are browse-only across an interruption, and explicit
 		h.key(KEY.esc); await until(() => h.text().includes("Updating plan"), "shared activity after leaving a task"); assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)), "unfinished tasks use static status, not duplicate loaders");
 		second.release(); await finish.entered;
 		assert.equal(h.result("second-draft").isError, false); assert.equal((h.text().match(/draft saved · outlining/g) ?? []).length, 2);
-		assert.doesNotMatch(h.text(), /approved|ready to discuss|Start work|Linked work|Enter opens a task|to answer/);
+		assert.doesNotMatch(h.text(), /approved|ready to discuss|Create new work|Linked work|Enter opens a task|to answer/);
 		assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)));
 		assert.equal(h.dialogText(), "", "Pair tools do not show permission prompts even with deny rules");
 	} finally { first.release(); second.release(); await h.session.abort(); await h.turn(); }
@@ -137,7 +137,7 @@ test("an interrupted zero-task outline stays visibly pending and can resume", as
 	const waiting = h.block("abort"); h.state.script = [waiting.step]; h.key(KEY.enter); await h.turn(); h.click("Keep current session");
 	try {
 		await waiting.entered; assert.match(h.text(), /Decide what to build|Outlining the initial task set/);
-		assert.doesNotMatch(h.text(), /approved|Enter opens a task|Linked work|No linked work yet|Add task|Start work/);
+		assert.doesNotMatch(h.text(), /approved|Enter opens a task|Linked work|No linked work yet|Add task|Create new work/);
 	} finally { await h.session.abort(); await h.turn(); }
 	const id = Object.values(h.snapshot().plans).find((plan) => plan.title === "Zero plan")!.id;
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting"); assert.deepEqual(h.snapshot().plans[id].tasks, []);

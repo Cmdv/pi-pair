@@ -92,10 +92,10 @@ export function setupCard(c: Ctx, width: number): Sheet {
 		control("Keep memory off", () => sessionStep()); control("Enable memory", () => sessionStep(m.memory), undefined, true);
 		control(m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart);
 	} else if (m.step === "session") {
-		lines(`Start ${m.name.getExpandedText().trim()} in this conversation, or open a fresh conversation for it?`, "text"); body.add([""]);
-		lines(m.profile.learning.enabled ? "Your choice creates the Work and starts learning setup automatically. Pair may ask questions, then proposes learning choices for you to accept. No task or implementation starts." : "Your choice creates and opens the Work. Nothing is sent to the model until you write a prompt or start a task."); body.add([""]);
-		control("Keep this conversation", () => commit("current"));
-		control("Start a new conversation", () => commit("new"));
+		lines(`Create ${m.name.getExpandedText().trim()} in the current Pi session or a new Pi session?`, "text"); body.add([""]);
+		lines(m.profile.learning.enabled ? "Your choice creates the Work and starts read-only learning setup automatically. Pair may ask questions, then proposes learning choices for you to accept. No task or implementation starts." : "Your choice creates and opens the Work. Nothing is sent to the model until you write a prompt or start a task."); body.add([""]);
+		control("Keep current session", () => commit("current"));
+		control("Start new session", () => commit("new"));
 		control(m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart);
 	} else {
 		if (m.editing) { lines(m.name.getExpandedText().trim(), "text"); if (m.plan) lines(`Plan: ${m.plan.title}`); }
