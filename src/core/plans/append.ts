@@ -1,30 +1,31 @@
-/** A finalized append batch and its exact shared impact. No consent is persisted or reusable. */
+/** A draft addition batch and its exact shared impact. No consent is persisted or reusable. */
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { appendTasks, newPlan, type AddedTask } from "./plan.ts";
 import { fingerprint, nextRevision, type Workspace } from "../storage/model.ts";
 
 export const appendSchema = Type.Object({ tasks: Type.Array(Type.Object({
-	name: Type.String({ minLength: 1 }), text: Type.String({ minLength: 1 }), brief: Type.String({ minLength: 1 }), research: Type.Optional(Type.String()),
+	name: Type.String({ minLength: 1 }), text: Type.Optional(Type.String()), brief: Type.Optional(Type.String()), research: Type.Optional(Type.String()),
+	questions: Type.Optional(Type.Array(Type.Object({ q: Type.String({ minLength: 1 }), options: Type.Optional(Type.Array(Type.String({ minLength: 1 }))) }, { additionalProperties: false }))),
 }, { additionalProperties: false }), { minItems: 1, maxItems: 20 }) }, { additionalProperties: false });
 export type AppendBatch = Readonly<{ planId: string; revision: number; tasks: readonly Readonly<AddedTask>[]; digest: string; linked: readonly string[]; reopen: boolean }>;
 export const linkedWorkIds = (state: Workspace, planId: string) => Object.values(state.works).filter((work) => work.planId === planId).map((work) => work.id).sort();
 export function validateAdditions(input: unknown): AddedTask[] {
-	if (!Value.Check(appendSchema, input)) throw new Error("Append needs 1–20 complete tasks, with name, text, implementation brief and optional research only.");
-	if (input.tasks.some((task) => !task.name.trim() || !task.text.trim() || !task.brief.trim() || ["Done when", "Start from", "Checks"].some((heading) => !task.brief.toLowerCase().includes(heading.toLowerCase())))) throw new Error("Each addition needs nonblank name, text and a complete implementation brief (Done when, Start from, Checks).");
+	if (!Value.Check(appendSchema, input)) throw new Error("Add 1–20 drafts with names, optional text, brief, research and open questions only.");
+	if (input.tasks.some((task) => !task.name.trim() || task.questions?.some((question) => !question.q.trim() || question.options?.some((option) => !option.trim())))) throw new Error("Each addition needs a nonblank name and nonblank questions and options.");
 	return structuredClone(input.tasks);
 }
 export function freezeAppend(state: Workspace, planId: string, revision: number, input: unknown): AppendBatch {
 	const tasks = validateAdditions(input), plan = state.plans[planId];
 	if (!plan || plan.revision !== revision) throw new Error("The captured Plan changed. Make a fresh explicit addition request.");
-	if (!plan.usedAt) throw new Error("Append requires a used Plan; normal drafting retains discussion and approval.");
+	if (plan.initialOutline === "drafting") throw new Error("Finish the initial task set before adding later drafts.");
 	for (const task of tasks) Object.freeze(task);
 	Object.freeze(tasks);
 	return Object.freeze({ planId, revision, tasks, digest: fingerprint(tasks), linked: Object.freeze(linkedWorkIds(state, planId)), reopen: plan.closed });
 }
 export function checkAppend(state: Workspace, batch: AppendBatch) {
 	const plan = state.plans[batch.planId];
-	if (!plan || !plan.usedAt || plan.revision !== batch.revision || plan.closed !== batch.reopen || fingerprint(batch.tasks) !== batch.digest || fingerprint(linkedWorkIds(state, batch.planId)) !== fingerprint(batch.linked)) throw new Error("The captured append payload, Plan or linked Work set changed. Nothing was saved; make a fresh explicit addition request.");
+	if (!plan || plan.revision !== batch.revision || plan.closed !== batch.reopen || fingerprint(batch.tasks) !== batch.digest || fingerprint(linkedWorkIds(state, batch.planId)) !== fingerprint(batch.linked)) throw new Error("The captured append payload, Plan or linked Work set changed. Nothing was saved; make a fresh explicit addition request.");
 }
 /** Allocate from the durable cursor, never the maximum currently visible task number. */
 export function allocatedAdditions(tasks: readonly Readonly<AddedTask>[], cursor: number) {

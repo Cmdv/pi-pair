@@ -1,13 +1,15 @@
-# Guarded shared Plan additions (Task 7)
+# Guarded Plan draft additions
 
 Used Plans can revise existing task definitions through Plan drafting, subject to
-shared impact, acceptance and stale-request guards. Adding new tasks is a separate
-guarded operation for a finalized batch of complete tasks. It uses the current v1
-workspace, not the old combined Plan/Work store or a title/prefix-based identity.
+shared impact, acceptance and stale-request guards. On unused or used Plans,
+adding tasks is a separate guarded operation that saves **unaccepted drafts**.
+Questions, text and briefs can be prepared with the batch or refined afterward;
+the user later **Accepts** each complete task. It uses the current v1 workspace,
+not the old combined Plan/Work store or a title/prefix-based identity.
 
 ## Entry points and approval
 
-All three entry points reach `src/append.ts:appendBatch` through `pair_add_tasks`:
+All three entry points reach `src/app/plans/append.ts:appendBatch` through `pair_add_tasks`:
 
 - **Plan → Add task**, including a browsed used or closed Plan. The action captures
   the target Plan revision and actual session owner before the preparation prompt.
@@ -18,16 +20,17 @@ All three entry points reach `src/append.ts:appendBatch` through `pair_add_tasks
 - The **underlying tool**, only in an already captured explicit append operation.
   Calling the tool from an ordinary request is not permission to append.
 
-Unused Plans retain normal drafting, discussion and user approval. Their ordinary
-Plan-writing request cannot acquire the append exception merely by calling it.
+Ordinary Plan-writing requests cannot acquire this separate Add task operation
+merely by calling the tool. Saving an addition never grants approval: answers,
+outline and brief are reviewed on the Plan before the user's separate **Accept**.
+Until all tasks are accepted, **Create new work** is unavailable.
 
-The explicit addition request approves the complete additions. More than one
-linked Work requires **one shared-impact confirmation for the finalized batch**,
-with **Cancel additions first**. This is not another task-approval cycle. The
-impact includes every linked Work, including finished records. With
-zero or one linked Work, the same explanation is inline instead of a second
-confirmation. Reopening a closed Plan is disclosed explicitly; it never reopens
-any Work or grants implementation rights.
+Before any linked Plan or closed Plan is changed, **one Cancel-first confirmation**
+names every affected linked Work (including finished records), says drafts become
+visible immediately and, if closed, that **only the Plan reopens**. This applies
+even with one linked Work or with no linked Work on a closed Plan. An open, unused
+Plan needs no shared-impact confirmation. Saving or accepting a new task never
+reopens a Work, selects an implementation task or grants implementation rights.
 
 Draft typing and rendering do not create confirmations. Consent belongs to one
 operation and one frozen payload/impact, never a persistent flag or a reusable
@@ -35,9 +38,11 @@ operation and one frozen payload/impact, never a persistent flag or a reusable
 
 ## Frozen operation and commit boundary
 
-`src/core/append.ts` validates 1–20 additions with nonblank name, text and a complete
-implementation brief containing Done when, Start from and Checks. Research is
-optional. Unknown fields, open questions and incomplete batches are rejected.
+`src/core/plans/append.ts` validates 1–20 drafts with nonblank names and optional
+text, brief, research and unresolved questions with nonblank wording/options.
+Unknown fields and malformed questions are rejected; incomplete drafts are
+allowed, but cannot be **Accepted** until their text, brief and required answers
+are ready.
 It freezes the task payload, payload digest, target Plan revision/closed state and
 **exact sorted set of linked Work UUIDs** before presenting shared impact. Equal
 link counts are not equivalent relationship sets.
@@ -70,8 +75,9 @@ request is a different operation.
 
 A successful append changes only the target Plan and workspace bookkeeping:
 
-- Complete approved additions receive IDs from the durable `Plan.nextTaskId`
-  cursor, never a reused maximum of currently visible IDs.
+- Unaccepted draft additions receive IDs from the durable `Plan.nextTaskId`
+  cursor, never a reused maximum of currently visible IDs. Later refinement
+  uses ordinary Plan task writing, question answering and **Accept**.
 - All old task objects stay equal: IDs, text, questions/answers, research, briefs,
   approval hashes, acceptance and the goal are preserved.
 - A closed target Plan reopens as disclosed. Existing tasks are not reopened.
@@ -79,7 +85,8 @@ A successful append changes only the target Plan and workspace bookkeeping:
   participation, progress, learning path, cards, evidence, history, tracked files
   and native-session provenance. Finished Work remains finished.
 
-New tasks become discoverable, not assigned or queued for implementation. The
+New tasks become discoverable, not assigned or queued for implementation. Task
+placement is a separate order operation; the batch initially appends. The
 append grant ends. Older Plan-bound request controllers are cancelled, but their
 bindings, captured task scope and queued actions are not refreshed or widened to
 include additions. Fresh explicit selection/start and current eligibility are
@@ -91,9 +98,9 @@ was committed. Export, view-refresh or revocation-notification failure after it
 returns **committed with warning**, not a safe-to-retry refusal. The result says
 not to retry; a post-commit warning cannot authorize duplicate additions.
 
-## Focused validation and limits
+## Earlier focused validation and limits
 
-Local checks used Node **26.5.1**, targeting Pi **1.4.0** and Node **22.19+**:
+The original guarded append checks (before draft additions) used Node **26.5.1**, targeting Pi **1.4.0** and Node **22.19+**:
 
 - `npm run check` passed.
 - The focused command covered `test/append-tasks.test.ts`,
@@ -111,6 +118,13 @@ Local checks used Node **26.5.1**, targeting Pi **1.4.0** and Node **22.19+**:
   and queued scopes, unrelated learning and executing-effect drainage.
 
 No full historical suite, live Pi/editor walkthrough or minimum Node 22.19 run
-was performed for Task 7. Earlier reported baseline results are not new append
-validation. Complete-journey acceptance remains Task 8; no new frontend,
-dependency, schema migration or legacy-record loader was added.
+was performed for the earlier append work. Those earlier results are not new
+draft-addition validation. No new dependency, schema migration or legacy-record
+loader was added.
+
+For draft additions, `npm run check`, `git diff --check` and the relevant Plan,
+append, Work runtime, permissions, preview and setup suites passed (174/174).
+These include open unused/used and closed Plans, zero/one/multiple links,
+Cancel-first disclosure, unanswered drafts, separate Accept, new-Work gating,
+unchanged Work scope/history, and stale concurrent batches. The complete
+historical project suite and live editor walkthrough were not run.

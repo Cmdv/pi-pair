@@ -412,7 +412,7 @@ export class Shell {
 		const addition = scope.step === "append" || !captured && home.key === "work" && !!entry && entry.kind === "work" && explicitAddition(text);
 		if (addition) {
 			const planId = entry?.kind === "plan" ? entry.id : entry?.planId;
-			if (!planId || !store.planRecord(cwd, planId).usedAt) throw new Error("Append needs this Work's used Plan; normal drafting retains discussion and approval.");
+			if (!planId || entry?.kind === "work" && !store.planRecord(cwd, planId).usedAt) throw new Error("Additions need the owned Plan or a Work linked to a used Plan.");
 			if (scope.appendRevision !== undefined && store.planRecord(cwd, planId).revision !== scope.appendRevision) throw new Error("The Plan changed while preparing additions. Make a fresh explicit addition request.");
 			purpose = "plan"; scope = { ...scope, planId, step: "append" };
 		}

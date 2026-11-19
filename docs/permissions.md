@@ -15,15 +15,16 @@ correct live Pair request and enforce task scope, plan revisions, saved-buffer
 checks and user task approval. Permission policy itself does not approve tasks
 or allow unrelated `pair_*` extensions.
 
-`pair_add_tasks` is the narrow exception for complete additions to a used Plan.
-It requires a captured explicit append operation, entered from Plan's **Add task**
-action or an explicit Work-conversation addition request under either driver.
-An ordinary implementation, guidance, Chat, feedback or draft request cannot
-acquire it just by calling the tool. The explicit addition request approves the
-new tasks; one Cancel-first confirmation discloses shared visibility when more
-than one Work is linked, including finished Work. Zero/one links use an
-inline explanation. Closed-Plan reopening is disclosed without reopening Work.
-The common [append coordinator](shared-append.md) freezes the complete batch and
+`pair_add_tasks` is the narrow exception for draft additions to an unused or
+used Plan. It requires a captured explicit append operation, entered from the
+Plan's **Add task** action or an explicit linked Work-conversation addition
+request under either driver. Ordinary implementation, guidance, Chat, feedback
+or Plan drafting cannot acquire it just by calling the tool. The request saves
+unaccepted drafts; the user answers and refines them, then separately **Accepts**
+each ready task. One Cancel-first confirmation discloses every linked Work that
+will see the drafts, including finished Work; a closed Plan also requires consent
+even with no links. Reopening only the Plan never reopens Work. The common
+[append coordinator](shared-append.md) freezes the draft batch and
 exact linked UUIDs, rechecks after waits and before publication, preserves all
 existing tasks/goal and every Work, and ends the single-use grant on success or
 refusal. No captured implementation scope is refreshed. General

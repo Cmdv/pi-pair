@@ -533,12 +533,13 @@ tasks and Work-local history stay intact. Only changed accepted tasks need
 Linked Work rows and **Create new work** reuse the normal setup with an independent
 profile, whether first or additional. That action is not implementation and consumes no Plan.
 
-Used Plan **Add task**, an explicit Work-conversation addition request (either
-driver), and its bound `pair_add_tasks` tool share one coordinator. The request
-approves a complete batch; there is no second task-approval cycle. More than one
-linked Work requires one Cancel-first shared-impact confirmation; zero/one links
-use an inline explanation. Finished siblings count. Reopening a closed
-Plan is disclosed separately from any Work lifecycle.
+On unused or used Plans, **Add task** saves unaccepted drafts through the guarded
+`pair_add_tasks` operation; explicit Work-conversation addition requests use the
+same coordinator. Clarify questions and prepare text/brief on the Plan, then
+**Accept** each ready task. Before saving into a linked or closed Plan, a
+Cancel-first decision lists all affected Works (including finished siblings)
+and says when only the closed Plan reopens. No links on an open Plan need no
+shared-impact decision. Neither saving nor accepting starts Work.
 
 The frozen payload, exact link set, Plan revision, original and target owner,
 source/editor/input receipt and cancellation are rechecked after waits and at

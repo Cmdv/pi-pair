@@ -1,4 +1,4 @@
-/** The only live append coordinator, shared by Plan actions, explicit Work chat and pair_add_tasks. */
+/** The single-use draft-addition coordinator for Plan actions and explicit Work chat. */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { checkAppend, freezeAppend } from "../../core/plans/append.ts";
 import type { Run } from "../requests/run.ts";
@@ -21,13 +21,14 @@ export async function appendBatch(ctx: ExtensionContext, shell: Shell, run: Run,
 		const batch = freezeAppend(runtime.inspect()!, target.planId, target.revision, input);
 		const check = () => { live(); checkAppend(runtime.inspect()!, batch); };
 		const state = runtime.inspect()!, plan = state.plans[batch.planId];
-		const disclosure = `${batch.tasks.length} new approved task${batch.tasks.length === 1 ? "" : "s"} in Plan “${plan.title}”. ${batch.reopen ? "This reopens only the closed Plan. " : ""}No Work starts, switches task, reopens, or gains implementation scope; finished Work stays finished.`;
-		if (batch.linked.length > 1) {
-			const affected = batch.linked.map((id) => `“${state.works[id].title}” (${state.works[id].status})`).join(", ");
-			const answers = await shell.ask(ctx, [{ label: "Shared Plan", question: `${disclosure}\nThe additions are visible to all ${batch.linked.length} linked Work items, including finished ones: ${affected}.\nAdditions: ${batch.tasks.map((task) => task.name).join("; ")}.\nConfirm shared visibility, not a second task approval.`, options: ["Cancel additions", "Append these tasks"], closed: true }], requestSignal, "Shared Plan additions", run.home);
+		const disclosure = `${batch.tasks.length} new unaccepted draft${batch.tasks.length === 1 ? "" : "s"} in Plan “${plan.title}”. ${batch.reopen ? "This reopens only the closed Plan; no Work reopens. " : ""}They need clarification, an outline and brief, then your separate Accept. No Work starts, switches task, reopens, or gains implementation scope; finished Work stays finished.`;
+		if (batch.linked.length || batch.reopen) {
+			const affected = batch.linked.map((id) => `“${state.works[id].title}” (${state.works[id].status}, ${id})`).join(", ");
+			const question = `${disclosure}\n${batch.linked.length ? `Visible immediately to ${batch.linked.length} linked Work item${batch.linked.length === 1 ? "" : "s"}: ${affected}.` : "No linked Work is affected."}\nDrafts: ${batch.tasks.map((task) => task.name).join("; ")}.\nSave these drafts?`;
+			const answers = await shell.ask(ctx, [{ label: "Add drafts", question, options: ["Cancel additions", "Save drafts"], closed: true }], requestSignal, "Plan draft additions", run.home);
 			check();
-			if (!answers[0] || answers[0].typed || answers[0].answer !== "Append these tasks") throw new Error("Append cancelled or denied. Nothing was saved; make a new explicit addition request to try again.");
-		} else ctx.ui.notify(`${disclosure} Visible to ${batch.linked.length} linked Work item${batch.linked.length === 1 ? "" : "s"}.`, "info");
+			if (!answers[0] || answers[0].typed || answers[0].answer !== "Save drafts") throw new Error("Addition cancelled or denied. Nothing was saved; make a new explicit addition request to try again.");
+		}
 		check();
 		connected = await connection; check();
 		await shell.requireSavedPlan(batch.planId); check();

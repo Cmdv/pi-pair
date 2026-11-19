@@ -39,7 +39,7 @@ export function refusal(run: Run | undefined, tool: string, driver: Settings["dr
 	if (tool === "pair_route" && !run.scope.route) return "Only an explicit learning-route request can propose a route.";
 	if (run.scope.route && !["pair_route", "pair_ask", "pair_read_task", "pair_read"].includes(tool)) return "A learning-route request only reads, asks and proposes the route; teaching starts inside a task.";
 	if (tool === "pair_plan_write" && run.scope.step === "append") return "This request can only append new tasks; existing plan content cannot change.";
-	if (tool === "pair_add_tasks" && run.purpose === "plan" && run.scope.step !== "append") return "Use normal plan drafting before work starts; appending is a separate request for a plan already in Work.";
+	if (tool === "pair_add_tasks" && run.purpose === "plan" && run.scope.step !== "append") return "Add task needs its own explicit request; ordinary Plan drafting does not grant batch addition authority.";
 	if (tool === "pair_read_task" || tool === "pair_read") return undefined;
 	if (!run.open) return "This request has ended or its work was handed back; the user must send another before anything more can change.";
 	if (EDIT_TOOLS.includes(tool) && (run.settings.driver !== "model" || driver !== "model")) return "The user is writing the code; suggest the change instead of making it.";

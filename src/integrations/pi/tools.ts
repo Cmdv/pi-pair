@@ -1,4 +1,4 @@
-/** Every tool Pair provides or guards. Ordinary call failures do not end requests; a finalized append attempt is deliberately single-use. */
+/** Every tool Pair provides or guards. Ordinary call failures do not end requests; a draft-addition attempt is deliberately single-use. */
 import { constants, lstatSync, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
@@ -413,20 +413,20 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_add_tasks",
 		label: "Add tasks",
-		description: "Append tasks to the plan already in Work, only when the user asks. Supply each new task's complete text and implementation brief (Done when, Start from, Checks), plus useful research if needed. New tasks are approved by this request; existing tasks, their approvals and completion never change. Does not select or start a new task. Not for editing tasks or changing the goal.",
+		description: "Add draft tasks only for an explicit Plan Add task action or addition request in a linked Work conversation. Supply names and, when ready, draft text, brief, research and unresolved questions; none is accepted by this request. Existing tasks, their approvals and completion never change. Pair asks before a shared or closed Plan commit. Does not select or start a task, edit existing tasks or change the goal.",
 		parameters: appendSchema,
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_add_tasks");
 			const saved = await appendBatch(ctx, shell, run, params, signal, () => { permissions.assertCall(id, "pair_add_tasks", params); });
-			return text(`Committed ${params.tasks.length} approved additions. Existing tasks and every Work are unchanged; no task was selected or started.${saved.warnings.length ? ` Committed with warning: ${saved.warnings.join(" ")} Do not retry these additions.` : ""}`, { terminate: true, details: { committed: true, revision: saved.value.revision, warnings: saved.warnings } });
+			return text(`Saved ${params.tasks.length} unaccepted draft${params.tasks.length === 1 ? "" : "s"}. Clarify and prepare their outlines and briefs on the Plan, then let the user Accept them. Existing tasks and every Work are unchanged; no task was selected or started.${saved.warnings.length ? ` Committed with warning: ${saved.warnings.join(" ")} Do not retry these additions.` : ""}`, { terminate: true, details: { committed: true, revision: saved.value.revision, warnings: saved.warnings } });
 		},
 	});
 
 	registerPairTool({
 		name: "pair_plan_write",
 		label: "Write plan",
-		description: "Save a new Plan's goal/task names (kind tasks), or refine a task's outline, implementation brief, questions and research together (kind task, id). A used open Plan allows edits to existing unfinished tasks and its goal, but not task additions/order changes; add complete tasks through a linked Work's guarded append flow. During the initial outline, save text and brief for every task, then mark the set ready (kind ready alone). Drafts are not accepted; the user accepts in Pair after review, without a model turn. Answers belong to the user. If a request about one task would change another, or a Plan-wide request would revise an existing task draft, explain the impact in the impact field; Pair shows the exact proposed change and affected Works and asks before saving it. Never assume consent from a previous decision.",
+		description: "Save a new Plan's goal/task names (kind tasks), or refine a task's outline, implementation brief, questions and research together (kind task, id). A used open Plan allows edits to existing unfinished tasks and its goal, but not direct task additions/order changes; add drafts through the Plan's Add task action or a linked Work's guarded addition flow. During the initial outline, save text and brief for every task, then mark the set ready (kind ready alone). Drafts are not accepted; the user accepts in Pair after review, without a model turn. Answers belong to the user. If a request about one task would change another, or a Plan-wide request would revise an existing task draft, explain the impact in the impact field; Pair shows the exact proposed change and affected Works and asks before saving it. Never assume consent from a previous decision.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task"), Type.Literal("ready")]),
 			goal: Type.Optional(Type.String()),
@@ -466,7 +466,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				let next = plan, said = "";
 				if (params.kind === "ready") { next = finishInitialOutline(plan); said = "Initial task set ready; task drafts can now be discussed and answered."; }
 				else if (params.kind === "tasks") {
-					if (shared && params.names?.length) throw new Error("Shared Plan task additions need a linked Work's guarded append request; existing task IDs and order cannot change here.");
+					if (shared && params.names?.length) throw new Error("Shared Plan task additions need an explicit guarded Add task request; existing task IDs and order cannot change here.");
 					next = addTasks(plan, params.names ?? [], params.goal); said = shared ? "Saved the shared Plan goal." : "Saved the goal and task list.";
 				}
 				else {

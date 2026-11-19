@@ -1,6 +1,6 @@
 /** A Run is one model request with a purpose. Every tool call belongs to exactly one Run, bound when the call is issued.
  * A Run is never "blocked": it is open until the next message is delivered, Pi settles, or its work is handed back, and a refused
- * call normally affects only that call. A finalized append attempt is single-use and ends its request. Nothing here persists. */
+ * call normally affects only that call. A draft-addition attempt is single-use and ends its request. Nothing here persists. */
 import { randomUUID } from "node:crypto";
 import type { Settings } from "../../core/work/profile.ts";
 import type { Slice } from "../source-effects.ts";

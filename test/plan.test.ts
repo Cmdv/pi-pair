@@ -78,17 +78,24 @@ test("approval covers the text, brief and decisions; accepting or reopening task
 	assert.equal(reopenTask({ ...accepted, closed: true }, "1").closed, true);
 });
 
-test("appending complete tasks preserves existing approvals, answers and completion and is atomic", () => {
+test("appending draft tasks preserves existing approvals, answers and completion and is atomic", () => {
 	const plan = completeTask(approveTask(writeTask(ready(), "2", { text: "Second", brief: "Second brief" }), "2"), "1"), before = structuredClone(plan);
 	const input = { name: "Third", text: "Third outcome.", brief: "Done when: third works. Start from: flow.ts. Checks: npm test.", research: "Reuse the existing flow." };
 	const next = appendTasks(plan, [input, { ...input, name: "Fourth" }]);
 	assert.deepEqual(next.tasks.slice(0, 2), before.tasks); assert.deepEqual(plan, before);
 	assert.deepEqual(next.tasks.map((task) => task.id), ["1", "2", "3", "4"]);
-	assert.ok(workable(next)); assert.ok(next.tasks.every(approved));
+	assert.equal(workable(next), false); assert.ok(next.tasks.slice(0, 2).every(approved)); assert.ok(next.tasks.slice(2).every((task) => !approved(task)));
 	assert.equal(next.tasks[2].research, input.research); assert.deepEqual(next.tasks[2].questions, []);
+	const clarified = appendTasks(plan, [{ name: "Question first", questions: [{ q: "Which direction?", options: ["Left", "Right"] }] }]);
+	assert.equal(clarified.tasks.at(-1)!.text, ""); assert.equal(openQuestions(clarified.tasks.at(-1)!).length, 1);
+	assert.throws(() => approveTask(clarified, clarified.tasks.at(-1)!.id), /open questions/);
+	const id = clarified.tasks.at(-1)!.id;
+	const answered = answerQuestions(clarified, id, { Q1: "Left" });
+	const drafted = writeTask(answered, id, { text: "Go left.", brief: "Done when: left works. Start from: flow. Checks: test." });
+	assert.equal(approved(approveTask(drafted, id).tasks.at(-1)!), true); assert.deepEqual(drafted.tasks.slice(0, 2), plan.tasks);
 	const closed = completeTask(plan, "2"), reopened = appendTasks(closed, [input]);
 	assert.equal(reopened.closed, undefined); assert.deepEqual(reopened.tasks.slice(0, 2), closed.tasks);
-	for (const tasks of [[], [input, { ...input, brief: " " }], [{ ...input, text: " " }], [{ ...input, name: " " }]]) assert.throws(() => appendTasks(plan, tasks), /at least one|needs a name, text/);
+	for (const tasks of [[], [{ ...input, name: " " }]]) assert.throws(() => appendTasks(plan, tasks), /at least one|needs a name/);
 	assert.deepEqual(plan, before);
 	const sparse = { ...plan, tasks: plan.tasks.map((task, i) => ({ ...task, id: i ? "9" : "1" })) };
 	assert.equal(appendTasks(sparse, [input]).tasks.at(-1)!.id, "10");

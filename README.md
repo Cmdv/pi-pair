@@ -181,13 +181,14 @@ implementation until explicit reopen and a fresh request; eligible learning
 remains available without reopening delivery. Work's former Closed state is now
 Finished, including existing saved workspace records; Plan closure is unchanged.
 
-For a used Plan, **Add task**, an explicit Work-conversation addition request
-(either driver), and the bound `pair_add_tasks` tool use one guarded coordinator.
-Complete additions are already approved by that request. More than one linked
-Work requires one **Cancel-first shared-impact confirmation**, including
-finished siblings; zero/one links use an inline explanation. Closed-Plan
-reopening is disclosed, without reopening Work. Existing tasks/goal and every
-Work remain unchanged; no added task starts, is selected or expands an old grant.
+On any Plan, **Add task** uses a guarded request to save unaccepted drafts with
+optional questions, outlines and briefs. Linked Works can also request additions
+explicitly through their Work conversation. Each draft can be clarified, refined
+and separately **Accepted**; **Create new work** waits for every Plan task to be
+accepted. A linked or closed Plan requires a **Cancel-first impact decision**
+before saving, listing all affected Works (including finished ones) and whether
+only the Plan reopens. Existing tasks/goal and every Work remain unchanged; no
+added task starts, is selected or expands an old implementation grant.
 Stale/cancelled/conflicting batches cannot retry themselves. See
 [Shared additions](docs/shared-append.md).
 

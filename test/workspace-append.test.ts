@@ -10,15 +10,25 @@ import { approved } from "../src/core/plans/plan.ts";
 import { fixture, task, scope, richEvidence } from "./workspace-fixtures.ts";
 import { toolAppend, payload, planToken, workToken, deferred, textOf } from "./fixtures/append.ts";
 
-test("zero linked Work needs an inline explanation, not reusable shared consent", async (t) => {
-	const f = await toolAppend(t, { shared: false, zero: true, closed: true }), before = f.store.inspect()!; await f.execute();
-	assert.equal(f.confirmations.length, 0); assert.match(f.notices.join("\n"), /Visible to 0 linked Work/); assert.match(f.notices.join("\n"), /reopens only the closed Plan/); assert.deepEqual(f.store.inspect()!.works, before.works);
+test("zero linked Work on a closed Plan requires cancellable reopen consent", async (t) => {
+	const f = await toolAppend(t, { shared: false, zero: true, closed: true }), before = f.store.inspect()!;
+	f.deny(); await assert.rejects(f.execute(), /cancelled or denied/); assert.deepEqual(f.store.inspect(), before);
+	assert.equal(f.confirmations.length, 1); assert.match(f.confirmations[0].title, /No linked Work is affected/); assert.match(f.confirmations[0].title, /reopens only the closed Plan/);
+	await assert.rejects(f.execute(), /unused|ended|fresh|cancelled/);
+});
+
+test("an open unused Plan rejects a second captured draft batch after the first commit", async (t) => {
+	const f = fixture(t); f.store.acquire(); const plan = (await f.store.createPlan({ title: "Fresh", goal: "Keep", tasks: [task("1")] })).value;
+	const before = f.store.inspect()!, first = freezeAppend(before, plan.id, plan.revision, { tasks: [{ name: "Second", questions: [{ q: "Which result?", options: ["A", "B"] }] }] }), stale = freezeAppend(before, plan.id, plan.revision, { tasks: [{ name: "Third" }] });
+	await f.store.appendPlan(first); const committed = f.store.inspect()!;
+	assert.equal(committed.plans[plan.id].tasks.length, 2); assert.equal(approved(committed.plans[plan.id].tasks[1]), false); assert.deepEqual(committed.works, before.works);
+	await assert.rejects(f.store.appendPlan(stale), /changed|revision/); assert.deepEqual(f.store.inspect(), committed);
 });
 
 test("all finished siblings count; Cancel is first and rendering cannot consume or repeat consent", async (t) => {
 	const f = await toolAppend(t), state = f.store.inspect()!, last = (await f.store.createWork({ title: "Another finished sibling", plan: planToken(state.plans[f.planId]) })).value;
 	await f.store.updateWork(workToken(last), { status: "finished" }); const before = f.store.inspect()!;
-	await f.execute(); assert.equal(f.confirmations.length, 1); assert.equal(f.confirmations[0].options.length, 2); assert.equal(f.confirmations[0].options[0], "Cancel additions"); assert.match(f.confirmations[0].title, /all 3 linked Work/); assert.match(f.confirmations[0].title, /Another finished sibling.*finished/); assert.match(f.confirmations[0].title, /Finished sibling.*finished/); assert.deepEqual(f.store.inspect()!.works, before.works);
+	await f.execute(); assert.equal(f.confirmations.length, 1); assert.equal(f.confirmations[0].options.length, 2); assert.equal(f.confirmations[0].options[0], "Cancel additions"); assert.match(f.confirmations[0].title, /3 linked Work/); assert.match(f.confirmations[0].title, /Another finished sibling.*finished/); assert.match(f.confirmations[0].title, /Finished sibling.*finished/); assert.deepEqual(f.store.inspect()!.works, before.works);
 });
 
 test("durable task cursor is used after a high draft ID was removed; prior approvals and answers stay byte-for-byte equal", async (t) => {
@@ -26,7 +36,7 @@ test("durable task cursor is used after a high draft ID was removed; prior appro
 	plan = (await f.store.editPlan(planToken(plan), { tasks: [plan.tasks[0]] })).value;
 	await f.store.createWork({ title: "Use", plan: planToken(plan) }); const before = f.store.inspect()!, batch = freezeAppend(before, plan.id, before.plans[plan.id].revision, payload());
 	assert.ok(Object.isFrozen(batch) && Object.isFrozen(batch.tasks) && Object.isFrozen(batch.tasks[0]) && Object.isFrozen(batch.linked));
-	await f.store.appendPlan(batch); const after = f.store.inspect()!, saved = after.plans[plan.id]; assert.deepEqual(saved.tasks.slice(1).map((x) => x.id), ["10", "11"]); assert.equal(saved.nextTaskId, 12); assert.deepEqual(saved.tasks[0], before.plans[plan.id].tasks[0]); assert.deepEqual(after.works, before.works); assert.ok(saved.tasks.every(approved));
+	await f.store.appendPlan(batch); const after = f.store.inspect()!, saved = after.plans[plan.id]; assert.deepEqual(saved.tasks.slice(1).map((x) => x.id), ["10", "11"]); assert.equal(saved.nextTaskId, 12); assert.deepEqual(saved.tasks[0], before.plans[plan.id].tasks[0]); assert.deepEqual(after.works, before.works); assert.ok(approved(saved.tasks[0])); assert.ok(saved.tasks.slice(1).every((task) => !approved(task)));
 });
 
 for (const point of ["before-temp", "after-temp", "before-replace", "after-replace", "projection"] as const) test(`coordinator publication failure at ${point} is truthful and ends the operation without duplicate retry`, async (t) => {

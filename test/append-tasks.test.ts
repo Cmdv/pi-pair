@@ -7,25 +7,25 @@ import { harness } from "./fixtures/shell.ts";
 import { task } from "./workspace-fixtures.ts";
 
 for (const route of ["plan", "chat", "tool"] as const) for (const driver of ["user", "model"] as const) for (const shared of [false, true]) for (const closed of [false, true]) {
-	test(`${route}/${driver}/${shared ? "shared" : "single"}/${closed ? "closed" : "open"}: one finalized batch changes only the canonical Plan`, async (t) => {
+	test(`${route}/${driver}/${shared ? "shared" : "single"}/${closed ? "closed" : "open"}: one draft batch changes only the canonical Plan`, async (t) => {
 		if (route === "tool") {
 			const f = await toolAppend(t, { driver, shared, closed }), before = f.store.inspect()!, captured = structuredClone(f.run.binding), scope = structuredClone(f.run.scope);
 			await f.shell.delivered(f.ctx, f.run); const result = await f.execute(); const after = f.store.inspect()!, plan = after.plans[f.planId];
 			assert.deepEqual(after.works, before.works); assert.deepEqual(plan.tasks.slice(0, 2), before.plans[f.planId].tasks); assert.equal(plan.goal, before.plans[f.planId].goal);
-			assert.equal(plan.tasks.length, 4); assert.ok(plan.tasks.slice(2).every(approved)); assert.equal(plan.closed, false); assert.equal(plan.revision, before.plans[f.planId].revision + 1);
+			assert.equal(plan.tasks.length, 4); assert.ok(plan.tasks.slice(2).every((task) => !approved(task))); assert.equal(plan.closed, false); assert.equal(plan.revision, before.plans[f.planId].revision + 1);
 			assert.deepEqual(f.run.binding, captured); assert.deepEqual(f.run.scope, scope); assert.equal(f.run.open, false); assert.equal(result.terminate, true);
-			assert.equal(f.confirmations.length, shared ? 1 : 0); if (shared) { assert.equal(f.confirmations[0].options[0], "Cancel additions"); assert.match(f.confirmations[0].title, /Finished sibling.*finished/); }
-			else assert.match(f.notices.join("\n"), /Visible to 1 linked Work/);
-			assert.match([...f.notices, ...f.confirmations.map((x) => x.title)].join("\n"), closed ? /reopens only the closed Plan/ : /No Work starts/);
+			assert.equal(f.confirmations.length, 1); assert.equal(f.confirmations[0].options[0], "Cancel additions");
+			assert.match(f.confirmations[0].title, shared ? /Finished sibling.*finished/ : /Visible immediately to 1 linked Work/);
+			assert.match(f.confirmations[0].title, closed ? /reopens only the closed Plan/ : /No Work starts/);
 			await assert.rejects(f.execute(payload(), "repeat"), /changed|ended|unused|fresh|cancelled/i); assert.equal(f.store.inspect()!.plans[f.planId].tasks.length, 4);
 		} else {
 			const e = await liveAppend(t, { driver, shared, closed }), { h } = e, before = h.snapshot(), running = e.begin(route);
-			if (shared) { const impact = await e.confirm(); assert.match(impact, /Finished sibling/); assert.match(impact, /finished/); assert.match(impact, /no work|No Work/); }
+			{ const impact = await e.confirm(); assert.match(impact, shared ? /Finished sibling/ : /Visible immediately to 1 linked Work/); assert.match(impact, /No Work starts/); }
 			await running; await h.turn(); assert.equal(h.result("append")?.isError, false, textOf(h.result("append")));
 			const plan = h.snapshot().plans[h.planId]; assert.deepEqual(h.snapshot().works, before.works); assert.deepEqual(plan.tasks.slice(0, 2), before.plans[h.planId].tasks); assert.equal(plan.goal, before.plans[h.planId].goal);
-			assert.deepEqual(plan.tasks.slice(2).map((x) => x.id), ["3", "4"]); assert.ok(plan.tasks.slice(2).every(approved)); assert.equal(plan.closed, false); assert.equal(plan.revision, before.plans[h.planId].revision + 1);
-			assert.equal(e.confirmations(), shared ? 1 : 0); assert.ok(h.state.tools.some((tools) => tools.includes("pair_add_tasks") && !tools.includes("pair_plan_write") && !tools.includes("write")));
-			assert.match(h.state.contracts[0], /single|entire finalized batch|Submit the entire/); assert.deepEqual(h.errors, []);
+			assert.deepEqual(plan.tasks.slice(2).map((x) => x.id), ["3", "4"]); assert.ok(plan.tasks.slice(2).every((task) => !approved(task))); assert.equal(plan.closed, false); assert.equal(plan.revision, before.plans[h.planId].revision + 1);
+			assert.equal(e.confirmations(), 1); assert.ok(h.state.tools.some((tools) => tools.includes("pair_add_tasks") && !tools.includes("pair_plan_write") && !tools.includes("write")));
+			assert.match(h.state.contracts[0], /explicit|proposed batch|Submit the/); assert.deepEqual(h.errors, []);
 		}
 	});
 }
@@ -35,7 +35,7 @@ for (const denial of ["deny", "cancel", "abort"] as const) test(`${denial} ends 
 	const running = e.begin("chat", [[call("append", "pair_add_tasks", payload())], [call("retry", "pair_add_tasks", payload()), call("rewrite", "pair_plan_write", { kind: "tasks", names: ["Bypass"] }), call("source", "write", { path: "a.txt", content: "no\n" })], []]);
 	await until(() => h.text().includes("? questions"));
 	if (denial === "deny") await e.confirm(false);
-	else if (denial === "cancel") { h.key("?"); h.key(KEY.esc); }
+	else if (denial === "cancel") { h.key("?"); h.key(KEY.esc); assert.deepEqual(h.snapshot(), before); h.key("?"); h.click("Skip questions", true); }
 	else await h.session.abort();
 	await running; await h.turn(); assert.deepEqual(h.snapshot(), before); assert.equal(h.read("a.txt"), "before\n");
 	for (const id of ["retry", "rewrite", "source"]) if (h.result(id)) assert.equal(h.result(id).isError, true);
@@ -73,9 +73,9 @@ for (const change of ["dirty", "cancel", "disconnect", "link", "revision", "owne
 });
 
 test("missing editor capability never becomes an editor-free append", async (t) => {
-	const e = await liveAppend(t, { editor: true, bufferState: false, shared: false }), before = e.h.snapshot(); await e.begin("chat"); await e.h.turn(); assert.equal(e.h.result("append")?.isError, true); assert.match(textOf(e.h.result("append")), /cannot report unsaved/); assert.deepEqual(e.h.snapshot(), before);
+	const e = await liveAppend(t, { editor: true, bufferState: false, shared: false }), before = e.h.snapshot(); const running = e.begin("chat"); await e.confirm(); await running; await e.h.turn(); assert.equal(e.h.result("append")?.isError, true); assert.match(textOf(e.h.result("append")), /cannot report unsaved/); assert.deepEqual(e.h.snapshot(), before);
 });
-for (const malformed of [{ tasks: [] }, { tasks: [{ ...added, id: "1" }] }, { tasks: [added], goal: "Replace" }, { tasks: [{ ...added, brief: " " }] }, { tasks: [added, { ...added, text: " " }] }, { tasks: [{ ...added, brief: "Incomplete" }] }]) test(`malformed finalized batch ends the operation before confirmation: ${JSON.stringify(malformed).slice(0, 65)}`, async (t) => {
+for (const malformed of [{ tasks: [] }, { tasks: [{ ...added, id: "1" }] }, { tasks: [added], goal: "Replace" }, { tasks: [{ ...added, name: " " }] }, { tasks: [{ name: "Question", questions: [{ q: " " }] }] }, { tasks: [{ name: "Question", questions: [{ q: "Pick", options: [" "] }] }] }]) test(`malformed draft batch ends the operation before confirmation: ${JSON.stringify(malformed).slice(0, 65)}`, async (t) => {
 	const e = await liveAppend(t), { h } = e, before = h.snapshot(); await e.begin("chat", [[call("bad", "pair_add_tasks", malformed)], [call("automatic", "pair_add_tasks", payload())], []]); await h.turn();
 	assert.equal(h.result("bad")?.isError, true); assert.ok(!h.text().includes("? questions")); assert.deepEqual(h.snapshot(), before); if (h.result("automatic")) assert.equal(h.result("automatic").isError, true); assert.deepEqual(h.errors, []);
 });
@@ -103,7 +103,35 @@ test("another Plan browses passively; only an explicit new session replaces the 
 	assert.equal(h.snapshot().plans[target].tasks.length, 1); assert.deepEqual(h.errors, []);
 });
 
-test("unused Plan keeps normal drafting and approval, never the used-Plan append exception", async (t) => {
-	const h = await harness(t, { place: "plan", approved: [] }), before = h.plan(); await h.say("Add approved tasks directly", [call("not-used", "pair_add_tasks", { tasks: [added] })], []); assert.equal(h.result("not-used")?.isError, true); assert.deepEqual(h.plan(), before);
-	h.click("Add task"); h.state.script = [[call("draft", "pair_plan_write", { kind: "tasks", names: ["Third"] })], []]; await h.session.prompt("Add a third draft"); await h.turn(); assert.equal(h.result("draft")?.isError, false); assert.equal(approved(h.plan().tasks[2]), false); assert.deepEqual(h.plan().tasks.slice(0, 2), before.tasks); assert.deepEqual(h.errors, []);
+test("closed unused Plan Add task asks before reopening only the Plan; cancellation saves nothing", async (t) => {
+	const h = await harness(t, { place: "plan" }); await h.edit((s) => s.setPlanClosed(planToken(h.snapshot().plans[h.planId]), true));
+	const before = h.snapshot(); h.key("m"); h.click("Add task", true);
+	h.state.script = [[call("declined", "pair_add_tasks", { tasks: [{ name: "Later" }] })], []]; h.key("Request a later draft"); h.key(KEY.enter);
+	await until(() => h.text().includes("? questions"), "closed Plan disclosure"); h.key("?"); assert.match(h.text(), /No linked Work is affected/); assert.match(h.text(), /This reopens only the closed/); assert.match(h.text(), /Plan; no Work reopens/);
+	h.key(KEY.enter); h.key(KEY.enter); await h.turn(); assert.equal(h.result("declined")?.isError, true); assert.deepEqual(h.snapshot(), before);
+	h.key("m"); h.click("Add task", true); h.state.script = [[call("saved", "pair_add_tasks", { tasks: [{ name: "Later" }] })], []]; h.key("Request a later draft"); h.key(KEY.enter);
+	await until(() => h.text().includes("? questions"), "fresh closed Plan disclosure"); h.key("?"); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
+	assert.ok(h.result("saved")); assert.notEqual(h.result("saved")?.isError, true); assert.equal(h.plan().tasks.length, 3); assert.notEqual(h.plan().closed, true); assert.equal(!!approved(h.plan().tasks[2]), false); assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);
+});
+
+test("used Plan owner adds a draft and Accepts it without changing the linked Work", async (t) => {
+	const h = await harness(t, { place: "plan" }); await h.edit((s) => s.createWork({ title: "Linked", plan: planToken(s.inspect()!.plans[h.planId]) }));
+	const before = h.snapshot(), earlier = before.plans[h.planId].tasks; h.click("Add task", true);
+	h.state.script = [[call("used-draft", "pair_add_tasks", { tasks: [added] })], []]; h.key("Add the third outcome"); h.key(KEY.enter);
+	await until(() => h.text().includes("? questions"), "one linked Work disclosure"); h.key("?"); assert.match(h.text(), /Linked.*open/); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
+	assert.notEqual(h.result("used-draft")?.isError, true); assert.deepEqual(h.plan().tasks.slice(0, 2), earlier); assert.equal(!!approved(h.plan().tasks[2]), false); assert.deepEqual(h.snapshot().works, before.works);
+	h.click("3  Third", true); const calls = h.state.contracts.length; h.key("a"); await until(() => approved(h.plan().tasks[2]), "shared draft accepted");
+	assert.equal(h.state.contracts.length, calls); assert.deepEqual(h.snapshot().works, before.works); assert.deepEqual(h.errors, []);
+});
+
+test("unused Plan Add task saves questions, waits for brief and Accept, then permits new Work", async (t) => {
+	const h = await harness(t, { place: "plan" }), before = h.plan(); await h.say("Add approved tasks directly", [call("not-used", "pair_add_tasks", { tasks: [added] })], []); assert.equal(h.result("not-used")?.isError, true); assert.deepEqual(h.plan(), before);
+	h.click("Add task", true); h.state.script = [[call("draft", "pair_add_tasks", { tasks: [{ name: "Third", questions: [{ q: "Which outcome?", options: ["One", "Two"] }] }] })], []]; h.key("Add a third draft"); h.key(KEY.enter); await h.turn();
+	assert.equal(h.result("draft")?.isError, false); assert.equal(approved(h.plan().tasks[2]), false); assert.equal(h.plan().tasks[2].questions.length, 1); assert.deepEqual(h.plan().tasks.slice(0, 2), before.tasks);
+	assert.equal(h.snapshot().works && Object.keys(h.snapshot().works).length, 0); assert.doesNotMatch(h.text(), /┆\s+Create new work/);
+	h.click("3  Third", true); h.state.script = [[]]; h.key("?"); h.click("One"); await until(() => h.plan().tasks[2].questions[0].answer === "One", "recorded draft answer"); await h.turn();
+	await h.say("Prepare this draft", [call("prepared", "pair_plan_write", { kind: "task", id: "3", text: "Third outcome is visible.", brief: "Done when: third outcome works. Start from: a.txt. Checks: test the outcome." })], []);
+	assert.equal(h.result("prepared")?.isError, false); assert.equal(approved(h.plan().tasks[2]), false); const count = h.state.contracts.length;
+	h.key("a"); await until(() => approved(h.plan().tasks[2]), "draft accepted"); assert.equal(h.state.contracts.length, count); assert.deepEqual(h.snapshot().works, {});
+	h.key(KEY.esc); assert.match(h.text(), /┆\s+Create new work/); assert.deepEqual(h.errors, []);
 });

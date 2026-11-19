@@ -101,15 +101,16 @@ export function addTasks(plan: Plan, names: string[], goal?: string): Plan {
 	return { ...plan, ...(goal !== undefined ? { goal: goal.trim() } : {}), tasks: [...plan.tasks, ...added] };
 }
 
-/** The append-only exception for a plan already in Work: save complete, approved tasks atomically. */
-export type AddedTask = { name: string; text: string; brief: string; research?: string };
+/** Save explicit additions as drafts, regardless of linked Work; only the user's later Accept approves them. */
+export type AddedTask = { name: string; text?: string; brief?: string; research?: string; questions?: { q: string; options?: string[] }[] };
 export function appendTasks(plan: Plan, tasks: AddedTask[]): Plan {
 	if (!tasks.length) throw new Error("Add at least one task.");
-	if (tasks.some((task) => !task.name.trim() || !task.text.trim() || !task.brief.trim())) throw new Error("Each added task needs a name, text and implementation brief.");
+	if (tasks.some((task) => !task.name.trim())) throw new Error("Each added task needs a name.");
 	let next = addTasks(plan, tasks.map((task) => task.name));
 	for (const [i, input] of tasks.entries()) {
 		const id = next.tasks[plan.tasks.length + i].id;
-		next = approveTask(writeTask(next, id, { name: input.name, text: input.text, brief: input.brief, research: input.research }), id);
+		if (input.text !== undefined || input.brief !== undefined || input.research !== undefined || input.questions !== undefined)
+			next = writeTask(next, id, { text: input.text, brief: input.brief, research: input.research, questions: input.questions });
 	}
 	return setClosed(next, false);
 }

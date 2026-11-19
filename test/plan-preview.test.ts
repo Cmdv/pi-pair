@@ -108,7 +108,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	const h = await harness(t), session = h.session, work = h.record();
 	await h.command(`/pair:start ${h.planId}`);
 	assert.match(h.text(), /Preview · Pi session unchanged/); assert.match(h.text(), /Plan in use/);
-	assert.match(h.text(), /Task revisions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
+	assert.match(h.text(), /Task revisions and draft additions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
 	assert.match(h.nativeDock(), /Choose session for Plan/);
 	assert.match(h.text(), /Create new work/);
 	h.click("More"); await h.pick("Delete plan");
@@ -130,7 +130,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 test("a used Plan browsed from unrelated Work does not offer additions without a linked owner", async (t) => {
 	const { h, plan } = await readyPreview(t), session = h.session, original = h.record();
 	await h.edit((storage) => storage.createWork({ title: "Elsewhere", plan: planToken(storage.inspect()!.plans[plan.id]) }));
-	assert.match(h.text(), /Plan in use/); assert.match(h.text(), /Additions require an active linked\s+Work/);
+	assert.match(h.text(), /Plan in use/); assert.match(h.text(), /draft additions are shared immediately with linked Works/);
 	assert.doesNotMatch(h.text(), /\bAdd task\b/);
 	h.state.editorText = "Unsent unrelated draft";
 	h.click("Create new work"); assert.match(h.text(), /New work · Profile/);
@@ -143,11 +143,11 @@ test("a used Plan browsed from unrelated Work does not offer additions without a
 test("an active used Plan invites shared revision, while a closed Plan does not promise editing", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	await h.edit((storage) => storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }));
-	h.key("]"); assert.match(h.text(), /Task revisions are shared immediately/); assert.match(h.text(), /Accept again/);
+	h.key("]"); assert.match(h.text(), /Task revisions and draft additions are shared immediately/); assert.match(h.text(), /Accept again/);
 	const plan = h.snapshot().plans[h.planId];
 	await h.edit((storage) => storage.setPlanClosed(planToken(plan), true));
 	assert.match(h.text(), /Plan closed/); assert.match(h.text(), /Plan in use/);
-	assert.match(h.text(), /Talk about the plan in Pi/); assert.match(h.text(), /closed Plans cannot be edited/);
+	assert.match(h.text(), /Talk about the plan in Pi/); assert.match(h.text(), /before editing; Add task can reopen only this Plan/);
 	assert.doesNotMatch(h.text(), /Edit plan/);
 	assert.equal(owner(h), h.planId); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

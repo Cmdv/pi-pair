@@ -26,8 +26,8 @@ function planNotice(c: Ctx): string[] {
 	const destination = preview ? !item.open ? "Submitting a prompt asks you to choose a Pi session, then opens Pi."
 		: "Submitting a Plan prompt asks you to choose a Pi session before discussion."
 		: !item.open ? "Prompts open Pi, not Plan drafting." : "";
-	const limits = !item.open ? "Reopen before drafting; closed Plans cannot be edited."
-		: item.used ? "Task revisions are shared immediately with linked Works; changed tasks need Accept again. Additions require an active linked Work."
+	const limits = !item.open ? "Reopen before editing; Add task can reopen only this Plan after confirmation."
+		: item.used ? "Task revisions and draft additions are shared immediately with linked Works; new tasks need Accept before Work can start them."
 		: preview ? "Browsing alone does not edit this Plan." : "";
 	const notice = [preview ? "Preview · Pi session unchanged" : "", lifecycle, destination, limits].filter(Boolean).join(" · ");
 	return notice ? wrap(c.p.fg("dim", notice), c.w - 2).map((line) => ` ${line}`) : [];
@@ -98,7 +98,6 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell, ctx } = c, entry = subjectOf(c)!, plan = planOf(c), sheet = new Sheet(), own = ownsView(c), talk = planTalk(c);
 	const lw = !own ? w : !talk ? w - FOLDED : w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, left = { ...c, w: lw };
 	const linked = entries(ctx.cwd).filter((item) => item.kind === "work" && item.planId === entry.id), outlining = !initialOutlineReady(plan);
-	const readOnly = readOnlyPlan(c);
 	const working = own && [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === entry.id && run.scope.step === "outline");
 	const recovery = shell.planningRecovery.get(ctx.cwd, entry.id);
 	const phase = waitingPlanAsk(c) && outlining ? "Waiting for your clarification before continuing the initial outline."
@@ -121,21 +120,19 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	const busy = workBusy(c) || shell.checking, create = "Create new work";
 	const addTask = () => {
 		const origin = shell.subject, generation = shell.generation, owner = shell.entry(ctx.cwd);
-		const originBinding = entry.used && owner ? shell.runtime(ctx.cwd).capture({ owner: owner.kind === "work" ? { kind: "work", workId: owner.id } : { kind: "plan", planId: owner.id }, operation: "progress" }) : undefined;
-		if (entry.used && owner?.planId !== entry.id) throw new Error("Open a linked Work for this Plan before requesting additions.");
-		if (entry.used && plan.closed) ctx.ui.notify("Adding complete tasks will disclose and reopen only this Plan, not any Work or implementation scope.", "info");
+		if (!owner || (owner.kind === "plan" ? owner.id !== entry.id : owner.planId !== entry.id)) throw new Error("Open this Plan or a linked Work before requesting additions.");
+		const originBinding = shell.runtime(ctx.cwd).capture({ owner: owner.kind === "work" ? { kind: "work", workId: owner.id } : { kind: "plan", planId: owner.id }, operation: "progress" });
 		nav.type("Add task", (text) => {
 			if (origin !== shell.subject || generation !== shell.generation) throw new Error("The originating session changed while preparing additions. Make a fresh explicit request.");
-			if (originBinding) shell.runtime(ctx.cwd).validate(originBinding);
-			if (entry.used) shell.dispatch(ctx, `Append only complete, approved additions for this explicit request. Preserve all existing Plan and Work state:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "append", appendRevision: plan.revision }, `Add task · ${text}`);
-			else shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
+			shell.runtime(ctx.cwd).validate(originBinding);
+			shell.dispatch(ctx, `Add only the requested tasks as drafts for later clarification and Accept. Preserve existing Plan and Work state:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "append", appendRevision: plan.revision }, `Add task · ${text}`);
 		});
 	};
 	const owner = shell.entry(ctx.cwd);
-	const canAdd = !outlining && (!readOnly && !entry.used || entry.used && owner?.kind === "work" && owner.planId === entry.id);
+	const canAdd = !outlining && (owner?.kind === "plan" && owner.id === entry.id || owner?.kind === "work" && owner.planId === entry.id);
 	const more = () => {
 		const options: [string, () => unknown][] = [["View plan file", () => nav.work("Show plan file")]];
-		// Used-Plan additions retain their separate, explicit reopen disclosure.
+		// Closed additions require an explicit disclosure before the guarded draft commit.
 		if (plan.closed && canAdd) options.push(["Add task", addTask]);
 		if (!plan.closed && !busy) options.push(["Close plan", () => nav.work("Close plan")]);
 		if (!busy) options.push(["Delete plan", () => nav.work("Delete plan")]);
@@ -161,7 +158,7 @@ const FOLDED = 3;
 /** What an empty conversation is for. */
 const EMPTY = (entry: { open: boolean; used?: boolean }, task?: Task) => {
 	const topic = task ? `task ${task.id}` : "the plan";
-	if (!entry.open) return `Talk about ${topic} in Pi. This Plan is closed; reopen it before drafting or editing tasks.`;
+	if (!entry.open) return `Talk about ${topic} in Pi. This Plan is closed; Add task can reopen only this Plan after confirmation.`;
 	if (entry.used) return `Talk about ${topic} here. Its definitions are shared with linked Works; only changed tasks need Accept again. Existing task IDs and order stay fixed.`;
 	return `Talk about ${topic} here. Pair can ${task ? "reword the task" : "add and reword tasks"}, ask you questions or look through the code to answer. It won't change your files.`;
 };
