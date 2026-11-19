@@ -426,7 +426,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_plan_write",
 		label: "Write plan",
-		description: "Save the goal/task names (kind tasks), or refine a task's outline, implementation brief, questions and research together (kind task, id). During the initial outline, save text and brief for every task, then mark the set ready (kind ready alone). Drafts are not accepted; the user accepts in Pair after review, without a model turn. Answers belong to the user. If a request about one task would change another, or a Plan-wide request would revise an existing task draft, explain the impact in the impact field; Pair shows the exact proposed change and asks before saving it. Never assume consent from a previous decision.",
+		description: "Save a new Plan's goal/task names (kind tasks), or refine a task's outline, implementation brief, questions and research together (kind task, id). A used open Plan allows edits to existing unfinished tasks and its goal, but not task additions/order changes; add complete tasks through a linked Work's guarded append flow. During the initial outline, save text and brief for every task, then mark the set ready (kind ready alone). Drafts are not accepted; the user accepts in Pair after review, without a model turn. Answers belong to the user. If a request about one task would change another, or a Plan-wide request would revise an existing task draft, explain the impact in the impact field; Pair shows the exact proposed change and affected Works and asks before saving it. Never assume consent from a previous decision.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task"), Type.Literal("ready")]),
 			goal: Type.Optional(Type.String()),
@@ -448,7 +448,8 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			if (!run.scope.subject || !store.entryOf(ctx.cwd, run.scope.subject)?.onPlan) throw new Error("There is no plan open.");
 			const subject = run.scope.subject, file = shell.file(ctx.cwd, subject);
 			const requireDraftPlan = () => {
-				if (store.entryOf(ctx.cwd, subject)?.kind !== "plan") throw new Error("This plan is in Work. Use pair_add_tasks to append new tasks; existing tasks cannot be rewritten.");
+				const entry = store.entryOf(ctx.cwd, subject);
+				if (entry?.kind !== "plan" || !entry.open) throw new Error("Open this Plan as the owning session and reopen it before editing definitions.");
 			};
 			requireDraftPlan();
 			if (params.kind !== "task" && params.impact !== undefined) throw new Error("Impact is only for a proposed change to another task.");
@@ -458,12 +459,16 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				await shell.requireSavedPlan(subject);
 				if (permissions.requireRun(ctx.cwd, id, "pair_plan_write") !== run) throw new Error("This plan request has ended.");
 				signal?.throwIfAborted(); requireDraftPlan();
-				const plan = shell.load(ctx.cwd, subject);
+				const plan = shell.load(ctx.cwd, subject), shared = !!store.planRecord(ctx.cwd, subject).usedAt;
+				const affected = () => Object.values(store.snapshot(ctx.cwd)?.works ?? {}).filter((work) => work.planId === subject).map((work) => `${work.title} (${work.status}, ${work.id})`);
 				if (plan.revision !== run.revision) throw new Error("The plan changed since this request began. Nothing was saved; ask the user to send the request again.");
 				if (plan.initialOutline === "drafting" && step !== "outline") throw new Error("The initial task set is not ready; continue outlining before task discussion or answers.");
 				let next = plan, said = "";
 				if (params.kind === "ready") { next = finishInitialOutline(plan); said = "Initial task set ready; task drafts can now be discussed and answered."; }
-				else if (params.kind === "tasks") { next = addTasks(plan, params.names ?? [], params.goal); said = "Saved the goal and task list."; }
+				else if (params.kind === "tasks") {
+					if (shared && params.names?.length) throw new Error("Shared Plan task additions need a linked Work's guarded append request; existing task IDs and order cannot change here.");
+					next = addTasks(plan, params.names ?? [], params.goal); said = shared ? "Saved the shared Plan goal." : "Saved the goal and task list.";
+				}
 				else {
 					if (!params.id) throw new Error("kind task needs an id.");
 					const read = run.planRead.get(params.id) ?? findTask(plan, params.id)?.text;
@@ -473,11 +478,12 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 					// A Plan-wide request has no focused task to treat as "the first"; ask before revising any existing draft.
 					// Newly added name-only tasks can still receive their first outline and brief in the same request.
 					const existing = !!(before.text.trim() || before.brief?.trim() || before.research?.trim() || before.questions.length);
-					const other = step !== "outline" && (focus ? params.id !== focus : existing && !run.planWritten.has(params.id));
+					// A shared Plan needs a new decision for each Plan-wide proposal, even when this run edited the task earlier.
+					const other = step !== "outline" && (focus ? params.id !== focus : existing && (shared || !run.planWritten.has(params.id)));
 					if (other) {
 						if (!params.impact?.trim()) throw new Error(`Explain the impact on task ${params.id} before asking the user to change its saved draft.`);
 						if (!ctx.hasUI) throw new Error("A decision about another task needs an interactive Pair question. Nothing was saved.");
-						const context = `${params.impact.trim()}\n\nTask ${params.id} · ${before.name} (${approved(before) ? "accepted" : "not accepted"})\nBefore:\n${taskText(before)}\n\nProposed:\n${taskText(after)}\n\n${approved(before) && !approved(after) ? "Its acceptance would be invalidated." : `Only task ${params.id} would be changed by this write.`}`;
+						const context = `${params.impact.trim()}\n\n${shared ? `Affected linked Works (${affected().length}): ${affected().join("; ")}. Revised definitions appear immediately; running and queued Work requests on the old Plan state stop.\n\n` : ""}Task ${params.id} · ${before.name} (${approved(before) ? "accepted" : "not accepted"})\nBefore:\n${taskText(before)}\n\nProposed:\n${taskText(after)}\n\n${approved(before) && !approved(after) ? "Its acceptance would be invalidated." : `Only task ${params.id} would be changed by this write.`}`;
 						const questions = [{ label: `Task ${params.id}`, question: `Apply this change to task ${params.id}?`, context, options: ["Apply this change", "Keep the task unchanged"] }];
 						const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
 						const answers = await shell.ask(ctx, questions, cancelled, focus ? "Change another task?" : "Change saved task?");
@@ -498,7 +504,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				if (params.kind === "task" && params.id) run.planWritten.add(params.id);
 				shell.changed();
 				if (params.kind === "ready") run.close();
-				return text(said + (saved.warning ? ` ${saved.warning}` : ""), { terminate: params.kind === "ready" });
+				return text(said + (shared && saved.receipt.value.revision !== plan.revision ? ` Revised definitions are visible to ${affected().length} linked Works: ${affected().join("; ")}. Stale Work requests have been stopped; unfinished changed tasks need Accept again.` : "") + (saved.warning ? ` ${saved.warning}` : ""), { terminate: params.kind === "ready" });
 			})();
 		},
 	});

@@ -381,7 +381,7 @@ export class Shell {
 	}
 	purposeFor(cwd: string, home: Home): Purpose {
 		const entry = this.entry(cwd); if (!entry || home.key === "talk") return "ordinary";
-		if (entry.kind === "plan") return entry.used || !entry.open ? "progress" : "plan";
+		if (entry.kind === "plan") return !entry.open ? "progress" : "plan";
 		// Asking about a card is discussion; an existing Work-level path keeps its shared teaching entry too.
 		const work = store.workRecord(cwd, entry.id), context = work.contexts[work.selectedContextId];
 		if (home.place === "learn" || home.card || this.settings(cwd).learning !== "off" && (context.focus === "learn" || !store.contextTask(context) && !!context.path)) return "guide";
@@ -462,6 +462,7 @@ export class Shell {
 		if (!binding || !snapshot || binding.owner.kind !== "plan" || binding.operation !== "plan-draft") return;
 		const plan = store.snapshot(binding.canonicalRoot)?.plans[snapshot.planId];
 		if (!plan) return;
+		if (plan.usedAt && plan.revision !== snapshot.revision) return "This shared Plan changed while the request waited. Review its current definitions and send a fresh request.";
 		if (snapshot.taskId && !plan.tasks.some((task) => task.id === snapshot.taskId && taskHash(task) === snapshot.taskHash)) return `Task ${snapshot.taskId} changed while this request waited. Read it again and send the request again.`;
 		snapshot.revision = plan.revision; run.revision = plan.revision;
 	}

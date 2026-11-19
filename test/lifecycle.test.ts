@@ -5,6 +5,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ARM_MS } from "../src/permissions/prompt.ts";
 import { PAIR_TOOLS } from "../src/permissions/authority.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
+import { savePlan } from "../src/app/workspace/commands.ts";
+import { approveTask, writeTask } from "../src/core/plans/plan.ts";
 
 const reviewPolicy = { permission: { "*": "allow" as const }, reviewEdits: true };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -99,6 +101,36 @@ test("/pair:stop cancels pending diff approval, drops queued work and cannot rep
 	await h.command("/pair:start"); await h.turn();
 	assert.equal(h.state.tools.length, calls, "starting Pair does not replay cancelled work");
 	assert.doesNotMatch(h.text(), /queued/); assert.deepEqual(h.errors, []);
+});
+
+test("a committed shared Plan revision revokes running and queued Work turns; only a fresh request can resume", async (t) => {
+	const h = await harness(t), first = h.plan(), before = h.record();
+	const held = h.block("release", [call("stale-write", "write", { path: "a.txt", content: "must not run\n" })]);
+	h.state.script = [held.step]; const running = h.session.prompt("Implement the original task"); await held.entered;
+	await h.session.prompt("Queued follow-up", { streamingBehavior: "steer" });
+	await until(() => h.text().includes("queued Queued follow-up"), "queued Work turn");
+	await savePlan(h.cwd, h.planId, writeTask(first, "1", { text: "Revised task for every Work." }), first.revision);
+	assert.equal(h.plan().tasks[0].text, "Revised task for every Work.");
+	assert.equal(h.record().selectedContextId, before.selectedContextId); assert.equal(h.record().status, before.status);
+	held.release(); await running; await h.turn();
+	assert.equal(h.read("a.txt"), "before\n");
+	assert.equal(h.result("stale-write")?.isError, true);
+	assert.ok(h.state.contracts.every((contract) => !contract.includes("Queued follow-up")), JSON.stringify(h.state.contracts.map((contract) => contract.slice(-900))));
+	assert.match(h.text(), /Accept its outline and brief before starting/);
+	h.key(KEY.esc);
+	const revised = h.plan(); await savePlan(h.cwd, h.planId, approveTask(revised, "1"), revised.revision);
+	await h.turn(); if (h.text().includes("Pair error")) h.key(KEY.esc);
+	assert.doesNotMatch(h.text(), /Pair error|Not sent/);
+	const settled = h.state.contracts.length; await h.say("Fresh request about the revised task");
+	assert.equal(h.state.contracts.length, settled + 1, "a newly captured Work request uses the current shared definition");
+	let fresh = "Fresh request about the revised task";
+	if (h.text().includes("Not sent")) { // A late stale-queue notice can interrupt input; it never resends it.
+		assert.match(h.text(), /This request is stopped or cancelled/);
+		h.key(KEY.esc); await h.turn(); fresh = "Retry fresh request about the revised task"; await h.say(fresh);
+	}
+	const delivered = h.text().slice(h.text().indexOf(fresh));
+	assert.match(delivered, /Finished/); assert.doesNotMatch(delivered, /Not sent/);
+	assert.equal(h.record().selectedContextId, before.selectedContextId); assert.deepEqual(h.errors, []);
 });
 
 test("a previously approved call cannot fall through to native execution when Pair stops before execute", async (t) => {

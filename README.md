@@ -72,9 +72,12 @@ Work, not a separate item type or creation door.
 
 A **Plan** owns its goal, canonical tasks, research, implementation briefs,
 approval hashes, explicit task acceptance and open/closed state. Creating a Plan
-opens it and has Pair outline its tasks; it does not create Work. Task text approval generates its implementation brief;
-research and brief expand independently. Answers, research and draft Waves alone
-are not approval. First use makes existing definitions read-only permanently.
+opens it and has Pair outline its tasks; it does not create Work. Task outlines and
+implementation briefs are drafted together and reviewed before **Accept**.
+Answers, research and draft text alone are not approval. A used open Plan can be
+revised for all its linked Works: existing task IDs and order, recorded answers,
+completed tasks and Work-local history remain intact. Changed accepted tasks need
+**Accept** again; stale Work requests stop and require a fresh request.
 
 A **Work** item owns its title, intent, profile, learning goals, lifecycle,
 contexts, dialogue, cards, evidence and session provenance. It can be standalone

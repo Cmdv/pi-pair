@@ -26,6 +26,20 @@ test("a task write touches only that task; paragraphs a rewrite changed are mark
 	assert.equal(kept.fresh, undefined, "and never become marks of their own");
 });
 
+test("revising one accepted task keeps recorded answers, sibling acceptance and the prior approval hash until review", () => {
+	const accepted = approveTask(writeTask(ready(), "2", { text: "A separate outcome.", brief: "Check the other task." }), "2");
+	const first = findTask(accepted, "1")!, sibling = findTask(accepted, "2")!;
+	const revised = writeTask(accepted, "1", { text: "A revised shared outcome." });
+	assert.deepEqual(findTask(revised, "1")!.questions, first.questions);
+	assert.equal(findTask(revised, "1")!.approved, first.approved, "do not erase the earlier acceptance record");
+	assert.equal(approved(findTask(revised, "1")!), false);
+	assert.deepEqual(findTask(revised, "2"), sibling); assert.equal(approved(sibling), true);
+	assert.equal(workable(revised), false, "a new Work needs the revised task accepted");
+	const reviewed = approveTask(revised, "1");
+	assert.equal(approved(findTask(reviewed, "1")!), true); assert.deepEqual(findTask(reviewed, "2"), sibling);
+	assert.equal(workable(reviewed), true); assert.equal(reviewed.closed, undefined);
+});
+
 test("a model rewrite refreshes open questions but cannot replace, drop or renumber recorded answers", () => {
 	let plan = answerQuestions(drafted(), "1", { Q1: "the user's answer" });
 	plan = writeTask(plan, "1", { text: "Refined.", questions: [{ q: "Which way?", options: ["different"] }, { q: "Which size?", options: ["tiny"] }, { q: "A new decision?" }] });

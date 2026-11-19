@@ -397,7 +397,7 @@ export class WorkspaceStore {
 			return plan;
 		});
 	}
-	/** Draft definitions only. Shared append uses its separate guarded delta. */
+	/** Definition edits for open Plans, including shared Plans. Additions/order have separate guarded flows. */
 	editPlan(token: PlanToken, changes: { title?: string; goal?: string; tasks?: Task[]; initialOutline?: Plan["initialOutline"] }): Promise<Commit<PlanRecord>> {
 		const captured = clone(token), frozen = clone(changes);
 		return this.mutate((state) => {
@@ -406,7 +406,20 @@ export class WorkspaceStore {
 			if (frozen.initialOutline === "drafting" && plan.initialOutline !== "drafting") throw new Error("The initial task set cannot return to drafting.");
 			if (plan.initialOutline === "drafting" && frozen.initialOutline === "ready" && (!(frozen.tasks ?? plan.tasks).length || (frozen.tasks ?? plan.tasks).some((task) => !task.text.trim()))) throw new Error("Save every initial task draft before marking the set ready.");
 			if (plan.initialOutline === "drafting" && frozen.tasks?.some((task) => task.approved || task.done || task.questions.some((question) => question.answer !== undefined))) throw new Error("Initial tasks cannot be approved or answered before the set is ready.");
-			if (plan.usedAt && (frozen.goal !== undefined && frozen.goal !== plan.goal || frozen.tasks !== undefined && !isDeepStrictEqual(frozen.tasks, plan.tasks))) throw new Error("Used Plan definitions are read-only; additions require the guarded append operation.");
+			if (plan.closed && (frozen.goal !== undefined && frozen.goal !== plan.goal || frozen.tasks !== undefined && !isDeepStrictEqual(frozen.tasks, plan.tasks))) throw new Error("Reopen the Plan before editing its definitions.");
+			if (plan.usedAt && frozen.tasks) {
+				if (frozen.tasks.length !== plan.tasks.length || frozen.tasks.some((task, i) => task.id !== plan.tasks[i].id)) throw new Error("Shared Plan task IDs and order must stay fixed; additions use the guarded append operation.");
+				for (const [i, task] of frozen.tasks.entries()) {
+					const old = plan.tasks[i];
+					if (old.done && !isDeepStrictEqual(task, old)) throw new Error(`Completed task ${old.id} cannot be changed without explicitly reopening it.`);
+					if (task.done !== old.done) throw new Error(`Task ${old.id} completion cannot be changed through a definition edit.`);
+					if (task.approved !== old.approved) {
+						const { approved: _before, fresh: _oldFresh, added: _oldAdded, ...oldBody } = old;
+						const { approved: _after, fresh: _newFresh, added: _newAdded, ...newBody } = task;
+						if (!task.approved || !approved(task) || !isDeepStrictEqual(oldBody, newBody)) throw new Error(`Task ${old.id} acceptance cannot be rewritten by a definition edit.`);
+					}
+				}
+			}
 			if (frozen.tasks) {
 				for (const old of plan.tasks) {
 					const task = frozen.tasks.find((task) => task.id === old.id);

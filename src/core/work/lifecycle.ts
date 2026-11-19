@@ -47,7 +47,7 @@ export function checkBinding(state: AuthorityState | undefined, binding: Request
 		const owned = state.plans[binding.owner.planId];
 		if (!owned) stale("The owning Plan was deleted.");
 		if (binding.operation !== "plan-draft" && binding.operation !== "progress" && binding.operation !== "append") stale("Plan ownership never grants Work implementation or learning authority.");
-		if (binding.operation === "plan-draft" && (owned.usedAt || owned.closed)) stale("Used or closed Plan definitions are read-only; make an explicit append request.");
+		if (binding.operation === "plan-draft" && owned.closed) stale("The Plan is closed; reopen it before changing definitions.");
 		return;
 	}
 	const work = state.works[binding.owner.workId], context = work?.contexts[binding.contextId!];

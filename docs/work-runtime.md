@@ -27,8 +27,9 @@ by another route proposal. A Work with this task source cannot also link a Plan.
 Creating a Plan creates no Work; it opens the Plan and sends its outline request,
 since the form already says what to work on. Creating Work, opening a task,
 browsing a Plan or restoring history sends no model turn. A new explicit prompt/start/continue
-captures fresh eligibility. Used Plan definitions are read-only even though the
-record remains a Plan. The narrow shared-append exception uses one frozen-batch
+captures fresh eligibility. An open used Plan can revise existing task definitions;
+the new revision is immediately shared, and older bound Work requests stop rather
+than acquiring authority from the update. Adding tasks uses a separate frozen-batch
 coordinator across Plan actions, explicit Work requests and the underlying tool.
 It never refreshes an older implementation grant.
 

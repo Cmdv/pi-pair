@@ -525,8 +525,12 @@ hides only its pending conversation copy and has one title; the saved question a
 answer remain in history. The Activity feed closes while an answer is pending.
 Earlier turns' explanations do not suppress a later question-first dialog.
 
-A first link permanently makes existing Plan definitions read-only. Linked Work
-rows and **Create new work** reuse the normal setup with an independent
+A used open Plan can revise its existing task definitions for every linked Work.
+The Plan names the affected Works; a different task needs a disclosed impact and
+an explicit decision before it changes. Recorded answers, IDs and order, completed
+tasks and Work-local history stay intact. Only changed accepted tasks need
+**Accept** again; running or queued requests bound to the old Plan revision stop.
+Linked Work rows and **Create new work** reuse the normal setup with an independent
 profile, whether first or additional. That action is not implementation and consumes no Plan.
 
 Used Plan **Add task**, an explicit Work-conversation addition request (either

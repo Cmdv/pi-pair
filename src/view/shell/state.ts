@@ -124,7 +124,7 @@ export const subjectOf = (c: Pick<Ctx, "s" | "ctx" | "shell">) => {
 };
 export const ownsView = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const item = subjectOf(c), route = routeOf(c), shell = actualShell(c.shell); return !foreignWork(c) && !!item && item.id === shell.subject && !c.s.browseTask && (route?.kind !== "work" || snapshot(c.ctx.cwd)?.works[item.id]?.selectedContextId === route.contextId); };
 export const planOf = (c: Ctx) => { const item = subjectOf(c); if (!item?.planId) throw new Error("Choose an existing Plan."); return loadPlan(c.ctx.cwd, item.planId); };
-export const readOnlyPlan = (c: Ctx) => { const item = subjectOf(c); return !ownsView(c) || item?.kind !== "plan" || !!item.used || !item.open; };
+export const readOnlyPlan = (c: Ctx) => { const item = subjectOf(c); return !ownsView(c) || item?.kind !== "plan" || !item.open; };
 export const fits = (place: Place, item: Entry) => place === "plan" ? item.kind === "plan" : place === "work" ? item.kind === "work" : place === "learn" ? item.kind === "work" : false;
 export const showsItem = (c: Ctx, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(place, item) && !c.s.listing[place]; };
 export const hasTaskWorkflow = (c: Pick<Ctx, "s" | "ctx" | "shell">) => {

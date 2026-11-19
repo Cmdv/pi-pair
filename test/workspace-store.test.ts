@@ -105,10 +105,44 @@ test("canonical revisions reject stale writes without overwriting or automatic r
 	assert.equal(changed.value.tasks[0].approved, plan.tasks[0].approved); assert.equal(taskHash(changed.value.tasks[0]), taskHash(plan.tasks[0]));
 	await assert.rejects(store.setPlanClosed(captured, true), StaleWorkspaceWrite);
 	await assert.rejects(store.detachWork(workToken(first), captured), StaleWorkspaceWrite);
-	await assert.rejects(store.editPlan(planToken(changed.value), { goal: "Replace used goal" }), /Used Plan/);
-	await assert.rejects(store.editPlan(planToken(changed.value), { tasks: [...plan.tasks, task("2")] }), /guarded append operation/);
 	assert.equal(readFileSync(store.stateFile, "utf8"), before);
+	const revised = await store.editPlan(planToken(changed.value), { goal: "A shared goal" });
+	assert.equal(revised.value.goal, "A shared goal");
+	const shared = readFileSync(store.stateFile, "utf8");
+	await assert.rejects(store.editPlan(planToken(revised.value), { tasks: [...plan.tasks, task("2")] }), /IDs and order/);
+	assert.equal(readFileSync(store.stateFile, "utf8"), shared);
 	assert.deepEqual(store.inspect()!.works[second.id], second);
+});
+
+test("used Plan task revisions preserve shared identities, answers, accepted history and independent Work delivery", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	const plan = (await store.createPlan({ title: "Shared", goal: "Two outcomes", tasks: [task("1"), task("2")] })).value;
+	const first = (await store.createWork({ title: "Active", plan: planToken(plan) })).value;
+	const second = (await store.createWork({ title: "Paused", plan: planToken(store.inspect()!.plans[plan.id]) })).value;
+	const third = (await store.createWork({ title: "Finished", plan: planToken(store.inspect()!.plans[plan.id]) })).value;
+	await store.updateWork(workToken(second), { status: "paused" });
+	await store.updateWork(workToken(third), { status: "finished" });
+	const original = store.inspect()!, before = original.plans[plan.id], works = structuredClone(original.works);
+	const changed = { ...before.tasks[0], text: "A revised shared outcome." };
+	const revised = (await store.editPlan(planToken(before), { tasks: [changed, before.tasks[1]] })).value;
+	assert.deepEqual(revised.tasks.map((item) => item.id), ["1", "2"]);
+	assert.equal(revised.tasks[0].approved, before.tasks[0].approved);
+	assert.equal(approved(revised.tasks[0]), false);
+	assert.deepEqual(revised.tasks[0].questions, before.tasks[0].questions);
+	assert.deepEqual(revised.tasks[1], before.tasks[1]); assert.equal(approved(revised.tasks[1]), true);
+	assert.deepEqual(store.inspect()!.works, works, "no Work selection, status or delivery record was rewritten");
+	for (const [label, tasks] of [
+		["removed", [revised.tasks[0]]], ["reordered", [...revised.tasks].reverse()],
+		["reused", [{ ...revised.tasks[0], id: "3" }, revised.tasks[1]]],
+	] as const) await assert.rejects(store.editPlan(planToken(revised), { tasks: [...tasks] }), /IDs and order/, label);
+	await assert.rejects(store.editPlan(planToken(revised), { tasks: [{ ...revised.tasks[0], questions: [] }, revised.tasks[1]] }), /Recorded user answers/);
+	await assert.rejects(store.editPlan(planToken(revised), { tasks: [{ ...revised.tasks[0], approved: "" }, revised.tasks[1]] }), /acceptance cannot be rewritten/);
+	const accepted = { ...revised.tasks[0], approved: taskHash(revised.tasks[0]) };
+	const approvedPlan = (await store.editPlan(planToken(revised), { tasks: [accepted, revised.tasks[1]] })).value;
+	assert.equal(approved(approvedPlan.tasks[0]), true);
+	const done = (await store.setTaskDone(planToken(approvedPlan), "2", true)).value;
+	await assert.rejects(store.editPlan(planToken(done), { tasks: [done.tasks[0], { ...done.tasks[1], text: "Undone by edit" }] }), /Completed task 2/);
+	assert.deepEqual(store.inspect()!.works, works);
 });
 
 test("JS callers cannot smuggle relationship or approval-latch changes through ordinary edit deltas", async (t) => {

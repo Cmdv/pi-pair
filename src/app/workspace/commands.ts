@@ -5,6 +5,7 @@ import type { Plan } from "../../core/plans/plan.ts";
 import type { Goal } from "../../core/storage/model.ts";
 import type { WorkspaceStore, PlanToken } from "../../core/storage/workspace-store.ts";
 import { activeProject, repository } from "./connection.ts";
+import { WorkspaceRuntime } from "../workspace-runtime.ts";
 import type { SessionOwner, SessionReference } from "../../core/storage/global/sessions.ts";
 import { entryOf, loadPlan, planRecord, snapshot } from "./queries.ts";
 
@@ -24,5 +25,9 @@ export async function saveDefaults(cwd: string, settings: Settings) { const stat
 export async function savePlan(cwd: string, id: string, plan: Plan, revision: number, guard = () => {}) {
 	const record = planRecord(cwd, id); if (record.revision !== revision) throw new Error("The captured Plan revision changed; request again.");
 	const store = repository(cwd, guard); store.acquire();
-	try { const receipt = await store.editPlan({ planId: record.id, revision }, { title: plan.title, goal: plan.goal, tasks: plan.tasks, ...(plan.initialOutline ? { initialOutline: plan.initialOutline } : {}) }); return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") }; } finally { await store.release(); }
+	try {
+		const receipt = await store.editPlan({ planId: record.id, revision }, { title: plan.title, goal: plan.goal, tasks: plan.tasks, ...(plan.initialOutline ? { initialOutline: plan.initialOutline } : {}) });
+		if (record.usedAt && receipt.value.revision !== revision) new WorkspaceRuntime(cwd).cancelLinkedWork(id);
+		return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") };
+	} finally { await store.release(); }
 }

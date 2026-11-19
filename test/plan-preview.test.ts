@@ -108,7 +108,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	const h = await harness(t), session = h.session, work = h.record();
 	await h.command(`/pair:start ${h.planId}`);
 	assert.match(h.text(), /Preview · Pi session unchanged/); assert.match(h.text(), /Plan in use/);
-	assert.match(h.text(), /Existing task definitions are read-only/);
+	assert.match(h.text(), /Task revisions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
 	assert.match(h.nativeDock(), /Choose session for Plan/);
 	assert.match(h.text(), /Create new work/);
 	h.click("More"); await h.pick("Delete plan");
@@ -120,7 +120,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	h.click("Reopen plan"); await h.turn(); assert.equal(h.snapshot().plans[h.planId].closed, false);
 	const sending = h.session.prompt("Discuss the linked Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit used-Plan session choice");
-	assert.match(h.text(), /This Plan is in use/); assert.match(h.text(), /existing task definitions are/); assert.match(h.text(), /read-only/);
+	assert.match(h.text(), /Edit Flow/); assert.match(h.text(), /definitions are shared with linked Works/);
 	await h.pick("Cancel"); await sending; await h.turn();
 	assert.equal(h.state.editorText, "Discuss the linked Plan");
 	assert.deepEqual(h.record(), work); assert.equal(h.session, session); assert.equal(owner(h), h.workId);
@@ -130,7 +130,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 test("a used Plan browsed from unrelated Work does not offer additions without a linked owner", async (t) => {
 	const { h, plan } = await readyPreview(t), session = h.session, original = h.record();
 	await h.edit((storage) => storage.createWork({ title: "Elsewhere", plan: planToken(storage.inspect()!.plans[plan.id]) }));
-	assert.match(h.text(), /Plan in use/); assert.match(h.text(), /additions require an active linked Work/);
+	assert.match(h.text(), /Plan in use/); assert.match(h.text(), /Additions require an active linked\s+Work/);
 	assert.doesNotMatch(h.text(), /\bAdd task\b/);
 	h.state.editorText = "Unsent unrelated draft";
 	h.click("Create new work"); assert.match(h.text(), /New work · Profile/);
@@ -140,15 +140,15 @@ test("a used Plan browsed from unrelated Work does not offer additions without a
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("an active Plan's used and closed discussion copy does not promise draft editing", async (t) => {
+test("an active used Plan invites shared revision, while a closed Plan does not promise editing", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	await h.edit((storage) => storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }));
-	h.key("]"); assert.match(h.text(), /existing task definitions cannot be/); assert.match(h.text(), /edited in ordinary discussion/);
+	h.key("]"); assert.match(h.text(), /Task revisions are shared immediately/); assert.match(h.text(), /Accept again/);
 	const plan = h.snapshot().plans[h.planId];
 	await h.edit((storage) => storage.setPlanClosed(planToken(plan), true));
 	assert.match(h.text(), /Plan closed/); assert.match(h.text(), /Plan in use/);
-	assert.match(h.text(), /Talk about the plan in Pi/); assert.match(h.text(), /closed and in use/);
-	assert.match(h.text(), /reopen it for linked/); assert.match(h.text(), /additions from Work/); assert.match(h.text(), /definitions remain read-only/);
+	assert.match(h.text(), /Talk about the plan in Pi/); assert.match(h.text(), /closed Plans cannot be edited/);
+	assert.doesNotMatch(h.text(), /Edit plan/);
 	assert.equal(owner(h), h.planId); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 

@@ -40,7 +40,7 @@ Decision IDs link this table to the acceptance matrix in section 10.
 | ID | Invariant | Authoritative record | Allowed action | Invalidation / failure |
 | --- | --- | --- | --- | --- |
 | D01 | Plan and Work identities are independent and stable. One Work has zero or one Plan; a Plan has many Work items. | Workspace's Plan and Work maps; `Work.planId` is the sole live relationship. | Explicitly create a Plan or Work, link an eligible unlinked Work, or detach. | Reject duplicate IDs, missing live references and stale link operations. Never infer identity or authority from a title, prefix, directory or entry kind. |
-| D02 | Task definitions, questions/answers, research, briefs, approvals and user acceptance are canonical. | `Plan.tasks`, approval hashes and durable `usedAt` latch. | Draft and approve before use; explicitly accept/reopen tasks; narrowly append complete approved additions after use. | Browsing a used Plan cannot rewrite its goal or existing task definitions. Detaching/deleting its last Work does not unlock them. |
+| D02 | Task definitions, questions/answers, research, briefs, approvals and user acceptance are canonical. | `Plan.tasks`, approval hashes and durable `usedAt` latch. | Draft and accept tasks before use; revise an open shared Plan with disclosed impact, or narrowly append complete additions. | Existing shared task IDs/order, recorded answers, completed tasks and prior acceptance survive; changed accepted tasks need Accept again. Detaching/deleting the last Work does not remove shared-edit guards. |
 | D03 | Selection, participation, progress and evidence are Work-local. | Work contexts, selection, history, cards, paths and evidence. | Select a context passively; explicitly begin implementation or learning. | Sharing a task never shares a path, answer, source proof, grant or local completion. New tasks are available, not assigned. |
 | D04 | Creation, browsing and restoration are passive. | Saved display provenance; ephemeral activation and request registry. | Save setup, view details, activate Pair, then explicitly begin/continue the requested activity. | No unsolicited model turn, automatic task start, restored queue or restored execution grant. Activation alone grants no implementation rights. |
 | D05 | One commit has one authoritative publication point within a single writer. | Versioned workspace envelope; process-owned writer lease and in-process queue. | Acquire the lease before mutable authority, then apply a validated operation delta and atomically replace the envelope. | Stale/invalid operations publish nothing. Corruption, unknown versions, unsafe paths or an occupied writer lease fail clearly; no silent reset or last-write-wins overwrite. |
@@ -305,18 +305,24 @@ current single-file helper already coordinates writers or multiple files.
   an existing live link requires detach, then link; historical contexts do not
   silently rebind even to the same former Plan.
 
-`usedAt` makes the used Plan's goal and existing task definitions read-only outside
-explicit canonical acceptance/reopening and the append-only exception. Renaming a
-Plan is a display operation, not permission to rewrite its goal/tasks. Approval
-hashing keeps the current content basis: task name, normalized paragraphs,
-question IDs/text/answers, brief and optional research. Work/profile/relationship
-metadata, IDs, acceptance and closure are not added to that hash. Appending must
-not recompute or replace old tasks' recorded approvals. Task acceptance requires a
-current valid approval and an explicit user action; it is allowed after delivery
-while the Plan is closed, without reopening implementation. Reopening a task, in
-contrast, requires the Plan already open. Approval requires a complete brief and
-no unanswered questions. Only actual user actions supply recorded answers; the
-model may refine open questions but cannot overwrite an answered question/answer.
+`usedAt` keeps the Plan shared after its first link. Existing task definitions
+and the goal can be revised while the Plan is open, with affected Works disclosed;
+changing a different task requires an explicit impact decision. Existing task IDs
+and order, completed tasks, recorded answers and Work-local paths/delivery stay
+unchanged. A revised definition is immediately visible to linked Works, but it
+invalidates only the changed task's acceptance hash. Running or queued Work
+requests bound to the old revision stop; a later revision cannot restore their
+authority. Renaming a Plan is a display operation. Approval hashing keeps the
+current content basis: task name, normalized paragraphs, question IDs/text/answers,
+brief and optional research. Work/profile/relationship metadata, IDs, acceptance
+and closure are not added to that hash. Appending must not recompute or replace
+old tasks' recorded approvals. Task acceptance requires a current valid approval
+and an explicit user action; it does not reopen implementation or undo earlier
+delivery. A closed Plan must be reopened before further definition edits or Accept;
+reopening a completed task also requires the Plan open. Approval requires a
+complete brief and no unanswered questions. Only actual user actions supply
+recorded answers; the model may refine open questions but cannot overwrite an
+answered question/answer.
 
 ### Independent transitions
 
@@ -649,7 +655,7 @@ observed live evidence, including unavailable checks and blockers.
 | --- | --- | --- | --- | --- |
 | C01 Fresh identity | D01, D03 | Plan alone, two linked Work records and standalone Work; independent titles/profiles/contexts. One canonical task collection. | Same task ID in siblings transfers no authority/evidence; invalid cross-references refused. | 2, 3 |
 | C02 Atomic publication | D05 | Inject failure before/at/after replacement on create/link/detach/append; old or complete new envelope, no half-link/index. Projection warning after commit. History-only updates do not stale a valid owning request. | Lease precedes source effects, not just JSON saves; record/epoch preconditions prevent stale overwrite without unrelated-work conflicts. Corrupt/unknown/symlink targets fail closed; no auto reset/lock theft. | 2, 3 |
-| C03 Used Plan | D02 | First link sets permanent latch; after all detaches/deletes goal/tasks remain used/read-only. Research/brief/hash content survives. | Plan kind/browsing cannot grant ordinary task rewrites; task acceptance distinct. | 2, 3 |
+| C03 Used Plan | D02 | First link keeps the Plan shared after detaches/deletes; existing IDs/order, answers, completed tasks, approvals and Work history survive a bounded revision. | Open shared edits disclose affected Works; cross-task edits need a decision; stale Work requests stop, and only changed accepted tasks need Accept again. Additions use their separate guarded flow. | 2, 3 |
 | C04 Passive restore/start | D04, D14 | Setup/selection/view/reload preserves display/history; no generated turn. | Empty live registry/queue/read grants after restore; activation still needs explicit Begin. | 3, 4, 6 |
 | C05 Participation | D03, D06 | Selecting task/learning does not assign implementation; append creates availability only. | Begin binds one Work/context/operation; no automatic pickup/queue/scope expansion. | 3, 7 |
 | C06 Stale delivery/waits | D05, D06 | Hold delivery/editor/dialog while owner/link/profile/selection/Plan changes; useful saved state remains. Race control transitions against effect admission in both orders, and two sibling source-mutation admissions. | Refuse old grants before effects and settlement; executing effects block revocation until drained, with no partial control save. No rebase or sibling write; reopen cannot revive. | 3, 4, 5, 7 |

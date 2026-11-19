@@ -155,12 +155,59 @@ test("close confirmation compares current linked impact rather than only the Pla
 	await assert.rejects(rt.closePlan(token, true, impact), /Linked Work changed/); assert.equal(f.state().plans[f.planId].closed, false);
 });
 
-test("used Plans never become ordinary drafting targets and no restore-shaped data grants rights", async (t) => {
+test("used open Plans can draft but closed Plans and restore-shaped data never grant rights", async (t) => {
 	const f = await fixture(t), rt = f.runtime();
-	assert.throws(() => rt.capture({ owner: { kind: "plan", planId: f.planId }, operation: "plan-draft" }), /read-only/);
+	const plan = rt.capture({ owner: { kind: "plan", planId: f.planId }, operation: "plan-draft" }); rt.validate(plan);
 	assert.throws(() => rt.capture({ owner: { kind: "plan", planId: f.planId }, operation: "implement" }), /never grants/);
+	await f.storage.setPlanClosed(planToken(f.state().plans[f.planId]), true);
+	assert.throws(() => rt.validate(plan), /changed|fresh/);
+	assert.throws(() => rt.capture({ owner: { kind: "plan", planId: f.planId }, operation: "plan-draft" }), /closed/);
+	await f.storage.setPlanClosed(planToken(f.state().plans[f.planId]), false);
 	await f.begin(f.a); let active = true, generation = 0; const session = f.runtime(undefined, () => active, () => generation), binding = f.capture(session, f.a);
 	active = false; assert.throws(() => session.validate(binding), /stopped/); active = true; generation++;
 	assert.throws(() => session.validate(binding), /generation changed/);
 	assert.equal(Object.keys(f.state().works[f.a]).some((key) => ["runs", "reads", "owner", "queue"].includes(key)), false);
+});
+
+test("accepted learning routes and started paths remain local when their shared Plan changes", async (t) => {
+	const f = await fixture(t), rt = f.runtime(); let work = f.state().works[f.a];
+	work = (await rt.controlWork(workToken(work), { profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
+	await f.storage.draftRoute(work.id, { basis: "Read before implementing", goals: ["Predict stale writes"], targets: [], tasks: [{ taskId: "1", focus: "learn", targets: [] }] });
+	work = (await rt.settleRoute(workToken(f.state().works[work.id]), { status: "accepted", focus: { "1": "learn" } })).value;
+	await f.storage.saveLocal(scope(f.storage, work.id), richEvidence(work));
+	const saved = structuredClone(f.state().works[work.id]), binding = f.capture(rt, work.id, "teach"), before = f.state().plans[f.planId];
+	const changed = (await f.storage.editPlan(planToken(before), { tasks: [{ ...before.tasks[0], brief: "A revised brief for every linked Work." }] })).value;
+	rt.cancelLinkedWork(f.planId);
+	assert.equal(changed.tasks[0].id, before.tasks[0].id); assert.equal(f.state().works[work.id].route?.status, "accepted");
+	assert.deepEqual(f.state().works[work.id], saved, "route, path, cards, evidence and delivery history are not rewritten");
+	assert.throws(() => rt.validate(binding), /changed|fresh/);
+	const fresh = f.capture(rt, work.id, "teach"); rt.validate(fresh);
+	assert.equal(fresh.contextId, binding.contextId); assert.deepEqual(f.state().works[work.id].contexts[work.selectedContextId].path, saved.contexts[work.selectedContextId].path);
+});
+
+test("a shared Plan revision revokes running and queued Work bindings across sessions without stopping its Plan writer", async (t) => {
+	const f = await fixture(t), writer = f.runtime(), first = f.runtime(), second = f.runtime();
+	await f.begin(f.a); await f.begin(f.b);
+	const writing = writer.capture({ owner: { kind: "plan", planId: f.planId }, operation: "plan-draft" });
+	const running = f.capture(first, f.a), queued = f.capture(second, f.b), a = new AbortController(), b = new AbortController(), p = new AbortController();
+	const unregister = [first.register(running, a, () => true), second.register(queued, b, () => true), writer.register(writing, p, () => true)];
+	try {
+		const before = f.state().plans[f.planId];
+		const changed = (await f.storage.editPlan(planToken(before), { tasks: [{ ...before.tasks[0], text: "Revised shared definition." }] })).value;
+		first.cancelLinkedWork(f.planId);
+		assert.equal(a.signal.aborted, true); assert.equal(b.signal.aborted, true); assert.equal(p.signal.aborted, false);
+		assert.equal(changed.tasks[0].id, before.tasks[0].id); assert.equal(changed.tasks[0].approved, before.tasks[0].approved);
+		for (const [rt, binding, controller] of [[first, running, a], [second, queued, b]] as const) {
+			assert.throws(() => rt.validate(binding, controller), /cancelled|changed|fresh/);
+			await assert.rejects(rt.local(binding, { progress: "handed-back" }), /changed|fresh|cancelled/);
+			await assert.rejects(rt.sourceEffect(binding, new AbortController(), async () => { assert.fail("stale source effect executed"); }), /changed|fresh/);
+		}
+		assert.throws(() => writer.validate(writing), /changed|fresh/, "the Plan writer must refresh its own binding after writing");
+		const fresh = f.capture(first, f.a, "progress"); first.validate(fresh);
+		const reverted = (await f.storage.editPlan(planToken(changed), { tasks: before.tasks })).value;
+		assert.equal(reverted.tasks[0].text, before.tasks[0].text);
+		assert.throws(() => first.validate(running), /changed|fresh|cancelled/);
+		assert.throws(() => second.validate(queued), /changed|fresh|cancelled/);
+		assert.throws(() => first.validate(fresh), /changed|fresh/);
+	} finally { for (const remove of unregister) remove(); }
 });

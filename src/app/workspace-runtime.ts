@@ -92,6 +92,10 @@ export class WorkspaceRuntime {
 	cancel(workId?: string, planId?: string) {
 		for (const request of live) if (request.binding.canonicalRoot === this.store.root && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : planId ? request.binding.planSnapshot?.planId === planId : request.binding.sessionId === this.sessionId)) request.controller.abort();
 	}
+	/** A shared definition revision revokes every linked Work request, not the Plan writer making the edit. */
+	cancelLinkedWork(planId: string) {
+		for (const request of live) if (request.binding.canonicalRoot === this.store.root && request.binding.owner.kind === "work" && request.binding.planSnapshot?.planId === planId) request.controller.abort();
+	}
 	private idle(workId?: string, planId?: string) {
 		return ![...live].some((request) => request.binding.canonicalRoot === this.store.root && request.open() && !request.controller.signal.aborted && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : request.binding.planSnapshot?.planId === planId && request.binding.operation === "implement"));
 	}

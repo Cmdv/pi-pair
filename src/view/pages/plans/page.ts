@@ -27,10 +27,9 @@ function planNotice(c: Ctx): string[] {
 		: "Submitting a Plan prompt asks you to choose a Pi session before discussion."
 		: !item.open ? "Prompts open Pi, not Plan drafting." : "";
 	const limits = !item.open ? "Reopen before drafting; closed Plans cannot be edited."
-		: item.used ? "Existing task definitions are read-only; additions require an active linked Work."
+		: item.used ? "Task revisions are shared immediately with linked Works; changed tasks need Accept again. Additions require an active linked Work."
 		: preview ? "Browsing alone does not edit this Plan." : "";
-	const notice = [preview ? "Preview · Pi session unchanged" : "", lifecycle, destination, limits,
-		...(!item.open && item.used ? ["Existing task definitions remain read-only while this Plan is in use."] : [])].filter(Boolean).join(" · ");
+	const notice = [preview ? "Preview · Pi session unchanged" : "", lifecycle, destination, limits].filter(Boolean).join(" · ");
 	return notice ? wrap(c.p.fg("dim", notice), c.w - 2).map((line) => ` ${line}`) : [];
 }
 /** A live, pre-task decision stays actionable even when the Plan conversation is folded. */
@@ -133,7 +132,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		});
 	};
 	const owner = shell.entry(ctx.cwd);
-	const canAdd = !outlining && (!readOnly || entry.used && owner?.kind === "work" && owner.planId === entry.id);
+	const canAdd = !outlining && (!readOnly && !entry.used || entry.used && owner?.kind === "work" && owner.planId === entry.id);
 	const more = () => {
 		const options: [string, () => unknown][] = [["View plan file", () => nav.work("Show plan file")]];
 		// Used-Plan additions retain their separate, explicit reopen disclosure.
@@ -144,7 +143,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	};
 	const labels = [
 		...(!busy ? plan.closed ? ["Reopen plan"] : workable(plan) ? [create] : [] : []),
-		...(!plan.closed && !entry.used && !ownsView(c) && !busy ? ["Edit plan"] : []),
+		...(!plan.closed && !ownsView(c) && !busy ? ["Edit plan"] : []),
 		...(!plan.closed && canAdd ? ["Add task"] : []),
 		"More…", "Back",
 	];
@@ -162,10 +161,8 @@ const FOLDED = 3;
 /** What an empty conversation is for. */
 const EMPTY = (entry: { open: boolean; used?: boolean }, task?: Task) => {
 	const topic = task ? `task ${task.id}` : "the plan";
-	if (!entry.open) return entry.used
-		? `Talk about ${topic} in Pi. This Plan is closed and in use; reopen it for linked additions from Work. Existing task definitions remain read-only.`
-		: `Talk about ${topic} in Pi. This Plan is closed; reopen it before drafting or editing tasks.`;
-	if (entry.used) return `Talk about ${topic} here. This Plan is in use; existing task definitions cannot be edited in ordinary discussion.`;
+	if (!entry.open) return `Talk about ${topic} in Pi. This Plan is closed; reopen it before drafting or editing tasks.`;
+	if (entry.used) return `Talk about ${topic} here. Its definitions are shared with linked Works; only changed tasks need Accept again. Existing task IDs and order stay fixed.`;
 	return `Talk about ${topic} here. Pair can ${task ? "reword the task" : "add and reword tasks"}, ask you questions or look through the code to answer. It won't change your files.`;
 };
 /** The page's conversation: beside the page (`left` wide) where it fits, else below it; folded by ] to a rail of message blocks
@@ -247,7 +244,7 @@ function taskColumn(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, open: Task, fold
 	}
 }
 export function taskPage(c: Ctx, nav: Nav): Sheet {
-	const { p, s, w, shell } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet();
+	const { p, s, w, shell } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet(), entry = subjectOf(c)!;
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); back(c, sheet, nav, [], () => {}); return sheet; }
 	const outlining = !initialOutlineReady(plan), own = ownsView(c), talk = own && !outlining && planTalk(c), readOnly = readOnlyPlan(c) || !!task.done || outlining;
 	// The Plan's tasks sit in a list left of the task (or a rail of numbers), the conversation right of it (or a rail of messages).
@@ -257,6 +254,10 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const title = p.fg("pageHeading", safeText(task.name)), status = liveActivity(c) ? "" : statusText(c, taskStatus(c, task, outlining));
 	const heading = W(title) + W(status) + 3 <= lw ? [spread(` ${title}`, `${status} `, lw)] : [...wrap(title, lw - 2).map((line) => ` ${line}`), ` ${status}`];
 	sheet.sticky = [...(outlining ? [] : approvalProgress(c, plan, lw)), ...planNotice({ ...c, w: lw }), "", ...heading, ""];
+	if (entry.used) {
+		const linked = entries(c.ctx.cwd).filter((item) => item.kind === "work" && item.planId === entry.id);
+		sheet.add([...wrap(p.fg("muted", safeText(`Shared with ${linked.length} Work${linked.length === 1 ? "" : "s"}: ${linked.map((item) => `${item.title} (${item.status})`).join(", ")}. Revised tasks appear in every linked Work; only changed tasks need Accept again.`)), lw - 2).map((line) => ` ${line}`), ""]);
+	}
 	// Each paragraph is a place for the arrows, marked by the same bar as a chosen message, a cell clear of the text; the
 	// paragraphs the model's last change wrote sit on a light green band, edged like a message, until it changes the text again.
 	const bar = p.fg("controlFocus", "▌"), changed = paletteFor(c.t).changed, edge = c.t.style("▐", { fg: changed });
@@ -282,7 +283,7 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 			...wrap(p.fg("muted", safeText(q.answer ?? "Not answered")), lw - 4).map((line) => `  ${line}`), ""])]);
 	if (task.brief?.trim()) sheet.add([section({ ...c, w: lw }, "Implementation brief", readOnly || plan.closed ? "Saved brief" : "Review before Accept"), "",
 		...paragraphs(task.brief).flatMap((para) => [...wrap(p.fg("text", safeText(para)), lw - 4).map((line) => `  ${line}`), ""])]);
-	const entry = subjectOf(c)!, canAnswerPreview = !outlining && !own && !s.previewProject && !entry.used && entry.open && !task.done && openQuestions(task).length > 0;
+	const canAnswerPreview = !outlining && !own && !s.previewProject && entry.open && !task.done && openQuestions(task).length > 0;
 	const answerLabel = `Answer question${openQuestions(task).length === 1 ? "" : "s"}`;
 	const labels = canAnswerPreview ? [answerLabel] : [];
 	sheet.fixed = new Sheet();

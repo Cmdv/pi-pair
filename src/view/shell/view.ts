@@ -488,7 +488,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const discovery = new AbortController();
 		const planState = latest.kind === "plan" ? store.planRecord(current.cwd, latest.id) : undefined;
 		const promptIntent = planState?.closed ? `Discuss ${store.displayTitle(latest)} in Pi. This Plan is closed; reopen it before editing tasks.`
-			: planState?.usedAt ? `Discuss ${store.displayTitle(latest)}. This Plan is in use; existing task definitions are read-only.`
+			: planState?.usedAt ? `Edit ${store.displayTitle(latest)}. Its task definitions are shared with linked Works; revised tasks need Accept again.`
 			: `Work on ${store.displayTitle(latest)}`;
 		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Which Pi session?", text: `${promptIntent} Choose the current Pi session, a new session, or its previous session when available.\nBrowsing has not changed the current session or sent a request.`,
 			options: [["Keep current session", () => confirm("current")], ["Start new session", () => confirm("new")], ["Resume previous session", () => confirm("previous")], ["Cancel", () => {}]], disabled: ["Resume previous session"],
@@ -595,7 +595,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	const { answer, approve } = createPlanActions(actionHost);
 	function requestAnswer(ids?: string[]) {
 		const item = subjectOf(c());
-		if (s.previewProject || !item || item.kind !== "plan" || item.used || !item.open || store.planRecord(ctx!.cwd, item.id).initialOutline === "drafting") return;
+		if (s.previewProject || !item || item.kind !== "plan" || !item.open || store.planRecord(ctx!.cwd, item.id).initialOutline === "drafting") return;
 		const task = findTask(store.loadPlan(ctx!.cwd, item.id), s.task ?? "");
 		if (!task || task.done || !task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id)))) return;
 		if (!ownsView(c())) return openItem(item, { answer: ids ?? true });

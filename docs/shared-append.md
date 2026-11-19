@@ -1,7 +1,8 @@
 # Guarded shared Plan additions (Task 7)
 
-Used Plans keep their goal and existing task definitions read-only. The narrow
-exception is a finalized batch of complete new tasks. It uses the current v1
+Used Plans can revise existing task definitions through Plan drafting, subject to
+shared impact, acceptance and stale-request guards. Adding new tasks is a separate
+guarded operation for a finalized batch of complete tasks. It uses the current v1
 workspace, not the old combined Plan/Work store or a title/prefix-based identity.
 
 ## Entry points and approval
