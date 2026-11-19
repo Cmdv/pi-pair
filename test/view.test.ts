@@ -409,7 +409,7 @@ test("one Answer walks a task's questions: each pick is kept at once, Esc keeps 
 	const h = await harness(t, { place: "plan", approved: [] });
 	const plan = h.plan(), asked = (q: string) => findTask(h.plan(), "1")!.questions.find((item) => item.q === q)!.answer;
 	await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { questions: [...plan.tasks[0].questions, { q: "Which colour?", options: ["Red", "Blue"] }, { q: "Which size?", options: ["Small", "Large"] }] }), plan.revision);
-	h.click("1  First"); assert.match(h.text(), /For you\s+1 recorded · 2 questions left/);
+	h.click("1  First"); assert.match(h.text(), /Answer questions · 1 recorded · 2 questions left/);
 	assert.match(h.text(), /Questions & answers\s+1 recorded · 2 outstanding/);
 	h.key("?"); assert.match(h.text(), /Question 2 of 3 · 1 recorded · 2 outstanding/);
 	h.click("Review recorded answers"); assert.match(h.text(), /Question 1 of 3[\s\S]*Recorded answer: saved/);
@@ -424,7 +424,7 @@ test("one Answer walks a task's questions: each pick is kept at once, Esc keeps 
 	h.key("?"); h.click("Large"); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
 	assert.equal(asked("Which size?"), "Large");
 	assert.match(h.state.contracts[0], /Answered 2 questions\n\nQ\d Which colour\?\n→ Blue\n\nQ\d Which size\?\n→ Large/);
-	h.key("]"); assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /Review them, the outline and brief before Accept/);
+	h.key("]"); assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /Review outline and brief, then Accept/);
 	assert.match(h.text(), /Questions & answers\s+3 recorded · 0 outstanding/);
 	h.click("Review saved answers"); assert.match(h.text(), /Recorded answer: saved/);
 	h.key("]"); assert.match(h.text(), /Recorded answer: Blue/); h.key(KEY.esc);

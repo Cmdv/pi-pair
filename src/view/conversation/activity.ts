@@ -29,6 +29,12 @@ function visibleFailure(c: Ctx) {
 	const scope = visibleRun(c)?.scope ?? c.shell.scopeFor(c.ctx.cwd, { key: pageKey(c.s.place, c.s.task), place: c.s.place, label: "Activity" }, "progress");
 	return c.shell.conversation.failure(visibleKeys(c), scope, c.ctx.cwd);
 }
+/** Plan tasks show one scrollable summary instead of reserving a padded Activity region. Keep its detail and error scope identical. */
+export function planTaskActivity(c: Ctx) {
+	if (!ownsView(c)) return { text: undefined, items: [], failure: undefined };
+	const run = visibleRun(c);
+	return { text: liveActivity(c), items: run ? c.shell.conversation.activities(run.home, run.scope, c.ctx.cwd) : [], failure: visibleFailure(c)?.text };
+}
 /** Open only a still-visible, owned failure. The snapshot remains readable if the model finishes meanwhile. */
 export function openActivityError(c: Ctx, nav: Pick<Nav, "modal">): boolean {
 	if (!usesActivityRegion(c) || c.s.modal || c.s.error) return false;

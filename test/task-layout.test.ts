@@ -20,28 +20,21 @@ test("static Research and Implementation brief links open read-only modals witho
 		brief: "## Implementation steps\n\n1. **Build** the adapter.\n2. Run `cargo test`.\n\n" + "Implementation steps: verify the adapter. ".repeat(70),
 	}), "2", { research: "", brief: "" }));
 	h.click("1  First"); h.resize(24);
-	const referenceRow = rows(h).findIndex((line) => line.includes("Research")), footer = footerAt(h);
-	assert.ok(referenceRow > 4 && referenceRow < footer, "the task's links sit just above the footer");
-	assert.doesNotMatch(rows(h)[referenceRow], /[0-9]/, "reference actions retain letter shortcuts, not numbers");
-	assert.match(h.draw()[footer], /\x1b\[48;/); assert.doesNotMatch(rows(h)[footer], /Research|Implementation brief/);
+	const footer = footerAt(h);
+	assert.ok(footer > 4); assert.match(h.text(), /Task paragraph 0\./);
+	assert.doesNotMatch(rows(h)[footer], /Research|Implementation brief|Accept|Activity/);
 	assert.doesNotMatch(h.text(), /Saved finding|Implementation steps|none saved|pending approval|⇥ expand|⇥ collapse/);
-	h.click("Task paragraph 0."); h.key(KEY.up); // Wrap to the pinned Accept button without activating it.
-	h.key(KEY.up); assert.match(h.text(), /▌.*Task paragraph 89\./, "Up from the pinned action reaches the last offscreen paragraph, not the row above on screen");
-	h.key(KEY.down); h.key(KEY.down); assert.match(h.text(), /▌.*Task paragraph 0\./, "Down visits the pinned action before wrapping to the first paragraph");
-	h.key(KEY.down); h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });
-	assert.equal(rows(h).findIndex((line) => line.includes("Research")), referenceRow); assert.equal(footerAt(h), footer);
-	const reading = () => withoutBars(rows(h).slice(4, referenceRow).map((line) => line.slice(0, 73)).join("\n")), scrolled = reading();
 	h.key("r"); assert.match(h.text(), /Saved finding/); assert.doesNotMatch(h.text(), /Implementation steps/);
 	assert.match(h.text(), /measured feedback/); assert.doesNotMatch(h.text(), /\*\*measured feedback\*\*|`process\(\)`/);
 	assert.doesNotMatch(rows(h).find((line) => line.includes("measured feedback"))!, /\.\.\./, "the inside scrollbar must not add truncation markers");
 	const codeStyle = getMarkdownTheme().code("process()").match(/^\x1b\[[\d;]*m/)?.[0];
 	assert.ok(codeStyle && h.draw().find((line) => stripTerminalSequences(line).includes("measured feedback"))?.includes(codeStyle), "inline code uses native Markdown styling");
 	const first = withoutBars(h.text()); h.key(KEY.down); assert.notEqual(withoutBars(h.text()), first); h.key(KEY.up);
-	h.key(KEY.esc); assert.equal(reading(), scrolled); assert.doesNotMatch(h.text(), /Saved finding/);
+	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Saved finding|esc Close/);
 	h.key("e"); assert.match(h.text(), /Implementation steps/);
 	const brief = withoutBars(h.text()); h.key(pageDown); assert.notEqual(withoutBars(h.text()), brief); h.key(pageUp);
-	h.key(KEY.enter); assert.equal(reading(), scrolled); assert.doesNotMatch(h.text(), /Implementation steps/);
-	h.click("Research"); assert.match(h.text(), /Saved finding/); h.key(KEY.esc); assert.equal(reading(), scrolled);
+	h.key(KEY.enter); assert.doesNotMatch(h.text(), /esc Close/);
+	h.click("Research"); assert.match(h.text(), /Saved finding/); h.key(KEY.esc); assert.doesNotMatch(h.text(), /esc Close/);
 	h.resize(48); h.draw(); const pairFooter = footerAt(h); h.key("r");
 	const top = rows(h).findIndex((line) => line.includes("╭") && line.includes("Research"));
 	const bottom = rows(h).findIndex((line, i) => i > top && line.includes("╰"));
@@ -56,10 +49,11 @@ test("static Research and Implementation brief links open read-only modals witho
 	assert.equal(withoutBars(rows(h)[top + 2]), firstBody, "the inside-border scrollbar is clickable");
 	h.click("Close"); assert.doesNotMatch(h.text(), /Last research paragraph|measured feedback/);
 	for (const width of [38, 42, 64, 80, 130]) for (const height of [12, 16, 30]) {
-		h.resize(height); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n");
+		h.resize(height); h.draw(width); h.mouse({ type: "wheel", x: Math.max(32, Math.floor(width / 2)), y: 6, wheelDelta: -1000 });
+		const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n");
 		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
-		for (const label of ["Research", "Implementation brief", "Back"]) assert.ok(text.includes(label), `${label} at ${width}×${height}`);
-		assert.doesNotMatch(text.split("\n").at(-1) ?? "", /Next task|\bAsk\b/, "task footer keeps only Back");
+		assert.match(text, /Task paragraph/, `task text remains visible at ${width}×${height}`);
+		assert.match(text, /Back/); assert.doesNotMatch(rows(h)[footerAt(h)], /Research|Implementation brief|Activity|Next task|\bAsk\b|Accept/, "only Back is pinned");
 		h.key("r"); const modal = h.draw(width), modalRows = modal.map(stripTerminalSequences); assert.match(modalRows.join("\n"), /Saved finding/);
 		assert.deepEqual(modalRows.slice(0, 4), lines.slice(0, 4).map(stripTerminalSequences), `Pair header remains visible at ${width}×${height}`);
 		assert.equal(modalRows.at(-1), lines.map(stripTerminalSequences).at(-1), `Pair footer remains visible at ${width}×${height}`);

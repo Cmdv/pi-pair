@@ -253,7 +253,7 @@ test("Plan and task share live drafting activity, not other tasks or stale scope
 	c.s.task = "2"; assert.equal(liveActivity(c), undefined);
 });
 
-for (const task of [false, true]) test(`real Pi pins shared main-lane activity in ${task ? "task" : "Plan"}, alongside the native prompt loader`, async (t) => {
+for (const task of [false, true]) test(`real Pi shows ${task ? "inline task activity with details" : "pinned Plan activity"} alongside the native prompt loader`, async (t) => {
 	const h = await harness(t, { place: "plan" }); if (task) h.click("1  First");
 	const gate = waiting(), finish = h.block("release", [{ type: "text", text: "Context checked." }]);
 	const errorCommand = `node -e 'console.error("**literal error**"); for (let i = 0; i < 180; i++) console.error("ERROR line " + i); process.exit(1)'`;
@@ -263,6 +263,11 @@ for (const task of [false, true]) test(`real Pi pins shared main-lane activity i
 	try {
 		await gate.ready; await until(() => h.text().includes("read a.txt"), "activity opening"); assert.equal(h.state.workingMessage, undefined);
 		assert.equal(h.text().split("read a.txt").length - 1, 1);
+		if (task) {
+			assert.doesNotMatch(h.text(), /╌╌ Activity/, "task text does not compete with a pinned, padded feed");
+			h.click("Activity details"); assert.match(h.text(), /Task activity[\s\S]*read missing.txt[\s\S]*read a.txt/);
+			h.click("Close"); assert.match(h.text(), /First paragraph/);
+		}
 		for (let fold = 0; fold < 2; fold++) {
 			h.draw(); await new Promise((resolve) => setTimeout(resolve, 320)); // Let the overflowing feed settle after each width change.
 			const rows = h.draw().map(stripTerminalSequences), row = rows.find((line) => line.includes("read a.txt"))!;
@@ -280,7 +285,7 @@ for (const task of [false, true]) test(`real Pi pins shared main-lane activity i
 		h.key("h"); assert.doesNotMatch(h.text(), /read a.txt/, "Home never borrows the activity");
 		h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
 		if (task && !h.text().includes("Task 1")) h.click("1  First"); await until(() => h.text().includes("read a.txt"), "activity after navigation");
-		assert.match(h.text(), /e details · read missing.txt failed/, "ordinary navigation preserves the warning");
+		assert.match(h.text(), task ? /read missing.txt failed[\s\S]*Error details/ : /e details · read missing.txt failed/, "ordinary navigation preserves the warning");
 		const requests = h.state.contracts.length;
 		if (task) {
 			h.key(KEY.toggle); assert.equal(h.shown(), false); h.key(KEY.toggle);
@@ -288,11 +293,11 @@ for (const task of [false, true]) test(`real Pi pins shared main-lane activity i
 			h.key("π"); h.key("p");
 			if (h.text().includes("Opening starts nothing")) h.click("Flow");
 		}
-		assert.doesNotMatch(h.text(), /e details ·/, "Pi and Pair Off acknowledge warnings");
+		assert.doesNotMatch(h.text(), task ? /Error details/ : /e details ·/, "Pi and Pair Off acknowledge warnings");
 		await until(() => h.text().includes("read a.txt"), "activity after acknowledging the warning");
 		assert.equal(h.state.contracts.length, requests, "acknowledging a warning does not stop or restart the request");
 		gate.release(); await finish.entered;
-		assert.match(h.text(), /e details · bash node/, "a later failure can warn again");
+		assert.match(h.text(), task ? /bash node[\s\S]*Error details/ : /e details · bash node/, "a later failure can warn again");
 		h.state.editorText = "Keep this unsent draft";
 		h.key("e"); assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/);
 		assert.match(h.text(), /\*\*literal error\*\*/, "Pi-style tool output keeps Markdown markers literal");
@@ -308,19 +313,19 @@ for (const task of [false, true]) test(`real Pi pins shared main-lane activity i
 		h.mouse({ type: "wheel", x: 60, y: 12, wheelDelta: -15 }); assert.doesNotMatch(h.text(), /ERROR line 179/);
 		h.key("\x1b[H"); assert.match(h.text(), /ERROR line 0/);
 		if (!task) await new Promise((resolve) => setTimeout(resolve, 7200));
-		h.key(KEY.esc); assert.match(h.text(), /e details · bash node/, "time spent reading does not expire the warning");
+		h.key(KEY.esc); assert.match(h.text(), task ? /bash node[\s\S]*Error details/ : /e details · bash node/, "time spent reading does not expire the warning");
 		if (!task) {
 			await until(() => h.draw().map(stripTerminalSequences).filter((line) => line.includes("bash node")).length >= 2, "the paced failed row and pinned warning are both visible");
 			h.click("bash node"); // The feed row is above the pinned warning.
 			assert.doesNotMatch(h.text(), /Tool error/, "failed feed rows do not open the warning's modal");
 		}
-		h.click("e details");
-		assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/, "only the pinned warning opens on click as well as e");
+		h.click(task ? "Error details" : "e details");
+		assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/, "only the warning's details action opens on click as well as e");
 		h.click("Close"); assert.doesNotMatch(h.text(), /Tool error/);
 		assert.equal(h.state.editorText, "Keep this unsent draft"); assert.equal(h.state.contracts.length, requests + 3, "reading details creates no model request");
 	} finally { gate.release(); finish.release(); await running; }
 	assert.equal(h.state.workingMessage, undefined); await until(() => !h.text().includes("read a.txt"), "activity closing");
-	assert.doesNotMatch(h.text(), /e details ·/, "normal completion removes the warning");
+	assert.doesNotMatch(h.text(), task ? /Error details/ : /e details ·/, "normal completion removes the warning");
 	await until(() => !h.draw().map(stripTerminalSequences).join("\n").includes("╌"), "idle Activity borders fully disappear");
 	assert.equal(Object.keys(h.snapshot().works).length, 0, "Plan-only activity creates no Work or semantic history");
 	if (!h.text().includes("Context checked")) h.key("]"); // Pair Off resets the conversation fold.

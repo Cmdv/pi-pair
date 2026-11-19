@@ -96,7 +96,7 @@ test("partial outline cards are browse-only across an interruption, and explicit
 		first.release(); await second.entered;
 		assert.equal(h.result("first-draft").isError, false); assert.match(h.text(), /draft saved · outlining/);
 		assert.doesNotMatch(h.text(), /ready to discuss|approved|to answer|Enter opens a task|Linked work/);
-		h.click("1  First"); assert.match(h.text(), /Browse this draft now/); assert.match(h.text(), /The first saved outcome/);
+		h.click("1  First"); assert.match(h.text(), /Initial outline incomplete · browse only/); assert.match(h.text(), /The first saved outcome/);
 		assert.match(h.text(), /Implementation brief[\s\S]*Deliver the first outcome/);
 		assert.doesNotMatch(h.text(), /Ask|Answer questions|Approve|Accept|approved|Talk about task/);
 		h.key(KEY.esc); await until(() => h.text().includes("Updating plan"), "shared activity after leaving a task"); assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)), "unfinished tasks use static status, not duplicate loaders");
@@ -116,7 +116,7 @@ test("partial outline cards are browse-only across an interruption, and explicit
 	assert.match(JSON.stringify(h.session.messages), /Unrelated reply/);
 	h.key("p"); assert.match(h.text(), /Initial outlining stopped · Saved: 2 tasks, 2 draft texts/);
 	h.click("Details"); assert.match(h.text(), /stopped before it finished|fresh continuation/); h.key(KEY.esc);
-	h.click("1  First"); assert.match(h.text(), /Browse this draft now|Initial outlining stopped/); assert.doesNotMatch(h.text(), /Answer questions|Approve|Ask/);
+	h.click("1  First"); assert.match(h.text(), /Initial outline incomplete · browse only|Initial outlining stopped/); assert.doesNotMatch(h.text(), /Answer questions|Approve|Ask/);
 	const beforeAttempt = h.state.contracts.length;
 	await h.say("Amend task early", [{ type: "text", text: "Must not run." }]);
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting"); assert.equal(h.state.contracts.length, beforeAttempt, "task-specific prompt is rejected before a run");

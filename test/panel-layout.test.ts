@@ -80,20 +80,21 @@ for (const width of [80, 130]) test(`footer focuses embedded modal choices; clic
 	assert.equal(e.path()!.steps.find((item) => item.id === step)!.check!.attempt!.correct, true); assert.match(h.text(), /KEY_RIGHT/); assert.deepEqual(h.errors, []);
 });
 
-test("a Plan task's pinned dock shares the main-lane geometry without a duplicate left divider", async (t) => {
+test("a Plan task's inline Accept stays with the task text and leaves only Back pinned", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	await h.command("/pair:start --start"); await h.pick("1  First");
 	for (const [width, height] of [[200, 36], [90, 22], [130, 32]]) {
 		h.resize(height); const rows = draw(h, width), view = rows.join("\n"); bounded(rows, width, height);
-		const y = rows.findLastIndex((row) => row.includes("Accept")); assert.ok(y >= 0, view);
+		const y = rows.findIndex((row) => /Accept\s+Review saved answers/.test(row)); assert.ok(y >= 0, view);
 		const borders = edges(rows[y]); assert.equal(borders.length, 2, view);
 		assert.ok(rows[y].indexOf("Accept") > borders[0] && rows[y].indexOf("Accept") < borders[1], view);
+		assert.ok(y < rows.findIndex((row) => row.includes("Back")), "Accept scrolls in the body above Back");
 		const start = rows.findIndex((row) => row[borders[0]] === "┆");
 		for (const row of rows.slice(start, -1)) assert.equal(row[borders[0]], "┆", view);
-		assert.doesNotMatch(rows.at(-1)!, /┆/);
+		assert.doesNotMatch(rows.at(-1)!, /┆|Accept|Activity/);
 	}
-	const rows = draw(h, 130), y = rows.findLastIndex((row) => row.includes("Accept")), x = rows[y].indexOf("Accept");
+	const rows = draw(h, 130), y = rows.findIndex((row) => /Accept\s+Review saved answers/.test(row)), x = rows[y].indexOf("Accept");
 	h.mouse({ type: "click", button: "left", x: x + 3, y });
-	await until(() => !!h.plan().tasks[0].approved, "Plan acceptance through its pinned dock");
-	assert.equal(h.state.contracts.length, 0, "the pinned Accept action saves without a model turn"); assert.deepEqual(h.errors, []);
+	await until(() => !!h.plan().tasks[0].approved, "Plan acceptance through the inline action");
+	assert.equal(h.state.contracts.length, 0, "the inline Accept action saves without a model turn"); assert.deepEqual(h.errors, []);
 });

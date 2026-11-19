@@ -11,7 +11,7 @@ import { openTalk, talkRail, talkToggle } from "../../components/task-layout.ts"
 import { scrollKey } from "../../shell/navigation.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { workBusy } from "../work/page.ts";
-import { liveActivity, mountActivity } from "../../conversation/activity.ts";
+import { liveActivity, mountActivity, openActivityError, planTaskActivity } from "../../conversation/activity.ts";
 import type { PlanningNotice } from "../../../app/plans/recovery.ts";
 
 /** Approval belongs to the Plan; delivery progress belongs to each independent Work. */
@@ -168,41 +168,37 @@ function attachTalk(c: Ctx, nav: Nav, sheet: Sheet, key: string, left: number, o
 	sheet.rects.push({ ...toggle.rect, y });
 }
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
-/** The one fixed place under a task's text that says what comes next: the questions waiting for you (one Answer walks them all),
- * else Accept once the outline and brief read right. Learning's Now line does the same job. */
-function taskDock(c: Ctx, nav: Nav, dock: Sheet, task: Task, w: number, busy: boolean, links: (into: Sheet, w: number) => void) {
+const ownTaskQueue = (c: Ctx, task: Task) => c.shell.queue.items.filter((item) => ownsView(c) && item.task === task.id && item.home.subject === c.shell.subject).length;
+/** A task's operational cue follows its text and scrolls with it; no padded Activity or Next dock hides the draft. */
+function taskGuidance(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, busy: boolean, readOnly: boolean, outlining: boolean) {
 	const { p, s } = c, open = openQuestions(task), ask = s.ask?.home.key === `task:${task.id}` ? s.ask : undefined;
-	const recorded = task.questions.filter((q) => q.answer !== undefined).length;
-	const left = open.length + (ask?.questions.length ?? 0), head = (label: string) => `${p.bold(p.fg("accent", label))}  `;
-	const line = (label: string, text: string, extra = "") => dock.add(["", ...wrap(text, Math.max(8, w - W(label) - W(extra) - 4))
-		.map((part, i) => ` ${i ? " ".repeat(W(label) + 2) : head(label)}${p.fg("text", part)}${i ? "" : extra}`)]);
-	// Saved research and the full brief are available in readers beside the action, or beneath it where space is tight.
-	const button = (label: string, key: string, act: () => void) => {
-		chips({ ...c, w }, dock, [label], act, { id: "dock", keys: { [label]: key }, bordered: true });
-		const rect = dock.rects.at(-1)!, end = rect.x + rect.w + 2, beside = new Sheet();
-		links(beside, Math.max(1, w - end));
-		if (beside.lines.length === 1 && end + W(beside.lines[0].trimEnd()) <= w) {
-			dock.lines[rect.y + 1] = `${truncateToWidth(dock.lines[rect.y + 1], end, "")}${beside.lines[0]}`; dock.take(beside, end, rect.y + 1, w - end);
-		} else { const below = new Sheet(), y = dock.lines.length; links(below, w); dock.add(below.lines); dock.take(below, 0, y, w); }
-	};
-	if (busy) { line("Next", "Pair is refining this task's outline and brief. Review the saved draft after the request finishes."); links(dock, w); return; }
-	if (left) {
-		const dots = `  ${[...Array(recorded).fill(p.fg("success", "●")), ...Array(left).fill(p.fg("dim", "○"))].join("")}`;
-		line("For you", recorded ? `${recorded} recorded · ${plural(left)} left` : `${plural(left)} to answer`, dots);
-		const label = recorded ? `Answer ${plural(left)}` : `Answer question${left === 1 ? "" : "s"}`, first = ask ? ask.questions[0]?.question : open[0]?.q;
-		// The first question, so you know what Answer opens.
-		if (first) { const lines = wrap(`Next: ${safeText(first)}`, w - 4); dock.add((lines.length > 2 ? [lines[0], truncateToWidth(lines.slice(1).join(" "), w - 4, "…")] : lines).map((part) => ` ${p.fg("dim", part)}`)); }
-		return button(label, "?", () => ask ? nav.modal(ask) : nav.answer());
-	}
-	if (approved(task)) { links(dock, w); return; }
-	if (!task.text.trim() || !task.brief?.trim()) { line("Next", "Save the task outline and implementation brief, then review both before Accept."); links(dock, w); return; }
-	line("Next", recorded ? `${recorded} answer${recorded === 1 ? "" : "s"} recorded · Review them, the outline and brief before Accept.` : "Review the outline and implementation brief, then Accept.");
-	if (recorded) chips({ ...c, w }, dock, ["Review saved answers"], () => {
-		const answers = task.questions.map((q) => q.answer === undefined ? null : { answer: q.answer, typed: false });
-		nav.modal({ kind: "ask", saved: true, reviewOnly: true, title: "Saved task answers", home: { key: `task:${task.id}`, label: task.name, place: "task" },
-			questions: task.questions.map((q) => ({ label: q.id, question: q.q, options: q.options })), tab: 0, answers: [...answers], recorded: answers, done: () => {} });
-	}, { id: "review-answers", keys: { "Review saved answers": "v" }, plain: true });
-	button("Accept", "a", () => nav.approve());
+	const recorded = task.questions.length - open.length, pending = open.length + (ask?.questions.length ?? 0);
+	const activity = planTaskActivity(c), queued = ownTaskQueue(c, task);
+	const progress = [recorded ? `${recorded} recorded` : "", pending ? `${plural(pending)} left` : ""].filter(Boolean).join(" · ");
+	const answerLabel = recorded ? `Answer ${plural(pending)}` : `Answer question${pending === 1 ? "" : "s"}`;
+	const operation = ask ? "Waiting for your answer" : activity.failure ? `⚠ ${activity.failure} failed${activity.text ? ` · ${activity.text}` : ""}` : queued && !activity.text ? `${queued} queued` : busy ? `Drafting · ${activity.text ?? "Working…"}`
+		: outlining ? "Initial outline incomplete · browse only" : approved(task) ? "Accepted · outline and brief saved"
+		: readOnly ? "Saved draft · read-only" : open.length ? "Answer questions" : !task.text.trim() || !task.brief?.trim() ? "Draft outline and brief before Accept"
+		: changedSinceApproval(task) ? "Changed · review and Accept again" : "Review outline and brief, then Accept";
+	sheet.add(["", ` ${p.fg(activity.failure ? "warning" : "muted", truncateToWidth(`${queued && activity.text ? `${queued} queued · ` : ""}${operation}${progress ? ` · ${progress}` : ""}`, Math.max(1, w - 2), "…"))}`]);
+	const labels = [
+		...(ask || !busy && !readOnly && !outlining && open.length ? [answerLabel] : []),
+		...(!busy && !readOnly && !outlining && !open.length && !approved(task) && task.text.trim() && task.brief?.trim() ? ["Accept"] : []),
+		...(!busy && !readOnly && !outlining && recorded && !open.length ? ["Review saved answers"] : []),
+		...(activity.items.length ? ["Activity details"] : []), ...(activity.failure ? ["Error details"] : []),
+	];
+	if (!labels.length) return;
+	chips({ ...c, w }, sheet, labels, (label) => {
+		if (label === answerLabel) return ask ? nav.modal(ask) : nav.answer();
+		if (label === "Accept") return nav.approve();
+		if (label === "Review saved answers") {
+			const answers = task.questions.map((q) => q.answer === undefined ? null : { answer: q.answer, typed: false });
+			return nav.modal({ kind: "ask", saved: true, reviewOnly: true, title: "Saved task answers", home: { key: `task:${task.id}`, label: task.name, place: "task" },
+				questions: task.questions.map((q) => ({ label: q.id, question: q.q, options: q.options })), tab: 0, answers: [...answers], recorded: answers, done: () => {} });
+		}
+		if (label === "Error details") return openActivityError(c, nav);
+		nav.modal({ kind: "choice", title: "Task activity", reading: true, text: activity.items.map((item) => `${item.text}${item.state === "error" ? " · failed" : item.state === "cancelled" ? " · stopped" : ""}`).join("\n"), options: [["Close", () => {}]] });
+	}, { id: "task-guidance", keys: { [answerLabel]: "?", Accept: "a", "Review saved answers": "v", "Activity details": "g", "Error details": "e" }, plain: true, focusable: true });
 }
 /** Opens another of the Plan's tasks on the task page, from its top. */
 export function showTask(c: Pick<Ctx, "s">, id: string) {
@@ -246,11 +242,6 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const title = p.fg("pageHeading", safeText(task.name)), status = liveActivity(c) ? "" : statusText(c, taskStatus(c, task, outlining));
 	const heading = W(title) + W(status) + 3 <= lw ? [spread(` ${title}`, `${status} `, lw)] : [...wrap(title, lw - 2).map((line) => ` ${line}`), ` ${status}`];
 	sheet.sticky = [...(outlining ? [] : approvalProgress(c, plan, lw)), ...planNotice({ ...c, w: lw }), "", ...heading, ""];
-	if (outlining) {
-		sheet.add([...wrap(p.fg("warning", "Initial task set incomplete · Browse this draft now; discuss or answer it when the set is ready."), lw - 4).map((line) => `  ${line}`), ""]);
-		planClarification(c, nav, sheet, lw);
-	}
-	planningRecovery(c, nav, sheet, plan, lw, task);
 	// Each paragraph is a place for the arrows, marked by the same bar as a chosen message, a cell clear of the text; the
 	// paragraphs the model's last change wrote sit on a light green band, edged like a message, until it changes the text again.
 	const bar = p.fg("controlFocus", "▌"), changed = paletteFor(c.t).changed, edge = c.t.style("▐", { fg: changed });
@@ -261,7 +252,15 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 		sheet.add([""]);
 	}
 	const drafting = ownsView(c) && [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === subjectOf(c)?.id && run.scope.task === task.id);
-	const queuedDraft = ownsView(c) && shell.queue.items.some((item) => item.task === task.id);
+	const queuedDraft = ownTaskQueue(c, task) > 0;
+	taskGuidance(c, nav, sheet, task, lw, drafting || queuedDraft, readOnly || !!plan.closed, outlining);
+	if (outlining) planClarification(c, nav, sheet, lw);
+	planningRecovery(c, nav, sheet, plan, lw, task);
+	const references = ([ ["Research", task.research], ["Implementation brief", task.brief] ] as const).filter(([, text]) => text?.trim());
+	if (references.length) chips({ ...c, w: lw }, sheet, references.map(([title]) => title), (title) => {
+		const text = references.find(([label]) => label === title)?.[1];
+		if (text) nav.modal({ kind: "choice", title, text, reading: true, options: [["Close", () => {}]], keys: { Close: "esc" } });
+	}, { id: "reference", keys: { Research: "r", "Implementation brief": "e" }, plain: true, focusable: true });
 	if (task.questions.length) sheet.add([section({ ...c, w: lw }, "Questions & answers", `${task.questions.length - openQuestions(task).length} recorded · ${openQuestions(task).length} outstanding`), "",
 		...task.questions.flatMap((q) => [...wrap(p.bold(p.fg("text", safeText(`${q.id} · ${q.q}`))), lw - 4).map((line) => `  ${line}`),
 			...q.options.flatMap((option) => wrap(p.fg("muted", safeText(`• ${option}`)), lw - 6).map((line) => `    ${line}`)),
@@ -272,24 +271,7 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const answerLabel = `Answer question${openQuestions(task).length === 1 ? "" : "s"}`;
 	const labels = canAnswerPreview ? [answerLabel] : [];
 	sheet.fixed = new Sheet();
-	// Under the task's text, level with it: what comes next, then the task's research and brief.
-	const dock = new Sheet(), dockW = lw;
-	const references = ([["Research", task.research], ["Implementation brief", task.brief]] as const).filter(([, text]) => text?.trim());
-	// Level with the dock's "Next": chips start one column in, so their row is drawn one column to the left.
-	const links = (into: Sheet, width: number) => {
-		if (!references.length) return;
-		const row = new Sheet(), y = into.lines.length;
-		chips({ ...c, w: width + 1 }, row, references.map(([title]) => title), (title) => {
-			const text = references.find(([label]) => label === title)?.[1];
-			if (text) nav.modal({ kind: "choice", title, text, reading: true, options: [["Close", () => {}]], keys: { Close: "esc" } });
-		}, { id: "reference", keys: { Research: "r", "Implementation brief": "e" }, plain: true });
-		into.add(row.lines.map((line) => line.slice(1))); into.take(row, -1, y, width);
-	};
-	if (own && !readOnly && !plan.closed) taskDock(c, nav, dock, task, dockW, drafting || queuedDraft, links); else links(dock, dockW);
-	if (dock.lines.length) sheet.aboveFooter = dock;
-	back({ ...c, w: full }, sheet.fixed, nav, labels, () => nav.answer(),
-	dock.rects.flatMap((r) => r.key ? [r.key] : []));
+	back({ ...c, w: full }, sheet.fixed, nav, labels, () => nav.answer());
 	if (own && !outlining) attachTalk(c, nav, sheet, `task:${task.id}`, full, opened, EMPTY(task), lw);
-	mountActivity(c, sheet, nav);
 	return sheet;
 }
