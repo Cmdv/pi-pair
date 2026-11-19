@@ -100,7 +100,18 @@ export class WorkspaceRuntime {
 		return ![...live].some((request) => request.binding.canonicalRoot === this.store.root && request.open() && !request.controller.signal.aborted && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : request.binding.planSnapshot?.planId === planId && request.binding.operation === "implement"));
 	}
 	async closePlan(token: PlanToken, closed: boolean, expectedImpact?: string) {
-		return this.guard(() => { if (expectedImpact && expectedImpact !== planImpact(this.inspect()!, token.planId)) throw new Error("Linked Work changed during confirmation; review a fresh close choice."); if (closed && !this.idle(undefined, token.planId)) throw new Error("Stop/cancel and drain linked implementation, including queued requests, then make a fresh close action."); }, (store) => store.setPlanClosed(token, closed));
+		const receipt = await this.guard(() => { if (expectedImpact && expectedImpact !== planImpact(this.inspect()!, token.planId)) throw new Error("Linked Work changed during confirmation; review a fresh close choice."); }, (store) => store.setPlanClosed(token, closed));
+		if (receipt.value.revision !== token.revision) this.cancelLinkedWork(token.planId);
+		return receipt;
+	}
+	/** All selected closures publish together; stale Plan/Work snapshots or changed disclosure save nothing. */
+	async closeLinked(token: PlanToken, selected: readonly WorkToken[], closePlan: boolean, expectedImpact: string) {
+		const receipt = await this.guard(() => {
+			if (expectedImpact !== planImpact(this.inspect()!, token.planId)) throw new Error("Linked Work changed during confirmation; review a fresh close choice.");
+		}, (store) => store.closeLinked(token, selected, closePlan));
+		for (const work of selected) this.cancel(work.workId);
+		if (receipt.value.revision !== token.revision) this.cancelLinkedWork(token.planId);
+		return receipt;
 	}
 	async detach(token: WorkToken, plan: PlanToken) { return this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before detaching it."); }, (store) => store.detachWork(token, plan)); }
 	async rememberPlan(planId: string, entries: PlanTalk[]) { return this.guard(() => {}, (store) => store.rememberPlan(planId, entries)); }

@@ -79,7 +79,12 @@ revised for all its linked Works: recorded answers, task IDs, completed tasks
 and Work-local history remain intact. A separate **Reorder tasks** action changes
 only the shared sequence, not task identity or acceptance; **Place new task…**
 inserts unaccepted drafts before a chosen task. Changed accepted definitions need
-**Accept** again; stale Work requests stop and require a fresh request.
+**Accept** again; stale Work requests stop and require a fresh request. Closing
+Plan guidance warns about linked Works but does not close or prevent them from
+continuing when otherwise eligible; reopening the Plan does not start Work.
+Finishing a Work can separately close the Plan and selected linked Works after
+showing their statuses. Unselected Works and canonical task completion remain
+unchanged. A Plan cannot be deleted until every linked Work is detached.
 
 A **Work** item owns its title, intent, profile, learning goals, lifecycle,
 contexts, dialogue, cards, evidence and session provenance. It can be standalone

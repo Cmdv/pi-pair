@@ -38,7 +38,7 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	const finish = task ? ["Mark task complete"] : ["More", "Finish work"], continuation = task ? ["Continue"] : [];
 	const block = blockState(work, task?.id), resolve = block && !block.resolved ? ["Mark blocker resolved"] : [];
 	// What unblocks the Work comes first, then reviewing, then finishing.
-	if (unavailable) return [...(record.status === "paused" ? ["Resume work"] : record.status === "finished" ? ["Reopen work"] : plan?.closed ? ["Reopen plan"] : []), ...review, ...(handedBack && task ? finish : []), ...navigation];
+	if (unavailable) return [...(record.status === "paused" ? ["Resume work"] : record.status === "finished" ? ["Reopen work"] : []), ...review, ...(handedBack && task ? finish : []), ...navigation];
 	if (resolve.length) return [...resolve, ...review, ...continuation, ...(handedBack ? finish : []), ...navigation];
 	if (!progress?.started && !handedBack) return [...(task ? ["Start task"] : []), ...navigation];
 	if (handedBack) return [...(!model ? ["Review changes"] : []), ...continuation, ...finish, ...navigation];
@@ -229,7 +229,7 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 	const report = historyFor(work, "work", task?.id).findLast((entry) => entry.report);
 	// Suggestions belong to this context/handback, not an old card, a completed task or unavailable work.
 	if (report && (!report.workCard || report.workCard === cards?.content.card) && !task?.done && subjectOf(c)!.open
-		&& !available.some((label) => ["Resume work", "Reopen work", "Reopen plan", "View task plan"].includes(label))) {
+		&& !available.some((label) => ["Resume work", "Reopen work", "View task plan"].includes(label))) {
 		step.nextSteps = nextStepsAfter(work, task?.id, report.id, report.report?.nextSteps);
 	}
 	return taskView(c, nav, "work", step, cards?.footer ?? taskFooter(c, nav, "work"), cards?.content);
@@ -243,7 +243,6 @@ function workStep(c: Ctx, nav: Nav): Step {
 	const waiting = workStatus(c) === "ready", busy = workBusy(c), has = (label: string) => allowed.includes(label);
 	const text = has("Resume work") ? "Choose Resume work before sending another prompt."
 		: has("Reopen work") ? "Choose Reopen work if you want to make more changes."
-		: has("Reopen plan") ? "Choose Reopen plan before continuing this task."
 		: has("View task plan") ? "Open View task plan and Accept its outline and brief before starting."
 		: has("Reopen task") ? "Choose another task, or Reopen task to make more changes."
 		: has("Mark blocker resolved") ? "Resolve the reported obstacle, then Mark blocker resolved before continuing. Ask here if you need help."
@@ -255,7 +254,7 @@ function workStep(c: Ctx, nav: Nav): Step {
 		: "Send another prompt to continue the work conversation.";
 	const work = shell.work(ctx.cwd), report = historyFor(work, "work", task?.id).findLast((item) => item.report && !item.workCard);
 	const handover = report && currentOutcome(work, task?.id, report.id);
-	const decision = ["Resume work", "Reopen work", "Reopen plan", "View task plan", "Reopen task", "Start task", "Check my changes"].some(has);
+	const decision = ["Resume work", "Reopen work", "View task plan", "Reopen task", "Start task", "Check my changes"].some(has);
 	// Ordinary conversation (including an idle/aborted turn) needs no repeated reminder to prompt again.
 	const lines = busy || !handover && !decision ? [] : [p.fg("text", text)];
 	return { title: "Next", lines, labels, disabled: labels.filter((label) => !allowed.includes(label)),

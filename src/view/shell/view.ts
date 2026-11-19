@@ -305,11 +305,30 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const cwd = ctx!.cwd, generation = shell.generation, state = store.snapshot(cwd), subject = shell.subject;
 		const planId = chosen ?? (subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId)), plan = planId && state?.plans[planId];
 		if (!plan || plan.closed) return;
-		const impact = planImpact(state!, plan.id), unfinished = plan.tasks.filter((task) => !task.done), siblings = Object.values(state!.works).filter((work) => work.planId === plan.id && work.id !== subject && work.status !== "finished");
-		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nUnfinished canonical tasks: ${unfinished.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nOpen linked siblings: ${siblings.map((work) => `${work.title} (${work.status})`).join(", ") || "none"}.\nClosing changes only the Plan. Work status and learning evidence remain unchanged; further implementation requires explicitly reopening it.`, options: [["Keep Plan open", () => {}], ["Close Plan", async () => {
-			if (ctx!.cwd !== cwd || generation !== shell.generation) throw new Error("Session changed during confirmation; ask again.");
+		const impact = planImpact(state!, plan.id), unfinished = plan.tasks.filter((task) => !task.done), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
+		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nUnfinished canonical tasks: ${unfinished.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nLinked Works:\n${linked.map((work) => `- ${work.title} (${work.status === "open" ? "open · active" : work.status}, ${work.id})`).join("\n") || "none"}\nClosing changes only the Plan. Linked Works remain in their current status and can continue eligible implementation without reopening the Plan. Running or queued requests captured before this revision must be made fresh. Canonical task completion and learning evidence do not change.`, options: [["Keep Plan open", () => {}], ["Close Plan", async () => {
+			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("Session or displayed Plan changed during confirmation; ask again.");
 			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
 		}]] });
+	}
+	function offerFinishClosures(workId: string) {
+		const cwd = ctx!.cwd, generation = shell.generation, state = store.snapshot(cwd), current = state?.works[workId], plan = current?.planId && state?.plans[current.planId];
+		if (!plan || !current) return;
+		const linked = Object.values(state!.works).filter((work) => work.planId === plan.id), impact = planImpact(state!, plan.id);
+		const selected = new Set<string>(); let closePlan = false;
+		const label = (work: typeof current) => `${work.title} (${work.status === "open" ? "open · active" : work.status}, ${work.id})`;
+		const review = () => askModal({ kind: "choice", title: "Confirm lifecycle choices?",
+			text: `Plan “${plan.title}”: ${closePlan ? "close Plan guidance only" : plan.closed ? "already closed" : "keep open"}.\n${linked.map((work) => `${label(work)} → ${selected.has(work.id) ? "finish Work and stop its active/queued requests" : work.status === "finished" ? "already finished" : "leave unchanged"}`).join("\n")}\nNo canonical task is marked done. Unselected Works, their contexts and learning history stay unchanged. Closing the Plan does not stop eligible Work; captured requests must be made fresh.`,
+			options: [["Back to choices", choose], ["Apply selected closures", async () => {
+				if (ctx!.cwd !== cwd || shell.generation !== generation || subjectOf(c())?.id !== workId) throw new Error("Session or displayed Work changed; review a fresh choice.");
+				await shell.runtime(cwd).closeLinked({ planId: plan.id, revision: plan.revision }, linked.filter((work) => selected.has(work.id)).map((work) => ({ workId: work.id, revision: work.revision })), closePlan, impact);
+			}]] });
+		const choose = () => askModal({ kind: "choice", title: "After finishing Work", text: `The current Work is finished. Select any other linked Works to finish, and independently choose whether to close this Plan. Their current statuses are shown below; finishing an active Work stops its running and queued requests. Nothing else changes until you review and confirm.`, options: [
+			...(!plan.closed ? [[`${closePlan ? "●" : "○"} Close Plan (currently open)`, () => { closePlan = !closePlan; choose(); }] as [string, () => void]] : []),
+			...linked.filter((work) => work.status !== "finished").map((work): [string, () => void] => [`${selected.has(work.id) ? "●" : "○"} Finish ${label(work)}`, () => { if (selected.has(work.id)) selected.delete(work.id); else selected.add(work.id); choose(); }]),
+			["Review choices", review], ["Leave others and Plan unchanged", () => {}],
+		] });
+		choose();
 	}
 	shell.offerClosePlan = () => offerClosePlan();
 	shell.showSteps = (subject, task, step) => {
@@ -321,6 +340,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const idle = () => {
 			if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error("Finish or stop the model and queued requests before deleting an item.");
 		};
+		const blockers = item.kind === "plan" ? Object.values(store.snapshot(cwd)?.works ?? {}).filter((work) => work.planId === item.id) : [];
+		if (blockers.length) {
+			askModal({ kind: "choice", title: `Cannot delete ${store.displayTitle(item)}`, text: `Detach every linked Work explicitly before deleting this Plan:\n${blockers.map((work) => `${work.title} (${work.status}, ${work.id})`).join("\n")}\nNo Plan, Work, source files or Pi sessions were changed.`, options: [["Back", () => {}]] }); return;
+		}
 		idle();
 		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
 			text: item.kind === "plan" ? "Delete this canonical Plan only. Deletion is blocked while ANY Work remains linked; detach each explicitly first. Source files, native Pi conversations, detached historical evidence and global memory are kept." : "Delete only this Work and its own local history, cards and evidence. The Plan and sibling Work are not changed. Source files, native Pi conversations and global memory are kept. This cannot be undone.",
@@ -602,7 +625,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		return answer(ids);
 	}
 	const { reviews, review, refreshChanges, closeChanges } = createReviewActions(actionHost);
-	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, back, workOverview, openWorkTask, visit, review, async stopWork(id) {
+	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async stopWork(id) {
 		if (shell.subject !== id) throw new Error("Only the current Work can be stopped.");
 		await shell.retarget(ctx!);
 		closeChanges(); s = fresh(); go("home"); sync(ctx!);

@@ -57,7 +57,7 @@ test("explicit participation and sibling-local controls never move canonical tas
 	assert.deepEqual(f.state().plans, canonical); assert.deepEqual(f.state().works[f.b], b);
 });
 
-test("accepted tasks and closed Plans allow fresh learning for either driver, never implementation", async (t) => {
+test("accepted tasks stay ineligible for implementation even when a closed Plan permits fresh learning", async (t) => {
 	for (const driver of ["user", "model"] as const) {
 		const f = await fixture(t), rt = f.runtime(); let work = f.state().works[f.a];
 		await rt.controlWork(workToken(work), { profile: { ...defaultProfile(), driver, learning: { enabled: true, approach: "checked" } } });
@@ -92,20 +92,24 @@ for (const change of ["close", "detach", "selection", "profile", "accept"] as co
 	assert.deepEqual(f.state().works[f.b], sibling);
 });
 
-test("close refuses live/queued implementation; an aborted executing effect must actually drain", async (t) => {
-	const f = await fixture(t), rt = f.runtime(); await f.begin(f.a); const binding = f.capture(rt, f.a), controller = new AbortController(), unregister = rt.register(binding, controller, () => true);
-	await assert.rejects(rt.closePlan(planToken(f.state().plans[f.planId]), true), /queued requests/);
+test("Plan closure allows active linked Work, revokes stale requests, and waits for executing source effects", async (t) => {
+	const f = await fixture(t), rt = f.runtime(); await f.begin(f.a); const old = f.capture(rt, f.a), oldController = new AbortController(), unregister = rt.register(old, oldController, () => true);
+	await rt.closePlan(planToken(f.state().plans[f.planId]), true);
+	assert.equal(oldController.signal.aborted, true); assert.equal(f.state().works[f.a].status, "open");
+	assert.throws(() => rt.validate(old), /changed|fresh/);
+	const binding = f.capture(rt, f.a), controller = new AbortController(); rt.validate(binding, controller);
 	const gate = hold(), effect = rt.sourceEffect(binding, controller, gate.execute); await gate.waiting;
 	try {
 		controller.abort();
-		await assert.rejects(rt.closePlan(planToken(f.state().plans[f.planId]), true), /executing source effect/);
+		await assert.rejects(rt.closePlan(planToken(f.state().plans[f.planId]), false), /executing source effect/);
 		await assert.rejects(rt.controlWork(workToken(f.state().works[f.a]), { status: "paused" }), /executing source effect/);
 		await assert.rejects(rt.acceptTask(planToken(f.state().plans[f.planId]), "1"), /executing source effect/);
 		await assert.rejects(rt.sourceEffect(binding, new AbortController(), async () => {}), /source mutation/);
 		const other = f.state().works[f.b]; await rt.controlWork(workToken(other), { title: "Independent sibling" });
 		await rt.local(binding, { history: [{ id: randomUUID(), time: 1, workId: f.a, contextId: binding.contextId!, kind: "message", channel: "work", who: "You", text: "History can settle without a control lock" }] });
 	} finally { gate.release(); await effect; unregister(); }
-	await rt.closePlan(planToken(f.state().plans[f.planId]), true); assert.equal(f.state().plans[f.planId].closed, true);
+	await rt.closePlan(planToken(f.state().plans[f.planId]), false); assert.equal(f.state().plans[f.planId].closed, false);
+	assert.equal(f.state().works[f.a].status, "open"); assert.throws(() => rt.validate(binding), /changed|fresh/);
 
 	const draft = (await f.storage.createPlan({ title: "Research", goal: "Read an issue" })).value;
 	const planning = rt.capture({ owner: { kind: "plan", planId: draft.id }, operation: "plan-draft" }), commandController = new AbortController();

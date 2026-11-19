@@ -424,16 +424,19 @@ followups.
 | You-driving work started and idle | Check my changes when guidance is present, Continue for linked tasks, available review, explicit finish. |
 | Implemented handback | Inspect Changes in the sidebar (Review changes in user-driven Work), Continue for linked tasks with the latest-handback warning when needed, and explicit Mark task complete (linked) or Finish work (standalone). |
 | Task accepted | Review available changes, explicit Reopen task; learning remains separate. |
-| Work paused/finished or Plan closed | Appropriate explicit Resume/Reopen control, not revived old authority. |
+| Work paused/finished or Plan closed | Explicit Work Resume/Reopen when needed; Plan reopening changes guidance only, never revives old requests. |
 
 The overview exposes separate Work pause/finish and relationship controls.
 Canonical task acceptance, Work lifecycle, personal path position and Plan
-closure are distinct. Completing every task does not close the Plan. Work/path
-finish can offer a separate skip-first **Close Plan** disclosure, including
-unfinished tasks and sibling impact. Skipping/cancelling changes nothing.
-Reopening a task or Work does not implicitly reopen a closed Plan. Closed Plans
-block linked implementation until explicit reopen and a fresh eligible request;
-learning is allowed for its own eligible open/finished Work.
+closure are distinct. Completing every task does not close the Plan. **Finish
+Work** commits that Work first, then offers separate optional choices to close
+Plan guidance and any selected linked Works. Each Work's current status, including
+active or finished, is shown before a final review; unselected siblings remain
+unchanged and no canonical task becomes done. Cancel/leave changes nothing else.
+Closing a Plan directly warns about linked Works but leaves them able to continue
+when otherwise eligible. A changed Plan revision stops old requests, so fresh
+requests are required; reopening the Plan changes guidance only and never resumes
+Work or revives stale grants. Plan deletion names all attached blocking Works.
 
 ## Learning and explicit advancement
 

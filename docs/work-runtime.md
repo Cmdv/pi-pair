@@ -139,15 +139,18 @@ prefix on providers that support it (OpenAI Codex/Responses, Anthropic).
 - Finishing/pausing Work is local. Learning can continue in open or
   finished Work when enabled, for either driver, after canonical task acceptance
   and while the Plan is closed. Paused Work needs explicit resume; finished delivery needs reopen before implementation.
-- A finished Work or path offers a separate close-Plan choice, with **Keep Plan
-  open first**, unfinished tasks and open siblings disclosed. Skip/Escape does
-  not close it; accepting does not close or delete siblings. Linked impact and
-  Plan revision are rechecked after confirmation.
-- A closed Plan needs explicit reopening before further linked implementation.
-  Reopening never revives a queued, cancelled or stale request. Learning and
-  historical inspection do not reopen delivery.
-- Plan deletion refuses **every** remaining link, including finished Work. Each
-  Work must first be explicitly detached. Detach preserves owned history/path/
+- Finishing a Work first changes only that Work. Its separate close offer shows
+  every linked Work's current status and permits an explicit, reviewed choice to
+  close Plan guidance and any selected unfinished linked Works. Skipping/cancelling
+  changes none of the others; unselected siblings and canonical tasks stay as they
+  were. Selected Work revisions, the Plan revision and link impact are rechecked
+  atomically before closure.
+- Closing Plan guidance warns about linked Works but does not block otherwise
+  eligible existing Work from continuing. The Plan revision stops old requests;
+  fresh requests are required. Reopening changes only Plan guidance and never
+  revives queued, cancelled or stale requests or starts implementation.
+- Plan deletion refuses **every** remaining link, including finished Work, and
+  names the blocking Works. Each Work must first be explicitly detached. Detach preserves owned history/path/
   cards/evidence with historical title/hash bindings and clears live task
   participation. Historical learning remains local after Plan deletion.
 - Deleting Work removes only that Work. Source, native Pi conversations, global

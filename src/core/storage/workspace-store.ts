@@ -448,6 +448,19 @@ export class WorkspaceStore {
 	setPlanClosed(token: PlanToken, closed: boolean): Promise<Commit<PlanRecord>> {
 		const captured = clone(token); return this.mutate((state) => { const plan = planAt(state, captured); plan.closed = closed; return plan; });
 	}
+	/** One explicit decision closes only the selected linked Works and optionally the Plan. All captured revisions commit together. */
+	closeLinked(token: PlanToken, selected: readonly WorkToken[], closePlan: boolean): Promise<Commit<PlanRecord>> {
+		const captured = clone(token), works = clone(selected);
+		return this.mutate((state) => {
+			const plan = planAt(state, captured);
+			if (new Set(works.map((work) => work.workId)).size !== works.length) throw new Error("Select each linked Work only once.");
+			const chosen = works.map((token) => workAt(state, token));
+			if (chosen.some((work) => work.planId !== plan.id)) throw new Error("A selected Work is no longer linked to this Plan. Review a fresh choice.");
+			if (closePlan) plan.closed = true;
+			for (const work of chosen) if (work.status !== "finished") { work.status = "finished"; changeEpoch(work); }
+			return plan;
+		});
+	}
 	/** Acceptance/reopening is an explicit canonical delta, never a local completion side effect. */
 	setTaskDone(token: PlanToken, taskId: string, done: boolean): Promise<Commit<PlanRecord>> {
 		const captured = clone(token);
@@ -616,7 +629,8 @@ export class WorkspaceStore {
 	deletePlan(token: PlanToken): Promise<Commit<string>> {
 		const captured = clone(token); return this.mutate((state) => {
 			const plan = planAt(state, captured);
-			if (Object.values(state.works).some((work) => work.planId === plan.id)) throw new Error("Detach every linked Work explicitly before deleting this Plan.");
+			const linked = Object.values(state.works).filter((work) => work.planId === plan.id);
+			if (linked.length) throw new Error(`Detach every linked Work explicitly before deleting this Plan: ${linked.map((work) => `${work.title} (${work.status}, ${work.id})`).join(", ")}.`);
 			delete state.plans[plan.id]; if (state.talk) delete state.talk[plan.id]; return plan.id;
 		});
 	}

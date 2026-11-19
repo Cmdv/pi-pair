@@ -20,7 +20,6 @@ export function eligibility(work: Pick<WorkRecord, "status" | "profile" | "planI
 	if (work.status !== "open") return "Delivery is finished. Reopen Work before further implementation; learning can continue separately.";
 	if (context.binding.kind === "historical-task") return "Detached historical tasks support learning, not implementation. Choose a live context and make a fresh request.";
 	if (work.planId && !plan) return "Broken live Plan reference; normal execution is blocked.";
-	if (plan?.closed) return "Reopen the linked Plan explicitly before further implementation.";
 	if (context.binding.kind === "plan-task") {
 		const task = plan?.tasks.find((task) => task.id === (context.binding.kind === "plan-task" ? context.binding.taskId : ""));
 		if (!task || !approved(task)) return "Implementation needs the selected task's current valid approval.";

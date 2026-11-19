@@ -172,6 +172,25 @@ test("reordering first, middle and last tasks changes only saved sequence in unu
 	await assert.rejects(store.reorderPlan(planToken(closed), ["2", "1", "3"]), /Reopen/);
 });
 
+test("linked closures are atomic across Plan and selected Work revisions; deletion identifies all remaining links", async (t) => {
+	const { store } = fixture(t), { plan, first, second } = await linked(store);
+	const paused = (await store.updateWork(workToken(second), { status: "paused" })).value;
+	const original = store.inspect()!;
+	await assert.rejects(store.deletePlan(planToken(plan)), (error: Error) => error.message.includes(first.id) && error.message.includes(second.id) && error.message.includes("First (open") && error.message.includes("Second (paused"));
+	await assert.rejects(store.closeLinked(planToken(plan), [workToken(paused), workToken(paused)], true), /only once/);
+	assert.deepEqual(store.inspect(), original);
+	const changed = (await store.updateWork(workToken(paused), { title: "Renamed but still paused" })).value;
+	await assert.rejects(store.closeLinked(planToken(plan), [workToken(paused)], true), StaleWorkspaceWrite);
+	assert.equal(!!store.inspect()!.plans[plan.id].closed, false);
+	const receipt = await store.closeLinked(planToken(plan), [workToken(changed)], true), saved = store.inspect()!;
+	assert.equal(receipt.value.closed, true); assert.equal(saved.works[second.id].status, "finished");
+	assert.deepEqual(saved.works[first.id], original.works[first.id]); assert.deepEqual(saved.plans[plan.id].tasks, original.plans[plan.id].tasks);
+	await assert.rejects(store.closeLinked(planToken(plan), [workToken(first)], false), StaleWorkspaceWrite);
+	await assert.rejects(store.deletePlan(planToken(saved.plans[plan.id])), (error: Error) => error.message.includes(first.id) && error.message.includes(second.id));
+	for (const id of [first.id, second.id]) { const state = store.inspect()!; await store.detachWork(workToken(state.works[id]), planToken(state.plans[plan.id])); }
+	await store.deletePlan(planToken(store.inspect()!.plans[plan.id])); assert.equal(store.inspect()!.plans[plan.id], undefined);
+});
+
 test("JS callers cannot smuggle relationship or approval-latch changes through ordinary edit deltas", async (t) => {
 	const { store } = fixture(t), { plan, first } = await linked(store);
 	const standalone = (await store.createWork({ title: "No implicit link" })).value, before = readFileSync(store.stateFile, "utf8");

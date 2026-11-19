@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { harness, KEY, until } from "./fixtures/shell.ts";
-import { planToken, task } from "./workspace-fixtures.ts";
+import { planToken, task, workToken } from "./workspace-fixtures.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
@@ -112,7 +112,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.match(h.nativeDock(), /Choose session for Plan/);
 	assert.match(h.text(), /Create new work/);
 	h.click("More"); await h.pick("Delete plan");
-	assert.match(h.text(), /cannot be deleted while Work remains linked/); h.key(KEY.esc);
+	assert.match(h.text(), /Detach every linked Work explicitly before deleting this Plan/); assert.match(h.text(), /Delivery A \(open/); h.key(KEY.esc);
 	assert.ok(h.snapshot().plans[h.planId]); assert.equal(owner(h), h.workId);
 	h.click("More"); await h.pick("Close plan"); h.click("Close Plan", true); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(h.text(), /Plan closed/);
@@ -125,6 +125,44 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.equal(h.state.editorText, "Discuss the linked Plan");
 	assert.deepEqual(h.record(), work); assert.equal(h.session, session); assert.equal(owner(h), h.workId);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+test("preview closure discloses every linked status, and deletion names every blocker until detached", async (t) => {
+	const h = await harness(t), session = h.session, original = h.record(), contracts = h.state.contracts.length;
+	const [paused, finished] = await h.edit(async (storage) => {
+		const a = (await storage.createWork({ title: "Paused sibling", plan: planToken(storage.inspect()!.plans[h.planId]) })).value;
+		const b = (await storage.createWork({ title: "Finished sibling", plan: planToken(storage.inspect()!.plans[h.planId]) })).value;
+		await storage.updateWork(workToken(a), { status: "paused" });
+		await storage.updateWork(workToken(b), { status: "finished" });
+		return [a.id, b.id];
+	});
+	await h.command(`/pair:start ${h.planId}`);
+	h.click("More"); await h.pick("Close plan");
+	const impact = h.text(180).replace(/[│\s]+/g, " ");
+	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "paused"], [finished, "Finished sibling", "finished"]]) {
+		assert.match(impact, new RegExp(name)); assert.match(impact, new RegExp(id)); assert.match(impact, new RegExp(status === "open" ? "open · active" : `\\(${status},`));
+	}
+	assert.match(impact, /can continue eligible implementation without reopening/);
+	h.click("Close Plan", true); await h.turn();
+	assert.equal(h.plan().closed, true); assert.deepEqual(h.record(), original); assert.equal(owner(h), h.workId);
+	h.click("Reopen plan"); await h.turn();
+	assert.equal(!!h.plan().closed, false); assert.deepEqual(h.record(), original); assert.equal(h.session, session); assert.equal(h.state.contracts.length, contracts);
+	h.click("More"); await h.pick("Delete plan");
+	const denied = h.text(180).replace(/[│\s]+/g, " ");
+	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "paused"], [finished, "Finished sibling", "finished"]]) {
+		assert.match(denied, new RegExp(name)); assert.match(denied, new RegExp(`\\(${status}, ${id}\\)`));
+	}
+	assert.match(denied, /Detach every linked Work explicitly/); h.key(KEY.esc);
+	await h.edit(async (storage) => {
+		for (const id of [h.workId, paused, finished]) {
+			const state = storage.inspect()!;
+			await storage.detachWork(workToken(state.works[id]), planToken(state.plans[h.planId]));
+		}
+	});
+	h.click("More"); await h.pick("Delete plan"); assert.match(h.text(), /Delete this canonical Plan only/);
+	await h.pick("Delete plan"); await h.turn();
+	assert.equal(h.snapshot().plans[h.planId], undefined); assert.equal(h.state.contracts.length, contracts);
+	assert.ok(h.snapshot().works[h.workId]); assert.deepEqual(h.errors, []);
 });
 
 test("a used Plan browsed from unrelated Work does not offer additions without a linked owner", async (t) => {

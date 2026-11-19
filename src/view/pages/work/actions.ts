@@ -20,6 +20,7 @@ type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
 	deleteItem(item: store.Entry): void;
 	stopWork(id: string): Promise<void>;
 	offerClosePlan(chosen?: string): void;
+	offerFinishClosures(workId: string): void;
 	back(): boolean;
 	workOverview(back?: boolean): void;
 	openWorkTask(id: string): Promise<void>;
@@ -27,7 +28,7 @@ type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
 };
 export function createWorkActions(host: PageActionHost, navigation: WorkNavigation) {
 	const { shell, c, go, toPrompt, dispatch, askModal, redraw } = host;
-	const { pick, setupWork, deleteItem, stopWork, offerClosePlan, back, workOverview, openWorkTask, visit, review } = navigation;
+	const { pick, setupWork, deleteItem, stopWork, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review } = navigation;
 	async function work(action: string, adjustment?: string) {
 		const visible = subjectOf(c());
 		if (!visible) throw new Error("This item is no longer here.");
@@ -44,10 +45,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 				if (!workable(store.loadPlan(host.ctx.cwd, plan.id))) throw new Error("Accept every task in this Plan before creating linked Work.");
 				return setupWork(undefined, visible);
 			}
-			if (action === "Delete plan") {
-				if (Object.values(store.snapshot(host.ctx.cwd)?.works ?? {}).some((work) => work.planId === plan.id)) throw new Error("This Plan cannot be deleted while Work remains linked. Detach every linked Work first.");
-				return deleteItem(visible);
-			}
+			if (action === "Delete plan") return deleteItem(visible);
 			if (action === "Close plan") { if (plan.closed) throw new Error("This Plan is already closed."); return offerClosePlan(plan.id); }
 			if (action === "Reopen plan") { if (!plan.closed) throw new Error("This Plan is already open."); return shell.runtime(host.ctx.cwd).closePlan({ planId: plan.id, revision: plan.revision }, false); }
 			if (action === "Show plan file") {
@@ -138,7 +136,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (["Reopen work", "Finish work", "Pause work", "Resume work"].includes(action)) {
 			const record = store.workRecord(host.ctx.cwd, entry.id), status = action === "Finish work" ? "finished" : action === "Pause work" ? "paused" : "open";
 			await shell.runtime(host.ctx.cwd).controlWork({ workId: record.id, revision: record.revision }, { status });
-			if (status === "finished" && entry.planId) offerClosePlan(entry.planId); return;
+			if (status === "finished" && entry.planId) offerFinishClosures(record.id); return;
 		}
 		if (action === "Detach plan") {
 			const record = store.workRecord(host.ctx.cwd, entry.id), plan = store.planRecord(host.ctx.cwd, entry.id), generation = shell.generation, owner = shell.subject;
@@ -160,7 +158,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (action === "Review changes" || action === "View changes") return review();
 		if (action === "Check my changes") return shell.checkCards(host.ctx);
 		const target: Home = { key: "work", label: `Work · ${store.displayTitle(entry)}`, place: "work" };
-		if (!entry.open) throw new Error(entry.kind === "work" ? "This Work is finished. Reopen it before starting work." : "This Plan is closed. Reopen it before starting work.");
+		if (!entry.open) throw new Error(entry.kind === "work" ? "This Work is finished. Reopen it before starting work." : "This Plan is closed. Reopen it before creating new linked Work.");
 		if (entry.onPlan && entry.kind === "plan" && !workable(shell.load(host.ctx.cwd))) throw new Error("Approve every task before creating linked Work.");
 		if (entry.kind === "plan") return setupWork(undefined, entry);
 		if (task?.done) throw new Error("Reopen the task before continuing it.");
