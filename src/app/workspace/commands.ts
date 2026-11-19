@@ -22,6 +22,15 @@ export async function rememberSession(cwd: string, owner: SessionOwner, session:
 	return write(cwd, (store) => store.rememberSession(owner, session), guard);
 }
 export async function saveDefaults(cwd: string, settings: Settings) { const state = snapshot(cwd); return write(cwd, (store) => store.updateDefaults(state?.defaults.revision ?? 0, profileOf(settings, state?.defaults.profile))); }
+export async function reorderPlan(cwd: string, id: string, order: readonly string[], revision: number, guard = () => {}) {
+	const record = planRecord(cwd, id); if (record.revision !== revision) throw new Error("The captured Plan revision changed; request again.");
+	const store = repository(cwd, guard); store.acquire();
+	try {
+		const receipt = await store.reorderPlan({ planId: id, revision }, order);
+		if (record.usedAt && receipt.value.revision !== revision) new WorkspaceRuntime(cwd).cancelLinkedWork(id);
+		return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") };
+	} finally { await store.release(); }
+}
 export async function savePlan(cwd: string, id: string, plan: Plan, revision: number, guard = () => {}) {
 	const record = planRecord(cwd, id); if (record.revision !== revision) throw new Error("The captured Plan revision changed; request again.");
 	const store = repository(cwd, guard); store.acquire();

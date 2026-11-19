@@ -413,13 +413,35 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_add_tasks",
 		label: "Add tasks",
-		description: "Add draft tasks only for an explicit Plan Add task action or addition request in a linked Work conversation. Supply names and, when ready, draft text, brief, research and unresolved questions; none is accepted by this request. Existing tasks, their approvals and completion never change. Pair asks before a shared or closed Plan commit. Does not select or start a task, edit existing tasks or change the goal.",
+		description: "Add draft tasks only for an explicit Plan Add task action or addition request in a linked Work conversation. Supply names and, when ready, draft text, brief, research and unresolved questions; none is accepted by this request. Optionally place the entire batch before an existing task ID (before); omit for the end. Existing tasks, their approvals and completion never change. Pair asks before a shared or closed Plan commit. Does not select or start a task, edit existing tasks or change the goal.",
 		parameters: appendSchema,
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_add_tasks");
+			if (run.scope.appendBefore !== undefined && (params.before ?? "") !== run.scope.appendBefore) throw new Error("Use the insertion position selected for this Add task request; make a new request to choose another.");
 			const saved = await appendBatch(ctx, shell, run, params, signal, () => { permissions.assertCall(id, "pair_add_tasks", params); });
 			return text(`Saved ${params.tasks.length} unaccepted draft${params.tasks.length === 1 ? "" : "s"}. Clarify and prepare their outlines and briefs on the Plan, then let the user Accept them. Existing tasks and every Work are unchanged; no task was selected or started.${saved.warnings.length ? ` Committed with warning: ${saved.warnings.join(" ")} Do not retry these additions.` : ""}`, { terminate: true, details: { committed: true, revision: saved.value.revision, warnings: saved.warnings } });
+		},
+	});
+
+	registerPairTool({
+		name: "pair_plan_reorder", label: "Reorder plan tasks",
+		description: "Save a permutation of every existing task ID in the requested Plan sequence; does not rewrite task content, answers, approvals, Work history or context. Used Plans require an explicit Plan-level reorder request, never a task conversation. For additions and chosen insertion use pair_add_tasks instead.",
+		parameters: Type.Object({ order: Type.Array(Type.String({ pattern: "^[0-9]+$" }), { minItems: 1 }) }, { additionalProperties: false }),
+		executionMode: "sequential",
+		async execute(id, params, signal, _update, ctx): Promise<Text> {
+			const run = permissions.requireRun(ctx.cwd, id, "pair_plan_reorder"), subject = run.scope.subject;
+			if (!subject || run.scope.task || run.home.key !== "plan" || store.entryOf(ctx.cwd, subject)?.kind !== "plan") throw new Error("Reordering belongs to the owning Plan's Plan-level request, never a task discussion or Work request.");
+			const current = store.planRecord(ctx.cwd, subject);
+			if (current.closed || current.initialOutline === "drafting") throw new Error("Reopen the Plan and finish its initial outline before changing task order.");
+			if (current.usedAt && run.scope.step !== "reorder") throw new Error("A shared Plan can only be reordered from an explicit Plan-level reorder request. Ask the user to make that request on the Plan.");
+			signal?.throwIfAborted();
+			if (run.revision !== current.revision) throw new Error("The Plan changed since this reorder request began. Make a fresh explicit request.");
+			const saved = await shell.reorderPlan(ctx, params.order, subject, current.revision, () => { signal?.throwIfAborted(); permissions.requireRun(ctx.cwd, id, "pair_plan_reorder"); });
+			// A committed move is truthful even if an external cancellation arrives after publication.
+			run.revision = saved.receipt.value.revision;
+			if (run.binding?.planSnapshot) run.binding.planSnapshot.revision = saved.receipt.value.revision;
+			return text(`Saved Plan order: ${saved.plan.tasks.map((task) => `${task.id} · ${task.name}`).join(" → ")}. Every linked Work sees this sequence; task contents and acceptance remain unchanged. Old Work requests cannot resume.${saved.warning ? ` Committed with warning: ${saved.warning} Do not retry automatically.` : ""}`);
 		},
 	});
 

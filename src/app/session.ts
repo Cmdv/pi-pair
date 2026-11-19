@@ -1,6 +1,6 @@
 /** Explicit session opt-in, captured owners and Work-local semantic history. */
 import { randomUUID } from "node:crypto";
-import { explicitAddition } from "../core/plans/append.ts";
+import { explicitAddition, explicitReorder } from "../core/plans/append.ts";
 import { realpathSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -280,6 +280,15 @@ export class Shell {
 		if (this.entry(ctx.cwd)?.kind === "work") { const work = store.workRecord(ctx.cwd, this.subject!), plan = work.planId ? store.planRecord(ctx.cwd, this.subject!) : undefined; await this.runtime(ctx.cwd).selectTask({ workId: work.id, revision: work.revision }, plan ? { planId: plan.id, revision: plan.revision } : undefined, id); }
 		this.selection = id; this.persist(); this.changed();
 	}
+	async reorderPlan(ctx: ExtensionContext, order: readonly string[], subject = this.subject!, expected?: number, actionGuard = () => {}) {
+		const plan = this.load(ctx.cwd, subject), generation = this.generation;
+		if (expected !== undefined && plan.revision !== expected) throw new Error("The Plan order changed while choosing a move. Make a fresh choice.");
+		this.runtime(ctx.cwd);
+		const guard = () => { if (!this.active || generation !== this.generation || subject !== this.subject) throw new Error("The Plan action stopped or changed; make a fresh action."); actionGuard(); };
+		await this.requireSavedPlan(subject); guard();
+		const saved = await store.reorderPlan(ctx.cwd, subject, order, plan.revision, guard); if (saved.warning) this.problem(saved.warning); this.changed();
+		return saved;
+	}
 	async changePlan(ctx: ExtensionContext, edit: (plan: Plan) => Plan, subject = this.subject!) {
 		const plan = this.load(ctx.cwd, subject), next = edit(plan), generation = this.generation;
 		this.runtime(ctx.cwd); // Passive Plan actions also need the correct editor paths before the wait.
@@ -410,6 +419,7 @@ export class Shell {
 	private async prepareRun(cwd: string, text: string, home: Home, purpose: Purpose, scope: Scope, captured?: RequestBinding): Promise<Run> {
 		let binding = captured; const entry = scope.subject ? store.entryOf(cwd, scope.subject) : undefined;
 		const addition = scope.step === "append" || !captured && home.key === "work" && !!entry && entry.kind === "work" && explicitAddition(text);
+		if (!captured && !addition && purpose === "plan" && home.key === "plan" && entry?.kind === "plan" && !scope.task && explicitReorder(text)) scope = { ...scope, step: "reorder" };
 		if (addition) {
 			const planId = entry?.kind === "plan" ? entry.id : entry?.planId;
 			if (!planId || entry?.kind === "work" && !store.planRecord(cwd, planId).usedAt) throw new Error("Additions need the owned Plan or a Work linked to a used Plan.");

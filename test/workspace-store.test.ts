@@ -145,6 +145,33 @@ test("used Plan task revisions preserve shared identities, answers, accepted his
 	assert.deepEqual(store.inspect()!.works, works);
 });
 
+test("reordering first, middle and last tasks changes only saved sequence in unused and shared Plans", async (t) => {
+	const { store } = fixture(t); store.acquire();
+	let plan = (await store.createPlan({ title: "Sequence", goal: "Keep identity", tasks: [task("1"), task("2"), task("3")] })).value;
+	const original = structuredClone(plan.tasks);
+	for (const order of [["3", "1", "2"], ["3", "2", "1"], ["2", "1", "3"], ["1", "2", "3"]]) {
+		plan = (await store.reorderPlan(planToken(plan), order)).value;
+		assert.deepEqual(plan.tasks.map((item) => item.id), order);
+		for (const item of plan.tasks) assert.deepEqual(item, original.find((old) => old.id === item.id));
+	}
+	const a = (await store.createWork({ title: "Active", plan: planToken(plan) })).value;
+	const b = (await store.createWork({ title: "Finished", plan: planToken(store.inspect()!.plans[plan.id]) })).value;
+	await store.updateWork(workToken(b), { status: "finished" });
+	const before = store.inspect()!, prior = before.plans[plan.id], works = structuredClone(before.works);
+	const moved = (await store.reorderPlan(planToken(prior), ["3", "1", "2"])).value;
+	assert.deepEqual(moved.tasks.map((item) => item.id), ["3", "1", "2"]);
+	assert.deepEqual(store.inspect()!.works, works, "selection, context, learning, history and delivery stay attached to Work IDs");
+	for (const item of moved.tasks) assert.deepEqual(item, original.find((old) => old.id === item.id), "answered questions and acceptance move with the same task ID");
+	assert.equal(moved.revision, prior.revision + 1);
+	const unchanged = await store.reorderPlan(planToken(moved), ["3", "1", "2"]);
+	assert.equal(unchanged.committed, true); assert.equal(unchanged.value.revision, moved.revision, "an order no-op does not advance the Plan revision");
+	for (const bad of [["1", "2"], ["3", "1", "1"], ["3", "1", "9"]]) await assert.rejects(store.reorderPlan(planToken(moved), bad), /every existing task ID exactly once/);
+	await assert.rejects(store.reorderPlan(planToken(prior), ["1", "2", "3"]), StaleWorkspaceWrite);
+	assert.deepEqual(store.inspect()!.works[a.id], works[a.id]);
+	const closed = (await store.setPlanClosed(planToken(moved), true)).value;
+	await assert.rejects(store.reorderPlan(planToken(closed), ["2", "1", "3"]), /Reopen/);
+});
+
 test("JS callers cannot smuggle relationship or approval-latch changes through ordinary edit deltas", async (t) => {
 	const { store } = fixture(t), { plan, first } = await linked(store);
 	const standalone = (await store.createWork({ title: "No implicit link" })).value, before = readFileSync(store.stateFile, "utf8");

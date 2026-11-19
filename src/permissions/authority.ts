@@ -7,11 +7,11 @@ export const PERMISSION_GUIDANCE = "Tool permissions and edit/write diff decisio
 export const READ_TOOLS = ["read", "grep", "find", "ls"];
 /** billion-context's context tools. Available everywhere except Check my changes, whose few messages have nothing to fold. */
 export const CONTEXT_TOOLS = ["compress", "acp_status"];
-export const PAIR_TOOLS = ["pair_ask", "pair_card", "pair_report", "pair_read_task", "pair_read", "pair_plan_write", "pair_add_tasks", "pair_lesson", "pair_route"];
+export const PAIR_TOOLS = ["pair_ask", "pair_card", "pair_report", "pair_read_task", "pair_read", "pair_plan_write", "pair_plan_reorder", "pair_add_tasks", "pair_lesson", "pair_route"];
 const EDIT_TOOLS = ["edit", "write"];
 export const nativeChat = (run?: Run) => run?.purpose === "ordinary" && run.home.key === "talk";
 const BY_PURPOSE: Record<Purpose, string[]> = {
-	plan: ["pair_plan_write", "pair_add_tasks", "pair_read_task", "pair_read", "pair_ask"],
+	plan: ["pair_plan_write", "pair_plan_reorder", "pair_add_tasks", "pair_read_task", "pair_read", "pair_ask"],
 	work: [...EDIT_TOOLS, "pair_report", "pair_read_task", "pair_read", "pair_ask", "pair_card", "pair_add_tasks"],
 	guide: ["pair_card", "pair_read_task", "pair_read", "pair_ask", "pair_add_tasks", "pair_lesson", "pair_route"],
 	feedback: ["pair_card", "pair_read_task", "pair_read", "pair_ask"],
@@ -38,6 +38,7 @@ export function refusal(run: Run | undefined, tool: string, driver: Settings["dr
 	}
 	if (tool === "pair_route" && !run.scope.route) return "Only an explicit learning-route request can propose a route.";
 	if (run.scope.route && !["pair_route", "pair_ask", "pair_read_task", "pair_read"].includes(tool)) return "A learning-route request only reads, asks and proposes the route; teaching starts inside a task.";
+	if (run.scope.step === "reorder" && (tool === "pair_plan_write" || tool === "pair_add_tasks")) return "This explicit reorder request may only move existing task IDs; use pair_plan_reorder.";
 	if (tool === "pair_plan_write" && run.scope.step === "append") return "This request can only append new tasks; existing plan content cannot change.";
 	if (tool === "pair_add_tasks" && run.purpose === "plan" && run.scope.step !== "append") return "Add task needs its own explicit request; ordinary Plan drafting does not grant batch addition authority.";
 	if (tool === "pair_read_task" || tool === "pair_read") return undefined;

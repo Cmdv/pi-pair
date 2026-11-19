@@ -21,7 +21,7 @@ export async function appendBatch(ctx: ExtensionContext, shell: Shell, run: Run,
 		const batch = freezeAppend(runtime.inspect()!, target.planId, target.revision, input);
 		const check = () => { live(); checkAppend(runtime.inspect()!, batch); };
 		const state = runtime.inspect()!, plan = state.plans[batch.planId];
-		const disclosure = `${batch.tasks.length} new unaccepted draft${batch.tasks.length === 1 ? "" : "s"} in Plan “${plan.title}”. ${batch.reopen ? "This reopens only the closed Plan; no Work reopens. " : ""}They need clarification, an outline and brief, then your separate Accept. No Work starts, switches task, reopens, or gains implementation scope; finished Work stays finished.`;
+		const disclosure = `${batch.tasks.length} new unaccepted draft${batch.tasks.length === 1 ? "" : "s"} in Plan “${plan.title}”. ${batch.reopen ? "This reopens only the closed Plan; no Work reopens. " : ""}They will be placed ${batch.before ? `before task ${batch.before} · ${plan.tasks.find((task) => task.id === batch.before)?.name}` : "at the end"}. They need clarification, an outline and brief, then your separate Accept.\nNo Work starts, switches task, reopens, or gains implementation scope; finished Work stays finished.`;
 		if (batch.linked.length || batch.reopen) {
 			const affected = batch.linked.map((id) => `“${state.works[id].title}” (${state.works[id].status}, ${id})`).join(", ");
 			const question = `${disclosure}\n${batch.linked.length ? `Visible immediately to ${batch.linked.length} linked Work item${batch.linked.length === 1 ? "" : "s"}: ${affected}.` : "No linked Work is affected."}\nDrafts: ${batch.tasks.map((task) => task.name).join("; ")}.\nSave these drafts?`;

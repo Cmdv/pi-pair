@@ -75,8 +75,10 @@ approval hashes, explicit task acceptance and open/closed state. Creating a Plan
 opens it and has Pair outline its tasks; it does not create Work. Task outlines and
 implementation briefs are drafted together and reviewed before **Accept**.
 Answers, research and draft text alone are not approval. A used open Plan can be
-revised for all its linked Works: existing task IDs and order, recorded answers,
-completed tasks and Work-local history remain intact. Changed accepted tasks need
+revised for all its linked Works: recorded answers, task IDs, completed tasks
+and Work-local history remain intact. A separate **Reorder tasks** action changes
+only the shared sequence, not task identity or acceptance; **Place new task…**
+inserts unaccepted drafts before a chosen task. Changed accepted definitions need
 **Accept** again; stale Work requests stop and require a fresh request.
 
 A **Work** item owns its title, intent, profile, learning goals, lifecycle,

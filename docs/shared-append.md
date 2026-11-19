@@ -12,7 +12,8 @@ not the old combined Plan/Work store or a title/prefix-based identity.
 All three entry points reach `src/app/plans/append.ts:appendBatch` through `pair_add_tasks`:
 
 - **Plan → Add task**, including a browsed used or closed Plan. The action captures
-  the target Plan revision and actual session owner before the preparation prompt.
+  the target Plan revision, actual session owner and chosen position (at end or
+  before an existing task ID) before the preparation prompt.
 - An **explicit Work-conversation addition request**, under either driver. Native
   admission deliberately recognizes narrow imperative forms such as “Add new
   tasks” or “Please append two tasks”; quotation, hypothetical discussion, ordinary
@@ -43,8 +44,9 @@ text, brief, research and unresolved questions with nonblank wording/options.
 Unknown fields and malformed questions are rejected; incomplete drafts are
 allowed, but cannot be **Accepted** until their text, brief and required answers
 are ready.
-It freezes the task payload, payload digest, target Plan revision/closed state and
-**exact sorted set of linked Work UUIDs** before presenting shared impact. Equal
+It freezes the task payload, chosen insertion point, payload digest, target Plan
+revision/closed state and **exact sorted set of linked Work UUIDs** before presenting
+shared impact. The confirmation names the position, including on a closed Plan. Equal
 link counts are not equivalent relationship sets.
 
 The coordinator checks the captured root/workspace/session/generation, live
@@ -76,8 +78,10 @@ request is a different operation.
 A successful append changes only the target Plan and workspace bookkeeping:
 
 - Unaccepted draft additions receive IDs from the durable `Plan.nextTaskId`
-  cursor, never a reused maximum of currently visible IDs. Later refinement
-  uses ordinary Plan task writing, question answering and **Accept**.
+  cursor, never a reused maximum of currently visible IDs. The whole batch is
+  placed at the end or immediately before the chosen existing ID, without
+  renumbering or rewriting any task. Later refinement uses ordinary Plan task
+  writing, question answering and **Accept**.
 - All old task objects stay equal: IDs, text, questions/answers, research, briefs,
   approval hashes, acceptance and the goal are preserved.
 - A closed target Plan reopens as disclosed. Existing tasks are not reopened.
@@ -86,8 +90,8 @@ A successful append changes only the target Plan and workspace bookkeeping:
   and native-session provenance. Finished Work remains finished.
 
 New tasks become discoverable, not assigned or queued for implementation. Task
-placement is a separate order operation; the batch initially appends. The
-append grant ends. Older Plan-bound request controllers are cancelled, but their
+placement can be chosen in the captured addition operation; later pure moves use
+**Reorder tasks** on the Plan. The append grant ends. Older Plan-bound request controllers are cancelled, but their
 bindings, captured task scope and queued actions are not refreshed or widened to
 include additions. Fresh explicit selection/start and current eligibility are
 still required. Unrelated learning can settle only in its own still-valid

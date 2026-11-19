@@ -156,13 +156,13 @@ for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass 
 	permissions.config(ctx).update("global", () => ({ permission: { "*": action } }));
 	const event = (toolName: string, toolCallId = toolName) => ({ type: "tool_call", toolName, toolCallId, input: {} }) as ToolCallEvent;
 	for (const tool of PAIR_TOOLS.filter((tool) => tool !== "pair_add_tasks")) {
-		const planning = tool === "pair_plan_write" || tool === "pair_read_task", teaching = tool === "pair_lesson" || tool === "pair_card";
+		const planning = tool === "pair_plan_write" || tool === "pair_plan_reorder" || tool === "pair_read_task", teaching = tool === "pair_lesson" || tool === "pair_card";
 		shell.subject = planning ? plan.id : work.id;
 		const home = planning ? { key: "plan", label: "Plan", place: "plan" as const } : teaching ? { key: "learn", label: "Learning", place: "learn" as const } : { key: "work", label: "Work", place: "work" as const };
 		const route = tool === "pair_route";
 		// These are already authorized requests, not the fresh learning prompt that first asks for a route.
 		const captured = !planning && !route ? shell.runtime(cwd).capture({ owner: { kind: "work", workId: work.id }, operation: teaching ? "teach" : "implement" }) : undefined;
-		const run = await shell.newRun(cwd, "An authorized request", home, planning ? "plan" : teaching || route ? "guide" : "work", { subject: shell.subject, ...(route ? { route: true as const } : {}) }, captured);
+		const run = await shell.newRun(cwd, "An authorized request", home, planning ? "plan" : teaching || route ? "guide" : "work", { subject: shell.subject, ...(route ? { route: true as const } : {}), ...(tool === "pair_plan_reorder" ? { step: "reorder" as const } : {}) }, captured);
 		assert.equal(await permissions.authorize(event(tool), ctx, run), undefined, tool);
 		assert.equal(permissions.requireRun(cwd, tool, tool), run, "the auto-allow receipt keeps its originating request");
 		permissions.release(tool); run.close();

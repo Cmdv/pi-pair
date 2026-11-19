@@ -527,13 +527,19 @@ Earlier turns' explanations do not suppress a later question-first dialog.
 
 A used open Plan can revise its existing task definitions for every linked Work.
 The Plan names the affected Works; a different task needs a disclosed impact and
-an explicit decision before it changes. Recorded answers, IDs and order, completed
-tasks and Work-local history stay intact. Only changed accepted tasks need
+an explicit decision before it changes. Recorded answers, task IDs, completed
+tasks and Work-local history stay intact. **Reorder tasks** changes only the saved
+sequence, preserving acceptance and started contexts; a model may reorder a used
+Plan only in an explicit Plan-level reorder request, not a task discussion. Every
+linked Work follows the new sequence immediately. An eligible later task can be
+started deliberately after an out-of-order warning, without completing earlier
+tasks. Only changed accepted definitions need
 **Accept** again; running or queued requests bound to the old Plan revision stop.
 Linked Work rows and **Create new work** reuse the normal setup with an independent
 profile, whether first or additional. That action is not implementation and consumes no Plan.
 
-On unused or used Plans, **Add task** saves unaccepted drafts through the guarded
+On unused or used Plans, **Add task** saves unaccepted drafts at the end, or
+**Place new task…** chooses an existing task to insert them before, through the guarded
 `pair_add_tasks` operation; explicit Work-conversation addition requests use the
 same coordinator. Clarify questions and prepare text/brief on the Plan, then
 **Accept** each ready task. Before saving into a linked or closed Plan, a
@@ -541,7 +547,7 @@ Cancel-first decision lists all affected Works (including finished siblings)
 and says when only the closed Plan reopens. No links on an open Plan need no
 shared-impact decision. Neither saving nor accepting starts Work.
 
-The frozen payload, exact link set, Plan revision, original and target owner,
+The frozen payload and placement, exact link set, Plan revision, original and target owner,
 source/editor/input receipt and cancellation are rechecked after waits and at
 publication. Existing tasks/goal and every Work remain unchanged. Nothing starts,
 selects added tasks, expands an old grant or retries a refused/committed batch.

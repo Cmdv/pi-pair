@@ -143,7 +143,7 @@ test("a used Plan browsed from unrelated Work does not offer additions without a
 test("an active used Plan invites shared revision, while a closed Plan does not promise editing", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	await h.edit((storage) => storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }));
-	h.key("]"); assert.match(h.text(), /Task revisions and draft additions are shared immediately/); assert.match(h.text(), /Accept again/);
+	h.key("]"); assert.match(h.text(), /Task revisions and draft additions are shared immediately/); assert.match(h.text(), /new tasks need Accept/); assert.match(h.text(), /Plan-level reorder keeps task IDs/);
 	const plan = h.snapshot().plans[h.planId];
 	await h.edit((storage) => storage.setPlanClosed(planToken(plan), true));
 	assert.match(h.text(), /Plan closed/); assert.match(h.text(), /Plan in use/);

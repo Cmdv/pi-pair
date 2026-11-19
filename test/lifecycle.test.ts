@@ -5,7 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ARM_MS } from "../src/permissions/prompt.ts";
 import { PAIR_TOOLS } from "../src/permissions/authority.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
-import { savePlan } from "../src/app/workspace/commands.ts";
+import { reorderPlan, savePlan } from "../src/app/workspace/commands.ts";
 import { approveTask, writeTask } from "../src/core/plans/plan.ts";
 
 const reviewPolicy = { permission: { "*": "allow" as const }, reviewEdits: true };
@@ -131,6 +131,24 @@ test("a committed shared Plan revision revokes running and queued Work turns; on
 	const delivered = h.text().slice(h.text().indexOf(fresh));
 	assert.match(delivered, /Finished/); assert.doesNotMatch(delivered, /Not sent/);
 	assert.equal(h.record().selectedContextId, before.selectedContextId); assert.deepEqual(h.errors, []);
+});
+
+test("a moved shared Plan stops running and queued Work requests without changing their contexts", async (t) => {
+	const h = await harness(t), first = h.plan();
+	const held = h.block("release", [call("stale-move-write", "write", { path: "a.txt", content: "must not run\n" })]);
+	h.state.script = [held.step]; const running = h.session.prompt("Implement before moving tasks"); await held.entered;
+	await h.session.prompt("Queued work before the move", { streamingBehavior: "steer" });
+	await until(() => h.text().includes("queued Queued work before the move"), "queued Work turn");
+	const runningState = h.snapshot().works;
+	await reorderPlan(h.cwd, h.planId, ["2", "1"], first.revision);
+	assert.deepEqual(h.plan().tasks.map((task) => task.id), ["2", "1"]);
+	assert.equal(h.plan().revision, first.revision + 1);
+	assert.deepEqual(h.snapshot().works, runningState, "the move alone does not alter Work progress or selection");
+	held.release(); await running; await h.turn();
+	assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.result("stale-move-write")?.isError, true);
+	assert.ok(h.state.contracts.every((contract) => !contract.includes("Queued work before the move")));
+	assert.equal(h.record().selectedContextId, runningState[h.workId].selectedContextId);
+	assert.equal(h.record().status, runningState[h.workId].status); assert.deepEqual(h.errors, []);
 });
 
 test("a previously approved call cannot fall through to native execution when Pair stops before execute", async (t) => {

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { WorkspaceRuntime, planImpact } from "../src/app/workspace-runtime.ts";
+import { freezeAppend } from "../src/core/plans/append.ts";
 import { eligibility } from "../src/core/work/lifecycle.ts";
 import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 import { defaultProfile } from "../src/core/work/profile.ts";
@@ -183,6 +184,38 @@ test("accepted learning routes and started paths remain local when their shared 
 	assert.throws(() => rt.validate(binding), /changed|fresh/);
 	const fresh = f.capture(rt, work.id, "teach"); rt.validate(fresh);
 	assert.equal(fresh.contextId, binding.contextId); assert.deepEqual(f.state().works[work.id].contexts[work.selectedContextId].path, saved.contexts[work.selectedContextId].path);
+});
+
+test("a shared move revokes captured Work requests but leaves started learning and delivery attached to IDs", async (t) => {
+	const f = await fixture(t), writer = f.runtime(), first = f.runtime(), second = f.runtime();
+	let work = f.state().works[f.a];
+	work = (await first.controlWork(workToken(work), { profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
+	await f.storage.draftRoute(work.id, { basis: "Understand the first task", goals: ["Explain the boundary"], targets: [], tasks: [{ taskId: "1", focus: "learn", targets: [] }] });
+	work = (await first.settleRoute(workToken(f.state().works[work.id]), { status: "accepted", focus: { "1": "learn" } })).value;
+	await f.storage.saveLocal(scope(f.storage, work.id), richEvidence(work));
+	const plan = f.state().plans[f.planId];
+	await f.storage.appendPlan(freezeAppend(f.state(), f.planId, plan.revision, { tasks: [{ name: "A later draft", questions: [{ q: "Which result?", options: ["A", "B"] }] }] }));
+	await f.begin(f.a); await f.begin(f.b);
+	const before = f.state(), savedWorks = structuredClone(before.works), savedTasks = structuredClone(before.plans[f.planId].tasks);
+	const running = f.capture(first, f.a), queued = f.capture(second, f.b), learning = f.capture(first, f.a, "teach");
+	const writerBinding = writer.capture({ owner: { kind: "plan", planId: f.planId }, operation: "plan-draft" });
+	const a = new AbortController(), b = new AbortController(), p = new AbortController();
+	const remove = [first.register(running, a, () => true), second.register(queued, b, () => true), writer.register(writerBinding, p, () => true)];
+	try {
+		const moved = (await f.storage.reorderPlan(planToken(before.plans[f.planId]), ["2", "1"])).value;
+		first.cancelLinkedWork(f.planId);
+		assert.equal(a.signal.aborted, true); assert.equal(b.signal.aborted, true); assert.equal(p.signal.aborted, false);
+		assert.deepEqual(moved.tasks, [savedTasks[1], savedTasks[0]]);
+		assert.deepEqual(f.state().works, savedWorks);
+		for (const [rt, binding, controller] of [[first, running, a], [second, queued, b]] as const) {
+			assert.throws(() => rt.validate(binding, controller), /cancelled|changed|fresh/);
+			await assert.rejects(rt.sourceEffect(binding, new AbortController(), async () => { assert.fail("stale request wrote source"); }), /changed|fresh/);
+		}
+		assert.throws(() => first.validate(learning), /changed|fresh/);
+		const refreshed = f.capture(first, f.a, "teach"); first.validate(refreshed);
+		assert.equal(refreshed.contextId, learning.contextId);
+		assert.deepEqual(f.state().works[work.id].contexts[work.selectedContextId].path, savedWorks[work.id].contexts[work.selectedContextId].path);
+	} finally { for (const unregister of remove) unregister(); }
 });
 
 test("a shared Plan revision revokes running and queued Work bindings across sessions without stopping its Plan writer", async (t) => {

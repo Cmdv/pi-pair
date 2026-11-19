@@ -11,7 +11,7 @@ import { foreignWork, ownsView, subjectOf } from "../../shell/state.ts";
 import { presentWork } from "../../shell/presentation.ts";
 import type { PageActionHost } from "../../shell/action-host.ts";
 import { beginLearning } from "../learning/page.ts";
-import { nextUp, workBusy } from "./page.ts";
+import { nextUp, taskStates, workBusy } from "./page.ts";
 import type { createReviewActions } from "./review-actions.ts";
 
 type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
@@ -109,9 +109,24 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			if (!entry.open && action !== "Start learning") throw new Error("This Work is finished. Reopen it from Manage Work first.");
 			if (next) await openWorkTask(next.task.id);
 			if (action === "Continue task") return;
-			if (action === "Start learning") { visit("learn"); beginLearning(c(), action); redraw(); return; }
-			const chosen = shell.selectedTask(host.ctx.cwd); go("work");
-			return dispatch(chosen ? `Start task ${chosen.id}: ${chosen.name}.` : "Start the work.", { key: "work", label: `Work · ${store.displayTitle(entry)}`, place: "work" }, undefined, { subject: entry.id, task: chosen?.id });
+			const chosen = shell.selectedTask(host.ctx.cwd);
+			const start = () => {
+				if (action === "Start learning") { visit("learn"); beginLearning(c(), action); redraw(); return; }
+				go("work");
+				return dispatch(chosen ? `Start task ${chosen.id}: ${chosen.name}.` : "Start the work.", { key: "work", label: `Work · ${store.displayTitle(entry)}`, place: "work" }, undefined, { subject: entry.id, task: chosen?.id });
+			};
+			if (onTask && chosen && entry.planId) {
+				const sequence = taskStates(view), at = sequence.findIndex((item) => item.task.id === chosen.id);
+				const earlier = sequence.slice(0, at).filter((item) => item.state !== "done").map((item) => `${item.task.id} · ${item.task.name}`);
+				if (earlier.length) {
+					const revision = store.planRecord(host.ctx.cwd, entry.planId).revision, generation = shell.generation, owner = shell.subject;
+					return askModal({ kind: "choice", title: `Start task ${chosen.id} out of order?`, text: `Earlier unfinished tasks in the saved Plan order: ${earlier.join(", ")}. You may start this eligible task now; none of those tasks will be marked done or skipped.`, options: [["Back", () => {}], ["Start out of order", () => {
+						if (generation !== shell.generation || owner !== shell.subject || shell.selectedTask(host.ctx.cwd)?.id !== chosen.id || store.planRecord(host.ctx.cwd, entry.planId!).revision !== revision || !entry.open) throw new Error("The Work or Plan changed while choosing a task. Make a fresh choice.");
+						return start();
+					}]] });
+				}
+			}
+			return start();
 		}
 		if (action === "Show plan file") {
 			const connected = await shell.editor.require("open"); return openInEditor(connected.send, relative(host.ctx.cwd, store.planMarkdown(host.ctx.cwd, entry.id)), connected.signal);

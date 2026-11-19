@@ -202,8 +202,9 @@ function preview(c: Ctx, nav: Nav, task: ReturnType<Ctx["shell"]["load"]>["tasks
 	if (waiting) return nav.modal({ kind: "choice", title: `Task ${task.id} · ${task.name}`,
 		text: [task.text, "", waiting === "working" ? "Pair is working out your learning setup. Tasks open once you accept or skip it." : "Tasks open once you choose what to learn: Set up learning, or Skip setup to go task by task."].join("\n"),
 		options: [...(waiting === "route" && !workBusy(c) ? ["Set up learning", "Skip setup"].map((label): [string, () => unknown] => [label, () => nav.work(label)]) : []), ["Back", () => {}]] });
-	const earlier = taskStates(c).filter((item) => item.state !== "done" && Number(item.task.id) < Number(task.id)).map((item) => `${item.task.id} · ${item.task.name}`);
-	nav.modal({ kind: "choice", title: `Task ${task.id} · ${task.name}`, text: [task.text, "", earlier.length ? `Comes after: ${earlier.join(", ")}.` : "", "Learning follows the plan's order so each task builds on the last. Skipping ahead is fine; nothing is sent until you start."].filter((line, i, all) => line || all[i - 1]).join("\n"),
+	const ordered = taskStates(c), position = ordered.findIndex((item) => item.task.id === task.id);
+	const earlier = ordered.slice(0, position).filter((item) => item.state !== "done").map((item) => `${item.task.id} · ${item.task.name}`);
+	nav.modal({ kind: "choice", title: `Task ${task.id} · ${task.name}`, text: [task.text, "", earlier.length ? `Comes after: ${earlier.join(", ")}.` : "", "Learning normally follows the Plan's saved order. You may start an eligible task out of order; nothing is sent until you start."].filter((line, i, all) => line || all[i - 1]).join("\n"),
 		options: [["Skip ahead to this task", () => nav.workTask(task.id)], ["Back", () => {}]] });
 }
 /** Lifecycle actions live behind one menu so the overview's footer stays about the work. */

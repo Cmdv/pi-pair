@@ -101,7 +101,8 @@ export class Permissions {
     if (run.scope.planId || run.scope.workId && workRecord(ctx.cwd, run.scope.workId).outline?.length) wanted.push("pair_read_task");
     // Saved conversation, steps and cards stay on file; the brief shows only the latest.
     if (run.scope.workId || run.scope.planId) wanted.push("pair_read");
-    if (purpose === "plan" && run.scope.step !== "append") wanted.push("pair_plan_write");
+    if (purpose === "plan" && run.scope.step !== "append" && run.scope.step !== "reorder") wanted.push("pair_plan_write");
+    if (purpose === "plan" && run.scope.step === "reorder" && !run.scope.task) wanted.push("pair_plan_reorder");
     if (run.append && run.binding?.operation === "append") wanted.push("pair_add_tasks");
     if (run.scope.route) { pi.setActiveTools([...new Set([...wanted, "pair_route"])]); return; }
     if (["work", "guide", "feedback"].includes(purpose) || run?.scope.workCard) wanted.push("pair_card");

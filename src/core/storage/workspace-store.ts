@@ -389,12 +389,26 @@ export class WorkspaceStore {
 	}
 	/** Only finalized, impact-bound batches enter this narrow delta; there is no whole-Plan replacement. */
 	appendPlan(batch: AppendBatch): Promise<Commit<PlanRecord>> {
-		const frozen = clone(batch); validateAdditions({ tasks: frozen.tasks });
+		const frozen = clone(batch); validateAdditions({ tasks: frozen.tasks, ...(frozen.before ? { before: frozen.before } : {}) });
 		return this.mutate((state) => {
 			checkAppend(state, frozen);
 			const plan = state.plans[frozen.planId], additions = allocatedAdditions(frozen.tasks, plan.nextTaskId);
-			plan.tasks.push(...additions.tasks); plan.nextTaskId = additions.nextTaskId; plan.closed = false;
+			const position = frozen.before ? plan.tasks.findIndex((task) => task.id === frozen.before) : plan.tasks.length;
+			if (position < 0) throw new Error("The chosen insertion task is no longer in this Plan. Make a fresh addition request.");
+			plan.tasks.splice(position, 0, ...additions.tasks); plan.nextTaskId = additions.nextTaskId; plan.closed = false;
 			return plan;
+		});
+	}
+	/** A bounded order-only delta keeps task objects, IDs, answers and approvals intact. */
+	reorderPlan(token: PlanToken, ids: readonly string[]): Promise<Commit<PlanRecord>> {
+		const captured = clone(token), order = clone(ids);
+		return this.mutate((state) => {
+			const plan = planAt(state, captured);
+			if (plan.closed) throw new Error("Reopen the Plan before changing its task order.");
+			if (plan.initialOutline === "drafting") throw new Error("Finish the initial task set before changing its order.");
+			if (order.length !== plan.tasks.length || new Set(order).size !== order.length || !order.every((id) => plan.tasks.some((task) => task.id === id))) throw new Error("A reorder must include every existing task ID exactly once.");
+			const byId = new Map(plan.tasks.map((task) => [task.id, task]));
+			plan.tasks = order.map((id) => byId.get(id)!); return plan;
 		});
 	}
 	/** Definition edits for open Plans, including shared Plans. Additions/order have separate guarded flows. */

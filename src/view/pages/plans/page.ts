@@ -118,34 +118,50 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	}
 	sheet.fixed = new Sheet();
 	const busy = workBusy(c) || shell.checking, create = "Create new work";
-	const addTask = () => {
+	const addTask = (before?: string) => {
 		const origin = shell.subject, generation = shell.generation, owner = shell.entry(ctx.cwd);
 		if (!owner || (owner.kind === "plan" ? owner.id !== entry.id : owner.planId !== entry.id)) throw new Error("Open this Plan or a linked Work before requesting additions.");
+		if (before && !plan.tasks.some((task) => task.id === before)) throw new Error("The chosen insertion point is no longer in this Plan.");
 		const originBinding = shell.runtime(ctx.cwd).capture({ owner: owner.kind === "work" ? { kind: "work", workId: owner.id } : { kind: "plan", planId: owner.id }, operation: "progress" });
-		nav.type("Add task", (text) => {
+		nav.type(before ? `Add before task ${before}` : "Add task", (text) => {
 			if (origin !== shell.subject || generation !== shell.generation) throw new Error("The originating session changed while preparing additions. Make a fresh explicit request.");
 			shell.runtime(ctx.cwd).validate(originBinding);
-			shell.dispatch(ctx, `Add only the requested tasks as drafts for later clarification and Accept. Preserve existing Plan and Work state:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "append", appendRevision: plan.revision }, `Add task · ${text}`);
+			shell.dispatch(ctx, `Add only the requested tasks as drafts for later clarification and Accept. Place the batch ${before ? `before task ${before}` : "at the end"} using pair_add_tasks${before ? ` with before: "${before}"` : " without before"}. Preserve existing Plan and Work state:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "append", appendRevision: plan.revision, appendBefore: before ?? "" }, `Add task · ${text}`);
 		});
 	};
 	const owner = shell.entry(ctx.cwd);
+	const canReorder = own && owner?.kind === "plan" && owner.id === entry.id && !plan.closed && !outlining && plan.tasks.length > 1 && !busy;
+	const placeTask = () => nav.modal({ kind: "choice", title: "Place new task", text: "Choose the position for new draft tasks; existing tasks stay unchanged.", options: plan.tasks.map((task) => [`Before ${task.id} · ${task.name}`, () => addTask(task.id)] as [string, () => void]) });
+	const reorder = () => nav.modal({ kind: "choice", title: "Move which task?", text: "Moving changes the saved sequence in every linked Work. Task IDs, acceptance and started contexts remain unchanged; older Work requests stop.", options: plan.tasks.map((task) => [`${task.id} · ${task.name}`, () => {
+		nav.modal({ kind: "choice", title: `Move task ${task.id} where?`, text: "Select its new position in the Plan.", options: [...plan.tasks.filter((next) => next.id !== task.id).map((next) => [`Before ${next.id} · ${next.name}`, () => {
+			const order = plan.tasks.map((item) => item.id).filter((id) => id !== task.id), at = order.indexOf(next.id);
+			order.splice(at, 0, task.id); void shell.reorderPlan(ctx, order, entry.id, plan.revision).catch(nav.error);
+		}] as [string, () => void]), ["At end", () => { const order = plan.tasks.map((item) => item.id).filter((id) => id !== task.id); order.push(task.id); void shell.reorderPlan(ctx, order, entry.id, plan.revision).catch(nav.error); }]] });
+	}] as [string, () => void]) });
+	const askReorder = () => nav.type("Reorder Plan tasks", (text) => {
+		if (shell.subject !== entry.id || shell.load(ctx.cwd, entry.id).revision !== plan.revision) throw new Error("The Plan changed while preparing the reorder. Make a fresh request.");
+		shell.dispatch(ctx, `Reorder Plan tasks as explicitly requested; preserve IDs, content, approval and Work context:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "reorder" }, `Reorder tasks · ${text}`);
+	});
 	const canAdd = !outlining && (owner?.kind === "plan" && owner.id === entry.id || owner?.kind === "work" && owner.planId === entry.id);
 	const more = () => {
 		const options: [string, () => unknown][] = [["View plan file", () => nav.work("Show plan file")]];
 		// Closed additions require an explicit disclosure before the guarded draft commit.
-		if (plan.closed && canAdd) options.push(["Add task", addTask]);
+		if (plan.closed && canAdd) options.push(["Add task", () => addTask()]);
+		if (canAdd && plan.tasks.length) options.push(["Place new task…", placeTask]);
+		if (canReorder) options.push(["Reorder with Pair…", askReorder]);
 		if (!plan.closed && !busy) options.push(["Close plan", () => nav.work("Close plan")]);
 		if (!busy) options.push(["Delete plan", () => nav.work("Delete plan")]);
-		nav.modal({ kind: "choice", title: "Plan actions", text: "", options, keys: { "View plan file": "v", "Add task": "a", "Close plan": "e", "Delete plan": "d" } });
+		nav.modal({ kind: "choice", title: "Plan actions", text: "", options, keys: { "View plan file": "v", "Add task": "a", "Place new task…": "p", "Reorder with Pair…": "r", "Close plan": "e", "Delete plan": "d" } });
 	};
 	const labels = [
 		...(!busy ? plan.closed ? ["Reopen plan"] : workable(plan) ? [create] : [] : []),
 		...(!plan.closed && !ownsView(c) && !busy ? ["Edit plan"] : []),
 		...(!plan.closed && canAdd ? ["Add task"] : []),
+		...(canReorder ? ["Reorder tasks"] : []),
 		"More…", "Back",
 	];
-	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "More…" ? more() : label === "Add task" ? addTask() : nav.work(label),
-		{ keys: { [create]: "c", "Edit plan": "e", "Add task": "a", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true });
+	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "More…" ? more() : label === "Add task" ? addTask() : label === "Reorder tasks" ? reorder() : nav.work(label),
+		{ keys: { [create]: "c", "Edit plan": "e", "Add task": "a", "Reorder tasks": "o", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true });
 	if (own) attachTalk(c, nav, sheet, "plan", lw, w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, EMPTY(entry));
 	mountActivity(c, sheet, nav);
 	return sheet;
@@ -159,7 +175,7 @@ const FOLDED = 3;
 const EMPTY = (entry: { open: boolean; used?: boolean }, task?: Task) => {
 	const topic = task ? `task ${task.id}` : "the plan";
 	if (!entry.open) return `Talk about ${topic} in Pi. This Plan is closed; Add task can reopen only this Plan after confirmation.`;
-	if (entry.used) return `Talk about ${topic} here. Its definitions are shared with linked Works; only changed tasks need Accept again. Existing task IDs and order stay fixed.`;
+	if (entry.used) return `Talk about ${topic} here. Its definitions and saved order are shared with linked Works; only changed tasks need Accept again. A Plan-level reorder keeps task IDs and acceptance.`;
 	return `Talk about ${topic} here. Pair can ${task ? "reword the task" : "add and reword tasks"}, ask you questions or look through the code to answer. It won't change your files.`;
 };
 /** The page's conversation: beside the page (`left` wide) where it fits, else below it; folded by ] to a rail of message blocks

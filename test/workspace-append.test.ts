@@ -25,6 +25,29 @@ test("an open unused Plan rejects a second captured draft batch after the first 
 	await assert.rejects(f.store.appendPlan(stale), /changed|revision/); assert.deepEqual(f.store.inspect(), committed);
 });
 
+test("a captured draft batch inserts before an existing task without renumbering, and stale placement cannot be replayed", async (t) => {
+	const f = fixture(t); f.store.acquire();
+	const plan = (await f.store.createPlan({ title: "Ordered", goal: "Keep all tasks", tasks: [task("1"), task("2"), task("3")] })).value;
+	const first = (await f.store.createWork({ title: "Linked", plan: planToken(plan) })).value;
+	const before = f.store.inspect()!, input = { tasks: [{ name: "Inserted", questions: [{ q: "Which option?", options: ["A"] }] }], before: "2" };
+	const batch = freezeAppend(before, plan.id, before.plans[plan.id].revision, input);
+	assert.equal(batch.before, "2"); assert.ok(Object.isFrozen(batch));
+	const saved = (await f.store.appendPlan(batch)).value;
+	assert.deepEqual(saved.tasks.map((item) => item.id), ["1", "4", "2", "3"]);
+	assert.equal(saved.nextTaskId, 5); assert.equal(approved(saved.tasks[1]), false);
+	assert.deepEqual(saved.tasks[1].questions.map((question) => question.q), ["Which option?"]);
+	for (const item of before.plans[plan.id].tasks) assert.deepEqual(saved.tasks.find((task) => task.id === item.id), item);
+	assert.deepEqual(f.store.inspect()!.works[first.id], before.works[first.id]);
+	await assert.rejects(f.store.appendPlan(batch), /changed/);
+	const reordered = (await f.store.reorderPlan(planToken(saved), ["3", "1", "4", "2"])).value;
+	assert.deepEqual(reordered.tasks.map((item) => item.id), ["3", "1", "4", "2"]);
+	const stale = freezeAppend(f.store.inspect()!, plan.id, reordered.revision, { tasks: [{ name: "Too late" }], before: "1" });
+	await f.store.reorderPlan(planToken(reordered), ["1", "3", "4", "2"]);
+	await assert.rejects(f.store.appendPlan(stale), /changed/);
+	assert.deepEqual(f.store.inspect()!.works[first.id], before.works[first.id]);
+	assert.throws(() => freezeAppend(f.store.inspect()!, plan.id, f.store.inspect()!.plans[plan.id].revision, { tasks: [{ name: "Bad" }], before: "9" }), /existing task/);
+});
+
 test("all finished siblings count; Cancel is first and rendering cannot consume or repeat consent", async (t) => {
 	const f = await toolAppend(t), state = f.store.inspect()!, last = (await f.store.createWork({ title: "Another finished sibling", plan: planToken(state.plans[f.planId]) })).value;
 	await f.store.updateWork(workToken(last), { status: "finished" }); const before = f.store.inspect()!;

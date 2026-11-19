@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addTasks, appendTasks, answerQuestions, approved, approveTask, checkPlan, completeTask, findTask, markdown, modelText, newPlan, openQuestions, taskText, reopenTask, workable, writeTask } from "../src/core/plans/plan.ts";
+import { addTasks, appendTasks, answerQuestions, approved, approveTask, checkPlan, completeTask, findTask, markdown, modelText, newPlan, nextTask, openQuestions, taskHash, taskText, reopenTask, workable, writeTask } from "../src/core/plans/plan.ts";
 
 const outline = () => addTasks(newPlan("Flow", "Do the flow"), ["First", "Second"]);
 const drafted = () => writeTask(outline(), "1", { text: "One outcome.\n\nOne constraint.", questions: [{ q: "Which way?", options: ["a", "b"] }, { q: "Which size?", options: ["small", "large"] }] });
@@ -99,6 +99,17 @@ test("appending draft tasks preserves existing approvals, answers and completion
 	assert.deepEqual(plan, before);
 	const sparse = { ...plan, tasks: plan.tasks.map((task, i) => ({ ...task, id: i ? "9" : "1" })) };
 	assert.equal(appendTasks(sparse, [input]).tasks.at(-1)!.id, "10");
+});
+
+test("a pure position change preserves approval hashes and chooses the next task by saved order, never numeric ID", () => {
+	let plan = approveTask(writeTask(ready(), "2", { text: "The second result.", brief: "Check the second result." }), "2");
+	const original = structuredClone(plan.tasks), hashes = original.map(taskHash);
+	plan = { ...plan, tasks: [plan.tasks[1], plan.tasks[0]] };
+	assert.deepEqual(plan.tasks.map((task) => task.id), ["2", "1"]);
+	assert.deepEqual(plan.tasks.map((task) => taskHash(task)), [hashes[1], hashes[0]]);
+	assert.deepEqual(plan.tasks, [original[1], original[0]]);
+	assert.equal(nextTask(plan)?.id, "2"); assert.equal(workable(plan), true);
+	assert.equal(nextTask(completeTask(plan, "2"))?.id, "1", "the following task is selected by position, not by its ID");
 });
 
 test("malformed saved plans are rejected instead of conferring task authority", () => {
