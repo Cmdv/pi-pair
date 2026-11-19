@@ -152,13 +152,13 @@ export const workRecord = (cwd: string, id: string): WorkRecord => { const work 
 export const planFile = (cwd: string, _id?: string) => repository(cwd).stateFile;
 export const workFileOf = planFile;
 export const planMarkdown = (cwd: string, id: string) => join(repository(cwd).dir, "exports", "plans", `${planIdOf(cwd, id)}.md`);
-export function loadPlan(cwd: string, id: string): Plan { const plan = planRecord(cwd, id); return { version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), tasks: structuredClone(plan.tasks) }; }
+export function loadPlan(cwd: string, id: string): Plan { const plan = planRecord(cwd, id); return { version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), ...(plan.initialOutline ? { initialOutline: plan.initialOutline } : {}), tasks: structuredClone(plan.tasks) }; }
 /** Shared task-source projection. Local outlines are not Plans and carry no canonical approval. */
 export function presentationTasks(state: Workspace, id: string): Plan {
 	const work = state.works[id], plan = state.plans[work?.planId ?? id];
 	if (!work || work.planId) {
 		if (!plan) throw new Error("Broken live Plan reference.");
-		return { version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), tasks: structuredClone(plan.tasks) };
+		return { version: 1, title: plan.title, goal: plan.goal, created: plan.created, revision: plan.revision, ...(plan.closed ? { closed: true } : {}), ...(plan.initialOutline ? { initialOutline: plan.initialOutline } : {}), tasks: structuredClone(plan.tasks) };
 	}
 	return { version: 1, title: work.title, goal: work.intent ?? work.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text).join("; "),
 		created: work.created, revision: work.revision, tasks: (work.outline ?? []).map((task) => ({ ...structuredClone(task), questions: [] })) };

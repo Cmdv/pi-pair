@@ -187,8 +187,8 @@ for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass 
 	assert.equal(await permissions.authorize(command("allowed-command"), ctx, research), undefined);
 	assert.equal(permissions.assertCall("allowed-command", "bash", input).aborted, false);
 	assert.throws(() => permissions.assertCall("allowed-command", "bash", { command: "gh issue close 2099" }), /different input/);
-	const approval = new Run(4, "plan", "Approve", { step: "approve" }, defaultSettings());
-	assert.match((await permissions.authorize(command("approval-command"), ctx, approval))!.reason, /saved task data only/);
+	const discussion = new Run(4, "plan", "Refine outline and brief", { step: "discuss" }, defaultSettings());
+	assert.equal(await permissions.authorize(command("discussion-command"), ctx, discussion), undefined);
 	const check = Object.assign(new Run(5, "feedback", "Check saved code", {}, defaultSettings()), { codeCheck: {} });
 	assert.match((await permissions.authorize(command("check-command"), ctx, check))!.reason, /supplied saved snapshots/);
 	research.close(); assert.throws(() => permissions.assertCall("allowed-command", "bash", input));

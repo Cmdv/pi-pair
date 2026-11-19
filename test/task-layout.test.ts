@@ -1,4 +1,4 @@
-/** Task page brief links open read-only modals; Plan and task meters count approvals. */
+/** Task page brief links open read-only modals; Plan and task meters count accepted tasks. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
@@ -25,7 +25,7 @@ test("static Research and Implementation brief links open read-only modals witho
 	assert.doesNotMatch(rows(h)[referenceRow], /[0-9]/, "reference actions retain letter shortcuts, not numbers");
 	assert.match(h.draw()[footer], /\x1b\[48;/); assert.doesNotMatch(rows(h)[footer], /Research|Implementation brief/);
 	assert.doesNotMatch(h.text(), /Saved finding|Implementation steps|none saved|pending approval|⇥ expand|⇥ collapse/);
-	h.click("Task paragraph 0."); h.key(KEY.up); // Wrap to the pinned Approve button without activating it.
+	h.click("Task paragraph 0."); h.key(KEY.up); // Wrap to the pinned Accept button without activating it.
 	h.key(KEY.up); assert.match(h.text(), /▌.*Task paragraph 89\./, "Up from the pinned action reaches the last offscreen paragraph, not the row above on screen");
 	h.key(KEY.down); h.key(KEY.down); assert.match(h.text(), /▌.*Task paragraph 0\./, "Down visits the pinned action before wrapping to the first paragraph");
 	h.key(KEY.down); h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });

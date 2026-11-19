@@ -42,7 +42,7 @@ export const unreadPlace = (unread: ReadonlySet<string>, place: Place) => [...un
 });
 
 /** Requests waiting for the model while it works: each keeps its own home, and they run in turn. */
-export type Waiting = { label: string; home: Home; task?: string; approval?: boolean; run: () => void };
+export type Waiting = { label: string; home: Home; task?: string; run: () => void };
 export class Queue {
 	readonly items: Waiting[] = [];
 	push(item: Waiting) { this.items.push(item); }

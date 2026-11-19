@@ -555,7 +555,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					try {
 						if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The session changed during confirmation. Create the Plan again.");
 						shell.requireIdle(current);
-						item = await createPlan(current.cwd, name, text);
+						item = await createPlan(current.cwd, name, text, "drafting");
 						if (ctx !== current || s !== state || s.place !== place || s.modal || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The view or session changed after saving the Plan.");
 						if (choice === "new") {
 							pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: item.id, createdPlan: true })}`, { expandPromptTemplates: true });
@@ -583,7 +583,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	const { answer, approve } = createPlanActions(actionHost);
 	function requestAnswer(ids?: string[]) {
 		const item = subjectOf(c());
-		if (s.previewProject || !item || item.kind !== "plan" || item.used || !item.open) return;
+		if (s.previewProject || !item || item.kind !== "plan" || item.used || !item.open || store.planRecord(ctx!.cwd, item.id).initialOutline === "drafting") return;
 		const task = findTask(store.loadPlan(ctx!.cwd, item.id), s.task ?? "");
 		if (!task || task.done || !task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id)))) return;
 		if (!ownsView(c())) return openItem(item, { answer: ids ?? true });
@@ -823,7 +823,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		},
 	};
 	function back(): boolean {
-		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); if (modal.kind === "ask") modal.cancel?.(); return true; }
+		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); return true; }
 		if (s.previewProject && !foreignWork(c())) { if (s.previewProject.taskId) s.previewProject.taskId = undefined; else { s.previewProject = undefined; s.listing[s.place] = true; } s.sel[s.place] = undefined; redraw(); return true; }
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {
 			const { group, model } = s.changes;
@@ -1014,7 +1014,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const by = (dir === "up" || matchesKey(data, Key.pageUp) ? -1 : 1) * (dir ? 1 : Math.max(1, (s.scroll["modal:rows"] ?? last.h - 6) - 1));
 				scrollTo(c(), "modal", (s.scroll.modal ?? 0) + by);
 			}
-			else if (modal.kind === "ask" && (data === "[" || data === "]" || !modal.save && (dir === "left" || dir === "right"))) goQuestion(s, modal, modal.tab + (data === "[" || dir === "left" ? -1 : 1));
+			else if (modal.kind === "ask" && (data === "[" || data === "]" || !modal.saved && (dir === "left" || dir === "right"))) goQuestion(s, modal, modal.tab + (data === "[" || dir === "left" ? -1 : 1));
 			else if (pageModal(data)) { /* Every modal pages only its content. */ }
 			else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && n) s.modalSel = (s.modalSel + n + (matchesKey(data, "shift+tab") ? -1 : 1)) % n;
 			else if (dir && n) {

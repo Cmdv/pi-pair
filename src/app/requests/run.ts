@@ -12,7 +12,7 @@ import { TALK, type Home } from "./routing.ts";
  * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
-export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "approve" | "append"; /** A Work card whose conversation this is. */ workCard?: string; approvalRevision?: number; appendRevision?: number; route?: true; /** A lesson card whose conversation this is. */ card?: string; /** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
+export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "append"; /** A Work card whose conversation this is. */ workCard?: string; appendRevision?: number; route?: true; /** A lesson card whose conversation this is. */ card?: string; /** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[]; nextSteps?: string[] };
 export const NEXT_GUIDANCE = "Prefer Pair's app-written Next guidance. Only if this outcome needs specific user follow-up beyond the available controls, include up to three short nextSteps in this same tool call; otherwise omit them. Describe things to review, try or fix, not the status or what already happened. Use if/or for alternatives and numbers within the text only for ordered instructions. Suggestions are plain guidance, never buttons, automatic execution or permission. They disappear on the next prompt; never make an extra model request to fill Next.";
 /** Model guidance for a terminal handback, shared by the request brief and the report tool. */
@@ -62,6 +62,8 @@ export class Run {
 	readonly cardsUpdated = new Set<string>();
 	/** Successfully saved tasks can stop their drafting loader before the rest of the model turn finishes. */
 	readonly planWritten = new Set<string>();
+	/** Last unresolved Plan write error, never restored as request authority. */
+	planningToolError?: string;
 	/** Each task's text as it was before this request first rewrote it: what the user had read, so only text new since then is marked. */
 	readonly planRead = new Map<string, string>();
 	/** The group of the cards this request left, once it left one. */

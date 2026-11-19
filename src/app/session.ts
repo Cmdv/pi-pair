@@ -31,6 +31,7 @@ import { fingerprint } from "../core/storage/model.ts";
 import { keepReview, restoreReviews, saveReview, type ReviewBatch } from "./reviews.ts";
 import { Editor } from "../integrations/editor/connection.ts";
 import { Runs, type Purpose, type Run, type Scope } from "./requests/run.ts";
+import { PlanningRecovery } from "./plans/recovery.ts";
 import { eligibility, workspaceRuntime, type WorkspaceRuntime } from "./workspace-runtime.ts";
 import type { Check, Context } from "./requests/prompt.ts";
 import { Queue, TALK, type Home } from "./requests/routing.ts";
@@ -60,6 +61,7 @@ export class Shell {
 	generation = 0; checking = false;
 	private retargeting = false; private preparing = 0;
 	readonly runs = new Runs(); readonly queue = new Queue(); readonly conversation = new Conversation(); readonly editor = new Editor();
+	readonly planningRecovery = new PlanningRecovery();
 	private readonly learningSources = createLearningSources(this);
 	readonly ledger = new Map<string, ReviewBatch[]>();
 	askInView?: (questions: Question[], signal: AbortSignal, title: string, home: Home) => Promise<Answers>;
@@ -415,6 +417,7 @@ export class Shell {
 			purpose = "plan"; scope = { ...scope, planId, step: "append" };
 		}
 		if (entry) {
+			if (entry.kind === "plan" && scope.task && store.planRecord(cwd, entry.id).initialOutline === "drafting") throw new Error("The initial task set is still being outlined. Browse drafts here; discuss or answer a task once the set is ready.");
 			const runtime = this.runtime(cwd), work = entry.kind === "work" ? store.workRecord(cwd, entry.id) : undefined;
 			const operation = addition ? "append" : scope.route ? "progress" : purpose === "plan" ? "plan-draft" : purpose === "progress" || purpose === "ordinary" ? "progress" : home.place === "learn" || purpose === "guide" && !scope.workCard && !!work?.profile.learning.enabled && work.contexts[work.selectedContextId].focus !== "build" ? purpose === "feedback" ? "assess" : "teach" : purpose === "feedback" ? "feedback" : purpose === "work" ? "implement" : "guide";
 			if (work) {
@@ -432,7 +435,10 @@ export class Shell {
 			} else scope = { ...scope, planId: entry.id };
 			binding ??= runtime.capture({ owner: work ? { kind: "work", workId: work.id } : { kind: "plan", planId: entry.id }, operation, taskId: scope.task, ...(scope.workCard ? { cardIds: [scope.workCard] } : {}) }); runtime.validate(binding);
 		}
-		if (!addition && purpose === "plan" && entry && !scope.task && !this.load(cwd, entry.id).tasks.length) scope = { ...scope, step: "outline" };
+		if (!addition && purpose === "plan" && entry?.kind === "plan" && !scope.task) {
+			const plan = this.load(cwd, entry.id);
+			if (plan.initialOutline === "drafting" || !plan.tasks.length && plan.initialOutline === undefined) scope = { ...scope, step: "outline" };
+		}
 		const originEntry = addition && this.subject !== entry?.id ? this.entry(cwd) : undefined;
 		const origin = originEntry ? this.runtime(cwd).capture({ owner: originEntry.kind === "work" ? { kind: "work", workId: originEntry.id } : { kind: "plan", planId: originEntry.id }, operation: "progress" }) : undefined;
 		const run = this.runs.create(purpose, text, structuredClone(scope), this.settings(cwd), binding?.planSnapshot?.revision); run.binding = binding; run.home = structuredClone(home); run.generation = this.generation;
@@ -456,7 +462,7 @@ export class Shell {
 		if (!binding || !snapshot || binding.owner.kind !== "plan" || binding.operation !== "plan-draft") return;
 		const plan = store.snapshot(binding.canonicalRoot)?.plans[snapshot.planId];
 		if (!plan) return;
-		if (snapshot.taskId && !plan.tasks.some((task) => task.id === snapshot.taskId && taskHash(task) === snapshot.taskHash)) return `Task ${snapshot.taskId} changed while this request waited${run.scope.step === "approve" ? " to approve it" : ""}. Read it again${run.scope.step === "approve" ? " and approve it once more" : " and send the request again"}.`;
+		if (snapshot.taskId && !plan.tasks.some((task) => task.id === snapshot.taskId && taskHash(task) === snapshot.taskHash)) return `Task ${snapshot.taskId} changed while this request waited. Read it again and send the request again.`;
 		snapshot.revision = plan.revision; run.revision = plan.revision;
 	}
 	private send(run: Run, label: string) { const late = run.queued ? this.catchUp(run) : undefined; run.queued = false; const why = late ?? (run.binding ? this.refusal(run.binding.canonicalRoot, run) : undefined); if (why) { run.close(); throw new Error(why); } run.custom = true; this.route(run.home, run.scope); this.pi.sendMessage({ customType: ENTRY, content: run.text, display: true, details: { run: run.id, home: run.home, label } }, { triggerTurn: true }); this.changed(); }
@@ -464,7 +470,7 @@ export class Shell {
 	dispatch(ctx: ExtensionContext, text: string, home: Home, purpose?: Purpose, scope?: Scope, label = text): void {
 		void this.newRun(ctx.cwd, text, home, purpose, scope).then((run) => {
 			const send = () => { try { this.send(run, label); } catch (error) { this.problem(error); } };
-			if (!ctx.isIdle() || this.runs.pending.filter((pending) => pending.open).length > 1 || this.queue.length) { run.queued = true; this.queue.push({ label, home, task: run.scope.task, approval: run.scope.step === "approve", run: send }); } else send(); this.changed();
+			if (!ctx.isIdle() || this.runs.pending.filter((pending) => pending.open).length > 1 || this.queue.length) { run.queued = true; this.queue.push({ label, home, task: run.scope.task, run: send }); } else send(); this.changed();
 		}).catch(this.problem);
 	}
 	nextInput?: Run;
@@ -562,6 +568,24 @@ export class Shell {
 		const work = this.work(cwd), running = this.runs.serving;
 		return labelOf({ progress: work.progress[task?.id ?? store.WORK_TASK] ?? {}, completed: task?.done ?? this.entry(cwd)?.status === "finished", running: !!running?.open && running.scope.workId === this.subject && running.scope.contextId === work.origin?.contextId });
 	}
+	/** Capture only the result of a delivered Plan request. Display feedback cannot resume its Run or approve a task. */
+	private settlePlanning(cwd: string, run: Run, aborted: boolean) {
+		const { planId, task, step } = run.scope;
+		if (run.purpose !== "plan" || !planId || !["outline", "discuss"].includes(step ?? "")) return;
+		const plan = store.snapshot(cwd)?.plans[planId], old = this.planningRecovery.get(cwd, planId, task);
+		if (!plan) { this.planningRecovery.dismiss(cwd, planId, task); return; }
+		const outline = step === "outline", unfinished = plan.initialOutline === "drafting" || plan.initialOutline === undefined && !plan.tasks.length;
+		if (outline && !unfinished) { this.planningRecovery.dismiss(cwd, planId); return; }
+		if (!aborted && !run.planningToolError && !outline) {
+			if (old && (task ? run.planWritten.has(task) : run.planWritten.size > 0)) this.planningRecovery.dismiss(cwd, planId, task);
+			return;
+		}
+		if (!aborted && !run.planningToolError && old) return; // Still unfinished: keep the original reason and its detail.
+		const reason = aborted ? "stopped" : run.planningToolError ? "failed" : "unfinished";
+		this.planningRecovery.record(cwd, planId, { kind: outline ? "outline" : "draft", task, reason,
+			detail: aborted ? "The planning request was stopped before it finished. Saved edits remain; local, unsubmitted answers were not saved."
+				: run.planningToolError ?? "The initial task set was not marked ready before the request ended. Saved drafts remain." });
+	}
 	async settled(ctx: ExtensionContext, aborted: boolean): Promise<{ run: Run; end: End } | undefined> {
 		const run = this.runs.serving; if (!run) { this.runs.settle(false); return; }
 		const end = classifyEnd({ aborted, report: run.report?.status, changes: !!run.slice?.after.size });
@@ -582,7 +606,8 @@ export class Shell {
 					batch.receipt = receipt.value;
 				} catch (error) { ctx.ui.notify(`Review snapshots remain available only in this session: ${String(error)}`, "warning"); }
 			}
-		} finally { this.runs.settle(false); run.unregister?.(); this.changed(); }
+		} finally { try { this.settlePlanning(ctx.cwd, run, aborted); } catch (error) { this.problem(error); }
+			this.runs.settle(false); run.unregister?.(); this.changed(); }
 		return { run, end };
 	}
 	next(ctx: ExtensionContext) { const generation = this.generation; setTimeout(() => { try { if (generation === this.generation && ctx.isIdle()) this.queue.next()?.run(); } catch (error) { this.problem(error); } }, 0); }

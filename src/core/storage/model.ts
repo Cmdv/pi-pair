@@ -60,6 +60,8 @@ export const contextSchema = Type.Object({ id: uuidSchema, binding: Type.Union([
 }, strict);
 export const planRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), title: text, goal: Type.String(), created: date,
 	closed: Type.Boolean(), usedAt: Type.Optional(date), nextTaskId: integer(1), tasks: Type.Array(taskSchema),
+	/** Absent on pre-boundary Plans, which remain ready as before. */
+	initialOutline: Type.Optional(Type.Union([Type.Literal("drafting"), Type.Literal("ready")])),
 }, strict);
 const fileFactSchema = Type.Object({ mtimeMs: Type.Number({ minimum: 0 }), size: integer() }, strict);
 const sessionSchema = Type.Object({ sessionId: text, entryId: Type.Optional(text), contextId: uuidSchema }, strict);
@@ -204,13 +206,15 @@ export function checkWorkspace(value: unknown): Workspace {
 	for (const plan of Object.values(value.plans)) {
 		unique(plan.id); checkDate(plan.created); if (plan.usedAt) checkDate(plan.usedAt);
 		requireValid(plan.title.trim(), "Plan title is blank.");
+		requireValid(plan.initialOutline !== "drafting" || !plan.usedAt && plan.tasks.every((task) => !task.approved && !task.done && task.questions.every((question) => question.answer === undefined)), "unfinished initial outline cannot enter Work or approval.");
+		requireValid(plan.initialOutline !== "ready" || plan.tasks.length > 0, "completed initial outline needs initial tasks.");
 		const ids = new Set<string>();
 		for (const task of plan.tasks) {
 			const id = Number(task.id);
 			requireValid(/^[1-9][0-9]*$/.test(task.id) && Number.isSafeInteger(id) && id < plan.nextTaskId && !ids.has(task.id), "invalid/duplicate task id or cursor."); ids.add(task.id);
 			requireValid(new Set(task.questions.map((question) => question.id)).size === task.questions.length, "duplicate task question id.");
 			requireValid(!task.approved || /^[a-f0-9]{64}$/.test(task.approved), "invalid task approval hash.");
-			requireValid(!approved(task) || task.brief?.trim() && task.questions.every((question) => question.answer?.trim()), "approved task needs its brief and recorded answers.");
+			requireValid(!approved(task) || task.text.trim() && task.brief?.trim() && task.questions.every((question) => question.answer?.trim()), "approved task needs its outline, brief and recorded answers.");
 			requireValid(!task.done || approved(task), "accepted task must retain a valid approval.");
 		}
 	}

@@ -1,5 +1,5 @@
 /** Plan's list, task cards, and the task's text beside its conversation. */
-import { approved, changedSinceApproval, findTask, openQuestions, paragraphs, stateOf, workable, type Plan, type Task } from "../../../core/plans/plan.ts";
+import { approved, changedSinceApproval, findTask, initialOutlineReady, openQuestions, paragraphs, stateOf, workable, type Plan, type Task } from "../../../core/plans/plan.ts";
 import { entries } from "../../../app/workspace/queries.ts";
 import { unreadKey } from "../../../app/requests/routing.ts";
 import { W, fitTo, spread, wrap, safeText, type Status } from "../../theme/paint.ts";
@@ -12,6 +12,7 @@ import { scrollKey } from "../../shell/navigation.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { workBusy } from "../work/page.ts";
 import { liveActivity, mountActivity } from "../../conversation/activity.ts";
+import type { PlanningNotice } from "../../../app/plans/recovery.ts";
 
 /** Approval belongs to the Plan; delivery progress belongs to each independent Work. */
 function approvalProgress(c: Ctx, plan: Plan, w: number): string[] {
@@ -24,23 +25,63 @@ function planNotice(c: Ctx): string[] {
 	const notice = !item.open ? "Plan closed" : item.used ? "Plan in use" : !ownsView(c) ? "Preview" : undefined;
 	return notice ? wrap(c.p.fg("dim", notice), c.w - 2).map((line) => ` ${line}`) : [];
 }
+/** A live, pre-task decision stays actionable even when the Plan conversation is folded. */
+function waitingPlanAsk(c: Ctx) {
+	if (!ownsView(c)) return;
+	const ask = c.s.ask, run = c.shell.runs.serving;
+	// The first outline may be sent from the New Plan flow before the Plan page becomes its message home.
+	return ask && (ask.home.key === "plan" || run?.scope.step === "outline" && run.scope.subject === subjectOf(c)?.id) ? ask : undefined;
+}
+function planningRecovery(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, width: number, task?: Task): void {
+	const id = subjectOf(c)?.id;
+	if (!id) return;
+	const notice: PlanningNotice | undefined = c.shell.planningRecovery.get(c.ctx.cwd, id, task?.id)
+		?? (!task || !initialOutlineReady(plan) ? c.shell.planningRecovery.get(c.ctx.cwd, id) : undefined);
+	if (!notice) return;
+	const scope = notice.task ? plan.tasks.find((item) => item.id === notice.task) : undefined;
+	const drafts = plan.tasks.filter((item) => item.text.trim()).length, answers = plan.tasks.reduce((count, item) => count + item.questions.filter((q) => q.answer !== undefined).length, 0);
+	const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+	const saved = scope ? `task name and ${scope.text.trim() ? "draft text" : "no draft text yet"}; ${count(scope.questions.filter((q) => q.answer !== undefined).length, "recorded answer")}`
+		: `${count(plan.tasks.length, "task")}, ${count(drafts, "draft text")}, ${count(answers, "recorded answer")}; Plan goal`;
+	const operation = notice.kind === "outline" ? "Initial outlining" : notice.task ? `Task ${notice.task} drafting` : "Plan drafting";
+	const destination = notice.kind === "outline" ? task ? "Return to this Plan and use its prompt" : "Use this Plan's prompt" : notice.task ? "Use this task's prompt" : "Use this Plan's prompt";
+	const cue = `${ownsView(c) ? destination : "Activate this Plan, then use its prompt"} to request a fresh continuation. Nothing retries automatically.`;
+	sheet.add(["", ...wrap(c.p.fg("warning", `⚠ ${notice.kind === "outline" ? "Initial outline incomplete · " : ""}${operation} ${notice.reason === "failed" ? "failed" : "stopped"} · Saved: ${saved}`), width - 2).map((line) => ` ${line}`),
+		...wrap(c.p.fg("dim", cue), width - 2).map((line) => ` ${line}`)]);
+	chips({ ...c, w: width }, sheet, ["Details", "Dismiss"], (label) => {
+		if (label === "Dismiss") { c.shell.planningRecovery.dismiss(c.ctx.cwd, id, notice.task); c.redraw(); return; }
+		nav.modal({ kind: "choice", title: `${operation} · ${notice.reason}`, reading: true,
+			text: `${notice.detail}\n\nSaved: ${saved}.\n\n${cue}\nDismissing this notice does not change saved work or grant request authority.`, options: [["Close", () => {}]] });
+	}, { id: `recovery:${notice.task ?? "plan"}`, plain: true });
+}
+function planClarification(c: Ctx, nav: Nav, sheet: Sheet, width: number): void {
+	const ask = waitingPlanAsk(c);
+	if (!ask) return;
+	const q = ask.questions[ask.tab] ?? ask.questions[0];
+	sheet.add(["", section({ ...c, w: width }, "Clarification waiting", "Answer before the outline continues"),
+		...wrap(c.p.fg("text", safeText(q.question)), width - 4).map((line) => `  ${line}`)]);
+	chips({ ...c, w: width }, sheet, ["Answer clarification"], () => nav.modal(ask), { id: "clarification", keys: { "Answer clarification": "?" }, plain: true });
+	sheet.add(wrap(c.p.fg("dim", "Selections stay local until Send answers. Closing or skipping makes no decision."), width - 4).map((line) => `  ${line}`));
+}
 
-export function taskStatus(c: Ctx, task: Task): Status {
+export function taskStatus(c: Ctx, task: Task, outlining = false): Status {
 	const own = ownsView(c), run = own ? c.shell.runs.serving ?? c.shell.runs.pending[0] : undefined, queued = own ? c.shell.queue.items.filter((item) => item.task === task.id || item.home.key === `task:${task.id}`).length : 0;
 	const drafting = stateOf(task) === "drafting", planning = run?.purpose === "plan";
 	if (run?.open && run.scope.task === task.id && (!planning || !run.planWritten.has(task.id))) return {
-		glyph: "○", word: `${run.scope.step === "approve" ? "building brief" : drafting ? "drafting" : "working"}${queued ? ` · ⏳ ${queued} queued` : ""}`, tone: "warning" };
+		glyph: "○", word: `${drafting ? "drafting" : "working"}${queued ? ` · ⏳ ${queued} queued` : ""}`, tone: "warning" };
 	if (drafting && run?.open && planning && run.scope.subject === c.shell.subject && (!run.scope.task || run.scope.task === task.id)) return { glyph: "○", word: "drafting", tone: "warning" };
 	if (queued) return { glyph: "⏳", word: `${queued} queued`, tone: "warning" };
 	if (own && c.s.unread.has(unreadKey({ key: `task:${task.id}`, subject: subjectOf(c)?.id }))) return { glyph: "●", word: "new reply", tone: "notice" };
 	if (task.done || approved(task)) return { glyph: "✓", word: "task approved", tone: "success" };
-	if (changedSinceApproval(task)) return { glyph: "○", word: "changed · approve again", tone: "muted" };
+	if (changedSinceApproval(task)) return { glyph: "○", word: "changed · Accept again", tone: "muted" };
+	if (outlining && !drafting) return { glyph: "○", word: "draft saved · outlining", tone: "muted" };
 	return drafting ? { glyph: "○", word: "waiting for draft", tone: "muted" } : { glyph: "○", word: "ready to discuss", tone: "accent" };
 }
 /** A task card's status and question count: a task that is only waiting to be discussed says how many questions wait for you
  * instead, and every card says how many you answered (or that it has none). */
-function taskCard(c: Ctx, task: Task): { status: Status; note: string } {
-	const { p } = c, status = taskStatus(c, task), open = openQuestions(task).length, answered = task.questions.length - open;
+function taskCard(c: Ctx, task: Task, outlining: boolean): { status: Status; note: string } {
+	const { p } = c, status = taskStatus(c, task, outlining), open = openQuestions(task).length, answered = task.questions.length - open;
+	if (outlining) return { status, note: "" };
 	const ask = !!open && status.word === "ready to discuss", dot = p.fg("dim", " · ");
 	const note = !task.questions.length ? p.fg("dim", "no questions") : [open && !ask ? p.fg("warning", `${plural(open)} to answer`) : "", answered ? p.fg("dim", `${answered} answered`) : ""].filter(Boolean).join(dot);
 	return { status: ask ? { glyph: "", word: `${plural(open)} to answer`, tone: "warning" } : status, note };
@@ -49,16 +90,26 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) return placeList(c, nav, "plan");
 	const { p, s, w, shell, ctx } = c, entry = subjectOf(c)!, plan = planOf(c), sheet = new Sheet(), own = ownsView(c), talk = planTalk(c);
 	const lw = !own ? w : !talk ? w - FOLDED : w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, left = { ...c, w: lw };
-	const linked = entries(ctx.cwd).filter((item) => item.kind === "work" && item.planId === entry.id);
+	const linked = entries(ctx.cwd).filter((item) => item.kind === "work" && item.planId === entry.id), outlining = !initialOutlineReady(plan);
 	const readOnly = readOnlyPlan(c);
-	sheet.add([...approvalProgress(c, plan, lw), ...planNotice(left), "",
-		...wrap(p.fg("muted", safeText(plan.goal)), lw - 2).map((line) => ` ${line}`), "", section(c, "Tasks", "Enter opens a task")]);
-	if (!plan.tasks.length && !liveActivity(c)) sheet.add([` ${p.fg("muted", "No tasks yet. Ask Pair to outline them in the prompt.")}`, ""]);
-	cards(c, sheet, plan.tasks.map((task) => ({ id: `task:${task.id}`, title: `${task.id}  ${task.name}`, ...taskCard(c, task), text: "",
-		act: () => { s.task = task.id; if (s.routes?.plan) s.routes.plan.taskId = task.id; nav.go("task"); } })), lw - 1);
-	sheet.add(["", section(left, "Linked work", String(linked.length))]);
-	if (!linked.length) sheet.add([` ${p.fg("dim", "No linked work yet.")}`]);
-	for (const item of linked) addItem(left, sheet, nav, item, lw, "plan");
+	const working = own && [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === entry.id && run.scope.step === "outline");
+	const recovery = shell.planningRecovery.get(ctx.cwd, entry.id);
+	const phase = waitingPlanAsk(c) && outlining ? "Waiting for your clarification before continuing the initial outline."
+		: working ? "Outlining the initial task set…" : "Initial outline incomplete · Ask Pair to continue from this Plan.";
+	sheet.add([...(outlining ? [] : approvalProgress(c, plan, lw)), ...planNotice(left), "",
+		...wrap(p.fg("muted", safeText(plan.goal)), lw - 2).map((line) => ` ${line}`), "",
+		...((outlining && !recovery || plan.initialOutline === "ready") ? [...wrap(p.fg(outlining ? "warning" : "accent", outlining ? phase : "Initial task set ready · Open a task to discuss its draft."), lw - 2).map((line) => ` ${line}`), ""] : [])]);
+	planningRecovery(c, nav, sheet, plan, lw);
+	if (outlining) planClarification(c, nav, sheet, lw);
+	sheet.add([section(left, "Tasks", outlining ? plan.tasks.length ? "Open to browse drafts" : "" : "Enter opens a task")]);
+	if (!plan.tasks.length && !outlining && !liveActivity(c)) sheet.add([` ${p.fg("muted", "No tasks yet. Ask Pair to outline them in the prompt.")}`, ""]);
+	cards(c, sheet, plan.tasks.map((task) => ({ id: `task:${task.id}`, title: `${task.id}  ${task.name}`, ...taskCard(c, task, outlining), text: "",
+		act: () => { s.task = task.id; if (outlining) s.prompt = false; if (s.routes?.plan) s.routes.plan.taskId = task.id; nav.go("task"); } })), lw - 1);
+	if (!outlining || linked.length) {
+		sheet.add(["", section(left, "Linked work", String(linked.length))]);
+		if (!linked.length) sheet.add([` ${p.fg("dim", "No linked work yet.")}`]);
+		for (const item of linked) addItem(left, sheet, nav, item, lw, "plan");
+	}
 	sheet.fixed = new Sheet();
 	const busy = workBusy(c) || shell.checking, start = linked.length ? "Start another work item" : "Start work";
 	const addTask = () => {
@@ -72,7 +123,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 			else shell.dispatch(ctx, `Add a task for this request, then draft its text and any open questions:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan" }, "plan", { subject: shell.subject, step: "discuss" }, `Add task · ${text}`);
 		});
 	};
-	const canAdd = !readOnly || entry.used && !!shell.entry(ctx.cwd);
+	const canAdd = !outlining && (!readOnly || entry.used && !!shell.entry(ctx.cwd));
 	const more = () => {
 		const options: [string, () => unknown][] = [["View plan file", () => nav.work("Show plan file")]];
 		// Used-Plan additions retain their separate, explicit reopen disclosure.
@@ -118,14 +169,14 @@ function attachTalk(c: Ctx, nav: Nav, sheet: Sheet, key: string, left: number, o
 }
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
 /** The one fixed place under a task's text that says what comes next: the questions waiting for you (one Answer walks them all),
- * else Approve once the text reads right. Learning's Now line does the same job. */
+ * else Accept once the outline and brief read right. Learning's Now line does the same job. */
 function taskDock(c: Ctx, nav: Nav, dock: Sheet, task: Task, w: number, busy: boolean, links: (into: Sheet, w: number) => void) {
 	const { p, s } = c, open = openQuestions(task), ask = s.ask?.home.key === `task:${task.id}` ? s.ask : undefined;
-	const round = new Set(s.answered?.[`${c.shell.subject}:${task.id}`] ?? []), done = task.questions.filter((q) => q.answer !== undefined && round.has(q.id)).length;
+	const recorded = task.questions.filter((q) => q.answer !== undefined).length;
 	const left = open.length + (ask?.questions.length ?? 0), head = (label: string) => `${p.bold(p.fg("accent", label))}  `;
 	const line = (label: string, text: string, extra = "") => dock.add(["", ...wrap(text, Math.max(8, w - W(label) - W(extra) - 4))
 		.map((part, i) => ` ${i ? " ".repeat(W(label) + 2) : head(label)}${p.fg("text", part)}${i ? "" : extra}`)]);
-	// The task's research and brief are links beside the button, or under it where they would not fit.
+	// Saved research and the full brief are available in readers beside the action, or beneath it where space is tight.
 	const button = (label: string, key: string, act: () => void) => {
 		chips({ ...c, w }, dock, [label], act, { id: "dock", keys: { [label]: key }, bordered: true });
 		const rect = dock.rects.at(-1)!, end = rect.x + rect.w + 2, beside = new Sheet();
@@ -134,18 +185,24 @@ function taskDock(c: Ctx, nav: Nav, dock: Sheet, task: Task, w: number, busy: bo
 			dock.lines[rect.y + 1] = `${truncateToWidth(dock.lines[rect.y + 1], end, "")}${beside.lines[0]}`; dock.take(beside, end, rect.y + 1, w - end);
 		} else { const below = new Sheet(), y = dock.lines.length; links(below, w); dock.add(below.lines); dock.take(below, 0, y, w); }
 	};
-	if (busy) { line("Next", "Pair is writing the implementation brief; the task is approved once it is saved."); links(dock, w); return; }
+	if (busy) { line("Next", "Pair is refining this task's outline and brief. Review the saved draft after the request finishes."); links(dock, w); return; }
 	if (left) {
-		const dots = `  ${[...Array(done).fill(p.fg("success", "●")), ...Array(left).fill(p.fg("dim", "○"))].join("")}`;
-		line("For you", done ? `${plural(left)} left` : `${plural(left)} to answer`, dots);
-		const label = done ? `Answer ${plural(left)}` : `Answer question${left === 1 ? "" : "s"}`, first = ask ? ask.questions[0]?.question : open[0]?.q;
+		const dots = `  ${[...Array(recorded).fill(p.fg("success", "●")), ...Array(left).fill(p.fg("dim", "○"))].join("")}`;
+		line("For you", recorded ? `${recorded} recorded · ${plural(left)} left` : `${plural(left)} to answer`, dots);
+		const label = recorded ? `Answer ${plural(left)}` : `Answer question${left === 1 ? "" : "s"}`, first = ask ? ask.questions[0]?.question : open[0]?.q;
 		// The first question, so you know what Answer opens.
 		if (first) { const lines = wrap(`Next: ${safeText(first)}`, w - 4); dock.add((lines.length > 2 ? [lines[0], truncateToWidth(lines.slice(1).join(" "), w - 4, "…")] : lines).map((part) => ` ${p.fg("dim", part)}`)); }
 		return button(label, "?", () => ask ? nav.modal(ask) : nav.answer());
 	}
-	if (!task.text.trim() || approved(task)) { links(dock, w); return; }
-	line("Next", "When the text reads right, approve the task.");
-	button("Approve", "a", () => nav.approve());
+	if (approved(task)) { links(dock, w); return; }
+	if (!task.text.trim() || !task.brief?.trim()) { line("Next", "Save the task outline and implementation brief, then review both before Accept."); links(dock, w); return; }
+	line("Next", recorded ? `${recorded} answer${recorded === 1 ? "" : "s"} recorded · Review them, the outline and brief before Accept.` : "Review the outline and implementation brief, then Accept.");
+	if (recorded) chips({ ...c, w }, dock, ["Review saved answers"], () => {
+		const answers = task.questions.map((q) => q.answer === undefined ? null : { answer: q.answer, typed: false });
+		nav.modal({ kind: "ask", saved: true, reviewOnly: true, title: "Saved task answers", home: { key: `task:${task.id}`, label: task.name, place: "task" },
+			questions: task.questions.map((q) => ({ label: q.id, question: q.q, options: q.options })), tab: 0, answers: [...answers], recorded: answers, done: () => {} });
+	}, { id: "review-answers", keys: { "Review saved answers": "v" }, plain: true });
+	button("Accept", "a", () => nav.approve());
 }
 /** Opens another of the Plan's tasks on the task page, from its top. */
 export function showTask(c: Pick<Ctx, "s">, id: string) {
@@ -167,7 +224,7 @@ function taskColumn(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, open: Task, fold
 	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("pageHeading", "Tasks"))}`, w - 2)}${key}`, ""];
 	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 1 : w - 2, y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	for (const task of plan.tasks) {
-		const id = `ptask:${task.id}`, here = task.id === open.id, on = isOn(c, id), status = taskStatus(c, task);
+		const id = `ptask:${task.id}`, here = task.id === open.id, on = isOn(c, id), status = taskStatus(c, task, !initialOutlineReady(plan));
 		// The open task is marked blue; the keyboard's place amber, as everywhere.
 		const mark = on ? p.fg("controlFocus", "▌") : here ? p.fg("muted", "▌") : " ", act = () => { if (!here) showTask(c, task.id); };
 		if (folded) { sheet.add([`${mark}${p.fg(status.tone, [...status.glyph][0] ?? "○")} ${p.fg(here ? "text" : "muted", task.id)}`], id, act); sheet.rects.at(-1)!.current = here; sheet.add([""]); continue; }
@@ -181,14 +238,19 @@ function taskColumn(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, open: Task, fold
 export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell, ctx } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet();
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); back(c, sheet, nav, [], () => {}); return sheet; }
-	const own = ownsView(c), talk = own && planTalk(c), readOnly = readOnlyPlan(c) || !!task.done;
+	const outlining = !initialOutlineReady(plan), own = ownsView(c), talk = own && !outlining && planTalk(c), readOnly = readOnlyPlan(c) || !!task.done || outlining;
 	// The Plan's tasks sit in a list left of the task (or a rail of numbers), the conversation right of it (or a rail of messages).
 	const list = taskPanels(c), railW = list.list === "open" ? list.listW : RAIL, opened = w >= 80 ? w - talkWidth(w, railW) - 2 : w;
-	const full = !own ? w : talk ? opened : w - FOLDED, lw = full - railW - 2;
+	const full = !own || outlining ? w : talk ? opened : w - FOLDED, lw = full - railW - 2;
 	const rail = new Sheet(); taskColumn({ ...c, w: railW }, nav, rail, plan, task, list.list === "rail"); sheet.rail = rail; sheet.railW = railW;
-	const title = p.fg("pageHeading", safeText(task.name)), status = liveActivity(c) ? "" : statusText(c, taskStatus(c, task));
+	const title = p.fg("pageHeading", safeText(task.name)), status = liveActivity(c) ? "" : statusText(c, taskStatus(c, task, outlining));
 	const heading = W(title) + W(status) + 3 <= lw ? [spread(` ${title}`, `${status} `, lw)] : [...wrap(title, lw - 2).map((line) => ` ${line}`), ` ${status}`];
-	sheet.sticky = [...approvalProgress(c, plan, lw), ...planNotice({ ...c, w: lw }), "", ...heading, ""];
+	sheet.sticky = [...(outlining ? [] : approvalProgress(c, plan, lw)), ...planNotice({ ...c, w: lw }), "", ...heading, ""];
+	if (outlining) {
+		sheet.add([...wrap(p.fg("warning", "Initial task set incomplete · Browse this draft now; discuss or answer it when the set is ready."), lw - 4).map((line) => `  ${line}`), ""]);
+		planClarification(c, nav, sheet, lw);
+	}
+	planningRecovery(c, nav, sheet, plan, lw, task);
 	// Each paragraph is a place for the arrows, marked by the same bar as a chosen message, a cell clear of the text; the
 	// paragraphs the model's last change wrote sit on a light green band, edged like a message, until it changes the text again.
 	const bar = p.fg("controlFocus", "▌"), changed = paletteFor(c.t).changed, edge = c.t.style("▐", { fg: changed });
@@ -198,14 +260,16 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 		sheet.add(wrap(p.fg("text", safeText(para)), lw - 6).map((line) => fresh ? ` ${mark}${edge}${p.surface(` ${line}`, lw - 4, changed)}` : ` ${mark}  ${line}`), id);
 		sheet.add([""]);
 	}
-	const preparing = ownsView(c) && [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === subjectOf(c)?.id && run.scope.task === task.id && run.scope.step === "approve");
-	const queuedApproval = ownsView(c) && shell.queue.items.some((item) => item.task === task.id && item.approval);
-	if (readOnly && task.questions.length) sheet.add([section(c, "Questions & answers"), "",
+	const drafting = ownsView(c) && [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === subjectOf(c)?.id && run.scope.task === task.id);
+	const queuedDraft = ownsView(c) && shell.queue.items.some((item) => item.task === task.id);
+	if (task.questions.length) sheet.add([section({ ...c, w: lw }, "Questions & answers", `${task.questions.length - openQuestions(task).length} recorded · ${openQuestions(task).length} outstanding`), "",
 		...task.questions.flatMap((q) => [...wrap(p.bold(p.fg("text", safeText(`${q.id} · ${q.q}`))), lw - 4).map((line) => `  ${line}`),
 			...q.options.flatMap((option) => wrap(p.fg("muted", safeText(`• ${option}`)), lw - 6).map((line) => `    ${line}`)),
 			...wrap(p.fg("muted", safeText(q.answer ?? "Not answered")), lw - 4).map((line) => `  ${line}`), ""])]);
+	if (task.brief?.trim()) sheet.add([section({ ...c, w: lw }, "Implementation brief", readOnly || plan.closed ? "Saved brief" : "Review before Accept"), "",
+		...paragraphs(task.brief).flatMap((para) => [...wrap(p.fg("text", safeText(para)), lw - 4).map((line) => `  ${line}`), ""])]);
 	const next = plan.tasks.length > 1 ? ["Next task"] : [];
-	const entry = subjectOf(c)!, canAnswerPreview = !own && !s.previewProject && !entry.used && entry.open && !task.done && openQuestions(task).length > 0;
+	const entry = subjectOf(c)!, canAnswerPreview = !outlining && !own && !s.previewProject && !entry.used && entry.open && !task.done && openQuestions(task).length > 0;
 	const answerLabel = `Answer question${openQuestions(task).length === 1 ? "" : "s"}`;
 	const labels = canAnswerPreview ? [answerLabel, ...next] : readOnly || plan.closed ? next : ["Ask", ...next];
 	sheet.fixed = new Sheet();
@@ -222,12 +286,12 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 		}, { id: "reference", keys: { Research: "r", "Implementation brief": "e" }, plain: true });
 		into.add(row.lines.map((line) => line.slice(1))); into.take(row, -1, y, width);
 	};
-	if (own && !readOnly && !plan.closed) taskDock(c, nav, dock, task, dockW, preparing || queuedApproval, links); else links(dock, dockW);
+	if (own && !readOnly && !plan.closed) taskDock(c, nav, dock, task, dockW, drafting || queuedDraft, links); else links(dock, dockW);
 	if (dock.lines.length) sheet.aboveFooter = dock;
 	back({ ...c, w: full }, sheet.fixed, nav, labels, (label) => label === answerLabel ? nav.answer() : label === "Ask" ? nav.type(`Task ${task.id} · ${task.name}`, (text) => shell.dispatch(ctx, text, { key: `task:${task.id}`, label: `Task ${task.id} · ${task.name}`, place: "task" }, "plan", { subject: shell.subject, task: task.id, step: "discuss" }))
 		: (() => { showTask(c, plan.tasks[(plan.tasks.indexOf(task) + 1) % plan.tasks.length].id); s.sel.task = undefined; })(),
-	dock.rects.flatMap((r) => r.key ? [r.key] : [])); // The footer's letters never repeat the dock's (Approve keeps a, so Ask takes s).
-	if (own) attachTalk(c, nav, sheet, `task:${task.id}`, full, opened, EMPTY(task), lw);
+	dock.rects.flatMap((r) => r.key ? [r.key] : [])); // The footer's letters never repeat the dock's (Accept keeps a, so Ask takes s).
+	if (own && !outlining) attachTalk(c, nav, sheet, `task:${task.id}`, full, opened, EMPTY(task), lw);
 	mountActivity(c, sheet, nav);
 	return sheet;
 }

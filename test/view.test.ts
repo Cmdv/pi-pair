@@ -12,6 +12,8 @@ import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import * as store from "../src/app/workspace.ts";
 import { findTask, writeTask } from "../src/core/plans/plan.ts";
+import { modalOptions } from "../src/view/components/modal.ts";
+import type { Ask } from "../src/view/shell/state.ts";
 
 test("the native prompt owns focus and destination cues, not the Pair footer", async (t) => {
 	const h = await harness(t, { seed: false }); h.key("π");
@@ -383,6 +385,17 @@ test("a new Work stays passive until a fresh session is explicitly chosen, witho
 	assert.deepEqual(h.errors, []);
 });
 
+test("an in-flight saved answer cannot be chosen again before it is recorded", () => {
+	const answer = { answer: "Yes", typed: false };
+	const ask: Ask = { kind: "ask", saved: true, title: "Question", home: { key: "task:1", label: "Task 1", place: "task" },
+		questions: [{ label: "Q1", question: "Continue?", options: ["Yes", "No"] }], tab: 0, answers: [answer], recorded: [null], done: () => {} };
+	assert.deepEqual(modalOptions(ask), ["Close"], "the pending save is not a second editable answer");
+	ask.answers[0] = null;
+	assert.deepEqual(modalOptions(ask), ["Yes", "No", "Other…", "Close"], "a failed save reopens the choices");
+	ask.answers[0] = answer; ask.recorded![0] = answer;
+	assert.deepEqual(modalOptions(ask), ["Close"], "the recorded answer is review-only");
+});
+
 test("failed question saves leave answers open and a useful error, with no unhandled asynchronous rejection", async (t) => {
 	const h = await harness(t, { editor: true, place: "plan", approved: [] });
 	const plan = h.plan(); await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { questions: [...plan.tasks[0].questions, { q: "Another decision?", options: ["Yes", "No"] }] }), plan.revision);
@@ -396,17 +409,26 @@ test("one Answer walks a task's questions: each pick is kept at once, Esc keeps 
 	const h = await harness(t, { place: "plan", approved: [] });
 	const plan = h.plan(), asked = (q: string) => findTask(h.plan(), "1")!.questions.find((item) => item.q === q)!.answer;
 	await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { questions: [...plan.tasks[0].questions, { q: "Which colour?", options: ["Red", "Blue"] }, { q: "Which size?", options: ["Small", "Large"] }] }), plan.revision);
-	h.click("1  First"); assert.match(h.text(), /For you\s+2 questions to answer/);
-	h.key("?"); assert.match(h.text(), /Question 1 of 2/);
+	h.click("1  First"); assert.match(h.text(), /For you\s+1 recorded · 2 questions left/);
+	assert.match(h.text(), /Questions & answers\s+1 recorded · 2 outstanding/);
+	h.key("?"); assert.match(h.text(), /Question 2 of 3 · 1 recorded · 2 outstanding/);
+	h.click("Review recorded answers"); assert.match(h.text(), /Question 1 of 3[\s\S]*Recorded answer: saved/);
+	h.click("Next unanswered"); assert.match(h.text(), /Question 2 of 3/);
 	h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "first answer saved");
-	assert.match(h.text(), /Question 2 of 2/); assert.match(h.text(), /Answered: Q\d → Blue/);
-	h.key(KEY.esc); assert.match(h.text(), /1 question left/); assert.match(h.text(), /Answer 1 question/);
+	assert.match(h.text(), /Question 3 of 3 · 2 recorded · 1 outstanding/); assert.match(h.text(), /Answered: Q\d → Blue/);
+	h.key(KEY.esc); assert.match(h.text(), /2 recorded · 1 question left/); assert.match(h.text(), /Answer 1 question/);
 	assert.equal(h.state.contracts.length, 0, "nothing goes to Pair while a question is open");
-	h.state.script = [[]]; h.key("?"); assert.match(h.text(), /Question 1 of 1/);
-	h.click("Large"); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
+	h.state.script = [[]]; h.key("?"); assert.match(h.text(), /Question 3 of 3/);
+	h.key("["); assert.match(h.text(), /Recorded answer: Blue/);
+	h.key(KEY.esc); assert.match(h.text(), /1 question left/);
+	h.key("?"); h.click("Large"); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
 	assert.equal(asked("Which size?"), "Large");
 	assert.match(h.state.contracts[0], /Answered 2 questions\n\nQ\d Which colour\?\n→ Blue\n\nQ\d Which size\?\n→ Large/);
-	h.key("]"); assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /When the text reads right, approve the task/);
+	h.key("]"); assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /Review them, the outline and brief before Accept/);
+	assert.match(h.text(), /Questions & answers\s+3 recorded · 0 outstanding/);
+	h.click("Review saved answers"); assert.match(h.text(), /Recorded answer: saved/);
+	h.key("]"); assert.match(h.text(), /Recorded answer: Blue/); h.key(KEY.esc);
+	assert.equal(h.state.contracts.length, 1, "review never sends another request");
 	assert.deepEqual(h.errors, []);
 });
 

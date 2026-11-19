@@ -197,7 +197,7 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 	const running = shell.runs.serving ?? shell.runs.pending[0];
 	// Pages without a live activity description (Work, Learning, Plan and task pages have one).
 	if (key !== "work" && key !== "learn" && key !== "plan" && !key.startsWith("task:") && running?.open && homes.includes(running.home.key)) {
-		const text = `${SPIN[s.frame % 10]} working${running.purpose === "plan" && running.scope.step === "approve" ? " · building the task from your answers and conversation" : "…"}`;
+		const text = `${SPIN[s.frame % 10]} working…`;
 		add("live:working", [text], () => { const lines = wrap(p.fg("warning", text), w - 2).map((line) => ` ${line}`); return { lines, copy: lines.map(() => "") }; }, undefined, undefined, false);
 	}
 	for (const [i, item] of homes.flatMap((home) => shell.queue.for(home)).entries()) add(`queued:${i}`, [item.label], () => ({

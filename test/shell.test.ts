@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
 import * as store from "../src/app/workspace.ts";
 import { savePlan } from "./fixtures/records.ts";
-import { findTask } from "../src/core/plans/plan.ts";
+import { answerQuestions, approved, findTask, writeTask } from "../src/core/plans/plan.ts";
 import { painter } from "../src/view/theme/paint.ts";
 import { BRIEF, heard } from "../src/app/session.ts";
 import { UNCERTAINTY_GUIDANCE } from "../src/integrations/pi/ask.ts";
@@ -102,20 +102,22 @@ test("outlining keeps its brief across task saves, whose results confirm them; t
 		[call("issue", "bash", { command: "./gh issue view 2099 --repo IntersectMBO/cardano-db-sync --comments", timeout: null })],
 		[call("names", "pair_plan_write", { kind: "tasks", goal: "Build the saved flow.", names: ["First", "Second"] })],
 		[call("research", "read", { path: "a.txt" })],
-		[call("first", "pair_plan_write", { kind: "task", id: "1", text: "First outcome.", questions, research: "a.txt contains before." })],
-		[call("second", "pair_plan_write", { kind: "task", id: "2", text: "Second outcome." })],
+		[call("first", "pair_plan_write", { kind: "task", id: "1", text: "First outcome.", brief: "Build the first outcome. Check the saved flow.", questions, research: "a.txt contains before." })],
+		[call("second", "pair_plan_write", { kind: "task", id: "2", text: "Second outcome.", brief: "Build the second outcome. Check the saved flow." })],
+		[call("ready", "pair_plan_write", { kind: "ready" })],
 	];
 	// Creating saves the Plan; outlining waits for an explicit session choice.
 	h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0);
 	await h.pick("Keep current session"); await until(() => !h.state.script.length, "outline request"); await h.turn();
-	for (const id of ["issue", "names", "research", "first", "second"]) assert.equal(h.result(id).isError, false);
+	for (const id of ["issue", "names", "research", "first", "second", "ready"]) assert.equal(h.result(id).isError, false);
 	assert.match(textOf(h.result("issue")), /Issue research: issue view 2099 --repo IntersectMBO\/cardano-db-sync --comments/);
 	assert.ok(h.state.tools.every((tools) => tools.includes("bash")), "research commands remain available during outlining");
 	const plan = store.loadPlan(h.cwd, store.entries(h.cwd).find((entry) => entry.title === "New design")!.id);
 	assert.deepEqual(plan.tasks.map((task) => task.text), ["First outcome.", "Second outcome."]);
 	assert.deepEqual(plan.tasks[0].questions.map(({ q, options }) => ({ q, options })), questions);
 	assert.equal(plan.tasks[0].research, "a.txt contains before.");
-	assert.ok(plan.tasks.every((task) => !task.brief && !task.approved));
+	assert.deepEqual(plan.tasks.map((task) => task.brief), ["Build the first outcome. Check the saved flow.", "Build the second outcome. Check the saved flow."]);
+	assert.ok(plan.tasks.every((task) => !task.approved));
 	const [initial, ...continuations] = h.state.contracts;
 	assert.equal(initial.split("\n\n")[1], UNCERTAINTY_GUIDANCE, "planning has the same always-on decision rule");
 	assert.match(initial, /use available tools.*gh issue view.*before asking the user to paste/);
@@ -129,7 +131,7 @@ test("outlining keeps its brief across task saves, whose results confirm them; t
 	assert.deepEqual(h.errors, []);
 });
 
-test("typed planning stays inside its task, stale plan writes fail, and approval writes only the brief", async (t) => {
+test("typed planning guards other tasks and stale writes; Accept saves the reviewed draft without a model turn", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	await h.say("Research only", [call("plan-source-write", "write", { path: "a.txt", content: "not planning" })]);
 	assert.equal(h.result("plan-source-write").isError, true); assert.equal(h.read("a.txt"), "before\n");
@@ -139,12 +141,84 @@ test("typed planning stays inside its task, stale plan writes fail, and approval
 	await h.say("A delayed change", [call("stale", "pair_plan_write", { kind: "task", id: "1", text: "Stale" })]);
 	assert.match(textOf(h.result("stale")), /changed|revision/i); assert.equal(findTask(h.plan(), "1")!.text, "First paragraph.\n\nSecond paragraph.");
 	h.state.gate = async () => {};
-	h.state.script = [[call("brief", "pair_plan_write", { kind: "task", id: "1", brief: "Done when: the goal holds.\nStart from: a.txt.\nChecks: npm test." })]];
-	await h.pick("Approve");
+	await h.say("Refine the draft brief", [call("brief", "pair_plan_write", { kind: "task", id: "1", brief: "Done when: the goal holds.\nStart from: a.txt.\nChecks: npm test." })]);
 	assert.equal(h.result("brief").isError, false);
-	assert.ok(findTask(h.plan(), "1")!.approved);
+	assert.ok(!findTask(h.plan(), "1")!.approved);
+	assert.match(h.text(), /Done when: the goal holds/);
+	const count = h.state.contracts.length; h.key("a");
+	await until(() => !!findTask(h.plan(), "1")!.approved, "synchronous acceptance");
+	assert.equal(h.state.contracts.length, count, "Accept neither sends nor queues a model request");
 	assert.equal(findTask(h.plan(), "1")!.text, "First paragraph.\n\nSecond paragraph.");
+	assert.deepEqual(h.snapshot().works, {}, "Accept alone does not create Work");
+	assert.equal(findTask(h.plan(), "1")!.done, undefined);
 	assert.deepEqual(h.errors, []);
+});
+
+test("Accept is unavailable without a brief or with a required question left open", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
+	await savePlan(h, (plan) => writeTask(plan, "1", { brief: "" }));
+	assert.match(h.text(), /Save the task outline and implementation brief/); assert.doesNotMatch(h.text(), /│ Accept │/);
+	await savePlan(h, (plan) => writeTask(plan, "1", { brief: "Done when: the new decision is handled.", questions: [{ q: "New decision?", options: ["Yes", "No"] }] }));
+	assert.match(h.text(), /Answer 1 question/); assert.doesNotMatch(h.text(), /│ Accept │/);
+	const task = findTask(h.plan(), "1")!, question = task.questions.find((q) => q.q === "New decision?")!;
+	await savePlan(h, (plan) => answerQuestions(plan, "1", { [question.id]: "Yes" }));
+	assert.match(h.text(), /│ Accept │/); const count = h.state.contracts.length;
+	h.click("Accept", true); await until(() => approved(findTask(h.plan(), "1")!), "answered draft accepted");
+	assert.equal(h.state.contracts.length, count); assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);
+});
+
+test("changing another task asks before the write, even if the sibling is not accepted", async (t) => {
+	for (const accepted of [false, true]) await t.test(accepted ? "accepted sibling" : "unaccepted sibling", async (t) => {
+		const h = await harness(t, { place: "plan", approved: accepted ? ["2"] : [] }); h.click("1  First");
+		const original = structuredClone(findTask(h.plan(), "2")!), first = structuredClone(findTask(h.plan(), "1")!);
+		const proposal = { kind: "task", id: "2", text: "Changed sibling outcome.", brief: "Build the changed sibling outcome." };
+		await h.say("Change the other task", [call("unexplained", "pair_plan_write", proposal)]);
+		assert.equal(h.result("unexplained").isError, true); assert.deepEqual(findTask(h.plan(), "2"), original);
+		const ask = async (id: string, apply: boolean) => {
+			h.state.script = [[call(id, "pair_plan_write", { ...proposal, impact: "The new first-task approach needs a matching second-task outcome." })]];
+			const running = h.session.prompt("Propose a related sibling change");
+			await until(() => h.text().includes("Change another task?"), "cross-task proposal");
+			assert.match(h.text(), /Apply this change to task 2/);
+			assert.deepEqual(findTask(h.plan(), "2"), original, "the proposal is not yet a saved change");
+			if (!apply) h.key(KEY.down);
+			h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+		};
+		await ask("declined", false);
+		assert.equal(h.result("declined").isError, false); assert.match(textOf(h.result("declined")), /not changed/);
+		assert.deepEqual(findTask(h.plan(), "2"), original, "declining does not invalidate an accepted sibling");
+		await ask("allowed", true);
+		assert.equal(h.result("allowed").isError, false); assert.equal(findTask(h.plan(), "2")!.text, proposal.text);
+		assert.equal(findTask(h.plan(), "2")!.brief, proposal.brief);
+		assert.equal(approved(findTask(h.plan(), "2")!), false, "changing accepted content invalidates only the target's acceptance");
+		assert.deepEqual(findTask(h.plan(), "1"), first); assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);
+	});
+});
+
+test("a Plan-wide request asks before its first change to an existing task, with no implicit main task", async (t) => {
+	const h = await harness(t, { place: "plan", approved: ["1", "2"] });
+	const before = structuredClone(h.plan().tasks);
+	const proposal = { kind: "task", id: "1", text: "A new first outcome." };
+	await h.say("Change the Plan's first task", [call("unexplained-plan", "pair_plan_write", proposal)]);
+	assert.equal(h.result("unexplained-plan").isError, true); assert.deepEqual(h.plan().tasks, before);
+	h.state.script = [[call("declined-plan", "pair_plan_write", { ...proposal, impact: "The Plan-wide request would revise task 1's accepted outcome." })]];
+	const running = h.session.prompt("Propose a Plan-wide revision");
+	await until(() => h.text().includes("Change saved task?"), "Plan-wide task decision");
+	assert.match(h.text(), /Apply this change to task 1/); assert.deepEqual(h.plan().tasks, before);
+	h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+	assert.match(textOf(h.result("declined-plan")), /not changed/);
+	assert.deepEqual(h.plan().tasks, before); assert.deepEqual(h.errors, []);
+});
+
+test("a cross-task decision cannot save a proposal after the Plan changed while waiting", async (t) => {
+	const h = await harness(t, { place: "plan", approved: ["2"] }); h.click("1  First");
+	const before = structuredClone(findTask(h.plan(), "2")!);
+	h.state.script = [[call("stale-impact", "pair_plan_write", { kind: "task", id: "2", text: "Stale sibling edit", impact: "The first task would change the second task." })]];
+	const running = h.session.prompt("Propose a sibling edit");
+	await until(() => h.text().includes("Change another task?"), "cross-task decision");
+	await savePlan(h, (plan) => ({ ...plan, goal: "New goal while the question is open" }));
+	h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+	assert.equal(h.result("stale-impact").isError, true); assert.match(textOf(h.result("stale-impact")), /captured Plan revision changed|changed while waiting/);
+	assert.deepEqual(findTask(h.plan(), "2"), before); assert.deepEqual(h.errors, []);
 });
 
 test("the model's questions wait at their home; Other uses a local field and the full set goes back together", async (t) => {
@@ -202,30 +276,37 @@ test("switching who writes takes effect at once, and Stop cannot let an old edit
 	assert.equal(h.result("valid").isError, false); assert.equal(h.read("a.txt"), "safe\n");
 });
 
-test("queued approval cannot approve text revised after the user clicked Approve", async (t) => {
+test("a draft still in progress cannot be accepted before it settles, even when its brief is already saved", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
-	const block = h.block("release", [call("revised", "pair_plan_write", { kind: "task", id: "1", text: "The changed task text." })]);
-	h.state.script = [block.step, [said("Revised the text.")], [call("late-approval", "pair_plan_write", { kind: "task", id: "1", brief: "A brief for the changed text." })]];
+	const block = h.block("release", [call("revised", "pair_plan_write", { kind: "task", id: "1", text: "The changed task text.", brief: "A brief for the changed text." })]);
+	h.state.script = [block.step, [said("Revised the draft.")]];
 	const running = h.session.prompt("Revise this task"); await block.entered;
-	h.click("Approve"); assert.equal(h.state.contracts.length, 1, "approval waits for the current request");
+	assert.match(h.text(), /Pair is refining this task's outline and brief/);
+	assert.doesNotMatch(h.text(), /│ Accept │/, "no Accept action exists while drafting");
+	assert.equal(h.state.contracts.length, 1);
 	block.release(); await running; await h.turn();
 	assert.equal(h.result("revised").isError, false);
-	assert.ok(!h.result("late-approval") || h.result("late-approval").isError, "stale queued approval never acquires a fresh grant");
-	assert.match(h.text().replace(/[\s│]+/g, " "), /Task 1 changed while this request waited to approve it\. Read it again and approve it once more\./, "the captured approval is refused rather than rebound to revised text");
-	assert.equal(findTask(h.plan(), "1")!.text, "The changed task text."); assert.equal(findTask(h.plan(), "1")!.approved, undefined);
+	assert.equal(findTask(h.plan(), "1")!.approved, undefined);
+	assert.match(h.text(), /│ Accept │/, h.text()); h.click("Accept", true);
+	await until(() => !!findTask(h.plan(), "1")!.approved, "reviewed draft accepted");
+	assert.equal(h.state.contracts.length, 2, "no approval turn followed the draft");
 	assert.deepEqual(h.errors, []);
 });
 
-test("an approval queued behind another task's approval starts on the Plan as that one left it", async (t) => {
+test("Accept changes one task's approval only; a revised sibling must be accepted again", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
-	const block = h.block("release", [call("brief-1", "pair_plan_write", { kind: "task", id: "1", brief: "Done when: one.\nStart from: a.txt.\nChecks: npm test." })]);
-	h.state.script = [block.step, [call("brief-2", "pair_plan_write", { kind: "task", id: "2", brief: "Done when: two.\nStart from: a.txt.\nChecks: npm test." })]];
-	h.click("Approve"); await block.entered;
-	h.click("2 Second"); h.click("Approve"); assert.equal(h.state.contracts.length, 1, "the second approval waits its turn");
-	block.release(); await until(() => !!h.result("brief-2"), "queued approval runs"); await h.turn();
-	assert.equal(h.result("brief-1").isError, false); assert.equal(h.result("brief-2").isError, false);
-	assert.ok(findTask(h.plan(), "1")!.approved); assert.ok(findTask(h.plan(), "2")!.approved);
-	assert.doesNotMatch(h.text(), /captured Plan revision changed/i); assert.deepEqual(h.errors, []);
+	const count = h.state.contracts.length;
+	h.key("a"); await until(() => approved(findTask(h.plan(), "1")!), "first acceptance");
+	const first = structuredClone(findTask(h.plan(), "1")!);
+	h.click("2 Second"); h.key("a"); await until(() => approved(findTask(h.plan(), "2")!), "second acceptance");
+	const previousHash = findTask(h.plan(), "2")!.approved;
+	await savePlan(h, (plan) => writeTask(plan, "2", { brief: "A changed brief for task two." }));
+	assert.equal(approved(findTask(h.plan(), "2")!), false, "a changed brief invalidates the current hash");
+	assert.deepEqual(findTask(h.plan(), "1"), first, "the untouched sibling retains its accepted content");
+	assert.match(h.text(), /Accept again/); h.key("a");
+	await until(() => approved(findTask(h.plan(), "2")!) && findTask(h.plan(), "2")!.approved !== previousHash, "changed task accepted again");
+	assert.equal(h.state.contracts.length, count, "neither acceptance sends a model request");
+	assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);
 });
 
 test("Chat retains ordinary Pi writes and its tool loadout after returning from Pair and resuming", async (t) => {

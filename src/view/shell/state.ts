@@ -23,8 +23,10 @@ export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[]
 	return { ...area, count: rows.length, get lines() { return made ??= rows.map(copy); } };
 }
 export type Filter = { query: string; typing: boolean };
-/** The model's questions. With `save` (a Plan task's saved questions) each answer is kept as soon as it is picked and the modal walks on to the next open one; without it (a live pair_ask) the whole set goes back together from Send. */
-export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void; save?: (index: number, answer: NonNullable<Answers[number]>) => void };
+/** Plan task questions record each answer individually; live pair_ask selections remain local until Send answers. */
+export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
+	/** Saved Plan questions, including previously recorded answers. A review-only dialog never writes. */
+	saved?: true; recorded?: Answers; reviewOnly?: true; save?: (index: number, answer: NonNullable<Answers[number]>) => void };
 export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number; rowSel?: Record<string, string> };
 export type Modal = (Ask
 	| OptionsModal

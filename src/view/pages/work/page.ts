@@ -243,7 +243,7 @@ function workStep(c: Ctx, nav: Nav): Step {
 	const text = has("Resume work") ? "Choose Resume work before sending another prompt."
 		: has("Reopen work") ? "Choose Reopen work if you want to make more changes."
 		: has("Reopen plan") ? "Choose Reopen plan before continuing this task."
-		: has("View task plan") ? "Open View task plan and approve its brief before starting."
+		: has("View task plan") ? "Open View task plan and Accept its outline and brief before starting."
 		: has("Reopen task") ? "Choose another task, or Reopen task to make more changes."
 		: has("Mark blocker resolved") ? "Resolve the reported obstacle, then Mark blocker resolved before continuing. Ask here if you need help."
 		: has("Start task") ? "Choose Start task to send its brief, or write your own first prompt."

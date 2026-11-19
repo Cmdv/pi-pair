@@ -21,7 +21,7 @@ import { memoryProposalSchema } from "../../core/memory/evidence.ts";
 import { recallLearningMemory, reviewLearningMemory } from "../../app/learning/memory.ts";
 import { memoryQuerySchema } from "../../core/memory/recall.ts";
 import { addCard, codeChunk, nextGroup, promptLabel, updateCard, type Card } from "../../core/work/cards.ts";
-import { addTasks, approveTask, findTask, taskHash, taskText, writeTask } from "../../core/plans/plan.ts";
+import { addTasks, approved, findTask, finishInitialOutline, taskHash, taskText, writeTask } from "../../core/plans/plan.ts";
 import * as store from "../../app/workspace.ts";
 import { within } from "../../app/source-effects.ts";
 import { landing } from "../../permissions/path/target.ts";
@@ -426,9 +426,9 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_plan_write",
 		label: "Write plan",
-		description: "Save the goal and/or new task names (kind tasks), or refine one task (kind task, id). A task is one text, paragraphs separated by a blank line, and its open questions. Save useful research separately: confirmed findings, file pointers and checks already done, so implementation reuses them. Saving non-empty task text makes its draft ready to discuss, not approved for implementation. Answers are saved by the user and cannot be changed here. Write a brief only when the user approves the task; that request allows the brief alone.",
+		description: "Save the goal/task names (kind tasks), or refine a task's outline, implementation brief, questions and research together (kind task, id). During the initial outline, save text and brief for every task, then mark the set ready (kind ready alone). Drafts are not accepted; the user accepts in Pair after review, without a model turn. Answers belong to the user. If a request about one task would change another, or a Plan-wide request would revise an existing task draft, explain the impact in the impact field; Pair shows the exact proposed change and asks before saving it. Never assume consent from a previous decision.",
 		parameters: Type.Object({
-			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task")]),
+			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task"), Type.Literal("ready")]),
 			goal: Type.Optional(Type.String()),
 			names: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })),
 			id: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
@@ -437,22 +437,21 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			questions: Type.Optional(Type.Array(Type.Object({ q: Type.String({ minLength: 1 }), options: Type.Optional(Type.Array(Type.String({ minLength: 1 }))) }, { additionalProperties: false }))),
 			research: Type.Optional(Type.String()),
 			brief: Type.Optional(Type.String()),
+			impact: Type.Optional(Type.String({ description: "For a change to another task or an existing draft from a Plan-wide request: why it is needed and how it affects that task. Pair asks for a decision before saving." })),
 		}, { additionalProperties: false }),
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_plan_write");
 			const { task: focus, step } = run.scope;
+			if (params.kind === "ready" && (step !== "outline" || focus || Object.keys(params).some((key) => key !== "kind"))) throw new Error("Only the initial outline can mark its completed task set ready; use kind ready alone.");
 			if (params.kind === "tasks" && focus) throw new Error(`This request covers task ${focus} only; ask the user to open the plan to add tasks.`);
-			if (params.kind === "task" && focus && params.id !== focus) throw new Error(`This request covers task ${focus} only; ask the user to open task ${params.id} to change it.`);
 			if (!run.scope.subject || !store.entryOf(ctx.cwd, run.scope.subject)?.onPlan) throw new Error("There is no plan open.");
 			const subject = run.scope.subject, file = shell.file(ctx.cwd, subject);
 			const requireDraftPlan = () => {
 				if (store.entryOf(ctx.cwd, subject)?.kind !== "plan") throw new Error("This plan is in Work. Use pair_add_tasks to append new tasks; existing tasks cannot be rewritten.");
 			};
 			requireDraftPlan();
-			if (step === "approve" && (params.kind !== "task" || params.text !== undefined || params.questions !== undefined || params.name !== undefined || params.research !== undefined || !params.brief?.trim())) throw new Error("Approval writes the brief only; the approved text and answers must stay as they are.");
-			if (step !== "approve" && params.brief !== undefined) throw new Error("The brief is written when the user approves the task.");
-			if (params.kind === "task" && params.id) { run.planWritten.delete(params.id); shell.changed(); }
+			if (params.kind !== "task" && params.impact !== undefined) throw new Error("Impact is only for a proposed change to another task.");
 			signal?.throwIfAborted();
 			return (async () => {
 				permissions.requireRun(ctx.cwd, id, "pair_plan_write");
@@ -461,15 +460,34 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				signal?.throwIfAborted(); requireDraftPlan();
 				const plan = shell.load(ctx.cwd, subject);
 				if (plan.revision !== run.revision) throw new Error("The plan changed since this request began. Nothing was saved; ask the user to send the request again.");
+				if (plan.initialOutline === "drafting" && step !== "outline") throw new Error("The initial task set is not ready; continue outlining before task discussion or answers.");
 				let next = plan, said = "";
-				if (params.kind === "tasks") { next = addTasks(plan, params.names ?? [], params.goal); said = "Saved the goal and task list."; }
+				if (params.kind === "ready") { next = finishInitialOutline(plan); said = "Initial task set ready; task drafts can now be discussed and answered."; }
+				else if (params.kind === "tasks") { next = addTasks(plan, params.names ?? [], params.goal); said = "Saved the goal and task list."; }
 				else {
 					if (!params.id) throw new Error("kind task needs an id.");
 					const read = run.planRead.get(params.id) ?? findTask(plan, params.id)?.text;
-					next = writeTask(plan, params.id, { name: params.name, text: params.text, questions: params.questions, research: params.research, brief: params.brief }, read);
+					const input = { name: params.name, text: params.text, questions: params.questions, research: params.research, brief: params.brief };
+					next = writeTask(plan, params.id, input, read);
+					const before = findTask(plan, params.id)!, after = findTask(next, params.id)!;
+					// A Plan-wide request has no focused task to treat as "the first"; ask before revising any existing draft.
+					// Newly added name-only tasks can still receive their first outline and brief in the same request.
+					const existing = !!(before.text.trim() || before.brief?.trim() || before.research?.trim() || before.questions.length);
+					const other = step !== "outline" && (focus ? params.id !== focus : existing && !run.planWritten.has(params.id));
+					if (other) {
+						if (!params.impact?.trim()) throw new Error(`Explain the impact on task ${params.id} before asking the user to change its saved draft.`);
+						if (!ctx.hasUI) throw new Error("A decision about another task needs an interactive Pair question. Nothing was saved.");
+						const context = `${params.impact.trim()}\n\nTask ${params.id} · ${before.name} (${approved(before) ? "accepted" : "not accepted"})\nBefore:\n${taskText(before)}\n\nProposed:\n${taskText(after)}\n\n${approved(before) && !approved(after) ? "Its acceptance would be invalidated." : `Only task ${params.id} would be changed by this write.`}`;
+						const questions = [{ label: `Task ${params.id}`, question: `Apply this change to task ${params.id}?`, context, options: ["Apply this change", "Keep the task unchanged"] }];
+						const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
+						const answers = await shell.ask(ctx, questions, cancelled, focus ? "Change another task?" : "Change saved task?");
+						cancelled.throwIfAborted();
+						if (permissions.requireRun(ctx.cwd, id, "pair_plan_write") !== run || shell.load(ctx.cwd, subject).revision !== plan.revision) throw new Error("The Plan changed while waiting for the other-task decision. Nothing was saved; request a fresh decision.");
+						if (answers[0]?.answer !== "Apply this change" || answers[0]?.typed) return text(`Task ${params.id} was not changed; no decision to apply this proposal was recorded.`);
+					}
 					if (read !== undefined && !run.planRead.has(params.id)) run.planRead.set(params.id, read);
-					if (step === "approve") next = approveTask(next, params.id);
-					said = `Saved task ${params.id}${step === "approve" ? "; approved and ready to work" : ""}.`;
+					run.planWritten.delete(params.id); shell.changed();
+					said = `Saved task ${params.id} as a draft; review its outline and brief before Accept.`;
 				}
 				const saved = await store.savePlan(ctx.cwd, subject, next, plan.revision, () => { signal?.throwIfAborted(); permissions.requireRun(ctx.cwd, id, "pair_plan_write"); });
 				run.revision = saved.receipt.value.revision;
@@ -479,8 +497,8 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				}
 				if (params.kind === "task" && params.id) run.planWritten.add(params.id);
 				shell.changed();
-				if (step === "approve") run.close();
-				return text(said + (saved.warning ? ` ${saved.warning}` : ""), { terminate: step === "approve" });
+				if (params.kind === "ready") run.close();
+				return text(said + (saved.warning ? ` ${saved.warning}` : ""), { terminate: params.kind === "ready" });
 			})();
 		},
 	});

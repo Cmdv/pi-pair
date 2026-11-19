@@ -59,16 +59,14 @@ test("addition-like text, a driver or an append label never creates captured app
 	}
 });
 
-test("approval compiles the saved brief only; outlining and discussion can read source; unapproved external tools stay off", () => {
-	const runs = new Runs(), plan = (step: "outline" | "discuss" | "approve") => runs.create("plan", "x", { subject: "plan:flow", step }, settings);
+test("outlining and task discussion can research a draft and brief; unapproved external tools stay off", () => {
+	const runs = new Runs(), plan = (step: "outline" | "discuss") => runs.create("plan", "x", { subject: "plan:flow", step }, settings);
 	for (const step of ["outline", "discuss"] as const) {
 		assert.equal(refusal(plan(step), "read", "model"), undefined);
 		assert.equal(refusal(plan(step), "bash", "model", true), undefined);
 		assert.match(refusal(plan(step), "edit", "model")!, /cannot edit/);
 	}
-	assert.match(refusal(plan("approve"), "read", "model")!, /saved task data/);
-	assert.match(refusal(plan("approve"), "bash", "model", true)!, /saved task data/);
-	assert.equal(refusal(plan("approve"), "pair_plan_write", "model"), undefined);
+	assert.equal(refusal(plan("discuss"), "pair_plan_write", "model"), undefined);
 	assert.match(refusal(runs.create("guide", "x", {}, settings), "spawn_agent", "user")!, /not available/);
 	for (const purpose of ["plan", "work", "guide", "feedback", "progress", "ordinary"] as const) assert.equal(refusal(runs.create(purpose, "x", {}, settings), "bash", "model", true), undefined);
 });

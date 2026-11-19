@@ -9,7 +9,7 @@ import type { SessionOwner, SessionReference } from "../../core/storage/global/s
 import { entryOf, loadPlan, planRecord, snapshot } from "./queries.ts";
 
 async function write<T>(cwd: string, edit: (store: WorkspaceStore) => Promise<T>, guard = () => {}) { const store = repository(cwd, guard); store.acquire(); try { return await edit(store); } finally { await store.release(); } }
-export async function createPlan(cwd: string, title: string, goal: string) { const receipt = await write(cwd, (store) => store.createPlan({ title, goal })); return entryOf(cwd, receipt.value.id)!; }
+export async function createPlan(cwd: string, title: string, goal: string, initialOutline?: "drafting") { const receipt = await write(cwd, (store) => store.createPlan({ title, goal, ...(initialOutline ? { initialOutline } : {}) })); return entryOf(cwd, receipt.value.id)!; }
 export async function createWork(cwd: string, title: string, input: { intent?: string; profile?: Profile; planId?: string; plan?: PlanToken; learningGoals?: Goal[] } = {}, guard = () => {}) {
 	const record = !input.plan && input.planId ? planRecord(cwd, input.planId) : undefined;
 	const plan = input.plan ?? (record ? { planId: record.id, revision: record.revision } : undefined);
@@ -24,5 +24,5 @@ export async function saveDefaults(cwd: string, settings: Settings) { const stat
 export async function savePlan(cwd: string, id: string, plan: Plan, revision: number, guard = () => {}) {
 	const record = planRecord(cwd, id); if (record.revision !== revision) throw new Error("The captured Plan revision changed; request again.");
 	const store = repository(cwd, guard); store.acquire();
-	try { const receipt = await store.editPlan({ planId: record.id, revision }, { title: plan.title, goal: plan.goal, tasks: plan.tasks }); return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") }; } finally { await store.release(); }
+	try { const receipt = await store.editPlan({ planId: record.id, revision }, { title: plan.title, goal: plan.goal, tasks: plan.tasks, ...(plan.initialOutline ? { initialOutline: plan.initialOutline } : {}) }); return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") }; } finally { await store.release(); }
 }

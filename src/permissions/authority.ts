@@ -31,10 +31,7 @@ export function refusal(run: Run | undefined, tool: string, driver: Settings["dr
 	}
 	if (outside && !run) return "This tool call does not belong to a Pair request, so only reading is available.";
 	if (outside && run && !run.open) return "This request has ended; send another message before using extension tools.";
-	if (READ_TOOLS.includes(tool) || outside) {
-		return run?.purpose === "plan" && run.scope.step === "approve"
-			? "This step uses saved task data only; use Discuss task for source research." : undefined;
-	}
+	if (READ_TOOLS.includes(tool) || outside) return undefined;
 	if (!run) return "This tool call does not belong to a Pair request, so only reading is available.";
 	if (!BY_PURPOSE[run.purpose].includes(tool) && !(tool === "pair_card" && run.scope.workCard) && !(tool === "pair_lesson" && run.purpose === "feedback" && run.codeCheck)) {
 		return EDIT_TOOLS.includes(tool) ? "The model cannot edit files for this request; explain or suggest the change instead." : `${tool} is not available for this kind of request.`;

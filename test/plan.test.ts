@@ -45,9 +45,10 @@ test("approval covers the text, brief and decisions; accepting or reopening task
 	assert.equal(approved(findTask(plan, "1")!), true);
 	assert.equal(workable(plan), false);
 	assert.throws(() => approveTask(drafted(), "1"), /open questions/);
-	assert.throws(() => approveTask(answerQuestions(drafted(), "1", { Q1: "a", Q2: "b" }), "1"), /no brief/);
+	assert.throws(() => approveTask(answerQuestions(drafted(), "1", { Q1: "a", Q2: "b" }), "1"), /no implementation brief/);
+	assert.throws(() => approveTask(writeTask(outline(), "1", { brief: "A brief without an outline." }), "1"), /no outline/);
 	for (const changed of [writeTask(plan, "1", { text: "Changed" }), writeTask(plan, "1", { brief: "Changed" }), answerQuestions(plan, "1", { Q1: "b" })]) assert.equal(approved(findTask(changed, "1")!), false);
-	assert.throws(() => completeTask(outline(), "1"), /Approve/);
+	assert.throws(() => completeTask(outline(), "1"), /Accept/);
 	const done = completeTask(plan, "1");
 	for (const input of [{ name: "Changed" }, { text: "Changed" }, { research: "Changed" }, { brief: "Changed" }, { questions: [] }]) assert.throws(() => writeTask(done, "1", input), /completed and cannot be changed/);
 	assert.throws(() => answerQuestions(done, "1", { Q1: "Changed" }), /completed and cannot be changed/);
@@ -57,6 +58,7 @@ test("approval covers the text, brief and decisions; accepting or reopening task
 	assert.equal(approved(findTask(reopened, "1")!), true);
 	assert.equal(approved(findTask(writeTask(reopened, "1", { text: "Explicitly reopened" }), "1")!), false);
 	const second = approveTask(writeTask(plan, "2", { text: "Second", brief: "Its brief" }), "2");
+	assert.equal(approved(findTask(second, "1")!), true, "accepting the sibling leaves the first task accepted");
 	const accepted = completeTask(completeTask(second, "1"), "2");
 	assert.equal(accepted.closed, undefined);
 	assert.equal(reopenTask({ ...accepted, closed: true }, "1").closed, true);
@@ -111,6 +113,7 @@ test("task research survives rewrites and persistence, reaches implementation co
 	assert.equal(task.research, notes); assert.equal(approved(task), true);
 	assert.ok(modelText(task).includes(notes)); assert.ok(taskText(task).includes(notes)); assert.ok(markdown(plan).includes(notes));
 	assert.equal(approved(findTask(writeTask(plan, "1", { research: "New findings" }), "1")!), false);
+	assert.equal(approved(findTask(writeTask(plan, "1", { research: notes }), "1")!), true, "unchanged content does not need another Accept");
 	assert.equal(approved(findTask(writeTask(plan, "1", { research: "" }), "1")!), false);
 	assert.equal(approved(findTask(ready(), "1")!), true, "tasks without research keep their approval");
 });

@@ -241,12 +241,12 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 	c.shell.runs.pending = [run as any]; c.shell.runs.serving = undefined; assert.equal(liveActivity(c), undefined);
 });
 
-test("Plan and task share live activity and approval fallback, not other tasks or stale scopes", () => {
-	const { c, log, run } = fixture(); log.settle(); run.purpose = "plan"; run.scope.step = "approve";
+test("Plan and task share live drafting activity, not other tasks or stale scopes", () => {
+	const { c, log, run } = fixture(); log.settle(); run.purpose = "plan"; run.scope.step = "discuss";
 	Object.assign(c.shell, { entry: () => ({ id: "flow", kind: "plan", onPlan: true }) });
 	for (const [place, key] of [["plan", "plan"], ["task", "task:1"]] as const) {
 		c.s.place = place; Object.assign(run.home, { key, place });
-		assert.equal(liveActivity(c), "Building task…");
+		assert.equal(liveActivity(c), "Working…");
 		log.toolStart(start(key, "pair_plan_write", { op: "task" }), run.home, run.scope);
 		assert.equal(liveActivity(c), "Updating plan…"); log.settle();
 	}

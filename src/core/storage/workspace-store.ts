@@ -5,7 +5,7 @@ import { WorkspaceWriterLease, WorkspaceLeaseError, workspaceLeaseAt, type Lease
 export { WorkspaceLeaseError, type EffectOwner } from "./lease.ts";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { approved, markdown, taskHash, type Task } from "../plans/plan.ts";
+import { approved, markdown, taskHash, type Plan, type Task } from "../plans/plan.ts";
 import { allocatedAdditions, checkAppend, validateAdditions, type AppendBatch } from "../plans/append.ts";
 import type { Profile } from "../work/profile.ts";
 import { codeChunk } from "../work/cards.ts";
@@ -113,6 +113,7 @@ function localAt(state: Workspace, token: LocalToken): WorkRecord {
 	return work;
 }
 function linkable(plan: PlanRecord) {
+	if (plan.initialOutline === "drafting") throw new Error("Finish the initial task set before linking this Plan to Work.");
 	if (plan.closed || !plan.tasks.length || !plan.tasks.every((task) => task.done || approved(task))) throw new Error("Link requires an open, nonempty, fully approved/done Plan.");
 }
 function changeEpoch(work: WorkRecord) { work.authorityEpoch = nextRevision(work.authorityEpoch); }
@@ -357,11 +358,12 @@ export class WorkspaceStore {
 			} catch (error) { warnings.push(`Committed; generated Markdown not refreshed for ${id}: ${(error as Error).message}`); }
 		}
 	}
-	createPlan(input: { title: string; goal: string; tasks?: Task[] }): Promise<Commit<PlanRecord>> {
+	createPlan(input: { title: string; goal: string; tasks?: Task[]; initialOutline?: Plan["initialOutline"] }): Promise<Commit<PlanRecord>> {
 		const frozen = clone(input);
 		return this.mutate((state) => {
 			const tasks = frozen.tasks ?? [], max = Math.max(0, ...tasks.map((task) => Number(task.id)));
-			const plan: PlanRecord = { id: randomUUID(), revision: 0, created: new Date().toISOString(), title: frozen.title, goal: frozen.goal, closed: false, nextTaskId: nextRevision(max), tasks };
+			if (frozen.initialOutline === "ready" && (!tasks.length || tasks.some((task) => !task.text.trim()))) throw new Error("Save every initial task draft before marking the set ready.");
+			const plan: PlanRecord = { id: randomUUID(), revision: 0, created: new Date().toISOString(), title: frozen.title, goal: frozen.goal, closed: false, nextTaskId: nextRevision(max), tasks, ...(frozen.initialOutline ? { initialOutline: frozen.initialOutline } : {}) };
 			state.plans[plan.id] = plan; return plan;
 		});
 	}
@@ -396,11 +398,14 @@ export class WorkspaceStore {
 		});
 	}
 	/** Draft definitions only. Shared append uses its separate guarded delta. */
-	editPlan(token: PlanToken, changes: { title?: string; goal?: string; tasks?: Task[] }): Promise<Commit<PlanRecord>> {
+	editPlan(token: PlanToken, changes: { title?: string; goal?: string; tasks?: Task[]; initialOutline?: Plan["initialOutline"] }): Promise<Commit<PlanRecord>> {
 		const captured = clone(token), frozen = clone(changes);
 		return this.mutate((state) => {
-			onlyFields(frozen, ["title", "goal", "tasks"]);
+			onlyFields(frozen, ["title", "goal", "tasks", "initialOutline"]);
 			const plan = planAt(state, captured);
+			if (frozen.initialOutline === "drafting" && plan.initialOutline !== "drafting") throw new Error("The initial task set cannot return to drafting.");
+			if (plan.initialOutline === "drafting" && frozen.initialOutline === "ready" && (!(frozen.tasks ?? plan.tasks).length || (frozen.tasks ?? plan.tasks).some((task) => !task.text.trim()))) throw new Error("Save every initial task draft before marking the set ready.");
+			if (plan.initialOutline === "drafting" && frozen.tasks?.some((task) => task.approved || task.done || task.questions.some((question) => question.answer !== undefined))) throw new Error("Initial tasks cannot be approved or answered before the set is ready.");
 			if (plan.usedAt && (frozen.goal !== undefined && frozen.goal !== plan.goal || frozen.tasks !== undefined && !isDeepStrictEqual(frozen.tasks, plan.tasks))) throw new Error("Used Plan definitions are read-only; additions require the guarded append operation.");
 			if (frozen.tasks) {
 				for (const old of plan.tasks) {
@@ -421,7 +426,7 @@ export class WorkspaceStore {
 		const captured = clone(token);
 		return this.mutate((state) => {
 			const plan = planAt(state, captured), task = plan.tasks.find((task) => task.id === taskId);
-			if (!task || !approved(task)) throw new Error("Task acceptance needs a current valid approval.");
+			if (plan.initialOutline === "drafting" || !task || !approved(task)) throw new Error("Task acceptance needs a ready initial set and current valid approval.");
 			if (!done && plan.closed) throw new Error("Reopen the Plan explicitly before reopening a task.");
 			if (done) task.done = true; else delete task.done; return plan;
 		});

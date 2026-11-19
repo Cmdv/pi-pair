@@ -17,7 +17,7 @@ function visibleRun(c: Ctx) {
 	if ((run.home.key === "work" || run.home.key === "learn") && run.scope.task !== shell.selectedTask(ctx.cwd)?.id) return;
 	return run;
 }
-const fallback = (run: NonNullable<ReturnType<typeof visibleRun>>) => run.purpose === "plan" && run.scope.step === "approve" ? "Building task…" : run.codeCheck ? "Checking your saved code…" : run.scope.write ? "Writing the next step…" : "Working…";
+const fallback = (run: NonNullable<ReturnType<typeof visibleRun>>) => run.codeCheck ? "Checking your saved code…" : run.scope.write ? "Writing the next step…" : "Working…";
 export function liveActivity(c: Ctx): string | undefined {
 	const run = visibleRun(c); if (!run) return;
 	const text = c.shell.conversation.activity(run.home, run.scope, c.ctx.cwd)?.text ?? fallback(run);

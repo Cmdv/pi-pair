@@ -1,7 +1,7 @@
 /** A plan: its goal and its tasks. Pure functions; canonical saving is workspace-store.ts.
- * A task is one text the model refines with you, the questions still open, your answers, and once approved what the model
- * needs to do it (its brief), with research retained from drafting. Approval is derived: its name, text, answers, research and brief hash to what
- * you approved. Your answers are yours: a model write can refresh or withdraw an open question, never change an answered one. */
+ * A task includes text and an implementation brief the model refines with you, open questions, your answers and
+ * research retained from drafting. Acceptance is derived: its name, text, answers, research and brief hash to what
+ * you accepted. Your answers are yours: a model write can refresh or withdraw an open question, never change an answered one. */
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { sha256 } from "../files/hash.ts";
@@ -25,7 +25,7 @@ export const taskSchema = Type.Object({
 	questions: Type.Array(question),
 	/** Findings worth reusing, saved while drafting rather than rediscovered at implementation. */
 	research: Type.Optional(Type.String()),
-	/** What the model needs to do the task (Done when, Start from, Checks), written when you approve it. */
+	/** What the model needs to do the task (Done when, Start from, Checks), drafted alongside its text. */
 	brief: Type.Optional(Type.String()),
 	approved: Type.Optional(Type.String()),
 	done: Type.Optional(Type.Literal(true)),
@@ -37,6 +37,8 @@ export const planSchema = Type.Object({
 	revision: Type.Integer({ minimum: 0 }),
 	created: Type.String(),
 	closed: Type.Optional(Type.Literal(true)),
+	/** Missing on older Plans; they retain their existing draft/discussion controls. */
+	initialOutline: Type.Optional(Type.Union([Type.Literal("drafting"), Type.Literal("ready")])),
 	tasks: Type.Array(taskSchema),
 }, { additionalProperties: false });
 export type Plan = Static<typeof planSchema>;
@@ -59,6 +61,13 @@ export const paragraphs = (text: string) => clean(text).split(/\n\s*\n/).map((pa
 export const taskHash = (task: Task) => sha256(JSON.stringify([task.name, paragraphs(task.text), task.questions.map((q) => [q.id, q.q, q.answer ?? null]), clean(task.brief ?? ""), ...(task.research ? [clean(task.research)] : [])]));
 const hashOf = taskHash;
 
+export const initialOutlineReady = (plan: Pick<Plan, "initialOutline">) => plan.initialOutline !== "drafting";
+/** The initial set is explicit, independent of individual task text and of a live model turn. */
+export function finishInitialOutline(plan: Plan): Plan {
+	if (initialOutlineReady(plan)) throw new Error("The initial task set is already ready.");
+	if (!plan.tasks.length || plan.tasks.some((task) => !task.text.trim())) throw new Error("Save names and text for every initial task before marking the set ready.");
+	return { ...plan, initialOutline: "ready" };
+}
 export const openQuestions = (task: Task) => task.questions.filter((q) => q.answer === undefined);
 export const approved = (task: Task) => !!task.approved && task.approved === hashOf(task);
 /** Approved once, but its text, answers, research or brief differ now: it needs approving again before work. */
@@ -67,7 +76,7 @@ export const changedSinceApproval = (task: Task) => !!task.approved && task.appr
 export type TaskState = "drafting" | "ready" | "approved" | "done";
 export const stateOf = (task: Task): TaskState => task.done ? "done" : approved(task) ? "approved" : task.text.trim() ? "ready" : "drafting";
 /** Every task is approved (or done): the plan can be worked on. */
-export const workable = (plan: Plan) => plan.tasks.length > 0 && plan.tasks.every((task) => task.done || approved(task));
+export const workable = (plan: Plan) => initialOutlineReady(plan) && plan.tasks.length > 0 && plan.tasks.every((task) => task.done || approved(task));
 /** The task work goes on next: approved and not done. */
 export const nextTask = (plan: Plan) => plan.tasks.find((task) => !task.done && approved(task));
 export const findTask = (plan: Plan, id: string) => plan.tasks.find((task) => task.id === id);
@@ -153,8 +162,9 @@ export function answerQuestions(plan: Plan, id: string, answers: Record<string, 
 
 export function approveTask(plan: Plan, id: string): Plan {
 	const task = editableTask(plan, id);
-	if (openQuestions(task).length) throw new Error(`Task ${id} still has open questions: answer them before approving it.`);
-	if (!task.brief) throw new Error(`Task ${id} has no brief yet: the model writes it when you approve the task.`);
+	if (openQuestions(task).length) throw new Error(`Task ${id} still has open questions: answer them before accepting it.`);
+	if (!task.text.trim()) throw new Error(`Task ${id} has no outline yet: draft it before accepting the task.`);
+	if (!task.brief?.trim()) throw new Error(`Task ${id} has no implementation brief yet: draft it before accepting the task.`);
 	// Approved text has been read and agreed: nothing in it is new any more.
 	return withTask(plan, id, (t) => { const { added: _, fresh: __, ...rest } = t; return { ...rest, approved: hashOf(t) }; });
 }
@@ -162,7 +172,7 @@ export function approveTask(plan: Plan, id: string): Plan {
 export function completeTask(plan: Plan, id: string): Plan {
 	const task = taskOf(plan, id);
 	if (task.done) throw new Error(`Task ${id} is already done.`);
-	if (!approved(task)) throw new Error(`Approve task ${id} before marking it done.`);
+	if (!approved(task)) throw new Error(`Accept task ${id} before marking it done.`);
 	return withTask(plan, id, (t) => ({ ...t, done: true }));
 }
 /** Undo acceptance only; reopening a closed Plan is a separate explicit action. */
