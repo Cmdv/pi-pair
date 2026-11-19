@@ -236,7 +236,7 @@ function taskColumn(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, open: Task, fold
 	}
 }
 export function taskPage(c: Ctx, nav: Nav): Sheet {
-	const { p, s, w, shell, ctx } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet();
+	const { p, s, w, shell } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet();
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); back(c, sheet, nav, [], () => {}); return sheet; }
 	const outlining = !initialOutlineReady(plan), own = ownsView(c), talk = own && !outlining && planTalk(c), readOnly = readOnlyPlan(c) || !!task.done || outlining;
 	// The Plan's tasks sit in a list left of the task (or a rail of numbers), the conversation right of it (or a rail of messages).
@@ -268,10 +268,9 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 			...wrap(p.fg("muted", safeText(q.answer ?? "Not answered")), lw - 4).map((line) => `  ${line}`), ""])]);
 	if (task.brief?.trim()) sheet.add([section({ ...c, w: lw }, "Implementation brief", readOnly || plan.closed ? "Saved brief" : "Review before Accept"), "",
 		...paragraphs(task.brief).flatMap((para) => [...wrap(p.fg("text", safeText(para)), lw - 4).map((line) => `  ${line}`), ""])]);
-	const next = plan.tasks.length > 1 ? ["Next task"] : [];
 	const entry = subjectOf(c)!, canAnswerPreview = !outlining && !own && !s.previewProject && !entry.used && entry.open && !task.done && openQuestions(task).length > 0;
 	const answerLabel = `Answer question${openQuestions(task).length === 1 ? "" : "s"}`;
-	const labels = canAnswerPreview ? [answerLabel, ...next] : readOnly || plan.closed ? next : ["Ask", ...next];
+	const labels = canAnswerPreview ? [answerLabel] : [];
 	sheet.fixed = new Sheet();
 	// Under the task's text, level with it: what comes next, then the task's research and brief.
 	const dock = new Sheet(), dockW = lw;
@@ -288,9 +287,8 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	};
 	if (own && !readOnly && !plan.closed) taskDock(c, nav, dock, task, dockW, drafting || queuedDraft, links); else links(dock, dockW);
 	if (dock.lines.length) sheet.aboveFooter = dock;
-	back({ ...c, w: full }, sheet.fixed, nav, labels, (label) => label === answerLabel ? nav.answer() : label === "Ask" ? nav.type(`Task ${task.id} · ${task.name}`, (text) => shell.dispatch(ctx, text, { key: `task:${task.id}`, label: `Task ${task.id} · ${task.name}`, place: "task" }, "plan", { subject: shell.subject, task: task.id, step: "discuss" }))
-		: (() => { showTask(c, plan.tasks[(plan.tasks.indexOf(task) + 1) % plan.tasks.length].id); s.sel.task = undefined; })(),
-	dock.rects.flatMap((r) => r.key ? [r.key] : [])); // The footer's letters never repeat the dock's (Accept keeps a, so Ask takes s).
+	back({ ...c, w: full }, sheet.fixed, nav, labels, () => nav.answer(),
+	dock.rects.flatMap((r) => r.key ? [r.key] : []));
 	if (own && !outlining) attachTalk(c, nav, sheet, `task:${task.id}`, full, opened, EMPTY(task), lw);
 	mountActivity(c, sheet, nav);
 	return sheet;

@@ -10,7 +10,7 @@ import { harness, KEY } from "./fixtures/shell.ts";
 const pageUp = "\x1b[5~", pageDown = "\x1b[6~";
 type Harness = Awaited<ReturnType<typeof harness>>;
 const rows = (h: Harness) => h.draw().map(stripTerminalSequences);
-const footerAt = (h: Harness) => rows(h).findIndex((line) => line.includes("Next task"));
+const footerAt = (h: Harness) => rows(h).findIndex((line) => line.includes("Back"));
 const withoutBars = (text: string) => text.replace(/[┃│]/g, " ");
 test("static Research and Implementation brief links open read-only modals without moving the task", async (t) => {
 	const h = await harness(t, { place: "plan" });
@@ -58,13 +58,14 @@ test("static Research and Implementation brief links open read-only modals witho
 	for (const width of [38, 42, 64, 80, 130]) for (const height of [12, 16, 30]) {
 		h.resize(height); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n");
 		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
-		for (const label of ["Research", "Implementation brief", "Next task", "Back"]) assert.ok(text.includes(label), `${label} at ${width}×${height}`);
+		for (const label of ["Research", "Implementation brief", "Back"]) assert.ok(text.includes(label), `${label} at ${width}×${height}`);
+		assert.doesNotMatch(text.split("\n").at(-1) ?? "", /Next task|\bAsk\b/, "task footer keeps only Back");
 		h.key("r"); const modal = h.draw(width), modalRows = modal.map(stripTerminalSequences); assert.match(modalRows.join("\n"), /Saved finding/);
 		assert.deepEqual(modalRows.slice(0, 4), lines.slice(0, 4).map(stripTerminalSequences), `Pair header remains visible at ${width}×${height}`);
 		assert.equal(modalRows.at(-1), lines.map(stripTerminalSequences).at(-1), `Pair footer remains visible at ${width}×${height}`);
 		assert.ok(modal.length <= height); assert.ok(modal.every((line) => visibleWidth(line) <= width), `modal at ${width}×${height}`); h.key(KEY.esc);
 	}
-	h.resize(24); h.draw(); h.click("Next task"); assert.doesNotMatch(h.text(), /Research|Implementation brief|none saved|pending approval/);
+	h.resize(24); h.draw(); h.click("2 Second"); assert.doesNotMatch(h.text(), /Research|Implementation brief|none saved|pending approval/);
 	assert.equal(h.state.contracts.length, 0, "reference links only display saved content"); assert.deepEqual(h.errors, []);
 });
 
