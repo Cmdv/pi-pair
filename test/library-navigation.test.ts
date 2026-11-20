@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { entries } from "../src/app/workspace.ts";
 import { learningBadge, matching } from "../src/view/components/library.ts";
+import { move } from "../src/view/shell/navigation.ts";
+import type { Rect, State } from "../src/view/shell/state.ts";
+import { addTasks } from "../src/core/plans/plan.ts";
+import { savePlan } from "./fixtures/records.ts";
 import { navigation, KEY, call } from "./fixtures/navigation.ts";
 import { harness } from "./fixtures/shell.ts";
 
@@ -24,6 +28,52 @@ test("project, filters, search and index actions work with keyboard focus at wid
 	for (let i = 0; i < 8 && !h.text(38).split("\n").some((line) => line.includes("▌") && line.includes("Status: Open")); i++) { h.key(KEY.up); h.text(38); }
 	selected(h.text(38), "Status: Open"); h.key(KEY.down); selected(h.text(38), "Learning: On"); h.key(KEY.down); selected(h.text(38), "Find by name");
 	assert.deepEqual(h.errors, []);
+});
+
+test("Plan card arrows follow the visible row and column without crossing grid edges", () => {
+	const directions = ["left", "right", "up", "down"] as const;
+	for (const columns of [1, 2, 3]) {
+		// Negative y represents a scrolled-off row. Side and footer controls must never enter the grid.
+		const cards: Rect[] = Array.from({ length: 7 }, (_, index) => ({ id: `task:${index + 1}`, region: "page", scroll: "plan:main",
+			x: index % columns * 32 + 1, y: Math.floor(index / columns) * 7 - 21, w: 30, h: 6 }));
+		const s = { place: "plan", listing: { plan: false }, sel: { plan: "task:1" }, navRects: [
+			{ id: "create", region: "page", x: 99, y: -21, w: 20, h: 1 },
+			...cards, { id: "task:other-panel", region: "page", lane: "side", x: 120, y: -21, w: 20, h: 6 },
+		] } as State;
+		for (let index = 0; index < cards.length; index++) for (const dir of directions) {
+			s.sel.plan = cards[index].id;
+			move(s, dir, true); // Foreign Plan previews normally request linear traversal.
+			const target = dir === "left" ? index % columns ? index - 1 : index
+				: dir === "right" ? index % columns < columns - 1 && index + 1 < cards.length ? index + 1 : index
+				: dir === "up" ? index >= columns ? index - columns : index
+				: index + columns < cards.length ? index + columns : index;
+			assert.equal(s.sel.plan, cards[target].id, `${columns} columns, card ${index + 1}, ${dir}`);
+		}
+		// A changed width uses its current rects rather than the previous grid's row or column.
+		if (columns === 3) { s.sel.plan = "task:3"; s.navRects = cards.map((r, index) => ({ ...r, x: index % 2 * 32 + 1, y: Math.floor(index / 2) * 7 - 21 }));
+			move(s, "down"); assert.equal(s.sel.plan, "task:5"); }
+	}
+});
+
+test("rendered Plan cards keep directional focus on reflow and scroll; only Enter opens a task", async (t) => {
+	const h = await harness(t, { place: "plan" });
+	await savePlan(h, (plan) => addTasks(plan, ["Third", "Fourth", "Fifth", "Sixth", "Seventh"]));
+	const before = h.plan().tasks;
+	const open = (id: number, width: number) => {
+		assert.match(h.text(width).split("\n")[2], /Plans › Flow\s*$/, "an arrow never opens a task");
+		h.key(KEY.enter); assert.match(h.text(width), new RegExp(`Plans › Flow › Task ${id}`));
+		h.key("b"); h.text(width);
+	};
+	h.text(130); h.key(KEY.right); open(2, 130); h.key(KEY.right); open(3, 130);
+	h.key(KEY.right); open(3, 130); // Right edge does not jump to another row or panel.
+	h.key(KEY.down); open(6, 130); h.key(KEY.down); open(6, 130); // No third-column card in the final row.
+	h.key(KEY.left); open(5, 130);
+	h.resize(16); h.text(130); h.key(KEY.down); open(5, 130); // Offscreen last row has no card below column two.
+	h.text(80); h.key(KEY.down); open(7, 80); // Reflow: card five now has a card below in column one.
+	h.key(KEY.up); open(5, 80); h.key(KEY.right); open(6, 80); h.key(KEY.down); open(6, 80); // No second-column card below.
+	h.text(58); h.key(KEY.left); open(6, 58); h.key(KEY.up); open(5, 58);
+	h.key("m"); assert.match(h.text(58), /Plan actions/, "other overview controls remain reachable by their keys"); h.key(KEY.esc);
+	assert.deepEqual(h.plan().tasks, before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("collections derive current badges, canonical totals and all-status link counts from stable identities", async (t) => {

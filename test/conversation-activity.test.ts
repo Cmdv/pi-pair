@@ -23,6 +23,25 @@ test("tool progress stays with its original Work when another home becomes curre
 	assert.equal(row.progress, "all passed");
 });
 
+test("several stopped tools in one request show one short neutral notice, not repeated instructions", () => {
+	const log = new Conversation(); user(log, work);
+	for (const [id, name] of [["blocked-read", "read"], ["blocked-handback", "pair_report"]]) {
+		log.end({ role: "assistant", content: [{ type: "toolCall", id, name, arguments: {} }], timestamp: Date.now() } as any);
+		log.toolStart({ ...tool(id), toolName: name, args: {} }); log.halt(id);
+		log.end({ role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text: "The permission request was cancelled." }], isError: true, timestamp: Date.now() } as any);
+	}
+	const notices = log.page("work").filter((item) => item.interruption);
+	assert.equal(notices.length, 1);
+	assert.match(notices[0].text, /Handback stopped/);
+	assert.doesNotMatch(notices[0].text, /What would you like to do next|permission request was cancelled|who stopped/);
+	assert.ok(notices[0].text.length < 180);
+	user(log, work);
+	log.end({ role: "assistant", content: [{ type: "toolCall", id: "later", name: "read", arguments: {} }], timestamp: Date.now() } as any);
+	log.toolStart({ ...tool("later"), toolName: "read", args: {} }); log.halt("later");
+	log.end({ role: "toolResult", toolCallId: "later", toolName: "read", content: [{ type: "text", text: "The Pi turn stopped before this tool could run." }], isError: true, timestamp: Date.now() } as any);
+	assert.equal(log.page("work").filter((item) => item.interruption).length, 2, "a later request retains its own notice");
+});
+
 test("start fallback uses explicit ownership, deduplicates calls, and bounds output", () => {
 	const log = new Conversation(); user(log, TALK);
 	log.toolStart(tool(), work); log.toolStart(tool(), TALK);

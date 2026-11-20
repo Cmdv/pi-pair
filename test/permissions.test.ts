@@ -145,6 +145,30 @@ test("fail-closed floors, Yolo and path-bearing MCP tools preserve deny rules", 
 	assert.equal(gated.checks[0].result.state, "ask"); assert.equal(gated.checks[1].result.state, "deny");
 });
 
+test("an aborted Pi turn or Pair request blocks workflow tools without implying a user permission decision", async (t) => {
+	const cwd = directory(t), shell = new Shell({} as ExtensionAPI); shell.active = shell.on = true;
+	const permissions = new Permissions({} as ExtensionAPI, shell, join(cwd, "agent"));
+	t.after(async () => { permissions.reset(); await shell.dispose(); });
+	const ctx = { cwd, signal: AbortSignal.abort(), hasUI: false, isProjectTrusted: () => true,
+		sessionManager: { getSessionId: () => "aborted-test" }, ui: { notify() {} } } as unknown as ExtensionContext;
+	const run = new Run(1, "work", "Hand back", {}, defaultSettings());
+	const event = (toolName: string) => ({ type: "tool_call", toolName, toolCallId: toolName, input: {} }) as ToolCallEvent;
+	const stopped = await permissions.authorize(event("pair_report"), ctx, run);
+	assert.match(stopped!.reason, /Pi turn stopped/); assert.doesNotMatch(stopped!.reason, /permission request was cancelled|user declined/i);
+	assert.match((await permissions.authorize(event("read"), ctx, run))!.reason, /Pi turn stopped/);
+	run.close();
+	const active = { ...ctx, signal: new AbortController().signal } as ExtensionContext;
+	assert.match((await permissions.authorize(event("pair_report"), active, run))!.reason, /Pair request ended or changed/);
+	const pending = permissions.authorize(event("read"), active, new Run(2, "work", "Read", {}, defaultSettings()));
+	permissions.reset(false);
+	assert.match((await pending)!.reason, /permission gate was reset/, "a reset must identify the original aborted gate, not the replacement");
+	const reviews = readFileSync(join(cwd, "agent/extensions/pi-pair/logs/pi-pair-review.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	for (const [reason, source] of [["Pi turn stopped", "pi-turn"], ["Pair request ended", "pair-request"], ["permission gate was reset", "gate-reset"]]) {
+		assert.deepEqual(reviews.findLast((row) => row.reason?.includes(reason))?.abortSources, [source]);
+	}
+	assert.equal(permissions.count, 0, "an already-aborted call never opens a permission prompt");
+});
+
 for (const action of ["ask", "deny"] as const) test(`Pair workflow tools bypass ${action} policy but not request authority; unknown pair_* tools stay gated`, async (t) => {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-workflow-")), storage = new WorkspaceStore(cwd), shell = new Shell({} as ExtensionAPI); shell.active = shell.on = true;
 	const permissions = new Permissions({} as ExtensionAPI, shell, join(cwd, "agent"));

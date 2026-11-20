@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY } from "./fixtures/shell.ts";
 import { freezeAppend } from "../src/core/plans/append.ts";
+import { move } from "../src/view/shell/navigation.ts";
+import type { Rect, State } from "../src/view/shell/state.ts";
 
 const report = { status: "implemented", summary: "Delivery is implemented, not accepted.", checks: "Fixture check only", commitMessage: "feat: deliver task one" };
 
@@ -103,24 +105,57 @@ test("a closed Plan still permits fresh eligible linked implementation without r
 	assert.ok(h.plan().tasks.every((task) => !task.done));
 });
 
-test("task cards remain bounded; keyboard entry never sends a model turn", async (t) => {
+test("Work Tasks card arrows follow the visual grid with bounded edges", () => {
+	const directions = ["left", "right", "up", "down"] as const;
+	for (const columns of [1, 2, 3]) {
+		const cards: Rect[] = Array.from({ length: 7 }, (_, index) => ({ id: `work-task:${index + 1}`, region: "page", scroll: "work:main",
+			x: index % columns * 32 + 1, y: Math.floor(index / columns) * 7 - 21, w: 30, h: 6 }));
+		const s = { place: "work", listing: { work: false }, sel: { work: "work-task:1" }, navRects: [
+			{ id: "next", region: "page", x: 1, y: -30, w: 30, h: 1 }, ...cards,
+			{ id: "work-task:other-panel", region: "page", lane: "side", x: 120, y: -21, w: 20, h: 6 },
+		] } as State;
+		for (let index = 0; index < cards.length; index++) for (const dir of directions) {
+			s.sel.work = cards[index].id;
+			move(s, dir);
+			const target = dir === "left" ? index % columns ? index - 1 : index
+				: dir === "right" ? index % columns < columns - 1 && index + 1 < cards.length ? index + 1 : index
+				: dir === "up" ? index >= columns ? index - columns : index
+				: index + columns < cards.length ? index + columns : index;
+			assert.equal(s.sel.work, cards[target].id, `${columns} columns, card ${index + 1}, ${dir}`);
+		}
+		if (columns === 3) {
+			s.sel.work = "work-task:3";
+			s.navRects = cards.map((r, index) => ({ ...r, x: index % 2 * 32 + 1, y: Math.floor(index / 2) * 7 - 21 }));
+			move(s, "down"); assert.equal(s.sel.work, "work-task:5", "resize uses the current two-column layout");
+		}
+	}
+});
+
+test("Work task cards remain bounded on scroll and resize; only Enter opens a task", async (t) => {
 	const h = await harness(t, { overview: true });
 	await h.edit((storage) => storage.appendPlan(freezeAppend(storage.inspect()!, h.planId, h.plan().revision, {
-		tasks: ["Third", "Fourth"].map((name) => ({ name, text: `${name} task.`, brief: "Done when: delivered. Start from: the task. Checks: verify." })),
+		tasks: ["Third", "Fourth", "Fifth", "Sixth", "Seventh"].map((name) => ({ name, text: `${name} task.`, brief: "Done when: delivered. Start from: the task. Checks: verify." })),
 	})));
 	for (const width of [38, 64, 130]) for (const rows of [12, 30]) {
 		h.resize(rows); const lines = h.draw(width), text = lines.map(stripTerminalSequences);
 		assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width)); assert.match(text.at(-1)!, /Back/);
 	}
-	h.resize(48);
-	for (const width of [38, 80, 130]) {
-		for (const [dir, ids] of [[KEY.down, ["2", "3", "4"]], [KEY.up, ["3", "2", "1"]]] as const) for (const id of ids) {
-			h.draw(width); h.key(dir); h.key(KEY.enter); await h.turn();
-			const binding = h.record().contexts[h.record().selectedContextId].binding;
-			assert.ok(binding.kind === "plan-task" && binding.taskId === id, `reading order reaches task ${id} at width ${width}`);
-			h.key("b"); await h.turn(); // Back retains this card; Choose task deliberately resets to the first.
-		}
-	}
-	h.text(); h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0); assert.ok(Object.values(h.work().progress).every((progress) => !progress.started));
-	assert.deepEqual(h.errors, []);
+	const before = h.snapshot(), open = async (id: number, width: number) => {
+		h.text(width); h.key(KEY.enter); await h.turn();
+		const binding = h.record().contexts[h.record().selectedContextId].binding;
+		assert.ok(binding.kind === "plan-task" && binding.taskId === String(id), `Enter opens task ${id}, not an arrow`);
+		h.key("b"); await h.turn(); // Back retains the card just opened.
+	};
+	h.resize(48); h.text(130);
+	h.key(KEY.right); assert.deepEqual(h.snapshot(), before, "arrow focus alone does not change Plan or Work state");
+	await open(2, 130); h.key(KEY.right); await open(3, 130); h.key(KEY.right); await open(3, 130);
+	h.key(KEY.down); await open(6, 130); h.key(KEY.down); await open(6, 130); // No third-column card in the last row.
+	h.key(KEY.left); await open(5, 130);
+	h.resize(16); h.text(130); h.key(KEY.down); await open(5, 130); // Offscreen last row lacks a second-column card.
+	h.text(80); h.key(KEY.down); await open(7, 80); h.key(KEY.up); await open(5, 80); h.key(KEY.right); await open(6, 80);
+	h.key(KEY.down); await open(6, 80); // No second-column card in the last row.
+	h.text(58); h.key(KEY.left); await open(6, 58); h.key(KEY.up); await open(5, 58); h.key(KEY.right); await open(5, 58);
+	h.key("m"); assert.match(h.text(58), /Stop Work/, "other Work controls remain reachable by their keys"); h.key(KEY.esc);
+	assert.deepEqual(h.plan().tasks, before.plans[h.planId].tasks); assert.equal(h.state.contracts.length, 0);
+	assert.ok(Object.values(h.work().progress).every((progress) => !progress.started)); assert.deepEqual(h.errors, []);
 });

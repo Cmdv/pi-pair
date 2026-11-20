@@ -87,13 +87,15 @@ export type State = {
 	/** Learning's open step and card for a task; presentation intent only. */ lesson?: { task?: string; step?: string; card?: string };
 	/** An answer being saved, separate from card navigation; never a reusable authority grant. */ lessonSubmission?: { question: string; choice: string };
 	modal?: Modal; modalSel: number;
-	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>; legend: [string, string][];
+	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>;
+	/** Captured reply destinations for a return cue; presentation only, never request authority. */
+	replyHomes: Map<string, Home>; openReply?: Home; legend: [string, string][];
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
 };
 export type Ctx = { redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type Nav = {
-	go(place: Place): void; visit(place: Place): void; back(): void; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
+	go(place: Place): void; visit(place: Place): void; back(): void; returnReply(): void; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;

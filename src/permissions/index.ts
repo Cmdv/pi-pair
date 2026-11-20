@@ -184,13 +184,14 @@ export class Permissions {
     if (!this.shell.active) return;
     this.calls.add(event.toolCallId);
     const audit = { call: event.toolCallId, tool: event.toolName, session: ctx.sessionManager.getSessionId() };
-    const blocked = (reason: string, halted = false) => {
-      this.log(ctx, "review", { ...audit, decision: "deny", reason });
+    const blocked = (reason: string, halted = false, abortSources?: string[]) => {
+      this.log(ctx, "review", { ...audit, decision: "deny", reason, ...(abortSources ? { abortSources } : {}) });
       if (halted) this.shell.conversation.halt(event.toolCallId);
       return { block: true as const, reason };
     };
     const generation = this.generation;
-    const signal = AbortSignal.any([this.lifetime.signal, ...(ctx.signal ? [ctx.signal] : []), ...(run ? [run.controller.signal] : [])]);
+    const lifetime = this.lifetime.signal;
+    const signal = AbortSignal.any([lifetime, ...(ctx.signal ? [ctx.signal] : []), ...(run ? [run.controller.signal] : [])]);
     let stage = "checking request authority";
     try {
       signal.throwIfAborted();
@@ -304,7 +305,15 @@ export class Permissions {
       this.receipts.set(event.toolCallId, { tool: event.toolName, input: hash, cwd: ctx.cwd, target: target ?? undefined, proposal, version, signal, run });
       return;
     } catch (error) {
-      return signal.aborted ? blocked("The permission request was cancelled.", true) : blocked(`Permission check failed while ${stage} (not a user denial): ${error instanceof Error ? error.message : String(error)}`);
+      if (signal.aborted) {
+        const abortSources = [lifetime.aborted && "gate-reset", ctx.signal?.aborted && "pi-turn", run?.controller.signal.aborted && "pair-request"].filter((source): source is string => !!source);
+        const reason = lifetime.aborted ? "Pair's permission gate was reset before this tool could run. No permission decision was made."
+          : ctx.signal?.aborted ? "The Pi turn stopped before this tool could run. No permission decision was made."
+          : run?.controller.signal.aborted ? "This Pair request ended or changed before this tool could run. No permission decision was made."
+          : "This tool call stopped before permission could be checked. No permission decision was made.";
+        return blocked(reason, true, abortSources);
+      }
+      return blocked(`Permission check failed while ${stage} (not a user denial): ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   /** Evidence only, consumed after assertCall and a successful save; a rule grant has no proposal. */

@@ -8,7 +8,8 @@ export function replyHome({ home, scope }: Pick<Run, "home" | "scope">): Home {
 }
 
 /** Work and Learning render both channels in the same task/card conversation. */
-export function acknowledgeReply(unread: Set<string>, home: Home) {
-	unread.delete(unreadKey(home));
-	if (home.key === "work" || home.key === "learn") unread.delete(unreadKey({ ...home, key: home.key === "work" ? "learn" : "work" }));
+export function acknowledgeReply(unread: Set<string>, home: Home, replyHomes?: Map<string, Home>) {
+	const keys = [unreadKey(home)];
+	if (home.key === "work" || home.key === "learn") keys.push(unreadKey({ ...home, key: home.key === "work" ? "learn" : "work" }));
+	for (const key of keys) { unread.delete(key); replyHomes?.delete(key); }
 }

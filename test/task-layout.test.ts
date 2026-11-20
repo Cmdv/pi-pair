@@ -1,4 +1,4 @@
-/** Task page brief links open read-only modals; Plan and task meters count accepted tasks. */
+/** Task text and brief read inline without duplicate links; Plan meter counts accepted tasks. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
@@ -12,7 +12,7 @@ type Harness = Awaited<ReturnType<typeof harness>>;
 const rows = (h: Harness) => h.draw().map(stripTerminalSequences);
 const footerAt = (h: Harness) => rows(h).findIndex((line) => line.includes("Back"));
 const withoutBars = (text: string) => text.replace(/[┃│]/g, " ");
-test("static Research and Implementation brief links open read-only modals without moving the task", async (t) => {
+test("Research opens a read-only modal while the brief appears only once inline with the task", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	await savePlan(h, (plan) => writeTask(writeTask(plan, "1", {
 		text: Array.from({ length: 90 }, (_, i) => `Task paragraph ${i}.`).join("\n\n"),
@@ -31,10 +31,9 @@ test("static Research and Implementation brief links open read-only modals witho
 	assert.ok(codeStyle && h.draw().find((line) => stripTerminalSequences(line).includes("measured feedback"))?.includes(codeStyle), "inline code uses native Markdown styling");
 	const first = withoutBars(h.text()); h.key(KEY.down); assert.notEqual(withoutBars(h.text()), first); h.key(KEY.up);
 	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Saved finding|esc Close/);
-	h.key("e"); assert.match(h.text(), /Implementation steps/);
-	const brief = withoutBars(h.text()); h.key(pageDown); assert.notEqual(withoutBars(h.text()), brief); h.key(pageUp);
-	h.key(KEY.enter); assert.doesNotMatch(h.text(), /esc Close/);
-	h.click("Research"); assert.match(h.text(), /Saved finding/); h.key(KEY.esc); assert.doesNotMatch(h.text(), /esc Close/);
+	h.key("e"); assert.doesNotMatch(h.text(), /esc Close/, "there is no duplicate brief modal");
+	h.mouse({ type: "wheel", x: 65, y: 7, wheelDelta: 1000 });
+	assert.match(h.text(), /Implementation steps/); assert.match(h.text(), /verify the adapter/);
 	h.resize(48); h.draw(); const pairFooter = footerAt(h); h.key("r");
 	const top = rows(h).findIndex((line) => line.includes("╭") && line.includes("Research"));
 	const bottom = rows(h).findIndex((line, i) => i > top && line.includes("╰"));
@@ -69,7 +68,8 @@ test("Plan and task meters count approvals, not drafts or per-Work completion, a
 	for (const id of ["3", "4"]) plan = writeTask(plan, id, { text: `Draft ${id}.`, brief: `Brief ${id}.` });
 	plan = await savePlan(h, () => plan);
 	assert.match(h.text(), /1 of 4 approved/); assert.doesNotMatch(h.text(), /canonical tasks|ready to work|\d+ completed|\d+ drafted/); assert.match(h.text(), /███░{7}/);
-	h.click("1  First"); assert.match(rows(h)[2], /Plans › Flow › Task 1/); assert.equal(rows(h)[3].trim(), ""); assert.match(rows(h)[4], /1 of 4 approved/);
+	h.click("1  First"); assert.match(rows(h)[2], /Plans › Flow › Task 1/); assert.equal(rows(h)[3].trim(), "");
+	assert.doesNotMatch(h.text(), /1 of 4 approved/, "the Plan meter is not repeated in task details");
 	assert.match(h.text(), /✓ task approved/); assert.doesNotMatch(h.text(), /✓ done/); h.key("b");
 	plan = await savePlan(h, (current) => approveTask(current, "2"));
 	assert.match(h.text(), /2 of 4 approved/); assert.match(h.text(), /█{5}░{5}/);
@@ -77,7 +77,7 @@ test("Plan and task meters count approvals, not drafts or per-Work completion, a
 	assert.match(h.text(), /1 of 4 approved/); assert.match(h.text(), /███░{7}/);
 	await savePlan(h, (current) => completeTask(current, "1"));
 	assert.match(h.text(), /1 of 4 approved/); assert.match(h.text(), /███░{7}/);
-	h.click("1  First"); assert.match(h.text(), /1 of 4 approved/); assert.match(h.text(), /✓ task approved/); assert.doesNotMatch(h.text(), /✓ done|completed task/);
+	h.click("1  First"); assert.doesNotMatch(h.text(), /1 of 4 approved/); assert.match(h.text(), /✓ task approved/); assert.doesNotMatch(h.text(), /✓ done|completed task/);
 	h.resize(12); const pinned = rows(h).slice(4, 6).map((line) => line.slice(0, 73));
 	h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });
 	assert.deepEqual(rows(h).slice(4, 6).map((line) => line.slice(0, 73)), pinned); assert.match(h.text(), /✓ task approved/);

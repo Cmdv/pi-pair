@@ -30,7 +30,8 @@ export function presentWork(c: Ctx): Ctx {
 	const selected = c.s.browseTask?.workId === entry.id ? c.s.browseTask.id : undefined;
 	const plan = store.presentationTasks(state, entry.id);
 	if (selected && !plan.tasks.some((item) => item.id === selected)) throw new Error("This task is no longer here.");
-	let context = selected ? Object.values(saved.contexts).find((item) => contextTask(item) === selected) : saved.contexts[route.contextId];
+	let context = selected ? (saved.contexts[route.contextId] && contextTask(saved.contexts[route.contextId]) === selected ? saved.contexts[route.contextId]
+		: Object.values(saved.contexts).find((item) => contextTask(item) === selected)) : saved.contexts[route.contextId];
 	if (!context && !selected) throw new Error("This task is no longer here.");
 	if (!context) context = { id: `preview:${selected}`, binding: saved.planId ? { kind: "plan-task", planId: saved.planId, taskId: selected! } : { kind: "work-task", taskId: selected! }, participates: false, progress: "idle", targets: [] } satisfies LocalContext;
 	const record = { ...saved, selectedContextId: context.id, contexts: saved.contexts[context.id] ? saved.contexts : { ...saved.contexts, [context.id]: context } };

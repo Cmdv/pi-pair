@@ -52,6 +52,19 @@ export function move(s: State, dir: "up" | "down" | "left" | "right", linear = f
 	s.reveal = true;
 	const items = s.navRects.filter((r) => r.region === "page" && r.w > 0 && !r.mouseOnly), cur = items.find((r) => r.id === s.sel[s.place]) ?? items[0];
 	if (!cur) return;
+	const gridPrefix = s.place === "plan" && !s.listing.plan && cur.id.startsWith("task:") ? "task:"
+		: s.place === "work" && !s.listing.work && !s.workTask && cur.id.startsWith("work-task:") ? "work-task:" : undefined;
+	if (gridPrefix) {
+		// Plan and Work task overviews use the same aligned card rows. Read this frame's projected
+		// rects so scroll and reflow cannot leave us in an old column or another panel.
+		const grid = items.filter((r) => r.id.startsWith(gridPrefix) && r.lane === cur.lane && r.scroll === cur.scroll);
+		const row = grid.filter((r) => r.y === cur.y).sort((a, b) => a.x - b.x);
+		const at = row.indexOf(cur), rows = [...new Set(grid.map((r) => r.y))].sort((a, b) => a - b);
+		const next = dir === "left" || dir === "right" ? row[at + (dir === "left" ? -1 : 1)]
+			: grid.find((r) => r.y === rows[rows.indexOf(cur.y) + (dir === "up" ? -1 : 1)] && r.x === cur.x);
+		if (next) s.sel[s.place] = next.id;
+		return;
+	}
 	if (linear && items.some((r) => r.row)) {
 		// Home's arrows stay directional, including at the first and last row.
 		const next = moveRows(items, cur.id, dir, (s.rowSel ??= {})[s.place] ??= {}, s.place !== "home");

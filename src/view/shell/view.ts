@@ -10,6 +10,7 @@ import { approved, findTask, workable } from "../../core/plans/plan.ts";
 import * as store from "../../app/workspace/queries.ts";
 import { createPlan, createWork } from "../../app/workspace/commands.ts";
 import { defaultProfile, type Profile } from "../../core/work/profile.ts";
+import { contextTask } from "../../core/work/presentation.ts";
 import { LearningMemory } from "../../core/memory/memory.ts";
 import type { ProfileTarget } from "../pages/settings/profile.ts";
 import { planImpact } from "../../app/workspace-runtime.ts";
@@ -53,7 +54,7 @@ type WorkCardSelection = { group: string; card: string; revision: number };
 type Interaction = { id: string; resume?: string; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; answer?: true | string[]; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; text?: string; revision?: number }; input?: Pick<InputEvent, "text" | "images"> };
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
-const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), legend: [] });
+const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), replyHomes: new Map(), legend: [] });
 export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../../permissions/index.ts").Permissions, start: (ctx: ExtensionContext) => Promise<void>, switchProject: (ctx: ExtensionContext, project: GlobalProject, mark: { activity: number; generation: number }) => Promise<void>, activity: () => number) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
@@ -79,7 +80,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const view = c(), item = subjectOf(view);
 		if (!foreignWork(view) || s.previewProject?.projectId !== projectId || item?.kind !== "work" || item.id !== workId) throw new Error("The selected Work changed. Choose it again.");
 		openForeignWork(item);
-	}, repaint, p: painter(ctx!.ui.theme, !s.modal && !s.error, pageColour(s.place)), t: ctx!.ui.theme, s, w: width, shell, ctx: ctx!, permissions });
+	}, repaint, p: painter(ctx!.ui.theme, !s.modal && !s.error, pageColour(s.place)), t: ctx!.ui.theme, s, w: width, h: s.place === "plan" ? last.h : undefined, shell, ctx: ctx!, permissions });
 	function redraw() {
 		try { return store.painting(redrawFrame); }
 		catch (error) { failed(error, false); try { tui?.requestRender(); } catch { /* Retired terminal. */ } }
@@ -385,6 +386,49 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (latest.kind === "plan") { s.routes.plan = { kind: "plan", planId: latest.id }; s.task = undefined; }
 		else setWorkRoute(latest);
 		s.listing[place] = false; s.sel[place] = undefined; go(place, true, true); toPrompt(false);
+	}
+	/** Open a captured reply's saved conversation, without changing the Pi session owner or sending a request. */
+	function returnReply() {
+		const target = [...s.replyHomes].reverse().find(([key]) => s.unread.has(key))?.[1];
+		if (!target) return;
+		if (target.key === "talk") { go("talk"); return; }
+		const item = target.subject && store.entryOf(ctx!.cwd, target.subject);
+		if (!item) throw new Error("That reply's saved destination is no longer available.");
+		if (target.place === "plan" || target.place === "task") {
+			if (item.kind !== "plan") throw new Error("That reply's Plan is no longer available.");
+			if (target.place === "task" && !store.planRecord(ctx!.cwd, item.id).tasks.some((task) => `task:${task.id}` === target.key))
+				throw new Error("That reply's Plan task is no longer available.");
+			pick(item);
+			if (target.place === "task") { showTask({ s }, target.key.slice(5)); go("task"); }
+			s.openReply = target; // A passive Plan has no prompt home; show only its saved conversation.
+			fold("talk", true); return;
+		}
+		if (item.kind !== "work" || !target.contextId || (target.key !== "work" && target.key !== "learn"))
+			throw new Error("That reply's Work context is no longer available.");
+		const work = store.workRecord(ctx!.cwd, item.id), context = work.contexts[target.contextId];
+		if (!context) throw new Error("That reply's Work context is no longer available.");
+		pick(item);
+		s.routes!.work!.contextId = target.contextId;
+		const taskId = contextTask(context);
+		s.workTask = true;
+		if (taskId && work.selectedContextId !== target.contextId) s.browseTask = { workId: item.id, id: taskId };
+		s.openReply = target; // A passive context has no prompt home; acknowledge only when its saved conversation is visible.
+		if (target.key === "learn") {
+			go("learn");
+			if (target.card) {
+				const view = ownsView(c()) ? c() : presentWork(c()), model = view.shell.work(ctx!.cwd);
+				const journey = journeyFor(model, taskId), step = journey?.steps.find((part) => cardsOf(model, part).some((card) => card.id === target.card));
+				if (!step) throw new Error("That reply's learning card is no longer available.");
+				openLesson(step.id, target.card);
+			} else fold("talk", true);
+		} else {
+			go("work");
+			if (target.card) {
+				const group = groupsOf(ownsView(c()) ? c() : presentWork(c())).find((group) => group.cards.some((card) => card.id === target.card));
+				if (!group) throw new Error("That reply's Work card is no longer available.");
+				openCards(group.id, target.card);
+			} else fold("talk", true);
+		}
 	}
 	/** A saved card selection is display intent, never a captured lesson or source grant. */
 	function learningSelection(): LearningSelection | undefined {
@@ -770,7 +814,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (selected) s.modalSel = Math.max(0, visible.findIndex((item) => item.id === selected) + (tab === "choose" && !query ? 1 : 0));
 	}
 	const nav: Nav = {
-		go, visit, back, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
+		go, visit, back, returnReply() { run(returnReply); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
 		chooseProject() { run(() => chooseProjects()); },
 		changes(id) { run(() => {
 			if (s.changes?.group !== id) return review(id);
@@ -1430,7 +1474,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		beforeWork(): boolean { return false; }, // Setup is saved explicitly, never inserted into a pending request.
 		replied(run: Run) {
 			const target = replyHome(run);
-			if (run.hasReply || run.report) s.unread.add(unreadKey(target));
+			if (run.hasReply || run.report) { s.unread.add(unreadKey(target)); s.replyHomes.set(unreadKey(target), target); }
 			if (shell.on && !s.modal && !s.error && ownsView(c()) && unreadKey(home()) === unreadKey(target) && !s.listing[s.place]
 				&& s.place === "learn" && !s.lesson?.step && firstCards?.state === s && firstCards.key === learningKey()) {
 				const work = shell.work(ctx!.cwd), step = currentStep(journeyFor(work, shell.selectedTask(ctx!.cwd)?.id));

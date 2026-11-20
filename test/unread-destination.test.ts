@@ -71,8 +71,8 @@ test("opening a different Work or an overview cannot consume the owner's unread 
 
 	// Ask dispatches an action home without IDs, unlike typed input. The reply must still be clearable.
 	await p.pick("1  First"); const askGate = p.block("release", [{ type: "text", text: "PLAN_TASK_ACTION_REPLY" }]); p.state.script = [askGate.step];
-	p.click("Ask"); p.key("Explain this task"); p.key(KEY.enter); await askGate.entered;
-	p.click("Back"); p.key("h"); askGate.release(); await p.turn(); assert.ok(planNotice(false));
+	const taskReply = p.session.prompt("Explain this task"); await askGate.entered;
+	p.click("Back"); p.key("h"); askGate.release(); await taskReply; await p.turn(); assert.ok(planNotice(false));
 	p.key("p"); assert.ok(planNotice(true), "the Plan overview does not show this task's thread");
 	await p.pick("1  First"); assert.match(p.text(), /PLAN_TASK_ACTION_REPLY/); assert.equal(planNotice(true), false);
 	assert.deepEqual(p.errors, []);

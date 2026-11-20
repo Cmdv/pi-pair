@@ -66,7 +66,12 @@ const liveTool = (name: string, args: Record<string, unknown>, cwd?: string) => 
 	return `${label}${target ? ` ${String(target).slice(0, 1024)}` : "…"}`;
 };
 const progress = (content: Parameters<typeof contentText>[0]) => contentText(content).split("\n").filter((line) => line.trim()).at(-1)?.slice(0, 240);
-const interruptionText = (operation: string, reason: string) => `${operation} did not complete.${reason ? `\n\n${reason.slice(0, 1600)}` : ""}\n\nWhat would you like to do next?\n\nReply in this task's prompt to continue or clarify. This result alone does not identify who stopped it; this notice does not retry anything.`;
+const interruptionText = (operation: string, reason: string) => {
+	// Older saved tool results used this ambiguous wording even when no one made a permission decision.
+	const detail = reason.replace(/The permission request was cancelled\./g, "The tool stopped before permission was checked.")
+		.replace(/\s+/g, " ").trim().slice(0, 240);
+	return `${operation} stopped${detail ? `: ${detail}` : "."} Send a new prompt to continue.`;
+};
 export class Conversation {
 	items: Said[] = [];
 	scope?: Scope;
@@ -236,11 +241,22 @@ export class Conversation {
 	/** Work hides successful inspection logs, not interruptions. A notice marks a call that was cancelled or whose permission prompt went
 	 * unanswered; ordinary failures (a test run exiting non-zero, a refused tool) are the model's to handle. Never output-text guesses. */
 	page(key: string): Said[] {
-		return this.all().filter((item) => item.home.key === key).flatMap((item): Said[] => {
+		const items = this.all().filter((item) => item.home.key === key);
+		// Show one compact interruption per user request, not a repeated prompt for every stopped tool.
+		let request = 0;
+		const last = new Map<number, Said>();
+		for (const item of items) {
+			if (item.who === "You" && (item.kind === "said" || item.kind === "request")) request++;
+			if (item.interruption || (key === "work" || key === "learn") && item.kind === "tool" && item.toolState === "cancelled") last.set(request, item);
+		}
+		request = 0;
+		return items.flatMap((item): Said[] => {
+			if (item.who === "You" && (item.kind === "said" || item.kind === "request")) request++;
 			const visible = item.kind === "said" || item.kind === "request" || item.workCard || key === "work" && fileChange(item);
 			const interrupted = (key === "work" || key === "learn") && item.kind === "tool" && item.toolState === "cancelled";
+			if ((interrupted || item.interruption) && last.get(request) !== item) return item.interruption ? [] : visible ? [item] : [];
 			return [...(visible ? [item] : []), ...(interrupted ? [{ ...item, id: `${item.id}:interruption`, kind: "said" as const, who: "Pi" as const, severity: "warning" as const, interruption: true as const,
-				text: interruptionText(item.toolName ?? "Operation", item.output ?? item.progress ?? "No completion result was received.") }] : [])];
+				text: interruptionText(item.toolName === "pair_report" ? "Handback" : item.toolName ?? "Operation", item.output ?? item.progress ?? "No completion result was received.") }] : [])];
 		});
 	}
 	toolStart(event: ToolExecutionStartEvent, home?: Home, scope = this.scope) {

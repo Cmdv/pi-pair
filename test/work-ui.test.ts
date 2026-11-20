@@ -22,9 +22,9 @@ for (const driver of ["model", "user"] as const) test(`${driver} footer uses the
 
 test("linked Plan browsing is passive and cancelling its first interaction sends no request", async (t) => {
 	const h = await harness(t), before = structuredClone(h.plan()), history = h.work().history;
-	h.click("View plan"); assert.match(h.text(), /Read only/); assert.match(h.text(), /Back/);
+	h.click("View plan"); assert.match(h.text(), /Preview · Pi session unchanged/); assert.match(h.text(), /Back/);
 	assert.match(h.text(), /Add task/); assert.doesNotMatch(h.text(), /Send to Plan/);
-	h.click(`1  ${before.tasks[0].name}`); assert.match(h.text(), /Questions & answers/);
+	h.click(`1  ${before.tasks[0].name}`); assert.match(h.text(), /Review saved answers/);
 	assert.doesNotMatch(h.text(), /Send to Task|Approve task|Answer questions/);
 	const delivered = h.state.contracts.length;
 	await h.say("A normal Chat question", [{ type: "text", text: "A normal Chat answer" }]);

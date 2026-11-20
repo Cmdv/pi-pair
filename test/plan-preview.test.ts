@@ -20,9 +20,10 @@ test("Plan preview shows saved questions, choices and Answer without claiming or
 	const { h } = await preview(t), session = h.session, overlay = h.pair, before = h.snapshot();
 	h.state.editorText = "Unsent draft";
 	for (const width of [90, 130, 200]) {
-		assert.match(h.text(width), /Preview/); assert.match(h.text(width), /Which details should be emphasized/);
-		assert.match(h.text(width), /A concise summary/); assert.match(h.text(width), /All metadata visible by default/);
-		assert.match(h.text(width), /Not answered/); assert.match(h.text(width), /Answer question/);
+		assert.match(h.text(width), /Choose session for Plan task 1/); assert.match(h.text(width), /Question Q1/);
+		assert.match(h.text(width), /Which details should be emphasized/);
+		assert.doesNotMatch(h.text(width), /Not answered|All metadata visible by default|Questions & answers/);
+		assert.match(h.text(width), /Answer question/);
 	}
 	assert.equal(h.session, session); assert.equal(h.pair, overlay); assert.equal(owner(h), h.workId);
 	assert.equal(h.state.editorText, "Unsent draft"); assert.equal(h.state.contracts.length, 0);
@@ -34,7 +35,7 @@ for (const trigger of ["button", "keyboard"] as const) test(`preview Answer via 
 	if (trigger === "button") await h.pick("Answer question"); else { h.key("?"); await h.turn(); }
 	assert.match(h.text(), /Which Pi session/); assert.equal(h.session, session); assert.equal(owner(h), h.workId);
 	assert.equal(h.state.contracts.length, 0); await h.pick("Cancel");
-	assert.match(h.text(), /Preview/); assert.match(h.text(), /Answer question/);
+	assert.match(h.text(), /Choose session for Plan task 1/); assert.match(h.text(), /Answer question/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -56,7 +57,8 @@ for (const choice of ["Keep current session", "Start new session"] as const) tes
 test("closed Plan preview still shows choices but cannot open Answer through its button or hotkey", async (t) => {
 	const { h, plan } = await preview(t);
 	await h.edit((storage) => storage.setPlanClosed({ planId: plan.id, revision: plan.revision }, true));
-	assert.match(h.text(), /Plan closed/); assert.match(h.text(), /A concise summary/);
+	assert.match(h.text(), /Pi \(closed Plan\)/);
+	assert.match(h.text(), /Question Q1/); assert.match(h.text(), /Which details should be emphasized/);
 	assert.doesNotMatch(h.text(), /Answer question/); h.key("?"); await h.turn();
 	assert.doesNotMatch(h.text(), /Which Pi session|Question 1 of/);
 	assert.equal(owner(h), h.workId); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
