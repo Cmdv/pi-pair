@@ -31,6 +31,16 @@ export async function reorderPlan(cwd: string, id: string, order: readonly strin
 		return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") };
 	} finally { await store.release(); }
 }
+/** The user's answers to one task's questions; the only way to change an answer already recorded. */
+export async function answerPlan(cwd: string, id: string, taskId: string, answers: Record<string, string>, revision: number, guard = () => {}) {
+	const record = planRecord(cwd, id); if (record.revision !== revision) throw new Error("The captured Plan revision changed; request again.");
+	const store = repository(cwd, guard); store.acquire();
+	try {
+		const receipt = await store.answerPlanQuestions({ planId: record.id, revision }, taskId, answers);
+		if (record.usedAt && receipt.value.revision !== revision) new WorkspaceRuntime(cwd).cancelLinkedWork(id);
+		return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") };
+	} finally { await store.release(); }
+}
 export async function savePlan(cwd: string, id: string, plan: Plan, revision: number, guard = () => {}) {
 	const record = planRecord(cwd, id); if (record.revision !== revision) throw new Error("The captured Plan revision changed; request again.");
 	const store = repository(cwd, guard); store.acquire();

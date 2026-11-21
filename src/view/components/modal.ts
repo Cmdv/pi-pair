@@ -47,20 +47,22 @@ const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((
 const matchingProjects = (m: Extract<Modal, { kind: "projects" }>) => m.items.filter((project) => matchesText(`${basename(project.root)} ${project.root}`, m.filter.query));
 const projectChoices = (m: Extract<Modal, { kind: "projects" }>) => [...(m.tab === "choose" && !m.filter.query ? [{ id: "all", root: "All projects" }] : []), ...matchingProjects(m)];
 
-const questionChoices = (m: Ask): string[] => m.tab === m.questions.length ? ["Send answers"]
-	: m.saved && (m.reviewOnly || m.recorded?.[m.tab] || m.answers[m.tab]) ? []
+/** A saved answer still on its way to the Plan: its choices stay hidden until the save settles. */
+const savingAnswer = (m: Ask, i: number) => !!m.saved && !!m.answers[i] && m.recorded?.[i]?.answer !== m.answers[i]!.answer;
+/** Live sets are always sent; saved Plan answers only when something is new or changed since Pair last saw them. */
+const sendable = (m: Ask) => !m.reviewOnly && (!m.saved || !!m.unsent?.().length);
+const questionChoices = (m: Ask): string[] => m.tab === m.questions.length ? sendable(m) ? ["Send answers"] : []
+	: m.reviewOnly || savingAnswer(m, m.tab) ? []
 	: [...labelled(m.questions[m.tab].options, m.questions[m.tab].recommended), ...(m.questions[m.tab].closed ? [] : ["Other…"])];
-const questionNavigation = (m: Ask): string[] => m.saved ? [
-	...(m.recorded?.some(Boolean) && !m.recorded[m.tab] ? ["Review recorded answers"] : []),
-	...(m.recorded?.[m.tab] && m.answers.some((answer) => !answer) && !m.reviewOnly ? ["Next unanswered"] : []), "Close"]
-	: [...(m.tab > 0 ? ["Previous question"] : []),
-		...(m.tab < m.questions.length ? [m.tab === m.questions.length - 1 ? "Review answers" : "Next question"] : []), "Skip questions"];
+const questionNavigation = (m: Ask): string[] => [...(m.tab > 0 ? ["Previous question"] : []),
+	...(m.tab < m.questions.length ? [m.tab === m.questions.length - 1 ? "Review answers" : "Next question"] : []), m.saved ? "Close" : "Skip questions"];
 
 export const modalOptions = (m: Modal): string[] => m.kind === "review" ? m.visible().map((index) => m.files[index].path) : m.kind === "options" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? m.options.map(([label]) => label) : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan"]
 	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel) : m.kind === "projects" ? projectChoices(m).map((project) => project.root)
 	: m.kind === "grade" ? [...m.options.map((option) => `${option.id === m.selected ? "●" : "○"} ${option.text}`), ...(m.selected ? ["Submit answer"] : [])] : [...questionChoices(m), ...questionNavigation(m)];
 
-/** Live answers remain editable drafts; question tabs and navigation never submit them. */
+/** Answers stay editable: live ones are local drafts until Send answers; saved Plan answers are kept at once and can still be changed.
+ * Question tabs and navigation never submit them. */
 function questionCard(c: Ctx, m: Extract<Modal, { kind: "ask" }>, width: number, nav: Nav): Sheet {
 	const { p, s } = c, sheet = new Sheet(), tw = Math.max(1, width - 4), header = new Sheet();
 	const buttons = (selected: string): Ctx => ({ ...c, w: width - 2, s: { ...s, modal: undefined, chatFocus: undefined, sel: { ...s.sel, [s.place]: selected } } });
@@ -76,16 +78,23 @@ function questionCard(c: Ctx, m: Extract<Modal, { kind: "ask" }>, width: number,
 		text(question.question, "text", true); sheet.add([""]);
 		if (question.context) { text(question.context, "muted"); sheet.add([""]); }
 		const previous = m.answers[m.tab], actions = new Sheet();
+		if (savingAnswer(m, m.tab)) text("Saving this answer to the Plan…", "warning");
+		else if (m.reviewOnly) text(previous ? `→ ${previous.answer}` : "Not answered.", previous ? "text" : "warning");
 		choiceCards({ ...c, w: tw + 1 }, actions, choices.map((label, i) => ({ id: `opt:${i}`,
 			label: previous?.typed && i === question.options.length ? "Other… · edit your answer" : label,
 			description: previous?.typed && i === question.options.length ? previous.answer : undefined,
 			focused: s.modalSel === i, selected: !!previous && (previous.typed ? i === question.options.length : previous.answer === question.options[i]) })), 1);
 		sheet.take(actions, 0, sheet.lines.length, width - 2); sheet.add(actions.lines);
 	} else {
-		text("Local selections only; nothing is submitted until Send answers. Choose a question tab to edit.", "muted"); sheet.add([""]);
+		const unsent = new Set(m.unsent?.() ?? []);
+		text(!m.saved ? "Local selections only; nothing is submitted until Send answers. Choose a question tab to edit."
+			: m.reviewOnly ? "Saved answers, read-only while the task is accepted, completed or being drafted."
+			: unsent.size ? "Answers are saved to the Plan. Pair folds them into the task once you send them. Choose a question tab to change one."
+			: "Answers are saved and Pair has them. Choose a question tab to change one.", "muted"); sheet.add([""]);
 		m.questions.forEach((q, i) => {
-			text(q.question, "muted");
-			text(m.answers[i] ? `→ ${m.answers[i]!.answer}` : "not answered", m.answers[i] ? "text" : "warning"); sheet.add([""]);
+			text(m.saved ? `${q.label} · ${q.question}` : q.question, "muted");
+			const answer = m.answers[i], note = m.saved && unsent.has(q.label) ? p.fg("dim", "  · not sent yet") : "";
+			sheet.add(wrap(`${p.fg(answer ? "text" : "warning", safeText(answer ? `→ ${answer.answer}` : "not answered"))}${note}`, tw).map((line) => ` ${line}`)); sheet.add([""]);
 		});
 	}
 	const labels = question ? questionNavigation(m) : [...choices, ...questionNavigation(m)], offset = question ? choices.length : 0;
@@ -94,41 +103,9 @@ function questionCard(c: Ctx, m: Extract<Modal, { kind: "ask" }>, width: number,
 	for (const rect of actions.rects) rect.id = `opt:${offset + labels.indexOf(rect.id.slice("question-nav:".length))}`;
 	sheet.add([""]); sheet.take(actions, 0, sheet.lines.length, width - 2); sheet.add(actions.lines);
 	sheet.fixed = new Sheet();
-	sheet.fixed.add(wrap(p.fg("dim", "↑↓/Tab choice · ←→ question · Local until Send answers · Esc closes; Skip makes no decision"), tw).map((line) => ` ${line}`));
-	return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", safeText(m.title)))} ` });
-}
-
-/** Saved answers are recorded individually, not a live local selection; earlier tabs are read-only. */
-function savedQuestionCard(c: Ctx, m: Ask, width: number, nav: Nav): Sheet {
-	const { p, s } = c, sheet = new Sheet(), tw = Math.max(1, width - 4), header = new Sheet();
-	const buttons = (selected: string): Ctx => ({ ...c, w: width - 2, s: { ...s, modal: undefined, chatFocus: undefined, sel: { ...s.sel, [s.place]: selected } } });
-	const tabs = m.questions.map((q, i) => `${i + 1} ${m.recorded?.[i] ? "●" : "○"} ${q.label}`);
-	chips(buttons(`question-tab:${tabs[m.tab]}`), header, tabs, (label) => goQuestion(s, m, tabs.indexOf(label)), { id: "question-tab", noKeys: true, plain: true, focusable: true });
-	sheet.sticky = [...header.lines, ""];
-	sheet.stickyRects = header.rects.map((rect) => ({ ...rect, mouseOnly: true }));
-	const text = (value: string, tone: "text" | "muted" | "warning", bold = false) => sheet.add(safeText(value).split("\n")
-		.flatMap((line) => wrap(p.fg(tone, bold ? p.bold(line) : line), tw)).map((line) => ` ${line}`));
-	const recorded = m.recorded?.filter(Boolean).length ?? 0, q = m.questions[m.tab], choices = questionChoices(m);
-	text(`Question ${m.tab + 1} of ${m.questions.length} · ${recorded} recorded · ${m.questions.length - recorded} outstanding`, "muted"); sheet.add([""]);
-	text(`${q.label} · ${q.question}`, "text", true); sheet.add([""]);
-	if (q.context) { text(q.context, "muted"); sheet.add([""]); }
-	if (m.recorded?.[m.tab]) text(`Recorded answer: ${m.recorded[m.tab]!.answer}`, "text");
-	else if (m.answers[m.tab]) text("Saving this answer to the Plan…", "warning");
-	else if (m.reviewOnly) text("Not answered. Close and use Answer questions to respond.", "warning");
-	else {
-		const actions = new Sheet();
-		choiceCards({ ...c, w: tw + 1 }, actions, choices.map((label, i) => ({ id: `opt:${i}`, label, focused: s.modalSel === i })), 1);
-		sheet.take(actions, 0, sheet.lines.length, width - 2); sheet.add(actions.lines);
-	}
-	const other = m.questions.flatMap((item, i) => i !== m.tab && m.recorded?.[i] ? [`Answered: ${item.label} → ${m.recorded[i]!.answer}`] : []);
-	if (other.length) { sheet.add([""]); other.forEach((answer) => text(answer, "muted")); }
-	const labels = questionNavigation(m), offset = choices.length, actions = new Sheet();
-	chips(buttons(`question-nav:${labels[s.modalSel - offset]}`), actions, labels, (label) => choose(s, nav, offset + labels.indexOf(label)), { id: "question-nav", noKeys: true, plain: true, focusable: true });
-	for (const rect of actions.rects) rect.id = `opt:${offset + labels.indexOf(rect.id.slice("question-nav:".length))}`;
-	sheet.add([""]); sheet.take(actions, 0, sheet.lines.length, width - 2); sheet.add(actions.lines);
-	sheet.fixed = new Sheet(); sheet.fixed.add(wrap(p.fg("dim", m.reviewOnly
-		? "Review only · Esc closes; recorded answers remain in the Plan · [ ] question"
-		: "Each choice saves to the Plan · Esc closes; recorded answers remain · [ ] question"), tw).map((line) => ` ${line}`));
+	sheet.fixed.add(wrap(p.fg("dim", !m.saved ? "↑↓/Tab choice · ←→ question · Local until Send answers · Esc closes; Skip makes no decision"
+		: m.reviewOnly ? "←→ question · Esc closes"
+		: "↑↓/Tab choice · ←→ question · Each choice saves to the Plan · Esc closes; saved answers stay"), tw).map((line) => ` ${line}`));
 	return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", safeText(m.title)))} ` });
 }
 
@@ -138,7 +115,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	if (m.kind === "review") return reviewCard(c, m, width, maxH);
 	if (m.kind === "options") return optionsCard(c, nav, width);
 	if (m.kind === "work-setup") return setupCard(c, width);
-	if (m.kind === "ask") return m.saved ? savedQuestionCard(c, m, width, nav) : questionCard(c, m, width, nav);
+	if (m.kind === "ask") return questionCard(c, m, width, nav);
 	if (m.kind === "choice" && m.reading) return readingCard(c, m, width, maxH);
 	if (m.kind === "choice" && m.layout === "actions") {
 		sheet.add(["", ...safeText(m.text).split("\n").flatMap((line) => wrap(p.fg("muted", line), tw).map((text) => ` ${text}`)), ""]);
@@ -269,8 +246,6 @@ export function choose(s: State, nav: Nav, i: number) {
 		const action = modalOptions(m)[i];
 		if (action === "Close") return nav.close();
 		if (action === "Skip questions") { nav.close(); return m.cancel?.(); }
-		if (action === "Review recorded answers") return goQuestion(s, m, m.recorded!.findIndex(Boolean));
-		if (action === "Next unanswered") return goQuestion(s, m, nextOpen(m, m.tab) ?? m.tab);
 		if (action === "Previous question") return goQuestion(s, m, m.tab - 1);
 		if (action === "Next question" || action === "Review answers") return goQuestion(s, m, m.tab + 1);
 		return;
@@ -280,32 +255,32 @@ export function choose(s: State, nav: Nav, i: number) {
 		if (m.answers.some((answer) => !answer)) return nav.error("Answer every question before sending. Use the question tabs or Previous question.");
 		s.modal = undefined; return m.done(m.answers);
 	}
-	if (m.saved && (m.reviewOnly || m.recorded?.[m.tab] || m.answers[m.tab])) return;
+	if (m.reviewOnly || savingAnswer(m, m.tab)) return;
 	const question = m.questions[m.tab];
 	if (i === question.options.length && !question.closed) {
 		const tab = m.tab, previous = m.answers[tab];
-		return nav.type(`Answer · ${question.question}`, (text) => { if (!text.trim()) return; return answer(s, m, tab, { answer: text.trim(), typed: true }); }, !m.saved && previous?.typed ? previous.answer : undefined);
+		return nav.type(`Answer · ${question.question}`, (text) => { if (!text.trim()) return; return answer(s, m, tab, { answer: text.trim(), typed: true }); }, previous?.typed ? previous.answer : undefined);
 	}
 	if (!question.options[i]) return;
 	return answer(s, m, m.tab, { answer: question.options[i], typed: false });
 }
 /** Save a Plan answer and advance, or keep a live selection local until the whole set is sent. */
 function answer(s: State, m: Extract<Modal, { kind: "ask" }>, tab: number, value: NonNullable<Extract<Modal, { kind: "ask" }>["answers"][number]>) {
+	const before = m.answers[tab];
 	m.answers[tab] = value; s.modalSel = 0;
 	if (!m.saved) return goQuestion(s, m, tab + 1);
-	m.save?.(tab, value);
-	const next = nextOpen(m, tab);
-	if (next === undefined) { if (s.modal === m) s.modal = undefined; return m.done(m.answers); }
-	m.tab = next;
+	// A saved answer is kept at once; picking the same one again saves nothing. Then on to the next open question, or the Review tab.
+	if (before?.answer !== value.answer) m.save?.(tab, value);
+	return goQuestion(s, m, nextOpen(m, tab) ?? m.questions.length);
 }
-/** Move without answering; a live question restores its selected or typed answer on revisit. */
+/** Move without answering; a question restores its selected or typed answer on revisit. */
 export function goQuestion(s: State, m: Extract<Modal, { kind: "ask" }>, tab: number) {
 	if (s.modal !== m) return;
-	const next = Math.max(0, Math.min(m.questions.length - (m.saved ? 1 : 0), tab));
+	const next = Math.max(0, Math.min(m.questions.length, tab));
 	if (next === m.tab) return;
 	m.tab = next;
 	const question = m.questions[next], previous = m.answers[next];
-	s.modalSel = !m.saved && question && previous ? previous.typed ? question.options.length : Math.max(0, question.options.indexOf(previous.answer)) : 0;
+	s.modalSel = question && previous ? previous.typed ? question.options.length : Math.max(0, question.options.indexOf(previous.answer)) : 0;
 	// Read a new question from the top; later option navigation reveals the selected row.
 	s.scroll.modal = 0; delete s.scroll.modalChoice; delete m.rowSel; s.reveal = false;
 }

@@ -5,7 +5,7 @@ import { WorkspaceWriterLease, WorkspaceLeaseError, workspaceLeaseAt, type Lease
 export { WorkspaceLeaseError, type EffectOwner } from "./lease.ts";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { approved, markdown, taskHash, type Plan, type Task } from "../plans/plan.ts";
+import { answerQuestions, approved, markdown, taskHash, type Plan, type Task } from "../plans/plan.ts";
 import { allocatedAdditions, checkAppend, validateAdditions, type AppendBatch } from "../plans/append.ts";
 import type { Profile } from "../work/profile.ts";
 import { codeChunk } from "../work/cards.ts";
@@ -397,6 +397,17 @@ export class WorkspaceStore {
 			if (position < 0) throw new Error("The chosen insertion task is no longer in this Plan. Make a fresh addition request.");
 			plan.tasks.splice(position, 0, ...additions.tasks); plan.nextTaskId = additions.nextTaskId; plan.closed = false;
 			return plan;
+		});
+	}
+	/** The user's own answers to one task's questions, new or changed. Only this path may replace a recorded answer:
+	 * definition edits (and so model writes) still cannot. Everything else about the task stays as it is. */
+	answerPlanQuestions(token: PlanToken, taskId: string, answers: Readonly<Record<string, string>>): Promise<Commit<PlanRecord>> {
+		const captured = clone(token), frozen = clone(answers);
+		return this.mutate((state) => {
+			const plan = planAt(state, captured);
+			if (plan.closed) throw new Error("Reopen the Plan before answering its questions.");
+			if (plan.initialOutline === "drafting") throw new Error("Initial tasks cannot be approved or answered before the set is ready.");
+			plan.tasks = answerQuestions(plan, taskId, frozen).tasks; return plan;
 		});
 	}
 	/** A bounded order-only delta keeps task objects, IDs, answers and approvals intact. */

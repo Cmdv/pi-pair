@@ -660,13 +660,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 
 	const actionHost: PageActionHost = { get ctx() { return ctx!; }, get state() { return s; }, shell, c, home, dispatch, askModal, close, go, toPrompt, redraw, failed };
 	const { answer, approve } = createPlanActions(actionHost);
-	function requestAnswer(ids?: string[]) {
+	function requestAnswer(ids?: string[], at?: "review") {
 		const item = subjectOf(c());
 		if (s.previewProject || !item || item.kind !== "plan" || !item.open || store.planRecord(ctx!.cwd, item.id).initialOutline === "drafting") return;
 		const task = findTask(store.loadPlan(ctx!.cwd, item.id), s.task ?? "");
-		if (!task || task.done || !task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id)))) return;
+		const unsent = !ids && !!task && Object.keys(s.answered?.[`${shell.subject}:${task.id}`] ?? {}).length > 0;
+		if (!task || task.done || !(at === "review" && task.questions.length || unsent || task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id))))) return;
 		if (!ownsView(c())) return openItem(item, { answer: ids ?? true });
-		return answer(ids);
+		return answer(ids, at);
 	}
 	const { reviews, review, refreshChanges, closeChanges } = createReviewActions(actionHost);
 	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async stopWork(id) {
@@ -832,7 +833,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (foreignWork(c())) return openForeignWork(entry);
 			return setupWork(entry);
 		}); },
-		answer(ids) { run(() => requestAnswer(ids)); }, approve() { run(approve); },
+		answer(ids, at) { run(() => requestAnswer(ids, at)); }, approve() { run(approve); },
 		work(action) { run(async () => {
 			if (action === "Adjust learning") {
 				const item = subjectOf(c());
@@ -1093,7 +1094,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const by = (dir === "up" || matchesKey(data, Key.pageUp) ? -1 : 1) * (dir ? 1 : Math.max(1, (s.scroll["modal:rows"] ?? last.h - 6) - 1));
 				scrollTo(c(), "modal", (s.scroll.modal ?? 0) + by);
 			}
-			else if (modal.kind === "ask" && (data === "[" || data === "]" || !modal.saved && (dir === "left" || dir === "right"))) goQuestion(s, modal, modal.tab + (data === "[" || dir === "left" ? -1 : 1));
+			else if (modal.kind === "ask" && (data === "[" || data === "]" || dir === "left" || dir === "right")) goQuestion(s, modal, modal.tab + (data === "[" || dir === "left" ? -1 : 1));
 			else if (pageModal(data)) { /* Every modal pages only its content. */ }
 			else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && n) s.modalSel = (s.modalSel + n + (matchesKey(data, "shift+tab") ? -1 : 1)) % n;
 			else if (dir && n) {

@@ -296,6 +296,14 @@ export class Shell {
 		await this.requireSavedPlan(subject); guard();
 		const saved = await store.savePlan(ctx.cwd, subject, next, plan.revision, guard); if (saved.warning) this.problem(saved.warning); this.changed();
 	}
+	/** The user's answers to one task's questions, new or changed (see answerPlan). */
+	async answerPlan(ctx: ExtensionContext, task: string, answers: Record<string, string>, subject = this.subject!) {
+		const plan = this.load(ctx.cwd, subject), generation = this.generation;
+		this.runtime(ctx.cwd);
+		const guard = () => { if (!this.active || generation !== this.generation || subject !== this.subject) throw new Error("The Plan action stopped or changed; make a fresh action."); };
+		await this.requireSavedPlan(subject); guard();
+		const saved = await store.answerPlan(ctx.cwd, subject, task, answers, plan.revision, guard); if (saved.warning) this.problem(saved.warning); this.changed();
+	}
 	lessonOpen(cwd: string, subject = this.subject, task?: string) {
 		if (!this.active || !subject || subject !== this.subject) return false;
 		const work = store.snapshot(cwd)?.works[subject]; if (!work) return false;

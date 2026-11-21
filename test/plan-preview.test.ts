@@ -42,11 +42,13 @@ for (const trigger of ["button", "keyboard"] as const) test(`preview Answer via 
 for (const choice of ["Keep current session", "Start new session"] as const) test(`preview Answer resumes the captured task after ${choice}`, async (t) => {
 	const { h, plan } = await preview(t), session = h.session, original = h.plan(), work = h.record();
 	await h.pick("Answer question"); await h.pick(choice);
-	await until(() => h.text().includes("Question 1 of 1"), "answer dialog after explicit session choice");
+	await until(() => /\d ☐ Q\d/.test(h.text()), "answer dialog after explicit session choice");
 	assert.equal(h.session === session, choice === "Keep current session"); assert.equal(owner(h), plan.id);
 	assert.match(h.text(), /Which details should be emphasized/); assert.equal(h.state.contracts.length, 0);
 	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, undefined);
 	await h.pick("A concise summary with optional details", true);
+	await until(() => h.text().includes("Send answers"), "answer review"); assert.equal(h.state.contracts.length, 0, "a saved answer is not sent until Send answers");
+	await h.pick("Send answers");
 	await until(() => h.state.contracts.length === 1 && !h.session.isStreaming, "task answer followup"); await h.turn();
 	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, "A concise summary with optional details");
 	assert.match(h.state.contracts[0], /Answered 1 question/); assert.match(h.state.contracts[0], /task 1/i);

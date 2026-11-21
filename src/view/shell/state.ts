@@ -23,10 +23,11 @@ export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[]
 	return { ...area, count: rows.length, get lines() { return made ??= rows.map(copy); } };
 }
 export type Filter = { query: string; typing: boolean };
-/** Plan task questions record each answer individually; live pair_ask selections remain local until Send answers. */
+/** Plan task questions save each answer individually and stay editable; Send answers tells Pair. Live pair_ask selections remain local until Send answers. */
 export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
 	/** Saved Plan questions, including previously recorded answers. A review-only dialog never writes. */
-	saved?: true; recorded?: Answers; reviewOnly?: true; save?: (index: number, answer: NonNullable<Answers[number]>) => void };
+	saved?: true; recorded?: Answers; reviewOnly?: true; save?: (index: number, answer: NonNullable<Answers[number]>) => void;
+	/** Saved Plan questions: ids answered or changed since Pair last saw them; Send answers is offered only for these. */ unsent?: () => readonly string[] };
 export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number; rowSel?: Record<string, string> };
 export type Modal = (Ask
 	| OptionsModal
@@ -64,7 +65,7 @@ export type State = {
 	/** Selected handback, separate from its disposable preview controller. */ changesSelected?: string;
 	/** Present a new handback once without moving keyboard focus. */ changesSeen?: string;
 	/** The handback whose description is expanded; its files stay visible either way. */ changesDescription?: string;
-	/** Plan task questions answered since Pair last folded answers into the task (`plan:task` → question ids): the fold's message lists them all. */ answered?: Record<string, string[]>;
+	/** Plan task answers saved since Pair last folded answers into the task (`plan:task` → question id → the answer Pair last saw, null when new). Send answers lists them all. */ answered?: Record<string, Record<string, string | null>>;
 	/** A Plan's and its tasks' conversation opened or folded with ] (until chosen, open once something was said), until Pair is left or reloaded. */ planChat?: boolean;
 	/** Each panel's last place (`place|lane|scroll` → rect id): arrows moving back into a panel return there. */ panelSel?: Record<string, string>;
 	/** Each index page's last choice within a logical filter row. */ rowSel?: Partial<Record<Place, Record<string, string>>>;
@@ -98,7 +99,7 @@ export type Nav = {
 	go(place: Place): void; visit(place: Place): void; back(): void; returnReply(): void; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
-	answer(ids?: string[]): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
+	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;
 	/** Opens the cards one Work request left, on one card or the first still to do. */ cards(group: string, card?: string): void;

@@ -213,6 +213,8 @@ function attachTalk(c: Ctx, nav: Nav, sheet: Sheet, key: string, left: number, o
 	sheet.rects.push({ ...toggle.rect, y });
 }
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
+/** Ids of this task's answers saved since Pair last saw them; they wait for Send answers. */
+const unsentAnswers = (c: Ctx, task: Task) => ownsView(c) ? Object.keys(c.s.answered?.[`${c.shell.subject}:${task.id}`] ?? {}) : [];
 const ownTaskQueue = (c: Ctx, task: Task) => c.shell.queue.items.filter((item) => ownsView(c) && item.task === task.id && item.home.subject === c.shell.subject).length;
 /** The next decision sits immediately under the task title, not in a detached bottom dock.
  * Bound its height so even a short screen leaves room to read the task text. */
@@ -220,7 +222,7 @@ function taskQuestionCue(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, 
 	const ask = ownsView(c) && c.s.ask?.home.key === `task:${task.id}` ? c.s.ask : undefined;
 	const saved = openQuestions(task), liveIndex = ask ? Math.min(ask.tab, ask.questions.length - 1) : -1;
 	const live = ask?.questions[liveIndex], question = live?.question ?? saved[0]?.q, id = live?.label ?? saved[0]?.id;
-	if (!question || !id) return;
+	if (!question || !id) return unsentCue(c, nav, sheet, task, w, eligible);
 	const pending = saved.length + (ask?.questions.length ?? 0), room = Math.max(1, w - 4);
 	const label = `Question ${id}${pending > 1 ? ` · ${pending} to answer` : ""}`;
 	sheet.sticky.push(` ${c.p.bold(c.p.fg("warning", label))}`);
@@ -239,10 +241,20 @@ function taskQuestionCue(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, 
 		sheet.stickyRects.push(...action.rects.map((rect) => ({ ...rect, y: rect.y + y })));
 	}
 }
+/** Every question is answered, but some answers wait for Send answers: say so where the question was, with the way to send them. */
+function unsentCue(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, eligible: boolean) {
+	const unsent = unsentAnswers(c, task).length;
+	if (!unsent || !eligible || ownTaskQueue(c, task)) return;
+	sheet.sticky.push(` ${c.p.bold(c.p.fg("warning", `${unsent} answer${unsent === 1 ? "" : "s"} not sent to Pair yet`))}`);
+	const action = new Sheet(), y = sheet.sticky.length;
+	chips({ ...c, w }, action, ["Review and send"], () => nav.answer(undefined, "review"), { id: "task-question", keys: { "Review and send": "?" }, bordered: false, focusable: true });
+	sheet.sticky.push(...action.lines);
+	sheet.stickyRects.push(...action.rects.map((rect) => ({ ...rect, y: rect.y + y })));
+}
 /** A task's operational cue follows its text and scrolls with it; no padded Activity or Next dock hides the draft. */
 function taskGuidance(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, busy: boolean, readOnly: boolean, outlining: boolean) {
 	const { p, s } = c, open = openQuestions(task), ask = s.ask?.home.key === `task:${task.id}` ? s.ask : undefined;
-	const recorded = task.questions.length - open.length, pending = open.length + (ask?.questions.length ?? 0);
+	const recorded = task.questions.length - open.length, pending = open.length + (ask?.questions.length ?? 0) + unsentAnswers(c, task).length;
 	const activity = planTaskActivity(c), queued = ownTaskQueue(c, task);
 	const operation = activity.failure ? `⚠ ${activity.failure} failed${activity.text ? ` · ${activity.text}` : ""}` : queued && !activity.text ? `${queued} queued` : busy ? `Drafting · ${activity.text ?? "Working…"}`
 		: pending ? "" : outlining ? "Initial outline incomplete · browse only" : approved(task) ? "Accepted"
@@ -250,7 +262,7 @@ function taskGuidance(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, bus
 		: changedSinceApproval(task) ? "Changed · review and Accept again" : "Review outline and brief, then Accept";
 	if (operation) sheet.add(["", ` ${p.fg(activity.failure ? "warning" : "muted", truncateToWidth(`${queued && activity.text ? `${queued} queued · ` : ""}${operation}`, Math.max(1, w - 2), "…"))}`]);
 	const labels = [
-		...(!busy && !readOnly && !outlining && !open.length && !approved(task) && task.text.trim() && task.brief?.trim() ? ["Accept"] : []),
+		...(!busy && !readOnly && !outlining && !open.length && !unsentAnswers(c, task).length && !approved(task) && task.text.trim() && task.brief?.trim() ? ["Accept"] : []),
 		...(recorded ? ["Review saved answers"] : []),
 		...(activity.items.length ? ["Activity details"] : []), ...(activity.failure ? ["Error details"] : []),
 	];
@@ -258,9 +270,11 @@ function taskGuidance(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, bus
 	chips({ ...c, w }, sheet, labels, (label) => {
 		if (label === "Accept") return nav.approve();
 		if (label === "Review saved answers") {
-			const answers = task.questions.map((q) => q.answer === undefined ? null : { answer: q.answer, typed: false });
+			// Saved answers stay editable until the task is accepted; then (or while drafting) they are only shown, since a change would revise accepted work.
+			if (!busy && !readOnly && !outlining && !task.done && !approved(task)) return nav.answer(undefined, "review");
+			const answers = task.questions.map((q) => q.answer === undefined ? null : { answer: q.answer, typed: !q.options.includes(q.answer) });
 			return nav.modal({ kind: "ask", saved: true, reviewOnly: true, title: "Saved task answers", home: { key: `task:${task.id}`, label: task.name, place: "task" },
-				questions: task.questions.map((q) => ({ label: q.id, question: q.q, options: q.options })), tab: 0, answers: [...answers], recorded: answers, done: () => {} });
+				questions: task.questions.map((q) => ({ label: q.id, question: q.q, options: q.options })), tab: task.questions.length, answers: [...answers], recorded: answers, done: () => {} });
 		}
 		if (label === "Error details") return openActivityError(c, nav);
 		nav.modal({ kind: "choice", title: "Task activity", reading: true, text: activity.items.map((item) => `${item.text}${item.state === "error" ? " · failed" : item.state === "cancelled" ? " · stopped" : ""}`).join("\n"), options: [["Close", () => {}]] });

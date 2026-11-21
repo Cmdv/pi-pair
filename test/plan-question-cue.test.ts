@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { writeTask } from "../src/core/plans/plan.ts";
+import { findTask, writeTask } from "../src/core/plans/plan.ts";
+import { planToken } from "./workspace-fixtures.ts";
 import { savePlan } from "./fixtures/records.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
@@ -29,9 +30,9 @@ test("saved questions remain next to Answer in the main lane when text scrolls a
 		assert.match(text, /Task paragraph/, `${width}×${height}: task text remains visible`);
 	}
 	h.resize(12); h.draw(38); h.click("Answer question", true);
-	assert.match(h.text(), /2 ○ Q2/, "the short-screen Answer action opens the saved second question"); h.key(KEY.esc);
+	assert.match(h.text(), /2 ☐ Q2/, "the short-screen Answer action opens the saved second question"); h.key(KEY.esc);
 	h.resize(30); h.click("Answer question", true);
-	assert.match(h.text(), /Question 2 of 3/); assert.match(h.text(), /What output\?/);
+	assert.match(h.text(), /2 ☐ Q2/); assert.match(h.text(), /What output\?/);
 	h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[1].answer === "A", "first saved answer"); await h.turn();
 	assert.equal(h.plan().tasks[0].questions[1].answer, "A");
 	h.key(KEY.esc);
@@ -50,7 +51,7 @@ test("long saved questions have a bounded pinned preview and open their full tex
 	assert.match(text, /Keep the task text/); assert.match(text, /readable/);
 	h.click("Answer question", true);
 	h.resize(30); assert.match(h.text().replace(/\s+/g, " "), /How should the very long metadata description and every subsequent/);
-	assert.match(h.text().replace(/\s+/g, " "), /item be shown when the task is reviewed\?/);
+	assert.match(h.text().replace(/\s+/g, " "), /be shown when the task is reviewed\?/);
 	h.key(KEY.esc); assert.equal(h.plan().tasks[0].questions[1].answer, undefined);
 });
 
@@ -112,4 +113,16 @@ test("a busy saved draft shows the question but not an ineligible Answer action"
 		assert.match(h.text(), /Answer question/);
 	} finally { block.release(); await h.session.abort(); await running; }
 	assert.deepEqual(h.errors, []);
+});
+
+test("only the user's answer path can change a recorded answer; definition edits (and so model writes) still cannot", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	const recorded = () => findTask(h.plan(), "1")!.questions.find((q) => q.answer !== undefined)!, id = recorded().id;
+	await assert.rejects(h.edit(async (s) => {
+		const plan = s.inspect()!.plans[h.planId];
+		await s.editPlan(planToken(plan), { tasks: plan.tasks.map((task) => task.id !== "1" ? task : { ...task, questions: task.questions.map((q) => q.id === id ? { ...q, answer: "changed" } : q) }) });
+	}), /Recorded user answers cannot be overwritten/);
+	await h.edit(async (s) => { await s.answerPlanQuestions(planToken(s.inspect()!.plans[h.planId]), "1", { [id]: "changed" }); });
+	assert.equal(recorded().answer, "changed");
+	await assert.rejects(h.edit(async (s) => { await s.answerPlanQuestions(planToken(s.inspect()!.plans[h.planId]), "1", { [id]: " " }); }), /blank/);
 });

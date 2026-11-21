@@ -79,18 +79,18 @@ export const stateOf = (task: Task): TaskState => task.done ? "done" : approved(
 export const workable = (plan: Plan) => initialOutlineReady(plan) && plan.tasks.length > 0 && plan.tasks.every((task) => task.done || approved(task));
 /** The task work goes on next: approved and not done. */
 export const nextTask = (plan: Plan) => plan.tasks.find((task) => !task.done && approved(task));
-export const findTask = (plan: Plan, id: string) => plan.tasks.find((task) => task.id === id);
-function taskOf(plan: Plan, id: string) {
+export const findTask = (plan: Pick<Plan, "tasks">, id: string) => plan.tasks.find((task) => task.id === id);
+function taskOf(plan: Pick<Plan, "tasks">, id: string) {
 	const task = findTask(plan, id);
 	if (!task) throw new Error(`The plan has no task ${id}.`);
 	return task;
 }
-function editableTask(plan: Plan, id: string): Task {
+function editableTask(plan: Pick<Plan, "tasks">, id: string): Task {
 	const task = taskOf(plan, id);
 	if (task.done) throw new Error(`Task ${id} is completed and cannot be changed. Reopen it explicitly before editing it.`);
 	return task;
 }
-const withTask = (plan: Plan, id: string, change: (task: Task) => Task): Plan => ({ ...plan, tasks: plan.tasks.map((task) => task.id === id ? change(task) : task) });
+const withTask = <P extends Pick<Plan, "tasks">>(plan: P, id: string, change: (task: Task) => Task): P => ({ ...plan, tasks: plan.tasks.map((task) => task.id === id ? change(task) : task) });
 
 /** New tasks by name, in the order they should be done; with GOAL, the goal too. Ids are never reused. */
 export function addTasks(plan: Plan, names: string[], goal?: string): Plan {
@@ -153,7 +153,7 @@ export function writeTask(plan: Plan, id: string, input: TaskWrite, read?: strin
 }
 
 /** Your answers, saved by code: the model folds them into the text afterwards. */
-export function answerQuestions(plan: Plan, id: string, answers: Record<string, string>): Plan {
+export function answerQuestions<P extends Pick<Plan, "tasks">>(plan: P, id: string, answers: Readonly<Record<string, string>>): P {
 	const task = editableTask(plan, id);
 	const unknown = Object.keys(answers).filter((qid) => !task.questions.some((q) => q.id === qid));
 	if (unknown.length) throw new Error(`Task ${id} has no question ${unknown.join(", ")}.`);
