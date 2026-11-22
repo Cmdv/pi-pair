@@ -12,6 +12,10 @@ import { BRIEF, heard } from "../src/app/session.ts";
 import { UNCERTAINTY_GUIDANCE } from "../src/integrations/pi/ask.ts";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
+// Focus is not a decision: enter the list's choices, choose one, then explicitly submit.
+function submitDecision(h: Awaited<ReturnType<typeof harness>>, yes: boolean) {
+	h.key(KEY.right); if (!yes) h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter);
+}
 const said = (text: string) => ({ type: "text", text });
 const report = (id = "report") => call(id, "pair_report", { status: "implemented", summary: "Finished the change.", checks: "npm test passed", commitMessage: "fix: finish the requested change", changes: [{ path: "a.txt", why: "The requested change" }] });
 
@@ -158,12 +162,13 @@ test("typed planning guards other tasks and stale writes; Accept saves the revie
 test("Accept is unavailable without a brief or with a required question left open", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	await savePlan(h, (plan) => writeTask(plan, "1", { brief: "" }));
-	assert.match(h.text(), /Draft outline and brief before Accept/); assert.doesNotMatch(h.text(), /┆\s+Accept\s+Review saved answers/);
+	assert.match(h.text(), /Draft outline and brief before Accept/); h.key("a"); assert.ok(!approved(findTask(h.plan(), "1")!));
 	await savePlan(h, (plan) => writeTask(plan, "1", { brief: "Done when: the new decision is handled.", questions: [{ q: "New decision?", options: ["Yes", "No"] }] }));
-	assert.match(h.text(), /Answer 1 question/); assert.doesNotMatch(h.text(), /┆\s+Accept\s+Review saved answers/);
+	assert.match(h.text(), /New decision\?/); assert.match(h.text(), /Answer question/);
+	h.key("a"); assert.ok(!approved(findTask(h.plan(), "1")!), "a required answer still blocks Accept");
 	const task = findTask(h.plan(), "1")!, question = task.questions.find((q) => q.q === "New decision?")!;
 	await savePlan(h, (plan) => answerQuestions(plan, "1", { [question.id]: "Yes" }));
-	assert.match(h.text(), /┆\s+Accept\s+Review saved answers/); const count = h.state.contracts.length;
+	assert.match(h.text(), /┆\s+Accept\s+v Review saved answers/); const count = h.state.contracts.length;
 	h.key("a"); await until(() => approved(findTask(h.plan(), "1")!), "answered draft accepted");
 	assert.equal(h.state.contracts.length, count); assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);
 });
@@ -181,8 +186,7 @@ test("changing another task asks before the write, even if the sibling is not ac
 			await until(() => h.text().includes("Change another task?"), "cross-task proposal");
 			assert.match(h.text(), /Apply this change to task 2/);
 			assert.deepEqual(findTask(h.plan(), "2"), original, "the proposal is not yet a saved change");
-			if (!apply) h.key(KEY.down);
-			h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+			submitDecision(h, apply); await running; await h.turn();
 		};
 		await ask("declined", false);
 		assert.equal(h.result("declined").isError, false); assert.match(textOf(h.result("declined")), /not changed/);
@@ -235,9 +239,9 @@ test("a shared Plan cross-task proposal discloses affected Works and needs a new
 		const running = h.session.prompt("Propose the sibling revision");
 		await until(() => h.text().includes("Change another task?"), "shared impact decision");
 		assert.match(h.text(), /Affected linked Works/); assert.match(h.text(), /Active delivery/); assert.match(h.text(), /Finished delivery/);
-		assert.match(h.text(), /running and queued Work requests/); assert.deepEqual(h.plan(), before);
-		if (!accept) h.key(KEY.down);
-		h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+		const detail = h.text().split("\n").map((line) => line.split("│")[2]?.trim()).filter(Boolean).join(" ");
+		assert.match(detail, /running and queued Work requests/); assert.deepEqual(h.plan(), before);
+		submitDecision(h, accept); await running; await h.turn();
 	};
 	await propose("shared-declined", false);
 	assert.match(textOf(h.result("shared-declined")), /not changed/); assert.deepEqual(h.plan(), before);
@@ -258,10 +262,10 @@ test("shared Plan-wide edits require a fresh decision for each proposal in the s
 	const running = h.session.prompt("Consider two Plan-wide changes to the same task");
 	await until(() => h.text().includes("Change saved task?"), "first shared Plan-wide decision");
 	assert.match(h.text(), /First proposal/); assert.equal(h.plan().tasks[0].text, original.text);
-	h.key(KEY.enter); h.key(KEY.enter);
+	submitDecision(h, true);
 	await until(() => h.result("shared-first") && h.text().includes("Change saved task?") && h.text().includes("Second proposal"), "second independent decision");
 	assert.equal(h.plan().tasks[0].text, "First proposal.");
-	h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+	submitDecision(h, false); await running; await h.turn();
 	assert.match(textOf(h.result("shared-second")), /not changed/);
 	assert.equal(h.plan().tasks[0].text, "First proposal."); assert.deepEqual(h.errors, []);
 });
@@ -276,7 +280,7 @@ test("a Plan-wide request asks before its first change to an existing task, with
 	const running = h.session.prompt("Propose a Plan-wide revision");
 	await until(() => h.text().includes("Change saved task?"), "Plan-wide task decision");
 	assert.match(h.text(), /Apply this change to task 1/); assert.deepEqual(h.plan().tasks, before);
-	h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+	submitDecision(h, false); await running; await h.turn();
 	assert.match(textOf(h.result("declined-plan")), /not changed/);
 	assert.deepEqual(h.plan().tasks, before); assert.deepEqual(h.errors, []);
 });
@@ -288,7 +292,7 @@ test("a cross-task decision cannot save a proposal after the Plan changed while 
 	const running = h.session.prompt("Propose a sibling edit");
 	await until(() => h.text().includes("Change another task?"), "cross-task decision");
 	await savePlan(h, (plan) => ({ ...plan, goal: "New goal while the question is open" }));
-	h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+	submitDecision(h, true); await running; await h.turn();
 	assert.equal(h.result("stale-impact").isError, true); assert.match(textOf(h.result("stale-impact")), /captured Plan revision changed|changed while waiting/);
 	assert.deepEqual(findTask(h.plan(), "2"), before); assert.deepEqual(h.errors, []);
 });
@@ -305,12 +309,12 @@ test("the model's questions wait at their home; Other uses a local field and the
 	assert.equal(h.state.contracts.length, 1, "the model has not continued while the decisions are unanswered");
 	assert.equal(h.result("ask"), undefined);
 	h.state.editorText = "Unsent native draft"; h.click("Other…");
-	await until(() => h.dialogText().includes("Enter submits"), "local answer field");
-	h.key("Purple"); h.key(KEY.enter); await until(() => h.text().includes("Send answers"), "answer review");
+	assert.match(h.text(), /Your answer/); assert.equal(h.dialogText(), "");
+	h.key("Purple"); h.key(KEY.enter); assert.match(h.text(), /2 of 2 answered/); assert.match(h.text(), /● Your own answer/); assert.match(h.text(), /“Purple”/);
 	assert.equal(h.state.editorText, "Unsent native draft");
 	assert.equal(h.result("ask"), undefined);
 	assert.equal(h.state.contracts.length, 1, "choosing answers is not submission; the model still waits");
-	h.click("Send answers"); await running; await h.turn();
+	h.key(KEY.enter); await running; await h.turn();
 	assert.deepEqual(h.result("ask").details.answers, [{ answer: "Left", typed: false }, { answer: "Purple", typed: true }]);
 	assert.match(h.text(), /Got both answers/);
 });
@@ -354,12 +358,12 @@ test("a draft still in progress cannot be accepted before it settles, even when 
 	h.state.script = [block.step, [said("Revised the draft.")]];
 	const running = h.session.prompt("Revise this task"); await block.entered;
 	assert.match(h.text(), /Drafting · Working/);
-	assert.doesNotMatch(h.text(), /┆\s+Accept\s+Review saved answers/, "no Accept action exists while drafting");
+	assert.doesNotMatch(h.text(), /┆\s+Accept\s+v Review saved answers/, "no Accept action exists while drafting");
 	assert.equal(h.state.contracts.length, 1);
 	block.release(); await running; await h.turn();
 	assert.equal(h.result("revised").isError, false);
 	assert.equal(findTask(h.plan(), "1")!.approved, undefined);
-	assert.match(h.text(), /┆\s+Accept\s+Review saved answers/, h.text()); h.key("a");
+	assert.match(h.text(), /┆\s+Accept\s+v Review saved answers/, h.text()); h.key("a");
 	await until(() => !!findTask(h.plan(), "1")!.approved, "reviewed draft accepted");
 	assert.equal(h.state.contracts.length, 2, "no approval turn followed the draft");
 	assert.deepEqual(h.errors, []);
@@ -484,7 +488,7 @@ test("stopping a question while Other is being typed preserves the draft and can
 	h.state.script = [[call("stopped-ask", "pair_ask", { questions: [{ label: "Direction", question: "Which way?", options: ["Left", "Right"] }] })]];
 	const running = h.session.prompt("Ask me"); await until(() => h.text().includes("? questions"), "waiting question");
 	h.state.editorText = "My unsent draft"; h.key("?"); h.click("Other…");
-	await until(() => h.dialogText().includes("Enter submits"), "local answer field"); h.key("Unfinished answer");
+	assert.match(h.text(), /Your answer/); h.key("Unfinished answer");
 	await h.session.abort(); await running; await h.turn();
 	assert.equal(h.state.editorText, "My unsent draft");
 	await h.say("A new instruction", [said("The new answer")]);

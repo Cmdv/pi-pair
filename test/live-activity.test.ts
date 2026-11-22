@@ -358,10 +358,10 @@ test("Work clears/restores its conversation row on navigation and native-chat de
 		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0);
 		h.key(KEY.esc); h.key(KEY.left);
 		const before = h.snapshot(), requests = h.state.contracts.length, footer = foreground(h.draw().at(-1)!);
-		assert.ok(footer.includes(h.theme.fg("dim", " Continue ")), "busy Continue stays visible and grey");
+		assert.ok(footer.includes(h.theme.fg("dim", "Continue")), "busy Continue stays visible and grey");
 		h.click("Continue", true); h.key("n"); h.click("Manage Work");
 		assert.ok(h.draw().map(stripTerminalSequences).some((line) => line.includes("Leave") && line.includes("Finish…") && line.includes("Delete…")), "Manage Work uses one button row");
-		h.click("│ Leave │", true); h.click("Finish…", true); h.click("Delete…", true); h.key(KEY.enter); h.key("m"); h.key(KEY.esc);
+		h.click("Leave", true); h.click("Finish…", true); h.click("Delete…", true); h.key(KEY.enter); h.key("m"); h.key(KEY.esc);
 		assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.snapshot(), before);
 		assert.match(h.text(), /Working…/); assert.match(h.nativeDock(), /working/);
 		h.key(KEY.toggle); assert.equal(h.shown(), false); assert.match(h.nativeDock(), /working/);

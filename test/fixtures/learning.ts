@@ -82,7 +82,7 @@ export async function submit(e: Learning, correct = true) {
 /** An assessment ends its request; a companion call keeps the loop going so a test can hold the check between its result and settlement. */
 export const held = (passed = true) => [...assess(passed), call("hold", "read", { path: "a.txt" })];
 export const assess = (passed = true, id = "assess") => [call(id, "pair_lesson", { action: "assess", passed, feedback: passed ? "The saved artifact applies the distinction." : "Repair the edge case before continuing." })];
-export async function choose(h: Harness, index: number) { await until(() => h.text().includes("? questions"), "review prompt"); h.key("?"); for (let i = 0; i < index; i++) h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); }
+export async function choose(h: Harness, index: number) { await until(() => h.text().includes("? questions"), "review prompt"); h.key("?"); h.key(KEY.right); for (let i = 0; i < index; i++) h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); }
 export async function sibling(e: Learning, driver: Profile["driver"] = "model") {
 	return e.h.edit(async (s) => {
 		const plan = e.record().planId ? s.inspect()!.plans[e.record().planId!] : undefined;

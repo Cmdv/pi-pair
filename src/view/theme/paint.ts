@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, backgroundAnsi, mixColors, rgbColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { paletteFor, type PageColour } from "./palette.ts";
-export type Tone = "pageHeading" | "pageBorder" | "pageAccent" | "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription";
+export type Tone = "pageHeading" | "pageBorder" | "pageAccent" | "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "danger" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription";
 export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 /** Short dashed rules: terminal cells are taller than wide, so use more vertical segments. */
@@ -80,6 +80,7 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		if (tone === "notice") return theme.style(text, { fg: ORANGE });
 		if (tone === "focus") return theme.style(text, { fg: palette.edge });
 		if (tone === "key") return theme.style(text, { fg: palette.key });
+		if (tone === "danger") return theme.style(text, { fg: palette.danger });
 		if (tone === "buttonText") return theme.style(text, { fg: palette.buttonText });
 		if (tone === "selection") return theme.style(text, { fg: palette.control.selection });
 		if (tone === "controlFocus") return theme.style(text, { fg: palette.control.focus });
@@ -104,7 +105,7 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		active, fg, bold: (text: string) => theme.bold(text),
 		notice: (text: string) => foregroundAnsi(rgbColor(24, 24, 24), mode) + backgroundAnsi(ORANGE, mode) + theme.bold(text.replace(/[a-z]/i, (letter) => foregroundAnsi(rgbColor(255, 255, 255), mode) + letter + foregroundAnsi(rgbColor(24, 24, 24), mode))) + "\x1b[39;49m",
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,
-		button: (text: string, on: boolean) => active ? theme.style(text, { bg: on ? palette.focus : palette.button, fg: palette.buttonText }) : text,
+		chipFill: (text: string, width: number, focused: boolean, selected: boolean) => surface(text, width, selected ? palette.control.selected : focused && active ? palette.chipFocus : palette.chip),
 		/** btop's trick: the key that goes there is the word's first letter, in its own colour. */
 		hot: (word: string, base: Tone = "text") => active ? theme.bold(fg("key", word[0])) + fg(base, word.slice(1)) : theme.fg("dim", word),
 		/** A word whose letters run from one colour to another. */

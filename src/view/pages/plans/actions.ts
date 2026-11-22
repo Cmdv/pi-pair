@@ -6,7 +6,7 @@ import type { PageActionHost } from "../../shell/action-host.ts";
 export function createPlanActions(host: PageActionHost) {
 	const { shell, c, home, dispatch, askModal, redraw, failed } = host;
 	/** Open a task's questions. Each pick saves to the Plan at once and stays editable, including answers Pair already folded;
-	 * Send answers (on the Review tab) tells Pair what was answered or changed since it last saw the task. */
+	 * Submit answers tells Pair what was answered or changed since it last saw the task. */
 	async function answer(ids?: string[], at?: "review") {
 		if (!ownsView(c()) || !host.state.task || !shell.subject || shell.entry(host.ctx.cwd)?.kind !== "plan") return;
 		const subject = shell.subject, plan = shell.load(host.ctx.cwd), task = findTask(plan, host.state.task)!;

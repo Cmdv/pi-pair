@@ -6,6 +6,7 @@ import type { MemorySnapshot } from "../../../core/memory/memory.ts";
 import type { Goal } from "../../../core/storage/model.ts";
 import { MAX_SETUP_GOALS } from "../../../core/work/setup.ts";
 import { MAX_WORK_TITLE, type Entry } from "../../../app/workspace/queries.ts";
+import { dialogHint, dialogRow } from "../../components/dialog.ts";
 import { Sheet, choiceCards } from "../../components/sheet.ts";
 import { profileSections } from "../settings/profile.ts";
 import { safeText, W, wrap } from "../../theme/paint.ts";
@@ -28,16 +29,17 @@ export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m
 export function setupCard(c: Ctx, width: number): Sheet {
 	const { p, s } = c, m = s.modal as WorkSetup, body = new Sheet(), tw = Math.max(1, width - 4); m.controls = [];
 	const lines = (text: string, tone: "text" | "muted" | "dim" | "warning" = "muted") => body.add(wrap(p.fg(tone, safeText(text)), tw).map((line) => ` ${line}`));
-	const control = (label: string, act: () => unknown, chosen?: boolean, beside = false, description?: string) => {
-		const i = m.controls.length, on = s.modalSel === i; m.controls.push({ label, act });
-		if (chosen !== undefined) {
-			choiceCards({ ...c, w: tw }, body, [{ id: `opt:${i}`, label, description, selected: chosen, focused: on, act }], 1); return;
-		}
-		const text = ` ${p.fg("controlText", label)} `, width = Math.min(W(text) + 2, tw - 1), drawn = p.control([text], width, false, on);
-		const previous = body.lines.at(-1) ?? "", inline = beside && body.lines.length >= 3 && W(previous) + 1 + width <= tw + 1;
-		const row = inline ? body.rects.at(-1)?.row ?? body.rects.at(-1)?.id : `opt:${i}`;
-		body.place(`opt:${i}`, body.lines.length - (inline ? 3 : 0), inline ? W(previous) + 1 : 2, width, 3); body.rects.at(-1)!.row = row;
-		if (inline) drawn.forEach((line, row) => { body.lines[body.lines.length - 3 + row] += ` ${line}`; }); else body.add(drawn.map((line) => `  ${line}`));
+	type Button = [string, () => unknown];
+	const cancel: Button = ["Cancel", m.cancel];
+	const actions = (...buttons: Button[]) => {
+		const start = m.controls.length, row = dialogRow(c, buttons.map(([label]) => label), s.modalSel, tw, [], start);
+		for (const [label, act] of buttons) m.controls.push({ label, act });
+		for (const rect of row.rects) rect.row = `actions:${start}`;
+		body.take(row, 0, body.lines.length, tw); body.add(row.lines);
+	};
+	const choice = (label: string, act: () => unknown, selected: boolean, description?: string) => {
+		const i = m.controls.length; m.controls.push({ label, act });
+		choiceCards({ ...c, w: tw }, body, [{ id: `opt:${i}`, label, description, selected, focused: s.modalSel === i, act }], 1);
 	};
 	const input = (label: string, value: Editor, changed?: () => void, large = false) => {
 		const i = m.controls.length; lines(label, "text");
@@ -71,32 +73,29 @@ export function setupCard(c: Ctx, width: number): Sheet {
 		body.add([""]);
 		if (m.editing) lines(`Plan: ${m.plan?.title ?? "none"}. Links are changed separately.`);
 		else {
-			control("Without a plan", () => { m.mode = "none"; m.plan = undefined; }, m.mode === "none", false, "Start standalone Work."); control("With a plan", () => { m.mode = "plan"; }, m.mode === "plan", false, "Link Work to an approved Plan.");
+			choice("Without a plan", () => { m.mode = "none"; m.plan = undefined; }, m.mode === "none", "Start standalone Work."); choice("With a plan", () => { m.mode = "plan"; }, m.mode === "plan", "Link Work to an approved Plan.");
 			if (m.mode === "plan") {
 				lines("Choose an open, fully approved Plan. Its profile is not inherited."); if (!m.plans.length) lines("No eligible Plan. You can work without one, or cancel and prepare a Plan first.", "warning");
-				for (const plan of m.plans) control(plan.title, () => { m.selectPlan(plan); m.plan = plan; }, m.plan?.id === plan.id, false, plan.note);
+				for (const plan of m.plans) choice(plan.title, () => { m.selectPlan(plan); m.plan = plan; }, m.plan?.id === plan.id, plan.note);
 			}
 		}
-		body.add([""]); control("Continue to profile", () => { validate(); setupStep(s, m, "profile"); });
+		body.add([""]); actions(["Continue to profile", () => { validate(); setupStep(s, m, "profile"); }], cancel);
 	} else if (m.step === "goal") {
 		input(m.profile.learning.enabled ? "What do you want to learn?" : "What do you want to work on?", m.intent, undefined, true);
 		lines("Use as much space as you need. This is the starting goal, not a plan or evidence of prior knowledge.", "dim");
 		lines(m.profile.learning.enabled ? "Conceptual and non-code learning are welcome. Pair will clarify your goal when learning setup starts." : "You can also clarify the goal in your first prompt."); body.add([""]);
-		control("Continue to start", continueStart);
-		control("Back to profile", () => setupStep(s, m, "profile"), undefined, true);
+		actions(["Continue to start", continueStart], ["Back to profile", () => setupStep(s, m, "profile")], cancel);
 	} else if (m.step === "memory") {
 		lines("Learning memory is off. Enable it for this and future learning Work?", "text"); body.add([""]);
 		lines("Memory is user-wide, across projects. Learning can recall relevant reviewed observations; every new observation still needs your review before saving. No observations are saved automatically.");
 		lines(`Database: ${m.memory!.database}`, "dim"); body.add([""]);
 		lines("Either choice continues to Start. Keeping memory off does not limit local learning."); body.add([""]);
-		control("Keep memory off", () => sessionStep()); control("Enable memory", () => sessionStep(m.memory), undefined, true);
-		control(m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart);
+		actions(["Keep memory off", () => sessionStep()], ["Enable memory", () => sessionStep(m.memory)]);
+		actions([m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
 	} else if (m.step === "session") {
 		lines(`Create ${m.name.getExpandedText().trim()} in the current Pi session or a new Pi session?`, "text"); body.add([""]);
 		lines(m.profile.learning.enabled ? "Your choice creates the Work and starts read-only learning setup automatically. Pair may ask questions, then proposes learning choices for you to accept. No task or implementation starts." : "Your choice creates and opens the Work. Nothing is sent to the model until you write a prompt or start a task."); body.add([""]);
-		control("Keep current session", () => commit("current"));
-		control("Start new session", () => commit("new"));
-		control(m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart);
+		actions(["Keep current session", () => commit("current")], ["Start new session", () => commit("new")], [m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
 	} else {
 		if (m.editing) { lines(m.name.getExpandedText().trim(), "text"); if (m.plan) lines(`Plan: ${m.plan.title}`); }
 		if (m.editing && m.intent.getExpandedText().trim()) lines(`Intent: ${m.intent.getExpandedText().trim()}`); body.add([""]);
@@ -110,25 +109,23 @@ export function setupCard(c: Ctx, width: number): Sheet {
 			if (!m.goals.length) lines("No goals yet. Add one if you want to record an objective.");
 			for (const [i, goal] of m.goals.entries()) {
 				input(`Goal ${i + 1} · ${goal.origin === "suggested" ? "Suggested" : "Your objective"}`, goal.input, () => { goal.origin = "explicit"; });
-				control(`Remove goal ${i + 1}`, () => { m.goals.splice(i, 1); });
+				actions([`Remove goal ${i + 1}`, () => { m.goals.splice(i, 1); }]);
 			}
-			if (m.goals.length < MAX_SETUP_GOALS) control("Add goal", () => { m.goals.push(goalDraft({ id: randomUUID(), text: "", origin: "explicit", status: "active", evidenceIds: [] }, m.newInput())); });
+			if (m.goals.length < MAX_SETUP_GOALS) actions(["Add goal", () => { m.goals.push(goalDraft({ id: randomUUID(), text: "", origin: "explicit", status: "active", evidenceIds: [] }, m.newInput())); }]);
 			body.add([""]);
 		}
-		control(m.editing ? "Save Work options" : m.mode === "none" ? "Continue to goal" : "Continue to start", () => {
+		actions([m.editing ? "Save Work options" : m.mode === "none" ? "Continue to goal" : "Continue to start", () => {
 			validate();
 			if (m.editing) return commit();
 			if (m.mode === "none") return setupStep(s, m, "goal");
 			continueStart();
-		});
-		if (!m.fromPlan) control(m.editing ? "Back to name and intent" : "Back to name and Plan", () => setupStep(s, m, "details"), undefined, true);
+		}], ...(!m.fromPlan ? [[m.editing ? "Back to name and intent" : "Back to name and Plan", () => setupStep(s, m, "details")] as Button] : []), cancel);
 	}
-	control("Cancel setup", m.cancel, undefined, true);
-	body.fixed = new Sheet(); body.fixed.add(wrap(p.fg("dim", "↑↓ row / text edge · ←→ choice / edit · ⇥ next control · Shift+Enter new line · Enter selects · Esc cancels setup"), tw).map((line) => ` ${line}`));
 	// Creating: "New work · Profile" with what it is for on the right (its name and Plan), as in the mockups.
 	const about = m.step === "profile" && !m.editing ? [...new Set([m.name.getExpandedText().trim(), m.plan?.title ?? ""].filter(Boolean))].join(" · ") : "";
 	const title = ` ${p.bold(p.fg("pageHeading", m.step === "details" ? "New work" : m.editing ? "Work options" : m.step === "memory" ? "New work · Learning memory" : m.step === "session" ? "New work · Start" : m.step === "goal" ? "New work · Goal" : "New work · Profile"))} `;
-	const sheet = modalBox(p, body, width, { title, ...(about ? { right: ` ${p.fg("muted", truncateToWidth(safeText(about), Math.max(1, width - W(title) - 8), "…"))} ` } : {}) });
+	const heading = about ? `${title}${p.fg("muted", truncateToWidth(safeText(about), Math.max(1, width - W(title) - 31), "…"))} ` : title;
+	const sheet = modalBox(p, body, width, { title: heading, right: dialogHint(c) });
 	m.rects = sheet.rects; s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1)); return sheet;
 }
 export function chooseSetup(s: State, i: number) {

@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { Key, matchesKey, type Editor, type TUI, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { painter, safeText, fitTo, wrap, spread } from "../view/theme/paint.ts";
+import { chipRow } from "../view/components/chip.ts";
 import { Sheet, diff } from "../view/components/sheet.ts";
 import { contentViewport, modalBox, modalViewport, scrollViewport, viewportState } from "../view/components/modal-frame.ts";
 import { Scrollbar } from "../view/shell/scrollbar.ts";
@@ -50,9 +51,7 @@ export class PermissionPrompt implements Component {
   private readonly pattern: Editor;
   private readonly scrollbar = new Scrollbar();
   private destination: "global" | "project";
-  private optionY = 0;
-  private optionCount = 0;
-  private optionStart = 0;
+  private buttons: { x: number; y: number; w: number; h: number; index: number }[] = [];
   private bodyRows = 0;
   private reviewable = false;
   private confirming?: string;
@@ -106,8 +105,8 @@ export class PermissionPrompt implements Component {
     }
     this.confirming = undefined;
     if (matchesKey(data, Key.tab) || matchesKey(data, Key.ctrl("o"))) { this.expanded = !this.expanded; this.top = 0; }
-    else if (matchesKey(data, Key.up)) this.selected = (this.selected - 1 + this.choices().length) % this.choices().length;
-    else if (matchesKey(data, Key.down)) this.selected = (this.selected + 1) % this.choices().length;
+    else if (matchesKey(data, Key.up) || matchesKey(data, Key.left)) this.selected = (this.selected - 1 + this.choices().length) % this.choices().length;
+    else if (matchesKey(data, Key.down) || matchesKey(data, Key.right)) this.selected = (this.selected + 1) % this.choices().length;
     else if (matchesKey(data, Key.pageUp)) this.scroll(-Math.max(1, this.bodyRows - 1));
     else if (matchesKey(data, Key.pageDown)) this.scroll(Math.max(1, this.bodyRows - 1));
     else if (matchesKey(data, Key.enter)) this.choose(this.choices()[this.selected][1]);
@@ -117,8 +116,9 @@ export class PermissionPrompt implements Component {
     this.confirming = undefined;
     if (this.now() - this.shown < ARM_MS || this.editing) return { handled: true };
     if (event.type === "wheel") this.scroll(event.wheelDelta ?? 0);
-    else if (event.type === "click" && event.button === "left" && event.y >= this.optionY && event.y < this.optionY + this.optionCount) {
-      this.selected = this.optionStart + Math.floor((event.y - this.optionY) / 3); this.handleInput("\r");
+    else if (event.type === "click" && event.button === "left") {
+      const hit = this.buttons.find((r) => event.y === r.y && event.x >= r.x && event.x < r.x + r.w);
+      if (hit) { this.selected = hit.index; this.handleInput("\r"); }
     }
     return { handled: true };
   }
@@ -160,19 +160,17 @@ export class PermissionPrompt implements Component {
     // Paint controls immediately. Arming guards INPUT only; it must not make the
     // buttons or layout appear in a second render half a second after the request.
     const foot = this.confirming ? `Press ${this.confirming} again to confirm · any other key cancels confirmation` : "";
-    const available = Math.min(choices.length, Math.max(0, Math.floor((height - head.length - 3) / 3)));
-    this.optionStart = Math.max(0, Math.min(this.selected - available + 1, choices.length - available));
-    const visible = choices.slice(this.optionStart, this.optionStart + available);
-    const rows = Math.min(body.length, Math.max(0, height - head.length - visible.length * 3 - 2));
+    const row = chipRow(p, choices.map(([label, kind], i) => ({ label, selected: false, focused: i === this.selected, prefixKey: this.shortcut(kind) ?? "⏎" })), width);
+    const available = Math.min(row.lines.length, Math.max(0, height - head.length - 3));
+    const first = Math.max(0, Math.min(row.places[this.selected].y - available + 1, row.lines.length - available));
+    const rows = Math.min(body.length, Math.max(0, height - head.length - available - 2));
     this.reviewable = rows > 0 && available > 0;
     const state = { top: this.top, end: this.end, rows: this.bodyRows };
     const middle = contentViewport(p, body, width, rows, state, { bar: this.scrollbar, redraw: this.redraw });
     this.top = state.top; this.end = state.end; this.bodyRows = state.rows;
-    this.optionY = head.length + middle.length + 1; this.optionCount = visible.length * 3;
-    const buttons = visible.flatMap(([label, kind], i) => {
-      const text = `${p.fg("key", this.shortcut(kind) ?? "⏎")} ${label}`;
-      return p.control([fitTo(text, Math.max(1, w - 4))], Math.max(3, w), false, i + this.optionStart === this.selected).map((line) => ` ${line}`);
-    });
+    const y = head.length + middle.length + 1;
+    this.buttons = row.places.flatMap((r, index) => r.y >= first && r.y < first + available ? [{ ...r, y: r.y - first + y, index }] : []);
+    const buttons = row.lines.slice(first, first + available);
     return [...head, ...middle, "", ...buttons, p.fg("dim", this.reviewable && available ? foot : "Resize to review")].slice(0, height).map((line) => fitTo(line, width));
   }
   render(width: number): string[] { return this.renderContent(width, 24); }
@@ -204,7 +202,7 @@ export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, req
     const redraw = () => { if (!ended && !component.armed) { clearTimeout(arm); arm = setTimeout(() => tui.requestRender(), ARM_MS); } tui.requestRender(); };
     signal?.addEventListener("abort", abort, { once: true }); if (signal?.aborted) abort();
     return { get focused() { return component.focused; }, set focused(value: boolean) { component.focused = value; },
-      invalidate: () => component.invalidate(), handleInput(data) { component.handleInput(data); redraw(); }, handleMouse(event) { const result = component.handleMouse({ ...event, y: event.y - 1 }); redraw(); return result; }, render(width) {
+      invalidate: () => component.invalidate(), handleInput(data) { component.handleInput(data); redraw(); }, handleMouse(event) { const result = component.handleMouse({ ...event, x: event.x - (overlay ? 1 : 0), y: event.y - 1 }); redraw(); return result; }, render(width) {
       const border = theme.getThinkingBorderColor(pi.getThinkingLevel())("─".repeat(width));
       const height = Math.min(Math.floor(tui.terminal.rows * .8), overlay ? maxHeight?.() ?? Infinity : Infinity);
       const lines = component.renderContent(overlay ? Math.max(1, width - 2) : width, Math.max(1, height - 2));

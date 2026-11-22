@@ -35,11 +35,11 @@ export async function liveAppend(t: TestContext, { driver = "model" as Profile["
 	let confirmations = 0;
 	const start = async (route: "plan" | "chat", script = [[call("append", "pair_add_tasks", payload())]]) => {
 		h.state.script = script;
-		if (route === "plan") { h.key("p"); if (h.snapshot().plans[h.planId].closed) h.key("m"); h.click("Add task", true); h.key("Add the two draft outcomes"); h.key(KEY.enter); await h.turn(); }
+		if (route === "plan") { h.key("p"); h.click("Add task", true); h.key("Add the two draft outcomes"); h.key(KEY.enter); await h.turn(); }
 		else await h.session.prompt("Add new tasks for the two finalized outcomes");
 	};
 	const begin = (route: "plan" | "chat", script?: Parameters<typeof start>[1]) => start(route, script);
-	const confirm = async (accept = true) => { await until(() => h.text().includes("? questions"), "shared impact"); confirmations++; h.key("?"); const text = h.text(); if (accept) h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); return text; };
+	const confirm = async (accept = true) => { await until(() => h.text().includes("? questions"), "shared impact"); confirmations++; h.key("?"); const text = h.text().split("\n").map((line) => line.split("│")[2]?.trim()).filter(Boolean).join(" "); h.key(KEY.right); if (accept) h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); return text; };
 	return { h, begin, confirm, confirmations: () => confirmations };
 }
 export async function toolAppend(t: TestContext, { driver = "model" as Profile["driver"], shared = true, closed = false, zero = false, participating = false } = {}) {

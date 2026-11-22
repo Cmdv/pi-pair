@@ -30,10 +30,10 @@ test("saved questions remain next to Answer in the main lane when text scrolls a
 		assert.match(text, /Task paragraph/, `${width}×${height}: task text remains visible`);
 	}
 	h.resize(12); h.draw(38); h.click("Answer question", true);
-	assert.match(h.text(), /2 ☐ Q2/, "the short-screen Answer action opens the saved second question"); h.key(KEY.esc);
+	assert.match(h.text(), /○ Q2/, "the short-screen Answer action opens the saved second question"); h.key(KEY.esc);
 	h.resize(30); h.click("Answer question", true);
-	assert.match(h.text(), /2 ☐ Q2/); assert.match(h.text(), /What output\?/);
-	h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[1].answer === "A", "first saved answer"); await h.turn();
+	assert.match(h.text(), /○ Q2/); assert.match(h.text(), /What output\?/);
+	h.key(KEY.right); h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[1].answer === "A", "first saved answer"); await h.turn();
 	assert.equal(h.plan().tasks[0].questions[1].answer, "A");
 	h.key(KEY.esc);
 	assert.match(h.text(), /Question Q3/); assert.match(h.text(), /Where next\?/);
@@ -50,29 +50,28 @@ test("long saved questions have a bounded pinned preview and open their full tex
 	assert.match(text, /Question Q2/); assert.match(text, /How should/); assert.match(text, /…/); assert.match(text, /Answer question/);
 	assert.match(text, /Keep the task text/); assert.match(text, /readable/);
 	h.click("Answer question", true);
-	h.resize(30); assert.match(h.text().replace(/\s+/g, " "), /How should the very long metadata description and every subsequent/);
-	assert.match(h.text().replace(/\s+/g, " "), /be shown when the task is reviewed\?/);
+	h.resize(30);
+	const detail = h.text().split("\n").map((line) => line.split("│")[2]?.trim()).filter(Boolean).join(" ");
+	assert.ok(detail.includes(question), "the full question is readable in the detail column");
 	h.key(KEY.esc); assert.equal(h.plan().tasks[0].questions[1].answer, undefined);
 });
 
-test("a live task question remains visible after closing its dialog and Answer reopens it while drafting", async (t) => {
+test("a live task question waits behind Keys; Cancel skips it without recording an answer", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	h.state.script = [[call("live", "pair_ask", { questions: [{ label: "Scope", question: "Which scope should this task cover?", options: ["Small", "Large"] }] })]];
-	const running = h.session.prompt("Ask about the task scope");
+	h.key("k"); const running = h.session.prompt("Ask about the task scope");
 	try {
 		await until(() => h.nativeDock().includes("? questions"), "live task question");
-		h.key(KEY.esc); // Closing is not a decision or a cancellation.
-		h.key("]"); h.key("]"); // The cue survives opening and folding the conversation.
-		assert.match(h.text(), /Question Scope/); assert.match(h.text(), /Which scope should this task cover\?/);
-		assert.match(h.text(), /Answer question/); assert.equal(h.result("live"), undefined);
-		h.click("Answer question", true); assert.match(h.text(), /Which scope should this task cover\?/);
-		h.click("Skip questions"); await running; await h.turn();
+		assert.match(h.text(), /Everywhere/); assert.equal(h.result("live"), undefined);
+		h.key(KEY.esc); // Closing Keys reveals the pending ask; it isn't a decision.
+		assert.match(h.text(), /Which scope should this task cover\?/); assert.match(h.text(), /0 of 1 answered/);
+		h.click("Cancel", true); await running; await h.turn(); assert.deepEqual(h.result("live").details.answers, [null]);
 		assert.equal(h.result("live")?.isError, false);
 	} finally { await h.session.abort(); await running; }
 	assert.deepEqual(h.errors, []);
 });
 
-test("a live multi-question cue and Answer return to the same locally selected tab", async (t) => {
+test("the live list advances to the next unanswered question; Esc discards even local picks", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	h.state.script = [[call("multi", "pair_ask", { questions: [
 		{ label: "Scope", question: "Which scope should we use?", options: ["Scoped", "Broad"] },
@@ -81,12 +80,9 @@ test("a live multi-question cue and Answer return to the same locally selected t
 	const running = h.session.prompt("Ask two task questions");
 	try {
 		await until(() => h.nativeDock().includes("? questions"), "live task questions");
-		h.click("Scoped"); h.key(KEY.esc); // A local choice is not a saved answer.
-		assert.match(h.text(), /Question Owner · 2 to answer/);
-		assert.match(h.text(), /Who owns this task\?/);
-		h.click("Answer question", true);
-		assert.match(h.text(), /Who owns this task\?/, "Answer opens the question shown in the task cue");
-		h.click("Skip questions"); await running; await h.turn();
+		h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /1 of 2 answered/); assert.match(h.text(), /Who owns this task\?/);
+		h.key(KEY.up); assert.match(h.text(), /● Scoped/); h.key(KEY.esc); await running; await h.turn();
+		assert.deepEqual(h.result("multi").details.answers, [null, null]);
 		assert.equal(h.result("multi")?.isError, false);
 	} finally { await h.session.abort(); await running; }
 	assert.deepEqual(h.errors, []);

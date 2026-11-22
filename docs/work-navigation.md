@@ -54,10 +54,10 @@ focus. Enter/click on the main row opens it without beginning execution.
 
 ## Manage Work and edit learning
 
-**Manage Work** focuses **Leave** for the current Work; a browsed Work starts on
-**Finish** instead. **Reopen** replaces Finish on a finished Work. **Delete…**
-comes next; Resume or Detach Plan can follow when applicable. **Cancel** is last.
-Use ←/→ within a row, ↑/↓ between wrapped rows, or Esc to close without acting.
+**Manage Work** and **Manage Plan** use the same row. **Leave** is first and focused
+only for the item this Pi session owns. Otherwise focus starts on **Finish** (or
+**Reopen** for a finished item). **Delete…** follows and **Cancel** is last.
+Use ←/→ to move between actions, Enter to choose, or Esc to cancel.
 
 - **Leave** returns Home without changing saved Work, tasks, Plan, history or
   progress. Pi keeps the conversation and draft. Browsing that Work later does

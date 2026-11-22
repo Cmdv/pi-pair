@@ -130,11 +130,11 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 			},
 			render(width: number) {
 				const p = painter(theme, true), body = new Sheet(), inner = Math.max(1, width - 4), question = questions[tab];
-				const tabs = [...questions.map(({ label }, i) => `${answers[i] ? "☒" : "☐"} ${label}`), "✔ Submit"].map((text, i) => i === tab
+				const tabs = [...questions.map(({ label }, i) => `${answers[i] ? "✓" : "○"} ${safeText(label)}`), "Submit"].map((text, i) => i === tab
 					? theme.bg("selectedBg", theme.fg("text", ` ${text} `))
 					: theme.fg(answers[i] || i === questions.length ? "text" : "muted", ` ${text} `));
 				const review = question ? [] : [...questions.map(({ label }, i) =>
-					`${theme.fg("muted", `${label}:`)} ${answers[i]?.answer ?? theme.fg("warning", "skipped")}`), ""];
+					`${theme.fg("muted", `${safeText(label)}:`)} ${answers[i] ? safeText(answers[i].answer) : theme.fg("warning", "skipped")}`), ""];
 				const current = answers[tab];
 				if (tabbed) body.sticky = wrap(`← ${tabs.join(" ")} →`, width - 2);
 				body.add([p.bold(safeText(question?.question ?? "Check user answers")), "",

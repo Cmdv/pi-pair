@@ -58,8 +58,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 				return setupWork(undefined, visible);
 			}
 			if (action === "Delete plan") return deleteItem(visible);
-			if (action === "Close plan") { if (plan.closed) throw new Error("This Plan is already closed."); return offerClosePlan(plan.id); }
-			if (action === "Reopen plan") { if (!plan.closed) throw new Error("This Plan is already open."); return shell.runtime(host.ctx.cwd).closePlan({ planId: plan.id, revision: plan.revision }, false); }
+			if (action === "Leave") { shell.requireIdle(host.ctx); return stopWork(plan.id); }
 			if (action === "Show plan file") {
 				const file = store.planMarkdown(host.ctx.cwd, plan.id), path = relative(host.ctx.cwd, file);
 				if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) && shell.editor.capabilities.has("open")) {
@@ -153,7 +152,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			};
 			const warning = openTaskWarning(record, plan);
 			if (!warning) return finish();
-			return askModal({ kind: "choice", layout: "actions", title: `Finish ${record.title}?`, text: `${warning} Finish anyway?`, options: [["Finish", finish], ["Cancel", () => {}]] });
+			return askModal({ kind: "choice", title: `Finish ${record.title}?`, text: `${warning} Finish anyway?`, options: [["Finish", finish], ["Cancel", () => {}]] });
 		}
 		if (["Reopen work", "Pause work", "Resume work"].includes(action)) {
 			const record = store.workRecord(host.ctx.cwd, entry.id);
@@ -181,7 +180,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			};
 			const path = journeyFor(view.shell.work(cwd), task.id), unread = path ? path.steps.length - path.position : 0;
 			if (!done || unread <= 0) return save();
-			return askModal({ kind: "choice", layout: "actions", title: `Complete ${task.name}?`, text: `${unread} ${unread === 1 ? "step" : "steps"} unread. Complete the task anyway?`, options: [["Complete", save], ["Cancel", () => {}]] });
+			return askModal({ kind: "choice", title: `Complete ${task.name}?`, text: `${unread} ${unread === 1 ? "step" : "steps"} unread. Complete the task anyway?`, options: [["Complete", save], ["Cancel", () => {}]] });
 		}
 		if (action === "Review changes" || action === "View changes") return review();
 		if (action === "Check my changes") return shell.checkCards(host.ctx);

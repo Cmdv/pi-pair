@@ -9,8 +9,8 @@ import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import * as store from "../src/app/workspace.ts";
 import { findTask, writeTask } from "../src/core/plans/plan.ts";
-import { modalOptions } from "../src/view/components/modal.ts";
-import type { Ask } from "../src/view/shell/state.ts";
+import { chooseQuestion, questionKey } from "../src/view/components/question-pane.ts";
+import type { Ask, Nav, State } from "../src/view/shell/state.ts";
 
 test("the native prompt owns focus and destination cues, not the Pair footer", async (t) => {
 	const h = await harness(t, { seed: false }); h.key("π");
@@ -56,11 +56,13 @@ test("launch starts in Pair; native Chat preserves routing, prompt focus and nat
 	assert.deepEqual(h.errors, []);
 });
 
-test("Pi's π key (⌥P or Alt+P) takes priority over actions; Close plan has a shortcut inside More", async (t) => {
+test("Pi's π key takes priority on the page; Manage has a primary-first row and no action letters", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	h.key("π"); assert.match(h.text(), /\[π\]/); assert.notEqual(h.plan().closed, true);
 	h.key("p"); h.key("\x1bp"); assert.match(h.text(), /\[π\]/, "Alt+P, and ⌥P where it is Alt, opens the π tab too");
-	h.key("p"); h.key("m"); assert.match(h.text(), /Plan actions/); h.key("e"); await h.turn(); await h.pick("Close Plan", true); assert.equal(h.plan().closed, true);
+	h.key("p"); h.key("m"); assert.match(h.text(), /▏ Leave\s+Finish\s+Delete…\s+Cancel/); assert.match(h.text(), /k keys · esc cancels/);
+	h.key("e"); h.key("d"); assert.match(h.text(), /▏ Leave/); assert.notEqual(h.plan().closed, true);
+	h.key("k"); assert.match(h.text(), /move between actions/); h.key(KEY.esc); h.key(KEY.right); assert.match(h.text(), /▏ Finish/); h.key(KEY.enter); await h.turn(); assert.equal(h.plan().closed, true);
 });
 
 test("native tool content has no duplicate Pair expansion controls or body mouse capture", async (t) => {
@@ -223,14 +225,14 @@ test("profile options show the current Work, preserve the native draft and never
 	const h = await harness(t); h.state.editorText = "keep these words"; const original = structuredClone(h.record());
 	await h.command("/pair:options"); assert.match(h.text(), /Selected Work|Current Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults/);
 	const firstScope = h.draw(); h.key(KEY.tab); const nextScope = h.draw(); h.key("\x1b[Z");
-	assert.deepEqual(h.draw(), firstScope); h.key(KEY.right); assert.deepEqual(h.draw(), nextScope, "Right visits the other choice within the Driving row");
-	h.key(KEY.down); assert.match(h.text(), /▌Learning/, "Down skips the remaining Driving choices and visits the next row");
-	h.key(KEY.up); assert.deepEqual(h.draw(), nextScope, "Up remembers the focused choice in the previous row");
-	h.key(KEY.left); assert.deepEqual(h.draw(), firstScope, "Left returns to the first choice without leaving the row"); h.key(KEY.esc);
+	assert.deepEqual(h.draw(), firstScope); h.key(KEY.right); h.key(KEY.left); assert.deepEqual(h.draw(), firstScope, "closed dropdowns ignore horizontal arrows");
+	h.key(KEY.down); assert.deepEqual(h.draw(), nextScope); assert.match(h.text(), /Learning\s+▌ \[/);
+	h.key(KEY.up); assert.deepEqual(h.draw(), firstScope); h.key(KEY.enter); assert.match(h.text(), /Driving\s+▌ \[ .*▴/);
+	h.key(KEY.up); assert.match(h.text(), /▏ ○ You drive/); h.key(KEY.esc); assert.deepEqual(h.draw(), firstScope); h.key(KEY.esc);
 	assert.equal(h.state.editorText, "keep these words"); assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
-	await h.command("/pair:options"); h.key("2"); await h.pick("Before implementation (TDD)");
+	await h.command("/pair:options"); h.key("2"); h.key(KEY.enter); await h.pick("Before implementation (TDD)");
 	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by TDD/);
-	await h.pick("Only when asked", true); assert.equal(h.record().profile.run, "handback"); await h.pick("With changes");
+	h.key(KEY.down); h.key(KEY.enter); await h.pick("Only when asked", true); assert.equal(h.record().profile.run, "handback"); h.key("2"); h.key(KEY.enter); await h.pick("With changes");
 	assert.equal(h.record().profile.run, "handback"); assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "keep these words");
 	h.key(KEY.esc); await h.say("An explicit conceptual request"); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });
@@ -333,8 +335,9 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	assert.match(h.text(), /Cards/, "Cards stays reachable beside the local reader");
 	h.key("r"); assert.match(h.text(), /▌ ✓ a.txt/); assert.doesNotMatch(h.text(), /AFTER 2499/, "r marks and closes without a second keypress");
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.some(([method]) => method === "diff_close"), false);
-	h.key("k"); assert.match(h.text(), /Here/); h.key("\x1b[6~"); assert.match(h.text(), /Close/);
-	h.key("\x1b[5~"); assert.doesNotMatch(h.text(), /Close/);
+	h.key("k"); assert.match(h.text(), /Here/);
+	h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /\bHere\b/); assert.match(h.text(), /▏ Close/, "Close stays pinned while paging");
+	h.key("\x1b[5~"); assert.match(h.text(), /\bHere\b/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -384,14 +387,15 @@ test("an in-flight saved answer cannot be chosen again before it is recorded; a 
 	const answer = { answer: "Yes", typed: false };
 	const ask: Ask = { kind: "ask", saved: true, title: "Question", home: { key: "task:1", label: "Task 1", place: "task" },
 		questions: [{ label: "Q1", question: "Continue?", options: ["Yes", "No"] }], tab: 0, answers: [answer], recorded: [null], done: () => {} };
-	assert.deepEqual(modalOptions(ask), ["Review answers", "Close"], "the pending save is not a second editable answer");
-	ask.answers[0] = null;
-	assert.deepEqual(modalOptions(ask), ["Yes", "No", "Other…", "Review answers", "Close"], "a failed save reopens the choices");
-	ask.answers[0] = answer; ask.recorded![0] = answer;
-	assert.deepEqual(modalOptions(ask), ["Yes", "No", "Other…", "Review answers", "Close"], "the recorded answer can be changed");
-	ask.tab = 1; assert.deepEqual(modalOptions(ask), ["Previous question", "Close"], "nothing new to send");
-	ask.unsent = () => ["Q1"]; assert.deepEqual(modalOptions(ask), ["Send answers", "Previous question", "Close"]);
-	ask.reviewOnly = true; ask.tab = 0; assert.deepEqual(modalOptions(ask), ["Review answers", "Close"], "review-only never edits");
+	const s = { modalSel: 0 } as State, nav = { close() {} } as Nav; let sent = 0; ask.done = () => { sent++; };
+	questionKey(s, nav, ask, KEY.right); assert.equal(s.modalSel, 0, "no editing while saving");
+	chooseQuestion(s, nav, ask, 2); assert.deepEqual(ask.answers[0], answer);
+	ask.answers[0] = null; questionKey(s, nav, ask, KEY.right); assert.equal(s.modalSel, 1, "a failed save can be retried");
+	ask.answers[0] = answer; ask.recorded![0] = answer; chooseQuestion(s, nav, ask, 2); assert.equal(ask.answers[0]?.answer, "No");
+	chooseQuestion(s, nav, ask, s.modalSel); assert.equal(sent, 0, "await persistence before submitting");
+	ask.recorded![0] = ask.answers[0]; chooseQuestion(s, nav, ask, s.modalSel); assert.equal(sent, 0, "no new answers");
+	ask.unsent = () => ["Q1"]; chooseQuestion(s, nav, ask, s.modalSel); assert.equal(sent, 1);
+	ask.reviewOnly = true; s.modalSel = 0; questionKey(s, nav, ask, KEY.right); assert.equal(s.modalSel, 0);
 });
 
 test("failed question saves leave answers open and a useful error, with no unhandled asynchronous rejection", async (t) => {
@@ -403,34 +407,34 @@ test("failed question saves leave answers open and a useful error, with no unhan
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("one Answer walks a task's questions: each pick is kept at once and stays editable, and Send answers sends one message", async (t) => {
+test("one Answer walks a task's questions: each pick is kept at once and stays editable, and Submit answers sends one message", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	const plan = h.plan(), asked = (q: string) => findTask(h.plan(), "1")!.questions.find((item) => item.q === q)!.answer;
 	await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { questions: [...plan.tasks[0].questions, { q: "Which colour?", options: ["Red", "Blue"] }, { q: "Which size?", options: ["Small", "Large"] }] }), plan.revision);
 	h.click("1  First"); assert.match(h.text(), /Question Q\d · 2 to answer/);
 	assert.match(h.text(), /Which colour\?/); assert.match(h.text(), /Review saved answers/);
 	assert.doesNotMatch(h.text(), /Questions & answers|Not answered/);
-	h.key("?"); assert.match(h.text(), /1 ☒ Q1\s+▌?2 ☐ Q\d\s+3 ☐ Q\d\s+Review/);
-	h.key("["); assert.match(h.text(), /✓ saved/, "an earlier answer shows as chosen and can be changed");
-	h.key("]"); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "first answer saved");
+	h.key("?"); assert.match(h.text(), /1 of 3 answered/); assert.match(h.text(), /✓ Q1/); assert.match(h.text(), /▏○ Q2/);
+	h.key(KEY.up); assert.match(h.text(), /● saved/, "an earlier answer stays chosen while navigating");
+	h.key(KEY.down); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "first answer saved");
 	assert.match(h.text(), /Which size\?/);
 	h.key(KEY.esc); assert.match(h.text(), /Question Q\d/); assert.match(h.text(), /Which size\?/); assert.match(h.text(), /Answer question/);
 	assert.equal(h.state.contracts.length, 0, "nothing goes to Pair while a question is open");
 	h.key("?"); assert.match(h.text(), /Which size\?/);
-	h.key(KEY.left); assert.match(h.text(), /✓ Blue/);
+	h.key(KEY.up); assert.match(h.text(), /● Blue/);
 	h.click("Red"); await until(() => asked("Which colour?") === "Red", "changed answer saved");
 	h.click("Large"); await until(() => asked("Which size?") === "Large", "last answer saved");
-	assert.match(h.text(), /→ Red[\s\S]*→ Large/); assert.match(h.text(), /not sent yet/);
-	assert.equal(h.state.contracts.length, 0, "the last answer waits for Send answers");
-	h.state.script = [[]]; h.click("Send answers"); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
+	assert.match(h.text(), /Red[\s\S]*Large/); assert.match(h.text(), /2 answers not submitted yet/);
+	assert.equal(h.state.contracts.length, 0, "the last answer waits for Submit answers");
+	h.state.script = [[]]; h.click("Submit answers", true); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
 	assert.match(h.state.contracts[0], /Answered 2 questions\n\nQ\d Which colour\?\n→ Red\n\nQ\d Which size\?\n→ Large/);
 	h.key("]"); assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /Review outline and brief, then Accept/);
 	assert.doesNotMatch(h.text(), /Question Q\d|Answer question|Questions & answers|not sent/);
-	h.click("Review saved answers"); assert.match(h.text(), /Pair has them/); assert.doesNotMatch(h.text(), /Send answers/);
-	h.key("["); h.key("["); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "sent answer changed");
-	assert.match(h.text(), /Send answers/); h.key(KEY.esc);
-	assert.match(h.text(), /1 answer not sent to Pair yet/); assert.doesNotMatch(h.text(200), /then Accept/, "no Accept while an answer is unsent");
-	h.state.script = [[]]; h.key("?"); h.click("Send answers"); await until(() => h.state.contracts.length === 2, "change request"); await h.turn();
+	h.click("Review saved answers"); assert.match(h.text(), /All submitted/);
+	h.click("✓ Q2"); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "sent answer changed");
+	assert.match(h.text(), /1 answer not submitted yet/); h.key(KEY.esc);
+	assert.match(h.text(), /1 answer not submitted yet/); assert.doesNotMatch(h.text(200), /then Accept/, "no Accept while an answer is unsent");
+	h.state.script = [[]]; h.key("?"); h.click("Submit answers", true); await until(() => h.state.contracts.length === 2, "change request"); await h.turn();
 	assert.match(h.state.contracts[1], /Changed 1 answer\n\nQ\d Which colour\?\n→ Blue \(was: Red\)/);
 	assert.match(h.state.contracts[1], /A changed answer replaces the earlier one/);
 	assert.deepEqual(h.errors, []);

@@ -135,10 +135,10 @@ export function placeList(c: Ctx, nav: Nav, place: Scope): Sheet {
 	const wrapLearning = place === "work" && W(statusText) + W(learningText) + 3 > tableWidth;
 	const statusY = table.lines.length, learningY = wrapLearning ? statusY + 1 : statusY;
 	table.add([` ${statusText}${place === "work" && !wrapLearning ? `  ${learningText}` : ""}`, ...(wrapLearning ? [` ${learningText}`] : []), ""]);
-	table.place(`${place}-status`, statusY, 1, W(statusText), 1, () => nav.modal({ kind: "choice", title: "Status", text: "", anchor: `${place}-status`, selected: statuses.indexOf(status), options: names.map((name, i) => [name, () => { const selected = statuses[i]; if (place === "work" && selected !== "closed") s.workFilter = selected; else if (place === "plan" && selected !== "finished") s.planFilter = selected; delete s.scroll[`${s.place}:list:main`]; }]) }));
+	table.place(`${place}-status`, statusY, 1 + W("Status: "), W(statusText) - W("Status: "), 1, () => nav.modal({ kind: "choice", title: "Status", text: "", anchor: `${place}-status`, selected: statuses.indexOf(status), options: names.map((name, i) => [name, () => { const selected = statuses[i]; if (place === "work" && selected !== "closed") s.workFilter = selected; else if (place === "plan" && selected !== "finished") s.planFilter = selected; delete s.scroll[`${s.place}:list:main`]; }]) }));
 	table.rects.at(-1)!.row = `${place}-filters:${statusY}`; table.rects.at(-1)!.dropdown = true;
 	if (place === "work") {
-		table.place("work-learning", learningY, wrapLearning ? 1 : W(statusText) + 3, W(learningText), 1, () => nav.modal({ kind: "choice", title: "Learning", text: "", anchor: "work-learning", selected: settings.indexOf(learning), options: learningNames.map((name, i) => [name, () => { s.workLearningFilter = settings[i]; delete s.scroll[`${s.place}:list:main`]; }]) }));
+		table.place("work-learning", learningY, (wrapLearning ? 1 : W(statusText) + 3) + W("Learning: "), W(learningText) - W("Learning: "), 1, () => nav.modal({ kind: "choice", title: "Learning", text: "", anchor: "work-learning", selected: settings.indexOf(learning), options: learningNames.map((name, i) => [name, () => { s.workLearningFilter = settings[i]; delete s.scroll[`${s.place}:list:main`]; }]) }));
 		table.rects.at(-1)!.row = `${place}-filters:${learningY}`; table.rects.at(-1)!.dropdown = true;
 	}
 	const states = status === "all" ? [true, false] : [status === "open"];

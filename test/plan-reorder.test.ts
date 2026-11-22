@@ -45,7 +45,7 @@ test("the explicit Plan-level Reorder with Pair action can send a free-form reor
 	const h = await harness(t, { place: "plan" });
 	await h.edit(async (storage) => { await storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }); });
 	const before = h.snapshot();
-	h.key("m"); h.click("Reorder with Pair…", true);
+	h.click("Reorder with Pair…", true);
 	h.state.script = [[call("ui-move", "pair_plan_reorder", { order: ["2", "1"] })], []];
 	h.key("The second belongs first"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("ui-move")?.isError, false, textOf(h.result("ui-move") ?? { content: "No result" }));
@@ -57,11 +57,11 @@ test("Plan placement control inserts a draft before a chosen task without renumb
 	const h = await harness(t, { place: "plan" });
 	await h.edit(async (storage) => { await storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }); });
 	const before = h.snapshot();
-	h.key("m"); h.click("Place new task…"); h.click("Before 2 · Second");
+	h.click("Place new task…"); h.click("Before 2 · Second");
 	h.state.script = [[call("placed", "pair_add_tasks", { tasks: [{ name: "Middle", questions: [{ q: "Which path?", options: ["A", "B"] }] }], before: "2" })], []];
 	h.key("Add a middle draft"); h.key(KEY.enter);
 	await until(() => h.text().includes("? questions"), "shared placement disclosure"); h.key("?");
-	assert.match(h.text(), /before task 2/); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
+	assert.match(h.text(), /before task 2/); h.key(KEY.right); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("placed")?.isError, false, h.text()); assert.deepEqual(ids(h), ["1", "3", "2"]);
 	assert.equal(approved(h.plan().tasks[1]), false); assert.deepEqual(h.snapshot().works, before.works);
 	for (const task of before.plans[h.planId].tasks) assert.deepEqual(h.plan().tasks.find((item) => item.id === task.id), task);
@@ -77,7 +77,7 @@ test("Work follows moved order, warns before deliberate skip-ahead, and never co
 	await h.pick("1  First");
 	const calls = h.state.contracts.length; h.click("Start task", true);
 	assert.match(h.text(), /Start task 1 out of order/); assert.match(h.text(), /2 · Second/);
-	h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, calls);
+	h.key(KEY.esc); await h.turn(); assert.equal(h.state.contracts.length, calls);
 	assert.equal(h.plan().tasks.find((task) => task.id === "2")?.done, undefined);
 	h.state.script = [[]]; h.click("Start task", true); h.click("Start out of order"); await h.turn();
 	assert.equal(h.state.contracts.length, calls + 1);

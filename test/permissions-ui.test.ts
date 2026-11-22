@@ -165,9 +165,9 @@ test("opt-in double press and editable Always retain their input guards", async 
 	now += ARM_MS; single.handleInput(KEY.tab); assert.match(single.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /conflicting key/);
 	single.handleInput("y"); assert.equal(answers.length, 3); assert.equal(answers.at(-1)?.kind, "yes");
 	const mouse = new PermissionPrompt(request(), h.screen, h.theme, (answer) => answers.push(answer), () => now);
-	now += ARM_MS; const rows = mouse.renderContent(100, 24).map(stripVTControlCharacters), row = rows.findIndex((line) => /s Yes for this task\s*│/.test(line));
-	assert.ok(row >= 0);
-	mouse.handleMouse({ type: "click", button: "left", x: 3, y: row, screenX: 3, screenY: row, width: 100, height: 24, shift: false, alt: false, ctrl: false });
+	now += ARM_MS; const rows = mouse.renderContent(100, 24).map(stripVTControlCharacters), row = rows.findIndex((line) => line.includes("○ s Yes for this task"));
+	assert.ok(row >= 0); const x = rows[row].indexOf("s Yes for this task");
+	mouse.handleMouse({ type: "click", button: "left", x, y: row, screenX: x, screenY: row, width: 100, height: 24, shift: false, alt: false, ctrl: false });
 	assert.deepEqual(answers.at(-1), { kind: "scope" });
 	const directional = new PermissionPrompt({ ...request(), checks: [{ ...request().checks[0], surface: "external_directory_read" }], options: { doublePressToConfirm: false } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	directional.renderContent(100, 24); now += ARM_MS; directional.handleInput("b");
@@ -330,7 +330,7 @@ test("queued asks get their own arm and timeout; input stops the timer, and expi
 
 test("Options edits real session policy; sequential rule inputs preserve the draft, and filtered rules can be removed", async (t) => {
 	const h = await harness(t); await h.command("/pair:options"); h.key("3"); h.text();
-	h.click("This session", true); h.draw(); h.click("Off", true);
+	h.key(KEY.enter); h.click("This session", true); h.key(KEY.down); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter); h.click("Off", true); h.draw();
 	h.state.editorText = "keep my draft"; h.click("Add rule");
 	await until(() => h.dialogText().includes("tool/surface")); h.key("bash"); h.key(KEY.enter);
 	await until(() => h.dialogText().includes("pattern (*")); h.key("printf *"); h.key(KEY.enter); await h.turn();

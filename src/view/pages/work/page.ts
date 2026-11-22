@@ -11,7 +11,8 @@ import { workHeading } from "./preview.ts";
 import { actualShell, isPresentation, presentWork, presentedPlan, presentedRecord } from "../../shell/presentation.ts";
 import { taskView, type Step } from "../../components/task-layout.ts";
 import { taskFooter } from "../learning/page.ts";
-import { setting } from "../settings/profile.ts";
+import { pickSetting } from "../settings/profile.ts";
+import { manageMenu } from "../../components/dialog.ts";
 import { placeList } from "../../components/library.ts";
 import { cardsView, workCardsOf } from "./cards.ts";
 import { mountActivity } from "../../conversation/activity.ts";
@@ -196,7 +197,7 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 		for (const item of draft.tasks) {
 			const focus = s.routeFocus?.[item.taskId] ?? item.focus;
 			card.add([""]);
-			setting(inner, card, column > 4 ? fitTo(safeText(title(item.taskId)), column - 4).trimEnd() : title(item.taskId), `route:${item.taskId}`, ["Learn", "Build"], focus === "learn" ? 0 : 1, (i) => { s.routeFocus = { ...s.routeFocus, [item.taskId]: i ? "build" : "learn" }; }, undefined, undefined, column);
+			pickSetting(inner, card, column > 4 ? fitTo(safeText(title(item.taskId)), column - 4).trimEnd() : title(item.taskId), `route:${item.taskId}`, ["Learn", "Build"], focus === "learn" ? 0 : 1, (i) => { s.routeFocus = { ...s.routeFocus, [item.taskId]: i ? "build" : "learn" }; }, undefined, undefined, column);
 			if (focus === "build") say("   Made for you; no learning path unless you ask.");
 			else if (!item.targets.length) say("   Teaching and practice; no coding target required.");
 			else bullets(item.targets.map(piece), 4, "muted");
@@ -221,14 +222,8 @@ function preview(c: Ctx, nav: Nav, task: ReturnType<Ctx["shell"]["load"]>["tasks
 export function manage(c: Ctx, nav: Nav) {
 	const entry = subjectOf(c)!, shell = actualShell(c.shell), busy = workBusy({ ...c, shell });
 	const record = presentedRecord(c.shell, c.ctx.cwd, entry.id), plan = entry.planId ? presentedPlan(c.shell, c.ctx.cwd, entry.planId) : undefined;
-	const actions: [string, string][] = [];
-	if (!foreignWork(c) && shell.subject === entry.id) actions.push(["Leave", "Leave"]);
-	actions.push(entry.status === "finished" ? ["Reopen", "Reopen work"] : [openTaskWarning(record, plan) ? "Finish…" : "Finish", "Finish Work"], ["Delete…", "Delete work"]);
-	if (entry.status === "paused") actions.push(["Resume Work", "Resume work"]);
-	if (entry.planId) actions.push(["Detach Plan", "Detach plan"]);
-	nav.modal({ kind: "choice", title: "Manage Work", layout: "actions", disabled: busy ? actions.map(([label]) => label) : [],
-		text: busy ? "Finish or stop the model before changing this Work." : `Manage ${entry.title}. Leaving keeps the Work saved.`,
-		options: [...actions.map(([label, action]): [string, () => unknown] => [label, () => nav.work(action)]), ["Cancel", () => {}]] });
+	nav.modal(manageMenu("Work", entry.title, !foreignWork(c) && shell.subject === entry.id, busy, entry.status === "finished", !!openTaskWarning(record, plan),
+		(action) => nav.work(({ Leave: "Leave", Finish: "Finish Work", Reopen: "Reopen work", Delete: "Delete work" })[action])));
 }
 export function workPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) return placeList(c, nav, "work");

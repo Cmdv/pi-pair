@@ -235,26 +235,26 @@ test("cancelling task drafting keeps the recorded answer but not an unsubmitted 
 test("pre-task clarifications stay actionable with folded discussion and partial tasks, without unlocking task answers", async (t) => {
 	const h = await harness(t, { seed: false });
 	h.click("New plan"); for (const ch of "Clarify plan") h.key(ch); h.key(KEY.tab); for (const ch of "Choose direction") h.key(ch);
+	const block = h.block("release", [call("clarify", "pair_ask", { questions: [{ label: "Direction", question: "Which direction first?", options: ["Left", "Right"] }] })]);
 	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["Chosen task"] })],
-		[call("draft", "pair_plan_write", { kind: "task", id: "1", text: "A partial draft", questions: [{ q: "Which saved answer?", options: ["A", "B"] }] })],
-		[call("clarify", "pair_ask", { questions: [{ label: "Direction", question: "Which direction first?", options: ["Left", "Right"] }] })],
+		[call("draft", "pair_plan_write", { kind: "task", id: "1", text: "A partial draft", questions: [{ q: "Which saved answer?", options: ["A", "B"] }] })], block.step,
 		[call("after-answer", "pair_plan_write", { kind: "task", id: "1", text: "Completed after clarification" })]];
 	h.key(KEY.enter); await h.turn(); h.click("Keep current session");
-	await until(() => h.nativeDock().includes("? questions"), "pre-task question");
-	assert.match(h.text(), /Which direction first\?/);
-	h.key(KEY.esc); assert.match(h.text(), /Clarification waiting[\s\S]*Answer clarification/);
-	assert.match(h.text(), /Which direction first\?/); assert.doesNotMatch(h.text(), /Answer questions|Approve/);
-	h.click("1  Chosen task"); assert.match(h.text(), /Browse this draft now|Clarification waiting/);
-	assert.match(h.text(), /Answer clarification/); assert.doesNotMatch(h.text(), /Answer questions|Approve/);
-	h.key(KEY.esc); assert.match(h.text(), /Clarification waiting[\s\S]*Answer clarification/);
-	h.click("Answer clarification"); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
+	await block.entered;
+	try {
+		h.click("1  Chosen task"); assert.match(h.text(), /Browse this draft now|A partial draft/); assert.doesNotMatch(h.text(), /Answer questions|Approve/);
+		h.key("k"); block.release(); await until(() => h.nativeDock().includes("? questions"), "pre-task question");
+		assert.match(h.text(), /Everywhere/); assert.equal(h.result("clarify"), undefined);
+		h.key(KEY.esc); assert.match(h.text(), /Which direction first\?/); assert.match(h.text(), /0 of 1 answered/);
+		h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
+	} finally { block.release(); await h.session.abort(); }
 	assert.equal(h.result("clarify")?.isError, false); assert.equal(h.result("after-answer")?.isError, false);
 	assert.equal(Object.values(h.snapshot().plans).find((plan) => plan.title === "Clarify plan")!.initialOutline, "drafting");
 	assert.equal(Object.values(h.snapshot().plans).find((plan) => plan.title === "Clarify plan")!.tasks[0].questions[0].answer, undefined);
 	assert.deepEqual(h.errors, []);
 });
 
-test("closing a live question keeps selections local, and skipping sends no answer or agreement", async (t) => {
+test("live picks stay local until submitted, and Cancel sends no answer or agreement", async (t) => {
 	const h = await harness(t, { seed: false });
 	h.click("New plan"); for (const ch of "Local plan") h.key(ch); h.key(KEY.tab); for (const ch of "Plan decision") h.key(ch);
 	h.state.script = [[call("local", "pair_ask", { questions: [
@@ -263,12 +263,9 @@ test("closing a live question keeps selections local, and skipping sends no answ
 	] })], [{ type: "text", text: "The skipped question grants no decision." }]];
 	h.key(KEY.enter); await h.turn(); h.click("Keep current session");
 	await until(() => h.nativeDock().includes("? questions"), "live question");
-	h.click("Small"); assert.match(h.text(), /Local until Send answers/);
+	h.click("Small"); assert.match(h.text(), /1 of 2 answered/); assert.match(h.text(), /When\?/);
 	assert.equal(h.result("local"), undefined, "a local choice is not a submitted set");
-	h.key(KEY.esc); assert.match(h.text(), /Clarification waiting[\s\S]*Answer clarification/);
-	h.click("Answer clarification"); assert.match(h.text(), /Local until Send answers/);
-	assert.equal(h.result("local"), undefined);
-	h.click("Skip questions"); await h.turn();
+	h.click("Cancel", true); await h.turn();
 	const plan = Object.values(h.snapshot().plans).find((item) => item.title === "Local plan")!;
 	assert.deepEqual(plan.tasks, []); assert.equal(plan.initialOutline, "drafting");
 	assert.deepEqual(h.result("local")?.details.answers, [null, null], "skipping discards the partial local selection");

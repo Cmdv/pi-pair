@@ -23,23 +23,23 @@ export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[]
 	return { ...area, count: rows.length, get lines() { return made ??= rows.map(copy); } };
 }
 export type Filter = { query: string; typing: boolean };
-/** Plan task questions save each answer individually and stay editable; Send answers tells Pair. Live pair_ask selections remain local until Send answers. */
-export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
+/** Plan task questions save each answer individually and stay editable; Submit answers tells Pair. Live choices are local until submission. */
+export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; input?: Editor; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
 	/** Saved Plan questions, including previously recorded answers. A review-only dialog never writes. */
 	saved?: true; recorded?: Answers; reviewOnly?: true; save?: (index: number, answer: NonNullable<Answers[number]>) => void;
-	/** Saved Plan questions: ids answered or changed since Pair last saw them; Send answers is offered only for these. */ unsent?: () => readonly string[] };
+	/** Saved Plan questions: ids answered or changed since Pair last saw them; Submit answers is offered only for these. */ unsent?: () => readonly string[] };
 export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number; rowSel?: Record<string, string> };
 export type Modal = (Ask
 	| OptionsModal
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
-	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; toolError?: string; layout?: "actions"; secondary?: number; disabled?: string[]; keys?: Record<string, string>; options: [string, () => unknown][]; close?: () => void; anchor?: string; selected?: number }
+	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; toolError?: string; disabled?: string[]; options: [string, () => unknown][]; close?: () => void; anchor?: string; selected?: number }
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
 	| { kind: "projects"; title: string; items: import("../../core/storage/global/catalog.ts").GlobalProject[]; current?: string; tab: "choose" | "manage"; filter: Filter; top: number; rows: number; done: (id: string) => unknown; manage: (project: import("../../core/storage/global/catalog.ts").GlobalProject) => unknown }
-	| { kind: "form"; name: Editor; goal: Editor; field: 0 | 1 | 2; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }
-	| { kind: "keys"; here: [string, string][] }) & { returnOptions?: OptionsModal; rowSel?: Record<string, string>; controlsRect?: Rect[] };
+	| { kind: "form"; name: Editor; goal: Editor; field: 0 | 1 | 2 | 3; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }
+	| { kind: "keys"; here: [string, string][] }) & { help?: boolean; returnOptions?: OptionsModal; rowSel?: Record<string, string>; controlsRect?: Rect[] };
 export type State = {
 	/** Browsed identities never replace Shell.subject or its captured requests. */
 	routes?: { plan?: Extract<Route, { kind: "plan" }>; work?: Extract<Route, { kind: "work" }> };
@@ -65,7 +65,7 @@ export type State = {
 	/** Selected handback, separate from its disposable preview controller. */ changesSelected?: string;
 	/** Present a new handback once without moving keyboard focus. */ changesSeen?: string;
 	/** The handback whose description is expanded; its files stay visible either way. */ changesDescription?: string;
-	/** Plan task answers saved since Pair last folded answers into the task (`plan:task` → question id → the answer Pair last saw, null when new). Send answers lists them all. */ answered?: Record<string, Record<string, string | null>>;
+	/** Plan task answers saved since Pair last folded answers into the task (`plan:task` → question id → the answer Pair last saw, null when new). Submit answers lists them all. */ answered?: Record<string, Record<string, string | null>>;
 	/** A Plan's and its tasks' conversation opened or folded with ] (until chosen, open once something was said), until Pair is left or reloaded. */ planChat?: boolean;
 	/** Each panel's last place (`place|lane|scroll` → rect id): arrows moving back into a panel return there. */ panelSel?: Record<string, string>;
 	/** Each index page's last choice within a logical filter row. */ rowSel?: Partial<Record<Place, Record<string, string>>>;
@@ -94,9 +94,9 @@ export type State = {
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
 };
-export type Ctx = { redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
+export type Ctx = { openDropdown?: string; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type Nav = {
-	go(place: Place): void; visit(place: Place): void; back(): void; returnReply(): void; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
+	go(place: Place): void; visit(place: Place): void; back(): void; returnReply(): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;

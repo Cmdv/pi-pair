@@ -13,7 +13,7 @@ test("model questions open without ?, accept keys from the composer and preserve
 		await until(() => h.nativeDock().includes("? questions"));
 		assert.match(h.text(), /Which task direction\?/);
 		assert.equal(h.state.editorText, "keep this unsent draft");
-		h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter);
+		h.key(KEY.right); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter);
 		await running; await h.turn();
 		assert.match(JSON.stringify(h.result("question")), /Right/);
 		assert.equal(h.state.editorText, "keep this unsent draft");
@@ -29,13 +29,13 @@ test("model questions open without ?, accept keys from the composer and preserve
 		assert.match(h.text(), /Pair question/);
 		assert.equal(h.draw().join("\n").split("Pair question").length - 1, 1, "the dialog title is not repeated inside it");
 		assert.equal(h.draw().join("\n").split(pendingQuestion).length - 1, 1, "the automatic dialog hides its pending chat copy");
-		h.key(KEY.enter); h.key(KEY.enter); await explained; await h.turn();
+		h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter); await explained; await h.turn();
 	} finally { await h.session.abort(); await explained; }
 	// A new question-first turn can auto-open despite the previous turn's explanation.
 	h.state.script = [[call("fresh-question", "pair_ask", { questions: [{ label: "Fresh", question: "Which direction now?", options: ["Left", "Right"] }] })]]; const again = h.session.prompt("A new question first");
 	try {
 		await until(() => h.nativeDock().includes("? questions")); assert.match(h.text(), /Pair question/);
-		h.key(KEY.enter); h.key(KEY.enter); await again; await h.turn();
+		h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter); await again; await h.turn();
 	} finally { await h.session.abort(); await again; }
 	assert.deepEqual(h.errors, []);
 });
@@ -47,7 +47,7 @@ test("automatic questions wait for an existing modal instead of replacing it", a
 		await until(() => h.nativeDock().includes("? questions"));
 		assert.match(h.text(), /Everywhere/); assert.doesNotMatch(h.text(), /Pair question/);
 		h.key(KEY.esc); assert.match(h.text(), /Pair question[\s\S]*Which task direction\?/);
-		h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+		h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
 	} finally { await h.session.abort(); await running; }
 	assert.deepEqual(h.errors, []);
 });

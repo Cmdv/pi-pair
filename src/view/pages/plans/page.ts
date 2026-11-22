@@ -1,6 +1,7 @@
 /** Plan's list, task cards, and the task's text beside its conversation. */
 import { approved, changedSinceApproval, findTask, initialOutlineReady, openQuestions, paragraphs, stateOf, workable, type Plan, type Task } from "../../../core/plans/plan.ts";
-import { entries, planTalk as savedPlanTalk } from "../../../app/workspace/queries.ts";
+import { planImpact } from "../../../app/workspace-runtime.ts";
+import { entries, snapshot, planTalk as savedPlanTalk } from "../../../app/workspace/queries.ts";
 import type { Said } from "../../../app/conversation.ts";
 import { unreadKey } from "../../../app/requests/routing.ts";
 import { W, fitTo, spread, wrap, safeText, type Status } from "../../theme/paint.ts";
@@ -11,6 +12,7 @@ import { truncateToWidth } from "@earendil-works/pi-tui";
 import { openTalk, talkRail, talkToggle } from "../../components/task-layout.ts";
 import { scrollKey } from "../../shell/navigation.ts";
 import { paletteFor } from "../../theme/palette.ts";
+import { manageMenu } from "../../components/dialog.ts";
 import { workBusy } from "../work/page.ts";
 import { liveActivity, mountActivity, openActivityError, planTaskActivity } from "../../conversation/activity.ts";
 import type { PlanningNotice } from "../../../app/plans/recovery.ts";
@@ -69,7 +71,7 @@ function planClarification(c: Ctx, nav: Nav, sheet: Sheet, width: number): void 
 	sheet.add(["", section({ ...c, w: width }, "Clarification waiting", "Answer before the outline continues"),
 		...wrap(c.p.fg("text", safeText(q.question)), width - 4).map((line) => `  ${line}`)]);
 	chips({ ...c, w: width }, sheet, ["Answer clarification"], () => nav.modal(ask), { id: "clarification", keys: { "Answer clarification": "?" }, plain: true });
-	sheet.add(wrap(c.p.fg("dim", "Selections stay local until Send answers. Closing or skipping makes no decision."), width - 4).map((line) => `  ${line}`));
+	sheet.add(wrap(c.p.fg("dim", "Selections stay local until Submit answers. Cancel skips the questions."), width - 4).map((line) => `  ${line}`));
 }
 
 export function taskStatus(c: Ctx, task: Task, outlining = false): Status {
@@ -144,25 +146,29 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		shell.dispatch(ctx, `Reorder Plan tasks as explicitly requested; preserve IDs, content, approval and Work context:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "reorder" }, `Reorder tasks · ${text}`);
 	});
 	const canAdd = !outlining && (owner?.kind === "plan" && owner.id === entry.id || owner?.kind === "work" && owner.planId === entry.id);
-	const more = () => {
-		const options: [string, () => unknown][] = [["View plan file", () => nav.work("Show plan file")]];
-		// Closed additions require an explicit disclosure before the guarded draft commit.
-		if (plan.closed && canAdd) options.push(["Add task", () => addTask()]);
-		if (canAdd && plan.tasks.length) options.push(["Place new task…", placeTask]);
-		if (canReorder) options.push(["Reorder with Pair…", askReorder]);
-		if (!plan.closed && !busy) options.push(["Close plan", () => nav.work("Close plan")]);
-		if (!busy) options.push(["Delete plan", () => nav.work("Delete plan")]);
-		nav.modal({ kind: "choice", title: "Plan actions", text: "", options, keys: { "View plan file": "v", "Add task": "a", "Place new task…": "p", "Reorder with Pair…": "r", "Close plan": "e", "Delete plan": "d" } });
+	const manage = () => {
+		const { cwd } = ctx, generation = shell.generation, sessionItem = shell.subject, state = snapshot(cwd)!, token = { planId: entry.id, revision: plan.revision };
+		const impact = planImpact(state, entry.id), linked = Object.values(state.works).filter((work) => work.planId === entry.id);
+		const detail = [entry.title, ...(linked.length ? ["Linked Works:", ...linked.map((work) => `${work.title} (${work.status === "open" ? "open · active" : work.status}, ${work.id})`), "Finishing changes only the Plan. Linked Works can continue eligible implementation without reopening it."] : [])].join("\n");
+		nav.modal(manageMenu("Plan", detail, own, busy, !!plan.closed, false, (action) => {
+			if (ctx.cwd !== cwd || shell.generation !== generation || shell.subject !== sessionItem || subjectOf(c)?.id !== entry.id) throw new Error("Session or displayed Plan changed. Open Manage Plan again.");
+			shell.requireIdle(ctx);
+			if (action === "Leave" || action === "Delete") return nav.work(action === "Leave" ? action : "Delete plan");
+			return shell.runtime(cwd).closePlan(token, action === "Finish", impact);
+		}));
 	};
+	// Keep editing tools reachable without mixing them into lifecycle management.
+	chips(left, sheet, ["View plan file", ...(canAdd && plan.tasks.length ? ["Place new task…"] : []), ...(canReorder ? ["Reorder with Pair…"] : [])],
+		(label) => label === "View plan file" ? nav.work("Show plan file") : label === "Place new task…" ? placeTask() : askReorder(), { noKeys: true });
 	const labels = [
-		...(!busy ? plan.closed ? ["Reopen plan"] : workable(plan) ? [create] : [] : []),
+		...(!busy && !plan.closed && workable(plan) ? [create] : []),
 		...(!plan.closed && !ownsView(c) && !busy ? ["Edit plan"] : []),
-		...(!plan.closed && canAdd ? ["Add task"] : []),
+		...(canAdd ? ["Add task"] : []),
 		...(canReorder ? ["Reorder tasks"] : []),
-		"More…", "Back",
+		"Manage Plan", "Back",
 	];
-	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "More…" ? more() : label === "Add task" ? addTask() : label === "Reorder tasks" ? reorder() : nav.work(label),
-		{ keys: { [create]: "c", "Edit plan": "e", "Add task": "a", "Reorder tasks": "o", "Reopen plan": "r", Back: "b", "More…": "m" }, plain: true });
+	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "Manage Plan" ? manage() : label === "Add task" ? addTask() : label === "Reorder tasks" ? reorder() : nav.work(label),
+		{ keys: { [create]: "c", "Edit plan": "e", "Add task": "a", "Reorder tasks": "o", Back: "b", "Manage Plan": "m" }, plain: true });
 	if (own || reply) attachTalk(reply ? savedPlanConversation(c, entry.id) : c, nav, sheet, "plan", lw, w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, EMPTY(entry));
 	mountActivity(c, sheet, nav);
 	return sheet;
@@ -213,7 +219,7 @@ function attachTalk(c: Ctx, nav: Nav, sheet: Sheet, key: string, left: number, o
 	sheet.rects.push({ ...toggle.rect, y });
 }
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
-/** Ids of this task's answers saved since Pair last saw them; they wait for Send answers. */
+/** Ids of this task's answers saved since Pair last saw them; they wait for Submit answers. */
 const unsentAnswers = (c: Ctx, task: Task) => ownsView(c) ? Object.keys(c.s.answered?.[`${c.shell.subject}:${task.id}`] ?? {}) : [];
 const ownTaskQueue = (c: Ctx, task: Task) => c.shell.queue.items.filter((item) => ownsView(c) && item.task === task.id && item.home.subject === c.shell.subject).length;
 /** The next decision sits immediately under the task title, not in a detached bottom dock.
@@ -235,19 +241,19 @@ function taskQuestionCue(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, 
 			if (!ask) return nav.answer();
 			ask.tab = liveIndex; nav.modal(ask);
 		},
-			{ id: "task-question", keys: { "Answer question": "?" }, bordered: false, focusable: true });
+			{ id: "task-question", keys: { "Answer question": "?" }, focusable: true });
 		const y = sheet.sticky.length;
 		sheet.sticky.push(...action.lines);
 		sheet.stickyRects.push(...action.rects.map((rect) => ({ ...rect, y: rect.y + y })));
 	}
 }
-/** Every question is answered, but some answers wait for Send answers: say so where the question was, with the way to send them. */
+/** Every question is answered, but some answers wait for Submit answers: say so where the question was, with the way to send them. */
 function unsentCue(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, eligible: boolean) {
 	const unsent = unsentAnswers(c, task).length;
 	if (!unsent || !eligible || ownTaskQueue(c, task)) return;
-	sheet.sticky.push(` ${c.p.bold(c.p.fg("warning", `${unsent} answer${unsent === 1 ? "" : "s"} not sent to Pair yet`))}`);
+	sheet.sticky.push(` ${c.p.bold(c.p.fg("warning", `${unsent} answer${unsent === 1 ? "" : "s"} not submitted yet`))}`);
 	const action = new Sheet(), y = sheet.sticky.length;
-	chips({ ...c, w }, action, ["Review and send"], () => nav.answer(undefined, "review"), { id: "task-question", keys: { "Review and send": "?" }, bordered: false, focusable: true });
+	chips({ ...c, w }, action, ["Review answers"], () => nav.answer(undefined, "review"), { id: "task-question", keys: { "Review answers": "?" }, focusable: true });
 	sheet.sticky.push(...action.lines);
 	sheet.stickyRects.push(...action.rects.map((rect) => ({ ...rect, y: rect.y + y })));
 }
@@ -343,7 +349,7 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const references = ([ ["Research", task.research] ] as const).filter(([, text]) => text?.trim());
 	if (references.length) chips({ ...c, w: lw }, sheet, references.map(([title]) => title), (title) => {
 		const text = references.find(([label]) => label === title)?.[1];
-		if (text) nav.modal({ kind: "choice", title, text, reading: true, options: [["Close", () => {}]], keys: { Close: "esc" } });
+		if (text) nav.modal({ kind: "choice", title, text, reading: true, options: [["Close", () => {}]] });
 	}, { id: "reference", keys: { Research: "r" }, plain: true, focusable: true });
 	if (task.brief?.trim()) sheet.add([section({ ...c, w: lw }, "Implementation brief", readOnly || plan.closed ? "Saved brief" : "Review before Accept"), "",
 		...paragraphs(task.brief).flatMap((para) => [...wrap(p.fg("text", safeText(para)), lw - 4).map((line) => `  ${line}`), ""])]);

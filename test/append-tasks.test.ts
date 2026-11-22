@@ -35,7 +35,7 @@ for (const denial of ["deny", "cancel", "abort"] as const) test(`${denial} ends 
 	const running = e.begin("chat", [[call("append", "pair_add_tasks", payload())], [call("retry", "pair_add_tasks", payload()), call("rewrite", "pair_plan_write", { kind: "tasks", names: ["Bypass"] }), call("source", "write", { path: "a.txt", content: "no\n" })], []]);
 	await until(() => h.text().includes("? questions"));
 	if (denial === "deny") await e.confirm(false);
-	else if (denial === "cancel") { h.key("?"); h.key(KEY.esc); assert.deepEqual(h.snapshot(), before); h.key("?"); h.click("Skip questions", true); }
+	else if (denial === "cancel") { h.key("?"); h.key(KEY.esc); assert.deepEqual(h.snapshot(), before); }
 	else await h.session.abort();
 	await running; await h.turn(); assert.deepEqual(h.snapshot(), before); assert.equal(h.read("a.txt"), "before\n");
 	for (const id of ["retry", "rewrite", "source"]) if (h.result(id)) assert.equal(h.result(id).isError, true);
@@ -105,12 +105,13 @@ test("another Plan browses passively; only an explicit new session replaces the 
 
 test("closed unused Plan Add task asks before reopening only the Plan; cancellation saves nothing", async (t) => {
 	const h = await harness(t, { place: "plan" }); await h.edit((s) => s.setPlanClosed(planToken(h.snapshot().plans[h.planId]), true));
-	const before = h.snapshot(); h.key("m"); h.click("Add task", true);
+	const before = h.snapshot(); h.click("Add task", true);
 	h.state.script = [[call("declined", "pair_add_tasks", { tasks: [{ name: "Later" }] })], []]; h.key("Request a later draft"); h.key(KEY.enter);
-	await until(() => h.text().includes("? questions"), "closed Plan disclosure"); h.key("?"); assert.match(h.text(), /No linked Work is affected/); assert.match(h.text(), /This reopens only the closed/); assert.match(h.text(), /Plan; no Work reopens/);
-	h.key(KEY.enter); h.key(KEY.enter); await h.turn(); assert.equal(h.result("declined")?.isError, true); assert.deepEqual(h.snapshot(), before);
-	h.key("m"); h.click("Add task", true); h.state.script = [[call("saved", "pair_add_tasks", { tasks: [{ name: "Later" }] })], []]; h.key("Request a later draft"); h.key(KEY.enter);
-	await until(() => h.text().includes("? questions"), "fresh closed Plan disclosure"); h.key("?"); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
+	await until(() => h.text().includes("? questions"), "closed Plan disclosure"); h.key("?"); const detail = h.text().split("\n").map((line) => line.split("│")[2]?.trim()).filter(Boolean).join(" ");
+	assert.match(detail, /No linked Work is affected/); assert.match(detail, /This reopens only the closed Plan; no Work reopens/);
+	h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter); await h.turn(); assert.equal(h.result("declined")?.isError, true); assert.deepEqual(h.snapshot(), before);
+	h.click("Add task", true); h.state.script = [[call("saved", "pair_add_tasks", { tasks: [{ name: "Later" }] })], []]; h.key("Request a later draft"); h.key(KEY.enter);
+	await until(() => h.text().includes("? questions"), "fresh closed Plan disclosure"); h.key("?"); h.key(KEY.right); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
 	assert.ok(h.result("saved")); assert.notEqual(h.result("saved")?.isError, true); assert.equal(h.plan().tasks.length, 3); assert.notEqual(h.plan().closed, true); assert.equal(!!approved(h.plan().tasks[2]), false); assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);
 });
 
@@ -118,7 +119,7 @@ test("used Plan owner adds a draft and Accepts it without changing the linked Wo
 	const h = await harness(t, { place: "plan" }); await h.edit((s) => s.createWork({ title: "Linked", plan: planToken(s.inspect()!.plans[h.planId]) }));
 	const before = h.snapshot(), earlier = before.plans[h.planId].tasks; h.click("Add task", true);
 	h.state.script = [[call("used-draft", "pair_add_tasks", { tasks: [added] })], []]; h.key("Add the third outcome"); h.key(KEY.enter);
-	await until(() => h.text().includes("? questions"), "one linked Work disclosure"); h.key("?"); assert.match(h.text(), /Linked.*open/); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
+	await until(() => h.text().includes("? questions"), "one linked Work disclosure"); h.key("?"); assert.match(h.text(), /Linked.*open/); h.key(KEY.right); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
 	assert.notEqual(h.result("used-draft")?.isError, true); assert.deepEqual(h.plan().tasks.slice(0, 2), earlier); assert.equal(!!approved(h.plan().tasks[2]), false); assert.deepEqual(h.snapshot().works, before.works);
 	h.click("3  Third", true); const calls = h.state.contracts.length; h.key("a"); await until(() => approved(h.plan().tasks[2]), "shared draft accepted");
 	assert.equal(h.state.contracts.length, calls); assert.deepEqual(h.snapshot().works, before.works); assert.deepEqual(h.errors, []);
@@ -129,7 +130,7 @@ test("unused Plan Add task saves questions, waits for brief and Accept, then per
 	h.click("Add task", true); h.state.script = [[call("draft", "pair_add_tasks", { tasks: [{ name: "Third", questions: [{ q: "Which outcome?", options: ["One", "Two"] }] }] })], []]; h.key("Add a third draft"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("draft")?.isError, false); assert.equal(approved(h.plan().tasks[2]), false); assert.equal(h.plan().tasks[2].questions.length, 1); assert.deepEqual(h.plan().tasks.slice(0, 2), before.tasks);
 	assert.equal(h.snapshot().works && Object.keys(h.snapshot().works).length, 0); assert.doesNotMatch(h.text(), /┆\s+Create new work/);
-	h.click("3  Third", true); h.state.script = [[]]; h.key("?"); h.click("One"); await until(() => h.plan().tasks[2].questions[0].answer === "One", "recorded draft answer"); h.click("Send answers"); await h.turn();
+	h.click("3  Third", true); h.state.script = [[]]; h.key("?"); h.click("One"); await until(() => h.plan().tasks[2].questions[0].answer === "One", "recorded draft answer"); h.click("Submit answers", true); await h.turn();
 	await h.say("Prepare this draft", [call("prepared", "pair_plan_write", { kind: "task", id: "3", text: "Third outcome is visible.", brief: "Done when: third outcome works. Start from: a.txt. Checks: test the outcome." })], []);
 	assert.equal(h.result("prepared")?.isError, false); assert.equal(approved(h.plan().tasks[2]), false); const count = h.state.contracts.length;
 	h.key("a"); await until(() => approved(h.plan().tasks[2]), "draft accepted"); assert.equal(h.state.contracts.length, count); assert.deepEqual(h.snapshot().works, {});

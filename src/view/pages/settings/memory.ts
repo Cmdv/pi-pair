@@ -14,7 +14,7 @@ export function showMemory(c: Ctx, nav: Nav, store = new LearningMemory()) {
 	const read = async (label: string) => { check(); const value = await c.permissions.readInput(c.ctx, label); check(); return value; };
 	const choice = (title: string, text: string, options: Action[]) => { check(); nav.modal({ kind: "choice", title, text, options }); };
 	const refresh = () => showMemory(c, nav, store);
-	const confirm = (title: string, text: string, action: () => unknown, back = refresh) => choice(title, text, [["Cancel", back], ["Confirm", action]]);
+	const confirm = (verb: string, title: string, text: string, action: () => unknown, back = refresh) => choice(title, text, [[verb, action], ["Cancel", back]]);
 	const update = async (action: () => unknown) => { await action(); refresh(); };
 	const snapshot = store.snapshot();
 
@@ -28,7 +28,7 @@ export function showMemory(c: Ctx, nav: Nav, store = new LearningMemory()) {
 		const path = await read("Export learning memory · absolute NEW backup file path; Escape cancels");
 		if (!path?.trim()) return refresh();
 		const count = memoryExportObservations(snapshot, project).length;
-		confirm("Export learning memory", `${project ? `Current project: ${projectLabel(project)}` : "All learning memory"}\n${count} observations → ${path.trim()}\nThe private JSON file contains original project names/identities and opaque evidence provenance, not Work transcripts, project paths, local links or preferences. Existing files are never overwritten. You control this additional copy.`, () => update(() => store.export(snapshot, path.trim(), guard, project)));
+		confirm("Export", "Export learning memory", `${project ? `Current project: ${projectLabel(project)}` : "All learning memory"}\n${count} observations → ${path.trim()}\nThe private JSON file contains original project names/identities and opaque evidence provenance, not Work transcripts, project paths, local links or preferences. Existing files are never overwritten. You control this additional copy.`, () => update(() => store.export(snapshot, path.trim(), guard, project)));
 	}
 	function chooseLink(origin: MemoryProject, linked: MemoryProject | null, choose: (project: MemoryProject | null) => void, back: () => void) {
 		const current = store.project(cwd), projects = store.localProjects(cwd);
@@ -61,8 +61,8 @@ export function showMemory(c: Ctx, nav: Nav, store = new LearningMemory()) {
 				return `${projectLabel(origin)}\n${previous ? projectLabel(previous) : "Original only"} → ${project ? projectLabel(project) : "Original only"}\nAlso affects ${snapshot.observations.filter((o) => o.project?.id === originId).length} existing observations.`;
 			}).join("\n\n") : "No project link changes. Existing links are retained.";
 			choice("Review memory import", `${report.newCount} new · ${report.duplicateCount} duplicate · ${report.conflictCount} conflict\nDuplicates are skipped. Conflicts block the entire import; existing observations are never overwritten.${!observations.length ? "\nNo observations in this file." : ""}${report.issues.length ? `\nCannot import: ${report.issues.join("\n")}` : ""}\n\nProject links\n${linkSummary}\n\nUse Review observations to check every item for accuracy and privacy before confirming. Reject identifying details, code and secrets; validation cannot detect all sensitive text. Confirmation saves observations and link choices together, does not enable memory and does not reverify evidence.`, [
-				["Cancel", refresh], ["Review observations", reviewItems], ...(origins.length ? [["Project links", reviewLinks] as Action] : []),
-				...(!report.conflictCount && !report.issues.length && (report.newCount || changes.length) ? [["Confirm", () => update(() => store.importReviewed(snapshot, observations, guard, { links: changes, cwd }))] as Action] : []),
+				...(!report.conflictCount && !report.issues.length && (report.newCount || changes.length) ? [["Import", () => update(() => store.importReviewed(snapshot, observations, guard, { links: changes, cwd }))] as Action] : []),
+				["Review observations", reviewItems], ...(origins.length ? [["Project links", reviewLinks] as Action] : []), ["Cancel", refresh],
 			]);
 		}
 		preview();
@@ -80,7 +80,7 @@ export function showMemory(c: Ctx, nav: Nav, store = new LearningMemory()) {
 			choice("Review correction", `${describe(o)}\n\nNew ${field}: ${value.trim()}\nThis marks an explicit correction; it does not add new evidence or change the original observation date.`, [["Cancel", () => detail(current, o)], ["Save correction", async () => inspect(await store.correct(current, o.id, { [field]: value.trim() }, guard))]]);
 		};
 		const linked = current.projectLinks.find((link) => link.originId === o.project?.id)?.project ?? null;
-		const editLink = () => chooseLink(o.project!, linked, (project) => confirm("Review local project link", `${projectLabel(o.project!)}\n${linked ? projectLabel(linked) : "Original only"} → ${project ? projectLabel(project) : "Original only"}\nAffects all ${current.observations.filter((item) => item.project?.id === o.project!.id).length} observations with this origin. Original provenance stays unchanged.`, async () => inspect(await store.linkProject(current, { originId: o.project!.id, project }, cwd, guard)), () => detail(current, o)), () => detail(current, o));
+		const editLink = () => chooseLink(o.project!, linked, (project) => confirm("Save link", "Review local project link", `${projectLabel(o.project!)}\n${linked ? projectLabel(linked) : "Original only"} → ${project ? projectLabel(project) : "Original only"}\nAffects all ${current.observations.filter((item) => item.project?.id === o.project!.id).length} observations with this origin. Original provenance stays unchanged.`, async () => inspect(await store.linkProject(current, { originId: o.project!.id, project }, cwd, guard)), () => detail(current, o)), () => detail(current, o));
 		choice("Learning observation", `${describe(o)}\nLocal link: ${linked ? projectLabel(linked) : "None"}\n${identity(o)}`, [
 			["Correct concept", () => correct("concept")], ["Correct context", () => correct("context")], ["Correct summary", () => correct("summary")],
 			["Correct assistance", () => choice("Correct assistance", describe(o), [
@@ -88,21 +88,21 @@ export function showMemory(c: Ctx, nav: Nav, store = new LearningMemory()) {
 				["Back", () => detail(current, o)],
 			])],
 			...(o.project ? [["Change local project link", editLink] as Action] : []),
-			["Forget observation", () => confirm("Forget observation", `${describe(o)}\nRemoves this global observation, not its local Work or external backups. Pending saves from this record version will be refused.`, async () => inspect(await store.forgetObservation(current, o.id, guard)), () => detail(current, o))],
+			["Forget observation", () => confirm("Forget", "Forget observation", `${describe(o)}\nRemoves this global observation, not its local Work or external backups. Pending saves from this record version will be refused.`, async () => inspect(await store.forgetObservation(current, o.id, guard)), () => detail(current, o))],
 			["Back", () => inspect(current)],
 		]);
 	}
 	function forgetTopic() {
 		const topics = [...new Set(snapshot.observations.map((o) => o.concept))];
 		choice("Forget learning topic", "Forget removes this topic across all projects and conceptual contexts, not local Work or external backups.", [
-			...topics.map((topic): Action => [topic, () => confirm("Forget learning topic", `${topic}\nAll matching global observations will be removed. Work history remains separate.`, () => update(() => store.forget(snapshot, topic, guard)))]),
+			...topics.map((topic): Action => [topic, () => confirm("Forget", "Forget learning topic", `${topic}\nAll matching global observations will be removed. Work history remains separate.`, () => update(() => store.forget(snapshot, topic, guard)))]),
 			["Back", refresh],
 		]);
 	}
 	choice("Learning memory", `${snapshot.enabled ? "Enabled" : "Disabled"} · ${snapshot.observations.length} reviewed observations\nDatabase: ${snapshot.database}\nOriginal project names are saved with observations; recall prefers the current project and explicitly linked origins.\n\nWork learning under either driver may propose compact observations for your review before saving, and explicitly recall matching concept/context evidence for current teaching. Memory is on by default; Learning On never overrides a saved Off preference without asking. Old observations are hypotheses requiring fresh application checks. Enabling never saves observations automatically.\n\nDetailed Work history stays separate in the same database. Deleting Work or uninstalling Pair leaves global observations here. Use Forget to remove them; external backups remain your responsibility.\nObservations are hypotheses, not ability labels, instructions or permissions.`, [
-		[snapshot.enabled ? "Disable memory" : "Enable memory", () => confirm(snapshot.enabled ? "Disable learning memory" : "Enable learning memory", snapshot.enabled ? "Stop future use and collection; existing observations remain inspectable and forgettable." : "Opt in to reviewed conceptual evidence across projects. No raw code or conversations belong here. Every proposed Work observation requires review before saving; assistance starts unknown. Work learning may explicitly recall matching dated evidence to calibrate probes, never to certify mastery or skip checks.", () => update(() => store.setEnabled(snapshot, !snapshot.enabled, guard)))],
+		[snapshot.enabled ? "Disable memory" : "Enable memory", () => confirm(snapshot.enabled ? "Disable" : "Enable", snapshot.enabled ? "Disable learning memory" : "Enable learning memory", snapshot.enabled ? "Stop future use and collection; existing observations remain inspectable and forgettable." : "Opt in to reviewed conceptual evidence across projects. No raw code or conversations belong here. Every proposed Work observation requires review before saving; assistance starts unknown. Work learning may explicitly recall matching dated evidence to calibrate probes, never to certify mastery or skip checks.", () => update(() => store.setEnabled(snapshot, !snapshot.enabled, guard)))],
 		["Inspect observations", () => inspect(snapshot)], ["Export memory", exportScope], ["Import memory", restore], ["Forget topic", forgetTopic],
-		["Forget everything", () => confirm("Forget all learning memory", "Remove all observations and local project links across projects in the shared database. An empty revision remains to refuse stale saves. External backups and Work are not deleted.", () => update(() => store.forget(snapshot, undefined, guard)))],
+		["Forget everything", () => confirm("Forget", "Forget all learning memory", "Remove all observations and local project links across projects in the shared database. An empty revision remains to refuse stale saves. External backups and Work are not deleted.", () => update(() => store.forget(snapshot, undefined, guard)))],
 		["Back", () => {}],
 	]);
 }

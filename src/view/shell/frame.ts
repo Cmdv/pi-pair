@@ -58,7 +58,10 @@ export const frame = (c: Ctx, nav: Nav, h: number, native?: string[]): string[] 
 function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const actual = c.s;
 	const areas: TextArea[] = actual.textAreas = [];
-	if (actual.error) c = { ...c, s: { ...actual, modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...actual.scroll, modal: actual.error.top, modalChoice: 0, modalTab: -1 } } };
+	if (actual.error) {
+		const scroll = { ...actual.scroll }; delete scroll.modalTab;
+		c = { ...c, s: { ...actual, modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...scroll, modal: actual.error.top, modalChoice: 0 } } };
+	}
 	const { s, t, shell, ctx, w } = c, showBreadcrumb = s.place !== "home", planHeading = s.place === "task" || s.place === "plan" && showsItem(c), headerH = showBreadcrumb ? planHeading ? 4 : 3 : 2;
 	const footerH = s.place === "talk" && s.nativeChat && !s.modal && !filterOf(s).typing ? 0 : 1, pageH = h - headerH - footerH;
 	const dropdown = s.modal?.kind === "choice" && s.modal.anchor ? s.modal : undefined;
@@ -258,8 +261,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	navRects.push(...activityRects, ...aboveFooterRects, ...fixedRects); rects.push(...activityRects, ...aboveFooterRects, ...fixedRects);
 	let out = [...head, ...(showBreadcrumb ? [fitTo(third, w), ...(planHeading ? [" ".repeat(w)] : [])] : []), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => p.band(` ${fitTo(line, fixedW)} `, w, "customMessageBg", "selectedBg"))];
 	if (native && s.place === "talk") out = height(native.slice(0, h - footerH), h - footerH);
-	const filter = filterOf(s), keys: [string, string][] = s.modal?.kind === "review" ? [["↑↓", "file / scroll"], ["[ ]", "comparison"], ["enter", "open diff"], ["r", "reviewed"], ...(s.modal.handbacks ? [["←→", "older / newer"], ["h", "handbacks"]] as [string, string][] : []), ["tab", "details"], ["esc", "back"]] : s.modal?.kind === "options" ? [["↑↓", "row"], ["←→", "choice"], ["tab", "next control"], ["enter / space", "select"], ["1–4", "section"], ["esc", "close"]] : s.modal?.kind === "work-setup" ? [["↑↓", "row / text edge"], ["←→", "choice / edit"], ["⇥", "next control"], ["⇧⏎", "new line"], ["⏎", "select"], ["esc", "cancel setup"]] : s.modal?.kind === "form" ? [["↑↓", "move at text edges"], ["⇥", "next field"], ["⏎", "next, or create"], ["⇧⏎", "new line"], ["esc", "cancel"]]
-		: dropdown ? [["↑↓", "option"], ["⏎ / space", "select"], ["tab", "next field"], ["esc", "cancel"]] : isListModal(s.modal) ? [["↑↓", "row"], ["PgUp / PgDn", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal?.kind === "choice" && s.modal.reading ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["⏎ / esc", "close"]] : s.modal ? [["↑↓", "row"], ["←→", "choice"], ["PgUp / PgDn", "page"], ...(s.modal.kind === "ask" ? [["[ ]", "question"] as [string, string]] : []), ["⏎", "select"], ["esc", "close"]]
+	const filter = filterOf(s), keys: [string, string][] = s.modal?.kind === "review" ? [["↑↓", "file / scroll"], ["[ ]", "comparison"], ["enter", "open diff"], ["r", "reviewed"], ...(s.modal.handbacks ? [["←→", "older / newer"], ["h", "handbacks"]] as [string, string][] : []), ["tab", "details"], ["esc", "back"]] : s.modal?.kind === "options" ? [["↑↓", "row"], ["tab", "next control"], ["enter / space", "open or choose"], ["1–4", "section"], ["esc", "close"]] : s.modal?.kind === "work-setup" ? [["↑↓", "row / text edge"], ["←→", "choice / edit"], ["⇥", "next control"], ["⇧⏎", "new line"], ["⏎", "select"], ["esc", "cancel setup"]] : s.modal?.kind === "form" ? [["↑↓", "move at text edges"], ["⇥", "next field"], ["⏎", "next, or create"], ["⇧⏎", "new line"], ["esc", "cancel"]]
+		: dropdown ? [["↑↓", "option"], ["⏎ / space", "select"], ["tab", "next field"], ["esc", "cancel"]] : isListModal(s.modal) ? [["↑↓", "row"], ["PgUp / PgDn", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal?.kind === "choice" && s.modal.reading ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["⏎ / esc", "close"]] : s.modal ? [["↑↓", "row"], ["←→", "choice"], ["PgUp / PgDn", "page"], ["⏎", "select"], ["esc", "close"]]
 		: filter.typing ? [["type", "to filter"], ["⏎", "keep it"], ["esc", "clear"]] : s.place === "talk" && s.nativeChat ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["Ctrl+O", "tools"], ["wheel", "native scroll"], ["esc", "back"]] : chatPage(pc) || s.chatFocus ? [["↑↓", "message"], ["PgUp / PgDn", "page"], ["wheel", "scroll chat"], ...(s.chatFocus === "side" ? [["←", "back to controls"] as [string, string]] : []), ["click", "open/expand"], ["esc", "back"], ["?", "waiting questions"]] : [["←↑↓→", "move"], ["⏎", "open"], ["⇥", "expand"], ["esc", "back"], ...(listy(pc) ? [["f", "filter"] as [string, string]] : []), ["?", "waiting questions"]];
 	if (!s.modal && !filter.typing && listy(pc) && navRects.some((r) => r.row)) keys.splice(0, 3, ["↑↓", "row"], ["←→", "choice"], ["⏎", "select / open"]);
 	if (!s.modal && !filter.typing && !s.chatFocus && navRects.some((r) => r.id === s.sel[s.place] && r.reading)) keys.splice(0, 3, ["↑↓", "scroll description"], ["←→", "move"], ["⇥", "next control"]);
@@ -272,19 +275,31 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	if (s.modal?.kind !== "keys") s.legend = keys;
 	if (s.modal) {
+		// An Options dropdown floats over its owning form, not the page behind Options.
+		if (dropdown?.returnOptions) {
+			const form = dropdown.returnOptions, width = Math.max(20, Math.min(110, w - 6));
+			const parent = { ...pc, openDropdown: dropdown.anchor, p: painter(t, true, "options"), s: { ...s, modal: form } };
+			const card = modalCard(parent, width, bodyH, nav), state = { top: form.top, end: 0, rows: 0 };
+			const shown = modalViewport(parent.p, card, width, bodyH, state, { target: `opt:${parent.s.modalSel}`, reveal: true });
+			const x = Math.floor((w - width) / 2), y = headerH + Math.floor((bodyH - shown.lines.length) / 2);
+			out = out.map((line, i) => i >= y && i < y + shown.lines.length ? compositeTuiLine(line, shown.lines[i - y], x, width, w) : line);
+			rects.length = 0;
+			for (const r of shown.rects) if (r.dropdown) rects.push({ ...r, id: form.controls[Number(r.id.slice(4))].id, x: r.x + x, y: r.y + y, region: "page" });
+		}
 		const anchor = dropdown && rects.find((rect) => rect.id === dropdown.anchor && rect.region === "page");
 		const bounds = anchor && dropdown && dropdownBounds(anchor, dropdown.options.map(([label]) => label), w, h, headerH, footerH);
 		const modalH = bounds ? bounds.h : bodyH; // Header and footer stay outside every menu/dialog.
 		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "options" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
-		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" ? s.modal.tab : -1;
+		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" ? s.modal.tab : undefined;
 		const state = { top: s.scroll.modal ?? 0, end: 0, rows: 0, choice: s.scroll.modalChoice, tab: s.scroll.modalTab };
 		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab,
-			target: s.modal.kind === "form" && selected < 2 ? `field:${selected}` : `opt:${s.modalSel}`,
-			reveal: s.reveal, caret: s.reveal && (s.modal.kind === "form" || s.modal.kind === "work-setup"),
+			target: s.modal.kind === "form" && selected < 2 ? `field:${selected}` : `opt:${s.modal.kind === "form" ? selected - 2 : s.modalSel}`,
+			reveal: s.reveal, caret: s.reveal && (s.modal.kind === "form" || s.modal.kind === "work-setup" || s.modal.kind === "ask" && !!s.modal.input),
 			bar: scrollbar(c, actual.error ? "error" : "modal"), redraw: c.redraw, activity: s.userScroll });
 		s.scroll.modal = state.top; s.scroll["modal:end"] = state.end; s.scroll["modal:rows"] = state.rows;
-		s.scroll.modalChoice = state.choice!; s.scroll.modalTab = state.tab!;
-		s.modal.controlsRect = card.rects;
+		s.scroll.modalChoice = selected;
+		if (tab === undefined) delete s.scroll.modalTab; else s.scroll.modalTab = tab;
+		s.modal.controlsRect = [...card.rects, ...(card.fixed?.rects ?? [])];
 		if (isListModal(s.modal)) { s.modal.top = state.top; s.modal.rows = state.rows; }
 		const ch = shown.lines.length, row = bounds ? bounds.y : headerH + Math.floor((modalH - ch) / 2), col = bounds ? bounds.x : Math.floor((w - mw) / 2);
 		// Selection/copy belongs to the visible body, never the pinned frame or another page.

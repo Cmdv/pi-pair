@@ -25,7 +25,7 @@ for (const driver of ["user", "model"] as const) test(`checked ${driver} begins 
 	const e = await learning(t, { driver, linked: false }), { h } = e;
 	h.state.script = [[call("probe", "pair_ask", { purpose: "probe", questions: [probe] })], plan(h.cwd, e.id), teach, []]; h.click("Start learning", true);
 	await until(() => h.text().includes("? questions")); assert.equal(e.path(), undefined); assert.deepEqual(reasoningFor(e.work()), []);
-	h.key("?"); assert.doesNotMatch(h.text(), /recommended|KEY_|Correct\./); h.click(probe.options[0], true); h.click("Send answers", true);
+	h.key("?"); assert.doesNotMatch(h.text(), /recommended|KEY_|Correct\./); h.click(probe.options[0], true); h.click("Submit answers", true);
 	await until(() => !!e.step()?.cards && !h.session.isStreaming); await h.turn();
 	assert.equal(h.result("plan")?.isError, false); assert.equal(e.path()!.revision, 2); assert.equal(e.path()!.position, 0);
 	assert.ok(Object.values(e.record().evidence).some((x) => x.kind === "reasoning" && e.record().history.find((v) => v.id === x.historyId)?.kind === "answer"));

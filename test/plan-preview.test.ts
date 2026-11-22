@@ -42,13 +42,13 @@ for (const trigger of ["button", "keyboard"] as const) test(`preview Answer via 
 for (const choice of ["Keep current session", "Start new session"] as const) test(`preview Answer resumes the captured task after ${choice}`, async (t) => {
 	const { h, plan } = await preview(t), session = h.session, original = h.plan(), work = h.record();
 	await h.pick("Answer question"); await h.pick(choice);
-	await until(() => /\d ☐ Q\d/.test(h.text()), "answer dialog after explicit session choice");
+	await until(() => /○ Q\d/.test(h.text()), "answer dialog after explicit session choice");
 	assert.equal(h.session === session, choice === "Keep current session"); assert.equal(owner(h), plan.id);
 	assert.match(h.text(), /Which details should be emphasized/); assert.equal(h.state.contracts.length, 0);
 	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, undefined);
 	await h.pick("A concise summary with optional details", true);
-	await until(() => h.text().includes("Send answers"), "answer review"); assert.equal(h.state.contracts.length, 0, "a saved answer is not sent until Send answers");
-	await h.pick("Send answers");
+	await until(() => h.text().includes("1 answer not submitted yet"), "saved, unsubmitted answer"); assert.equal(h.state.contracts.length, 0);
+	await h.pick("Submit answers", true);
 	await until(() => h.state.contracts.length === 1 && !h.session.isStreaming, "task answer followup"); await h.turn();
 	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, "A concise summary with optional details");
 	assert.match(h.state.contracts[0], /Answered 1 question/); assert.match(h.state.contracts[0], /task 1/i);
@@ -78,18 +78,18 @@ test("saved unused Plan overview opens its own file and closes, reopens and dele
 	h.state.editorText = "Unsent Work draft";
 	assert.match(h.text(), /Preview · Pi session unchanged/); assert.match(h.text(), /Saved passive Plan/);
 	assert.match(h.nativeDock(), /Choose session for Plan/);
-	h.click("More"); await h.pick("View plan file");
+	await h.pick("View plan file");
 	assert.match(h.text(), /Plan file · Saved passive Plan/);
 	assert.match(h.text(), new RegExp(`${plan.id}\\.md`));
 	assert.match(h.text(), /Only displayed actions target this Plan/); h.key(KEY.esc);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(h.state.editorText, "Unsent Work draft");
-	h.click("More"); await h.pick("Close plan"); assert.match(h.text(), /Close Plan separately/); h.click("Close Plan", true); await h.turn();
+	h.key("m"); assert.match(h.text(), /▏ Finish\s+Delete…\s+Cancel/); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[plan.id].closed, true); assert.match(h.text(), /Preview/); assert.match(h.text(), /Plan closed/);
 	assert.match(h.nativeDock(), /Choose session for Pi \(closed Plan\)/);
 	assert.doesNotMatch(h.text(), /Pair can add and reword tasks/);
-	h.click("Reopen plan"); await h.turn(); assert.equal(h.snapshot().plans[plan.id].closed, false);
-	h.click("More"); await h.pick("Delete plan"); assert.match(h.text(), /Delete Saved passive Plan/);
-	h.click("Delete plan", true); await h.turn();
+	h.key("m"); await h.pick("▏ Reopen"); assert.equal(h.snapshot().plans[plan.id].closed, false);
+	h.key("m"); await h.pick("Delete…"); assert.match(h.text(), /Delete Saved passive Plan/);
+	h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[plan.id], undefined);
 	assert.deepEqual(h.plan(), original); assert.deepEqual(h.record(), work);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(h.state.editorText, "Unsent Work draft");
@@ -115,13 +115,13 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.match(h.text(), /Task revisions and draft additions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
 	assert.match(h.nativeDock(), /Choose session for Plan/);
 	assert.match(h.text(), /Create new work/);
-	h.click("More"); await h.pick("Delete plan");
+	h.key("m"); await h.pick("Delete…");
 	assert.match(h.text(), /Detach every linked Work explicitly before deleting this Plan/); assert.match(h.text(), /Delivery A \(open/); h.key(KEY.esc);
 	assert.ok(h.snapshot().plans[h.planId]); assert.equal(owner(h), h.workId);
-	h.click("More"); await h.pick("Close plan"); h.click("Close Plan", true); await h.turn();
+	h.key("m"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(h.text(), /Plan closed/);
 	assert.match(h.text(), /Plan in use/); assert.match(h.nativeDock(), /Choose session for Pi \(closed Plan\)/);
-	h.click("Reopen plan"); await h.turn(); assert.equal(h.snapshot().plans[h.planId].closed, false);
+	h.key("m"); await h.pick("▏ Reopen"); assert.equal(h.snapshot().plans[h.planId].closed, false);
 	const sending = h.session.prompt("Discuss the linked Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit used-Plan session choice");
 	assert.match(h.text(), /Edit Flow/); assert.match(h.text(), /definitions are shared with linked Works/);
@@ -141,18 +141,19 @@ test("preview closure discloses every linked status, and deletion names every bl
 		return [a.id, b.id];
 	});
 	await h.command(`/pair:start ${h.planId}`);
-	h.click("More"); await h.pick("Close plan");
-	const impact = h.text(180).replace(/[│\s]+/g, " ");
+	h.key("m");
+	const dialogText = () => h.text(180).split("\n").map((line) => line.split("│")[1]?.trim()).filter(Boolean).join(" ");
+	const impact = dialogText();
 	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "paused"], [finished, "Finished sibling", "finished"]]) {
 		assert.match(impact, new RegExp(name)); assert.match(impact, new RegExp(id)); assert.match(impact, new RegExp(status === "open" ? "open · active" : `\\(${status},`));
 	}
 	assert.match(impact, /can continue eligible implementation without reopening/);
-	h.click("Close Plan", true); await h.turn();
+	h.key(KEY.enter); await h.turn();
 	assert.equal(h.plan().closed, true); assert.deepEqual(h.record(), original); assert.equal(owner(h), h.workId);
-	h.click("Reopen plan"); await h.turn();
+	h.key("m"); await h.pick("▏ Reopen");
 	assert.equal(!!h.plan().closed, false); assert.deepEqual(h.record(), original); assert.equal(h.session, session); assert.equal(h.state.contracts.length, contracts);
-	h.click("More"); await h.pick("Delete plan");
-	const denied = h.text(180).replace(/[│\s]+/g, " ");
+	h.key("m"); await h.pick("Delete…");
+	const denied = dialogText();
 	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "paused"], [finished, "Finished sibling", "finished"]]) {
 		assert.match(denied, new RegExp(name)); assert.match(denied, new RegExp(`\\(${status}, ${id}\\)`));
 	}
@@ -163,8 +164,8 @@ test("preview closure discloses every linked status, and deletion names every bl
 			await storage.detachWork(workToken(state.works[id]), planToken(state.plans[h.planId]));
 		}
 	});
-	h.click("More"); await h.pick("Delete plan"); assert.match(h.text(), /Delete this canonical Plan only/);
-	await h.pick("Delete plan"); await h.turn();
+	h.key("m"); await h.pick("Delete…"); assert.match(h.text(), /Delete this canonical Plan only/);
+	h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId], undefined); assert.equal(h.state.contracts.length, contracts);
 	assert.ok(h.snapshot().works[h.workId]); assert.deepEqual(h.errors, []);
 });

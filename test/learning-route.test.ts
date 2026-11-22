@@ -119,7 +119,7 @@ test("Learn/Build choices made in review override the proposal; skipping keeps l
 	const h = await learningWork(t);
 	h.state.script = [[call("route", "pair_route", route)], [said("Proposed.")]];
 	h.click("Set up learning"); await until(() => h.record().route?.status === "draft" && !h.session.isStreaming, "drafted route"); await h.turn();
-	h.click("Learn   ✓ Build"); await h.pick("Accept setup");
+	assert.match(h.text(), /○ Learn\s+● Build/); h.click("○ Learn"); await h.pick("Accept setup");
 	assert.equal(contextOf(h, "2")!.focus, "learn");
 	const other = await learningWork(t); other.key("t"); await other.turn();
 	assert.equal(other.record().route!.status, "skipped"); assert.equal(contextOf(other, "1")?.focus, undefined); assert.deepEqual(other.record().learningGoals, []);
@@ -145,7 +145,7 @@ test("only a route request can propose a route, and a route request cannot teach
 	h.state.script = [[call("stale-probe", "pair_ask", { purpose: "probe", questions: [{ label: "Predict", question: "What happens next?", options: ["Prediction alpha", "Prediction beta"] }] })], [said("Stopped.")]];
 	h.click("Set up learning"); await until(() => h.text().includes("? questions"), "captured route probe"); h.key("?");
 	await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: false, approach: "checked" } } }));
-	h.click("Prediction alpha", true); h.click("Send answers", true);
+	h.click("Prediction alpha", true); h.click("Submit answers", true);
 	await until(() => !!h.result("stale-probe") && !h.session.isStreaming, "stale probe refusal"); await h.turn();
 	assert.equal(h.result("stale-probe")?.isError, true); assert.ok(!h.record().history.some((entry) => entry.id.includes("stale-probe:answer")));
 	assert.deepEqual(h.record().cards, {}); assert.deepEqual(h.errors, []);

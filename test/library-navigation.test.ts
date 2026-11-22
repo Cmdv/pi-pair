@@ -72,7 +72,7 @@ test("rendered Plan cards keep directional focus on reflow and scroll; only Ente
 	h.text(80); h.key(KEY.down); open(7, 80); // Reflow: card five now has a card below in column one.
 	h.key(KEY.up); open(5, 80); h.key(KEY.right); open(6, 80); h.key(KEY.down); open(6, 80); // No second-column card below.
 	h.text(58); h.key(KEY.left); open(6, 58); h.key(KEY.up); open(5, 58);
-	h.key("m"); assert.match(h.text(58), /Plan actions/, "other overview controls remain reachable by their keys"); h.key(KEY.esc);
+	h.key("m"); assert.match(h.text(58), /Manage Plan/, "other overview controls remain reachable by their keys"); h.key(KEY.esc);
 	assert.deepEqual(h.plan().tasks, before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 

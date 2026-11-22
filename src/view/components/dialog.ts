@@ -1,0 +1,28 @@
+/** Shared policy for Pair choice dialogs. Option callbacks always stay attached to their labels. */
+import type { Ctx, Modal } from "../shell/state.ts";
+import { chipRow } from "./chip.ts";
+import { Sheet } from "./sheet.ts";
+
+type Choice = Extract<Modal, { kind: "choice" }>;
+export type Action = Choice["options"][number];
+const noop = () => {};
+export const dialogHint = (c: Ctx) => ` ${c.p.fg("dim", "k keys · esc cancels")} `;
+export function dialogOptions(options: Action[]): Action[] {
+	const cancel = options.find(([label]) => label === "Cancel" || label === "Back");
+	const main = options.filter((option) => option !== cancel);
+	if (main.length === 1 && main[0][0] === "Close" && !cancel) return main;
+	return [...main, [main.length ? "Cancel" : "Close", cancel?.[1] ?? noop]];
+}
+export function dialogRow(c: Ctx, labels: string[], selected: number, width: number, disabled: readonly string[] = [], offset = 0) {
+	const sheet = new Sheet();
+	const row = chipRow(c.p, labels.map((label, i) => ({ label, focused: selected === offset + i, disabled: disabled.includes(label), danger: /^(Delete|Forget|Remove)(?:$|…| )/.test(label) })), width);
+	sheet.add(row.lines);
+	row.places.forEach((r, i) => { if (!disabled.includes(labels[i])) { sheet.place(`opt:${offset + i}`, r.y, r.x, r.w, r.h); sheet.rects.at(-1)!.row = "actions"; } });
+	return sheet;
+}
+export function manageMenu(kind: "Plan" | "Work", title: string, owned: boolean, busy: boolean, finished: boolean, openTasks: boolean, act: (action: "Leave" | "Finish" | "Reopen" | "Delete") => unknown): Choice {
+	const actions: Action[] = [...(owned ? [["Leave", () => act("Leave")] as Action] : []),
+		finished ? ["Reopen", () => act("Reopen")] : [openTasks ? "Finish…" : "Finish", () => act("Finish")], ["Delete…", () => act("Delete")]];
+	return { kind: "choice", title: `Manage ${kind}`, text: busy ? `Finish or stop the model before changing this ${kind}.` : title,
+		disabled: busy ? actions.map(([label]) => label) : [], options: [...actions, ["Cancel", noop]] };
+}

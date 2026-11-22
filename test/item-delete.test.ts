@@ -32,20 +32,20 @@ test("Plan deletion explains linked blockers and asks before deleting an unlinke
 		return [a, b];
 	});
 	for (const id of [a.id, b.id]) {
-		h.click("More…"); h.click("Delete plan"); assert.match(h.text(), /Cannot delete Flow/); assert.match(h.text(), /Detach every linked Work/);
+		h.key("m"); h.click("Delete…"); assert.match(h.text(), /Cannot delete Flow/); assert.match(h.text(), /Detach every linked Work/);
 		assert.ok(h.snapshot().plans[h.planId]); assert.ok(h.snapshot().works[id]); h.key(KEY.esc);
 		await h.edit((storage) => storage.detachWork({ workId: id, revision: storage.inspect()!.works[id].revision }, { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision }));
 	}
 	const detached = structuredClone(h.snapshot().works), file = h.session.sessionFile!;
-	h.click("More…"); h.click("Delete plan"); assert.match(h.text().replace(/[│\s]+/g, " "), /ANY Work remains linked/);
+	h.key("m"); h.click("Delete…"); assert.match(h.text().replace(/[│\s]+/g, " "), /ANY Work remains linked/);
 	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().plans[h.planId]);
-	h.click("More…"); h.click("Delete plan"); h.key(KEY.enter); await h.turn();
+	h.key("m"); h.click("Delete…"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId], undefined); assert.deepEqual(h.snapshot().works, detached); assert.ok(existsSync(file)); assert.equal(h.read("a.txt"), "before\n");
 	assert.deepEqual(h.errors, []);
 });
 
 test("a link created while Delete confirmation is open is rechecked immediately before publication", async (t) => {
-	const h = await harness(t, { place: "plan" }); h.click("More…"); h.click("Delete plan");
+	const h = await harness(t, { place: "plan" }); h.key("m"); h.click("Delete…");
 	const linked = await h.edit(async (storage) => (await storage.createWork({ title: "Late link", plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value);
 	h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().plans[h.planId]); assert.deepEqual(h.snapshot().works[linked.id], linked); assert.match(h.text(), /changed|linked|detach/i);
 });

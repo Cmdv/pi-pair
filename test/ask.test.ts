@@ -80,13 +80,13 @@ test("tabs move back and forth, keep answers, and submit with skipped questions"
 		BACKTAB, LEFT, DOWN, ENTER, // back to Visibility: Private
 		RIGHT, RIGHT, ENTER, // skip npm; Submit
 	]);
-	assert.match(screens[0], /^╭[\s\S]*☐ Visibility[\s\S]*☐ Licence[\s\S]*☐ npm[\s\S]*✔ Submit/);
+	assert.match(screens[0], /^╭[\s\S]*○ Visibility[\s\S]*○ Licence[\s\S]*○ npm[\s\S]*Submit/);
 	assert.match(screens[0], /1\. Public \(recommended\)[\s\S]*2\. Private[\s\S]*3\. Other…/);
 	assert.match(screens[8], /Your answer[\s\S]*─+[\s\S]*AGPL/);
-	assert.match(screens[10], /☒ Visibility[\s\S]*☒ Licence[\s\S]*3\. Other… AGPL/);
+	assert.match(screens[10], /✓ Visibility[\s\S]*✓ Licence[\s\S]*3\. Other… AGPL/);
 	assert.match(screens[11], /Your answer[\s\S]*─+[\s\S]*AGPL/);
-	assert.match(screens[15], /☒ Visibility[\s\S]*1\. Public/);
-	assert.match(screens.at(-1)!, /✔ Submit[\s\S]*Check user answers[\s\S]*Visibility: Private[\s\S]*Licence: AGPL![\s\S]*npm: skipped[\s\S]*1\. Submit answers/);
+	assert.match(screens[15], /✓ Visibility[\s\S]*1\. Public/);
+	assert.match(screens.at(-1)!, /Submit[\s\S]*Check user answers[\s\S]*Visibility: Private[\s\S]*Licence: AGPL![\s\S]*npm: skipped[\s\S]*1\. Submit answers/);
 	assert.deepEqual(answers, [{ answer: "Private", typed: false }, { answer: "AGPL!", typed: true }, null]);
 });
 

@@ -1,5 +1,5 @@
 /** Options shows the current Work profile; permission and memory scopes remain independent. */
-import { profileSections, setting } from "./profile.ts";
+import { profileSections, dropdownSetting } from "./profile.ts";
 import { isOn, showsItem, subjectOf, viewSnapshot, type Ctx, type Nav, type State } from "../../shell/state.ts";
 import { snapshot } from "../../../app/workspace/queries.ts";
 import { modalBox } from "../../components/modal-frame.ts";
@@ -26,7 +26,7 @@ export function optionsCard(c: Ctx, nav: Nav, width: number): Sheet {
 	c.s.modalSel = Math.max(0, chosen);
 	const control = modal.controls[chosen];
 	if (control) (modal.rowSel ??= {})[control.row ?? control.id] = control.id;
-	const sheet = modalBox(c.p, body, width, { title: ` ${c.p.bold(c.p.fg("pageHeading", "Options"))} `, right: ` ${c.p.fg("dim", "esc closes")} ` });
+	const sheet = modalBox(c.p, body, width, { title: ` ${c.p.bold(c.p.fg("pageHeading", "Options"))} `, right: ` ${c.p.fg("dim", "k keys · esc cancels")} ` });
 	sheet.rects = modal.controls.map((rect, i) => ({ ...rect, id: `opt:${i}`, x: rect.x + 1 }));
 	return sheet;
 }
@@ -46,35 +46,35 @@ function optionsPage(c: Ctx, nav: Nav): Sheet {
 	const profileBox = new Sheet(); sheet.add([""]);
 	if (work) {
 		const target = { kind: "work" as const, workId: work.id, revision: work.revision }, profile = work.profile;
-		const { pairing, tests } = profileSections(ic, profile, (change) => nav.profile({ ...profile, ...change }, target));
+		const { pairing, tests } = profileSections(ic, profile, (change) => nav.profile({ ...profile, ...change }, target), undefined, false, nav);
 		profileBox.add(pairing.lines); profileBox.take(pairing, 0, 0, ic.w);
 		const detail = `Work: ${work.title}${work.intent ? ` · Intent: ${work.intent}` : ""}`;
 		profileBox.add(wrap(p.fg("muted", safeText(detail)), ic.w - 2).map((line) => ` ${line}`));
 		for (const goal of work.learningGoals) profileBox.add(wrap(p.fg("muted", safeText(`${goal.origin === "suggested" ? "Suggested" : "Your objective"}: ${goal.text}`)), ic.w - 2).map((line) => ` ${line}`));
 		chips(ic, profileBox, ["Edit intent and goals"], () => nav.editWork(), { keys: { "Edit intent and goals": "e" } }); profileBox.add([""]);
 		const scope = selected?.kind === "work" ? "Selected Work" : "Current Work";
-		optionBox(c, sheet, 1, "Work profile", scope, profileBox, "who:0");
-		optionBox(c, sheet, 2, "Tests (when relevant)", scope, tests, "create:0");
+		optionBox(c, sheet, 1, "Work profile", scope, profileBox, "who");
+		optionBox(c, sheet, 2, "Tests (when relevant)", scope, tests, "create");
 	} else {
 		profileBox.add([` ${p.fg("muted", "No current Work. Choose a profile when you start a new Work.")}`, ""]);
-		optionBox(c, sheet, 1, "Work profile", "No current Work", profileBox, "permission-scope:0");
+		optionBox(c, sheet, 1, "Work profile", "No current Work", profileBox, "permission-scope");
 	}
 	const config = c.permissions.config(ctx), permissionScopes: ConfigScope[] = ["session", ...(config.trusted ? ["project" as const] : []), "global"];
 	const permissionScope = s.permissionScope && permissionScopes.includes(s.permissionScope) ? s.permissionScope : config.trusted ? "project" : "session";
 	const policy = config.optionsFor(permissionScope), permissions = new Sheet();
-	setting(ic, permissions, "Save to", "permission-scope", permissionScopes.map(scopeName), permissionScopes.indexOf(permissionScope), (i) => { s.permissionScope = permissionScopes[i]; });
+	dropdownSetting(ic, nav, permissions, "Save to", "permission-scope", permissionScopes.map(scopeName), permissionScopes.indexOf(permissionScope), (i) => { s.permissionScope = permissionScopes[i]; });
 	const update = (change: Partial<PermissionOptions>) => config.setOptions(permissionScope, change);
-	setting(ic, permissions, "Asks appear", "placement", ["Over the page", "In the prompt's place"], policy.askPlacement === "overlay" ? 0 : 1, (i) => update({ askPlacement: i ? "prompt" : "overlay" }), "Pi's prompt place is always used when Pair is closed.");
-	setting(ic, permissions, "Edit diffs", "review-edits", ["Review first", "Follow rules"], policy.reviewEdits ? 0 : 1, (i) => update({ reviewEdits: i === 0 }));
+	dropdownSetting(ic, nav, permissions, "Asks appear", "placement", ["Over the page", "In the prompt's place"], policy.askPlacement === "overlay" ? 0 : 1, (i) => update({ askPlacement: i ? "prompt" : "overlay" }), "While Pair is hidden, asks appear in Pi. Stopping Pair turns its permissions off.");
+	dropdownSetting(ic, nav, permissions, "Edit diffs", "review-edits", ["Review first", "Follow rules"], policy.reviewEdits ? 0 : 1, (i) => update({ reviewEdits: i === 0 }));
 	const yolos: PermissionOptions["yolo"][] = ["off", "on", "diffs"];
-	setting(ic, permissions, "Yolo", "yolo", ["Off", "On", "On, with diffs"], yolos.indexOf(policy.yolo), (i) => update({ yolo: yolos[i] }), "On skips asks, not explicit denies. With diffs, only edits/writes ask.");
+	dropdownSetting(ic, nav, permissions, "Yolo", "yolo", ["Off", "On", "On, with diffs"], yolos.indexOf(policy.yolo), (i) => update({ yolo: yolos[i] }), "On skips asks, not explicit denies. With diffs, only edits/writes ask.");
 	chips(ic, permissions, ["Rules", "Add rule"], (label) => label === "Rules" ? showRules(c, nav, permissionScope) : addRule(c, nav, permissionScope), { keys: { Rules: "r", "Add rule": "a" } });
 	const current = config.options;
 	permissions.add(["", ...wrap(p.fg("dim", `Active now: ${current.askPlacement === "overlay" ? "over page" : "prompt"} · ${current.reviewEdits ? "review edits" : "edits follow rules"} · yolo ${current.yolo}. Global → trusted directory → session.`), ic.w - 2).map((line) => ` ${line}`),
 		...wrap(p.fg("dim", permissionScope === "session" ? "These changes disappear when this Pi session closes." : safeText(config.path(permissionScope))), ic.w - 2).map((line) => ` ${line}`),
 		...wrap(p.fg("dim", `More settings: edit ${safeText(config.path("global"))} · docs/permissions.md`), ic.w - 2).map((line) => ` ${line}`),
 		...config.issues.flatMap((issue) => wrap(p.fg("warning", safeText(issue)), ic.w - 2).map((line) => ` ${line}`)), ""]);
-	optionBox(c, sheet, 3, "Permissions", scopeName(permissionScope), permissions, "permission-scope:0");
+	optionBox(c, sheet, 3, "Permissions", scopeName(permissionScope), permissions, "permission-scope");
 	const memory = new Sheet();
 	chips(ic, memory, ["Manage memory"], () => showMemory(c, nav), { keys: { "Manage memory": "m" }, id: "memory" });
 	memory.add([...wrap(p.fg("dim", "Optional user-wide observations, separate from this Work's learning profile and evidence. Inspect, correct, forget or transfer your data."), ic.w - 2).map((line) => ` ${line}`), ""]);

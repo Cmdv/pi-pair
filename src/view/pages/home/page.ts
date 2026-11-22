@@ -1,6 +1,7 @@
 /** Home: current-session cards above one project-scoped Plans & Work table. */
 import { entries } from "../../../app/workspace/queries.ts";
-import { safeText, spread, W } from "../../theme/paint.ts";
+import { filledChip } from "../../components/chip.ts";
+import { safeText, spread, W, fitTo } from "../../theme/paint.ts";
 import { Sheet, chips, filterText, listRule, widths, lefts, panel } from "../../components/sheet.ts";
 import { filterOf, isOn, type Ctx, type Nav } from "../../shell/state.ts";
 import { homeLibrary, learningBadge } from "../../components/library.ts";
@@ -21,13 +22,13 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 			const id = `door:${place}`, body = item
 				? [p.fg("text", safeText(item.title)), p.fg("muted", safeText(item.kind === "plan" ? item.note : [shell.label(ctx.cwd) ?? item.status, learningBadge(item)].filter(Boolean).join(" · ")))]
 				: [p.fg("muted", `No ${place} in this session`), p.fg("dim", `${items.filter((entry) => entry.open).length} open to choose from`)];
-			sheet.place(id, y, xs[j], ws[j], 5, () => { if (item) nav.pick(item); else { s.listing[place] = true; nav.go(place); } });
+			sheet.place(id, y, xs[j], ws[j], 3, () => { if (item) nav.pick(item); else { s.listing[place] = true; nav.go(place); } });
 			// Side-by-side cards share a navigation row; stacked cards remain separate rows.
 			sheet.rects.at(-1)!.row = `home-session:${i}`;
-			const heading = spread(` ${p.hot(title, "pageHeading")}`, item ? p.bold(p.fg("accent", "Current")) : "", Math.max(1, ws[j] - 3));
-			return p.box([heading, ...body.map((line) => ` ${line}`)], ws[j], 5, { tone: isOn(c, id) ? "focus" : "pageBorder" });
+			const [button] = filledChip(p, { label: title, keyAt: 0, focused: isOn(c, id) }, ws[j]);
+			return [spread(button, item ? p.bold(p.fg("accent", "Current")) : "", ws[j]), ...body.map((line) => fitTo(` ${line}`, ws[j]))];
 		});
-		sheet.add(Array.from({ length: 5 }, (_, row) => ` ${boxes.map((box) => box[row]).join(" ")}`));
+		sheet.add(Array.from({ length: 3 }, (_, row) => ` ${boxes.map((box) => box[row]).join(" ")}`));
 	}
 	sheet.add([""]);
 

@@ -36,7 +36,7 @@ test("opening and selecting linked tasks is passive; only a deliberate request p
 	const saved = h.snapshot(), file = h.session.sessionFile, messages = [...h.session.messages]; h.state.editorText = "Keep my unsent draft";
 	h.click("Manage Work");
 	assert.ok(h.draw().map(stripTerminalSequences).some((line) => line.includes("Leave") && line.includes("Finish…") && line.includes("Delete…")), "primary actions share a row");
-	assert.match(h.text(), /Detach Plan/); assert.doesNotMatch(h.text(), /Edit learning|Pause work/);
+	assert.match(h.text(), /▏ Leave\s+Finish…\s+Delete…\s+Cancel/); assert.doesNotMatch(h.text(), /Detach Plan|Pause work/);
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	h.key(KEY.enter); await h.turn();
 	const owner = () => { const entry = h.session.sessionManager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "pi-pair").at(-1); return entry?.type === "custom" ? entry.data as { subject?: string } | undefined : undefined; };
@@ -45,7 +45,7 @@ test("opening and selecting linked tasks is passive; only a deliberate request p
 	assert.equal(h.session.sessionFile, file); assert.deepEqual(h.session.messages, messages); assert.equal(h.state.editorText, "Keep my unsent draft");
 	await h.command(`/pair:start ${h.workId}`);
 	assert.equal(owner()?.subject, undefined, "browsing the saved Work does not silently restart it");
-	assert.match(h.text(), /1  First/); h.key("m"); assert.doesNotMatch(h.text(), /│ Leave │/);
+	assert.match(h.text(), /1  First/); h.key("m"); assert.match(h.text(), /▏ Finish…\s+Delete…\s+Cancel/); assert.doesNotMatch(h.text(), /\bLeave\b/);
 	h.key(KEY.enter); assert.match(h.text(), /First and Second aren't done/); h.key(KEY.esc);
 	assert.deepEqual(h.snapshot(), saved); assert.equal(h.state.contracts.length, 1);
 	assert.deepEqual(h.errors, []);
@@ -66,7 +66,7 @@ for (const choice of ["keep", "escape", "close"] as const) test(`Finish work off
 	h.key(KEY.enter); await h.turn();
 	const text = h.text().replace(/[│\s]+/g, " "); assert.match(text, /After finishing Work/); assert.match(text, /Open sibling \(open · active/); assert.match(text, /Close Plan \(currently open\)/);
 	assert.equal(h.record().status, "finished"); assert.equal(!!h.plan().closed, false);
-	if (choice === "keep") await h.pick("Leave others and Plan unchanged"); else if (choice === "escape") h.key(KEY.esc);
+	if (choice === "keep") await h.pick("Cancel", true); else if (choice === "escape") h.key(KEY.esc);
 	else { await h.pick("Close Plan (currently open)"); await h.pick("Close selected Plan"); }
 	await h.turn(); assert.equal(!!h.plan().closed, choice === "close"); assert.equal(h.record().status, "finished"); assert.deepEqual(h.snapshot().works[sibling.id], sibling);
 	assert.equal(h.plan().tasks.some((task) => task.done), false); assert.deepEqual(h.errors, []);

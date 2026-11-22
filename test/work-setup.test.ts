@@ -42,7 +42,7 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		if (learning === "checked") h.click("Guided practice");
 		assert.match(h.text(), /Test style/); assert.doesNotMatch(h.text(), /Model pauses|Run tests|Suggested|Learning goals/);
 		assert.equal(/Approach/.test(h.text()), learning !== "off", "Learning On reveals its teaching approach"); assert.equal(/Help level/.test(h.text()), learning !== "off" || driver === "user");
-		if (learning !== "off") assert.match(h.text(), new RegExp(`✓\\s*${learning === "checked" ? "Guided practice" : "Guided walkthrough"}`));
+		if (learning !== "off") assert.match(h.text(), new RegExp(`●\\s*${learning === "checked" ? "Guided practice" : "Guided walkthrough"}`));
 		assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0); assert.equal(h.state.contracts.length, 0);
 		await start(h, linked);
 		if (learning === "explain") {
@@ -101,10 +101,10 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 test("compact setup previews approach help without selecting or saving the draft", async (t) => {
 	const { h } = await setup(t); preview(h); h.click("On"); h.click("Guided walkthrough");
 	const before = structuredClone(store.snapshot(h.cwd)), description = () => h.text().replace(/[│┆]/g, " ").replace(/\s+/g, " ");
-	h.key(KEY.right); assert.match(description(), /check your understanding and get feedback/); assert.match(h.text(), /✓\s*Guided walkthrough/);
+	h.key(KEY.right); assert.match(description(), /check your understanding and get feedback/); assert.match(h.text(), /●\s*Guided walkthrough/);
 	h.key(KEY.tab); assert.match(description(), /No quizzes or required exercises/);
 	assert.deepEqual(store.snapshot(h.cwd), before); assert.equal(h.state.contracts.length, 0);
-	h.click("Guided practice"); h.key(KEY.tab); assert.match(h.text(), /✓\s*Guided practice/); assert.match(description(), /check your understanding and get feedback/);
+	h.click("Guided practice"); h.key(KEY.tab); assert.match(h.text(), /●\s*Guided practice/); assert.match(description(), /check your understanding and get feedback/);
 	for (const width of [50, 80, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	assert.deepEqual(store.snapshot(h.cwd), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -117,7 +117,7 @@ test("compact creation ignores legacy defaults, preserves chosen preferences and
 	await memory.setEnabled(memory.snapshot(), false);
 	await h.edit((storage) => storage.updateDefaults(0, defaults)); preview(h);
 	assert.doesNotMatch(h.text(), /Learning goals|Suggested|Help level|Model pauses|Run tests/);
-	assert.match(h.text(), /✓ Model drives/);
+	assert.match(h.text(), /● Model drives/);
 	const traversal = (count: number) => {
 		h.resize(80);
 		for (const width of [50, 130]) {
@@ -131,14 +131,14 @@ test("compact creation ignores legacy defaults, preserves chosen preferences and
 		h.resize(48);
 	};
 	traversal(10); // Driving, Learning, test style, then Continue / Back / Cancel (inline or wrapped).
-	h.click("You drive"); h.click("On"); assert.match(h.text(), /✓\s*Guided walkthrough/); assert.match(h.text(), /✓\s*Hints/);
+	h.click("You drive"); h.click("On"); assert.match(h.text(), /●\s*Guided walkthrough/); assert.match(h.text(), /●\s*Hints/);
 	reveal(h, "Guided walkthrough"); reveal(h, "Examples"); reveal(h, "TDD");
 	await pick(h, "Continue to goal"); assert.match(h.text(), /What do you want to learn\?/);
 	const intent = Array.from({ length: 24 }, (_, i) => `Reasoning line ${i + 1}`).join("\n");
 	for (const [i, line] of intent.split("\n").entries()) { if (i) h.key("\x1b[13;2u"); h.key(line); }
 	h.resize(20); h.draw(50); assert.match(h.text(50), /Reasoning line 24/, "growing text keeps its caret in the modal viewport");
 	h.key(KEY.up); h.key(KEY.down); assert.match(h.text(50), /Reasoning line 24/, "arrows edit text instead of leaving the field");
-	h.resize(48); await pick(h, "Back to profile"); assert.match(h.text(), /✓\s*Tests first \(TDD\)/);
+	h.resize(48); await pick(h, "Back to profile"); assert.match(h.text(), /●\s*Tests first \(TDD\)/);
 	await pick(h, "Continue to goal"); assert.match(h.text(), /Reasoning line 24/);
 	await pick(h, "Continue to start"); assert.match(h.text(), /Learning memory is off/);
 	traversal(4); // Keep off / Enable, then Back / Cancel: every bottom-row button is reachable.
@@ -174,7 +174,7 @@ for (const step of ["details", "memory"]) for (const cancel of ["escape", "butto
 	const { h, memory } = await setup(t), before = await memory.setEnabled(memory.snapshot(), false);
 	h.state.editorText = "Keep my unsent intent"; details(h, "Discarded name");
 	if (step === "memory") { h.click("Without a plan"); h.click("Continue to profile"); h.click("On"); h.click("You drive"); h.click("TDD"); await start(h); assert.match(h.text(), /Learning memory is off/); await pick(h, "Enable memory"); assert.match(h.text(), /New work · Start/); }
-	if (cancel === "escape") h.key(KEY.esc); else reveal(h, "Cancel setup");
+	if (cancel === "escape") h.key(KEY.esc); else reveal(h, "Cancel");
 	assert.equal(store.snapshot(h.cwd), undefined); assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "Keep my unsent intent"); assert.deepEqual(memory.snapshot(), before);
 	h.click("New work"); assert.doesNotMatch(h.text(), /Discarded name|Compare deductive/); h.key(KEY.esc); assert.deepEqual(h.errors, []);
 });
@@ -193,7 +193,7 @@ test("an accepted Plan creates first and additional independent Works through ex
 	h.click("Create new work"); assert.match(h.text(), /New work · Profile/); assert.equal(h.state.contracts.length, 0);
 	await h.pick("Continue to start"); assert.match(h.text(), /current Pi session or a new Pi session/);
 	assert.match(h.text(), /Keep current session/); assert.match(h.text(), /Start new session/);
-	h.click("Cancel setup"); await h.turn();
+	h.click("Cancel"); await h.turn();
 	assert.equal(Object.keys(h.snapshot().works).length, 0); assert.equal(h.session, firstSession);
 	assert.equal(h.state.editorText, "Unsent native draft");
 	h.click("Create new work"); await h.pick("Continue to start"); await h.pick("Keep current session");

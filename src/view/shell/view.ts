@@ -28,7 +28,9 @@ import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDeta
 import { presentWork } from "./presentation.ts";
 import { lessonView } from "../pages/learning/page.ts";
 import { hit, move, moveRows, scrollbar, hideScrollbars, scrollTo, scrollKey } from "./navigation.ts";
-import { choose, formKey, goQuestion, modalOptions } from "../components/modal.ts";
+import { choose, formKey, modalOptions } from "../components/modal.ts";
+import { openQuestionsPane, questionKey } from "../components/question-pane.ts";
+import { dialogOptions } from "../components/dialog.ts";
 import { moveOptions } from "../pages/settings/options.ts";
 import { boundChat, boundSelection, chatRows, nativeChatRows, nativeInputFocused, scrollNativeChat, watchLayout, watchPromptMouse } from "../../integrations/pi/layout.ts";
 import { pairTheme } from "../theme/native.ts";
@@ -67,11 +69,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	const native = () => s.place === "talk" && !!s.nativeChat;
 	const composing = () => s.prompt && !s.error && !s.modal;
 	const textInputs = new Map<AbortController, Modal | undefined>();
-	async function readText(next: ExtensionContext, label: string, signal?: AbortSignal, initial?: string) {
+	async function readText(next: ExtensionContext, label: string, signal?: AbortSignal, initial?: string, title?: string) {
 		const controller = new AbortController(), state = s, generation = shell.generation;
 		const cancelled = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
 		textInputs.set(controller, s.modal);
-		try { const value = await textDialog(next, label, cancelled, () => Math.max(3, last.h - 5), initial); return !cancelled.aborted && s === state && generation === shell.generation ? value : undefined; }
+		try { const value = await textDialog(next, label, cancelled, () => Math.max(3, last.h - 5), initial, title); return !cancelled.aborted && s === state && generation === shell.generation ? value : undefined; }
 		finally { textInputs.delete(controller); }
 	}
 	const rows = () => chatRows(tui!, ctx!.ui.getEditorText(), prompt?.height(), native() && shell.on ? 3 : 0);
@@ -101,7 +103,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const ask = s.ask;
 		if (shell.on && ask && ask !== presentedAsk && !foreign && !nativeInputFocused(tui) && !permissions.count && !s.modal && !s.error && !filterOf(s).typing) {
 			presentedAsk = ask;
-			s.prompt = false; s.modal = ask; s.modalSel = 0;
+			s.prompt = false; s.modal = ask; openQuestionsPane(s, ask);
 			delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab;
 		}
 		if (!shell.on || foreign || s.modal || s.error || native()) selection?.reset();
@@ -151,7 +153,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		selection?.reset();
 		if (place === "options") {
 			const modal: Extract<Modal, { kind: "options" }> = { kind: "options", controls: [], jumps: [], prompt: s.prompt, top: s.scroll["options:main"] ?? 0 };
-			s.sel.options = "who:0"; askModal(modal); s.scroll.modal = modal.top; toPrompt(false); return;
+			s.sel.options = "who"; askModal(modal); s.scroll.modal = modal.top; toPrompt(false); return;
 		}
 		if (place === "task" && !s.task) return;
 		if (place === "talk") shell.conversation.dismissFailures();
@@ -181,7 +183,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function askModal(modal: Modal) {
 		if (modal.kind === "ask") { presentedAsk = modal; s.prompt = false; }
 		const options = s.modal?.kind === "options" ? s.modal : s.modal?.returnOptions;
-		close(false); modal.returnOptions = options; s.modal = modal; s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0; delete s.scroll.modal; redraw();
+		close(false); modal.returnOptions = options; s.modal = modal;
+		if (modal.kind === "choice" && !modal.anchor && !modal.reading) modal.options = dialogOptions(modal.options);
+		s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0;
+		if (modal.kind === "ask") openQuestionsPane(s, modal, modal.tab >= modal.questions.length);
+		delete s.scroll.modal; redraw();
 	}
 	const home = () => s.previewProject && !foreignWork(c()) ? TALK : homeOf(atPage({ s, ctx: ctx!, shell }));
 	/** The prompt's border redraws with every keystroke; like a frame, it reads the saved workspace once. */
@@ -307,7 +313,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const planId = chosen ?? (subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId)), plan = planId && state?.plans[planId];
 		if (!plan || plan.closed) return;
 		const impact = planImpact(state!, plan.id), unfinished = plan.tasks.filter((task) => !task.done), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
-		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nUnfinished canonical tasks: ${unfinished.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nLinked Works:\n${linked.map((work) => `- ${work.title} (${work.status === "open" ? "open · active" : work.status}, ${work.id})`).join("\n") || "none"}\nClosing changes only the Plan. Linked Works remain in their current status and can continue eligible implementation without reopening the Plan. Running or queued requests captured before this revision must be made fresh. Canonical task completion and learning evidence do not change.`, options: [["Keep Plan open", () => {}], ["Close Plan", async () => {
+		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nUnfinished canonical tasks: ${unfinished.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nLinked Works:\n${linked.map((work) => `- ${work.title} (${work.status === "open" ? "open · active" : work.status}, ${work.id})`).join("\n") || "none"}\nClosing changes only the Plan. Linked Works remain in their current status and can continue eligible implementation without reopening the Plan. Running or queued requests captured before this revision must be made fresh. Canonical task completion and learning evidence do not change.`, options: [["Cancel", () => {}], ["Finish", async () => {
 			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("Session or displayed Plan changed during confirmation; ask again.");
 			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
 		}]] });
@@ -330,7 +336,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			};
 			if (!open.length) return apply();
 			const planChoice = `Plan “${plan.title}”: ${closePlan ? "close Plan guidance only" : plan.closed ? "already closed" : "keep open"}.`;
-			askModal({ kind: "choice", layout: "actions", title: "Finish selected Works?",
+			askModal({ kind: "choice", title: "Finish selected Works?",
 				text: [planChoice, ...linked.map((work) => `${label(work)} → ${selected.has(work.id) ? "finish and stop its running or queued requests" : work.status === "finished" ? "already finished" : "leave unchanged"}`), ...open, "Finish anyway?"].join("\n"),
 				options: [["Finish", apply], ["Cancel", () => {}]] });
 		};
@@ -338,7 +344,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			...(!plan.closed ? [[`${closePlan ? "●" : "○"} Close Plan (currently open)`, () => { closePlan = !closePlan; choose(); }] as [string, () => void]] : []),
 			...linked.filter((work) => work.status !== "finished").map((work): [string, () => void] => [`${selected.has(work.id) ? "●" : "○"} Finish ${label(work)}`, () => { if (selected.has(work.id)) selected.delete(work.id); else selected.add(work.id); choose(); }]),
 			...(selected.size || closePlan ? [[selected.size ? `Finish selected Works${closePlan ? " and close Plan" : ""}${warnings().length ? "…" : ""}` : "Close selected Plan", finishSelected] as [string, () => unknown]] : []),
-			["Leave others and Plan unchanged", () => {}],
+			["Cancel", () => {}],
 		] });
 		choose();
 	}
@@ -357,7 +363,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			askModal({ kind: "choice", title: `Cannot delete ${store.displayTitle(item)}`, text: `Detach every linked Work explicitly before deleting this Plan:\n${blockers.map((work) => `${work.title} (${work.status}, ${work.id})`).join("\n")}\nNo Plan, Work, source files or Pi sessions were changed.`, options: [["Back", () => {}]] }); return;
 		}
 		idle();
-		askModal({ kind: "choice", layout: "actions", title: `Delete ${store.displayTitle(item)}?`,
+		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
 			text: item.kind === "plan" ? "Delete this canonical Plan only. Deletion is blocked while ANY Work remains linked; detach each explicitly first. Source files, native Pi conversations, detached historical evidence and global memory are kept." : "Delete only this Work and its own local history, cards and evidence. The Plan and sibling Work are not changed. Source files, native Pi conversations and global memory are kept. This cannot be undone.",
 			options: [["Delete", async () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The session changed. Choose the item again before deleting it.");
@@ -682,7 +688,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	const { reviews, review, refreshChanges, closeChanges } = createReviewActions(actionHost);
 	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async stopWork(id) {
-		if (shell.subject !== id) throw new Error("You can only leave the current Work.");
+		if (shell.subject !== id) throw new Error("You can only leave this session’s current item.");
 		await shell.retarget(ctx!);
 		closeChanges(); s = fresh(); go("home"); sync(ctx!);
 	} });
@@ -833,6 +839,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			s.changesDescription = s.changesDescription === id ? undefined : id;
 			s.changes.passive = false; s.workPanel = true; s.inPanel = true; s.sel.work = `change:group:${id}`; s.reveal = true;
 		}); },
+		newInput: () => textEditor(tui!, ctx!.ui.theme),
 		async type(label, submit, initial) {
 			const state = s, modal = s.modal, text = await readText(ctx!, label, undefined, initial);
 			if (text !== undefined && s === state && s.modal === modal) return submit(text);
@@ -853,7 +860,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				shell.requireIdle(ctx!);
 				const current = ctx!, state = s, generation = shell.generation, owner = shell.subject, record = store.workRecord(current.cwd, item.id);
 				if (!item.open || !record.profile.learning.enabled) throw new Error("Reopen the Work and turn Learning on before adjusting it.");
-				const text = (await readText(current, "What would you like to change about what you learn or write in these tasks?"))?.trim();
+				const text = (await readText(current, "What would you like to change about what you learn or write in these tasks?", undefined, undefined, "Edit learning"))?.trim();
 				if (!text) return;
 				if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || subjectOf(c())?.id !== item.id || store.workRecord(current.cwd, item.id).revision !== record.revision) throw new Error("The Work changed; choose Edit learning again.");
 				shell.requireIdle(current);
@@ -1054,7 +1061,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => s.navRects.find((rect) => !rect.mouseOnly && rect.id === s.sel[s.place])?.act?.());
 			redraw(); return true;
 		}
-		if (modal?.kind === "review") run(() => reviewKey(modal, data, close));
+		const textFocused = modal?.kind === "form" && modal.field < 2 || modal?.kind === "ask" && !!modal.input || modal?.kind === "work-setup" && !!modal.controls[s.modalSel]?.input;
+		if (modal?.help) { if (data === "k" || matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) modal.help = false; }
+		else if (modal && data === "k" && !textFocused && (modal.kind === "choice" && !modal.anchor && !modal.reading || ["ask", "form", "grade", "work-setup", "options"].includes(modal.kind))) modal.help = true;
+		else if (modal?.kind === "ask") { if (modal.input || !pageModal(data)) run(() => questionKey(s, nav, modal, data)); }
+		else if (modal?.kind === "review") run(() => reviewKey(modal, data, close));
 		else if (modal?.kind === "work-setup") run(() => setupKey(s, data));
 		else if (modal?.kind === "options") {
 			if (matchesKey(data, Key.escape) || data === "b" || data === "o") close();
@@ -1075,9 +1086,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (matchesKey(data, Key.home) || matchesKey(data, Key.end)) s.modalSel = matchesKey(data, Key.home) ? 0 : n - 1;
 			else if (matchesKey(data, Key.enter) || data === " ") run(() => choose(s, nav, s.modalSel));
 			else if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
-				const controls = s.navRects.filter((rect) => rect.region === "page" && !rect.mouseOnly && rect.w > 0), at = controls.findIndex((rect) => rect.id === modal.anchor);
+				const controls = modal.returnOptions?.controls ?? s.navRects.filter((rect) => rect.region === "page" && !rect.mouseOnly && rect.w > 0), at = controls.findIndex((rect) => rect.id === modal.anchor);
 				close(); const next = controls[Math.max(0, Math.min(controls.length - 1, at + (matchesKey(data, "shift+tab") ? -1 : 1)))];
-				if (next) { s.sel[s.place] = next.id; s.reveal = true; }
+				if (next) { s.sel[modal.returnOptions ? "options" : s.place] = next.id; s.reveal = true; }
 			}
 		}
 		else if (modal?.kind === "form") run(() => formKey(s, nav, data));
@@ -1105,7 +1116,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const by = (dir === "up" || matchesKey(data, Key.pageUp) ? -1 : 1) * (dir ? 1 : Math.max(1, (s.scroll["modal:rows"] ?? last.h - 6) - 1));
 				scrollTo(c(), "modal", (s.scroll.modal ?? 0) + by);
 			}
-			else if (modal.kind === "ask" && (data === "[" || data === "]" || dir === "left" || dir === "right")) goQuestion(s, modal, modal.tab + (data === "[" || dir === "left" ? -1 : 1));
 			else if (pageModal(data)) { /* Every modal pages only its content. */ }
 			else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && n) {
 				const by = matchesKey(data, "shift+tab") ? -1 : 1;
@@ -1120,10 +1130,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
 			else if (data === "k" && modal.kind === "keys") close();
-			else if (modal.kind === "choice" && modal.keys) {
-				const i = modal.options.findIndex(([label]) => modal.keys![label] === data);
-				if (i >= 0) run(() => choose(s, nav, i));
-			}
 		} else if (data === "l" && subjectOf(c())?.kind === "work" && !listy(c())) visit("learn");
 		else if (data === "b") back();
 		else if ((data === "f" || data === "/") && listy(c())) filter.typing = true;
@@ -1141,7 +1147,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		else if (dir) {
 			const chosen = s.navRects.find((rect) => rect.id === s.sel[s.place]), key = chosen?.scroll ?? scrollKey(c());
-			if ((dir === "up" || dir === "down") && chosen?.reading && (s.scroll[`${key}:end`] ?? 0) > 0) scrollTo(c(), key, (s.scroll[key] ?? 0) + (dir === "up" ? -1 : 1));
+			if (chosen?.dropdown && (dir === "left" || dir === "right")) { /* Only Enter opens a closed field. */ }
+			else if ((dir === "up" || dir === "down") && chosen?.reading && (s.scroll[`${key}:end`] ?? 0) > 0) scrollTo(c(), key, (s.scroll[key] ?? 0) + (dir === "up" ? -1 : 1));
 			else {
 				move(s, dir, listy(c()));
 				// A step's card list opens the card the arrows reach.
@@ -1319,7 +1326,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const rect = hit(s.rects.filter((r) => !s.modal || r.region === "modal"), event.x, event.y);
 		if (s.modal?.kind === "choice" && s.modal.anchor && !rect) {
 			const anchor = s.modal.anchor, field = hit(s.rects.filter((r) => r.dropdown), event.x, event.y);
-			close(); if (field && field.id !== anchor) run(() => activate(field));
+			const parent = s.modal.returnOptions;
+			close(); if (field && field.id !== anchor) run(() => parent ? choose(s, nav, parent.controls.findIndex((rect) => rect.id === field.id)) : activate(field));
 			redraw(); return { handled: true }; // Dismiss without activating a list row underneath.
 		}
 		if (rect?.id === "modal-scroll") scrollTo(c(), "modal", Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll["modal:end"]));

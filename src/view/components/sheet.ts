@@ -1,6 +1,7 @@
 /** Shared sheets, item cards, buttons and headings. All page modules use these, not their own copies. */
 import { sliceByColumn, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from "../theme/paint.ts";
+import { chipRow, filledChip } from "./chip.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { isOn, type Ctx, type Filter, type Nav, type Rect } from "../shell/state.ts";
 const RESERVED = ["h", "p", "w", "l", "o", "f", "b", "i", "k"];
@@ -64,26 +65,8 @@ function hotkeys(labels: string[], reserved: string[] = []): Map<string, number>
 	for (const label of labels) { const at = [...label.toLowerCase()].findIndex((ch) => /[a-z]/.test(ch) && !used.has(ch)); if (at >= 0) { used.add(label[at].toLowerCase()); out.set(label, at); } }
 	return out;
 }
-/** Shared modal rows: settings get one label marker; bordered buttons use only their focus outline. */
-export function modalRow(c: Ctx, sheet: Sheet, start: number, id: string, gutter = true, focused?: boolean) {
-	if (!c.s.modal || !c.p.active) return;
-	const controls = sheet.rects.filter((rect) => rect.y >= start);
-	for (const rect of controls) rect.row = id;
-	if (gutter && (focused ?? controls.some((rect) => isOn(c, rect.id)))) {
-		sheet.lines[start] = c.p.fg("controlFocus", "▌") + sheet.lines[start].slice(1);
-	}
-}
 export const bar = (c: Ctx, id: string) => isOn(c, id) ? c.p.fg("controlFocus", "▌") : " ";
 export const hot = (c: Pick<Ctx, "p">, label: string, at: number | undefined, base: Tone = "text") => at === undefined || !c.p.active ? c.p.fg(base, label) : c.p.fg(base, label.slice(0, at)) + c.p.bold(c.p.fg("key", label[at])) + c.p.fg(base, label.slice(at + 1));
-/** An action: Graphite by default, plain text for footer navigation. Real shortcuts stay red. */
-export const chip = (c: Pick<Ctx, "p">, label: string, on: boolean, at?: number, key?: string, plain = false) => {
-	label = safeText(label);
-	const k = key ? `${c.p.active ? c.p.bold(c.p.fg("key", key)) : c.p.fg("dim", key)} ` : "";
-	const marker = on && c.p.active ? c.p.fg("focus", plain ? "▌" : "▏") : " ";
-	const text = `${marker}${k}${hot(c, label, at, plain ? (on ? "text" : "muted") : "buttonText")} `;
-	const focused = on ? c.p.bold(text) : text;
-	return plain ? focused : c.p.button(focused, on);
-};
 export const statusText = (c: Ctx, st: Status) => c.p.fg(st.tone, `${st.glyph ? `${st.glyph} ` : ""}${st.word}`);
 export const section = (c: Ctx, title: string, info = "") => ` ${c.p.bold(c.p.fg("pageHeading", title))}  ${c.p.fg("muted", info)}`;
 export type ListColumn = { text: string; width: number };
@@ -116,34 +99,25 @@ export function listRule(c: Ctx, title: string, width: number, right = ""): stri
 }
 /** The same unified diff colours serve reviews and, in the permissions commit, edit asks. */
 export const diff = (c: Pick<Ctx, "p" | "w">, text: string, w = c.w) => text.split("\n").flatMap((line) => wrap(c.p.fg(line.startsWith("+") ? "success" : line.startsWith("-") ? "error" : "dim", line), w));
-/** Content actions are compact bordered buttons; PLAIN keeps footer navigation flat. */
-export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; bordered?: boolean; disabled?: readonly string[] } = {}) {
+/** Page and card actions share their paint. Footer navigation can still be mouse/shortcut-only. */
+export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; disabled?: readonly string[] } = {}) {
 	const start = sheet.lines.length;
 	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !opts.keys?.[l]), [...(opts.reserved ?? []), ...Object.values(opts.keys ?? {})]);
-	const focusable = opts.focusable ?? !opts.plain, bordered = opts.bordered ?? !opts.plain, rows = bordered ? 3 : 1;
-	const lead = opts.lead ? fitTo(` ${c.p.fg("muted", opts.lead)}`, 12) : " ";
-	const padded = W(lead) + labels.reduce((n, label) => n + W(label) + 4, 0) + labels.length - 1;
-	const pad = bordered && padded > c.w && padded - 2 * labels.length <= c.w ? "" : " ";
-	let x = W(lead), lines = [lead, ...Array(rows - 1).fill(" ".repeat(W(lead)))];
-	for (const label of labels) {
-		const key = opts.keys?.[label], found = key ? label.toLowerCase().indexOf(key) : auto.get(label) ?? -1, id = `${opts.id ?? "a"}:${label}`;
-		const mark = opts.chosen === undefined ? "" : label === opts.chosen ? "● " : "○ ";
-		const disabled = opts.disabled?.includes(label), on = !disabled && focusable && isOn(c, id), external = found < 0 && key ? `${c.p.fg("key", key)} ` : "";
-		const text = bordered ? `${pad}${external}${mark}${hot(c, label, found >= 0 ? found : undefined, "controlText")}${pad}`
-			: chip(c, `${mark}${label}`, on, found >= 0 ? found + mark.length : undefined, found < 0 ? key : undefined, opts.plain);
-		const width = Math.min(W(text) + (bordered ? 2 : 0), c.w - W(lead));
-		if (x > W(lead) && x + width > c.w) { sheet.add(lines); lines = Array(rows).fill(" ".repeat(W(lead))); x = W(lead); }
-		let drawn = bordered ? c.p.control([text], width, opts.chosen === label, on) : [fitTo(text, width)];
-		if (disabled) drawn = drawn.map((line) => c.p.fg("dim", stripTerminalSequences(line)));
-		else {
-			sheet.place(id, sheet.lines.length, x, width, rows, () => act(label));
-			sheet.rects.at(-1)!.key = key ?? (found >= 0 ? label[found].toLowerCase() : undefined);
-			if (!focusable) sheet.rects.at(-1)!.mouseOnly = true;
-		}
-		lines = lines.map((line, i) => line + `${drawn[i]} `); x += width + 1;
-	}
-	sheet.add(lines.map((line) => fitTo(line.trimEnd(), c.w)));
-	modalRow(c, sheet, start, `${opts.id ?? "a"}:${labels[0]}`, !bordered);
+	const focusable = opts.focusable ?? !opts.plain;
+	const items = labels.map((label) => {
+		const at = auto.get(label), key = opts.noKeys ? undefined : opts.keys?.[label] ?? (at === undefined ? undefined : label[at]?.toLowerCase());
+		const id = `${opts.id ?? "a"}:${label}`, initial = key !== undefined && label[0]?.toLowerCase() === key;
+		// Keep existing non-initial bindings visible without colouring the middle of a word.
+		return { id, label, focused: focusable && isOn(c, id), keyAt: initial ? 0 : undefined, prefixKey: initial ? undefined : key,
+			key, disabled: opts.disabled?.includes(label), selected: opts.chosen === undefined ? undefined : opts.chosen === label };
+	});
+	const row = chipRow(c.p, items, c.w, opts.lead ? fitTo(` ${c.p.fg("muted", opts.lead)}`, 12) : " ");
+	sheet.add(row.lines);
+	items.forEach((item, i) => {
+		if (item.disabled) return;
+		const r = row.places[i]; sheet.place(item.id, start + r.y, r.x, r.w, r.h, () => act(item.label));
+		Object.assign(sheet.rects.at(-1)!, { key: item.key, mouseOnly: !focusable, row: `${opts.id ?? "a"}:${labels[0]}` });
+	});
 }
 export type ChoiceCard = { id: string; label: string; description?: string; selected?: boolean; focused?: boolean; key?: string; act?: () => void };
 /** Responsive choices share selection/focus colours, wrapping and full-card hit targets. */
@@ -151,18 +125,13 @@ export function choiceCards(c: Ctx, sheet: Sheet, choices: ChoiceCard[], columns
 	const cols = Math.min(choices.length, columns, Math.max(1, Math.floor(c.w / 23))), ws = widths(c.w - 1, Math.max(1, cols)), xs = lefts(ws);
 	for (let i = 0; i < choices.length; i += cols) {
 		const row = choices.slice(i, i + cols), y = sheet.lines.length;
-		const content = row.map((choice, j) => {
-			const title = `${choice.selected ? "✓" : "○"} ${choice.key ? `${choice.key} ` : ""}${safeText(choice.label)}`, innerW = Math.max(1, ws[j] - 4);
-			return [...wrap(c.p.bold(hot(c, title, choice.key ? 2 : undefined, choice.selected ? "selection" : "controlText")), innerW),
-				...(choice.description ? ["", ...wrap(c.p.fg("controlDescription", safeText(choice.description)), innerW)] : [])].map((line) => ` ${line}`);
-		});
-		const rows = Math.max(...content.map((lines) => lines.length));
 		const boxes = row.map((choice, j) => {
-			sheet.place(choice.id, y, xs[j], ws[j], rows + 2, choice.act); sheet.rects.at(-1)!.key = choice.key;
-			if (c.s.modal && c.p.active) sheet.rects.at(-1)!.row = `choices:${row[0].id}`;
-			return c.p.control(height(content[j], rows), ws[j], choice.selected, choice.focused ?? isOn(c, choice.id));
+			const lines = filledChip(c.p, { ...choice, prefixKey: choice.key, selected: !!choice.selected, focused: choice.focused ?? isOn(c, choice.id) }, ws[j], 2);
+			sheet.place(choice.id, y, xs[j], W(lines[0]), lines.length, choice.act);
+			Object.assign(sheet.rects.at(-1)!, { key: choice.key, row: `choices:${row[0].id}` });
+			return [...lines, ...(choice.description ? wrap(c.p.fg("controlDescription", safeText(choice.description)), ws[j] - 2).map((line) => `  ${line}`) : [])];
 		});
-		sheet.add(Array.from({ length: rows + 2 }, (_, r) => ` ${boxes.map((box) => box[r]).join(" ")}`));
+		sheet.add(Array.from({ length: Math.max(...boxes.map((box) => box.length)) }, (_, r) => ` ${boxes.map((box, j) => fitTo(box[r] ?? "", ws[j])).join(" ")}`));
 	}
 }
 export const back = (c: Ctx, sheet: Sheet, nav: Nav, labels: string[], act: (label: string) => void, reserved: string[] = []) => chips(c, sheet, [...labels, "Back"], (l) => l === "Back" ? nav.back() : act(l), { keys: { Back: c.ctx.isIdle() ? "esc" : "b" }, reserved, plain: true, focusable: true });
@@ -196,14 +165,6 @@ function titled(c: Ctx, title: string, w: number, lines: number): string[] {
 	const text = safeText(title), lead = /^\S+\s+/.exec(text)?.[0] ?? "", hang = W(lead) < w / 2 ? W(lead) : 0, room = Math.max(4, w - hang);
 	const parts = wrap(text.slice(lead.length), room), rows = parts.length > lines ? [...parts.slice(0, lines - 1), truncateToWidth(parts.slice(lines - 1).join(" "), room, "…")] : parts;
 	return rows.map((row, i) => ` ${c.p.bold(c.p.fg("text", `${i ? " ".repeat(hang) : lead}${row}`))}`);
-}
-/** A small titled box whose title's first letter is its key, listing a few lines; the whole box is one place to land. */
-export function minibox(c: Ctx, sheet: Sheet, id: string, title: string, key: string, lines: string[], w: number, act: () => void) {
-	const at = title.toLowerCase().indexOf(key), y = sheet.lines.length;
-	const label = c.p.active ? `${c.p.fg("buttonText", title.slice(0, at))}${c.p.bold(c.p.fg("key", title[at]))}${c.p.fg("buttonText", title.slice(at + 1))}` : c.p.fg("dim", title);
-	sheet.add(c.p.box(lines.map((l) => ` ${l}`), w, lines.length + 2, { title: ` ${label} `, tone: isOn(c, id) ? "focus" : "borderMuted" }));
-	sheet.place(id, y, 0, w, lines.length + 2, act);
-	sheet.rects.at(-1)!.key = key;
 }
 /** A titled box around another sheet, keeping its places and optional right-hand border text. */
 export function panel(c: Pick<Ctx, "p" | "w">, sheet: Sheet, title: string, inner: Sheet, tone: "pageBorder" | "accent" | "borderMuted" = "pageBorder", right?: string) {

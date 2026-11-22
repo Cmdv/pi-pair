@@ -1,7 +1,7 @@
 /** Dialog text stays local: shared prompt-style fields, never Pi's unsent chat draft. */
 import { getSelectListTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import { CURSOR_MARKER, Editor, Key, matchesKey, type TUI } from "@earendil-works/pi-tui";
-import { painter, safeText, wrap } from "../theme/paint.ts";
+import { CURSOR_MARKER, Editor, Key, matchesKey, truncateToWidth, sliceByColumn, type TUI } from "@earendil-works/pi-tui";
+import { painter, safeText, W, wrap } from "../theme/paint.ts";
 import { Sheet } from "./sheet.ts";
 import { modalBox, modalViewport, viewportKey, viewportState, scrollViewport } from "./modal-frame.ts";
 import { Scrollbar } from "../shell/scrollbar.ts";
@@ -22,6 +22,10 @@ export function inputField(theme: Pick<Theme, "fg">, input: Editor, width: numbe
 	const edge = (text: string) => theme.fg(focused ? "accent" : "borderMuted", text), rule = edge("─".repeat(width));
 	input.borderColor = edge;
 	const text = input.getExpandedText(), lines = focused ? input.render(width) : [rule, ...wrap(theme.fg(text ? "text" : "dim", safeText(text || placeholder)), width), rule];
+	if (focused && !text && placeholder && lines.length >= 3) {
+		// Keep Pi's actual cursor cell/marker, not a second fake cursor in the tip.
+		lines[1] = sliceByColumn(lines[1], 0, 1, true) + theme.fg("dim", truncateToWidth(safeText(placeholder), width - 1, "…"));
+	}
 	if (lines.length <= maxRows) return lines;
 	const rows = Math.max(1, maxRows - 2), cursor = lines.findIndex((line) => line.includes(CURSOR_MARKER));
 	const top = Math.max(1, Math.min(cursor - rows + 1, lines.length - 1 - rows));
@@ -30,7 +34,7 @@ export function inputField(theme: Pick<Theme, "fg">, input: Editor, width: numbe
 }
 
 /** Native custom dialogs own their keys and lifetime; initial text stays in the local TUI editor. */
-export function textDialog(ctx: ExtensionContext, label: string, signal: AbortSignal, maxHeight?: () => number, initial = ""): Promise<string | undefined> {
+export function textDialog(ctx: ExtensionContext, label: string, signal: AbortSignal, maxHeight?: () => number, initial = "", title = label): Promise<string | undefined> {
 	if (signal.aborted) return Promise.resolve(undefined);
 	if (ctx.mode !== "tui") return ctx.ui.input(label, "", { signal });
 	return ctx.ui.custom<string | undefined>((tui, theme, _keys, done) => {
@@ -48,9 +52,10 @@ export function textDialog(ctx: ExtensionContext, label: string, signal: AbortSi
 			handleMouse(event) { if (event.type !== "wheel") return; scrollViewport(view, event.wheelDelta ?? 0, bar); reveal = false; tui.requestRender(); return { handled: true }; },
 			render(width: number) {
 				const p = painter(theme, true), inner = Math.max(1, width - 4), body = new Sheet();
-				body.add([...wrap(p.bold(p.fg("text", safeText(label))), inner), "", ...inputField(theme, editor, inner, focused)].map((line) => ` ${line}`));
+				const prompt = safeText(label), showPrompt = label !== title || W(prompt) + 2 > inner;
+				body.add([...(showPrompt ? [...wrap(p.bold(p.fg("text", prompt)), inner), ""] : []), ...inputField(theme, editor, inner, focused)].map((line) => ` ${line}`));
 				body.fixed = new Sheet(); body.fixed.add(wrap(p.fg("dim", "Enter submits · Shift+Enter new line · Esc cancels"), inner).map((line) => ` ${line}`));
-				const shown = modalViewport(p, modalBox(p, body, width, { title: " Text input " }), width,
+				const shown = modalViewport(p, modalBox(p, body, width, { title: ` ${safeText(title)} ` }), width,
 					Math.min(maxHeight?.() ?? Infinity, Math.floor(tui.terminal.rows * .8)), view, { caret: reveal, bar, redraw: () => tui.requestRender() });
 				reveal = false; return shown.lines;
 			},
