@@ -16,6 +16,19 @@
 (defgroup pi-pair-terminal nil "Terminal Pi with an Emacs code bridge." :group 'tools)
 (defcustom pi-pair-command "pi" "Pi executable, not a shell command." :type 'string :group 'pi-pair-terminal)
 (defcustom pi-pair-arguments nil "Arguments passed directly to the Pi executable." :type '(repeat string) :group 'pi-pair-terminal)
+(defcustom pi-pair-window-side 'right
+  "Side of the frame used by Pair terminals.
+Top and bottom place Pair above or below the editor.  Applies to both
+`pi-pair' and `pi-pair-switch', independently of popup display rules."
+  :type '(choice (const left) (const right)
+                 (const :tag "Above" top) (const :tag "Below" bottom))
+  :group 'pi-pair-terminal)
+(defcustom pi-pair-window-size 0.45
+  "Pair window width (left/right) or height (top/bottom).
+A float between 0 and 1 is a fraction of the frame.  A positive integer
+is a number of columns or lines.  Emacs minimum window sizes still apply."
+  :type '(choice (float :tag "Frame fraction") (integer :tag "Columns or lines"))
+  :group 'pi-pair-terminal)
 (defcustom pi-pair-leader-key nil
   "Leader in Pair navigation, in `kbd' notation.
 Nil uses Doom's `doom-leader-key', or SPC outside Doom.  Never intercepts
@@ -126,6 +139,27 @@ once which function made it."
     (when (bound-and-true-p evil-ghostel-mode) (evil-ghostel-mode -1))
     (when (fboundp 'evil-emacs-state) (evil-emacs-state))))
 
+(defun pi-pair-terminal--display (buffer)
+  "Select BUFFER on `pi-pair-window-side' at `pi-pair-window-size'."
+  (unless (memq pi-pair-window-side '(left right top bottom))
+    (user-error "Invalid pi-pair-window-side; use left, right, top or bottom"))
+  (unless (or (and (integerp pi-pair-window-size) (> pi-pair-window-size 0))
+              (and (floatp pi-pair-window-size) (> pi-pair-window-size 0)
+                   (< pi-pair-window-size 1)))
+    (user-error "Invalid pi-pair-window-size; use a positive integer or a fraction between 0 and 1"))
+  ;; Move an existing popup when the user changes sides, without killing Pi.
+  (dolist (window (get-buffer-window-list buffer nil (selected-frame)))
+    (when (and (window-parameter window 'window-side)
+               (not (eq (window-parameter window 'window-side) pi-pair-window-side)))
+      (delete-window window)))
+  ;; An overriding action takes precedence over Doom's bottom-popup rules.
+  (let ((display-buffer-overriding-action
+         `((display-buffer-in-side-window)
+           (side . ,pi-pair-window-side) (slot . 0)
+           (,(if (memq pi-pair-window-side '(left right)) 'window-width 'window-height)
+            . ,pi-pair-window-size))))
+    (pop-to-buffer buffer)))
+
 ;;;###autoload
 (defun pi-pair-switch ()
   "Switch to the sole Pair terminal, or choose among several, without starting Pi."
@@ -137,7 +171,7 @@ once which function made it."
                       (get-buffer (completing-read "Pair terminal: " (mapcar #'buffer-name buffers) nil t))
                     (car buffers))))
       (when source (with-current-buffer buffer (setq pi-pair-terminal--source source)))
-      (pop-to-buffer buffer)
+      (pi-pair-terminal--display buffer)
       (pi-pair-terminal--evil-emacs-state))))
 
 ;;;###autoload
@@ -259,7 +293,7 @@ only displays source, snapshots and unsaved-buffer state."
           (setq environment (pi-pair-terminal--environment environment bridge))
           (with-current-buffer buffer
             (setq default-directory root))
-          (pop-to-buffer buffer)
+          (pi-pair-terminal--display buffer)
           (with-current-buffer buffer
             (let ((process-environment environment))
               (ghostel-exec buffer program (cons "--pair" pi-pair-arguments) `((kind . pi-pair) (root . ,root)))))

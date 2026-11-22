@@ -6,6 +6,12 @@ Tasks 2–8 implement and validate it. No development records are converted,
 reset or deleted by this task. **Storage update:** the whole-envelope JSON and
 atomic-rename design in sections 3.1 and 3.5 is historical and superseded by
 [Workspace storage](workspace-storage.md); current Pair uses SQLite transactions.
+**Concurrency update:** the project-wide writer lease, exclusive live Work owner
+and cross-session effect-drain/transfer requirements below are also historical.
+Current Pair permits independent instances in one project, uses short SQLite
+transactions with stale-record checks, and tracks cancellation/effects per session.
+Users coordinate overlapping code changes; no new cross-instance source lock is
+provided. See [Work runtime](work-runtime.md) for the current boundary.
 This document is not evidence that the SQLite implementation passed acceptance.
 
 ## 1. Scope and decision precedence

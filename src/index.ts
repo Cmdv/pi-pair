@@ -86,7 +86,7 @@ export default function (pi: ExtensionAPI) {
 			await prepareProject(connected.send, id, project.root, connected.signal);
 			if (!idle()) throw new Error("The session is no longer idle; the project was not switched.");
 			switchDestination(ctx.cwd, project);
-			// No await between the final idle check and shutdown: session_shutdown drains the lease before exit.
+			// No await between the final idle check and shutdown: session_shutdown drains this session's effects before exit.
 			ctx.shutdown();
 		} catch (error) {
 			try { await cancelProject(connected.send, id, connected.signal); }

@@ -1,4 +1,4 @@
-/** Checked shared SQLite connections. The caller supplies its project (or global maintenance) lease. */
+/** Checked shared SQLite connections. Callers supply session guards or a short maintenance lease. */
 import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, type BigIntStats } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { WorkspaceSqliteReader, WorkspaceSqliteWriter } from "../sqlite/connecti
 import { WorkspaceLeaseError, WorkspaceWriterLease } from "../lease.ts";
 
 const require = createRequire(import.meta.url);
-// Different projects own independent leases; SQLite serializes their short transactions.
+// Independent sessions share SQLite; only their short transactions serialize.
 const BUSY_TIMEOUT_MS = 5000;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 const identity = (stat: { dev: number | bigint; ino: number | bigint }) => `${stat.dev}:${stat.ino}`;
@@ -79,10 +79,7 @@ export async function prepareGlobalWorkspaceDatabase(agentDirectory: string): Pr
 	try {
 		const lease = owner.assert();
 		const pending = lease.queue.then(() => {
-			const guard = () => {
-				owner.assert();
-				if (lease.effect) throw new WorkspaceLeaseError("Stop and drain the guarded source effect before migrating the workspace.");
-			};
+			const guard = () => { owner.assert(); };
 			const writer = openGlobalWorkspaceWriter(agentDirectory, guard);
 			writer.close();
 		});
@@ -91,10 +88,10 @@ export async function prepareGlobalWorkspaceDatabase(agentDirectory: string): Pr
 	} finally { await owner.release(); }
 }
 
-/** The caller must already own its writer lease and have created the private directory. */
+/** The caller must already have established its guard and created the private directory. */
 export function openGlobalWorkspaceWriter(agentDirectory: string, guard: () => void, afterCommit?: () => void): WorkspaceSqliteWriter {
 	guard();
-	const target = locations(agentDirectory); if (!target) throw new Error("Global workspace directory is missing; acquire the writer lease first.");
+	const target = locations(agentDirectory); if (!target) throw new Error("Global workspace directory is missing; initialize the workspace store first.");
 	const Database = driver(); let opened = regular(target.file);
 	if (!opened) {
 		if (sidecars(target.file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before creating one.");
@@ -104,7 +101,7 @@ export function openGlobalWorkspaceWriter(agentDirectory: string, guard: () => v
 			try { opened = fstatSync(fd, { bigint: true }); } finally { closeSync(fd); }
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			// Another project's first commit may have created the shared database.
+			// Another session's first commit may have created the shared database.
 			opened = regular(target.file); if (!opened) throw error;
 		}
 	}

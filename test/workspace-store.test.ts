@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { hostname } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
@@ -23,9 +22,9 @@ test("absent inspection is empty without initialization; writers must explicitly
 	assert.equal(result.committed, true); assert.equal(result.value.revision, 1);
 	assert.equal(store.dir, join(store.root, ".pi", "pi-pair"));
 	assert.equal(store.stateFile, join(store.dir, "workspace.sqlite"));
-	assert.equal(store.lockFile, join(store.dir, "writer.lock"));
+	assert.equal(existsSync(join(store.dir, "writer.lock")), false);
 	assert.equal(store.inspect()!.version, 1);
-	assert.deepEqual(readdirSync(store.dir).sort(), ["exports", "workspace.sqlite", "writer.lock"]);
+	assert.deepEqual(readdirSync(store.dir).sort(), ["exports", "workspace.sqlite"]);
 	assert.deepEqual(store.inspect()!.works, {}); assert.deepEqual(store.inspect()!.defaults.profile, defaultProfile());
 	assert.equal(store.inspect()!.plans[result.value.id].tasks[0].approved, source.tasks[0].approved);
 });
@@ -361,48 +360,13 @@ test("corrupt or unsupported databases are not empty and are left intact", async
 	writeFileSync(store.stateFile, good); assert.ok(store.inspect());
 });
 
-test("single process queue shares lease; another process may inspect but cannot acquire", async (t) => {
+test("another process can inspect and write a local workspace while this store remains active", async (t) => {
 	const { root, store } = fixture(t); store.acquire(); await store.createPlan(source);
 	const module = new URL("../src/core/storage/workspace-store.ts", import.meta.url).href;
-	const child = spawnSync(process.execPath, ["--input-type=module", "-e", `import { WorkspaceStore } from ${JSON.stringify(module)}; const s = new WorkspaceStore(${JSON.stringify(root)}); if (!s.inspect()) process.exit(2); try { s.acquire(); process.exit(3); } catch (e) { console.log(e.message); }`], { encoding: "utf8" });
-	assert.equal(child.status, 0, child.stderr); assert.match(child.stdout, new RegExp(`Another Pair \\(process ${process.pid}\\) is changing this workspace`));
-	assert.equal(lstatSync(store.stateFile).mode & 0o777, 0o600); assert.equal(lstatSync(store.lockFile).mode & 0o777, 0o600);
-});
-
-test("a writer that exits without shutting down still removes its own lock, never another's", async (t) => {
-	const { root } = fixture(t);
-	const module = new URL("../src/core/storage/workspace-store.ts", import.meta.url).href, lock = join(root, ".pi", "pi-pair", "writer.lock");
-	const exiting = (then: string) => spawnSync(process.execPath, ["--input-type=module", "-e", `import { writeFileSync } from "node:fs"; import { WorkspaceStore } from ${JSON.stringify(module)}; const s = new WorkspaceStore(${JSON.stringify(root)}); s.acquire(); ${then}; process.exit(129);`], { encoding: "utf8" });
-	assert.equal(exiting("").status, 129); assert.equal(existsSync(lock), false, "Pi's dead-terminal exit skips shutdown; the lock goes with the process");
-	assert.equal(exiting(`writeFileSync(${JSON.stringify(lock)}, JSON.stringify({ nonce: "foreign", pid: 1 }))`).status, 129);
-	assert.equal(JSON.parse(readFileSync(lock, "utf8")).nonce, "foreign", "a lock that is no longer this process's stays");
-});
-
-test("a lock whose process has stopped on this machine is taken over; a running, foreign-machine or half-written one is not", (t) => {
-	const { root, store } = fixture(t);
-	const module = new URL("../src/core/storage/workspace-store.ts", import.meta.url).href;
-	const killed = spawnSync(process.execPath, ["--input-type=module", "-e", `import { WorkspaceStore } from ${JSON.stringify(module)}; new WorkspaceStore(${JSON.stringify(root)}).acquire(); process.kill(process.pid, "SIGKILL");`], { encoding: "utf8" });
-	assert.equal(killed.signal, "SIGKILL"); const left = JSON.parse(readFileSync(store.lockFile, "utf8"));
-	assert.equal(left.pid, killed.pid, "a killed Pair cannot remove its lock"); assert.equal(left.host, hostname());
-	const refused = (lock: string, why: RegExp) => {
-		writeFileSync(store.lockFile, lock, { mode: 0o600 });
-		assert.throws(() => store.acquire(), why); assert.equal(readFileSync(store.lockFile, "utf8"), lock, "a refused lock stays as it was");
-	};
-	refused(JSON.stringify({ nonce: "live", pid: process.ppid, host: hostname() }), new RegExp(`Another Pair \\(process ${process.ppid}\\)`));
-	refused(JSON.stringify({ nonce: "away", pid: killed.pid, host: `not-${hostname()}` }), /Another Pair/);
-	refused("", /Another Pair is changing/);
-	writeFileSync(store.lockFile, JSON.stringify(left), { mode: 0o600 });
-	store.acquire();
-	const mine = JSON.parse(readFileSync(store.lockFile, "utf8"));
-	assert.deepEqual([mine.pid, mine.host], [process.pid, hostname()]); assert.notEqual(mine.nonce, left.nonce);
-});
-
-test("lease nonce is rechecked before publication and foreign locks are never unlinked", async (t) => {
-	let sabotage = false;
-	const { store } = fixture(t, { fault: (point) => { if (sabotage && point === "before-replace") writeFileSync(store.lockFile, JSON.stringify({ nonce: "foreign", pid: 1 })); } }); store.acquire();
-	await store.createPlan(source); const before = readFileSync(store.stateFile, "utf8"); sabotage = true;
-	await assert.rejects(store.createWork({ title: "Lost writer" }), /nonce\/ownership changed/); assert.equal(readFileSync(store.stateFile, "utf8"), before);
-	await assert.rejects(store.release(), /nonce\/ownership changed/); assert.equal(JSON.parse(readFileSync(store.lockFile, "utf8")).nonce, "foreign");
+	const child = spawnSync(process.execPath, ["--input-type=module", "-e", `import { WorkspaceStore } from ${JSON.stringify(module)}; const s = new WorkspaceStore(${JSON.stringify(root)}); if (!s.inspect()) process.exit(2); s.acquire(); try { await s.createWork({ title: "Peer" }); } finally { await s.release(); }`], { encoding: "utf8", timeout: 15000 });
+	assert.equal(child.status, 0, child.stderr);
+	assert.equal(Object.values(store.inspect()!.works)[0].title, "Peer");
+	assert.equal(lstatSync(store.stateFile).mode & 0o777, 0o600); assert.equal(existsSync(join(store.dir, "writer.lock")), false);
 });
 
 test("publication rechecks cancellation/editor guard without a partial save", async (t) => {
@@ -426,7 +390,7 @@ test("state-file symlinks and replaced storage targets fail closed", async (t) =
 	unlinkSync(store.stateFile); symlinkSync(outside, store.stateFile);
 	assert.throws(() => store.inspect(), /Unsafe workspace file/); await assert.rejects(store.createWork({ title: "No escape" }), /Unsafe workspace file/); assert.equal(readFileSync(outside, "utf8"), original);
 	unlinkSync(store.stateFile); writeFileSync(store.stateFile, original);
-	renameSync(store.dir, `${store.dir}-moved`); mkdirSync(store.dir); writeFileSync(store.lockFile, "{}");
+	renameSync(store.dir, `${store.dir}-moved`); mkdirSync(store.dir);
 	await assert.rejects(store.createWork({ title: "No target refresh" }), /storage target changed/);
 	renameSync(store.dir, `${store.dir}-foreign`); renameSync(`${store.dir}-moved`, store.dir);
 });

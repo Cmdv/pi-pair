@@ -207,16 +207,6 @@ test("migration refuses a database replaced while waiting for the shared queue",
 	} finally { proceed(); await owner.release(); }
 });
 
-test("migration never runs during a shared guarded source effect", async (t) => {
-	const { agent, dir, file } = disk(t), owner = new WorkspaceWriterLease(dir, () => true); owner.acquire();
-	const lease = owner.assert(), bytes = readFileSync(file);
-	lease.effect = { id: "effect", workId: "work", project: "project", drained: Promise.resolve() };
-	try {
-		await assert.rejects(prepareGlobalWorkspaceDatabase(agent), /Stop and drain the guarded source effect/);
-		assert.deepEqual(readFileSync(file), bytes); assert.equal(owner.assert().owners.size, 1);
-	} finally { delete lease.effect; await owner.release(); }
-});
-
 test("SQLite busy rolls back/relinquishes the lease; a later explicit startup can retry", async (t) => {
 	const { agent, file, lock } = disk(t), db = new DatabaseSync(file), bytes = readFileSync(file);
 	try {

@@ -10,9 +10,8 @@ import type { GlobalWorkspaceLocation } from "../core/storage/global/location.ts
 import { captureSqliteBinding, checkSqliteBinding } from "../core/storage/sqlite/authority.ts";
 
 type Live = { binding: RequestBinding; controller: AbortController; open: () => boolean };
-type Owner = { sessionId: string; cancel: () => void; drained: () => Promise<void> };
-const owners = new Map<string, Owner>(), live = new Set<Live>();
 export class WorkspaceRuntime {
+	private readonly live = new Set<Live>();
 	readonly store: WorkspaceStore;
 	readonly sessionId: string;
 	private acquired = false;
@@ -24,22 +23,6 @@ export class WorkspaceRuntime {
 	}
 	inspect(): Workspace | undefined { return this.store.inspect(); }
 	acquire() { this.store.acquire(); this.acquired = true; }
-	private key(workId: string) { return `${this.store.root}:${workId}`; }
-	claim(workId: string) {
-		this.acquire();
-		const key = this.key(workId), owner = owners.get(key);
-		if (owner && owner.sessionId !== this.sessionId) throw new Error("Another live session owns this Work. Explicitly transfer ownership after stopping and draining that session.");
-		owners.set(key, { sessionId: this.sessionId, cancel: () => this.cancel(workId), drained: () => this.store.drainEffects() });
-	}
-	async transfer(workId: string) {
-		this.acquire();
-		await this.store.coordinate(() => {
-			if (this.store.hasEffect(workId)) throw new Error("Stop and drain the old owner's source effect, then request ownership again.");
-			const key = this.key(workId), owner = owners.get(key);
-			if (owner && owner.sessionId !== this.sessionId) { owner.cancel(); owners.delete(key); }
-			this.claim(workId);
-		});
-	}
 	capture(input: { owner: RequestBinding["owner"]; contextId?: string; operation: Operation; taskId?: string; cardIds?: string[]; requestId?: string }): RequestBinding {
 		this.acquire();
 		const reader = this.global ? openGlobalWorkspaceReader(this.global.agentDirectory) : openWorkspaceReader(this.store.root); if (!reader) throw new Error("Create a Plan or Work before delivering a request.");
@@ -47,14 +30,12 @@ export class WorkspaceRuntime {
 		const session = { canonicalRoot: this.store.root, sessionId: this.sessionId, generation: this.generation(), requestId: input.requestId ?? randomUUID() };
 		try { binding = reader.snapshot((db) => this.global ? captureGlobalBinding(db, this.global.projectId, session, input) : captureSqliteBinding(db, session, input)); }
 		finally { reader.close(); }
-		if (input.owner.kind === "work") this.claim(input.owner.workId);
 		this.validate(binding); return binding;
 	}
-	register(binding: RequestBinding, controller: AbortController, open: () => boolean) { const request = { binding, controller, open }; live.add(request); return () => live.delete(request); }
+	register(binding: RequestBinding, controller: AbortController, open: () => boolean) { const request = { binding, controller, open }; this.live.add(request); return () => this.live.delete(request); }
 	validate(binding: RequestBinding, controller?: AbortController, settlement = false, state?: Workspace) {
 		if (binding.canonicalRoot !== this.store.root || binding.sessionId !== this.sessionId || binding.generation !== this.generation()) throw new Error("The owning session/generation changed; make a fresh request.");
 		if (!settlement && (!this.active() || controller?.signal.aborted)) throw new Error("This request is stopped or cancelled; make a fresh request.");
-		if (binding.owner.kind === "work" && owners.get(this.key(binding.owner.workId))?.sessionId !== this.sessionId) throw new Error("This session no longer owns the Work.");
 		if (state) checkBinding(state, binding);
 		else {
 			const reader = this.global ? openGlobalWorkspaceReader(this.global.agentDirectory) : openWorkspaceReader(this.store.root); if (!reader) throw new Error("The owning workspace no longer exists.");
@@ -62,7 +43,7 @@ export class WorkspaceRuntime {
 		}
 	}
 	async guard<T>(check: () => void, edit: (store: WorkspaceStore) => Promise<T>): Promise<T> {
-		this.acquire(); const store = new WorkspaceStore(this.store.root, { guard: check, ...(this.global ? { global: this.global } : {}) }); store.acquire();
+		this.acquire(); const store = new WorkspaceStore(this.store.root, { guard: check, coordination: this.store.coordination, ...(this.global ? { global: this.global } : {}) }); store.acquire();
 		try { return await edit(store); } finally { await store.release(); }
 	}
 	async local(binding: RequestBinding, delta: LocalDelta, controller?: AbortController, settlement = false, publicationGuard?: () => void): Promise<Commit<WorkRecord> | Commit<{ workId: string; revision: number }>> {
@@ -90,14 +71,14 @@ export class WorkspaceRuntime {
 		return this.store.sourceEffect(effect, (state) => this.validate(binding, controller, false, state), async () => { this.validate(binding, controller); return execute(); });
 	}
 	cancel(workId?: string, planId?: string) {
-		for (const request of live) if (request.binding.canonicalRoot === this.store.root && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : planId ? request.binding.planSnapshot?.planId === planId : request.binding.sessionId === this.sessionId)) request.controller.abort();
+		for (const request of this.live) if (request.binding.canonicalRoot === this.store.root && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : planId ? request.binding.planSnapshot?.planId === planId : request.binding.sessionId === this.sessionId)) request.controller.abort();
 	}
-	/** A shared definition revision revokes every linked Work request, not the Plan writer making the edit. */
+	/** Cancel this instance's linked Work requests. Other instances detect stale bindings at their next guard. */
 	cancelLinkedWork(planId: string) {
-		for (const request of live) if (request.binding.canonicalRoot === this.store.root && request.binding.owner.kind === "work" && request.binding.planSnapshot?.planId === planId) request.controller.abort();
+		for (const request of this.live) if (request.binding.canonicalRoot === this.store.root && request.binding.owner.kind === "work" && request.binding.planSnapshot?.planId === planId) request.controller.abort();
 	}
 	private idle(workId?: string, planId?: string) {
-		return ![...live].some((request) => request.binding.canonicalRoot === this.store.root && request.open() && !request.controller.signal.aborted && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : request.binding.planSnapshot?.planId === planId && request.binding.operation === "implement"));
+		return ![...this.live].some((request) => request.binding.canonicalRoot === this.store.root && request.open() && !request.controller.signal.aborted && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : request.binding.planSnapshot?.planId === planId && request.binding.operation === "implement"));
 	}
 	async closePlan(token: PlanToken, closed: boolean, expectedImpact?: string) {
 		const receipt = await this.guard(() => { if (expectedImpact && expectedImpact !== planImpact(this.inspect()!, token.planId)) throw new Error("Linked Work changed during confirmation; review a fresh close choice."); }, (store) => store.setPlanClosed(token, closed));
@@ -142,8 +123,7 @@ export class WorkspaceRuntime {
 	async selectTask(token: WorkToken, plan: PlanToken | undefined, taskId: string) { const receipt = await this.guard(() => {}, (store) => store.selectTask(token, plan, taskId)); this.cancel(token.workId); return receipt; }
 	async dispose() {
 		this.cancel(); await this.store.drainEffects();
-		for (const [key, owner] of owners) if (owner.sessionId === this.sessionId) owners.delete(key);
-		for (const request of live) if (request.binding.sessionId === this.sessionId) live.delete(request);
+		this.live.clear();
 		if (this.acquired) await this.store.release();
 	}
 }

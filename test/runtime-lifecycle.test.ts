@@ -116,21 +116,37 @@ test("Plan closure allows active linked Work, revokes stale requests, and waits 
 	const commandGate = hold(), command = rt.commandEffect(planning, commandController, commandGate.execute); await commandGate.waiting;
 	try {
 		commandController.abort();
-		assert.equal(f.storage.hasEffect(undefined, draft.id), true, "Plan commands retain their owning effect slot until execution drains");
+		assert.equal(rt.store.hasEffect(undefined, draft.id), true, "Plan commands retain their session's effect slot until execution drains");
+		assert.equal(f.storage.hasEffect(undefined, draft.id), false, "independent stores do not track another session's commands");
 		await assert.rejects(rt.closePlan(planToken(f.state().plans[draft.id]), true), /executing source effect/);
 	} finally { commandGate.release(); await command; }
 	await rt.closePlan(planToken(f.state().plans[draft.id]), true);
 	await assert.rejects(rt.commandEffect(planning, new AbortController(), async () => { assert.fail("stale Plan command executed"); }), /changed|fresh/);
 });
 
-test("one live mutable owner, explicit transfer, and no transfer while an old source effect executes", async (t) => {
+test("sessions can use the same Work independently; cancellation and effects stay local", async (t) => {
+	const f = await fixture(t), first = f.runtime(), second = f.runtime(); await f.begin(f.a);
+	const binding = f.capture(first, f.a), peer = f.capture(second, f.a), controller = new AbortController(), other = new AbortController();
+	first.register(binding, controller, () => true); second.register(peer, other, () => true);
+	const gate = hold(), effect = first.sourceEffect(binding, controller, gate.execute); await gate.waiting;
+	try {
+		assert.equal(second.store.hasEffect(), false);
+		await second.sourceEffect(peer, other, async () => {});
+		second.cancel(f.a); assert.equal(other.signal.aborted, true); assert.equal(controller.signal.aborted, false);
+		await second.dispose(); first.validate(binding, controller);
+	} finally { gate.release(); await effect; }
+});
+
+test("another instance can change a Work during an effect; it does not stop the running command", async (t) => {
 	const f = await fixture(t), first = f.runtime(), second = f.runtime(); await f.begin(f.a);
 	const binding = f.capture(first, f.a), controller = new AbortController(); first.register(binding, controller, () => true);
-	assert.throws(() => f.capture(second, f.a), /Another live session/);
 	const gate = hold(), effect = first.sourceEffect(binding, controller, gate.execute); await gate.waiting;
-	try { await assert.rejects(second.transfer(f.a), /drain/); assert.equal(controller.signal.aborted, false); } finally { gate.release(); await effect; }
-	await second.transfer(f.a); assert.equal(controller.signal.aborted, true); assert.throws(() => first.validate(binding), /no longer owns/);
-	second.validate(f.capture(second, f.a));
+	try {
+		await second.controlWork(workToken(f.state().works[f.a]), { status: "paused" });
+		assert.equal(controller.signal.aborted, false); assert.equal(first.store.hasEffect(), true);
+		assert.throws(() => first.validate(binding, controller), /changed|fresh/);
+		await assert.rejects(first.local(binding, { progress: "handed-back" }), /changed|fresh/);
+	} finally { gate.release(); await effect; }
 });
 
 test("all live links must be explicitly detached before Plan deletion; snapshots never rebind", async (t) => {
@@ -208,7 +224,7 @@ test("a shared move revokes captured Work requests but leaves started learning a
 	try {
 		const moved = (await f.storage.reorderPlan(planToken(before.plans[f.planId]), ["2", "1"])).value;
 		first.cancelLinkedWork(f.planId);
-		assert.equal(a.signal.aborted, true); assert.equal(b.signal.aborted, true); assert.equal(p.signal.aborted, false);
+		assert.equal(a.signal.aborted, true); assert.equal(b.signal.aborted, false); assert.equal(p.signal.aborted, false);
 		assert.deepEqual(moved.tasks, [savedTasks[1], savedTasks[0]]);
 		assert.deepEqual(f.state().works, savedWorks);
 		for (const [rt, binding, controller] of [[first, running, a], [second, queued, b]] as const) {
@@ -232,7 +248,7 @@ test("a shared Plan revision revokes running and queued Work bindings across ses
 		const before = f.state().plans[f.planId];
 		const changed = (await f.storage.editPlan(planToken(before), { tasks: [{ ...before.tasks[0], text: "Revised shared definition." }] })).value;
 		first.cancelLinkedWork(f.planId);
-		assert.equal(a.signal.aborted, true); assert.equal(b.signal.aborted, true); assert.equal(p.signal.aborted, false);
+		assert.equal(a.signal.aborted, true); assert.equal(b.signal.aborted, false); assert.equal(p.signal.aborted, false);
 		assert.equal(changed.tasks[0].id, before.tasks[0].id); assert.equal(changed.tasks[0].approved, before.tasks[0].approved);
 		for (const [rt, binding, controller] of [[first, running, a], [second, queued, b]] as const) {
 			assert.throws(() => rt.validate(binding, controller), /cancelled|changed|fresh/);

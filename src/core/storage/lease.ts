@@ -1,4 +1,4 @@
-/** One process-owned writer lease/queue for every writer to a storage directory. */
+/** Short-lived process-owned maintenance/memory lease. Runtime sessions never hold this lock. */
 import { randomUUID } from "node:crypto";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -7,14 +7,12 @@ import { join } from "node:path";
 export class WorkspaceLeaseError extends Error {
 	constructor(message: string) { super(message); this.name = "WorkspaceLeaseError"; }
 }
-export type EffectOwner = { workId: string; planId?: string; contextId?: string; cardIds?: string[] };
-type SourceEffect = EffectOwner & { id: string; project: string; drained: Promise<void> };
-export type Lease = { nonce: string; identity: string; directory: string; owners: Set<WorkspaceWriterLease>; queue: Promise<void>; effect?: SourceEffect; exit: () => void };
+export type Lease = { nonce: string; identity: string; directory: string; owners: Set<WorkspaceWriterLease>; queue: Promise<void>; exit: () => void };
 const leases = new Map<string, Lease>();
 export const workspaceLeaseAt = (directory: string) => leases.get(directory);
 const identity = (stat: { dev: number | bigint; ino: number | bigint }) => `${stat.dev}:${stat.ino}`;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
-const busy = (pid: unknown) => `Another Pair${typeof pid === "number" ? ` (process ${pid})` : ""} is changing this workspace. Close it, then try again.`;
+const busy = (pid: unknown) => `Another Pair${typeof pid === "number" ? ` (process ${pid})` : ""} is saving shared Pair data. Wait for it to finish, then try again.`;
 const running = (pid: number) => {
 	try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
 };
@@ -75,7 +73,7 @@ export class WorkspaceWriterLease {
 	}
 	assert(): Lease {
 		const lease = this.current;
-		if (!lease || !lease.owners.has(this)) throw new WorkspaceLeaseError("Acquire the workspace writer lease before a mutable request or guarded source effect.");
+		if (!lease || !lease.owners.has(this)) throw new WorkspaceLeaseError("Acquire the maintenance lease before changing shared Pair data.");
 		if (!this.directories(false) || identity(lstatSync(this.dir)) !== lease.directory) throw new WorkspaceLeaseError("Workspace storage target changed; writer authority was lost.");
 		const text = readRegular(this.lockFile);
 		let nonce: unknown; try { nonce = text && JSON.parse(text).nonce; } catch { /* refuse below */ }
@@ -84,7 +82,6 @@ export class WorkspaceWriterLease {
 	}
 	async release(): Promise<void> {
 		const lease = this.current; if (!lease) return;
-		if (lease.effect && lease.owners.size === 1) throw new WorkspaceLeaseError("Stop and drain the guarded source effect before releasing the workspace.");
 		this.releasing = true; await lease.queue;
 		try { this.assert(); if (lease.owners.size === 1) unlinkSync(this.lockFile); }
 		finally {

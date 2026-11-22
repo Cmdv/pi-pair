@@ -28,8 +28,8 @@ Creating a Plan creates no Work; it opens the Plan and sends its outline request
 since the form already says what to work on. Creating Work, opening a task,
 browsing a Plan or restoring history sends no model turn. A new explicit prompt/start/continue
 captures fresh eligibility. An open used Plan can revise existing task definitions;
-the new revision is immediately shared, and older bound Work requests stop rather
-than acquiring authority from the update. Adding tasks uses a separate frozen-batch
+the new revision is immediately shared, and older bound Work requests fail their
+next guard rather than acquiring authority from the update. Adding tasks uses a separate frozen-batch
 coordinator across Plan actions, explicit Work requests and the underlying tool.
 It never refreshes an older implementation grant.
 
@@ -48,21 +48,28 @@ hash or Work-local task fingerprint, path revision/step and guidance fingerprint
 request; delivery never upgrades it to a newer Plan or profile. Only an exact
 own path/card commit receipt can acknowledge that local token.
 
-There is one live mutable owner per Work. Another session is refused; explicit
-transfer cancels the former owner's requests and refuses an executing effect.
-Stopping/restoring clears live requests, queues and read/write proof. Saved
-session identifiers and dialogue are provenance, not a way to recover authority.
-Restoration leaves Pair stopped until explicitly activated again.
+Sessions are independent: multiple instances can work on different Works, or
+capture requests against the same Work. There is no exclusive Work ownership or
+transfer step. Each result stays bound to its captured owner/context; conflicting
+record changes fail fresh guards. Stopping/restoring clears only that session's
+requests, queues and read/write proof. Saved session identifiers and dialogue are
+provenance, not a way to recover authority. Restoration leaves Pair stopped until
+explicitly activated again.
 
-Source writes and shell execution register one workspace-wide source-effect
-slot atomically on the same writer lease queue as control commits. Execution
+Source writes and shell execution register one **session-local** source-effect
+slot on the session's queue, shared with its own control commits. Execution
 happens **outside** the queue. Abort is not drainage: the registration remains
-until the actual execution promise settles. Affected Plan/epoch/path/guidance
-changes refuse while it executes, with no saved control change; stop/drain and
-make a fresh action. Unrelated sibling changes and compatible history can
-continue. Active native Chat effects use the same slot without gaining a Work
-owner. Unsupported extension effects are refused while Pair is active; stopped
-Pair retains ordinary Pi behavior.
+until execution settles. Affected Plan/epoch/path/guidance changes in that session
+refuse while it executes; stop/drain and make a fresh action. Unrelated changes
+and compatible history can continue. Native Chat uses the same local slot without
+gaining a Work owner. Unsupported extension effects are refused while Pair is
+active; stopped Pair retains ordinary Pi behavior.
+
+No cross-instance source lock or cancellation is provided. Users coordinate
+concurrent edits and commands, as with ordinary Pi instances. Another instance
+can pause/change Work or a Plan without stopping commands already running here;
+subsequent guarded actions/saves reject stale authority. Closing or pausing a
+record is not a cross-instance kill switch.
 
 Existing permission, source-read/version, target-path and editor-buffer checks
 remain required. After waits, captured identity and eligibility are rechecked.
@@ -161,9 +168,10 @@ prefix on providers that support it (OpenAI Codex/Responses, Anthropic).
 Deterministic real-Pi fixtures hold model responses and editor checks across
 close/reopen, detach/relink, acceptance and cancellation. Focused tests cover
 passive starts, sibling isolation, stale queued/waited writes, stopped restore,
-source-effect draining/ownership transfer, separate closure choices, all-links
+local source-effect draining, independent instances, separate closure choices, all-links
 Plan deletion, historical continuation and provisional assessment settlement.
-Storage tests also cover corruption, lease/atomic-publication faults and guards.
+Storage tests also cover simultaneous processes, stale-record conflicts,
+corruption, maintenance lease/transaction faults and guards.
 
 These automated fixtures are not a manual Pi/editor walkthrough. The current
 [acceptance ledger](acceptance.md) records fresh full-suite runtime versions and

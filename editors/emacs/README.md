@@ -104,6 +104,27 @@ Only a terminal launched with the current add-on/backend can report its focus.
 After updating, reload the Lisp and launch a fresh terminal; `/reload` alone does
 not update Emacs. Shift+Esc must arrive as a distinct modified key, not plain Esc.
 
+## Window placement
+
+Pair opens on the **right**, using **45% of the frame width**. Configure its own
+settings in Doom's `config.el` (or your Emacs init):
+
+```elisp
+(setq pi-pair-window-side 'right  ; left, right, top (above), bottom (below)
+      pi-pair-window-size 0.45)
+```
+
+Size is width for left/right and height for top/bottom. A float between 0 and 1
+is a frame fraction; a positive integer is columns or lines. For example, use
+`'bottom` with `12` for a twelve-line terminal. Emacs minimum window sizes apply.
+These options are also available through `M-x customize-group` →
+`pi-pair-terminal`.
+
+Both `M-x pi-pair` and `M-x pi-pair-switch` use these settings, overriding general
+popup rules (including Doom's bottom-popup default). No `set-popup-rule!` is
+needed. After changing sides, run `M-x pi-pair-switch` to move the existing Pair
+side window without restarting its process.
+
 ## What to expect
 
 - Pi owns the prompt, questions, permission approvals and refusals.

@@ -26,6 +26,7 @@ test("Emacs review ownership, first-launch setup, navigation-only leader and ter
 		"-l", fileURLToPath(new URL("./emacs-bridge-filter.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-focus.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-setup.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-window.el", import.meta.url)),
 		"-f", "ert-run-tests-batch-and-exit"], { encoding: "utf8", timeout: 15000 });
 	assert.equal(result.status, 0, result.stdout + result.stderr);
 });

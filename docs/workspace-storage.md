@@ -15,14 +15,12 @@ by `PI_CODING_AGENT_DIR`):
   `0x50504757` (`PPGW`), distinct from the project-local layout, and its schema
   version is **2**. Foreign keys and application validation enforce ownership.
   SQLite may use journal sidecars beside the database.
-- `pi-pair/projects/<project-id>/writer.lock` identifies the one process allowed
-  to change that project. Its Works, Plans and native Pi sessions share the lease;
-  another project can run in a different Pair process at the same time.
-  A dead process's lock can be taken over only when its host and PID can be
-  checked; an active or foreign-host lock for the same project is refused.
-- `pi-pair/writer.lock` is a short-lived global maintenance/memory lease, not a
-  project runtime lock. Restart older Pair processes when upgrading from the
-  previous global runtime-lock layout; do not delete their live lock files.
+- `pi-pair/writer.lock` is a short-lived global maintenance/memory lease, never a
+  session or project runtime lock. Dead local PID locks can be recovered;
+  active, foreign-host and ambiguous maintenance locks are refused.
+  Restart **all** older Pair instances when upgrading: older versions still
+  assume project exclusivity. Do not delete their live locks. Current runtimes
+  neither create nor use legacy `pi-pair/projects/<project-id>/writer.lock` files.
 - `pi-pair/exports/projects/<project-id>/plans/<plan-uuid>.md` is generated, non-authoritative
   Markdown. Dirty exports are left alone with a committed warning.
 
@@ -108,18 +106,27 @@ history never restores executable slices, read proofs or permissions.
 
 ## Writes, effects and failures
 
-A caller acquires the writer lease **before admitting a mutable request or source
-effect**, not only before saving. Same-project stores share a queue; another
-process may inspect but cannot acquire that project's lease while its writer is
-live. Different projects use independent leases; SQLite waits up to five seconds
-for their short shared-database transactions. No transaction is retried with
-refreshed authority or consent. Captured Plan
-and Work revisions, Work epochs, selected context, path and card fingerprints
-are rechecked as applicable. A stale operation is refused, not silently recaptured.
-SQLite transactions do not replace the lease, session checks or effect ownership.
-Source effects are registered on the queue, execute outside it, and must actually
-drain before an affected revocation; cancellation alone is not drainage. No SQL
-transaction is held while waiting for an editor, permission prompt or model.
+Multiple Pair instances can browse and work in the **same project**, including
+on different Works or the same Work. There is no exclusive Work owner or
+session-long project lease. Each session tracks only its own requests and effects.
+Users coordinate overlapping source changes; Pair adds no cross-instance source
+lock. Existing source/version and permission checks still apply, but are not an
+atomic guarantee against simultaneous file edits or arbitrary shell commands.
+
+SQLite serializes short writes with `BEGIN IMMEDIATE` and a five-second busy
+timeout. General mutations read/apply/publish inside that transaction, so unrelated
+updates do not overwrite each other or spuriously stale a captured record token.
+Captured Plan/Work revisions, Work epochs, selected context, path and card
+fingerprints are rechecked as applicable. Conflicting updates are refused, never
+silently recaptured or retried with refreshed authority or consent.
+
+A session's source effects register on its own queue and execute outside it.
+Affected control changes **in that session** wait for drainage or refuse;
+cancellation alone is not drainage. Other instances can change shared records
+without stopping an already-running command. Its next guarded action or save
+checks the changed authority. Stop/cancellation is local to the instance, not a
+cross-instance kill switch. No SQL transaction is held while waiting for an
+editor, permission prompt, model or shell command.
 
 A transaction is the commit boundary. A pre-commit error rolls back; after a
 successful commit, notification, projection or close failures produce a committed

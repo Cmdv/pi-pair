@@ -192,8 +192,8 @@ or transcript copies; reviewing/importing an old backup may restore observations
 ## Transactions and recovery
 
 Memory mutations hold the user-wide `pi-pair/writer.lock` and its queue only for
-the save. Project runtimes use independent `pi-pair/projects/<project-id>/writer.lock`
-leases, so working in another project does not reserve learning memory.
+the save. Runtime sessions hold no file lease, so working in any project does
+not reserve learning memory.
 SQLite serializes their short transactions, with a bounded wait for another writer.
 Memory mutations check consent/content before and inside the transaction and
 immediately before commit. Cancelled or stale writes roll back. Another process

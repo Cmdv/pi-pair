@@ -258,13 +258,23 @@ headless and one-editor results never establish all-platform live acceptance.
 
 ## Saved records and privacy
 
-The authoritative project database is **`.pi/pi-pair/workspace.sqlite`**. Plan and
-Work UUIDs are independent; `Work.planId` is the only relationship. Generated
-`.pi/pi-pair/exports/plans/<plan-uuid>.md` is never imported. A shared writer
-lease and SQLite transactions publish guarded changes; dirty exports are not
-overwritten. Pair uses Node's built-in `node:sqlite` and needs no SQLite server
-or CLI. See [Storage](docs/workspace-storage.md) for locking and filesystem
-limits. Invalid records are not silently reset, and development JSON stores are
+The authoritative database is **`~/.pi/agent/pi-pair/workspace.sqlite`** (relative
+to `PI_CODING_AGENT_DIR` when set). Plan and Work UUIDs are independent;
+`Work.planId` is the only relationship. Generated
+`pi-pair/exports/projects/<project-id>/plans/<plan-uuid>.md` is never imported;
+dirty exports are not overwritten.
+
+Multiple Pair instances can work in the same project, on different Works or the
+same Work. There is no session-long project lock or exclusive Work ownership.
+**You coordinate overlapping code changes**, as with ordinary Pi. Cancellation
+only stops that instance's requests; another instance's running commands are not
+stopped by pausing Work. Short SQLite transactions and stale-record checks protect
+Pair's saved records from conflicting updates. Only brief maintenance/memory
+operations retain a lock.
+
+Pair uses Node's built-in `node:sqlite` and needs no SQLite server or CLI. Restart
+all older Pair instances after upgrading. See [Storage](docs/workspace-storage.md)
+for concurrency and filesystem limits. Invalid records are not silently reset, and development JSON stores are
 not imported. See [Workspace performance](docs/workspace-performance.md) for
 growth measurements and current limitations.
 

@@ -1,9 +1,6 @@
 /** Headless render-and-key paths, using the real view and Pi lifecycle rather than the replaced menu model. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdirSync, writeFileSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
-import { hostname } from "node:os";
 import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { paletteFor } from "../src/view/theme/palette.ts";
 import { painter } from "../src/view/theme/paint.ts";
@@ -181,19 +178,17 @@ test("a fresh project's New plan form makes real indexed tasks; filters belong t
 	h.key("\x1b[13;2u"); h.key("Preserve the current behaviour."); h.key(KEY.up); h.key(KEY.down);
 	assert.match(h.text(), /Build it from the prototype/); assert.match(h.text(), /Preserve the current behaviour/);
 	assert.equal(h.state.editorText, "Unsent native draft");
-	const lock = store.repository(h.cwd).lockFile;
-	mkdirSync(dirname(lock), { recursive: true });
-	writeFileSync(lock, JSON.stringify({ nonce: "form-failure", pid: process.pid, host: hostname() }), { mode: 0o600 });
+	const save = t.mock.method(WorkspaceStore.prototype, "createPlan", async () => { throw new Error("Storage unavailable"); });
 	try {
 		h.click("Create plan"); await h.turn();
 		assert.match(h.text(), /Which Pi session/); assert.equal(store.entries(h.cwd).length, 0);
 		await h.pick("Keep current session");
-		assert.match(h.text(), /Another Pair/); assert.match(h.text(), /New design/); assert.match(h.text(), /Preserve the current behaviour/);
+		assert.match(h.text(), /Storage unavailable/); assert.match(h.text(), /New design/); assert.match(h.text(), /Preserve the current behaviour/);
 		assert.equal(store.entries(h.cwd).length, 0); assert.equal(h.state.editorText, "Unsent native draft");
 		h.key(KEY.enter); await h.turn(); // The keyboard path reaches the same confirmation boundary.
 		await h.pick("Keep current session");
-		assert.match(h.text(), /Another Pair/); assert.deepEqual(h.errors, []);
-	} finally { unlinkSync(lock); }
+		assert.match(h.text(), /Storage unavailable/); assert.deepEqual(h.errors, []);
+	} finally { save.mock.restore(); }
 	h.state.script = [[]]; await h.pick("Create plan");
 	assert.match(h.text(), /Which Pi session/); await h.pick("Keep current session");
 	await until(() => h.state.contracts.length === 1, "outline request"); await h.turn();

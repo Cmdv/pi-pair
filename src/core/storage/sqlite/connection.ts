@@ -8,6 +8,7 @@ import { assertWorkspaceSchema, initializeWorkspaceSchema } from "./schema.ts";
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 const identity = (stat: { dev: number | bigint; ino: number | bigint }) => `${stat.dev}:${stat.ino}`;
 const require = createRequire(import.meta.url);
+const BUSY_TIMEOUT_MS = 5000;
 
 // Do not open/close extra descriptors for a live database or its sidecars: on
 // POSIX that can release SQLite's process-wide advisory locks. SQLite's path API
@@ -101,7 +102,7 @@ export class WorkspaceCommitUnknown extends Error {
 	constructor(cause: unknown) { super("Workspace commit outcome is unknown; inspect the workspace before making another request.", { cause }); this.name = "WorkspaceCommitUnknown"; }
 }
 
-/** The caller supplies its live lease/guard check; a database lock is not execution authority. */
+/** The caller supplies its session/guard check; a database lock is not execution authority. */
 export class WorkspaceSqliteWriter extends WorkspaceSqliteReader {
 	private readonly guard: () => void;
 	private readonly afterCommit?: () => void;
@@ -134,7 +135,7 @@ export class WorkspaceSqliteWriter extends WorkspaceSqliteReader {
 		}
 		const warnings: string[] = [];
 		// A successful mutation may intentionally invalidate the captured request (for example,
-		// by updating its card). Only check the lease and filesystem after publication.
+		// by updating its card). Only check the storage binding and filesystem after publication.
 		try { this.afterCommit?.(); this.check(); } catch (error) { warnings.push(`Committed; workspace connection changed after commit: ${(error as Error).message}`); }
 		return { committed: true, value, warnings };
 	}
@@ -152,7 +153,7 @@ export function openWorkspaceReader(root: string): WorkspaceSqliteReader | undef
 	let db: DatabaseSync | undefined;
 	try {
 		sidecars(file);
-		const Database = driver(); db = new Database(file, { readOnly: true, timeout: 0 });
+		const Database = driver(); db = new Database(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
 		const reader = new WorkspaceSqliteReader(db, file, paths, identities, identity(opened));
 		reader.read(assertWorkspaceSchema);
 		return reader;
@@ -162,24 +163,29 @@ export function openWorkspaceReader(root: string): WorkspaceSqliteReader | undef
 	}
 }
 
-/** Open or create only after the caller has acquired its lease and created the private directories. */
+/** Open or create only after the caller has bound its store and created the private directories. */
 export function openWorkspaceWriter(root: string, guard: () => void, afterCommit?: () => void): WorkspaceSqliteWriter {
 	guard();
 	const canonical = realpathSync(root), paths = [canonical, join(canonical, ".pi"), join(canonical, ".pi", "pi-pair")];
-	const identities = directories(paths); if (!identities) throw new Error("Workspace storage directory is missing; acquire the writer lease first.");
+	const identities = directories(paths); if (!identities) throw new Error("Workspace storage directory is missing; acquire the workspace store first.");
 	const Database = driver();
 	const file = join(paths[2], "workspace.sqlite");
 	let opened = regular(file);
 	if (!opened) {
 		if (sidecars(file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before creating one.");
 		guard();
-		const fd = openSync(file, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-		try { opened = fstatSync(fd, { bigint: true }); } finally { closeSync(fd); }
+		try {
+			const fd = openSync(file, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+			try { opened = fstatSync(fd, { bigint: true }); } finally { closeSync(fd); }
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			opened = regular(file); if (!opened) throw error;
+		}
 	}
 	let db: DatabaseSync | undefined;
 	try {
 		guard(); sidecars(file);
-		db = new Database(file, { timeout: 0 });
+		db = new Database(file, { timeout: BUSY_TIMEOUT_MS });
 		const writer = new WorkspaceSqliteWriter(db, file, paths, identities, identity(opened), guard, afterCommit);
 		writer.read(() => undefined);
 		guard(); initializeWorkspaceSchema(db, () => { guard(); writer.assertCurrent(); });

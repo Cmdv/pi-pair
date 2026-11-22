@@ -442,7 +442,7 @@ export class Shell {
 				const context = work.contexts[work.selectedContextId]; scope = { ...scope, workId: work.id, contextId: context.id, ...(work.planId ? { planId: work.planId } : {}), task: store.contextTask(context) };
 				if (!binding && (operation === "implement" || operation === "guide")) {
 					const why = eligibility(work, { ...context, participates: true }, work.planId ? store.snapshot(cwd)?.plans[work.planId] : undefined, operation); if (why) throw new Error(why);
-					runtime.claim(work.id);
+					runtime.acquire();
 					if (!context.participates) {
 						const planRevision = work.planId ? store.planRecord(cwd, work.planId).revision : undefined;
 						const receipt = await runtime.begin({ workId: work.id, revision: work.revision }, context.id);

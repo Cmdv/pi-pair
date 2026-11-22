@@ -1,4 +1,4 @@
-/** Transaction-bound append operations. The caller supplies the live lease and execution guard. */
+/** Transaction-bound append operations. The caller supplies the live execution guard. */
 import type { DatabaseSync } from "node:sqlite";
 import { Value } from "typebox/value";
 import { InvalidWorkspace, nextRevision, parseUniqueJson, planRecordSchema, planTalkSchema, uuidSchema, type PlanTalk } from "../model.ts";

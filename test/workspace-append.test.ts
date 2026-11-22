@@ -86,10 +86,12 @@ test("post-commit revocation failure remains a committed warning and cannot auth
 
 for (const change of ["origin", "payload", "linked-set", "plan"] as const) test(`the last publication guard refuses ${change} without a partial batch`, async (t) => {
 	const f = await toolAppend(t), rt = f.shell.runtime(f.root), input = payload(), before = f.store.inspect()!; let checks = 0;
-	rt.guard = async (check, edit) => { const storage = new WorkspaceStore(f.root, { guard: () => { if (++checks === 2 && change === "origin") f.shell.generation++; check(); }, fault: (point) => {
-		if (point === "before-replace" && change === "payload") input.tasks[0].text = "Substituted after review";
-		// Simulate a separate writer changing committed state before this transaction begins.
-		if (point === "before-temp" && (change === "linked-set" || change === "plan")) {
+	rt.guard = async (check, edit) => { const storage = new WorkspaceStore(f.root, { guard: () => {
+		checks++;
+		if (checks === 2 && change === "origin") f.shell.generation++;
+		// Simulate a peer commit after consent but before BEGIN IMMEDIATE.
+		// The before-temp fault now runs inside the transaction, where another writer cannot commit.
+		if (checks === 2 && (change === "linked-set" || change === "plan")) {
 			const sibling = Object.keys(before.works).find((id) => id !== f.workId)!;
 			const db = new DatabaseSync(storage.stateFile);
 			try {
@@ -99,6 +101,9 @@ for (const change of ["origin", "payload", "linked-set", "plan"] as const) test(
 				db.exec("UPDATE workspace SET revision = revision + 1; COMMIT");
 			} finally { db.close(); }
 		}
+		check();
+	}, fault: (point) => {
+		if (point === "before-replace" && change === "payload") input.tasks[0].text = "Substituted after review";
 	} }); storage.acquire(); try { return await edit(storage); } finally { await storage.release(); } };
 	await assert.rejects(f.execute(input), /changed|input|fresh|originating|permission decision/i); assert.equal(f.store.inspect()!.plans[f.planId].tasks.length, 2); assert.equal(f.run.open, false);
 	if (change === "origin" || change === "payload") assert.deepEqual(f.store.inspect(), before);

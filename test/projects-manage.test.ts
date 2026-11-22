@@ -27,7 +27,6 @@ test("editing a missing old location preserves the saved identity and data; dele
 		await f.a.createPlan({ title: "Unrelated", goal: "Keep this" });
 		const work = (await f.b.createWork({ title: "Moved Work" })).value;
 		await assert.rejects(editProjectLocation(f.here, f.catalog().find((item) => item.id === f.here.projectId)!, f.moved), /current session/);
-		await assert.rejects(editProjectLocation(f.here, f.catalog().find((item) => item.id === f.there.projectId)!, f.moved), /active Pair writer/);
 		await f.b.release();
 		const old = f.catalog().find((item) => item.id === f.there.projectId)!;
 		rmSync(f.old, { recursive: true });
@@ -41,6 +40,19 @@ test("editing a missing old location preserves the saved identity and data; dele
 		assert.equal(f.catalog().some((item) => item.id === old.id), false);
 		assert.equal(f.a.inspect()!.plans[Object.keys(f.a.inspect()!.plans)[0]].title, "Unrelated");
 		assert.equal(existsSync(f.moved), true);
+	} finally { await f.b.release(); await f.a.release(); }
+});
+
+test("project maintenance does not reserve an active peer; its next write checks project identity", async (t) => {
+	const f = setup(t); f.a.acquire(); f.b.acquire();
+	try {
+		await f.a.createWork({ title: "Here" });
+		const work = (await f.b.createWork({ title: "There" })).value;
+		const selected = f.catalog().find((item) => item.id === f.there.projectId)!;
+		await editProjectLocation(f.here, selected, f.moved);
+		await assert.rejects(f.b.updateWork({ workId: work.id, revision: work.revision }, { title: "Stale writer" }), /project identity changed/);
+		const current = new WorkspaceStore(f.moved, { global: { ...f.there, project: { ...f.there.project, root: f.moved } } });
+		assert.equal(current.inspect()!.works[work.id].title, "There");
 	} finally { await f.b.release(); await f.a.release(); }
 });
 

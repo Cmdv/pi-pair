@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 
-test("global stores share SQLite but hold independent project leases", async (t) => {
+test("global stores share SQLite without reserving a project or blocking another session's effects", async (t) => {
 	const temp = realpathSync(mkdtempSync(join(tmpdir(), "pair-global-store-"))); t.after(() => rmSync(temp, { recursive: true, force: true }));
 	const agentDirectory = join(temp, "agent"), first = join(temp, "one"), second = join(temp, "two");
 	for (const path of [agentDirectory, first, second]) mkdirSync(path);
@@ -24,7 +24,7 @@ test("global stores share SQLite but hold independent project leases", async (t)
 		assert.throws(() => wrong.inspect(), /captured project identity changed/);
 		wrong.acquire();
 		try { await assert.rejects(wrong.markRead(a.value.id, ["card"]), /captured project identity changed/); } finally { await wrong.release(); }
-		assert.equal(one.stateFile, two.stateFile); assert.notEqual(one.lockFile, two.lockFile);
+		assert.equal(one.stateFile, two.stateFile); assert.notEqual(one.coordination, two.coordination);
 		assert.equal(existsSync(join(agentDirectory, "pi-pair", "writer.lock")), false, "project runtimes never hold the global maintenance lease");
 		await two.release();
 		let release!: () => void, entered!: () => void;
@@ -33,14 +33,16 @@ test("global stores share SQLite but hold independent project leases", async (t)
 		await ready;
 		const peer = new WorkspaceStore(first, { global: { agentDirectory, projectId: "one", project: { root: first, kind: "directory" } } }); peer.acquire();
 		try {
-			assert.equal(peer.hasEffect(a.value.id), true); assert.equal(two.hasEffect(), false);
+			assert.equal(peer.hasEffect(a.value.id), false); assert.equal(one.hasEffect(a.value.id), true); assert.equal(two.hasEffect(), false);
 			const child = spawnSync(process.execPath, ["--input-type=module", "--eval", `
 				import { WorkspaceStore } from ${JSON.stringify(new URL("../src/core/storage/workspace-store.ts", import.meta.url).href)};
 				const [agentDirectory, first, second] = ${JSON.stringify([agentDirectory, first, second])};
 				const one = new WorkspaceStore(first, { global: { agentDirectory, projectId: "one", project: { root: first, kind: "directory" } } });
-				let refused = false;
-				try { one.acquire(); } catch (error) { if (!/Another Pair/.test(error.message)) throw error; refused = true; }
-				if (!refused) throw new Error("same-project process acquired a live lease");
+				one.acquire();
+				try {
+					const work = (await one.createWork({ title: "Same-project process" })).value;
+					await one.sourceEffect({ workId: work.id }, () => {}, async () => {});
+				} finally { await one.release(); }
 				const two = new WorkspaceStore(second, { global: { agentDirectory, projectId: "two", project: { root: second, kind: "directory" } } });
 				two.acquire();
 				try { await two.createWork({ title: "Independent process" }); } finally { await two.release(); }
@@ -48,6 +50,7 @@ test("global stores share SQLite but hold independent project leases", async (t)
 			assert.equal(child.status, 0, child.stderr);
 			assert.ok(Object.values(two.inspect()!.works).some((work) => work.title === "Independent process"));
 			assert.equal(one.inspect()!.works[a.value.id].title, "First");
+			assert.ok(Object.values(one.inspect()!.works).some((work) => work.title === "Same-project process"));
 		} finally { release(); await active; await peer.release(); }
 		assert.equal(existsSync(join(first, ".pi")), false);
 		assert.equal(existsSync(join(second, ".pi")), false);
@@ -62,8 +65,7 @@ test("local import preserves its source and never replaces an existing global pr
 	try {
 		const work = await local.createWork({ title: "Original" }), before = local.inspect();
 		const other = new WorkspaceStore(root); other.acquire();
-		try { await assert.rejects(global.importLocal(local), /Stop and drain/); } finally { await other.release(); }
-		assert.deepEqual(await global.importLocal(local), { imported: true, warnings: [] });
+		try { assert.deepEqual(await global.importLocal(local), { imported: true, warnings: [] }); } finally { await other.release(); }
 		assert.deepEqual(global.inspect(), before); assert.deepEqual(local.inspect(), before);
 		await global.updateWork({ workId: work.value.id, revision: global.inspect()!.works[work.value.id].revision }, { title: "Global" });
 		assert.deepEqual(await global.importLocal(local), { imported: false, warnings: [] });

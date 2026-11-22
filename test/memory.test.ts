@@ -114,13 +114,13 @@ test("memory has an independent short-lived queue and revisions, and survives pr
 		assert.equal(workspaceLeaseAt(root), undefined, "a project runtime does not reserve the global memory lease");
 		const before = memory.snapshot(), observation = draft({ project: memory.project(cwd) });
 		let release!: () => void;
-		workspaceLeaseAt(dirname(store.lockFile))!.queue = new Promise<void>((resolve) => { release = resolve; });
+		store.coordination.queue = new Promise<void>((resolve) => { release = resolve; });
 		t.after(() => release());
 		assert.equal(existsSync(memory.database), false);
 		// Memory must finish without waiting for the project's runtime queue.
 		const saved = await memory.approve(before, observation).finally(() => release());
 		assert.equal(workspaceLeaseAt(root), undefined, "the memory save releases its global lease");
-		assert.ok(existsSync(store.lockFile)); assert.deepEqual(saved.observations[0].project, { id: location.projectId, name: "project" });
+		assert.equal(existsSync(join(root, "projects", location.projectId, "writer.lock")), false); assert.deepEqual(saved.observations[0].project, { id: location.projectId, name: "project" });
 		// A real workspace publication must preserve memory and its independent revisions.
 		const work = (await store.createWork({ title: "Local Work", profile: defaultProfile() })).value;
 		assert.equal(memory.available(saved), true); assert.deepEqual(memory.snapshot(), saved);
