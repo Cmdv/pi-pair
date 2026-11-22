@@ -154,11 +154,10 @@ can display its suggestions. Older reports still get app-written handback guidan
 a subsequent ordinary reply or stop does not revive the handback's Next region.
 
 A failed tool leaves a pinned warning in Activity while the request runs:
-**e details**, the public operation label, and **failed**. Click the bottom warning
-or press **e** while navigating to open the full returned error
-in a local **Tool error** modal instead of switching to π. This takes precedence
-over a task's **e** shortcut only while an Activity error is visible; typing in
-the native composer is unchanged. Long errors scroll with arrows, PgUp/PgDn,
+**d Details**, the public operation label, and **failed**. Click the warning
+or press **d** while it is visible to read the full returned error in a local
+**Tool error** modal instead of switching to π. This does not intercept **e**
+for Edit learning or change typing in the native composer. Long errors scroll with arrows, PgUp/PgDn,
 Home/End or the mouse wheel, with the title and Close action pinned. The reader
 uses Pi's native tool-title and tool-output colours on its tool-error background,
 following the current theme. Output stays literal rather than being reflowed as
@@ -422,7 +421,7 @@ followups.
 | Active/queued/settling | Inspect available changes and navigate; no completion/revocation halfway through an executing effect. |
 | Model-driving checkpoint, abort or blocker | Continue for linked tasks, or write a follow-up; inspect changes. A small pause is not handback. |
 | You-driving work started and idle | Check my changes when guidance is present, Continue for linked tasks, available review, explicit finish. |
-| Implemented handback | Inspect Changes in the sidebar (Review changes in user-driven Work), Continue for linked tasks with the latest-handback warning when needed, and explicit Mark task complete (linked) or Finish work (standalone). |
+| Implemented handback | Inspect Changes in the sidebar (Review changes in user-driven Work), Continue for linked tasks, and explicit **Complete task** (`c`) or **Finish Work** (`f`) for taskless Work. Complete asks only if steps are unread; Finish asks only if tasks remain open. |
 | Task accepted | Review available changes, explicit Reopen task; learning remains separate. |
 | Work paused/finished or Plan closed | Explicit Work Resume/Reopen when needed; Plan reopening changes guidance only, never revives old requests. |
 

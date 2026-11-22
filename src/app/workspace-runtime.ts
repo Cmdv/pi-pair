@@ -115,9 +115,9 @@ export class WorkspaceRuntime {
 		this.cancel(token.workId); return receipt;
 	}
 	async begin(token: WorkToken, contextId: string) { return this.guard(() => {}, (store) => store.setParticipation(token, contextId, true)); }
-	async acceptTask(token: PlanToken, taskId: string, done = true) { const receipt = await this.guard(() => {}, (store) => store.setTaskDone(token, taskId, done)); this.cancel(undefined, token.planId); return receipt; }
-	async acceptWorkTask(token: WorkToken, taskId: string, done = true) {
-		const receipt = await this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before changing task completion."); }, (store) => store.setWorkTaskDone(token, taskId, done));
+	async acceptTask(token: PlanToken, taskId: string, done = true, guard = () => {}) { const receipt = await this.guard(guard, (store) => store.setTaskDone(token, taskId, done)); this.cancel(undefined, token.planId); return receipt; }
+	async acceptWorkTask(token: WorkToken, taskId: string, done = true, guard = () => {}) {
+		const receipt = await this.guard(() => { guard(); if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before changing task completion."); }, (store) => store.setWorkTaskDone(token, taskId, done));
 		this.cancel(token.workId); return receipt;
 	}
 	async selectTask(token: WorkToken, plan: PlanToken | undefined, taskId: string) { const receipt = await this.guard(() => {}, (store) => store.selectTask(token, plan, taskId)); this.cancel(token.workId); return receipt; }

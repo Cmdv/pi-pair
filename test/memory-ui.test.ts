@@ -80,11 +80,10 @@ test("fresh Pi sessions inspect the same user record without original transcript
 test("Work deletion discloses independent global retention and leaves observations for explicit Forget", async (t) => {
 	const { h, memory } = await setup(t), saved = await seed(memory), original = structuredClone(h.record());
 	const item = await h.edit(async (storage) => (await storage.createWork({ title: "Delete this Work", profile: { ...h.record().profile, learning: { enabled: true, approach: "checked" } } })).value);
-	await h.command(`/pair:start --session ${JSON.stringify({ id: item.id })}`); h.key(KEY.focus); h.key("w"); pick(h, "Manage Work"); pick(h, "Delete Work");
+	await h.command(`/pair:start --session ${JSON.stringify({ id: item.id })}`); h.key(KEY.focus); h.key("w"); pick(h, "Manage Work"); pick(h, "Delete…");
 	assert.match(h.text().replace(/[│\s]+/g, " "), /global memory are kept/);
-	await new Promise((resolve) => setTimeout(resolve, 520)); // A freshly opened Work ignores Enter briefly.
-	h.key(KEY.enter); assert.ok(h.snapshot().works[item.id], "Cancel is first");
-	pick(h, "Manage Work"); pick(h, "Delete Work"); await h.pick("Delete work");
+	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().works[item.id], "Cancel keeps the Work");
+	pick(h, "Manage Work"); pick(h, "Delete…"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().works[item.id], undefined); assert.deepEqual(h.record(), original); assert.deepEqual(memory.snapshot(), saved);
 	await open(h); pick(h, "Forget everything"); pick(h, "Confirm"); await h.turn(); assert.equal(memory.snapshot().observations.length, 0);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);

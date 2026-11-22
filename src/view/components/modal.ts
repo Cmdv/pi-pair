@@ -127,7 +127,10 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 			sheet.add([""]);
 			chips(buttons, sheet, labels.slice(split), (label) => choose(s, nav, labels.indexOf(label)), { id: "choice", noKeys: true, plain: true, focusable: true, disabled: m.disabled });
 		}
-		for (const rect of sheet.rects) rect.id = `opt:${labels.indexOf(rect.id.slice("choice:".length))}`;
+		for (const rect of sheet.rects) {
+			rect.id = `opt:${labels.indexOf(rect.id.slice("choice:".length))}`;
+			rect.row = `actions:${rect.y}`;
+		}
 		sheet.add([""]);
 		return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", safeText(m.title)))} `, right: ` ${p.fg("dim", "esc closes")} ` });
 	}
@@ -195,7 +198,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	if (m.kind === "keys") {
 		const row = ([key, value]: [string, string]) => `   ${p.bold(p.fg("accent", key.padEnd(12)))} ${p.fg("muted", value)}`;
 		inner = [` ${p.bold(p.fg("pageHeading", "Keys"))}`, "", ` ${p.fg("pageHeading", "Here")}`, ...m.here.map(row), "", ` ${p.fg("pageHeading", "Everywhere")}`,
-			...([ ["h p w l", "Home, Plans, Work, Learn"], ["/pair:options / o", "Options (o while browsing)"], [PI_KEY, "π, Pi's own chat"], ["←↑↓→", "move controls/lists"], ["↑↓ in chat", "focus messages; scroll inside long blocks"], ["PgUp/PgDn / wheel", "scroll chat"], ["⏎ / ⇥", "open / expand"], ["f", "filter a list"], ["esc", "back/close; leave the prompt, keeping its draft"], ["i", "compose in Pi's prompt"], ["Ctrl+C", "stop; Pair navigation → prompt"], ["Ctrl+Alt+/", "Pair or Pi's chat"], ["?", "the model's waiting questions"], ["e", "visible Activity error details"], ["k", "this list"] ] as [string, string][]).map(row), ""];
+			...([ ["h p w l", "Home, Plans, Work, Learn"], ["/pair:options / o", "Options (o while browsing)"], [PI_KEY, "π, Pi's own chat"], ["←↑↓→", "move controls/lists"], ["↑↓ in chat", "focus messages; scroll inside long blocks"], ["PgUp/PgDn / wheel", "scroll chat"], ["⏎ / ⇥", "open / expand"], ["f", "filter a list"], ["esc", "back/close; leave the prompt, keeping its draft"], ["i", "compose in Pi's prompt"], ["Ctrl+C", "stop; Pair navigation → prompt"], ["Ctrl+Alt+/", "Pair or Pi's chat"], ["?", "the model's waiting questions"], ["k", "this list"] ] as [string, string][]).map(row), ""];
 	} else inner = ["", ...safeText(m.text).split("\n").flatMap((line) => wrap(p.fg("muted", line), tw).map((text) => ` ${text}`)), ...(m.diff ? ["", ...diff(c, safeText(m.diff), tw).map((line) => ` ${line}`)] : []), ""];
 	const options = modalOptions(m);
 	const keys = m.kind === "choice" ? m.keys : undefined;

@@ -39,7 +39,7 @@ test("another Work shows its saved tasks and conversation without starting anyth
 for (const choice of ["Keep current session", "Start new session"] as const) test(`a model action asks first and runs once after confirmation: ${choice}`, async (t) => {
 	const e = await navigation(t), { h } = e, previous = h.session.sessionManager.getSessionId(), before = h.snapshot().works[e.solo];
 	await h.say("Keep this native conversation"); const turns = h.state.seen.length;
-	await h.command(`/pair:start ${e.solo}`); await h.pick("Adjust learning");
+	await h.command(`/pair:start ${e.solo}`); await h.pick("Edit learning");
 	assert.match(h.dialogText(), /What would you like to change/); assert.equal(h.state.seen.length, turns);
 	h.key("Focus on conceptual traces rather than writing a parser"); h.key(KEY.enter); await h.turn();
 	assert.match(h.text(), /Which Pi session/); assert.equal(owner(h), h.workId);

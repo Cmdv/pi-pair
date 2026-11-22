@@ -45,8 +45,8 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 				await until(() => h.draw().some((line) => stripTerminalSequences(line).includes("read a.txt")), "native prompt route activity");
 				assert.equal(h.result("route-read"), undefined, "execution is still held while its real tool label is visible");
 			} finally { releaseRead(); }
-			await until(() => h.text().includes("? questions"), "goal clarification"); h.key("?"); h.click("Understand the representation", true); h.click("Send answers", true);
-			await until(() => h.text().includes("? questions"), "route reasoning probe"); h.key("?"); h.click("Adjacent representations", true); h.click("Send answers", true); await running;
+			await until(() => h.text().includes("? questions"), "goal clarification"); h.key("?"); h.click("Understand the representation", true); h.key(KEY.enter);
+			await until(() => h.text().includes("? questions"), "route reasoning probe"); h.key("?"); h.click("Adjacent representations", true); h.key(KEY.enter); await running;
 			assert.equal(h.result("route-probe")?.isError, false, JSON.stringify(h.result("route-probe")));
 			assert.equal(h.result("recommended-probe")?.isError, true, "probes still cannot recommend an answer");
 			assert.equal(h.result("route-no-lesson")?.isError, true); assert.equal(h.result("route-no-write")?.isError, true); assert.equal(h.read("a.txt"), "before\n");
@@ -61,7 +61,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 		// A draft grants nothing: no goal, context, participation, outline or authority change.
 		assert.deepEqual(h.record().learningGoals, before.learningGoals); assert.deepEqual(h.record().contexts, before.contexts); assert.equal(h.record().authorityEpoch, before.authorityEpoch); assert.equal(h.record().outline, undefined);
 		assert.equal(h.record().route!.planRevision, standalone ? undefined : h.plan().revision);
-		await h.pick("Accept setup");
+		h.key("a"); await h.turn();
 		const saved = h.record();
 		assert.equal(saved.route!.status, "accepted");
 		assert.deepEqual(saved.learningGoals.map(({ text, origin, status }) => ({ text, origin, status })), [{ text: "Parse a header by hand", origin: "explicit", status: "active" }]);
@@ -69,18 +69,18 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 		assert.deepEqual([contextOf(h, "2")!.focus, contextOf(h, "2")!.targets], ["build", []]);
 		if (!standalone) {
 			const turns = h.state.contracts.length, savedContexts = structuredClone(h.record().contexts);
-			assert.match(h.text(), /Adjust learning/); assert.match(h.text(), /Manage Work/);
-			await h.pick("Adjust learning"); assert.match(h.dialogText(), /What would you like to change/); h.key(KEY.esc); await h.turn();
+			assert.match(h.text(), /Edit learning/); assert.match(h.text(), /Manage Work/);
+			h.key("e"); await h.turn(); assert.match(h.dialogText(), /What would you like to change/); h.key(KEY.esc); await h.turn();
 			assert.equal(h.state.contracts.length, turns, "cancelling the prompt sends nothing");
-			await h.pick("Adjust learning"); h.key("   "); h.key(KEY.enter); await h.turn();
+			await h.pick("Edit learning"); h.key("   "); h.key(KEY.enter); await h.turn();
 			assert.equal(h.state.contracts.length, turns, "blank adjustments send nothing");
-			await h.pick("Adjust learning");
+			await h.pick("Edit learning");
 			await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { intent: "Keep the explanation conceptual" }));
 			h.key("A stale change"); h.key(KEY.enter); await h.turn();
 			assert.equal(h.state.contracts.length, turns, "a changed Work cannot dispatch a stale prompt");
 			assert.match(h.text(), /The Work changed/); h.key(KEY.esc);
 			h.state.script = [[call("adjusted-route", "pair_route", proposal)], [call("adjusted-no-write", "write", { path: "a.txt", content: "not an implementation request" })], []];
-			await h.pick("Adjust learning"); h.key("Explain the representation before I write any parser"); h.key(KEY.enter); await h.turn();
+			await h.pick("Edit learning"); h.key("Explain the representation before I write any parser"); h.key(KEY.enter); await h.turn();
 			assert.equal(h.result("adjusted-route")?.isError, false); assert.equal(h.result("adjusted-no-write")?.isError, true);
 			assert.match(JSON.stringify(h.session.messages), /Explain the representation before I write any parser/);
 			assert.equal(h.record().route!.status, "draft"); assert.deepEqual(h.record().contexts, savedContexts, "adjustment only proposes; progress and task choices stay intact");
@@ -104,10 +104,9 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			const followUp = h.record().history.find((entry) => entry.who === "You" && entry.text === "Explain field boundaries again")!;
 			assert.equal(followUp.channel, "learn", "direct task teaching shares the existing step history"); assert.equal(followUp.step, contextOf(h, "1")!.path!.steps[0].id);
 			const path = structuredClone(contextOf(h, "1")!.path!); assert.equal(path.position, 0); assert.equal(path.steps.length, 2);
-			h.key("l");
-			const activityText = () => { const text = h.text(); return text.slice(text.lastIndexOf("╌╌ Next")); };
-			h.click("▸ Ask about"); assert.match(activityText(), /Future field anatomy/); h.key(KEY.tab); assert.doesNotMatch(activityText(), /Future field anatomy/); h.key(KEY.tab); assert.match(activityText(), /Future field anatomy/);
-			h.click("Future field anatomy", true); assert.deepEqual(contextOf(h, "1")!.path, path, "disclosure never advances the path");
+			h.key("l"); if (h.text().includes("Back to steps")) h.key(KEY.esc);
+			assert.match(h.text(), /Path\s+0 of 2 done/); assert.match(h.text(), /Future field anatomy/);
+			h.click("Future field anatomy", true); assert.deepEqual(contextOf(h, "1")!.path, path, "browsing a later step never advances the path");
 			const cards = structuredClone(h.record().cards);
 			await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId, ready: true })}`); h.key(KEY.esc); await h.pick("1  Trace a header");
 			assert.deepEqual(contextOf(h, "1")!.path, path); assert.deepEqual(h.record().cards, cards); assert.equal(Object.keys(h.snapshot().plans).length, 0);
@@ -122,7 +121,7 @@ test("Learn/Build choices made in review override the proposal; skipping keeps l
 	h.click("Set up learning"); await until(() => h.record().route?.status === "draft" && !h.session.isStreaming, "drafted route"); await h.turn();
 	h.click("Learn   ✓ Build"); await h.pick("Accept setup");
 	assert.equal(contextOf(h, "2")!.focus, "learn");
-	const other = await learningWork(t); await other.pick("Skip setup");
+	const other = await learningWork(t); other.key("t"); await other.turn();
 	assert.equal(other.record().route!.status, "skipped"); assert.equal(contextOf(other, "1")?.focus, undefined); assert.deepEqual(other.record().learningGoals, []);
 });
 

@@ -66,8 +66,8 @@ when the current preference changes to Guided walkthrough.
   can have no code targets. Accept copies goals, focus and targets into the
   same owned task contexts; it never starts a task or grants implementation.
   Plan-backed Work may **Skip setup** and retain per-task scoping. A new standalone
-  Work needs an accepted outline first, so has Accept setup / Ask again, not Skip.
-  The separate **Adjust learning** footer action asks what you want to change about
+  Work needs an accepted outline first, so has **Accept setup** (`a`) / Ask again, not Skip.
+  The separate **Edit learning** (`e`) footer action asks what you want to change about
   what you learn or write in these tasks. Cancel or blank input sends nothing;
   submitting uses the normal read-only setup request and explicit review. It does
   not edit Plan tasks or reset progress; started learning cannot change focus.

@@ -112,7 +112,7 @@ test("Talk keeps ordinary Pi tools and diff approvals without a task contract or
 	const work = h.session.prompt("Make the reviewed Work change"); await until(() => h.dialogText().includes("⚠ asking"));
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await work; await h.turn();
 	assert.equal(h.result("work-write").isError, false); assert.equal(h.result("work-report").isError, false); assert.equal(h.snapshot().reviews![h.workId].at(-1)!.approved?.length, 1);
-	await h.changes(); assert.match(h.text(), /▌ ✓ a.txt/); assert.match(h.text(), /Reviewed/); assert.doesNotMatch(h.text(), /To review/);
+	await h.changes(); assert.match(h.text(), /▌ ✓ a\.txt/, "the exact approved edit appears marked in Changes"); assert.doesNotMatch(h.text(), /[○◐] a\.txt/);
 	h.key(KEY.enter); await h.turn(); h.key("r"); assert.match(h.text(), /▌ ✓ a.txt/, "r closes without erasing an apply-time review"); h.key(KEY.esc); await h.turn();
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
 	await h.changes(); assert.match(h.text(), /▌ ✓ a.txt/, "exact apply-time provenance survives reload"); h.key(KEY.esc); await h.turn();
@@ -127,9 +127,23 @@ test("Pair's own tools and built-ins do not trigger an extension compatibility w
 	assert.deepEqual(h.errors, []);
 });
 
-test("permission keys arm for 500ms, confirm hotkeys, and editable Always rearms before saving its visible scope", async (t) => {
+test("permission keys decide once after the arm delay; Esc is an unadvertised No", async (t) => {
+	const h = await harness(t, { pairOn: false });
+	for (const [key, kind] of [["y", "yes"], [KEY.enter, "yes"], ["s", "scope"], ["n", "no"], [KEY.esc, "no"], ["r", "reason"], ["z", "yes"]] as const) {
+		let now = 0; const answers: PermissionAnswer[] = [];
+		const req = key === "z" ? { ...request(), options: { permissionDialogKeys: { approve: "z" } } } : request();
+		const prompt = new PermissionPrompt(req, h.screen, h.theme, (answer) => answers.push(answer), () => now);
+		const text = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
+		assert.match(text, key === "z" ? /z Yes/ : /y Yes/); assert.match(text, /s Yes for this task/); assert.match(text, /n No/); assert.match(text, /r No, and say why/);
+		assert.doesNotMatch(text, /esc|press .*again/i);
+		now = ARM_MS - 1; prompt.handleInput(key); assert.deepEqual(answers, []);
+		now = ARM_MS; prompt.handleInput(key); assert.deepEqual(answers, [{ kind }]);
+	}
+});
+
+test("opt-in double press and editable Always retain their input guards", async (t) => {
 	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
-	const prompt = new PermissionPrompt(request(), h.screen, h.theme, (answer) => answers.push(answer), () => now);
+	const prompt = new PermissionPrompt({ ...request(), options: { doublePressToConfirm: true } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	prompt.renderContent(100, 24); prompt.handleInput(KEY.enter); now = ARM_MS - 1; prompt.handleInput(KEY.esc); assert.equal(answers.length, 0);
 	now = ARM_MS; prompt.handleInput("y"); assert.equal(answers.length, 0);
 	prompt.handleInput(KEY.down); prompt.handleInput(KEY.down); prompt.handleInput(KEY.enter);
@@ -143,7 +157,7 @@ test("permission keys arm for 500ms, confirm hotkeys, and editable Always rearms
 	assert.match(growing.map(stripVTControlCharacters).join("\n"), /part 12/);
 	prompt.renderContent(42, 3); prompt.handleInput(KEY.enter); assert.equal(answers.length, 0, "a clipped editing destination cannot save a rule");
 	prompt.renderContent(100, 24); prompt.handleInput(KEY.enter); assert.deepEqual([...answers], [{ kind: "always", scope: "global", pattern }]);
-	const hotkey = new PermissionPrompt({ ...request(), options: { permissionDialogKeys: { approve: "z", deny: "x" } } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
+	const hotkey = new PermissionPrompt({ ...request(), options: { doublePressToConfirm: true, permissionDialogKeys: { approve: "z", deny: "x" } } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	hotkey.renderContent(100, 24); now += ARM_MS; hotkey.handleInput("z"); assert.equal(answers.length, 1);
 	hotkey.handleInput(KEY.down); hotkey.handleInput("z"); assert.equal(answers.length, 1); hotkey.handleInput("z"); assert.equal(answers.at(-1)?.kind, "yes");
 	const single = new PermissionPrompt({ ...request(), options: { doublePressToConfirm: false, permissionDialogKeys: { approve: "n" } } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
@@ -151,7 +165,7 @@ test("permission keys arm for 500ms, confirm hotkeys, and editable Always rearms
 	now += ARM_MS; single.handleInput(KEY.tab); assert.match(single.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /conflicting key/);
 	single.handleInput("y"); assert.equal(answers.length, 3); assert.equal(answers.at(-1)?.kind, "yes");
 	const mouse = new PermissionPrompt(request(), h.screen, h.theme, (answer) => answers.push(answer), () => now);
-	now += ARM_MS; const rows = mouse.renderContent(100, 24).map(stripVTControlCharacters), row = rows.findIndex((line) => /│Yes for this task\s*│/.test(line));
+	now += ARM_MS; const rows = mouse.renderContent(100, 24).map(stripVTControlCharacters), row = rows.findIndex((line) => /s Yes for this task\s*│/.test(line));
 	assert.ok(row >= 0);
 	mouse.handleMouse({ type: "click", button: "left", x: 3, y: row, screenX: 3, screenY: row, width: 100, height: 24, shift: false, alt: false, ctrl: false });
 	assert.deepEqual(answers.at(-1), { kind: "scope" });
@@ -218,7 +232,7 @@ test("a failed editor preview falls back to one terminal diff decision, even wit
 	await until(() => h.dialogText().includes("⚠ asking"), "write permission");
 	assert.match(h.dialogText(), /before/); assert.match(h.dialogText(), /approved/); assert.equal(h.shown(), false);
 	h.key(KEY.enter); assert.equal(h.read("a.txt"), "before\n");
-	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
+	await sleep(ARM_MS + 30); h.key("y"); await pending; await h.turn();
 	assert.equal(h.result("ordinary-write").isError, false); assert.equal(h.read("a.txt"), "approved\n");
 	assert.ok(h.notices.some((text) => /review the proposed diff in Pi instead/.test(text)));
 	const events = readFileSync(join(h.agentDir, "extensions/pi-pair/logs/pi-pair-review.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));

@@ -2,9 +2,25 @@
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { test } from "node:test";
-import { reasoningFor } from "../src/core/learning/lesson.ts";
+import { planPath, readNext, reasoningFor, teachStep } from "../src/core/learning/lesson.ts";
 import { memoryEvidence } from "../src/core/memory/evidence.ts";
-import { learning, sibling, open, call, until } from "./fixtures/learning.ts";
+import { learning, sibling, open, call, until, KEY } from "./fixtures/learning.ts";
+
+for (const outline of [false, true]) test(`Complete task counts unread steps without advancing the path (${outline ? "Work outline" : "Plan tasks"})`, async (t) => {
+	const e = await learning(t, { approach: "explain", outline }), { h } = e;
+	await e.save((w) => planPath(w, e.task, 0, "Two readings", [], ["First reading", "Second reading"].map((title) => ({ title, expectation: "read" }))));
+	const done = () => (outline ? e.record().outline! : h.plan().tasks).find((task) => task.id === e.task)!.done;
+	const readOne = async () => {
+		await e.save((w) => teachStep(w, e.task, e.path()!.revision, e.step().id, [{ title: "Read", body: "A concrete example." }]));
+		await e.save((w) => readNext(w, e.task, e.path()!.revision));
+	};
+	h.key("c"); assert.match(h.text(), /2 steps unread\. Complete the task anyway\?/); assert.ok(!done());
+	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(!done()); assert.equal(e.path()!.position, 0);
+	await readOne(); h.key("c"); assert.match(h.text(), /1 step unread\. Complete the task anyway\?/);
+	if (outline) { h.key(KEY.enter); await h.turn(); assert.equal(e.path()!.position, 1); }
+	else { h.key(KEY.esc); await readOne(); h.key("c"); await h.turn(); assert.equal(e.path()!.position, 2); }
+	assert.equal(done(), true); assert.equal(e.record().status, "open"); assert.deepEqual(h.errors, []);
+});
 
 for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes conceptual and source practice, settles evidence and resumes without its old Pi transcript`, async (t) => {
 	const e = await learning(t, { driver, approach: "explain", editor: true, outline: driver === "model" }), { h } = e, b = await sibling(e, driver === "user" ? "model" : "user");
@@ -16,7 +32,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	})], [call("reading", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "A binding identifies a value. Rebinding changes that association, not the old value." }] })], []];
 	const starting = h.session.prompt("I want optional practice: probe my reasoning, then mix a reading, code application and conceptual prediction.");
 	await until(() => h.text().includes("? questions")); h.key("?"); assert.doesNotMatch(h.text(), /recommended|Correct\.|Incorrect\./);
-	h.click(probe.options[0], true); h.click("Send answers", true); await starting; await h.turn();
+	h.click(probe.options[0], true); h.key(KEY.enter); await starting; await h.turn();
 	assert.equal(h.result("path")?.isError, false); assert.equal(e.path()!.position, 0); assert.deepEqual(e.work().cards, {});
 	await h.say("Why can another binding keep the old value?", [{ type: "text", text: "The two associations are independent." }]); assert.equal(e.path()!.position, 0);
 

@@ -266,7 +266,7 @@ indirection-wrapper floor. Unknown directions consult both path directions.
 | `reviewEdits` | `true` | Exact native edit/write diff decision (“Review first”); `false` follows policy rules |
 | `yoloMode` | `false` | Auto-approve ask-state policy checks; not explicit denies or native safety failures |
 | `yoloWithDiffs` | `false` | With Yolo enabled, keep native file diff decisions; alone it does not enable Yolo |
-| `doublePressToConfirm` | `true` | Second matching hotkey confirms; arrows + Enter and mouse remain single-select |
+| `doublePressToConfirm` | `false` | One hotkey press decides. Set `true` to require two matching presses; Enter and mouse remain single-select |
 | `permissionDialogKeys` | See below | Remap TUI decision hotkeys |
 | `promptNotifications` | `[]` | TUI channels: `"bell"`, `"osc9"`, `"osc777"` |
 | `promptTimeoutMs` | Omitted: no timer | Positive milliseconds from showing a prompt; expiry blocks as unanswered |
@@ -287,7 +287,7 @@ input, saved-byte or final execution checks.
 
 ```json
 {
-  "doublePressToConfirm": true,
+  "doublePressToConfirm": false,
   "permissionDialogKeys": {
     "approve": "y",
     "approveSession": "s",

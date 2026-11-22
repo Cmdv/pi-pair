@@ -45,14 +45,14 @@ test("report persistence precedes completion; followups and empty native session
 		await followup.entered;
 		for (const line of report.nextSteps) assert.ok(!h.text().includes(line), "sending a prompt immediately hides old suggestions");
 	} finally { followup.release(); await asking; await h.turn(); }
-	assert.equal(h.work().progress["1"].outcome, "paused"); assert.match(h.text(), /Mark task complete/);
+	assert.equal(h.work().progress["1"].outcome, "paused"); assert.match(h.text(), /Complete task/);
 	for (const line of report.nextSteps) assert.ok(!h.text().includes(line), "a normal reply cannot revive old suggestions");
 	await until(() => !/╌╌ Next/.test(h.text()), "ordinary followup has no repetitive Next reminder");
 	assert.deepEqual(h.work().history?.find((entry) => entry.report)?.report?.nextSteps, report.nextSteps, "clearing display does not rewrite the handback");
 	const oldFile = h.session.sessionFile!, turns = h.state.contracts.length;
 	await fresh(h, h.workId); rmSync(oldFile);
 	assert.equal(h.session.messages.length, 0); assert.equal(h.state.contracts.length, turns);
-	await h.pick("1  First"); assert.match(h.text(), /Mark task complete/); assert.match(h.text(), /Commit message[\s\S]*fix: preserve the local report/);
+	await h.pick("1  First"); assert.match(h.text(), /Complete task/); assert.match(h.text(), /Commit message[\s\S]*fix: preserve the local report/);
 	for (const line of report.nextSteps) assert.ok(!h.text().includes(line), "restoration does not revive superseded suggestions");
 	assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });

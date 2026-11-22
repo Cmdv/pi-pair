@@ -264,11 +264,11 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	if (!s.modal && !filter.typing && listy(pc) && navRects.some((r) => r.row)) keys.splice(0, 3, ["↑↓", "row"], ["←→", "choice"], ["⏎", "select / open"]);
 	if (!s.modal && !filter.typing && !s.chatFocus && navRects.some((r) => r.id === s.sel[s.place] && r.reading)) keys.splice(0, 3, ["↑↓", "scroll description"], ["←→", "move"], ["⇥", "next control"]);
 	const activityError = !s.modal && navRects.some((rect) => rect.id === "activity:error");
-	if (activityError) keys.push(["e", "error details"]);
+	if (activityError) keys.push(["d", "error details"]);
 	if (cue && !s.modal) keys.push(["u", "return to reply"]);
 	if (!s.modal && s.place === "task") {
 		if (navRects.some((r) => r.id === "reference:Research" && r.key)) keys.push(["r", "Research"]);
-		if (!activityError && navRects.some((r) => r.id === "reference:Implementation brief" && r.key)) keys.push(["e", "Implementation brief"]);
+		if (navRects.some((r) => r.id === "reference:Implementation brief" && r.key)) keys.push(["e", "Implementation brief"]);
 	}
 	if (s.modal?.kind !== "keys") s.legend = keys;
 	if (s.modal) {

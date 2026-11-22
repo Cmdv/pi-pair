@@ -19,7 +19,7 @@ export function learnPage(c: Ctx, nav: Nav): Sheet {
 	return taskView(c, nav, "learn", step, taskFooter(c, nav, "learn"), content);
 }
 const WRITE = "I'll write this one";
-const KEYS: Record<string, string> = { "Start learning": "s", "Write this step": "s", "Open step": "e", "Next step": "e", "Choose answer": "s", "Check my changes": "m" };
+const KEYS: Record<string, string> = { "Start learning": "s", "Write this step": "s", "Open step": "s", "Next step": "n", "Complete task": "c", "Choose answer": "s", "Check my changes": "m" };
 
 /** App-written Next guidance, footer actions and the path, step or open card. */
 export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } {
@@ -29,7 +29,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 	const model = profile.driver === "model", practice = checked(work), taskEntry = shell.selectedTask(ctx.cwd);
 	const can = !s.lessonSubmission && shell.lessonOpen(ctx.cwd, shell.subject, task) && ctx.isIdle() && !shell.runs.serving?.open && !shell.queue.length && !shell.runs.pending.length;
 	const working = !ctx.isIdle() || !!shell.runs.serving?.open || shell.queue.length > 0;
-	const current = currentStep(journey), position = journey?.position ?? 0, finish = taskEntry && !taskEntry.done ? ["Mark task complete"] : [];
+	const current = currentStep(journey), position = journey?.position ?? 0, finish = taskEntry && !taskEntry.done ? ["Complete task"] : [];
 	const open = (stepId?: string, cardId?: string) => nav.lesson(stepId, cardId);
 	const writeStep = () => shell.continueTeaching(ctx, { subject: shell.subject!, task });
 	const target = (question: string) => shell.lessonTarget(ctx.cwd, journey!.revision, step!.id, question);
@@ -47,7 +47,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 		const after = journeyFor(shell.work(ctx.cwd), task); open(after?.steps[stepIndex + 1]?.id);
 	};
 	const shared = (label: string) => {
-		if (label === "Mark task complete") nav.work(label); else if (label === WRITE) handOver(); else if (label === "Write this step") writeStep(); else return false;
+		if (label === "Complete task") nav.work(label); else if (label === WRITE) handOver(); else if (label === "Write this step") writeStep(); else return false;
 		return true;
 	};
 
@@ -99,7 +99,6 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 			step: { title: "Next", lines, nextSteps, labels, disabled: labels.filter((label) => !(label === "Next step" && done) && !can), keys: KEYS, act: (label) => {
 				// Reading an already-saved next step needs neither idle execution nor Work activation.
 				if (label === "Next step" && done) return open(journey!.steps[stepIndex + 1]?.id);
-				if (isPresentation(shell) && label === "Mark task complete") return nav.work(label);
 				if (isPresentation(shell)) return nav.learningAction?.(label);
 				if (shared(label)) return;
 				if (label === "Next step") void nextStep().catch(nav.error);
@@ -129,11 +128,11 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 		const ready = taught(current) && (current.expectation !== "answer" || !!current.check) && (current.expectation !== "code" || !!current.code);
 		lines.push(text(ready ? `Choose Open step to read ${current.title}.` : working ? `Pair is writing step ${position + 1}…` : `Choose Write this step to ${taught(current) ? "finish" : "get"} step ${position + 1}'s cards.`));
 		labels = ready || working ? ["Open step"] : ["Write this step"];
-	} else lines.push(text(`Revisit any step and its ${practice ? "answers and feedback" : "cards"}${finish.length ? ", or Mark task complete if you are ready" : ""}.`));
+	} else lines.push(text(`Revisit any step and its ${practice ? "answers and feedback" : "cards"}${finish.length ? ", or choose Complete task if you are ready" : ""}.`));
 	labels.push(...finish);
 	return {
 		step: { title: "Next", lines, labels, disabled: labels.filter((label) => label !== "Open step" && !can), keys: KEYS, act: (label) => {
-			if (isPresentation(shell) && label === "Mark task complete") return nav.work(label);
+			if (isPresentation(shell) && label === "Complete task") return nav.work(label);
 			if (isPresentation(shell) && label !== "Open step") return nav.learningAction?.(label);
 			if (shared(label)) return;
 			if (label === "Start learning") beginLearning(c);
@@ -157,8 +156,8 @@ export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 		? inside ? ["Previous card", "Next card", ...(edit ? ["Edit file"] : []), "Back to steps"] : [...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"]
 		: [...(learning ? ["Learning"] : []), ...(hasTaskWorkflow(c) ? ["Choose task"] : []), ...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
-	const disabled = [...(inside && !before ? ["Previous card"] : []), ...(inside && !after ? ["Next card"] : []), ...(busy ? ["Adjust learning"] : [])];
-	return { labels, disabled, keys: { Back: ctx.isIdle() ? "esc" : "b", "Back to steps": ctx.isIdle() ? "esc" : "b", "Previous card": "<", "Next card": ">", "Edit file": "enter", Learning: "l", "Choose task": "t", "Manage Work": "g" },
+	const disabled = [...(inside && !before ? ["Previous card"] : []), ...(inside && !after ? ["Next card"] : []), ...(busy ? ["Edit learning"] : [])];
+	return { labels, disabled, keys: { "Edit learning": "e", Back: ctx.isIdle() ? "esc" : "b", "Back to steps": ctx.isIdle() ? "esc" : "b", "Previous card": "<", "Next card": ">", "Edit file": "enter", Learning: "l", "Choose task": "t", "Manage Work": "m" },
 		act: (label) => label === "Back" || label === "Back to steps" ? nav.back() : label === "Previous card" ? nav.lesson(lesson!.step!.id, before!.id) : label === "Next card" ? nav.lesson(lesson!.step!.id, after!.id)
 			: label === "Edit file" ? void (edit && c.shell.editAt(edit).catch(nav.error))
 			: label === "Learning" ? nav.go("learn") : label === "Manage Work" ? manage(c, nav)

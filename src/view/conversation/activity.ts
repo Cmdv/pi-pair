@@ -69,7 +69,7 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 	const items: ActivityMessage[] = run ? c.shell.conversation.activities(run.home, run.scope, c.ctx.cwd).map(({ id, text, state }) => ({ id, text, state })) : [];
 	if (run && !items.length) items.push({ id: `phase:${run.id}`, text: fallback(run) });
 	const failure = visibleFailure(c);
-	const warning = failure ? `⚠ e details · ${failure.text.replace(/…$/, "")} failed` : undefined;
+	const warning = failure ? `⚠ d Details · ${failure.text.replace(/…$/, "")} failed` : undefined;
 	sheet.activityMinRows = status?.text.trim() ? Math.min(6, 3 + (status.nextSteps?.length ?? 0)) : warning ? 1 : 0;
 	sheet.activity = (width, maxRows) => {
 		if (outline && c.s.nowSteps?.key !== outline.key) c.s.nowSteps = { key: outline.key, open: false, page: 0 };
@@ -85,7 +85,7 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 			status: status && outline ? { ...status, expanded: state?.open, focused: c.s.sel[c.s.place] === id && !c.s.prompt && !c.s.chatFocus,
 				details: controls.map((control) => ({ text: control.text, disabled: control.disabled, focused: c.s.sel[c.s.place] === control.id && !c.s.prompt && !c.s.chatFocus })) } : status });
 		sheet.activityRects = [];
-		if (failure && region.warningRow >= 0) sheet.activityRects.push({ id: "activity:error", x: 0, y: region.warningRow, w: width, h: 1, region: "page", key: "e", act: () => openActivityError(c, nav) });
+		if (failure && region.warningRow >= 0) sheet.activityRects.push({ id: "activity:error", x: 0, y: region.warningRow, w: width, h: 1, region: "page", key: "d", act: () => openActivityError(c, nav) });
 		if (outline && region.layout.status >= 0) sheet.activityRects.push({ id, x: 0, y: region.layout.status, w: width, h: 1, region: "page", act: toggle, expand: toggle, dropdown: true });
 		controls.slice(0, region.layout.detailRows).forEach((control, i) => { if (!control.disabled) sheet.activityRects!.push({ id: control.id, x: 0, y: region.layout.details + i, w: width, h: 1, region: "page", act: control.act }); });
 		return lines;

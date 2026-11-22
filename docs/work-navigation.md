@@ -52,24 +52,24 @@ combine with text search. Collection rows omit profile settings; those remain in
 Work Options. **This session** is bold and accent-coloured, independently of row
 focus. Enter/click on the main row opens it without beginning execution.
 
-## Manage Work and adjust learning
+## Manage Work and edit learning
 
-The footer shows **Adjust learning | Manage Work** as separate actions when
-Learning is on and the Work is open; header Options remains for the profile.
-Manage Work opens a compact modal with **Stop Work / Finish Work / Delete Work**
-side by side (wrapping on narrow terminals). Detach Plan and Resume/Reopen Work,
-when applicable, are secondary actions. Escape closes it without changing anything.
+**Manage Work** focuses **Leave** for the current Work; a browsed Work starts on
+**Finish** instead. **Reopen** replaces Finish on a finished Work. **Delete…**
+comes next; Resume or Detach Plan can follow when applicable. **Cancel** is last.
+Use ←/→ within a row, ↑/↓ between wrapped rows, or Esc to close without acting.
 
-- **Stop Work** clears this session's current Work and releases its authority,
-  keeping its saved status, tasks, Plan, history and progress unchanged. Pi's
-  conversation and unsent draft remain. Browsing that Work later does not adopt it.
-- **Finish Work** marks the Work finished without accepting tasks or closing its
-  Plan. Plan closure, when offered, still needs a separate explicit choice.
-- **Delete Work** retains the existing Cancel-first confirmation and deletes only
-  this Work, not its Plan, sibling Work, source files or independent global memory.
+- **Leave** returns Home without changing saved Work, tasks, Plan, history or
+  progress. Pi keeps the conversation and draft. Browsing that Work later does
+  not make it the current Work again.
+- **Finish…** names any open tasks before offering **Finish / Cancel**. With no
+  open tasks, **Finish** acts immediately. It does not complete tasks. Closing
+  the Plan or finishing a sibling is a separate choice.
+- **Delete…** always asks **Delete / Cancel**. Deleting a Work leaves its Plan,
+  siblings, source files, Pi conversations and global memory intact.
 
-Busy state disables changes; Stop Work is available only for the current owner.
-Adjustment is a local text prompt, not an immediate model call. Cancel/blank input
+Busy state disables lifecycle changes. When Learning is on and the Work is open,
+**Edit learning** (`e`) opens a local text prompt, not an immediate model call. Cancel/blank input
 sends nothing. Submission is revalidated against the Work and uses the normal
 current/new-session choice when browsing another Work. It proposes learning goals
 and task Learn/Build choices for review, not Plan task definitions or implementation.

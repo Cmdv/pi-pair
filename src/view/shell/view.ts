@@ -34,8 +34,8 @@ import { boundChat, boundSelection, chatRows, nativeChatRows, nativeInputFocused
 import { pairTheme } from "../theme/native.ts";
 import { pairPrompt, type PromptDock } from "../../integrations/pi/prompt.ts";
 import { invalidateConversation } from "../conversation/conversation.ts";
-import { activityAnimating, openActivityError } from "../conversation/activity.ts";
-import { focusOf, nextUp, routeState, workActions, workBusy, workStatus } from "../pages/work/page.ts";
+import { activityAnimating } from "../conversation/activity.ts";
+import { focusOf, nextUp, openTaskWarning, routeState, workActions, workBusy, workStatus } from "../pages/work/page.ts";
 import { cardRange, cardsOf, lessonOf, startCard } from "../pages/learning/cards.ts";
 import { currentStep, journeyFor } from "../../core/learning/lesson.ts";
 import { conversationShown, panels, workPanel } from "../components/task-layout.ts";
@@ -318,16 +318,27 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const linked = Object.values(state!.works).filter((work) => work.planId === plan.id), impact = planImpact(state!, plan.id);
 		const selected = new Set<string>(); let closePlan = false;
 		const label = (work: typeof current) => `${work.title} (${work.status === "open" ? "open · active" : work.status}, ${work.id})`;
-		const review = () => askModal({ kind: "choice", title: "Confirm lifecycle choices?",
-			text: `Plan “${plan.title}”: ${closePlan ? "close Plan guidance only" : plan.closed ? "already closed" : "keep open"}.\n${linked.map((work) => `${label(work)} → ${selected.has(work.id) ? "finish Work and stop its active/queued requests" : work.status === "finished" ? "already finished" : "leave unchanged"}`).join("\n")}\nNo canonical task is marked done. Unselected Works, their contexts and learning history stay unchanged. Closing the Plan does not stop eligible Work; captured requests must be made fresh.`,
-			options: [["Back to choices", choose], ["Apply selected closures", async () => {
-				if (ctx!.cwd !== cwd || shell.generation !== generation || subjectOf(c())?.id !== workId) throw new Error("Session or displayed Work changed; review a fresh choice.");
-				await shell.runtime(cwd).closeLinked({ planId: plan.id, revision: plan.revision }, linked.filter((work) => selected.has(work.id)).map((work) => ({ workId: work.id, revision: work.revision })), closePlan, impact);
-			}]] });
-		const choose = () => askModal({ kind: "choice", title: "After finishing Work", text: `The current Work is finished. Select any other linked Works to finish, and independently choose whether to close this Plan. Their current statuses are shown below; finishing an active Work stops its running and queued requests. Nothing else changes until you review and confirm.`, options: [
+		const warnings = () => linked.filter((work) => selected.has(work.id)).flatMap((work) => {
+			const warning = openTaskWarning(work, plan); return warning ? [`${work.title}: ${warning}`] : [];
+		});
+		const finishSelected = () => {
+			const chosen = linked.filter((work) => selected.has(work.id)), open = warnings();
+			const apply = async () => {
+				if (ctx!.cwd !== cwd || shell.generation !== generation || subjectOf(c())?.id !== workId || foreignWork(c())) throw new Error("Session or displayed Work changed; review a fresh choice.");
+				shell.requireIdle(ctx!);
+				await shell.runtime(cwd).closeLinked({ planId: plan.id, revision: plan.revision }, chosen.map((work) => ({ workId: work.id, revision: work.revision })), closePlan, impact);
+			};
+			if (!open.length) return apply();
+			const planChoice = `Plan “${plan.title}”: ${closePlan ? "close Plan guidance only" : plan.closed ? "already closed" : "keep open"}.`;
+			askModal({ kind: "choice", layout: "actions", title: "Finish selected Works?",
+				text: [planChoice, ...linked.map((work) => `${label(work)} → ${selected.has(work.id) ? "finish and stop its running or queued requests" : work.status === "finished" ? "already finished" : "leave unchanged"}`), ...open, "Finish anyway?"].join("\n"),
+				options: [["Finish", apply], ["Cancel", () => {}]] });
+		};
+		const choose = () => askModal({ kind: "choice", title: "After finishing Work", text: `The current Work is finished. Select any other linked Works to finish, and independently choose whether to close this Plan. Finishing an active Work stops its running and queued requests. Selecting a row changes nothing. If a selected Work has open tasks, you’ll see their names before it finishes.`, options: [
 			...(!plan.closed ? [[`${closePlan ? "●" : "○"} Close Plan (currently open)`, () => { closePlan = !closePlan; choose(); }] as [string, () => void]] : []),
 			...linked.filter((work) => work.status !== "finished").map((work): [string, () => void] => [`${selected.has(work.id) ? "●" : "○"} Finish ${label(work)}`, () => { if (selected.has(work.id)) selected.delete(work.id); else selected.add(work.id); choose(); }]),
-			["Review choices", review], ["Leave others and Plan unchanged", () => {}],
+			...(selected.size || closePlan ? [[selected.size ? `Finish selected Works${closePlan ? " and close Plan" : ""}${warnings().length ? "…" : ""}` : "Close selected Plan", finishSelected] as [string, () => unknown]] : []),
+			["Leave others and Plan unchanged", () => {}],
 		] });
 		choose();
 	}
@@ -346,9 +357,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			askModal({ kind: "choice", title: `Cannot delete ${store.displayTitle(item)}`, text: `Detach every linked Work explicitly before deleting this Plan:\n${blockers.map((work) => `${work.title} (${work.status}, ${work.id})`).join("\n")}\nNo Plan, Work, source files or Pi sessions were changed.`, options: [["Back", () => {}]] }); return;
 		}
 		idle();
-		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
+		askModal({ kind: "choice", layout: "actions", title: `Delete ${store.displayTitle(item)}?`,
 			text: item.kind === "plan" ? "Delete this canonical Plan only. Deletion is blocked while ANY Work remains linked; detach each explicitly first. Source files, native Pi conversations, detached historical evidence and global memory are kept." : "Delete only this Work and its own local history, cards and evidence. The Plan and sibling Work are not changed. Source files, native Pi conversations and global memory are kept. This cannot be undone.",
-			options: [["Cancel", () => {}], [`Delete ${item.kind}`, async () => {
+			options: [["Delete", async () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The session changed. Choose the item again before deleting it.");
 				idle();
 				if (!store.entryOf(cwd, item.id)) throw new Error("This item is no longer here.");
@@ -361,7 +372,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				shell.persist();
 				s.task = undefined; s.visited = {}; s.sel = {}; s.listing = {}; s.open.clear();
 				go("home"); sync(ctx!);
-			}]] });
+			}], ["Cancel", () => {}]] });
 	}
 	/** Browsing changes presentation only, even while another item is working. */
 	function pick(item: store.Entry, _from?: Place) {
@@ -452,7 +463,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!item || shell.subject !== item.id) throw new Error("The selected Plan/Work changed. Choose it again.");
 		if (item.kind === "work" && request.contextId && store.workRecord(ctx!.cwd, item.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
 		if (request.workCard && (item.kind !== "work" || request.place !== "work" || store.workRecord(ctx!.cwd, item.id).revision !== request.workCard.revision)) throw new Error("The Work card changed. Choose it again.");
-		if (request.action?.label === "Adjust learning" && (item.kind !== "work" || request.action.revision !== store.workRecord(ctx!.cwd, item.id).revision)) throw new Error("The Work changed; choose Adjust learning again.");
+		if (request.action?.label === "Edit learning" && (item.kind !== "work" || request.action.revision !== store.workRecord(ctx!.cwd, item.id).revision)) throw new Error("The Work changed; choose Edit learning again.");
 		if (item.kind === "work" && request.task) await shell.selectTask(ctx!, request.task);
 		s.browseTask = undefined; startItem(item);
 		if (item.kind === "work") {
@@ -492,7 +503,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (request.action?.kind === "work") {
 			const label = request.action.label;
 			const route = routeState(c());
-			const routeAction = route && item.open && !route.working && (label === "Set up learning" && route.route?.status !== "accepted" || label === "Ask again" && route.route?.status === "draft" || label === "Adjust learning" && !!request.action.text?.trim());
+			const routeAction = route && item.open && !route.working && (label === "Set up learning" && route.route?.status !== "accepted" || label === "Ask again" && route.route?.status === "draft" || label === "Edit learning" && !!request.action.text?.trim());
 			if (!workActions(c()).includes(label) && nextUp(c())?.action !== label && !routeAction) throw new Error("The Work action changed. Choose it again.");
 			return work(label, request.action.text);
 		}
@@ -671,7 +682,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	const { reviews, review, refreshChanges, closeChanges } = createReviewActions(actionHost);
 	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async stopWork(id) {
-		if (shell.subject !== id) throw new Error("Only the current Work can be stopped.");
+		if (shell.subject !== id) throw new Error("You can only leave the current Work.");
 		await shell.retarget(ctx!);
 		closeChanges(); s = fresh(); go("home"); sync(ctx!);
 	} });
@@ -835,7 +846,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}); },
 		answer(ids, at) { run(() => requestAnswer(ids, at)); }, approve() { run(approve); },
 		work(action) { run(async () => {
-			if (action === "Adjust learning") {
+			if (action === "Edit learning") {
 				const item = subjectOf(c());
 				if (item?.kind !== "work") throw new Error("Choose a Work first.");
 				if (foreignWork(c())) return openForeignWork(item);
@@ -844,7 +855,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (!item.open || !record.profile.learning.enabled) throw new Error("Reopen the Work and turn Learning on before adjusting it.");
 				const text = (await readText(current, "What would you like to change about what you learn or write in these tasks?"))?.trim();
 				if (!text) return;
-				if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || subjectOf(c())?.id !== item.id || store.workRecord(current.cwd, item.id).revision !== record.revision) throw new Error("The Work changed; choose Adjust learning again.");
+				if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || subjectOf(c())?.id !== item.id || store.workRecord(current.cwd, item.id).revision !== record.revision) throw new Error("The Work changed; choose Edit learning again.");
 				shell.requireIdle(current);
 				if (ownsView(c())) return work(action, text);
 				return openItem(item, { action: { kind: "work", label: action, text, revision: record.revision } });
@@ -1096,7 +1107,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 			else if (modal.kind === "ask" && (data === "[" || data === "]" || dir === "left" || dir === "right")) goQuestion(s, modal, modal.tab + (data === "[" || dir === "left" ? -1 : 1));
 			else if (pageModal(data)) { /* Every modal pages only its content. */ }
-			else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && n) s.modalSel = (s.modalSel + n + (matchesKey(data, "shift+tab") ? -1 : 1)) % n;
+			else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && n) {
+				const by = matchesKey(data, "shift+tab") ? -1 : 1;
+				for (let step = 1; step <= n; step++) {
+					const i = (s.modalSel + n + step * by) % n;
+					if (modal.kind !== "choice" || !modal.disabled?.includes(modal.options[i][0])) { s.modalSel = i; break; }
+				}
+			}
 			else if (dir && n) {
 				const next = moveRows(modal.controlsRect ?? [], `opt:${s.modalSel}`, dir, modal.rowSel ??= {});
 				if (next) { s.modalSel = Number(next.id.slice(4)); s.reveal = true; }
@@ -1113,7 +1130,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (data === "k") askModal({ kind: "keys", here: s.legend });
 		else if (data === "o") go("options");
 		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task") run(() => requestAnswer()); }
-		else if (data === "e" && openActivityError(c(), nav)) { /* Visible Activity errors take precedence over the task brief. */ }
 		else if (native() && !/^[a-z0-9? ]$/.test(data) && !piKey(data)) {
 			if (dir === "up" || dir === "down") scrollNativeChat(tui, dir === "up" ? -1 : 1);
 			else if (!dir && !matchesKey(data, Key.enter) && !matchesKey(data, Key.tab)) return false;
@@ -1416,7 +1432,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				});
 				return { consume: true }; // Never fall through to Pi's clear/exit actions.
 			}
-			if (matchesKey(data, Key.enter) && Date.now() < enterAfter) return { consume: true };
+			if (!s.modal && matchesKey(data, Key.enter) && Date.now() < enterAfter) return { consume: true };
 			if (s.modal?.kind === "work-setup" && !s.error) return input(data) ? { consume: true } : undefined;
 			if (s.error) return input(data) ? { consume: true } : undefined;
 			// Keep Shift+Esc as an alias for terminals that already provide it.

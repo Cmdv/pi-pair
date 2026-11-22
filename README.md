@@ -181,8 +181,9 @@ See [Work learning](docs/work-learning.md) and [Work UI](docs/work-ui.md).
 
 A model report/test pass, task acceptance, Work finish, learning-path position
 and Plan closure are different states. An implemented handback includes a ready
-commit message but creates no commit and marks no task done. You explicitly
-**Mark task complete**. Finishing Work/path can offer a separate skip-first Plan
+commit message but creates no commit and marks no task done. Choose **Complete
+task** (`c`) yourself. If steps remain unread, Pair shows how many and asks
+before completing the task. Finishing Work/path can offer a separate Plan
 close choice; neither automatically closes it. A closed Plan blocks linked
 implementation until explicit reopen and a fresh request; eligible learning
 remains available without reopening delivery. Work's former Closed state is now

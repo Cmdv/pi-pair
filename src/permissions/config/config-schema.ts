@@ -448,8 +448,8 @@ export const unifiedConfigSchema = z
       description:
         "Require a confirming second press of a decision hotkey in the inline permission dialog. Applies to TUI sessions only.",
       markdownDescription:
-        "Require a confirming second press of a decision hotkey (`y`/`s`/`n`/`r`) in the inline permission dialog before it commits — the first press arms the action and shows a `Press y again to approve.` hint.\n\nApplies to interactive **TUI** sessions only; the non-TUI (RPC/frontend) prompt keeps its single-select flow. Set to `false` to commit decisions on the first hotkey press.",
-      default: true,
+        "After the initial 500 ms input guard, a decision hotkey takes effect on one press by default. Set to `true` to require a second matching hotkey press. Applies only to the interactive **TUI**; Enter, mouse and the native selection dialog remain single-select.",
+      default: false,
     }),
     permissionDialogKeys: dialogKeysSchema.optional(),
     promptNotifications: z

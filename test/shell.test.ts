@@ -29,7 +29,7 @@ test("a real work request uses guarded edits, records progress, and presents the
 	assert.equal(diff.files[0].why, "The requested change");
 	h.key(KEY.esc); await h.turn();
 	assert.equal(h.state.views.at(-1)![0], "diff_close");
-	await h.pick("Mark task complete");
+	h.key("c"); await h.turn();
 	assert.equal(findTask(h.plan(), "1")!.done, true);
 	assert.deepEqual(h.errors, []);
 });

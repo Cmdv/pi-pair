@@ -32,6 +32,7 @@ export type PermissionRequest = {
 };
 export type PermissionAnswer = { kind: "yes" | "no" | "reason" | "timeout" } | { kind: "scope"; both?: boolean } | { kind: "always"; scope: "global" | "project"; pattern: string };
 type Choice = "yes" | "scope" | "both" | "always" | "no" | "reason";
+const decisionKey = { yes: "approve", scope: "approveSession", both: "approveSessionBoth", no: "deny", reason: "denyWithReason" } as const;
 
 /** The same content and key model renders in Pi's prompt slot or an overlay; neither replaces Pi's editor. */
 export class PermissionPrompt implements Component {
@@ -79,6 +80,7 @@ export class PermissionPrompt implements Component {
     if (this.request.checks.some((check) => check.result.state === "ask" && surfaceFamilyMembers(surfaceFamilyOf(check.surface)))) choices.push([`Yes for this ${scope} · read + write`, "both"]);
     return [...choices, [`Always · ${this.destination === "project" ? "this directory" : "global"} · ${safeText(this.pattern.getExpandedText())}`, "always"], ["No", "no"], ["No, and say why", "reason"]];
   }
+  private shortcut(kind: Choice) { return kind === "always" ? undefined : this.bindings.keys[decisionKey[kind]]; }
   private choose(kind: Choice) {
     if (!this.reviewable && kind !== "no" && kind !== "reason") return;
     if (kind === "always") { this.editing = true; this.pattern.focused = true; this.shown = this.now(); }
@@ -95,13 +97,11 @@ export class PermissionPrompt implements Component {
       else this.pattern.handleInput(data);
       return;
     }
-    const action = (Object.keys(this.bindings.keys) as DialogAction[]).find((action) => this.bindings.keys[action] === data);
-    const kind: Choice | undefined = action && ({ approve: "yes", approveSession: "scope", approveSessionBoth: "both", deny: "no", denyWithReason: "reason" } as const)[action];
-    const at = kind ? this.choices().findIndex((choice) => choice[1] === kind) : -1;
-    if (kind && at >= 0) {
+    const choices = this.choices(), at = choices.findIndex(([, kind]) => this.shortcut(kind) === data);
+    if (at >= 0) {
       this.selected = at;
-      if (this.request.options?.doublePressToConfirm !== false && this.confirming !== data) this.confirming = data;
-      else { this.confirming = undefined; this.choose(kind); }
+      if (this.request.options?.doublePressToConfirm === true && this.confirming !== data) this.confirming = data;
+      else { this.confirming = undefined; this.choose(choices[at][1]); }
       return;
     }
     this.confirming = undefined;
@@ -150,10 +150,10 @@ export class PermissionPrompt implements Component {
       const prefix = [...head, ...wrap(p.fg("muted", `Always saves ${safeText(surface)}; other boundaries still apply.`), w),
         ...wrap(p.fg("dim", safeText(req.destinations?.[this.destination] ?? this.destination)), w),
         ` ${p.fg("accent", `Save in: ${this.destination === "project" ? "this directory" : "global"}`)}`];
-      const hint = wrap(p.fg("dim", "Tab destination · arrows edit · Shift+Enter new line · Enter save · Esc no"), w);
+      const hint = wrap(p.fg("dim", "Tab destination · arrows edit · Shift+Enter new line · Enter save"), w);
       const fieldRows = height - prefix.length - hint.length - 1;
       this.reviewable = fieldRows >= 3;
-      if (!this.reviewable) return [...head, p.fg("dim", "Resize to review · Esc no")].slice(0, height).map((line) => fitTo(line, width));
+      if (!this.reviewable) return [...head, p.fg("dim", "Resize to review")].slice(0, height).map((line) => fitTo(line, width));
       return [...prefix, ...inputField(this.theme, this.pattern, w, this.focused, "", fieldRows).map((line) => ` ${line}`), "", ...hint].map((line) => fitTo(line, width));
     }
     const choices = this.choices();
@@ -169,8 +169,11 @@ export class PermissionPrompt implements Component {
     const middle = contentViewport(p, body, width, rows, state, { bar: this.scrollbar, redraw: this.redraw });
     this.top = state.top; this.end = state.end; this.bodyRows = state.rows;
     this.optionY = head.length + middle.length + 1; this.optionCount = visible.length * 3;
-    const buttons = visible.flatMap(([label], i) => p.control([fitTo(label, Math.max(1, w - 4))], Math.max(3, w), false, i + this.optionStart === this.selected).map((line) => ` ${line}`));
-    return [...head, ...middle, "", ...buttons, p.fg("dim", this.reviewable && available ? foot : "Resize to review · Esc no")].slice(0, height).map((line) => fitTo(line, width));
+    const buttons = visible.flatMap(([label, kind], i) => {
+      const text = `${p.fg("key", this.shortcut(kind) ?? "⏎")} ${label}`;
+      return p.control([fitTo(text, Math.max(1, w - 4))], Math.max(3, w), false, i + this.optionStart === this.selected).map((line) => ` ${line}`);
+    });
+    return [...head, ...middle, "", ...buttons, p.fg("dim", this.reviewable && available ? foot : "Resize to review")].slice(0, height).map((line) => fitTo(line, width));
   }
   render(width: number): string[] { return this.renderContent(width, 24); }
 }

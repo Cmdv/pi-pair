@@ -3,7 +3,7 @@ import { sliceByColumn, stripTerminalSequences, truncateToWidth } from "@earendi
 import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from "../theme/paint.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { isOn, type Ctx, type Filter, type Nav, type Rect } from "../shell/state.ts";
-const RESERVED = ["h", "p", "w", "l", "o", "c", "f", "b", "x", "i", "j", "k"];
+const RESERVED = ["h", "p", "w", "l", "o", "f", "b", "i", "k"];
 /** Conversation text starts after its padding and painted message rail. */
 export const CHAT_TEXT_INSET = 3;
 const EDGE = "│╎┃║▌▐▏▕", FRAME = /^[\s\u2500-\u259f]*$/u;

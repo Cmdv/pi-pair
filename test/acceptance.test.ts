@@ -35,12 +35,12 @@ test("You-driven approved implementation, checked learning and a differently pro
 	await h.edit((s) => s.updateWork({ workId: b.id, revision: s.inspect()!.works[b.id].revision }, { profile: { ...b.profile, learning: { enabled: true, approach: "explain" } } }));
 	const other = structuredClone(h.snapshot().works[b.id]); await prepare(e); h.state.script = [[said("Step 2's notes.")], []]; await submit(e); await until(() => !h.session.isStreaming); await h.turn();
 	const path = structuredClone(e.path()); assert.equal(path!.position, 1);
-	// The task conversation lives on the Steps page; Back climbs there from the card.
-	for (let i = 0; i < 2 && !h.text().includes("Task conversation"); i++) h.key(KEY.esc);
-	h.click("Task conversation", true);
-	await h.say("Guide my implementation", [call("no-user-write", "write", { path: "a.txt", content: "not mine" })]);
+	h.state.script = [[call("no-user-write", "write", { path: "a.txt", content: "not mine" })], []];
+	await h.command(`/pair:start --activate ${JSON.stringify({ id: e.id, task: e.task, contextId: e.record().selectedContextId, place: "work", input: { text: "Guide my implementation" } })}`);
 	assert.equal(h.result("no-user-write").isError, true); assert.equal(h.read("a.txt"), "before\n");
-	await h.pick("Mark task complete"); assert.equal(h.plan().tasks.find((task) => task.id === "1")!.done, true);
+	h.key("l"); if (h.text().includes("Back to steps")) h.key(KEY.esc);
+	h.key("c"); assert.match(h.text(), /1 step unread\. Complete the task anyway\?/); assert.ok(!h.plan().tasks[0].done);
+	h.key(KEY.enter); await h.turn(); assert.equal(h.plan().tasks.find((task) => task.id === "1")!.done, true);
 	assert.equal(e.record().status, "open"); assert.equal(h.plan().closed, undefined); assert.deepEqual(e.path(), path);
 	// Learning stays open on the accepted task: the next step can still be written.
 	await h.pick("1  First"); h.state.script = [[said("Learning may continue after delivery acceptance.")], []]; h.click("Write this step", true);

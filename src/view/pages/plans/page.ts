@@ -278,7 +278,7 @@ function taskGuidance(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, bus
 		}
 		if (label === "Error details") return openActivityError(c, nav);
 		nav.modal({ kind: "choice", title: "Task activity", reading: true, text: activity.items.map((item) => `${item.text}${item.state === "error" ? " · failed" : item.state === "cancelled" ? " · stopped" : ""}`).join("\n"), options: [["Close", () => {}]] });
-	}, { id: "task-guidance", keys: { Accept: "a", "Review saved answers": "v", "Activity details": "g", "Error details": "e" }, plain: true, focusable: true });
+	}, { id: "task-guidance", keys: { Accept: "a", "Review saved answers": "v", "Activity details": "g", "Error details": "d" }, plain: true, focusable: true });
 }
 /** Opens another of the Plan's tasks on the task page, from its top. */
 export function showTask(c: Pick<Ctx, "s">, id: string) {

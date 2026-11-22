@@ -1,11 +1,12 @@
 /** Work library → task overview → full-width task conversation. */
 import { approved } from "../../../core/plans/plan.ts";
+import type { PlanRecord, WorkRecord } from "../../../core/storage/model.ts";
 import { blockState, currentOutcome, historyFor, nextStepsAfter } from "../../../core/work/history.ts";
 import { WORK_TASK, contextTask } from "../../../app/workspace/queries.ts";
 import { eligibility } from "../../../core/work/lifecycle.ts";
 import { SPIN, W, fitTo, wrap, safeText, type Status } from "../../theme/paint.ts";
 import { Sheet, cards, chips, panel, section } from "../../components/sheet.ts";
-import { ownsView, showsItem, subjectOf, workDetail, hasTaskWorkflow, type Ctx, type Nav } from "../../shell/state.ts";
+import { foreignWork, ownsView, showsItem, subjectOf, workDetail, hasTaskWorkflow, type Ctx, type Nav } from "../../shell/state.ts";
 import { workHeading } from "./preview.ts";
 import { actualShell, isPresentation, presentWork, presentedPlan, presentedRecord } from "../../shell/presentation.ts";
 import { taskView, type Step } from "../../components/task-layout.ts";
@@ -35,7 +36,7 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	// Follow-up turns may be paused without undoing an earlier task handback. This exposes
 	// the user's acceptance action only; saved reports never grant model/tool authority.
 	const handedBack = progress?.outcome === "ready" || reports.some((item) => item.report?.status === "implemented");
-	const finish = task ? ["Mark task complete"] : ["More", "Finish work"], continuation = task ? ["Continue"] : [];
+	const finish = task ? ["Complete task"] : ["More", openTaskWarning(record, plan) ? "Finish Work…" : "Finish Work"], continuation = task ? ["Continue"] : [];
 	const block = blockState(work, task?.id), resolve = block && !block.resolved ? ["Mark blocker resolved"] : [];
 	// What unblocks the Work comes first, then reviewing, then finishing.
 	if (unavailable) return [...(record.status === "paused" ? ["Resume work"] : record.status === "finished" ? ["Reopen work"] : []), ...review, ...(handedBack && task ? finish : []), ...navigation];
@@ -56,15 +57,25 @@ export function workStatus(c: Ctx): string | undefined {
 	return block && status !== "working" && status !== "done" ? block.resolved ? `${status} · blocker resolved` : "blocked" : status;
 }
 export type TaskState = "done" | "current" | "open" | "locked";
+/** Use the same completion state for the overview, Finish button and confirmation. */
+function taskProgress(record: WorkRecord) {
+	const progress = new Map(Object.values(record.contexts).map((context) => [contextTask(context), context.progress]));
+	return {
+		done: (task: { id: string; done?: boolean }) => task.done || progress.get(task.id) === "finished",
+		begun: (task: { id: string }) => (progress.get(task.id) ?? "idle") !== "idle",
+	};
+}
+export function openTaskWarning(record: WorkRecord, plan?: PlanRecord): string | undefined {
+	const { done } = taskProgress(record), names = (plan?.tasks ?? record.outline ?? []).filter((task) => !done(task)).map((task) => task.name);
+	if (names.length) return `${new Intl.ListFormat("en").format(names)} ${names.length === 1 ? "isn't" : "aren't"} done.`;
+}
 /** Learning Work follows plan order: earlier tasks are done or current, later ones wait (Skip ahead opens one). Without learning nothing waits. */
 export function taskStates(c: Pick<Ctx, "shell" | "ctx">): { task: ReturnType<Ctx["shell"]["load"]>["tasks"][number]; state: TaskState }[] {
 	const { shell, ctx } = c, entry = shell.entry(ctx.cwd);
 	if (entry?.kind !== "work") return [];
 	const plan = shell.load(ctx.cwd);
 	const record = presentedRecord(shell, ctx.cwd, entry.id), learning = record.profile.learning.enabled;
-	const contexts = new Map(Object.values(record.contexts).flatMap((context) => contextTask(context) ? [[contextTask(context)!, context] as const] : []));
-	const done = (task: (typeof plan.tasks)[number]) => task.done || contexts.get(task.id)?.progress === "finished";
-	const begun = (task: (typeof plan.tasks)[number]) => !!contexts.get(task.id) && contexts.get(task.id)!.progress !== "idle";
+	const { done, begun } = taskProgress(record);
 	const current = plan.tasks.find((task) => !done(task) && begun(task) && task.id === shell.selection) ?? plan.tasks.find((task) => !done(task) && (!entry.onPlan || approved(task)));
 	// Learning follows the task source's order: untouched later tasks wait until the current one is done or the user skips ahead.
 	const at = current ? plan.tasks.indexOf(current) : -1;
@@ -95,8 +106,7 @@ export function routeState(c: Pick<Ctx, "shell" | "ctx">) {
 /** Route targets read as a list: models end each piece with a full stop, which joins badly. */
 const piece = (target: string) => target.trim().replace(/[.;,]+$/, "");
 const writes = (targets: string[]) => `You'll write: ${targets.map(piece).join("; ")}`;
-export const MANAGE = ["Stop work", "Finish work", "Resume work", "Reopen work", "Detach plan", "Delete work"];
-export const learningControls = (c: Ctx): string[] => subjectOf(c)?.profile?.learning.enabled && subjectOf(c)?.open ? ["Adjust learning"] : [];
+export const learningControls = (c: Ctx): string[] => subjectOf(c)?.profile?.learning.enabled && subjectOf(c)?.open ? ["Edit learning"] : [];
 function taskOverview(c: Ctx, nav: Nav): Sheet {
 	const { p, w, shell, ctx } = c, entry = subjectOf(c)!, plan = shell.load(ctx.cwd), sheet = new Sheet();
 	const states = taskStates(c), done = states.filter((item) => item.state === "done").length, total = plan.tasks.length, next = nextUp(c);
@@ -122,7 +132,7 @@ function taskOverview(c: Ctx, nav: Nav): Sheet {
 			...(next.targets.length ? wrap(p.fg("text", safeText(writes(next.targets))), inner.w - 2).map((line) => ` ${line}`) : []),
 			...(next.learning && !next.begun ? wrap(p.fg("dim", "Teaching, practice and checks happen inside the task. Nothing is sent until you start."), inner.w - 2).map((line) => ` ${line}`) : []),
 			...(route?.stale ? wrap(p.fg("warning", "The Plan changed since your learning setup was accepted."), inner.w - 2).map((line) => ` ${line}`) : []), ""]);
-		if (!workBusy(c) && entry.open) chips(inner, card, [next.action], (label) => nav.work(label), { id: "next" });
+		if (!workBusy(c) && entry.open) chips(inner, card, [next.action], (label) => nav.work(label), { id: "next", keys: { [next.action]: next.begun ? "n" : "s" } });
 	} else card.add([` ${p.fg("success", total ? "All tasks are complete." : "No tasks yet.")}`, ...wrap(p.fg("muted", total ? "Finish the work from Manage Work, or reopen a task to keep going." : entry.onPlan ? "Add tasks in Plan first." : "Work out a small outline from your goal first."), inner.w - 2).map((line) => ` ${line}`)]);
 	panel(c, sheet, next?.learning ? "Next · Learning" : "Next", card);
 	return start(taskList(c, sheet, nav, states));
@@ -151,7 +161,7 @@ function taskList(c: Ctx, sheet: Sheet, nav: Nav, states: ReturnType<typeof task
 function overviewFooter(c: Ctx, sheet: Sheet, nav: Nav): Sheet {
 	const { ctx } = c;
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, [...(subjectOf(c)?.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"], (label) => label === "Back" ? nav.back() : label === "Manage Work" ? manage(c, nav) : nav.work(label), { plain: true, disabled: workBusy(c) ? ["Adjust learning"] : [], keys: { Back: ctx.isIdle() ? "esc" : "b" } });
+	chips(c, sheet.fixed, [...(subjectOf(c)?.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"], (label) => label === "Back" ? nav.back() : label === "Manage Work" ? manage(c, nav) : nav.work(label), { plain: true, disabled: workBusy(c) ? ["Edit learning"] : [], keys: { "Edit learning": "e", "Manage Work": "m", Back: ctx.isIdle() ? "esc" : "b" } });
 	return sheet;
 }
 /** Before the first task: ask for a route, show it being worked out, or review the proposal. */
@@ -167,7 +177,7 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 		say(state.plan ? "Before the first task, work out what you want to learn across the whole plan." : "Turn your goal into a small task outline and choose what to learn or build.", "text");
 		say("Pair can ask questions to clarify your goal and reasoning, then proposes a small outline and which tasks use teaching/practice or are built for you. Nothing changes until you accept it.");
 		card.add([""]);
-		if (!busy) chips(inner, card, ["Set up learning", ...(state.plan || state.record.outline?.length ? ["Skip setup"] : [])], (label) => nav.work(label), { id: "next" });
+		if (!busy) chips(inner, card, ["Set up learning", ...(state.plan || state.record.outline?.length ? ["Skip setup"] : [])], (label) => nav.work(label), { id: "next", keys: { "Set up learning": "s", "Skip setup": "t" } });
 	} else {
 		// Bullets hang so wrapped lines stay under their text, not under the bullet.
 		const bullets = (items: string[], indent: number, tone: "text" | "muted") => { for (const item of items) card.add(wrap(p.fg(tone, safeText(item)), Math.max(8, inner.w - indent - 3)).map((line, i) => `${" ".repeat(indent)}${i ? "  " : p.fg("muted", "· ")}${line}`)); };
@@ -193,7 +203,7 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 		}
 		if (draft.targets.length) { card.add([""]); heading("You'll write"); bullets(draft.targets.map(piece), 1, "muted"); }
 		// The decision stays in view above the footer however long the review is.
-		if (!busy) chips(c, sheet.aboveFooter = new Sheet(), ["Accept setup", "Ask again", ...(state.plan || state.record.outline?.length ? ["Skip setup"] : [])], (label) => nav.work(label), { id: "next" });
+		if (!busy) chips(c, sheet.aboveFooter = new Sheet(), ["Accept setup", "Ask again", ...(state.plan || state.record.outline?.length ? ["Skip setup"] : [])], (label) => nav.work(label), { id: "next", keys: { "Accept setup": "a", "Ask again": "g", "Skip setup": "t" } });
 	}
 	panel(c, sheet, draft && !state.working ? "Review learning setup" : "Next · Learning setup", card);
 }
@@ -209,15 +219,16 @@ function preview(c: Ctx, nav: Nav, task: ReturnType<Ctx["shell"]["load"]>["tasks
 }
 /** Lifecycle actions live behind one menu so the overview's footer stays about the work. */
 export function manage(c: Ctx, nav: Nav) {
-	const entry = subjectOf(c)!, busy = workBusy(c);
-	const actions: [string, string][] = [["Stop Work", "Stop work"], ["Finish Work", "Finish work"], ["Delete Work", "Delete work"],
-		...(entry.status === "paused" ? [["Resume Work", "Resume work"] as [string, string]] : entry.status === "finished" ? [["Reopen Work", "Reopen work"] as [string, string]] : []),
-		...(entry.planId ? [["Detach Plan", "Detach plan"] as [string, string]] : [])];
-	const disabled = busy ? actions.map(([label]) => label) : [
-		...(actualShell(c.shell).subject !== entry.id ? ["Stop Work"] : []), ...(entry.status === "finished" ? ["Finish Work"] : [])];
-	nav.modal({ kind: "choice", title: "Manage Work", layout: "actions", secondary: 3, disabled,
-		text: busy ? "Finish or stop the model before changing this Work." : "Stopping clears the current selection and keeps the Work saved.\nFinishing marks it finished; its Plan stays unchanged.\nDeletion removes only this Work, after confirmation.",
-		options: [...actions.map(([label, action]): [string, () => unknown] => [label, () => nav.work(action)]), ["Back", () => {}]] });
+	const entry = subjectOf(c)!, shell = actualShell(c.shell), busy = workBusy({ ...c, shell });
+	const record = presentedRecord(c.shell, c.ctx.cwd, entry.id), plan = entry.planId ? presentedPlan(c.shell, c.ctx.cwd, entry.planId) : undefined;
+	const actions: [string, string][] = [];
+	if (!foreignWork(c) && shell.subject === entry.id) actions.push(["Leave", "Leave"]);
+	actions.push(entry.status === "finished" ? ["Reopen", "Reopen work"] : [openTaskWarning(record, plan) ? "Finish…" : "Finish", "Finish Work"], ["Delete…", "Delete work"]);
+	if (entry.status === "paused") actions.push(["Resume Work", "Resume work"]);
+	if (entry.planId) actions.push(["Detach Plan", "Detach plan"]);
+	nav.modal({ kind: "choice", title: "Manage Work", layout: "actions", disabled: busy ? actions.map(([label]) => label) : [],
+		text: busy ? "Finish or stop the model before changing this Work." : `Manage ${entry.title}. Leaving keeps the Work saved.`,
+		options: [...actions.map(([label, action]): [string, () => unknown] => [label, () => nav.work(action)]), ["Cancel", () => {}]] });
 }
 export function workPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) return placeList(c, nav, "work");
@@ -249,7 +260,7 @@ function workStep(c: Ctx, nav: Nav): Step {
 		: has("Start task") ? "Choose Start task to send its brief, or write your own first prompt."
 		: waiting ? "Write your first prompt to begin the work conversation."
 		: has("Check my changes") ? "Write and save your code, then Check my changes. Ask here if you are stuck."
-		: has("Finish work") || has("Mark task complete") ? `Review the changes. Send another prompt for adjustments, or choose ${task ? "Mark task complete" : "Finish work"} if you are satisfied.`
+		: has("Finish Work") || has("Finish Work…") || has("Complete task") ? `Review the changes. Send another prompt for adjustments, or choose ${task ? "Complete task" : "Finish Work"} if you are satisfied.`
 		: has("Continue") ? "Choose Continue or send another prompt to keep working."
 		: "Send another prompt to continue the work conversation.";
 	const work = shell.work(ctx.cwd), report = historyFor(work, "work", task?.id).findLast((item) => item.report && !item.workCard);
@@ -258,5 +269,5 @@ function workStep(c: Ctx, nav: Nav): Step {
 	// Ordinary conversation (including an idle/aborted turn) needs no repeated reminder to prompt again.
 	const lines = busy || !handover && !decision ? [] : [p.fg("text", text)];
 	return { title: "Next", lines, labels, disabled: labels.filter((label) => !allowed.includes(label)),
-		keys: { "Start task": "s", Continue: "n", More: "m", "Mark task complete": "d", "Finish work": "f" }, act: (label) => nav.work(label) };
+		keys: { "Start task": "s", Continue: "n", "Complete task": "c", "Finish Work": "f", "Finish Work…": "f" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
 }
