@@ -93,14 +93,14 @@ test("/pair:stop cancels pending diff approval, drops queued work and cannot rep
 	const running = h.session.prompt("Make a change");
 	await until(() => h.dialogText().includes("⚠ asking"), "pending diff");
 	await h.session.prompt("Queued Pair follow-up", { streamingBehavior: "steer" });
-	assert.match(h.text(), /queued Queued Pair follow-up/);
+	assert.match(h.text(), /◌ Queued Queued Pair follow-up/);
 	await h.command("/pair:stop"); await running;
 	assert.equal(h.dialogText(), ""); assert.equal(h.read("a.txt"), "before\n");
-	assertStopped(pi); assert.equal(h.work().progress["1"].outcome, "paused");
+	assertStopped(pi); assert.equal(h.work().progress["1"].outcome, "interrupted");
 	const calls = h.state.tools.length;
 	await h.command("/pair:start"); await h.turn();
 	assert.equal(h.state.tools.length, calls, "starting Pair does not replay cancelled work");
-	assert.doesNotMatch(h.text(), /queued/); assert.deepEqual(h.errors, []);
+	assert.doesNotMatch(h.text(), /◌ Queued/); assert.deepEqual(h.errors, []);
 });
 
 test("a committed shared Plan revision revokes running and queued Work turns; only a fresh request can resume", async (t) => {
@@ -108,7 +108,7 @@ test("a committed shared Plan revision revokes running and queued Work turns; on
 	const held = h.block("release", [call("stale-write", "write", { path: "a.txt", content: "must not run\n" })]);
 	h.state.script = [held.step]; const running = h.session.prompt("Implement the original task"); await held.entered;
 	await h.session.prompt("Queued follow-up", { streamingBehavior: "steer" });
-	await until(() => h.text().includes("queued Queued follow-up"), "queued Work turn");
+	await until(() => h.text().includes("◌ Queued Queued follow-up"), "queued Work turn");
 	await savePlan(h.cwd, h.planId, writeTask(first, "1", { text: "Revised task for every Work." }), first.revision);
 	assert.equal(h.plan().tasks[0].text, "Revised task for every Work.");
 	assert.equal(h.record().selectedContextId, before.selectedContextId); assert.equal(h.record().status, before.status);
@@ -138,7 +138,7 @@ test("a moved shared Plan stops running and queued Work requests without changin
 	const held = h.block("release", [call("stale-move-write", "write", { path: "a.txt", content: "must not run\n" })]);
 	h.state.script = [held.step]; const running = h.session.prompt("Implement before moving tasks"); await held.entered;
 	await h.session.prompt("Queued work before the move", { streamingBehavior: "steer" });
-	await until(() => h.text().includes("queued Queued work before the move"), "queued Work turn");
+	await until(() => h.text().includes("◌ Queued Queued work before the move"), "queued Work turn");
 	const runningState = h.snapshot().works;
 	await reorderPlan(h.cwd, h.planId, ["2", "1"], first.revision);
 	assert.deepEqual(h.plan().tasks.map((task) => task.id), ["2", "1"]);

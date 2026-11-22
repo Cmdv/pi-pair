@@ -15,7 +15,9 @@ test("Plan owner moves a shared task directly without a model turn or Work conte
 		}
 	});
 	const before = h.snapshot(), calls = h.state.contracts.length;
-	h.click("Reorder tasks", true); assert.match(h.text(), /Move which task/);
+	h.key("c"); assert.match(h.text(), /Move which task/); h.key(KEY.esc);
+	h.click("1  First"); h.key("r"); assert.doesNotMatch(h.text(), /Move which task/);
+	h.key("c"); assert.match(h.text(), /Move which task/);
 	h.click("2 · Second"); assert.match(h.text(), /Move task 2 where/);
 	h.click("Before 1 · First"); await until(() => ids(h)[0] === "2", "shared reorder saved");
 	assert.deepEqual(ids(h), ["2", "1"]);

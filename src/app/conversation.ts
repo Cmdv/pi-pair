@@ -7,11 +7,11 @@ import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 
 export const ROUTE = "pair-home";
 export type Message = MessageStartEvent["message"];
-export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; input?: Record<string, unknown>; output?: string; report?: Report; /** Local display only: neither delivery nor saving grants request authority. */ delivery?: "pending" | "received" | "failed"; toolState?: "running" | "success" | "error" | "cancelled"; toolName?: string; progress?: string; severity?: "warning" | "error"; interruption?: true; workCard?: string; card?: string; question?: true; /** A saved question, answer or code check: shown on its lesson card, not in the conversation. */ check?: string; scope?: Scope };
+export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; input?: Record<string, unknown>; output?: string; report?: Report; /** Local display only: neither delivery nor saving grants request authority. */ delivery?: "pending" | "received" | "failed"; toolState?: "running" | "success" | "error" | "cancelled"; toolName?: string; progress?: string; severity?: "warning" | "error"; interruption?: true; systemNote?: true; workCard?: string; card?: string; question?: true; /** A saved question, answer or code check: shown on its lesson card, not in the conversation. */ check?: string; scope?: Scope };
 export type Activity = { text: string; home: Home; scope?: Scope };
 /** Bounded public activity: generic phases, concise replies and tool metadata; never private reasoning or output. */
 export type ActivityRecord = Activity & { id: string; time: number; state: NonNullable<Said["toolState"]>; kind: "tool" | "phase" | "message"; finished?: number };
-export const ACTIVITY_ERROR_LIFETIME = 7000;
+
 export const fileChange = (item: Said) => item.kind === "tool" && (item.toolName === "edit" || item.toolName === "write");
 export const contentText = (content: string | readonly { type: string; text?: string }[]) => typeof content === "string" ? content : content.map((part) => part.type === "image" ? "[image]" : part.text ?? "").filter(Boolean).join("\n");
 
@@ -33,7 +33,7 @@ const displayScope = (value: unknown): Scope | undefined => {
 	return { subject, ...(task ? { task } : {}), ...(workCard ? { workCard } : {}), ...(workId ? { workId } : {}), ...(contextId ? { contextId } : {}), ...(planId ? { planId } : {}) };
 };
 const scopedHome = (home: Home, scope?: Scope) => home.key === "talk" ? undefined : scope;
-const sameActivityDestination = (a?: Scope, b?: Scope) => (["subject", "workId", "planId", "contextId", "task"] as const).every((key) => a?.[key] === b?.[key]);
+export const sameActivityDestination = (a?: Scope, b?: Scope) => (["subject", "workId", "planId", "contextId", "task"] as const).every((key) => a?.[key] === b?.[key]);
 const activity = (name: string, args: Record<string, unknown>) => {
 	const verb = ({ read: "Read", bash: "Run", edit: "Edit", write: "Write" } as Record<string, string>)[name] ?? name;
 	const target = args.path ?? args.command ?? args.id;
@@ -79,16 +79,15 @@ export class Conversation {
 	private pending: Home = TALK;
 	private calls = new Map<string, Said>();
 	private submissions = new Map<string, Said>();
-	/** Calls whose permission prompt was cancelled or went unanswered: the only failed results that earn a notice. */
+	/** Explicit cancellations (for example, a stopped question or permission prompt) are interruptions, not tool failures. */
 	private halted = new Set<string>();
 	/** Only execution-started calls, not tool calls still being generated or waiting their turn. */
 	private executing = new Map<string, Said>();
 	private trail: ActivityRecord[] = [];
 	private activitySerial = 0;
 	private stream?: { id: number; seen: Set<string> };
-	/** One transient public failure label per destination; never restored or used as authority. */
+	/** Unacknowledged failures in this Pi session. Only an explicit dismissal removes one. */
 	private failures: ActivityRecord[] = [];
-	private failurePause?: { id: string; scope?: Scope; started: number };
 	/** Tool-end and message-end can report the same call; dismissed warnings must not reappear. */
 	private reportedFailures = new WeakSet<Said>();
 	private live?: Message;
@@ -133,10 +132,7 @@ export class Conversation {
 	discard(item: Said) { this.submissions.delete(item.id); this.items = this.items.filter((saved) => saved !== item); }
 	failPending() { for (const item of this.items) if (item.delivery === "pending") item.delivery = "failed"; }
 	/** Input has a home before its user message is delivered. */
-	route(home: Home, scope = this.scope) {
-		this.pending = home;
-		this.failures = this.failures.filter((item) => item.home.key !== home.key || !sameActivityDestination(item.scope, scope));
-	}
+	route(home: Home, _scope = this.scope) { this.pending = home; }
 	update(message: Message) { this.live = message; this.messageActivity(message); }
 	end(message: Message, id = `message:${++this.serial}`, scope = this.scope) {
 		this.messageActivity(message, scope); this.stream = undefined;
@@ -199,34 +195,25 @@ export class Conversation {
 	activities(home: Home, scope = this.scope, cwd?: string): readonly ActivityRecord[] {
 		return this.trail.filter((item) => item.home.key === home.key && item.scope === scope).map((item) => this.activityLabel(item, cwd));
 	}
-	private failureTime(item: Pick<ActivityRecord, "id" | "scope">, time: number, now: number): number {
-		const pause = this.failurePause;
-		return time + (pause?.id === item.id && pause.scope === item.scope ? Math.max(0, now - pause.started) : 0);
+	/** Completed public tool steps for the displayed destination; never assistant thinking or raw inputs. */
+	steps(keys: readonly string[], scope: Scope, cwd: string) {
+		return this.items.filter((item) => item.kind === "tool" && keys.includes(item.home.key) && sameActivityDestination(item.scope, scope))
+			.map((item) => ({ id: item.id, text: liveTool(item.toolName!, item.input ?? {}, cwd), state: item.toolState }));
 	}
 	private activityLabel(item: ActivityRecord, cwd?: string): ActivityRecord {
 		const call = item.kind === "tool" && this.calls.get(item.id);
 		return cwd && call ? { ...item, text: liveTool(call.toolName!, call.input ?? {}, cwd) } : item;
 	}
-	/** Display only: exact owner/context/task and visible lane, until dismissed or settled. */
-	failure(keys: readonly string[], scope: Scope, cwd?: string, now = Date.now()): ActivityRecord | undefined {
-		const item = this.failures.findLast((item) => now - this.failureTime(item, item.time, now) < ACTIVITY_ERROR_LIFETIME && keys.includes(item.home.key) && sameActivityDestination(item.scope, scope));
-		return item && { ...this.activityLabel(item, cwd), time: this.failureTime(item, item.time, now) };
+	failure(keys: readonly string[], scope: Scope, cwd?: string): ActivityRecord | undefined {
+		const item = this.failures.findLast((item) => keys.includes(item.home.key) && sameActivityDestination(item.scope, scope));
+		return item && this.activityLabel(item, cwd);
 	}
-	/** A local reader snapshots the full tool output; its lifetime never grants execution or resurrects a warning. */
-	inspectFailure(id: string, scope: Scope | undefined, cwd?: string, now = Date.now()) {
-		const call = this.calls.get(id), item = this.failures.find((item) => item.id === id && item.scope === scope);
-		if (this.failurePause || !call || call.scope !== scope || call.toolState !== "error" || !item
-			|| now - item.time >= ACTIVITY_ERROR_LIFETIME) return;
-		const pause = this.failurePause = { id, scope, started: now };
-		return { label: liveTool(call.toolName!, call.input ?? {}, cwd), text: call.output ?? call.progress ?? "No error output was returned.", resume: (closed = Date.now()) => {
-			if (this.failurePause !== pause) return;
-			this.failurePause = undefined;
-			const elapsed = Math.max(0, closed - pause.started);
-			for (const failure of this.failures) if (failure.id === id && failure.scope === scope) failure.time += elapsed;
-		} };
+	inspectFailure(id: string, scope: Scope | undefined, cwd?: string) {
+		const item = this.failures.find((item) => item.id === id && item.scope === scope), call = this.calls.get(id);
+		if (!item || !call || call.scope !== scope) return;
+		return { label: this.activityLabel(item, cwd).text, text: call.output ?? call.progress ?? "No error output was returned.",
+			dismiss: () => { this.failures = this.failures.filter((failure) => failure !== item); } };
 	}
-	/** Opening Pi acknowledges these labels without changing the transcript or request. */
-	dismissFailures() { this.failures = []; this.failurePause = undefined; }
 	private finishActivity(id: string, state: ActivityRecord["state"]) {
 		const item = this.trail.find((item) => item.id === id);
 		if (item && item.state !== state) { item.state = state; item.finished = Date.now(); }
@@ -234,8 +221,7 @@ export class Conversation {
 		if (state === "error" && call && call.scope === this.scope && !this.reportedFailures.has(call)) {
 			this.reportedFailures.add(call);
 			const failure: ActivityRecord = { id, text: liveTool(call.toolName!, call.input ?? {}), kind: "tool", home: call.home, scope: call.scope, time: Date.now(), state };
-			this.failures = this.failures.filter((saved) => saved.home.key !== failure.home.key || !sameActivityDestination(saved.scope, failure.scope));
-			this.failures.push(failure); this.failures = this.failures.slice(-24);
+			this.failures.push(failure);
 		}
 	}
 	/** Work hides successful inspection logs, not interruptions. A notice marks a call that was cancelled or whose permission prompt went
@@ -265,9 +251,9 @@ export class Conversation {
 			call = { id: event.toolCallId, who: "Model", kind: "tool", home: home ?? this.home, time: Date.now(), text: activity(event.toolName, event.args), toolName: event.toolName, input: event.args, toolState: "running", scope };
 			this.calls.set(call.id, call); this.items.push(call);
 		}
-		if (call.toolState === "running") {
+		if (call.toolState === "running" && !this.executing.has(call.id)) {
 			// A generated call may still carry provisional UI provenance; the live captured owner wins.
-			if (home) {
+			if (home && scope) {
 				const previous = call.home;
 				// The admitted live owner also owns phases emitted before its generated call started.
 				if (call.scope === scope && home.key !== previous.key) {
@@ -299,7 +285,7 @@ export class Conversation {
 	private state(id: string, error: boolean): NonNullable<Said["toolState"]> { return this.halted.has(id) ? "cancelled" : error ? "error" : "success"; }
 	settle() {
 		this.failPending();
-		this.live = undefined; this.stream = undefined; this.executing.clear(); this.trail = []; this.dismissFailures();
+		this.live = undefined; this.stream = undefined; this.executing.clear(); this.trail = [];
 		for (const call of this.calls.values()) {
 			this.reportedFailures.add(call);
 			if (call.toolState === "running") call.toolState = "cancelled";
@@ -313,8 +299,9 @@ export class Conversation {
 		if (message.role === "user") { this.home = this.pending; return [item("said", "You", contentText(message.content))]; }
 		if (message.role === "custom") {
 			if (!message.display) return [];
-			const data = message.details as { home?: unknown; label?: string } | undefined;
+			const data = message.details as { home?: unknown; label?: string; systemNote?: boolean } | undefined;
 			this.home = data?.home ? savedHome(data.home) : this.pending;
+			if (data?.systemNote) return [{ ...item("said", "Pi", data.label ?? "Working…"), systemNote: true }];
 			return [item("request", "You", data?.label ?? contentText(message.content), contentText(message.content))];
 		}
 		if (message.role === "assistant") {

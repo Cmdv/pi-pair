@@ -31,6 +31,14 @@ export class Run {
 	append?: { originSubject?: string; origin?: import("../../core/work/lifecycle.ts").RequestBinding; phase: "ready" | "using" | "ended" };
 	/** Already captured by Pair's own queue, not an unbound future request. */
 	queued = false;
+	private decisions = 0;
+	get waitingForAnswer() { return this.decisions > 0; }
+	/** Display only: parallel questions and permission prompts finish independently. */
+	async waitForInput<T>(decide: () => Promise<T>, changed: () => void): Promise<T> {
+		this.decisions++;
+		try { changed(); return await decide(); }
+		finally { this.decisions--; changed(); }
+	}
 	/** Captured lesson position; updated only by this request's successful guarded saves. */
 	lesson?: { revision: number; step?: string };
 	/** Captured consent/data revision, never restored or exposed as teaching context. */

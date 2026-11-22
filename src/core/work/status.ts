@@ -1,24 +1,26 @@
-/** Task status comes from events code observes, never from the model's prose. Persisted: started and the last outcome only; "working" is live. */
-export type Progress = { started?: true; outcome?: "paused" | "ready" };
-/** The words a task's or a work's state is said in. */
-export type Label = "working" | "paused" | "handed back" | "done";
-/** How a run ended: aborted (Stop), ready (explicit finished report), blocked (blocked report), checkpoint (recorded changes, no report), idle. */
+/** Persist only observed outcomes. Queued and Running are never restored from storage. */
+export type Progress = { started?: true; outcome?: "paused" | "ready" | "interrupted" };
+export type Label = "Not started" | "Next" | "Queued" | "Running" | "Waiting for you" | "Interrupted" | "Ready for review" | "Done";
 export type End = "aborted" | "ready" | "blocked" | "checkpoint" | "idle";
 
 export function classifyEnd({ aborted, report, changes }: { aborted: boolean; report?: "implemented" | "blocked"; changes: boolean }): End {
-	if (report === "implemented") return "ready"; // An explicit report stands even if Stop followed it.
+	if (report === "implemented") return "ready";
 	if (aborted) return "aborted";
 	return report === "blocked" ? "blocked" : changes ? "checkpoint" : "idle";
 }
-/** The user deliberately began or continued work: the outcome of any earlier run no longer applies. */
 export const start = (): Progress => ({ started: true });
-export const settle = (progress: Progress, end: End): Progress => ({ ...progress, outcome: end === "ready" ? "ready" : "paused" });
-/** Reopening completion means more work is expected, so the task reads as paused rather than as ready. */
-export const reopened = (): Progress => ({ started: true, outcome: "paused" });
+export const settle = (progress: Progress, end: End): Progress => ({ ...progress, outcome: end === "ready" ? "ready" : end === "aborted" || end === "blocked" ? "interrupted" : undefined });
+export const reopened = start;
 
-export function labelOf({ progress, completed, running }: { progress: Progress; completed: boolean; running: boolean }): Label | undefined {
-	if (running) return "working";
-	if (completed) return "done";
-	if (progress.outcome === "ready") return "handed back";
-	return progress.started ? "paused" : undefined;
+export function labelOf({ progress, completed, running, queued, waiting, next }: { progress: Progress; completed: boolean; running?: boolean; queued?: boolean; waiting?: boolean; next?: boolean }): Label {
+	if (completed) return "Done";
+	if (waiting) return "Waiting for you";
+	if (running) return "Running";
+	if (queued) return "Queued";
+	if (progress.outcome === "ready") return "Ready for review";
+	if (progress.outcome === "interrupted") return "Interrupted";
+	return progress.started ? "Waiting for you" : next ? "Next" : "Not started";
 }
+
+/** Legacy Work lifecycle values remain readable; stopping is not task completion. */
+export const workStateWord = (status: string) => status === "paused" ? "Interrupted" : status;

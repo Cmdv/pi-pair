@@ -153,7 +153,7 @@ The original handback/result stays intact; restoring an unsuperseded saved repor
 can display its suggestions. Older reports still get app-written handback guidance;
 a subsequent ordinary reply or stop does not revive the handback's Next region.
 
-A failed tool leaves a pinned warning in Activity while the request runs:
+A failed tool leaves a pinned warning in its destination's Activity area:
 **d Details**, the public operation label, and **failed**. Click the warning
 or press **d** while it is visible to read the full returned error in a local
 **Tool error** modal instead of switching to π. This does not intercept **e**
@@ -164,19 +164,16 @@ following the current theme. Output stays literal rather than being reflowed as
 Markdown, preserving stack traces, line breaks and indentation; terminal controls
 are stripped. Wrapped, coloured rows are cached until the output, width or theme changes.
 
-The warning stays with its Work/context/task and lane, outside feed overflow.
-Only the bottom warning holds for five seconds, fades for two, then disappears.
-Failed feed entries remain ordinary feed messages: they scroll away with later
-events, have no expiry timer, and do not open the error reader. Reading the bottom
-warning pauses only its remaining fade time; closing resumes that same countdown
-rather than restarting it. Opening π or turning Pair off
-acknowledges it sooner; completion or stopping the model clears it too. An
-already-open reader keeps its captured output, but closing it cannot revive a
-cleared warning. The native transcript retains the details; no tool output or
-error payload is added to saved Work history. A fresh request there or session
-restoration also clears the warning. Opening or dismissing the reader never
-retries, stops or sends a model request, and duplicate or late results cannot
-revive a dismissed warning.
+The newest unacknowledged warning stays outside the scrolling feed. Finishing a
+turn, opening π or browsing a sibling does not dismiss it. **Dismiss** clears that
+warning only; **Close** leaves it available. The native transcript retains the
+output; Pair doesn't copy it into saved Work history or use it to replay a call.
+
+A Plan task has three fixed Activity rows: **d Details**, the operation's state,
+and one detail line. After a failure, Details lists the steps and **What the model
+was told**. In that reader, **Close** dismisses the warning and Esc keeps it.
+**t Try again** on the strip or **Try again** in the reader starts a fresh
+continuation for the displayed task from its saved draft. Nothing retries on browse.
 
 Next's actions live in the full-width footer, in reading order: current-step
 advance/check actions, task/Work completion, mode and card tools, task/Plan
@@ -186,9 +183,8 @@ shortcut. Previous/Next card remain visible and grey at collection boundaries.
 The footer wraps as needed; neither it nor Next scrolls with the content.
 
 The live feed opens/closes with the prompt's 100 ms row animation; hosts without
-Next guidance disappear completely when idle, with no empty dotted rules. A warning
-borrows a row from the live feed instead of increasing its height; its arrival,
-fade and expiry keep the open Activity border in place. The region shares up to
+Next guidance or a warning disappear when idle, with no empty dotted rules. A
+warning borrows a row from the live feed and remains visible after the feed ends. The region shares up to
 six body rows with pinned guidance, with at most two rows per message and the oldest rows fading
 out as new public events arrive. Working, generic Thinking, concise public replies
 and concrete tool labels join one chronological feed, rather than replacing a
@@ -321,7 +317,7 @@ and warnings sit directly below it, so details remain reachable in long lists,
 without a separate details-focus mode. `/` filters paths/reasons and `u` shows only files with unreviewed comparisons.
 
 Selecting a file does not open its diff. **Enter opens the selected recorded
-comparison**, keeping focus in Pair so Enter and `r` remain available. If another
+comparison**, keeping focus in Pair so Enter and `m` remain available. If another
 comparison is open, one Enter retires it and opens the selected one. Enter on the
 already open comparison does nothing; Escape closes it. Without a working editor
 it uses Pair's scrollable viewer; `v` always uses this local viewer.
@@ -332,14 +328,14 @@ selected path, filters and reader position. An open diff stays on its frozen
 snapshot if the model edits that file again; reopening the file shows its latest
 recorded comparison. Marks apply only to the exact snapshot you reviewed, so a
 later edit needs review again. If you are reading an older handback, a new group
-does not replace it. `r` reviews the open
+does not replace it. `m` reviews the open
 comparison and closes it, even if a different file is highlighted. With no
-diff open, `r` marks the selected comparison directly. Switching handbacks closes the old preview. Escape
+diff open, `m` marks the selected comparison directly. Switching handbacks closes the old preview. Escape
 otherwise clears an active filter, collapses an expanded description, or leaves
 the panel for the conversation; it never collapses the file list. Closing/hiding review
 retires only its owned editor preview, including late replies. The user-driven modal
 retains selection previews, `[` / `]` comparison switching and Enter-to-focus,
-but also uses `r` instead of Space.
+but also uses `m` to mark the selected comparison. The header reserves `r` for a waiting reply or question.
 
 The local viewer caches diff text and wrapped, coloured rows for the open snapshot,
 width and theme. Large comparisons use a clearly labelled, exact full-file replacement
@@ -352,13 +348,18 @@ Cards includes a compact explanation: notes and guidance on your code. Its divid
 and Now use short horizontal dashes, paired with shorter vertical segments to
 account for tall terminal cells; exact proportions remain font-dependent.
 
+Changes can show diffs only for project files. If a request also edited a file
+outside the project (even through a symlink), the review says that some changes
+aren’t shown. Project diffs remain available. The saved review records the
+omission, not the external path or its contents.
+
 Both review routes use the same **Reviewed** label:
 
 - An explicit displayed-diff approval carries forward after the guarded write
   succeeds with the exact approved result. Every effective write contributing to
   a merged comparison must be covered. A rule, ordinary permission approval or
   YOLO alone is not a review; failed/stale writes earn no credit.
-- `r` marks an available recorded comparison **Reviewed** without requiring an
+- `m` marks an available recorded comparison **Reviewed** without requiring an
   editor preview. In the sidebar it reviews and closes the open comparison, or
   marks the selected list item when no diff is open. The user-driven modal retains
   its review toggle on the selected comparison. Space is left to Emacs's leader.

@@ -267,7 +267,7 @@ test("review navigates files and recorded comparisons with one editor preview an
 		assert.doesNotMatch(text, /UNIQUE_REVIEW_AFTER|SECOND_MODEL_VERSION/);
 		const previews = () => h.state.views.filter(([method]) => method === "diff").map(([, value]) => value as any);
 		assert.equal(previews().length, 0, "selection never opens a diff");
-		h.key("r"); assert.match(h.text(), /1\/3 diffs reviewed/, "the selected comparison can be marked without opening its diff");
+		h.key("m"); assert.match(h.text(), /1\/3 diffs reviewed/, "the selected comparison can be marked without opening its diff");
 		h.key(KEY.enter); await h.turn(); assert.equal(previews().length, 1); assert.equal(previews()[0].files.length, 1);
 		assert.equal(previews()[0].focus, undefined); assert.equal(previews()[0].files[0].after, "UNIQUE_REVIEW_AFTER\n");
 		if (failed) { assert.match(h.text(), /UNIQUE_REVIEW_AFTER/); assert.doesNotMatch(h.text(), /SECOND_MODEL_VERSION|const b/); outlined(); }
@@ -278,11 +278,11 @@ test("review navigates files and recorded comparisons with one editor preview an
 		h.key(KEY.esc); await h.turn(); assert.match(h.text(), /1\/3 diffs reviewed/); assert.doesNotMatch(h.text(), /UNIQUE_REVIEW_AFTER/); assert.equal(h.state.views.at(-1)![0], "diff_close");
 		h.key("["); await h.turn(); assert.match(h.text(), /Diff 2 of 2/); assert.equal(previews().length, 1);
 		h.key(KEY.enter); await h.turn(); assert.equal(previews().at(-1).files[0].before, "My intervening edit\n");
-		h.key("r"); await h.turn(); assert.match(h.text(), /2\/3 diffs reviewed/); h.key("n"); await h.turn();
+		h.key("m"); await h.turn(); assert.match(h.text(), /2\/3 diffs reviewed/); h.key("n"); await h.turn();
 		assert.match(h.text(), /▌ ○ b.ts/); assert.equal(previews().length, 2, "next-file navigation stays closed");
 		h.key("/"); h.key("a.txt"); h.key(KEY.enter); await h.turn(); assert.match(h.text(), /▌ ✓ a.txt/);
 		h.key(KEY.esc); h.key(KEY.up); h.key("["); await h.turn();
-		assert.match(h.text(), /Diff 1 of 2/); h.key(KEY.enter); await h.turn(); h.key("r"); await h.turn(); h.key("u"); await h.turn();
+		assert.match(h.text(), /Diff 1 of 2/); h.key(KEY.enter); await h.turn(); h.key("m"); await h.turn(); h.key("u"); await h.turn();
 		assert.match(h.text(), /▌ ○ b.ts/); assert.match(h.text(), /2\/3 diffs reviewed/);
 		for (const width of [38, 80, 130]) for (const rows of [12, 20, 48]) {
 			h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width)); assert.match(h.text(width), /b.ts/); outlined(width);
@@ -333,7 +333,7 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	assert.notEqual(scrolled, paged); assert.equal(h.text(), scrolled, "repainting retains the selected comparison's scroll");
 	h.key("\x1b[F"); assert.match(h.text(), /AFTER 2499/);
 	assert.match(h.text(), /Cards/, "Cards stays reachable beside the local reader");
-	h.key("r"); assert.match(h.text(), /▌ ✓ a.txt/); assert.doesNotMatch(h.text(), /AFTER 2499/, "r marks and closes without a second keypress");
+	h.key("m"); assert.match(h.text(), /▌ ✓ a.txt/); assert.doesNotMatch(h.text(), /AFTER 2499/, "Mark reviewed closes without a second keypress");
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.some(([method]) => method === "diff_close"), false);
 	h.key("k"); assert.match(h.text(), /Here/);
 	h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /\bHere\b/); assert.match(h.text(), /▏ Close/, "Close stays pinned while paging");

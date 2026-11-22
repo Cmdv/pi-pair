@@ -10,7 +10,7 @@ import { defaultSettings, settingsSchema, type Settings } from "./profile.ts";
 
 const progress = Type.Object({
 	started: Type.Optional(Type.Literal(true)),
-	outcome: Type.Optional(Type.Union([Type.Literal("paused"), Type.Literal("ready")])), // How the last run ended; never "working".
+	outcome: Type.Optional(Type.Union([Type.Literal("paused"), Type.Literal("ready"), Type.Literal("interrupted")])), // How the last run ended; never "working".
 }, { additionalProperties: false });
 export const workSchema = Type.Object({
 	version: Type.Literal(1),

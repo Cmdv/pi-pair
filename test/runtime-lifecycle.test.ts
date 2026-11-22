@@ -9,7 +9,7 @@ import { freezeAppend } from "../src/core/plans/append.ts";
 import { eligibility } from "../src/core/work/lifecycle.ts";
 import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 import { defaultProfile } from "../src/core/work/profile.ts";
-import { linked, planToken, workToken, richEvidence, scope } from "./workspace-fixtures.ts";
+import { linked, planToken, workToken, richEvidence, scope, task } from "./workspace-fixtures.ts";
 
 async function fixture(t: TestContext) {
 	const root = mkdtempSync(join(tmpdir(), "pair-runtime-")), storage = new WorkspaceStore(root), runtimes: WorkspaceRuntime[] = [];
@@ -55,6 +55,18 @@ test("explicit participation and sibling-local controls never move canonical tas
 	assert.throws(() => f.capture(rt, standalone.id), /accepted|complete|done/i); assert.doesNotThrow(() => f.capture(rt, standalone.id, "teach"));
 	await rt.acceptWorkTask(workToken(f.state().works[standalone.id]), "1", false); assert.throws(() => rt.validate(implementation), /changed|fresh/);
 	assert.deepEqual(f.state().plans, canonical); assert.deepEqual(f.state().works[f.b], b);
+});
+
+test("selecting a different task cannot revoke a live request or change its saved context", async (t) => {
+	const f = await fixture(t), rt = f.runtime();
+	const plan = (await f.storage.createPlan({ title: "Two choices", goal: "Browse", tasks: [task("1"), task("2")] })).value;
+	const work = (await f.storage.createWork({ title: "Browse", plan: planToken(plan) })).value;
+	await rt.selectTask(workToken(work), planToken(f.state().plans[plan.id]), "1"); await f.begin(work.id);
+	const binding = f.capture(rt, work.id), controller = new AbortController(), unregister = rt.register(binding, controller, () => true);
+	const before = f.state(), select = () => rt.selectTask(workToken(before.works[work.id]), planToken(before.plans[plan.id]), "2");
+	await assert.rejects(select(), /Stop the running task/);
+	assert.equal(controller.signal.aborted, false); rt.validate(binding); assert.deepEqual(f.state(), before);
+	unregister(); await select(); assert.notEqual(f.state().works[work.id].selectedContextId, binding.contextId);
 });
 
 test("accepted tasks stay ineligible for implementation even when a closed Plan permits fresh learning", async (t) => {

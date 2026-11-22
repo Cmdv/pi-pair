@@ -144,7 +144,7 @@ test("preview closure discloses every linked status, and deletion names every bl
 	h.key("m");
 	const dialogText = () => h.text(180).split("\n").map((line) => line.split("│")[1]?.trim()).filter(Boolean).join(" ");
 	const impact = dialogText();
-	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "paused"], [finished, "Finished sibling", "finished"]]) {
+	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "Interrupted"], [finished, "Finished sibling", "finished"]]) {
 		assert.match(impact, new RegExp(name)); assert.match(impact, new RegExp(id)); assert.match(impact, new RegExp(status === "open" ? "open · active" : `\\(${status},`));
 	}
 	assert.match(impact, /can continue eligible implementation without reopening/);
@@ -154,7 +154,7 @@ test("preview closure discloses every linked status, and deletion names every bl
 	assert.equal(!!h.plan().closed, false); assert.deepEqual(h.record(), original); assert.equal(h.session, session); assert.equal(h.state.contracts.length, contracts);
 	h.key("m"); await h.pick("Delete…");
 	const denied = dialogText();
-	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "paused"], [finished, "Finished sibling", "finished"]]) {
+	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "Interrupted"], [finished, "Finished sibling", "finished"]]) {
 		assert.match(denied, new RegExp(name)); assert.match(denied, new RegExp(`\\(${status}, ${id}\\)`));
 	}
 	assert.match(denied, /Detach every linked Work explicitly/); h.key(KEY.esc);

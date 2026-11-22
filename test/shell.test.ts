@@ -326,14 +326,15 @@ test("Work cards select real editor highlights; You write cards check, mark done
 	assert.equal(h.state.views.some(([method]) => method === "show"), false, "new notes do not steal editor focus");
 	h.key(KEY.right); h.key(KEY.enter); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected card highlight");
 	assert.deepEqual(h.state.views.find(([method]) => method === "show")![1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
-	await h.pick("Check my changes"); assert.match(h.text(), /No saved source changes found/); h.key(KEY.esc);
+	h.key("c"); await h.turn(); assert.match(h.text(), /No saved source changes found/); h.key(KEY.esc);
 	h.write("a.txt", "after\n"); h.state.dirty = true;
 	await h.pick("Check my changes"); assert.match(h.text(), /Save this file/); h.key(KEY.esc);
 	h.state.dirty = false;
 	h.state.script = [[call("assess", "pair_card", { id: note.id, path: "a.txt", start_line: 1, text: "The change now matches." })]];
 	await h.pick("Check my changes"); assert.equal(h.result("assess").isError, false);
 	assert.notEqual(h.work().cards[note.id].baselines!["a.txt"], note.baselines!["a.txt"]);
-	await h.pick("Mark done"); assert.ok(h.work().cards[note.id].done); await h.pick("Reopen"); assert.ok(!h.work().cards[note.id].done);
+	h.draw(); h.key("m"); await h.turn(); assert.ok(h.work().cards[note.id].done);
+	await h.pick("Reopen", true); assert.ok(!h.work().cards[note.id].done);
 	await h.pick("Mark done"); h.key(KEY.esc);
 	assert.match(h.text(), /✓ 1 card · all done[\s\S]*✓ You write · a\.txt:1/, "the request's box turns done once its last card is");
 	assert.deepEqual(h.errors, []);
@@ -347,7 +348,7 @@ test("switching who writes takes effect at once, and Stop cannot let an old edit
 	h.state.gate = async () => {}; await h.setSettings({ driver: "model" });
 	const block = h.block("abort"); h.state.script = [block.step];
 	const running = h.session.prompt("Start another piece"); await block.entered; await h.session.abort(); await running; await h.turn();
-	assert.equal(h.work().progress["1"].outcome, "paused");
+	assert.equal(h.work().progress["1"].outcome, "interrupted");
 	await h.say("A new instruction", [call("valid", "edit", { path: "a.txt", oldText: "before", newText: "safe" })]);
 	assert.equal(h.result("valid").isError, false); assert.equal(h.read("a.txt"), "safe\n");
 });
@@ -357,7 +358,7 @@ test("a draft still in progress cannot be accepted before it settles, even when 
 	const block = h.block("release", [call("revised", "pair_plan_write", { kind: "task", id: "1", text: "The changed task text.", brief: "A brief for the changed text." })]);
 	h.state.script = [block.step, [said("Revised the draft.")]];
 	const running = h.session.prompt("Revise this task"); await block.entered;
-	assert.match(h.text(), /Drafting · Working/);
+	assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*running/);
 	assert.doesNotMatch(h.text(), /┆\s+Accept\s+v Review saved answers/, "no Accept action exists while drafting");
 	assert.equal(h.state.contracts.length, 1);
 	block.release(); await running; await h.turn();
@@ -398,18 +399,20 @@ test("Chat retains ordinary Pi writes and its tool loadout after returning from 
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("an actual context switch revokes queued Work authority; passive selection does not start the next task", async (t) => {
-	const h = await harness(t);
+test("browsing a sibling preserves the queued request and its original task", async (t) => {
+	const h = await harness(t), context = h.record().selectedContextId;
 	const block = h.block("release", [said("First response")]);
-	h.state.script = [block.step, [call("queued-note", "pair_card", { path: "a.txt", start_line: 1, text: "Still the first task." })]];
+	h.state.script = [block.step, [call("queued-report", "pair_report", { status: "implemented", summary: "Still the first task.", checks: "Fixture", commitMessage: "Finish first task" })]];
 	const running = h.session.prompt("First request"); await block.entered;
-	await h.session.prompt("Queued for the first task", { streamingBehavior: "steer" });
-	h.key("p"); h.key("w");
-	h.click("Choose task"); h.click("2  Second"); h.key(KEY.toggle);
-	block.release(); await running; await h.turn();
-	assert.ok(!h.result("queued-note") || h.result("queued-note").isError);
-	assert.deepEqual(h.work().cards, {}); assert.ok(!h.work().progress["2"].started);
-	assert.equal(h.shown(), false); assert.deepEqual(h.errors, []);
+	try {
+		await h.session.prompt("Queued for the first task", { streamingBehavior: "steer" });
+		h.click("Choose task"); h.click("2  Second");
+		assert.equal(h.record().selectedContextId, context); assert.doesNotMatch(h.text(), /Queued for the first task/);
+	} finally { block.release(); await running; await h.turn(); }
+	assert.equal(h.result("queued-report")?.isError, false);
+	assert.equal(h.record().history.find((entry) => entry.report?.summary === "Still the first task.")?.contextId, context);
+	assert.equal(h.record().selectedContextId, context); assert.ok(!h.work().progress["2"]?.started);
+	assert.deepEqual(h.errors, []);
 });
 
 test("typed Work cannot bypass approval of the rest of the plan", async (t) => {

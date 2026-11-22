@@ -42,8 +42,8 @@ test("Work metadata starts in fixed columns despite short, wide and truncated ti
 		item("current", { title: "Tiny", learning: true, planId: "plan", planTitle: "Shared plan" }),
 		item("other", { title: "界界 a much longer title that must truncate predictably", status: "paused", hasPath: true, planId: "plan", planTitle: "Shared plan" }),
 	].map((entry, index) => itemRow(c, entry, 130, 0, { index, showKind: false, showProject: false }));
-	assert.equal(column(rows[0], "open"), column(rows[1], "paused"));
-	assert.equal(column(rows[0], "Learning"), column(rows[1], "Learning paused"));
+	assert.equal(column(rows[0], "open"), column(rows[1], "Interrupted"));
+	assert.equal(column(rows[0], "Learning"), column(rows[1], "Learning off"));
 	assert.equal(column(rows[0], "Plan: Shared plan"), column(rows[1], "Plan: Shared plan"));
 	assert.equal(column(rows[0], "today"), column(rows[1], "today"));
 	assert.match(stripTerminalSequences(rows[0]), /This session/);

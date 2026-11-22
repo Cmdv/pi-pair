@@ -1,4 +1,5 @@
 /** Independent, identity-keyed Work and Plan collections. No relationship is inferred from a label. */
+import { workStateWord } from "../../core/work/status.ts";
 import { activeProject, type Entry } from "../../app/workspace/queries.ts";
 import { fitTo, spread, wrap, safeText, W } from "../theme/paint.ts";
 import { Sheet, bar, chips, filterText, listRow, listRule, panel, section, type ListColumn } from "./sheet.ts";
@@ -10,10 +11,10 @@ import { dropdownControl } from "./dropdown.ts";
 import { projectChooser, scopedEntries } from "../pages/projects/selector.ts";
 
 export const label = (item: Entry) => item.kind === "plan" ? "Plan" : "Work";
-export const learningBadge = (item: Entry) => item.kind !== "work" ? "" : item.learning ? "Learning" : item.hasPath ? "Learning paused" : "";
+export const learningBadge = (item: Entry) => item.kind !== "work" ? "" : item.learning ? "Learning" : item.hasPath ? "Learning off" : "";
 export const relationship = (item: Entry) => item.planId ? `Plan: ${item.planTitle}` : "No plan";
 export const matchesText = (text: string, query: string) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
-export const matching = (items: Entry[], query: string) => items.filter((item) => matchesText([item.title, item.note, item.status, item.project?.root ?? "", label(item), learningBadge(item), item.kind === "work" ? relationship(item) : "", ...(item.profile ? profileSummary(item.profile) : [])].join(" "), query));
+export const matching = (items: Entry[], query: string) => items.filter((item) => matchesText([item.title, item.note, workStateWord(item.status ?? ""), item.project?.root ?? "", label(item), learningBadge(item), item.kind === "work" ? relationship(item) : "", ...(item.profile ? profileSummary(item.profile) : [])].join(" "), query));
 export const redKey = (c: Ctx, key: string) => c.p.active ? c.p.bold(c.p.fg("key", key)) : c.p.fg("dim", key);
 /** Home, collections and dialogs share aligned rows; their headings decide which labels are redundant. */
 export function itemRow(c: Ctx, item: Entry, w: number, indent = 0, options: { focused?: boolean; index?: number; showKind?: boolean; showProject?: boolean } = {}) {
@@ -28,7 +29,7 @@ export function itemRow(c: Ctx, item: Entry, w: number, indent = 0, options: { f
 	const leading = (kindWidth ? kindWidth + 2 : 0) + (projectWidth ? projectWidth + 2 : 0);
 	const badgeWidth = Math.min(12, Math.max(0, room - leading - 8)), changedWidth = room - leading >= 98 ? 9 : 0;
 	const bodyWidth = Math.max(0, room - leading - (badgeWidth ? badgeWidth + 2 : 0) - (changedWidth ? changedWidth + 2 : 0));
-	const statusWidth = item.kind === "work" && bodyWidth >= 26 ? 8 : 0, learningWidth = item.kind === "work" && bodyWidth >= 44 ? 15 : 0;
+	const statusWidth = item.kind === "work" && bodyWidth >= 26 ? 11 : 0, learningWidth = item.kind === "work" && bodyWidth >= 44 ? 15 : 0;
 	const hasDetail = bodyWidth >= (item.kind === "work" ? 64 : 38);
 	const flexible = Math.max(0, bodyWidth - statusWidth - learningWidth - 2 * (Number(!!statusWidth) + Number(!!learningWidth) + Number(hasDetail)));
 	const titleWidth = hasDetail ? Math.min(40, Math.max(16, Math.floor(flexible * .52))) : flexible;
@@ -36,7 +37,7 @@ export function itemRow(c: Ctx, item: Entry, w: number, indent = 0, options: { f
 	add(p.fg(item.kind === "plan" ? "accent" : "warning", label(item).toUpperCase()), kindWidth);
 	add(p.fg("muted", safeText(project)), projectWidth);
 	add(title, titleWidth);
-	add(p.fg("muted", safeText(item.status ?? "")), statusWidth);
+	add(p.fg("muted", safeText(workStateWord(item.status ?? ""))), statusWidth);
 	add(p.fg("muted", learningBadge(item)), learningWidth);
 	add(p.fg("muted", safeText(item.kind === "plan" ? item.note : relationship(item))), hasDetail ? flexible - titleWidth : 0);
 	add(badge, badgeWidth); add(p.fg("dim", date(item.changed)), changedWidth);
@@ -52,14 +53,14 @@ export function addItem(c: Ctx, sheet: Sheet, nav: Nav, item: Entry, w: number, 
 		const titleWidth = Math.min(W(title), Math.max(8, Math.floor(width / 2)));
 		const badge = session;
 		const detailWidth = Math.max(0, width - titleWidth - 2 - (badge ? W(badge) + 3 : 0));
-		const detail = [item.project ? basename(item.project.root) : "", item.status === "paused" ? "Paused" : "", learningBadge(item), relationship(item)].filter(Boolean).join(" · ");
+		const detail = [item.project ? basename(item.project.root) : "", item.status === "paused" ? workStateWord(item.status) : "", learningBadge(item), relationship(item)].filter(Boolean).join(" · ");
 		// Keep the session marker visible; long titles and secondary details yield first.
 		const tail = [detailWidth >= 4 ? p.fg("muted", fitTo(safeText(detail), detailWidth).trimEnd()) : "", badge].filter(Boolean).join(p.fg("muted", " · "));
 		sheet.add([`${bar(c, key)} ${spread(fitTo(title, titleWidth), tail, width)}`], key, () => nav.pick(item, from));
 		return;
 	}
 	sheet.add([...wrap(p.bold(p.fg(item.open ? "text" : "muted", safeText(item.title))), Math.max(1, w - 4)).map((line, i) => `${i ? "  " : bar(c, key)} ${line}`),
-		...lines([item.project ? basename(item.project.root) : "", item.kind === "plan" ? `${item.open ? "Open" : "Closed"} · ${item.note}` : [item.status, learningBadge(item)].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")),
+		...lines([item.project ? basename(item.project.root) : "", item.kind === "plan" ? `${item.open ? "Open" : "Closed"} · ${item.note}` : [workStateWord(item.status ?? ""), learningBadge(item)].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")),
 		...(item.kind === "work" ? lines(relationship(item)) : []),
 		...(current && item.id === c.shell.subject ? lines("This session", "accent").map((line) => p.bold(line)) : [])], key, () => nav.pick(item, from));
 	sheet.add([""]);

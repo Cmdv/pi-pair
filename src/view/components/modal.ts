@@ -34,7 +34,7 @@ function readingCard(c: Ctx, m: Choice, width: number, maxH: number): Sheet {
 		sheet.add(entry.body.render(tw).map((line) => ` ${line}`));
 	}
 	if (maxH >= 7) sheet.sticky = [""];
-	sheet.fixed = dialogRow(c, ["Close"], 0, width - 2);
+	sheet.fixed = dialogRow(c, m.options.map(([label]) => label), c.s.modalSel, width - 2, m.disabled);
 	return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", safeText(m.title)))} ` });
 }
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));

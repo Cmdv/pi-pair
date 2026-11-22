@@ -11,6 +11,7 @@ import * as store from "../../app/workspace/queries.ts";
 import { createPlan, createWork } from "../../app/workspace/commands.ts";
 import { defaultProfile, type Profile } from "../../core/work/profile.ts";
 import { contextTask } from "../../core/work/presentation.ts";
+import { workStateWord } from "../../core/work/status.ts";
 import { LearningMemory } from "../../core/memory/memory.ts";
 import type { ProfileTarget } from "../pages/settings/profile.ts";
 import { planImpact } from "../../app/workspace-runtime.ts";
@@ -36,8 +37,8 @@ import { boundChat, boundSelection, chatRows, nativeChatRows, nativeInputFocused
 import { pairTheme } from "../theme/native.ts";
 import { pairPrompt, type PromptDock } from "../../integrations/pi/prompt.ts";
 import { invalidateConversation } from "../conversation/conversation.ts";
-import { activityAnimating } from "../conversation/activity.ts";
-import { focusOf, nextUp, openTaskWarning, routeState, workActions, workBusy, workStatus } from "../pages/work/page.ts";
+import { activityAnimating, planActivity } from "../conversation/activity.ts";
+import { canStartElsewhere, focusOf, nextUp, openTaskWarning, routeState, workActions, workBusy, workStatus } from "../pages/work/page.ts";
 import { cardRange, cardsOf, lessonOf, startCard } from "../pages/learning/cards.ts";
 import { currentStep, journeyFor } from "../../core/learning/lesson.ts";
 import { conversationShown, panels, workPanel } from "../components/task-layout.ts";
@@ -47,13 +48,13 @@ import { goalDraft, setupKey, type WorkSetup } from "../pages/work/setup.ts";
 import { textDialog, textEditor } from "../components/text-input.ts";
 import { viewportKey } from "../components/modal-frame.ts";
 import type { Run } from "../../app/requests/run.ts";
-import { replyHome } from "./unread.ts";
+import { atQuestion, replyHome } from "./unread.ts";
 
 export type PairView = ReturnType<typeof createView>;
 /** Plain intent can cross Pi's runtime replacement; no callbacks or captured request grants. */
 type LearningSelection = { task?: string; step: string; card?: string; pathRevision: number };
 type WorkCardSelection = { group: string; card: string; revision: number };
-type Interaction = { id: string; resume?: string; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; answer?: true | string[]; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; text?: string; revision?: number }; input?: Pick<InputEvent, "text" | "images"> };
+type Interaction = { id: string; resume?: string; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; text?: string; revision?: number }; input?: Pick<InputEvent, "text" | "images"> };
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
 const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), replyHomes: new Map(), legend: [] });
@@ -61,6 +62,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
 	let followed: string | undefined, promptBeforeDialog = false, prompt: ReturnType<typeof pairPrompt> | undefined;
+	let afterStop: { run: Run; start(): void } | undefined;
 	let firstCards: { state: State; key: string } | undefined;
 	const learningKey = () => JSON.stringify([ctx?.cwd, shell.generation, shell.subject, ctx && shell.work(ctx.cwd).origin?.contextId, shell.selection]);
 	let restoreChat: (() => void) | undefined, theme: ReturnType<typeof pairTheme> | undefined;
@@ -101,7 +103,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		validateReviews(); reviewCheckPending = false;
 		// Reveal each new question once, without replacing another interaction or discarding a draft.
 		const ask = s.ask;
-		if (shell.on && ask && ask !== presentedAsk && !foreign && !nativeInputFocused(tui) && !permissions.count && !s.modal && !s.error && !filterOf(s).typing) {
+		if (shell.on && ask && ask !== presentedAsk && (!ask.home || atQuestion(s, ask.home, home())) && !foreign && !nativeInputFocused(tui) && !permissions.count && !s.modal && !s.error && !filterOf(s).typing) {
 			presentedAsk = ask;
 			s.prompt = false; s.modal = ask; openQuestionsPane(s, ask);
 			delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab;
@@ -156,7 +158,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			s.sel.options = "who"; askModal(modal); s.scroll.modal = modal.top; toPrompt(false); return;
 		}
 		if (place === "task" && !s.task) return;
-		if (place === "talk") shell.conversation.dismissFailures();
 		if (!(foreignWork(c()) && (place === "work" || place === "learn"))) s.previewProject = undefined;
 		keepCard(); close(false); hideScrollbars(s); s.chatFocus = undefined;
 		// New chat visits start at the latest message; returning from cards keeps the reading position.
@@ -231,7 +232,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		go("work"); s.reveal = true; toPrompt(false);
 	}
 	async function openWorkTask(id: string) {
-		if (!ownsView(c())) {
+		// A busy cursor is presentation only: selecting a context would revoke the live binding.
+		if (!ownsView(c()) || workBusy(c()) && id !== shell.selectedTask(ctx!.cwd)?.id) {
 			const entry = subjectOf(c()), state = viewSnapshot(c());
 			if (!entry || entry.kind !== "work" || !state || !findTask(store.presentationTasks(state, entry.id), id)) throw new Error("Choose an existing task in this Work first.");
 			s.browseTask = { workId: entry.id, id }; s.workTask = true; s.sel.work = s.sel.learn = undefined; s.lesson = undefined; s.workCards = undefined; s.inPanel = false;
@@ -313,7 +315,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const planId = chosen ?? (subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId)), plan = planId && state?.plans[planId];
 		if (!plan || plan.closed) return;
 		const impact = planImpact(state!, plan.id), unfinished = plan.tasks.filter((task) => !task.done), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
-		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nUnfinished canonical tasks: ${unfinished.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nLinked Works:\n${linked.map((work) => `- ${work.title} (${work.status === "open" ? "open · active" : work.status}, ${work.id})`).join("\n") || "none"}\nClosing changes only the Plan. Linked Works remain in their current status and can continue eligible implementation without reopening the Plan. Running or queued requests captured before this revision must be made fresh. Canonical task completion and learning evidence do not change.`, options: [["Cancel", () => {}], ["Finish", async () => {
+		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nUnfinished canonical tasks: ${unfinished.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nLinked Works:\n${linked.map((work) => `- ${work.title} (${work.status === "open" ? "open · active" : workStateWord(work.status)}, ${work.id})`).join("\n") || "none"}\nClosing changes only the Plan. Linked Works remain in their current status and can continue eligible implementation without reopening the Plan. Running or queued requests captured before this revision must be made fresh. Canonical task completion and learning evidence do not change.`, options: [["Cancel", () => {}], ["Finish", async () => {
 			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("Session or displayed Plan changed during confirmation; ask again.");
 			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
 		}]] });
@@ -323,7 +325,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!plan || !current) return;
 		const linked = Object.values(state!.works).filter((work) => work.planId === plan.id), impact = planImpact(state!, plan.id);
 		const selected = new Set<string>(); let closePlan = false;
-		const label = (work: typeof current) => `${work.title} (${work.status === "open" ? "open · active" : work.status}, ${work.id})`;
+		const label = (work: typeof current) => `${work.title} (${work.status === "open" ? "open · active" : workStateWord(work.status)}, ${work.id})`;
 		const warnings = () => linked.filter((work) => selected.has(work.id)).flatMap((work) => {
 			const warning = openTaskWarning(work, plan); return warning ? [`${work.title}: ${warning}`] : [];
 		});
@@ -360,7 +362,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		};
 		const blockers = item.kind === "plan" ? Object.values(store.snapshot(cwd)?.works ?? {}).filter((work) => work.planId === item.id) : [];
 		if (blockers.length) {
-			askModal({ kind: "choice", title: `Cannot delete ${store.displayTitle(item)}`, text: `Detach every linked Work explicitly before deleting this Plan:\n${blockers.map((work) => `${work.title} (${work.status}, ${work.id})`).join("\n")}\nNo Plan, Work, source files or Pi sessions were changed.`, options: [["Back", () => {}]] }); return;
+			askModal({ kind: "choice", title: `Cannot delete ${store.displayTitle(item)}`, text: `Detach every linked Work explicitly before deleting this Plan:\n${blockers.map((work) => `${work.title} (${workStateWord(work.status)}, ${work.id})`).join("\n")}\nNo Plan, Work, source files or Pi sessions were changed.`, options: [["Back", () => {}]] }); return;
 		}
 		idle();
 		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
@@ -405,8 +407,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.listing[place] = false; s.sel[place] = undefined; go(place, true, true); toPrompt(false);
 	}
 	/** Open a captured reply's saved conversation, without changing the Pi session owner or sending a request. */
-	function returnReply() {
-		const target = [...s.replyHomes].reverse().find(([key]) => s.unread.has(key))?.[1];
+	function returnReply(target = [...s.replyHomes].reverse().find(([key]) => s.unread.has(key))?.[1]) {
 		if (!target) return;
 		if (target.key === "talk") { go("talk"); return; }
 		const item = target.subject && store.entryOf(ctx!.cwd, target.subject);
@@ -420,6 +421,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			s.openReply = target; // A passive Plan has no prompt home; show only its saved conversation.
 			fold("talk", true); return;
 		}
+		if (item.kind === "work" && target.key === "route") { pick(item); workOverview(); return; }
 		if (item.kind !== "work" || !target.contextId || (target.key !== "work" && target.key !== "learn"))
 			throw new Error("That reply's Work context is no longer available.");
 		const work = store.workRecord(ctx!.cwd, item.id), context = work.contexts[target.contextId];
@@ -513,6 +515,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (!workActions(c()).includes(label) && nextUp(c())?.action !== label && !routeAction) throw new Error("The Work action changed. Choose it again.");
 			return work(label, request.action.text);
 		}
+		if (request.retryRevision !== undefined && request.task && item.kind === "plan") {
+			const warning = planActivity(c());
+			await shell.retryPlanTask(ctx!, request.task, request.retryRevision);
+			warning.dismiss(); return;
+		}
 		if (request.answer) return requestAnswer(request.answer === true ? undefined : request.answer);
 		if (request.outline) outline();
 		if (request.input) {
@@ -524,7 +531,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			});
 		}
 	}
-	function openItem(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action"> = {}) {
+	function openItem(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action" | "retryRevision"> = {}) {
 		if (foreignWork(c())) return openForeignWork(item, intent);
 		const latest = store.entryOf(ctx!.cwd, item.id);
 		if (!latest) throw new Error("This item is no longer here.");
@@ -535,6 +542,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const request: Interaction = { id: latest.id, place: s.place, ...(s.place === "task" ? { task: s.task } : s.browseTask?.workId === latest.id ? { task: s.browseTask.id } : {}), ...(contextId ? { contextId } : {}), ...(lesson ? { lesson } : {}), ...(selectedCard ? { workCard: selectedCard } : {}), ...intent };
 		if (shell.subject === latest.id) {
 			const current = ctx!, generation = shell.generation;
+			const serving = shell.runs.serving;
+			if (serving && canStartElsewhere(c()) && request.action && ["Start learning", "Start task"].includes(request.action.label)) {
+				const target = s.browseTask!, state = s, stillHere = () => ctx === current && s === state && shell.generation === generation && shell.subject === latest.id && s.browseTask === target && subjectOf(c())?.id === latest.id;
+				askModal({ kind: "choice", title: `Stop and start task ${target.id}?`, text: `Starting task ${target.id} stops the running request for ${serving.scope.task ? `task ${serving.scope.task}` : latest.title}. Cancel keeps it running.`,
+					options: [["Stop and start", () => {
+						if (!stillHere() || serving !== shell.runs.serving || !canStartElsewhere(c())) throw new Error("The running task changed. Choose Start again.");
+						afterStop = { run: serving, start() { if (stillHere() && shell.on && !s.modal) run(() => activateItem(request)); } };
+						current.abort();
+					}], ["Cancel", () => {}]] }); return;
+			}
 			void activateItem(request).catch((error) => {
 				if (intent.input && ctx === current && shell.generation === generation && shell.subject === request.id && !current.ui.getEditorText()) { current.ui.setEditorText(intent.input.text); s.prompt = true; }
 				failed(error);
@@ -832,7 +849,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (selected) s.modalSel = Math.max(0, visible.findIndex((item) => item.id === selected) + (tab === "choose" && !query ? 1 : 0));
 	}
 	const nav: Nav = {
-		go, visit, back, returnReply() { run(returnReply); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
+		go, visit, back, returnReply(target) { run(() => returnReply(target)); },
+		retryPlanTask(id, revision) { const item = subjectOf(c()); if (item?.kind === "plan" && s.task === id) openItem(item, { retryRevision: revision }); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
 		chooseProject() { run(() => chooseProjects()); },
 		changes(id) { run(() => {
 			if (s.changes?.group !== id) return review(id);
@@ -1050,6 +1068,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const dir = arrow(data), filter = filterOf(s), modal = s.modal;
 		s.userScroll = !!dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown);
 		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") scrollError((dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
+		// The visible header action is navigation, including from a foreign preview. Never intercept typed text.
+		if (data === "r" && !modal && !filter.typing && !(s.inPanel && s.changes?.model?.typing)) {
+			const reply = s.navRects.find((rect) => rect.id === "return:reply");
+			if (reply) { run(() => activate(reply)); redraw(); return true; }
+		}
 		// A foreign preview is presentation only: none of the owning session's keyboard actions apply.
 		if (s.previewProject && !foreignWork(c()) && !modal) {
 			if (matchesKey(data, Key.escape) || data === "b") back();
@@ -1217,7 +1240,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			scrollTo(c(), scrollKey(c(), "changes"), 0); return true;
 		}
 		if (!m || !id.startsWith("change:")) return false;
-		if (data === "r" && !m.typing) {
+		if (data === "m" && s.inPanel && !m.typing) {
 			if (!m.showing) {
 				if (!id.startsWith("change:file:")) return true;
 				// Keys can arrive before the deferred selection highlight catches up.
@@ -1383,8 +1406,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (shell.active) { reveal(); return Promise.resolve(); }
 		return start(ctx!).then(reveal);
 	}
-	function hide() { shell.conversation.dismissFailures(); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.talkScroll = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function hide() { closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.talkScroll = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function dispose() { afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
 	permissions.changed = redraw;
 	shell.problem = failed;
@@ -1392,7 +1415,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		let finished = false;
 		const finish = (answers: import("../../integrations/pi/ask.ts").Answers) => { if (finished) return; finished = true; signal.removeEventListener("abort", cancel); for (const [controller, owner] of textInputs) if (owner === ask) controller.abort(); if (s.modal === ask) close(); if (s.ask === ask) s.ask = undefined; resolve(answers); redraw(); };
 		const cancel = () => finish(questions.map(() => null));
-		const ask: Ask = { kind: "ask", title, home: target, questions, tab: 0, answers: questions.map(() => null), done: finish, cancel };
+		const ask: Ask = { kind: "ask", title, home: shell.runs.serving ? replyHome({ home: target, scope: shell.runs.serving.scope }) : target, questions, tab: 0, answers: questions.map(() => null), done: finish, cancel };
 		s.ask = ask; signal.addEventListener("abort", cancel, { once: true }); if (signal.aborted) cancel(); redraw();
 	});
 	function attach(next: ExtensionContext) {
@@ -1497,6 +1520,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		/** Setup cannot accidentally dispatch a native prompt; dialog text never enters this path. */
 		typed(): boolean { return shell.on && s.modal?.kind === "work-setup"; },
 		beforeWork(): boolean { return false; }, // Setup is saved explicitly, never inserted into a pending request.
+		stopped(run: Run) { const pending = afterStop; afterStop = undefined; if (pending?.run === run) setTimeout(pending.start, 0); },
 		replied(run: Run) {
 			const target = replyHome(run);
 			if (run.hasReply || run.report) { s.unread.add(unreadKey(target)); s.replyHomes.set(unreadKey(target), target); }

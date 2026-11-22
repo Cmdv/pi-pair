@@ -162,7 +162,7 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 		: card.name === "Change" ? [[`Review the change, ask about it below, ${then}`], []]
 		: [[`Read it, ask about it below, ${then}`], []];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
-	const step: Step = { title: "Next", lines: lines.map((line) => p.fg("text", line)), labels, disabled: busy ? labels : [], keys: { "Check my changes": "m", "Mark done": "d" },
+	const step: Step = { title: "Next", lines: lines.map((line) => p.fg("text", line)), labels, disabled: busy ? labels : [], keys: { "Check my changes": "c", "Mark done": "m" },
 		act: (label) => nav.workCard(label === "Mark done" ? "Done" : label, card.id) };
 	const content: Content = { title: group.title, sub: meta(group), meter: dots, card: card.id,
 		list: (into, sheet, folded) => cardColumn(into, nav, sheet, group, card.id, folded),

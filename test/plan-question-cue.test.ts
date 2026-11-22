@@ -102,8 +102,7 @@ test("a busy saved draft shows the question but not an ineligible Answer action"
 	const block = h.block("release"); h.state.script = [block.step]; const running = h.session.prompt("Continue drafting the task");
 	try {
 		await block.entered;
-		assert.match(h.text(), /Question Q2/); assert.match(h.text(), /Which source should we use\?/); assert.match(h.text(), /Drafting/);
-		assert.match(h.text(), /Activity details/);
+		assert.match(h.text(), /Question Q2/); assert.match(h.text(), /Which source should we use\?/); assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*running/);
 		assert.doesNotMatch(h.text(), /Answer question/);
 		block.release(); await running; await h.turn();
 		assert.match(h.text(), /Answer question/);

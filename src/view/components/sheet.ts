@@ -4,7 +4,7 @@ import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from
 import { chipRow, filledChip } from "./chip.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { isOn, type Ctx, type Filter, type Nav, type Rect } from "../shell/state.ts";
-const RESERVED = ["h", "p", "w", "l", "o", "f", "b", "i", "k"];
+const RESERVED = ["h", "p", "w", "l", "o", "f", "b", "i", "k", "r"];
 /** Conversation text starts after its padding and painted message rail. */
 export const CHAT_TEXT_INSET = 3;
 const EDGE = "│╎┃║▌▐▏▕", FRAME = /^[\s\u2500-\u259f]*$/u;
@@ -102,7 +102,9 @@ export const diff = (c: Pick<Ctx, "p" | "w">, text: string, w = c.w) => text.spl
 /** Page and card actions share their paint. Footer navigation can still be mouse/shortcut-only. */
 export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; disabled?: readonly string[] } = {}) {
 	const start = sheet.lines.length;
-	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !opts.keys?.[l]), [...(opts.reserved ?? []), ...Object.values(opts.keys ?? {})]);
+	// Activity Details must remain reachable when a failure arrives mid-frame.
+	const activityKeys = !c.s.modal && ["plan", "task", "work", "learn"].includes(c.s.place) ? ["d"] : [];
+	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !opts.keys?.[l]), [...activityKeys, ...(opts.reserved ?? []), ...Object.values(opts.keys ?? {})]);
 	const focusable = opts.focusable ?? !opts.plain;
 	const items = labels.map((label) => {
 		const at = auto.get(label), key = opts.noKeys ? undefined : opts.keys?.[label] ?? (at === undefined ? undefined : label[at]?.toLowerCase());
@@ -147,8 +149,9 @@ export function cards(c: Ctx, sheet: Sheet, items: { id: string; title: string; 
 		const bodies = row.map((it, j) => {
 			const cw = ws[j], title = ` ${it.muted ? c.p.fg("dim", safeText(it.title)) : c.p.fg("text", c.p.bold(safeText(it.title)))}`, st = statusText(c, it.status), text = wrap(c.p.fg(it.muted ? "dim" : "muted", safeText(it.text || "")), cw - 4).map((l) => ` ${l}`);
 			if (it.note !== undefined && !it.text) return [...titled(c, it.title, cw - 3, lines), ` ${st}${it.note ? `${c.p.fg("dim", " · ")}${it.note}` : ""}`];
-			// The status sits beside the title when both fit, else under it in place of the text's first line.
-			return W(title) + W(st) + 2 <= cw - 2 ? [spread(title, `${st} `, cw - 2), ...height(text.slice(0, lines), lines)] : [title, ` ${st}`, ...height(text.slice(0, lines - 1), lines - 1)];
+			// Keep the full status and gate readable when the card narrows.
+			return W(title) + W(st) + 2 <= cw - 2 ? [spread(title, `${st} `, cw - 2), ...height(text.slice(0, lines), lines)]
+				: [title, ...wrap(st, cw - 4).map((line) => ` ${line}`), ...height(text.slice(0, lines - 1), lines - 1)];
 		});
 		// Cards in a row share the tallest one's height; a titled card is only as tall as its title needs.
 		const ch = Math.max(...bodies.map((body) => body.length)) + 2;

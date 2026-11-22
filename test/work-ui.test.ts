@@ -67,7 +67,7 @@ test("model handback keeps acceptance available after a blocker but not during e
 	await h.pick("Continue", true); await h.pick("Review changes"); assert.match(h.text(), /▾ Finished the change\./); assert.match(h.text(), /Needs review/);
 	assert.doesNotMatch(h.text(), /← Older|Newer →/, "one handback needs no switcher");
 	h.key(KEY.esc); await h.turn(); await h.pick("Continue", true); assert.match(h.text(), /Continue without reviewing\?/, "opening a file does not mark it reviewed");
-	await h.pick("Review changes"); h.key("r"); h.key(KEY.esc); await h.turn();
+	await h.pick("Review changes"); h.key("m"); h.key(KEY.esc); await h.turn();
 	await h.pick("Continue", true); assert.equal(h.state.contracts.length, requests + 1); assert.doesNotMatch(h.text(), /Continue without reviewing\?/);
 	await h.say("Make a second handback", [call("read-second", "read", { path: "a.txt" })],
 		[call("write-second", "write", { path: "a.txt", content: "second handback\n" })],
@@ -135,7 +135,7 @@ test("follow-up questions do not accept the task; the user's action does not fin
 	assert.deepEqual(h.work().history!.find((entry) => entry.report)?.report, report);
 	for (const question of ["Is the task complete?", "Give me a commit message"]) {
 		await h.say(question, [{ type: "text", text: "Review and accept the implementation." }]);
-		assert.equal(h.work().progress["1"].outcome, "paused"); assert.match(h.text(), /Complete task/); assert.ok(!h.plan().tasks[0].done);
+		assert.equal(h.work().progress["1"].outcome, undefined); assert.match(h.text(), /Complete task/); assert.ok(!h.plan().tasks[0].done);
 	}
 	await h.changes(); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
 	const requests = h.state.contracts.length; await h.pick("Continue", true); assert.equal(h.state.contracts.length, requests + 1, "a known empty handback needs no warning");

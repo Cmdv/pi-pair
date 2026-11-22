@@ -21,7 +21,8 @@ import type { Snapshot } from "../core/learning/precheck.ts";
 import { advanceBaselines, openGuidance, relevantFiles, setDone } from "../core/work/cards.ts";
 import { findTask, stateOf, taskHash, taskText, type Plan } from "../core/plans/plan.ts";
 import { checkFeedback, shouldAdvance, warning } from "../core/learning/precheck.ts";
-import { classifyEnd, labelOf, settle, start, type End } from "../core/work/status.ts";
+import { taskLabel } from "./requests/task-status.ts";
+import { classifyEnd, settle, start, type End } from "../core/work/status.ts";
 import * as store from "./workspace.ts";
 import type { Work } from "../core/work/work.ts";
 import type { RequestBinding } from "../core/work/lifecycle.ts";
@@ -200,7 +201,7 @@ export class Shell {
 		let text = "", who: HistoryEntry["who"] = "Model", id: string | undefined;
 		if (message.role === "user") { who = "You"; text = contentText(message.content); id = `${run.historyId}:request`; }
 		// Check my changes is already in the card's conversation as the check itself.
-		else if (message.role === "custom" && message.customType === ENTRY && run.codeCheck && run.purpose === "feedback") return;
+		else if (message.role === "custom" && message.customType === ENTRY && (run.codeCheck && run.purpose === "feedback" || (message.details as { systemNote?: boolean } | undefined)?.systemNote)) return;
 		else if (message.role === "custom" && message.customType === ENTRY) { who = "You"; text = (message.details as { label?: string } | undefined)?.label ?? run.text; id = `${run.historyId}:request`; }
 		else if (message.role === "assistant") text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
 		if (text.trim()) {
@@ -218,7 +219,7 @@ export class Shell {
 			// A code check is part of its card's conversation; a question's answer stays on the question card itself.
 			...(item.check && item.workCard && !item.card ? { card: item.workCard } : item.check ? { check: item.check } : {}) }));
 		const savedIds = new Set(saved.map((item) => item.id));
-		const live = this.conversation.page(key).filter((item) => !savedIds.has(item.id) && item.scope?.workId === this.subject && item.scope?.contextId === contextId && (!item.scope.workCard || !!work.cards[item.scope.workCard]) && !item.workCard && (item.delivery || item.kind === "tool" || item.kind === "thinking" || item.interruption || item.id.startsWith("stream:")));
+		const live = this.conversation.page(key).filter((item) => !savedIds.has(item.id) && item.scope?.workId === this.subject && item.scope?.contextId === contextId && (!item.scope.workCard || !!work.cards[item.scope.workCard]) && !item.workCard && (item.delivery || item.kind === "tool" || item.kind === "thinking" || item.systemNote || item.interruption || item.id.startsWith("stream:")));
 		return [...saved, ...live].sort((a, b) => a.time - b.time);
 	}
 	/** A Plan's saved discussion, with this session's live tool activity. Sessions from before it was saved keep their transcript. */
@@ -265,19 +266,31 @@ export class Shell {
 			this.subject = undefined; this.selection = undefined;
 			if (id) this.select(ctx, id);
 			else {
-				this.conversation.scope = undefined; this.conversation.dismissFailures();
+				this.conversation.scope = undefined; this.nameItem();
 				this.persist(); this.route(TALK); this.changed();
 			}
 		} finally { this.retargeting = false; }
+	}
+	/** Pi accepts the empty string to clear a title. A manual title is never Pair's to change. */
+	syncName(cwd: string) {
+		const before = this.named;
+		this.nameItem(this.entry(cwd)?.title);
+		if (this.named !== before) this.persist();
+	}
+	private nameItem(title?: string) {
+		const current = this.pi.getSessionName();
+		if (current && current !== this.named) { this.named = undefined; return; }
+		if ((current || undefined) !== title) this.pi.setSessionName(title ?? "");
+		this.named = title;
 	}
 	select(ctx: ExtensionContext, id: string) {
 		if (this.subject && this.subject !== id) throw new Error("Choose whether to keep this Pi session or start a new one before working on another item.");
 		if (!store.entryOf(ctx.cwd, id)) throw new Error("The selected Plan/Work no longer exists.");
 		this.subject = id; this.selection = this.entry(ctx.cwd)?.kind === "work" ? this.work(ctx.cwd).selection : undefined;
-		this.persist(); void this.returnCheck(ctx).catch(this.problem); this.changed();
+		this.nameItem(this.entry(ctx.cwd)?.title); this.persist(); void this.returnCheck(ctx).catch(this.problem); this.changed();
 	}
 	async selectTask(ctx: ExtensionContext, id: string) {
-		if (this.entry(ctx.cwd)?.kind === "work") { const work = store.workRecord(ctx.cwd, this.subject!), plan = work.planId ? store.planRecord(ctx.cwd, this.subject!) : undefined; await this.runtime(ctx.cwd).selectTask({ workId: work.id, revision: work.revision }, plan ? { planId: plan.id, revision: plan.revision } : undefined, id); }
+		if (this.entry(ctx.cwd)?.kind === "work") { if (this.selectedTask(ctx.cwd)?.id === id) return; this.requireIdle(ctx); const work = store.workRecord(ctx.cwd, this.subject!), plan = work.planId ? store.planRecord(ctx.cwd, this.subject!) : undefined; await this.runtime(ctx.cwd).selectTask({ workId: work.id, revision: work.revision }, plan ? { planId: plan.id, revision: plan.revision } : undefined, id); }
 		this.selection = id; this.persist(); this.changed();
 	}
 	async reorderPlan(ctx: ExtensionContext, order: readonly string[], subject = this.subject!, expected?: number, actionGuard = () => {}) {
@@ -350,7 +363,7 @@ export class Shell {
 			// A request that stopped after saving the cards is finished, not re-taught: teach would add the same cards again.
 			: taught(step) ? `Finish step ${n}: ${step.title}. Its cards are already saved; do not teach them again. Add only ${step.expectation === "answer" ? "its one question" : "the code the user writes, as guidance linked with action code"}. Build on`
 			: `Write step ${n}: ${step.title}. Save its cards with pair_lesson action teach, ${what}. Build on what the user's earlier answers and code actually showed; results are evidence, not mastery.`;
-		this.dispatch(ctx, text, { key: "learn", place: "learn", label: "Learning" }, "guide", { subject: target.subject, task: target.task, write: true }, `Write step ${n}`);
+		this.dispatch(ctx, text, { key: "learn", place: "learn", label: "Learning" }, "guide", { subject: target.subject, task: target.task, write: true }, `Writing step ${n}: ${step.title}`, true);
 		if (show && journey.position > 0) this.showSteps?.(target.subject, target.task, step.id);
 	}
 	/** The learning source service owns file selection, reads and source/editor verification. */
@@ -484,11 +497,24 @@ export class Shell {
 		if (snapshot.taskId && !plan.tasks.some((task) => task.id === snapshot.taskId && taskHash(task) === snapshot.taskHash)) return `Task ${snapshot.taskId} changed while this request waited. Read it again and send the request again.`;
 		snapshot.revision = plan.revision; run.revision = plan.revision;
 	}
-	private send(run: Run, label: string) { const late = run.queued ? this.catchUp(run) : undefined; run.queued = false; const why = late ?? (run.binding ? this.refusal(run.binding.canonicalRoot, run) : undefined); if (why) { run.close(); throw new Error(why); } run.custom = true; this.route(run.home, run.scope); this.pi.sendMessage({ customType: ENTRY, content: run.text, display: true, details: { run: run.id, home: run.home, label } }, { triggerTurn: true }); this.changed(); }
+	private send(run: Run, label: string, systemNote = false) { const late = run.queued ? this.catchUp(run) : undefined; run.queued = false; const why = late ?? (run.binding ? this.refusal(run.binding.canonicalRoot, run) : undefined); if (why) { run.close(); throw new Error(why); } run.custom = true; this.route(run.home, run.scope); this.pi.sendMessage({ customType: ENTRY, content: run.text, display: true, details: { run: run.id, home: run.home, label, ...(systemNote ? { systemNote: true } : {}) } }, { triggerTurn: true }); this.changed(); }
+	/** Try again is a fresh, idle Plan discussion. Never replay a failed call or its authority. */
+	async retryPlanTask(ctx: ExtensionContext, id: string, revision: number) {
+		this.requireIdle(ctx);
+		const entry = this.entry(ctx.cwd), plan = entry?.kind === "plan" && this.load(ctx.cwd, entry.id);
+		const task = plan && plan.tasks.find((row) => row.id === id);
+		if (!entry?.open || !plan || plan.initialOutline === "drafting" || plan.revision !== revision || !task || task.done) throw new Error("The Plan task changed. Review the current draft before trying again.");
+		const home: Home = { key: `task:${id}`, place: "task", label: `Task ${id} · ${task.name}`, subject: entry.id };
+		const run = await this.newRun(ctx.cwd, `Continue drafting task ${id} from its current saved text, brief and answers. Preserve other tasks.`, home);
+		try {
+			if (!ctx.isIdle() || this.runs.serving?.open || this.queue.length || this.subject !== entry.id || run.revision !== revision) throw new Error("The request or Plan changed. Review the current task before trying again.");
+			this.send(run, `Try again · Task ${id}`, false);
+		} catch (error) { run.close(); throw error; }
+	}
 	private runtimeRoot() { return this.workspace!.store.root; }
-	dispatch(ctx: ExtensionContext, text: string, home: Home, purpose?: Purpose, scope?: Scope, label = text): void {
+	dispatch(ctx: ExtensionContext, text: string, home: Home, purpose?: Purpose, scope?: Scope, label = text, systemNote = false): void {
 		void this.newRun(ctx.cwd, text, home, purpose, scope).then((run) => {
-			const send = () => { try { this.send(run, label); } catch (error) { this.problem(error); } };
+			const send = () => { try { this.send(run, label, systemNote); } catch (error) { this.problem(error); } };
 			if (!ctx.isIdle() || this.runs.pending.filter((pending) => pending.open).length > 1 || this.queue.length) { run.queued = true; this.queue.push({ label, home, task: run.scope.task, run: send }); } else send(); this.changed();
 		}).catch(this.problem);
 	}
@@ -505,7 +531,7 @@ export class Shell {
 			if (!this.active || !run.open || run.controller.signal.aborted || run.generation !== this.generation || this.subject !== owner.id) throw new Error("The session changed before its resume reference could be saved.");
 		});
 		if ((run.purpose === "work" || run.purpose === "guide") && run.scope.workId && !run.scope.route) {
-			await this.progress(ctx.cwd, run, () => start()); const title = this.entry(ctx.cwd)?.title; if (title && (!this.pi.getSessionName() || this.pi.getSessionName() === this.named)) { this.pi.setSessionName(title); this.named = title; this.persist(); }
+			await this.progress(ctx.cwd, run, () => start());
 		}
 		if (run.binding?.owner.kind === "work") await this.runtime(ctx.cwd).local(run.binding, { sessionProvenance: [{ sessionId: ctx.sessionManager.getSessionId(), contextId: run.binding.contextId! }] }, run.controller);
 		this.claimFacts(run);
@@ -582,10 +608,9 @@ export class Shell {
 		if (!run.scope.workId) return; const work = this.work(cwd, run.scope.workId), key = run.scope.task ?? store.WORK_TASK;
 		await this.saveWork(cwd, { ...work, progress: { ...work.progress, [key]: change(work.progress[key] ?? {}) } }, run.scope.workId, run);
 	}
-	label(cwd: string, task = this.selectedTask(cwd)) {
-		if (!this.subject || this.entry(cwd)?.kind === "plan") return;
-		const work = this.work(cwd), running = this.runs.serving;
-		return labelOf({ progress: work.progress[task?.id ?? store.WORK_TASK] ?? {}, completed: task?.done ?? this.entry(cwd)?.status === "finished", running: !!running?.open && running.scope.workId === this.subject && running.scope.contextId === work.origin?.contextId });
+	label(cwd: string, task = this.selectedTask(cwd), next = false) {
+		if (!this.subject || this.entry(cwd)?.kind !== "work") return;
+		return taskLabel(store.workRecord(cwd, this.subject), task, this.runs, next);
 	}
 	/** Capture only the result of a delivered Plan request. Display feedback cannot resume its Run or approve a task. */
 	private settlePlanning(cwd: string, run: Run, aborted: boolean) {
@@ -594,11 +619,7 @@ export class Shell {
 		const plan = store.snapshot(cwd)?.plans[planId], old = this.planningRecovery.get(cwd, planId, task);
 		if (!plan) { this.planningRecovery.dismiss(cwd, planId, task); return; }
 		const outline = step === "outline", unfinished = plan.initialOutline === "drafting" || plan.initialOutline === undefined && !plan.tasks.length;
-		if (outline && !unfinished) { this.planningRecovery.dismiss(cwd, planId); return; }
-		if (!aborted && !run.planningToolError && !outline) {
-			if (old && (task ? run.planWritten.has(task) : run.planWritten.size > 0)) this.planningRecovery.dismiss(cwd, planId, task);
-			return;
-		}
+		if (!aborted && !run.planningToolError && (!outline || !unfinished)) return;
 		if (!aborted && !run.planningToolError && old) return; // Still unfinished: keep the original reason and its detail.
 		const reason = aborted ? "stopped" : run.planningToolError ? "failed" : "unfinished";
 		this.planningRecovery.record(cwd, planId, { kind: outline ? "outline" : "draft", task, reason,
@@ -611,7 +632,7 @@ export class Shell {
 		try {
 			if (run.open && !this.refusal(ctx.cwd, run) && run.scope.workId) {
 				if (run.feedback) await this.changeWork(ctx.cwd, run.scope.workId, (work) => { let next: Work = work; for (const card of run.feedback!.cards) if (work.cards[card.id] && shouldAdvance({ aborted, cardUpdated: run.cardsUpdated.has(card.id) })) next = { ...next, cards: advanceBaselines(next.cards, card.id, Object.fromEntries(relevantFiles(card).map((path) => [path, run.feedback!.snapshot[path]]))) }; return next; }, () => !this.refusal(ctx.cwd, run), run);
-				if (run.purpose === "work" || run.purpose === "guide") await this.progress(ctx.cwd, run, (current) => settle(current, end));
+				if (!run.scope.route && (run.purpose === "work" || run.purpose === "guide")) await this.progress(ctx.cwd, run, (current) => settle(current, end));
 			}
 			if (run.scope.workId && run.scope.contextId && (run.slice?.after.size || run.report && run.home.key === "work" && !run.scope.workCard)) {
 				const batches = this.reviewBatches(ctx.cwd, run.scope.workId, run.scope.contextId);
@@ -634,7 +655,11 @@ export class Shell {
 		const subject = this.subject, generation = this.generation; if (!subject || this.entry(ctx.cwd)?.kind !== "work") return;
 		try { const work = this.work(ctx.cwd), contextId = work.origin!.contextId; if (!Object.keys(work.tracked).length) return; const files = projectFiles(ctx.cwd), report = await compareTracked(work.tracked, { stat: files.stat, modified: (paths) => this.editor.modified(paths) }), facts = factsOf(report), seen = await record(report.changed, files); if (!facts.length || generation !== this.generation) return; this.returned = { subject, contextId, facts, seen, missing: report.missing }; ctx.ui.notify(`Since Pair last worked here: ${facts.join("; ")}.`, "info"); } catch (error) { if (generation === this.generation) this.problem(error); }
 	}
-	async ask(ctx: ExtensionContext, questions: Question[], signal: AbortSignal, title: string, home = this.runs.serving?.home ?? TALK): Promise<Answers> { if (this.askInView && this.on && ctx.mode === "tui") return this.askInView(questions, signal, title, home); return ctx.mode === "tui" ? askTabs(ctx.ui, questions, signal, title) : askEach(ctx.ui, questions, signal, title); }
+	async ask(ctx: ExtensionContext, questions: Question[], signal: AbortSignal, title: string, home = this.runs.serving?.home ?? TALK): Promise<Answers> {
+		const run = this.runs.serving;
+		const decide = () => this.askInView && this.on && ctx.mode === "tui" ? this.askInView(questions, signal, title, home) : ctx.mode === "tui" ? askTabs(ctx.ui, questions, signal, title) : askEach(ctx.ui, questions, signal, title);
+		return run ? run.waitForInput(decide, this.changed) : decide();
+	}
 	requireSavedPlan(subject = this.subject!) { const root = this.workspace?.store.root; if (!root) return Promise.resolve(); return this.editor.requireSaved([relative(root, this.file(root, subject)), relative(root, store.planMarkdown(root, subject))], "The authoritative workspace and generated Plan projection"); }
 	/** Cards the user has read in the open Work. */
 	readCards(cwd: string): Set<string> {

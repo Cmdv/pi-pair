@@ -1,14 +1,14 @@
 /** Work-owned review evidence. Reports close a batch; pauses keep collecting snapshots.
  * Session-local marks describe exact comparisons, never acceptance or permission to write. */
 import { readFileSync, realpathSync } from "node:fs";
-import { relative, resolve, sep } from "node:path";
+import { resolve } from "node:path";
 import { MAX_WHY, type DiffFile } from "../../protocol/diff.ts";
 import { boundedReviewFiles, comparisonKey, type SavedReview } from "../core/work/reviews.ts";
 export { comparisonKey } from "../core/work/reviews.ts";
 import { landing } from "../permissions/path/target.ts";
 import type { HistoryEntry } from "../core/work/history.ts";
-import { reviewFiles } from "../integrations/editor/diff.ts";
-import { reviewChanges, type ReviewSlice } from "./source-effects.ts";
+import { projectReviewPath, reviewFiles } from "../integrations/editor/diff.ts";
+import { recordedChanges, type ReviewSlice } from "./source-effects.ts";
 import type { Run, Report } from "./requests/run.ts";
 
 export type ReviewBatch = {
@@ -17,7 +17,7 @@ export type ReviewBatch = {
 	/** Session-local inventory revision; publishing a completed edit never persists or grants authority. */
 	revision?: number;
 	/** Restored presentation data only: never reconstructed into an executable Slice. */
-	saved?: Pick<SavedReview, "files" | "recorded" | "approved">;
+	saved?: Pick<SavedReview, "files" | "recorded" | "approved" | "omittedFiles">;
 	receipt?: SavedReview;
 };
 export type ReviewGroup = { id: string; label: string; batch?: ReviewBatch; report?: Report };
@@ -48,16 +48,21 @@ export function restoreReviews(saved: SavedReview[], history: HistoryEntry[]): R
 	});
 }
 export function saveReview(root: string, batch: ReviewBatch, contextId: string): SavedReview {
-	root = realpathSync.native(root);
 	const inventory = reviewInventory(root, { batch, report: batch.report }), files = boundedReviewFiles(inventory.files);
 	return { id: batch.id, contextId, request: batch.request, partial: batch.partial, ...(batch.reportId ? { reportId: batch.reportId } : {}),
 		files, approved: files.filter((file) => !file.unavailable && inventory.approved.has(comparisonKey(file))).map(comparisonKey),
-		recorded: [...recordedPaths(root, batch)].map((path) => relative(root, path).split(sep).join("/")),
+		recorded: [...inventory.recorded], ...(inventory.omittedFiles ? { omittedFiles: true } : {}),
 	};
 }
-const recordedPaths = (root: string, batch?: ReviewBatch) => new Set([
-	...batch?.saved?.recorded.map((path) => resolve(root, path)) ?? [], ...batch?.slices.flatMap(({ slice }) => [...slice.after.keys()]) ?? [],
-]);
+/** Include known net-zero project writes, without putting outside paths in a receipt. */
+function recordedPaths(root: string, batch?: ReviewBatch) {
+	const recorded = new Set(batch?.saved?.recorded);
+	for (const { slice } of batch?.slices ?? []) for (const target of slice.after.keys()) {
+		const path = projectReviewPath(root, target);
+		if (path) recorded.add(path);
+	}
+	return recorded;
+}
 /** Saved reports retain their place even when older versions saved no snapshots. */
 export function reviewGroups(batches: ReviewBatch[], history: HistoryEntry[]): ReviewGroup[] {
 	const groups: ReviewGroup[] = history.filter((entry) => entry.report && !entry.workCard).map((entry, i) => {
@@ -72,7 +77,10 @@ export function reviewGroups(batches: ReviewBatch[], history: HistoryEntry[]): R
 export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" | "report">) {
 	root = realpathSync.native(root);
 	const files: DiffFile[] = (group.batch?.saved?.files ?? []).map((file) => ({ ...file, requests: file.requests?.slice() }));
-	const approved = new Set(group.batch?.saved?.approved), evidence = group.batch ? reviewChanges(group.batch.slices) : [];
+	const approved = new Set(group.batch?.saved?.approved), changes = recordedChanges(group.batch?.slices ?? []);
+	// Writes may be permitted outside the project. Don't reread or encode those files for review.
+	const evidence = changes.filter(({ target }) => projectReviewPath(root, target) !== undefined);
+	let omittedFiles = !!group.batch?.saved?.omittedFiles || evidence.length !== changes.length;
 	for (const [index, file] of (group.batch ? reviewFiles(root, evidence, group.batch.why) : []).entries()) {
 		const previous = files.findLast((entry) => entry.path === file.path), reviewed = evidence[index].reviewed && !file.unavailable;
 		if (previous && !previous.unavailable && !file.unavailable && previous.after === file.before) {
@@ -94,14 +102,20 @@ export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" |
 	}
 	const recorded = recordedPaths(root, group.batch);
 	// A report's path list cannot stand in for a snapshot. A known net-zero change needs no review.
-	for (const { path, why } of group.report?.changes ?? []) if (!recorded.has(resolve(root, path)) && !files.some((file) => file.path === path)) files.push({
-		path, why, unavailable: "No snapshot was saved for this reported file. Older handbacks cannot be reconstructed safely.",
-	});
+	for (const { path, why } of group.report?.changes ?? []) {
+		if (recorded.has(path)) continue;
+		const target = landing(root, path), projectPath = target && projectReviewPath(root, target);
+		if (!projectPath) { omittedFiles = true; continue; }
+		if (!recorded.has(projectPath) && !files.some((file) => file.path === projectPath)) files.push({
+			path: projectPath, why, unavailable: "No snapshot was saved for this reported file. Older handbacks cannot be reconstructed safely.",
+		});
+	}
 	const available = new Set(files.filter((file) => !file.unavailable).map(comparisonKey));
 	for (const key of approved) if (!available.has(key)) approved.delete(key);
 	const reviewed = new Set([...approved, ...group.batch?.reviewed ?? []]);
-	return { files, approved, reviewed, unavailable: !!group.report && !group.batch,
-		notice: group.report && !group.batch ? "No snapshots were saved for this handback. Older reports cannot reconstruct their before/after text. Review coverage is unknown."
-			: "No file changes were recorded for this handback.",
+	return { files, recorded, omittedFiles, approved, reviewed, unavailable: !!group.report && !group.batch,
+		notice: omittedFiles ? "Some changes aren't shown. Diffs are limited to project files."
+			: group.report && !group.batch ? "No snapshots were saved for this handback. Older reports cannot reconstruct their before/after text. Review coverage is unknown."
+			: files.length ? undefined : "No file changes were recorded for this handback.",
 		unreviewed: new Set(files.filter((file) => file.unavailable || !reviewed.has(comparisonKey(file))).map((file) => file.path)).size };
 }

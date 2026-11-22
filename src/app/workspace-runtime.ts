@@ -120,7 +120,9 @@ export class WorkspaceRuntime {
 		const receipt = await this.guard(() => { guard(); if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before changing task completion."); }, (store) => store.setWorkTaskDone(token, taskId, done));
 		this.cancel(token.workId); return receipt;
 	}
-	async selectTask(token: WorkToken, plan: PlanToken | undefined, taskId: string) { const receipt = await this.guard(() => {}, (store) => store.selectTask(token, plan, taskId)); this.cancel(token.workId); return receipt; }
+	async selectTask(token: WorkToken, plan: PlanToken | undefined, taskId: string) {
+		return this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop the running task before starting another one."); }, (store) => store.selectTask(token, plan, taskId));
+	}
 	async dispose() {
 		this.cancel(); await this.store.drainEffects();
 		this.live.clear();

@@ -55,7 +55,7 @@ export const contextSchema = Type.Object({ id: uuidSchema, binding: Type.Union([
 	Type.Object({ kind: Type.Literal("plan-task"), planId: uuidSchema, taskId }, strict),
 	Type.Object({ kind: Type.Literal("work-task"), taskId }, strict),
 	Type.Object({ kind: Type.Literal("historical-task"), formerPlanId: uuidSchema, taskId, planTitle: text, taskTitle: text, taskHash: digest }, strict),
-]), participates: Type.Boolean(), progress: Type.Union([Type.Literal("idle"), Type.Literal("active"), Type.Literal("handed-back"), Type.Literal("finished")]),
+]), participates: Type.Boolean(), progress: Type.Union([Type.Literal("idle"), Type.Literal("active"), Type.Literal("interrupted"), Type.Literal("handed-back"), Type.Literal("finished")]),
 	targets: Type.Array(text), focus: Type.Optional(focusSchema), path: Type.Optional(scopedJourneySchema),
 }, strict);
 export const planRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), title: text, goal: Type.String(), created: date,

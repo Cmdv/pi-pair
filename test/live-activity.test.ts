@@ -1,6 +1,8 @@
 /** Shared main-lane activity and pinned Now status; Pi's native loader remains independent. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripTerminalSequences, visibleWidth, type ScrollView } from "@earendil-works/pi-tui";
 import { Conversation } from "../src/app/conversation.ts";
@@ -99,34 +101,25 @@ test("activity is owned by the original home and exact request scope; settle/res
 	for (const changed of [{ subject: "elsewhere" }, { contextId: "other-context" }, { task: "2" }]) assert.equal(log.failure(["route"], { ...routeScope, ...changed }), undefined);
 	assert.equal(log.failure(["work"], routeScope), undefined, "a route failure cannot leak into a task lane");
 	log.route(TALK); assert.ok(log.failure(["route"], routeScope), "routing elsewhere does not acknowledge the warning");
-	log.dismissFailures(); assert.equal(log.failure(["route"], routeScope), undefined, "opening Pi acknowledges the warning");
+	log.inspectFailure("probe", routeScope)!.dismiss(); assert.equal(log.failure(["route"], routeScope), undefined, "only explicit dismissal acknowledges the warning");
 	assert.equal(log.inspectFailure("probe", routeScope), undefined, "a remaining feed entry cannot reopen an acknowledged warning");
 	log.toolEnd(end("probe", true));
 	log.end({ role: "toolResult", toolCallId: "probe", toolName: "pair_ask", content: [{ type: "text", text: "Private output" }], isError: true, timestamp: 4 });
 	assert.equal(log.failure(["route"], routeScope), undefined, "duplicate tool/message notifications cannot revive a dismissed warning");
 	log.toolStart(start("fresh-failure", "pair_ask"), route, routeScope); log.toolEnd(end("fresh-failure", true));
 	assert.ok(log.failure(["route"], routeScope), "a new failure can still warn after acknowledgement");
-	log.route(route, { ...routeScope }); assert.equal(log.failure(["route"], routeScope), undefined, "a fresh request clears its destination's warning");
+	log.route(route, { ...routeScope }); assert.equal(log.failure(["route"], routeScope)?.id, "fresh-failure", "a fresh request does not acknowledge an earlier warning");
 	log.toolStart(start("late", "pair_ask"), route, routeScope); log.scope = { ...routeScope }; log.toolEnd(end("late", true));
-	assert.equal(log.failure(["route"], log.scope), undefined, "late failures from an older request cannot replace the fresh request's warning");
+	assert.equal(log.failure(["route"], log.scope)?.id, "fresh-failure", "late notifications cannot replace the warning");
 	log.scope = routeScope; log.toolStart(start("another", "pair_ask"), route, routeScope); log.toolEnd(end("another", true));
-	const failure = log.failure(["route"], routeScope)!; assert.ok(failure);
-	assert.ok(log.failure(["route"], routeScope, undefined, failure.time + 6999));
-	assert.equal(log.failure(["route"], routeScope, undefined, failure.time + 7000), undefined, "a warning expires after seven seconds without replaying the error");
-	assert.equal(log.inspectFailure("another", { ...routeScope }, undefined, failure.time + 4000), undefined, "inspection requires the exact captured request");
-	assert.equal(log.inspectFailure("another", routeScope, undefined, failure.time + 7000), undefined, "expired errors cannot be reopened");
-	const finished = log.activities(route, routeScope).find((item) => item.id === "another")!.finished;
-	const inspection = log.inspectFailure("another", routeScope, undefined, failure.time + 4000)!;
+	assert.equal(log.inspectFailure("another", { ...routeScope }), undefined, "inspection requires the exact captured request");
+	const inspection = log.inspectFailure("another", routeScope)!;
 	assert.equal(inspection.text, "Private output");
-	assert.equal(log.failure(["route"], routeScope, undefined, failure.time + 64000)?.time, failure.time + 60000, "the warning clock freezes during inspection");
-	assert.equal(log.activities(route, routeScope).find((item) => item.id === "another")!.finished, finished, "reading pauses only the bottom warning, not the feed event");
-	inspection.resume(failure.time + 64000); inspection.resume(failure.time + 90000);
-	assert.equal(log.activities(route, routeScope).find((item) => item.id === "another")!.finished, finished, "closing does not retime the feed");
-	assert.ok(log.failure(["route"], routeScope, undefined, failure.time + 66999));
-	assert.equal(log.failure(["route"], routeScope, undefined, failure.time + 67000), undefined, "closing resumes the remaining time, rather than resetting it");
-	const reopened = log.inspectFailure("another", routeScope, undefined, failure.time + 65000)!;
-	log.toolStart(start("unfinished", "pair_ask"), route, routeScope); log.settle(); reopened.resume(failure.time + 100000);
-	assert.equal(log.failure(["route"], routeScope), undefined, "settlement clears warnings");
+	log.toolStart(start("unfinished", "pair_ask"), route, routeScope); log.settle();
+	assert.equal(log.failure(["route"], routeScope)?.id, "another", "settlement clears the live feed, not the error");
+	inspection.dismiss(); inspection.dismiss();
+	assert.equal(log.failure(["route"], routeScope)?.id, "fresh-failure", "a snapshot dismisses only its own failure");
+	log.inspectFailure("fresh-failure", routeScope)!.dismiss();
 	log.toolEnd(end("another", true)); log.toolEnd(end("unfinished", true));
 	assert.equal(log.failure(["route"], routeScope), undefined, "late results after stopping cannot restore warnings");
 	log.toolStart(start("restored", "pair_ask"), route, routeScope); log.toolEnd(end("restored", true)); log.restore([]);
@@ -134,10 +127,10 @@ test("activity is owned by the original home and exact request scope; settle/res
 });
 
 function fixture() {
-	const log = new Conversation(), scope: Scope = { subject: "flow", task: "1" };
-	const run = { home: { ...work }, scope, open: true, purpose: "work" };
+	const log = new Conversation(), scope: Scope = { subject: "flow", workId: "flow", planId: "plan", contextId: "first", task: "1" };
+	const run = { home: { ...work }, scope, open: true, purpose: "work", controller: new AbortController() };
 	const c = { s: { place: "work", workTask: true, listing: {}, task: "1" }, ctx: { cwd: "." }, shell: {
-		subject: "flow", conversation: log, selectedTask: () => ({ id: "1" }), entry: () => ({ id: "flow", kind: "work", onPlan: true }), runs: { serving: run, pending: [] },
+		subject: "flow", conversation: log, work: () => ({ selection: "1", origin: { contextId: "first" } }), selectedTask: () => ({ id: "1" }), entry: () => ({ id: "flow", kind: "work", planId: "plan", onPlan: true }), runs: { serving: run, pending: [] },
 	} } as unknown as Ctx;
 	log.scope = scope; log.toolStart(start("unsafe", "bash", { command: "echo\n\u001b[31mhello\u001b[0m\tthere" }), work, scope);
 	return { c, log, run };
@@ -176,18 +169,15 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 	assert.match(tail, /file-19.ts/); assert.doesNotMatch(tail, /clipped row|file-0.ts/);
 	assert.equal(render(4100, false).length, 8); assert.deepEqual(render(4220, false), []);
 	const fading = new ActivityRegion(), failed = [{ id: "timed", text: "read timed.txt", state: "error" as const }];
-	const fade = (now: number) => fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: failed, warning: "d Details · read timed.txt failed", warningTime: 0, now });
+	const fade = (now: number) => fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: failed, warning: "d Details · read timed.txt failed", now });
 	const feedRow = (rows: string[]) => rows.find((row) => stripTerminalSequences(row).trim() === "read timed.txt · failed");
 	fade(0); const held = fade(5000), dimmed = fade(6000);
 	assert.ok(feedRow(held)); assert.equal(feedRow(dimmed), feedRow(held), "the feed error has no timed colour fade");
 	assert.match(stripTerminalSequences(dimmed[fading.warningRow]), /d Details/, "only the bottom warning has a reader target");
-	assert.notDeepEqual(dimmed, held, "the bottom warning fades during the last two seconds");
-	for (const now of [7000, 7020, 7060, 7120, 9000]) {
-		const expired = fade(now);
-		assert.equal(expired.length, held.length, "warning expiry never moves the open Activity border");
-		assert.equal(feedRow(expired), feedRow(held), "the feed error remains after the warning expires");
-		assert.doesNotMatch(expired.map(stripTerminalSequences).join("\n"), /d Details/);
-		assert.equal(fading.warningRow, -1, "expired warnings leave no reader target");
+	for (const now of [7000, 9000, 120000]) {
+		const retained = fade(now);
+		assert.equal(retained.length, held.length);
+		assert.equal(retained[fading.warningRow], held[fading.warningRow], "the warning never fades or loses its reader target");
 	}
 	const later = [...failed, ...Array.from({ length: 8 }, (_, i) => ({ id: `later-${i}`, text: `read later-${i}.txt`, state: "success" as const }))];
 	for (let i = 0; i < later.length; i++) fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: later, now: 9200 + i * 140 });
@@ -200,8 +190,8 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 		arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, now: 0 });
 		const before = arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, now: 120 });
 		for (const now of [140, 160, 200, 260, 5140, 6140, 7139, 7140, 7160, 7260]) {
-			const rows = arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, warning, warningTime: 140, now });
-			assert.equal(rows.length, before.length, `warning arrival/fade/expiry keeps Activity height at ${maxRows} rows, ${now} ms`);
+			const rows = arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, warning, now });
+			assert.equal(rows.length, before.length, `retaining the warning keeps Activity height at ${maxRows} rows, ${now} ms`);
 			if (arriving.warningRow >= 0) assert.match(stripTerminalSequences(rows[arriving.warningRow]), /d Details/, "warning hit geometry stays on its displayed row");
 		}
 	}
@@ -233,19 +223,21 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 	assert.equal(liveActivity(c), "bash echo hello there");
 	c.s.place = "learn"; assert.equal(liveActivity(c), "bash echo hello there", "the task page in Learning shows the same activity");
 	for (const place of ["home", "talk", "plan", "task"] as const) { c.s.place = place; assert.equal(liveActivity(c), undefined); }
-	c.s.place = "work"; c.s.workTask = undefined; assert.equal(liveActivity(c), undefined);
+	c.s.place = "work"; c.s.workTask = undefined; assert.equal(liveActivity(c), "bash echo hello there", "the overview shares its current task's Activity");
 	c.s.workTask = true; c.s.listing.work = true; assert.equal(liveActivity(c), undefined);
 	c.s.listing.work = false; run.open = false; assert.equal(liveActivity(c), undefined);
 	run.open = true; run.scope.task = "2"; assert.equal(liveActivity(c), undefined);
-	run.scope.task = "1"; run.scope.subject = "other"; assert.equal(liveActivity(c), undefined);
+	run.scope.task = "1"; run.scope.workId = "other"; assert.equal(liveActivity(c), undefined);
+	run.scope.workId = "flow"; run.scope.contextId = "second"; assert.equal(liveActivity(c), undefined);
+	run.scope.contextId = "first"; run.scope.subject = "other"; assert.equal(liveActivity(c), undefined);
 	c.shell.runs.pending = [run as any]; c.shell.runs.serving = undefined; assert.equal(liveActivity(c), undefined);
 });
 
 test("Plan and task share live drafting activity, not other tasks or stale scopes", () => {
-	const { c, log, run } = fixture(); log.settle(); run.purpose = "plan"; run.scope.step = "discuss";
+	const { c, log, run } = fixture(); log.settle(); run.purpose = "plan"; run.scope = { subject: "flow", planId: "flow", step: "discuss" };
 	Object.assign(c.shell, { entry: () => ({ id: "flow", kind: "plan", onPlan: true }) });
 	for (const [place, key] of [["plan", "plan"], ["task", "task:1"]] as const) {
-		c.s.place = place; Object.assign(run.home, { key, place });
+		c.s.place = place; run.scope.task = place === "task" ? "1" : undefined; Object.assign(run.home, { key, place });
 		assert.equal(liveActivity(c), "Working…");
 		log.toolStart(start(key, "pair_plan_write", { op: "task" }), run.home, run.scope);
 		assert.equal(liveActivity(c), "Updating plan…"); log.settle();
@@ -253,8 +245,8 @@ test("Plan and task share live drafting activity, not other tasks or stale scope
 	c.s.task = "2"; assert.equal(liveActivity(c), undefined);
 });
 
-for (const task of [false, true]) test(`real Pi shows ${task ? "inline task activity with details" : "pinned Plan activity"} alongside the native prompt loader`, async (t) => {
-	const h = await harness(t, { place: "plan" }); if (task) h.click("1  First");
+test("real Pi retains pinned Plan failures alongside the native prompt loader", async (t) => {
+	const h = await harness(t, { place: "plan" });
 	const gate = waiting(), finish = h.block("release", [{ type: "text", text: "Context checked." }]);
 	const errorCommand = `node -e 'console.error("**literal error**"); for (let i = 0; i < 180; i++) console.error("ERROR line " + i); process.exit(1)'`;
 	h.state.gate = async (name, input) => { if (name === "read" && input.path === "a.txt") await gate.gate(); };
@@ -263,18 +255,12 @@ for (const task of [false, true]) test(`real Pi shows ${task ? "inline task acti
 	try {
 		await gate.ready; await until(() => h.text().includes("read a.txt"), "activity opening"); assert.equal(h.state.workingMessage, undefined);
 		assert.equal(h.text().split("read a.txt").length - 1, 1);
-		if (task) {
-			assert.doesNotMatch(h.text(), /╌╌ Activity/, "task text does not compete with a pinned, padded feed");
-			h.click("Activity details"); assert.match(h.text(), /Task activity[\s\S]*read missing.txt[\s\S]*read a.txt/);
-			h.click("Close"); assert.match(h.text(), /First paragraph/);
-		}
 		for (let fold = 0; fold < 2; fold++) {
 			h.draw(); await new Promise((resolve) => setTimeout(resolve, 320)); // Let the overflowing feed settle after each width change.
 			const rows = h.draw().map(stripTerminalSequences), row = rows.find((line) => line.includes("read a.txt"))!;
 			assert.equal(rows.join("\n").split("read a.txt").length - 1, 1, rows.join("\n"));
 			assert.doesNotMatch(rows.join("\n"), /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]|▁▂▃/);
 			assert.ok(row.indexOf("read") < row.lastIndexOf("┆"), "activity is left of the conversation divider");
-			if (task) assert.ok(row.indexOf("read") > row.indexOf("┆"), "activity is right of the task rail");
 			h.key("]");
 		}
 		assert.doesNotMatch(h.nativeDock(), /read a.txt/); assert.match(h.nativeDock(), /working/);
@@ -284,20 +270,16 @@ for (const task of [false, true]) test(`real Pi shows ${task ? "inline task acti
 		}
 		h.key("h"); assert.doesNotMatch(h.text(), /read a.txt/, "Home never borrows the activity");
 		h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
-		if (task && !h.text().includes("Task 1")) h.click("1  First"); await until(() => h.text().includes("read a.txt"), "activity after navigation");
-		assert.match(h.text(), task ? /read missing.txt failed[\s\S]*Error details/ : /d Details · read missing.txt failed/, "ordinary navigation preserves the warning");
+		await until(() => h.text().includes("read a.txt"), "activity after navigation");
+		assert.match(h.text(), /d Details · read missing.txt failed/, "ordinary navigation preserves the warning");
 		const requests = h.state.contracts.length;
-		if (task) {
-			h.key(KEY.toggle); assert.equal(h.shown(), false); h.key(KEY.toggle);
-		} else {
-			h.key("π"); h.key("p");
-			if (h.text().includes("Opening starts nothing")) h.click("Flow");
-		}
-		assert.doesNotMatch(h.text(), task ? /Error details/ : /d Details ·/, "Pi and Pair Off acknowledge warnings");
+		h.key("π"); h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
+		h.key(KEY.toggle); assert.equal(h.shown(), false); h.key(KEY.toggle);
+		assert.match(h.text(), /d Details · read missing.txt failed/, "neither Pi nor Pair Off acknowledges warnings");
 		await until(() => h.text().includes("read a.txt"), "activity after acknowledging the warning");
 		assert.equal(h.state.contracts.length, requests, "acknowledging a warning does not stop or restart the request");
 		gate.release(); await finish.entered;
-		assert.match(h.text(), task ? /bash node[\s\S]*Error details/ : /d Details · bash node/, "a later failure can warn again");
+		assert.match(h.text(), /d Details · bash node/, "a later failure can warn again");
 		h.state.editorText = "Keep this unsent draft";
 		h.key("d"); assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/);
 		assert.match(h.text(), /\*\*literal error\*\*/, "Pi-style tool output keeps Markdown markers literal");
@@ -312,27 +294,41 @@ for (const task of [false, true]) test(`real Pi shows ${task ? "inline task acti
 		h.key("\x1b[F"); assert.match(h.text(), /ERROR line 179/); assert.match(h.text(), /Close/);
 		h.mouse({ type: "wheel", x: 60, y: 12, wheelDelta: -15 }); assert.doesNotMatch(h.text(), /ERROR line 179/);
 		h.key("\x1b[H"); assert.match(h.text(), /ERROR line 0/);
-		if (!task) await new Promise((resolve) => setTimeout(resolve, 7200));
-		h.key(KEY.esc); assert.match(h.text(), task ? /bash node[\s\S]*Error details/ : /d Details · bash node/, "time spent reading does not expire the warning");
-		if (!task) {
-			await until(() => h.draw().map(stripTerminalSequences).filter((line) => line.includes("bash node")).length >= 2, "the paced failed row and pinned warning are both visible");
-			h.click("bash node"); // The feed row is above the pinned warning.
-			assert.doesNotMatch(h.text(), /Tool error/, "failed feed rows do not open the warning's modal");
-		}
-		h.click(task ? "Error details" : "d Details");
+		h.key(KEY.esc); assert.match(h.text(), /d Details · bash node/);
+		await until(() => h.draw().map(stripTerminalSequences).filter((line) => line.includes("bash node")).length >= 2, "the paced failed row and pinned warning are both visible");
+		h.click("bash node"); assert.doesNotMatch(h.text(), /Tool error/, "failed feed rows do not open the warning's modal");
+		h.click("d Details");
 		assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/, "the visible details action opens on click as well as d");
 		h.click("Close"); assert.doesNotMatch(h.text(), /Tool error/);
 		assert.equal(h.state.editorText, "Keep this unsent draft"); assert.equal(h.state.contracts.length, requests + 3, "reading details creates no model request");
 	} finally { gate.release(); finish.release(); await running; }
 	assert.equal(h.state.workingMessage, undefined); await until(() => !h.text().includes("read a.txt"), "activity closing");
-	assert.doesNotMatch(h.text(), task ? /Error details/ : /d Details ·/, "normal completion removes the warning");
+	for (const label of [/bash node/, /missing-again\.txt/, /missing\.txt/]) {
+		assert.match(h.text(), /d Details ·/); h.key("d"); assert.match(h.text(), label); h.click("Dismiss", true);
+	}
+	assert.doesNotMatch(h.text(), /d Details ·/, "only explicit dismissals remove the warnings");
 	await until(() => !h.draw().map(stripTerminalSequences).join("\n").includes("╌"), "idle Activity borders fully disappear");
 	assert.equal(Object.keys(h.snapshot().works).length, 0, "Plan-only activity creates no Work or semantic history");
 	if (!h.text().includes("Context checked")) h.key("]"); // Pair Off resets the conversation fold.
 	assert.match(h.text(), /Context checked/); assert.deepEqual(h.errors, []);
 });
 
-test("Work clears/restores its conversation row on navigation and native-chat detours; abort removes it", async (t) => {
+test("Plan task Activity is a fixed three-row strip; failed writes survive success prose and retry only on request", async (t) => {
+	const h = await harness(t, { place: "plan" }); h.click("1  First");
+	const gate = h.block("release", [call("wrong-task", "pair_plan_write", { kind: "task", id: "2", text: "Not this task." })]);
+	const before = h.plan(), running = h.say("Refine task one", [call("inspect", "read", { path: "a.txt" })], gate.step, [{ type: "text", text: "All done." }]);
+	const row = () => h.draw().findIndex((line) => /Activity ─+ d Details/.test(stripTerminalSequences(line)));
+	try { await gate.entered; assert.match(h.text(), /running/); const y = row(); assert.ok(y > 0); h.key("\x1b[6~"); assert.equal(row(), y); h.key("d"); assert.match(h.text(), /Activity · Task 1[\s\S]*read a.txt/); h.key(KEY.esc); }
+	finally { gate.release(); await running; }
+	assert.ok(h.result("wrong-task").isError); assert.deepEqual(h.plan().tasks, before.tasks);
+	const lines = h.draw().map(stripTerminalSequences), y = row(); assert.match(lines[y + 1], /! failed/); assert.match(lines[y + 2], /t Try again/);
+	const requests = h.state.contracts.length; h.key("d"); assert.match(h.text(), /read a\.txt[\s\S]*What the model was told/);
+	assert.match(h.text(), /Try again\s+Close/); h.key(KEY.esc); assert.equal(h.state.contracts.length, requests);
+	h.key("t"); await h.turn(); assert.equal(h.state.contracts.length, requests + 1); assert.match(h.state.contracts.at(-1)!, /Continue drafting task 1 from its current saved text/);
+	assert.doesNotMatch(h.text(), /! failed|t Try again/); assert.deepEqual(h.errors, []);
+});
+
+test("Work clears/restores its live row on navigation and native-chat detours; abort retains unacknowledged failures", async (t) => {
 	const inspected = t.mock.method(Conversation.prototype, "inspectFailure");
 	const h = await harness(t, { editor: true }), block = h.block("abort"), paused = h.block("release", [call("abort-warning", "read", { path: "missing.txt" })]), edited = h.block("release", [
 		call("again", "write", { path: "a.txt", content: "second live snapshot\n" }),
@@ -351,7 +347,7 @@ test("Work clears/restores its conversation row on navigation and native-chat de
 		edited.release(); await paused.entered;
 		assert.equal(h.result("again").isError, false); assert.equal(h.result("new-file").isError, false);
 		assert.match(h.text(), /first live snapshot/); assert.doesNotMatch(h.text(), /\+second live snapshot/, "new edits do not replace the open reader");
-		h.key("r");
+		h.key("m");
 		assert.match(h.text(), /○ a.txt/); assert.match(h.text(), /○ b.txt/);
 		assert.doesNotMatch(h.text(), /✓ a.txt/, "reviewing the earlier snapshot does not review the later edit");
 		h.key("v"); assert.match(h.text(), /second live snapshot/); assert.doesNotMatch(h.text(), /\+first live snapshot/);
@@ -372,7 +368,8 @@ test("Work clears/restores its conversation row on navigation and native-chat de
 		h.key("i"); h.click("d Details"); assert.equal(inspected.mock.calls.length, 1, "click reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
 	} finally { edited.release(); paused.release(); await h.session.abort(); await running; await h.turn(); }
 	assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "settlement does not remove the open error snapshot");
-	h.key(KEY.esc); assert.doesNotMatch(h.text(), /d Details ·/, "closing after abort does not revive the warning");
+	h.key(KEY.esc); assert.match(h.text(), /d Details ·/, "abort and closing the reader never acknowledge a failure");
+	h.click("d Details"); h.click("Dismiss", true); assert.doesNotMatch(h.text(), /d Details ·|Changes in progress\./);
 	h.key(KEY.esc); // Leave the restored native composer before navigating again.
 	assert.equal(h.snapshot().reviews?.[h.workId].length, 1);
 	assert.equal(h.snapshot().reviews?.[h.workId][0].files.length, 2, "settlement saves the live slice once");
@@ -444,6 +441,31 @@ test("Work clears/restores its conversation row on navigation and native-chat de
 	assert.equal(closed.top, closed.total - closed.height, "closing Activity follows the tail down into the restored chat space");
 	assert.match(h.text(), /Viewport tail marker/);
 	assert.equal(h.state.editorText, "Keep this unsent draft"); assert.deepEqual(h.errors, []);
+});
+
+test("live Changes survives an external write, resize and Escape, and still reviews project files", async (t) => {
+	const h = await harness(t), outside = mkdtempSync(join(tmpdir(), "pair-changes-external-"));
+	t.after(() => rmSync(outside, { recursive: true, force: true }));
+	const more = h.block("release", [call("inside", "write", { path: "inside.txt", content: "project result\n" })]);
+	const finish = h.block("release", [{ type: "text", text: "Finished." }]);
+	const running = h.say("Check the changes panel", [call("outside", "write", { path: join(outside, "external.txt"), content: "external result\n" })], more.step, finish.step);
+	try {
+		await more.entered; assert.equal(h.result("outside").isError, false, JSON.stringify(h.result("outside")));
+		assert.match(h.text(150), /Some changes aren't shown/);
+		for (const [width, rows] of [[95, 30], [72, 22], [140, 46]]) {
+			h.resize(rows); assert.doesNotMatch(h.text(width), /Pair error|No file changes were recorded/);
+		}
+		h.key("k"); assert.match(h.text(), /Here[\s\S]*Everywhere/); h.key(KEY.esc);
+		assert.doesNotMatch(h.text(), /Pair error|Everywhere/);
+		more.release(); await finish.entered; assert.equal(h.result("inside").isError, false);
+		assert.match(h.text(), /Some changes aren't shown[\s\S]*○ inside\.txt/);
+		h.click("○ inside.txt"); h.key("v"); assert.match(h.text(), /project result/); h.key(KEY.esc);
+		assert.doesNotMatch(h.text(), /Pair error/);
+	} finally { more.release(); finish.release(); await running; }
+	const [receipt] = h.snapshot().reviews![h.workId];
+	assert.equal(receipt.omittedFiles, true); assert.deepEqual(receipt.recorded, ["inside.txt"]);
+	assert.deepEqual(receipt.files.map((file) => file.path), ["inside.txt"]); assert.doesNotMatch(JSON.stringify(receipt), /external(?:\.txt| result)/);
+	assert.doesNotMatch(h.notices.join("\n"), /snapshots remain available only in this session/); assert.deepEqual(h.errors, []);
 });
 
 test("Learning describes what Pair is doing, like Work, and the native status stays generic", async (t) => {

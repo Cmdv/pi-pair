@@ -3,13 +3,11 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { mixColors, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import { fitTo, rule, safeText, wrap, type Paint } from "../theme/paint.ts";
 import { paletteFor } from "../theme/palette.ts";
-import { ACTIVITY_ERROR_LIFETIME } from "../../app/conversation.ts";
 
 export type ActivityMessage = { id: string; text: string; state?: "running" | "success" | "error" | "cancelled" };
 export type ActivityStatus = { title: string; text: string; nextSteps?: readonly string[]; expanded?: boolean; focused?: boolean; details?: readonly { text: string; focused?: boolean; disabled?: boolean }[] };
-type Options = { theme: Theme; p: Paint; width: number; maxRows: number; active: boolean; items: readonly ActivityMessage[]; status?: ActivityStatus; warning?: string; warningTime?: number; now?: number };
+type Options = { theme: Theme; p: Paint; width: number; maxRows: number; active: boolean; items: readonly ActivityMessage[]; status?: ActivityStatus; warning?: string; now?: number };
 const ease = (progress: number) => 1 - (1 - Math.max(0, Math.min(1, progress))) ** 2;
-const errorAlpha = (now: number, at: number) => Math.max(0, Math.min(1, (ACTIVITY_ERROR_LIFETIME - (now - at)) / 2000));
 
 export class ActivityRegion {
 	/** Host-relative rows for controls; the component never receives callbacks or owns focus. */
@@ -22,17 +20,15 @@ export class ActivityRegion {
 	private seen = new Set<string>();
 	private revealAt = 0;
 	private active = false;
-	private warningTime?: number;
 	private rows(now: number) {
 		const { from, to, started } = this.transition;
 		return Math.round(from + (to - from) * ease((now - started) / 100));
 	}
 	animating(now = Date.now()): boolean {
 		return !!this.queue.length || this.transition.from !== this.transition.to && now - this.transition.started < 120
-			|| this.tail.from !== this.tail.to && now - this.tail.started < 300
-			|| this.warningTime !== undefined && now - this.warningTime >= ACTIVITY_ERROR_LIFETIME - 2000 && now - this.warningTime < ACTIVITY_ERROR_LIFETIME;
+			|| this.tail.from !== this.tail.to && now - this.tail.started < 300;
 	}
-	render({ theme, p, width, maxRows, active, items, status, warning, warningTime, now = Date.now() }: Options): string[] {
+	render({ theme, p, width, maxRows, active, items, status, warning, now = Date.now() }: Options): string[] {
 		width = Math.max(1, width); maxRows = Math.max(0, maxRows);
 		this.layout = { status: -1, details: -1, detailRows: 0 }; this.warningRow = -1;
 		const clean = (text: string) => safeText(stripTerminalSequences(text)).replace(/\s+/g, " ").trim();
@@ -40,10 +36,8 @@ export class ActivityRegion {
 		const label = status?.expanded === undefined ? statusText : `${status.expanded ? "▾" : "▸"} ${statusText}`;
 		const suggestions = (status?.nextSteps ?? []).slice(0, 3).map((line) => `• ${clean(line).slice(0, 300)}`);
 		const palette = paletteFor(theme);
-		this.warningTime = warning ? warningTime ?? this.warningTime ?? now : undefined;
-		const warningOpacity = this.warningTime === undefined ? 0 : errorAlpha(now, this.warningTime);
-		const warningText = warning && warningOpacity ? clean(warning).slice(0, 512) : "";
-		const warningInk = (text: string) => p.active ? theme.style(text, { fg: mixColors(palette.surface, palette.failure.edge, warningOpacity) }) : p.fg("dim", text);
+		const warningText = warning ? clean(warning).slice(0, 512) : "";
+		const warningInk = (text: string) => p.active ? theme.style(text, { fg: palette.failure.edge }) : p.fg("dim", text);
 		const warningRows = warningText && maxRows >= 3 ? [` ${warningInk(truncateToWidth(warningText, room, "…"))}`] : [];
 		const capacity = Math.max(0, maxRows - 2 - warningRows.length), reserve = Math.min(status?.details?.length ?? 0, 4, Math.max(0, capacity - 1));
 		let remaining = suggestions.length ? capacity - reserve : Math.min(3, capacity);
@@ -107,7 +101,7 @@ export class ActivityRegion {
 		if (!active && !statusText && !warningText && !count) return [];
 		// Warnings stay outside feed overflow while supplied; tiny hosts keep them in the rule.
 		const tinyWarning = !!warningText && !warningRows.length;
-		const heading = tinyWarning ? ` ${truncateToWidth(warningText, Math.max(0, width - 4), "…")} ` : statusText && !statusRows.length ? ` ${truncateToWidth(`Next: ${paragraphs.join(" ")}`, Math.max(0, width - 4), "…")} ` : active ? " Activity " : pinned ? " Next " : count ? " Activity " : "";
+		const heading = tinyWarning ? ` ${truncateToWidth(warningText, Math.max(0, width - 4), "…")} ` : statusText && !statusRows.length ? ` ${truncateToWidth(`Next: ${paragraphs.join(" ")}`, Math.max(0, width - 4), "…")} ` : active || warningText ? " Activity " : pinned ? " Next " : count ? " Activity " : "";
 		const borderText = fitTo(rule(2) + heading + rule(Math.max(0, width - 2 - heading.length)), width);
 		const border = tinyWarning ? warningInk(borderText) : p.fg("pageBorder", borderText);
 		// Next guidance and failure labels are never clipped by the feed's opening/closing or oldest-message fade.

@@ -128,7 +128,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 					text: params.questions.map((q, i) => `${q.question}\n→ ${answers[i]?.answer ?? "Skipped (no decision)."}`).join("\n\n") });
 				return text(response, { details: { answers } });
 			} catch (error) {
-				if (cancelled.aborted) throw new Error("The question was cancelled, so no answer was accepted. Wait for the user's next instruction.");
+				if (cancelled.aborted) {
+					shell.conversation.halt(id);
+					throw new Error("The question was cancelled, so no answer was accepted. Wait for the user's next instruction.");
+				}
 				throw error;
 			} finally { questionOpen = false; }
 		},
@@ -287,7 +290,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 					const next = appendHistory(work, { id: `${run.historyId}:${id}:report`, time: Date.now(), channel, kind: "message", who: "Model",
 						text: `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}\nChecks: ${report.checks}\n${outcome}`, report,
 						...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}) });
-					if (next !== work) await shell.saveWork(ctx.cwd, { ...next, progress: { ...next.progress, [run.scope.task ?? store.WORK_TASK]: { started: true, outcome: params.status === "implemented" ? "ready" : "paused" } } }, subject, run);
+					if (next !== work) await shell.saveWork(ctx.cwd, { ...next, progress: { ...next.progress, [run.scope.task ?? store.WORK_TASK]: { started: true, outcome: params.status === "implemented" ? "ready" : "interrupted" } } }, subject, run);
 				}
 				run.report = report;
 				run.close(); // Save the outcome under its originating scope before ending this request's writes.

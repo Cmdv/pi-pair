@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -50,6 +50,29 @@ test("diff validation bounds serialized text and rejects misleading or malformed
 	}
 	const controller = new AbortController();
 	await assert.rejects(diff(async () => { controller.abort(); return { ok: true }; }, valid, controller.signal), /abort/i);
+});
+
+test("mixed reviews retain project diffs and disclose omitted files without saving outside names or contents", (t) => {
+	const { root } = fixture(t), outside = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-review-outside-")));
+	t.after(() => rmSync(outside, { recursive: true, force: true }));
+	const target = join(outside, "private.txt"), local = join(root, "local.txt");
+	writeFileSync(target, "outside baseline"); symlinkSync(target, join(root, "alias.txt"));
+	const slice = openSlice(root, ["alias.txt", "local.txt"]);
+	writeFileSync(target, "outside result"); recordWrite(slice, target, "outside result", true);
+	writeFileSync(local, "inside result"); recordWrite(slice, local, "inside result");
+	// The external file can even stop being a file: a repaint must not reread it.
+	rmSync(target); mkdirSync(target);
+	const batches: ReviewBatch[] = [], report = { status: "implemented" as const, summary: "Updated files", changes: [{ path: "alias.txt", why: "Outside edit" }] };
+	keepReview(batches, { id: 1, historyId: randomUUID(), slice, report }, false);
+	const saved = saveReview(root, batches[0], randomUUID()); checkReview(saved);
+	assert.deepEqual(saved.recorded, ["local.txt"]); assert.deepEqual(saved.approved, []);
+	assert.equal(saved.omittedFiles, true); assert.doesNotMatch(JSON.stringify(saved), /alias\.txt|private\.txt|outside (?:baseline|result)|Outside edit/);
+	for (const batch of [batches[0], restoreReviews([saved], [])[0]]) {
+		const review = reviewInventory(root, { batch, report });
+		assert.match(review.notice!, /limited to project files/);
+		assert.deepEqual(review.files.map(({ path, after }) => [path, after]), [["local.txt", "inside result"]]);
+		assert.equal(review.unreviewed, 1);
+	}
 });
 
 test("review inventory preserves separate versions and previews large reviews one bounded comparison at a time", async (t) => {

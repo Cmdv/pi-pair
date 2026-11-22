@@ -10,7 +10,7 @@ import { safeText, wrap } from "../../theme/paint.ts";
 import { placeList } from "../../components/library.ts";
 import { cardBody, cardColumn, cardName, lessonOf, stepList } from "./cards.ts";
 import { taskView, type Actions, type Content, type Mode, type Step } from "../../components/task-layout.ts";
-import { learningControls, manage } from "../work/page.ts";
+import { canStartElsewhere, learningControls, manage } from "../work/page.ts";
 import { ownsView, showsItem, subjectOf, hasTaskWorkflow, type Ctx, type Nav } from "../../shell/state.ts";
 export function learnPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) return placeList(c, nav, "work");
@@ -28,7 +28,8 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 	if (!lesson) return { step: { title: "Next", lines: [muted("Turn Learning On in this Work's Options when you want teaching or practice.")], labels: [], act: () => {} } };
 	const model = profile.driver === "model", practice = checked(work), taskEntry = shell.selectedTask(ctx.cwd);
 	const can = !s.lessonSubmission && shell.lessonOpen(ctx.cwd, shell.subject, task) && ctx.isIdle() && !shell.runs.serving?.open && !shell.queue.length && !shell.runs.pending.length;
-	const working = !ctx.isIdle() || !!shell.runs.serving?.open || shell.queue.length > 0;
+	const live = shell.runs.serving;
+	const working = !!live?.open && live.scope.workId === work.origin?.record.id && live.scope.contextId === work.origin?.contextId && live.home.key === "learn";
 	const current = currentStep(journey), position = journey?.position ?? 0, finish = taskEntry && !taskEntry.done ? ["Complete task"] : [];
 	const open = (stepId?: string, cardId?: string) => nav.lesson(stepId, cardId);
 	const writeStep = () => shell.continueTeaching(ctx, { subject: shell.subject!, task });
@@ -131,7 +132,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 	} else lines.push(text(`Revisit any step and its ${practice ? "answers and feedback" : "cards"}${finish.length ? ", or choose Complete task if you are ready" : ""}.`));
 	labels.push(...finish);
 	return {
-		step: { title: "Next", lines, labels, disabled: labels.filter((label) => label !== "Open step" && !can), keys: KEYS, act: (label) => {
+		step: { title: "Next", lines, labels, disabled: labels.filter((label) => label !== "Open step" && !(label === "Start learning" && canStartElsewhere(c)) && !can), keys: KEYS, act: (label) => {
 			if (isPresentation(shell) && label === "Complete task") return nav.work(label);
 			if (isPresentation(shell) && label !== "Open step") return nav.learningAction?.(label);
 			if (shared(label)) return;

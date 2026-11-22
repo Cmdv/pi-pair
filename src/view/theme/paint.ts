@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, backgroundAnsi, mixColors, rgbColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { paletteFor, type PageColour } from "./palette.ts";
-export type Tone = "pageHeading" | "pageBorder" | "pageAccent" | "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "danger" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription";
+export type Tone = "workTeal" | "pageHeading" | "pageBorder" | "pageAccent" | "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "danger" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription";
 export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 /** Short dashed rules: terminal cells are taller than wide, so use more vertical segments. */
@@ -36,7 +36,7 @@ export const spread = (left: string, right: string, width: number) => W(left) + 
 export const height = (lines: string[], rows: number) => [...lines.slice(0, rows), ...Array(Math.max(0, rows - lines.length)).fill("")];
 export const wrap = (text: string, width: number) => text ? wrapTextWithAnsi(text, Math.max(1, width)) : [""];
 export const LOGO = ["█▀█ ▄▀█ █ █▀█", "█▀  █▀█ █ █▀▄"];
-const ORANGE = rgbColor(232, 151, 64);
+const WHITE = rgbColor(255, 255, 255);
 
 /** Fill padding and background resets, without replacing a child's selection/diff background. */
 function fillBackground(text: string, width: number, at: (column: number) => string): string {
@@ -77,7 +77,8 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 	const fg = (tone: Tone | "border" | "borderAccent" | "borderMuted", text: string) => {
 		if (!active) return theme.fg("dim", text);
 		if (tone === "pageHeading" || tone === "pageBorder" || tone === "pageAccent") return page ? theme.style(text, { fg: palette.pages[page] }) : theme.fg("accent", text);
-		if (tone === "notice") return theme.style(text, { fg: ORANGE });
+		if (tone === "notice") return theme.style(text, { fg: palette.notice });
+		if (tone === "workTeal") return theme.style(text, { fg: palette.pages.work });
 		if (tone === "focus") return theme.style(text, { fg: palette.edge });
 		if (tone === "key") return theme.style(text, { fg: palette.key });
 		if (tone === "danger") return theme.style(text, { fg: palette.danger });
@@ -103,7 +104,7 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 	};
 	return {
 		active, fg, bold: (text: string) => theme.bold(text),
-		notice: (text: string) => foregroundAnsi(rgbColor(24, 24, 24), mode) + backgroundAnsi(ORANGE, mode) + theme.bold(text.replace(/[a-z]/i, (letter) => foregroundAnsi(rgbColor(255, 255, 255), mode) + letter + foregroundAnsi(rgbColor(24, 24, 24), mode))) + "\x1b[39;49m",
+		notice: (text: string, shortcut = false) => foregroundAnsi(WHITE, mode) + backgroundAnsi(palette.notice, mode) + theme.bold(shortcut ? text.replace("R", foregroundAnsi(palette.key, mode) + "R" + foregroundAnsi(WHITE, mode)) : text) + "\x1b[39;49m",
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,
 		chipFill: (text: string, width: number, focused: boolean, selected: boolean) => surface(text, width, selected ? palette.control.selected : focused && active ? palette.chipFocus : palette.chip),
 		/** btop's trick: the key that goes there is the word's first letter, in its own colour. */

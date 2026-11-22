@@ -62,7 +62,7 @@ export default function (pi: ExtensionAPI) {
 			useGlobalProject(ctx.cwd, location);
 			for (const warning of warnings) ctx.ui.notify(warning, "warning");
 			await shell.restore(ctx);
-			shell.active = true; enableTools(true);
+			shell.active = true; shell.syncName(ctx.cwd); enableTools(true);
 			try { permissions.config(ctx).initialize(); }
 			catch (error) { ctx.ui.notify(`Pair could not create its permission config; missing rules still ask. ${String(error)}`, "warning"); }
 			shell.editor.connect(ctx, { version: pkg.version, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
@@ -220,7 +220,6 @@ export default function (pi: ExtensionAPI) {
 		const run = shell.runs.ownerOf(event.toolCallId);
 		if (run?.purpose === "plan" && run.scope.planId && event.toolName === "pair_plan_write") {
 			if (event.isError) run.planningToolError = contentText(event.result?.content ?? []) || "The planning tool did not complete.";
-			else run.planningToolError = undefined;
 		}
 		if (event.toolName === "pair_add_tasks" && run?.append) { run.append.phase = "ended"; run.close(); }
 		permissions.release(event.toolCallId);
@@ -251,7 +250,7 @@ export default function (pi: ExtensionAPI) {
 		const content = state === false ? event.content : [{ type: "text" as const, text: `Pair: ${state ? `${path} has unsaved changes in the editor` : `could not check the editor for unsaved changes to ${path}`}; this is the saved file.` }, ...event.content];
 		return { content: await withLineCount(target, content) ?? content };
 	});
-	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = await shell.settled(ctx, event.aborted); if (done && !event.aborted) view.replied(done.run); sync(ctx); await shell.advancePassed(ctx); shell.next(ctx); });
+	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = await shell.settled(ctx, event.aborted); if (done) { if (event.aborted) view.stopped(done.run); else view.replied(done.run); } sync(ctx); await shell.advancePassed(ctx); shell.next(ctx); });
 	pi.on("model_select", (event) => { if (shell.active && event.source !== "restore") shell.conversation.event(`Model · ${event.model.provider}/${event.model.id}`); });
 	pi.on("session_compact", () => { if (shell.active) shell.conversation.event("Context compacted"); });
 }

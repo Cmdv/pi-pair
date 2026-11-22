@@ -1,7 +1,7 @@
 /** Replies stay at their captured home; the reader decides when to return there. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { harness } from "./fixtures/shell.ts";
+import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import { learning, prepare } from "./fixtures/learning.ts";
 
 test("a Plan-task reply offers a return link, opens its conversation and leaves the native draft and session owner alone", async (t) => {
@@ -17,11 +17,27 @@ test("a Plan-task reply offers a return link, opens its conversation and leaves 
 	const line = h.text().split("\n")[1];
 	h.mouse({ type: "click", button: "left", x: line.indexOf("↩ Reply") + 3, y: 1 });
 	assert.match(h.text(), /PLAN_ORIGIN_REPLY/);
-	assert.doesNotMatch(h.text(), /↩ Reply.*Open/);
+	assert.doesNotMatch(h.text(), /↩ Reply in/);
 	assert.equal(h.state.editorText, "Unsent native draft");
 	assert.equal(h.state.contracts.length, contracts);
 	assert.deepEqual(h.snapshot(), before);
 	assert.deepEqual(h.errors, []);
+});
+
+test("a waiting question stays at its task; r opens it without sending or losing a draft", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
+	const gate = h.block("release", [call("awaiting", "pair_ask", { questions: [{ label: "Choice", question: "Which source?", options: ["Local", "Shared"] }] })]);
+	h.state.script = [gate.step]; const running = h.session.prompt("Clarify the source");
+	try {
+		await gate.entered; h.key("h"); h.state.editorText = "Unsent draft"; gate.release();
+		await until(() => /↩ Reply in Task 1/.test(h.text()), "waiting question on another page");
+		assert.doesNotMatch(h.text(), /Which source\?/); const turns = h.state.contracts.length;
+		h.key("r"); await until(() => /0 of 1 answered/.test(h.text()), "question at its own destination");
+		assert.match(h.text(), /Which source\?/); assert.equal(h.result("awaiting"), undefined); assert.equal(h.state.contracts.length, turns);
+		h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
+		assert.ok(!h.result("awaiting").isError); assert.equal(h.state.editorText, "Unsent draft");
+		assert.doesNotMatch(h.text(), /↩ Reply in/); assert.deepEqual(h.errors, []);
+	} finally { gate.release(); await h.session.abort(); await running; }
 });
 
 test("two unread Plan replies return to their distinct origins, newest first", async (t) => {
@@ -35,10 +51,10 @@ test("two unread Plan replies return to their distinct origins, newest first", a
 	}
 	assert.match(h.text(), /Reply in Task 1/);
 	const contracts = h.state.contracts.length, before = h.snapshot();
-	h.key("u"); assert.match(h.text(), /PLAN_TASK_REPLY/);
+	h.key("r"); assert.match(h.text(), /PLAN_TASK_REPLY/);
 	assert.match(h.text(), /Reply in Plan/);
-	h.key("u"); assert.match(h.text(), /PLAN_OVERVIEW_REPLY/);
-	assert.doesNotMatch(h.text(), /↩ Reply.*Open/);
+	h.key("r"); assert.match(h.text(), /PLAN_OVERVIEW_REPLY/);
+	assert.doesNotMatch(h.text(), /↩ Reply in/);
 	assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.state.contracts.length, contracts);
 	assert.deepEqual(h.errors, []);
@@ -56,9 +72,9 @@ test("returning to a Plan-task reply from another Pi-session owner reads the sav
 	assert.match(h.text(), /Reply in Task 1/);
 	h.state.editorText = "An unsent draft for the other Work";
 	const before = h.snapshot(), contracts = h.state.contracts.length;
-	h.key("u");
+	h.key("r");
 	assert.match(h.text(), /PASSIVE_PLAN_TASK_REPLY/);
-	assert.doesNotMatch(h.text(), /↩ Reply.*Open/);
+	assert.doesNotMatch(h.text(), /↩ Reply in/);
 	assert.equal(h.state.editorText, "An unsent draft for the other Work");
 	assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.state.contracts.length, contracts);
@@ -72,9 +88,9 @@ test("Work reply return is explicit, keeps browsing passive and follows the capt
 	h.key("h"); gate.release(); await running; await h.turn();
 	assert.doesNotMatch(h.text(), /WORK_ORIGIN_REPLY/); assert.match(h.text(), /Reply in Work/);
 	const before = h.snapshot(), contracts = h.state.contracts.length;
-	h.key("u");
+	h.key("r");
 	assert.match(h.text(), /WORK_ORIGIN_REPLY/);
-	assert.doesNotMatch(h.text(), /↩ Reply.*Open/);
+	assert.doesNotMatch(h.text(), /↩ Reply in/);
 	assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.state.contracts.length, contracts);
 	assert.deepEqual(h.errors, []);
@@ -89,9 +105,9 @@ test("an unread Learning card reply links back to that card rather than whicheve
 	assert.doesNotMatch(h.text(), /LEARNING_CARD_REPLY/);
 	assert.match(h.text(), /Reply in Ask about/);
 	const before = h.snapshot(), contracts = h.state.contracts.length;
-	h.key("u");
+	h.key("r");
 	assert.match(h.text(), /LEARNING_CARD_REPLY/);
-	assert.doesNotMatch(h.text(), /↩ Reply.*Open/);
+	assert.doesNotMatch(h.text(), /↩ Reply in/);
 	assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.state.contracts.length, contracts);
 	assert.deepEqual(h.errors, []);

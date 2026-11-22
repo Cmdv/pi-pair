@@ -1,6 +1,7 @@
 /** Pure projections for the task/card/journey algorithms. A projection is never a saveable workspace. */
 import { defaultProfile, type Profile, type Settings } from "./profile.ts";
 import { emptyWork, type Work } from "./work.ts";
+import type { Progress } from "./status.ts";
 import type { LocalContext, PlanRecord, WorkRecord } from "../storage/model.ts";
 
 export const WORK_TASK = "work";
@@ -16,6 +17,11 @@ export function goalOf(record: WorkRecord, context: LocalContext, plan?: PlanRec
 	const binding = context.binding, task = binding.kind === "plan-task" ? plan?.tasks.find((item) => item.id === binding.taskId)?.name : binding.kind === "work-task" ? record.outline?.find((item) => item.id === binding.taskId)?.name : binding.kind === "historical-task" ? binding.taskTitle : undefined;
 	return [task, plan?.goal].filter(Boolean).join(" · ") || record.title;
 }
+export function taskProgressOf(progress: LocalContext["progress"] = "idle"): Progress {
+	if (progress === "idle") return {};
+	if (progress === "handed-back" || progress === "finished") return { started: true, outcome: "ready" };
+	return progress === "interrupted" ? { started: true, outcome: "interrupted" } : { started: true };
+}
 export function projectWork(record: WorkRecord, contextId = record.selectedContextId, plan?: PlanRecord): WorkView {
 	const context = record.contexts[contextId]; if (!context) throw new Error("This context is not owned by the Work.");
 	const task = contextTask(context), scope = task ? { task } : {}, key = task ?? WORK_TASK;
@@ -23,6 +29,6 @@ export function projectWork(record: WorkRecord, contextId = record.selectedConte
 	const history = record.history.filter((entry) => entry.contextId === context.id).map(({ workId: _workId, contextId: _contextId, pathId: _pathId, evidenceIds: _evidenceIds, ...entry }) => ({ ...entry, ...scope }));
 	const path = context.path, journey = path && (({ id: _id, workId: _workId, contextId: _contextId, approach: _approach, ...journey }) => ({ ...journey, evidence: path.evidence.map((id) => record.evidence[id].historyId) }))(path);
 	return { ...emptyWork(settingsOf(record.profile)), origin: { record, contextId: context.id }, styleChosen: true, ...(task ? { selection: task } : {}), cards, history, tracked: record.tracked,
-		progress: { [key]: context.progress === "idle" ? {} : { started: true, outcome: context.progress === "handed-back" || context.progress === "finished" ? "ready" : "paused" } },
+		progress: { [key]: taskProgressOf(context.progress) },
 		...(record.profile.learning.enabled || journey ? { lesson: { goal: goalOf(record, context, plan), depth: (path?.approach ?? record.profile.learning.approach) === "checked" ? "deep" : "lesson", ...(journey ? { paths: { [task ?? "0"]: journey } } : {}) } } : {}) };
 }

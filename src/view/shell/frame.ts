@@ -6,7 +6,7 @@ import { lessonOf, openCard } from "../pages/learning/cards.ts";
 import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { homeOf, pageKey, unreadKey, unreadPlace, type At } from "../../app/requests/routing.ts";
-import { acknowledgeReply } from "./unread.ts";
+import { acknowledgeReply, atQuestion, pendingDestination } from "./unread.ts";
 import { homePage } from "../pages/home/page.ts";
 import { projectPreview } from "../pages/projects/preview.ts";
 import { projectSummary } from "../pages/projects/selector.ts";
@@ -18,7 +18,7 @@ import { modalCard } from "../components/modal.ts";
 import { modalViewport } from "../components/modal-frame.ts";
 import { dropdownBounds } from "../components/dropdown.ts";
 import { scrollbar, scrollKey, scrolling } from "./navigation.ts";
-import { activeProject, displayTitle, loadPlan, painting } from "../../app/workspace/queries.ts";
+import { activeProject, displayTitle, loadPlan, painting, snapshot } from "../../app/workspace/queries.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { pageColour } from "../theme/pages.ts";
 import { openGroup, openWorkCard } from "../pages/work/cards.ts";
@@ -75,7 +75,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	try { const before = s.sel[s.place]; sheet = page(pc, nav); if (before === undefined && s.sel[s.place] !== undefined) sheet = page(pc, nav); } catch (error) { sheet = new Sheet(); sheet.add([` ${p.fg("error", safeText((error as Error).message))}`, "", ` ${p.fg("dim", "h Home · Esc back")}`]); }
 	const home = homeOf(atPage(pc));
 	const showingChat = !!(sheet.chat || sheet.side?.chat);
-	if (!s.modal && !c.permissions.count && showingChat) {
+	if (!s.modal && !s.previewProject && !c.permissions.count && showingChat) {
 		if (home.key === pageKey(s.place, s.task)) acknowledgeReply(s.unread, home, s.replyHomes);
 		// Passive previews have no prompt home. Only the exact saved conversation opened by the user can clear its reply.
 		const reply = s.openReply, route = s.routes?.work, plan = s.routes?.plan;
@@ -86,13 +86,21 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if (reply && reply.subject === subjectOf(pc)?.id && reply.place === s.place && (planReply || workReply)) {
 			acknowledgeReply(s.unread, reply, s.replyHomes);
 		}
-		if (s.openReply && !s.replyHomes.has(unreadKey(s.openReply))) s.openReply = undefined;
 	}
+	// Use the active project's saved destinations, never the item being previewed.
+	const state = s.replyHomes.size ? snapshot(ctx.cwd) : undefined;
+	for (const [key, target] of s.replyHomes) {
+		if (state && !pendingDestination(state, target)) { s.replyHomes.delete(key); s.unread.delete(key); }
+		else if (target.key === "route" && !s.modal && atQuestion(s, target, home)) acknowledgeReply(s.unread, target, s.replyHomes);
+	}
+	if (s.openReply && !s.replyHomes.has(unreadKey(s.openReply))) s.openReply = undefined;
+	const question = s.ask?.home && !atQuestion(s, s.ask.home, home) ? s.ask.home : undefined;
+	const unread = question ? new Set([...s.unread, unreadKey(question)]) : s.unread;
 	const pages = PLACES;
 	const parts = pages.map(([place, name, key, tab], i) => {
 		const label = tab ?? name;
 		const selected = s.place === place || PARENT[s.place] === place;
-		return { place, text: unreadPlace(s.unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${hot(pc, label, label.toLowerCase().indexOf(key) < 0 ? undefined : label.toLowerCase().indexOf(key), "muted")}${i < pages.length - 1 ? " " : ""}` };
+		return { place, text: unreadPlace(unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${hot(pc, label, label.toLowerCase().indexOf(key) < 0 ? undefined : label.toLowerCase().indexOf(key), "muted")}${i < pages.length - 1 ? " " : ""}` };
 	});
 	const tabs = parts.map((part) => part.text).join(" ");
 	let x = w - 2 - W(tabs);
@@ -103,11 +111,11 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	for (const item of utilities) { const size = W(item.label); rects.push({ id: `utility:${item.id}`, x: toolX, y: 1, w: size, h: 1, region: "place", act: item.act }); toolX += size + 2; }
 	const subject = subjectOf(pc);
 	const logo = `  ${p.grad(LOGO[1], "accent", "success")}`, available = w - 4;
-	const pending = [...s.replyHomes].reverse().find(([key]) => s.unread.has(key))?.[1];
+	const pending = question ?? [...s.replyHomes].reverse().find(([key]) => s.unread.has(key))?.[1];
 	const cueRoom = w - W(logo) - W(tools) - 8;
-	const cue = pending && cueRoom >= W("↩ Reply · Open") ? `↩ Reply${cueRoom >= 23 ? ` in ${truncateToWidth(safeText(pending.label), cueRoom - W("↩ Reply in  · Open"), "…")}` : ""} · Open` : "";
+	const cue = pending && !s.modal && cueRoom >= W("↩ Reply in …") ? `↩ Reply in ${truncateToWidth(safeText(pending.label), cueRoom - W("↩ Reply in "), "…")}` : "";
 	if (cue && !s.modal) {
-		returnRect = { id: "return:reply", x: w - 4 - W(tools) - W(cue), y: 1, w: W(cue), h: 1, region: "place", key: "u", act: () => nav.returnReply() };
+		returnRect = { id: "return:reply", x: w - 4 - W(tools) - W(cue), y: 1, w: W(cue), h: 1, region: "place", key: "r", act: () => nav.returnReply(pending) };
 		rects.push(returnRect);
 	}
 	const contextW = Math.max(1, available);
@@ -116,7 +124,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const context = crumbs.map((part, i) => i === crumbs.length - 1 ? p.bold(p.fg("pageHeading", part)) : p.fg("text", part)).join(p.fg("muted", " › "));
 	const third = `  ${fitTo(context, contextW)}  `;
 	const head = [p.band(spread(`  ${p.grad(LOGO[0], "accent", "success")}`, `${tabs}  `, w), w, "customMessageBg", "selectedBg"),
-		p.band(spread(logo, `${cue ? `${p.notice(cue)}  ` : ""}${tools}  `, w), w, "customMessageBg", "selectedBg")];
+		p.band(spread(logo, `${cue ? `${p.notice(cue, true)}  ` : ""}${tools}  `, w), w, "customMessageBg", "selectedBg")];
 	// Work's card panel beside its conversation takes the arrows while the user is in it.
 	if (s.inPanel && sheet.area !== "changes" && (!sheet.chat || !sheet.side || sheet.side.chat || sheet.side.area === "talkrail")) s.inPanel = false;
 	if (sheet.chat && !s.inPanel && !s.sel[s.place]?.startsWith("now")) s.chatFocus = "main";
@@ -261,16 +269,17 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	navRects.push(...activityRects, ...aboveFooterRects, ...fixedRects); rects.push(...activityRects, ...aboveFooterRects, ...fixedRects);
 	let out = [...head, ...(showBreadcrumb ? [fitTo(third, w), ...(planHeading ? [" ".repeat(w)] : [])] : []), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => p.band(` ${fitTo(line, fixedW)} `, w, "customMessageBg", "selectedBg"))];
 	if (native && s.place === "talk") out = height(native.slice(0, h - footerH), h - footerH);
-	const filter = filterOf(s), keys: [string, string][] = s.modal?.kind === "review" ? [["↑↓", "file / scroll"], ["[ ]", "comparison"], ["enter", "open diff"], ["r", "reviewed"], ...(s.modal.handbacks ? [["←→", "older / newer"], ["h", "handbacks"]] as [string, string][] : []), ["tab", "details"], ["esc", "back"]] : s.modal?.kind === "options" ? [["↑↓", "row"], ["tab", "next control"], ["enter / space", "open or choose"], ["1–4", "section"], ["esc", "close"]] : s.modal?.kind === "work-setup" ? [["↑↓", "row / text edge"], ["←→", "choice / edit"], ["⇥", "next control"], ["⇧⏎", "new line"], ["⏎", "select"], ["esc", "cancel setup"]] : s.modal?.kind === "form" ? [["↑↓", "move at text edges"], ["⇥", "next field"], ["⏎", "next, or create"], ["⇧⏎", "new line"], ["esc", "cancel"]]
-		: dropdown ? [["↑↓", "option"], ["⏎ / space", "select"], ["tab", "next field"], ["esc", "cancel"]] : isListModal(s.modal) ? [["↑↓", "row"], ["PgUp / PgDn", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal?.kind === "choice" && s.modal.reading ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["⏎ / esc", "close"]] : s.modal ? [["↑↓", "row"], ["←→", "choice"], ["PgUp / PgDn", "page"], ["⏎", "select"], ["esc", "close"]]
+	const filter = filterOf(s), keys: [string, string][] = s.modal?.kind === "review" ? [["↑↓", "file / scroll"], ["[ ]", "comparison"], ["enter", "open diff"], ["m", "Mark reviewed"], ...(s.modal.handbacks ? [["←→", "older / newer"], ["h", "handbacks"]] as [string, string][] : []), ["tab", "details"], ["esc", "back"]] : s.modal?.kind === "options" ? [["↑↓", "row"], ["tab", "next control"], ["enter / space", "open or choose"], ["1–4", "section"], ["esc", "close"]] : s.modal?.kind === "work-setup" ? [["↑↓", "row / text edge"], ["←→", "choice / edit"], ["⇥", "next control"], ["⇧⏎", "new line"], ["⏎", "select"], ["esc", "cancel setup"]] : s.modal?.kind === "form" ? [["↑↓", "move at text edges"], ["⇥", "next field"], ["⏎", "next, or create"], ["⇧⏎", "new line"], ["esc", "cancel"]]
+		: dropdown ? [["↑↓", "option"], ["⏎ / space", "select"], ["tab", "next field"], ["esc", "cancel"]] : isListModal(s.modal) ? [["↑↓", "row"], ["PgUp / PgDn", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal?.kind === "choice" && s.modal.reading ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["←→", "action"], ["⏎", "select"], ["esc", "close"]] : s.modal ? [["↑↓", "row"], ["←→", "choice"], ["PgUp / PgDn", "page"], ["⏎", "select"], ["esc", "close"]]
 		: filter.typing ? [["type", "to filter"], ["⏎", "keep it"], ["esc", "clear"]] : s.place === "talk" && s.nativeChat ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["Ctrl+O", "tools"], ["wheel", "native scroll"], ["esc", "back"]] : chatPage(pc) || s.chatFocus ? [["↑↓", "message"], ["PgUp / PgDn", "page"], ["wheel", "scroll chat"], ...(s.chatFocus === "side" ? [["←", "back to controls"] as [string, string]] : []), ["click", "open/expand"], ["esc", "back"], ["?", "waiting questions"]] : [["←↑↓→", "move"], ["⏎", "open"], ["⇥", "expand"], ["esc", "back"], ...(listy(pc) ? [["f", "filter"] as [string, string]] : []), ["?", "waiting questions"]];
 	if (!s.modal && !filter.typing && listy(pc) && navRects.some((r) => r.row)) keys.splice(0, 3, ["↑↓", "row"], ["←→", "choice"], ["⏎", "select / open"]);
 	if (!s.modal && !filter.typing && !s.chatFocus && navRects.some((r) => r.id === s.sel[s.place] && r.reading)) keys.splice(0, 3, ["↑↓", "scroll description"], ["←→", "move"], ["⇥", "next control"]);
 	const activityError = !s.modal && navRects.some((rect) => rect.id === "activity:error");
 	if (activityError) keys.push(["d", "error details"]);
-	if (cue && !s.modal) keys.push(["u", "return to reply"]);
+	if (cue && !s.modal) keys.push(["r", "Reply"]);
 	if (!s.modal && s.place === "task") {
-		if (navRects.some((r) => r.id === "reference:Research" && r.key)) keys.push(["r", "Research"]);
+		if (navRects.some((r) => r.id === "activity:details")) keys.push(["d", "Details"]);
+		if (navRects.some((r) => r.id === "activity:retry")) keys.push(["t", "Try again"]);
 		if (navRects.some((r) => r.id === "reference:Implementation brief" && r.key)) keys.push(["e", "Implementation brief"]);
 	}
 	if (s.modal?.kind !== "keys") s.legend = keys;

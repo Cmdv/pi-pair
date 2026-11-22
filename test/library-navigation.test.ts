@@ -80,12 +80,12 @@ test("collections derive current badges, canonical totals and all-status link co
 	const e = await navigation(t), { h } = e, all = entries(h.cwd), plan = e.entry(h.planId);
 	assert.equal(plan.taskTotal, 2); assert.equal(plan.acceptedTotal, 0); assert.equal(plan.linkedCount, 3);
 	assert.equal(learningBadge(e.entry(e.beta)), "Learning"); assert.equal(learningBadge(e.entry(e.solo)), "Learning");
-	assert.equal(learningBadge(e.entry(e.paused)), "Learning paused"); assert.equal(learningBadge(e.entry(h.workId)), "");
+	assert.equal(learningBadge(e.entry(e.paused)), "Learning off"); assert.equal(learningBadge(e.entry(h.workId)), "");
 	assert.equal(all.filter((item) => item.kind === "plan").length, 2); assert.equal(all.filter((item) => item.kind === "work").length, 5);
 	assert.equal(e.entry(e.beta).open, false); assert.equal(e.entry(e.finished).open, false); assert.equal(e.entry(e.paused).open, true);
-	e.list("work"); assert.match(h.text(), /Status: All ▾[\s\S]*Learning: Any ▾/);
-	assert.match(h.text(), /Sketch alpha[^\n]*Plan: Shimmer plugin[^\n]*This session/); assert.match(h.text(), /Paused study[^\n]*Paused · Learning paused/);
-	assert.doesNotMatch(h.text(), /plan·work|plan·lesson|Lessons|Profile|Model drives|You drive|\bopen\b|\bfinished\b/);
+	e.list("work"); assert.match(h.text(), /Status:\s+\[ All\s+▾ \][\s\S]*Learning:\s+\[ Any\s+▾ \]/);
+	assert.match(h.text(), /Sketch alpha[^\n]*Plan: Shimmer plugin[^\n]*This session/); assert.match(h.text(), /Paused study[^\n]*Interrupted\s+Learning off/);
+	assert.doesNotMatch(h.text(), /plan·work|plan·lesson|Lessons|Profile|Model drives|You drive|\bpaused\b/);
 	e.search("Sketch beta"); assert.match(h.text(), /Sketch beta[^\n]*Learning[^\n]*Plan: Shimmer plugin/); assert.doesNotMatch(h.text(), /Guided walkthrough|Help level/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -152,10 +152,10 @@ for (const ending of ["deliver", "cancel"] as const) test(`browsing Plan and sib
 test("task details and Work collection rows are passive and never activate a row", async (t) => {
 	const e = await navigation(t), { h } = e, a = h.record(), b = h.snapshot().works[e.beta];
 	e.list("plan"); e.search("Shimmer"); h.key(KEY.enter); await h.pick("1  First");
-	assert.match(h.text(), /Research/); assert.match(h.text(), /Implementation brief/);
-	h.key("r"); assert.match(h.text(), /Use saved source/); h.key(KEY.esc);
+	assert.match(h.text(), /Findings/); assert.match(h.text(), /Implementation brief/);
+	h.key("f"); assert.match(h.text(), /Use saved source/); h.key(KEY.esc);
 	h.key("e"); assert.match(h.text(), /Done when: stored/); h.key(KEY.esc); h.key(KEY.tab); assert.equal(h.state.contracts.length, 0);
-	e.list("work"); e.search("Sketch beta"); h.key(KEY.tab); assert.doesNotMatch(h.text(), /Profile|Guided walkthrough|Opening starts nothing/); assert.match(h.text(), /You are driving.*project:/); assert.doesNotMatch(h.text(), /Choose project|Switch project…/);
+	e.list("work"); e.search("Sketch beta"); h.key(KEY.enter); assert.doesNotMatch(h.text(), /Guided walkthrough|Opening starts nothing/); assert.match(h.text(), /Status: finished/); assert.doesNotMatch(h.text(), /Choose project|Switch project…/);
 	assert.deepEqual(h.record(), a); assert.deepEqual(h.snapshot().works[e.beta], b); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 

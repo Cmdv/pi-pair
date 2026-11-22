@@ -8,6 +8,7 @@ import type { Range } from "../../integrations/editor/protocol.ts";
 import { foreignWork, subjectOf, viewSnapshot, type Ctx } from "./state.ts";
 import { contextTask, projectWork } from "../../core/work/presentation.ts";
 import type { LocalContext } from "../../core/storage/model.ts";
+import { taskLabel } from "../../app/requests/task-status.ts";
 import { eligibility } from "../../core/work/lifecycle.ts";
 
 /** A rendering facade is never an execution owner. */
@@ -49,7 +50,7 @@ export function presentWork(c: Ctx): Ctx {
 		[PRESENTATION_OWNER]: actualShell(c.shell), [PRESENTATION_RECORD]: { work: record, plan: savedPlan }, subject: entry.id, selection: work.selection,
 		entry: () => entry, work: () => work, load: () => plan, settings: () => work.settings, selectedTask: () => task,
 		page, readCards: () => foreignWork(c) ? store.projectReadCards(cwd, c.s.previewProject!.projectId, entry.id) : store.readCards(cwd, entry.id), markRead: () => {}, reviewBatches: () => actualShell(c.shell).reviewBatches(cwd, entry.id, context.id, otherProject),
-		label: () => undefined, lessonOpen: () => !eligibility(record, context, savedPlan, "teach"), editedSince: () => undefined, unwatch: () => {},
+		label: (_cwd: string, row = task, next = false) => taskLabel(record, row, otherProject ? undefined : actualShell(c.shell).runs, next), lessonOpen: () => !eligibility(record, context, savedPlan, "teach"), editedSince: () => undefined, unwatch: () => {},
 		editAt: async (range: Range) => {
 			if (otherProject) {
 				if (!c.switchForeignWork) throw new Error("Switch to this project before opening its files in the editor.");

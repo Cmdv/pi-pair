@@ -35,6 +35,7 @@ function messageBlock(c: Ctx, item: Said, lines: string[], width: number): strin
 	});
 }
 export function talkLines(c: Ctx, item: Said, w: number): string[] {
+	if (item.systemNote) return wrap(c.p.fg("muted", ` · ${safeText(item.text)}`), w);
 	const time = new Date(item.time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 	// Old work files stored reports as plain messages; keep them readable without a migration.
 	const legacy = item.who === "Model" ? /^(Handed back|Blocked): ([\s\S]*)$/.exec(item.text) : null;
@@ -201,7 +202,7 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 		add("live:working", [text], () => { const lines = wrap(p.fg("warning", text), w - 2).map((line) => ` ${line}`); return { lines, copy: lines.map(() => "") }; }, undefined, undefined, false);
 	}
 	for (const [i, item] of homes.flatMap((home) => shell.queue.for(home)).entries()) add(`queued:${i}`, [item.label], () => ({
-		lines: [` ${p.fg("warning", "⏳ queued")} ${p.fg("muted", safeText(item.label))}`], copy: [""],
+		lines: [` ${p.fg("muted", "◌ Queued")} ${p.fg("muted", safeText(item.label))}`], copy: [""],
 	}), undefined, undefined, false);
 	// Paint, don't append to history. Keep it last, with a blank row before the footer/prompt.
 	const activity = !usesActivityRegion(c) && homes.includes(shell.runs.serving?.home.key ?? "") ? liveActivity(c) : undefined;

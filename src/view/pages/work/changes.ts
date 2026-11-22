@@ -41,7 +41,8 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 	}
 	if (selected) {
 		const id = `change:group:${selected.id}`, expanded = s.changesDescription === selected.id, focus = isOn(c, id);
-		const summary = safeText(selected.report?.summary ?? "Changes in progress.").trim();
+		const run = shell.runs.serving, live = run?.open && selected.batch?.slices.some(({ slice }) => slice === run.slice);
+		const summary = safeText(selected.report?.summary ?? (live ? "Changes in progress." : "Saved changes.")).trim();
 		const lead = `${bar(c, id)} ${expanded ? "▾" : "▸"} `, room = Math.max(1, width - W(lead) - 1), lines = wrap(summary, room);
 		const show = () => nav.changes(selected.id), tone = focus ? "controlFocus" : "text";
 		const title = !expanded && lines.length > 1 ? `${fitTo(lines[0], room - 1).trimEnd()}…` : lines[0];
@@ -49,7 +50,7 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 		if (expanded) sheet.add(lines.slice(1).map((line) => fitTo(`${" ".repeat(W(lead))}${p.fg("text", line)}`, width)));
 	}
 	if (m?.reader) {
-		sheet.add([p.fg("key", " Esc closes · r Toggle mark"), fitTo(` ${safeText(m.active?.path ?? "")}`, width)]);
+		sheet.add([p.fg("key", " Esc closes · m Mark reviewed"), fitTo(` ${safeText(m.active?.path ?? "")}`, width)]);
 		const body = m.lines(c, width);
 		sheet.place("change:reader", sheet.lines.length, 0, width, body.length); sheet.lines = sheet.lines.concat(body);
 		sheet.rects.at(-1)!.reading = true;
@@ -60,6 +61,7 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 			if (open?.group === group.id && m) {
 				sheet.add([""]);
 				if (m.typing || m.query) sheet.add([fitTo(` / ${safeText(m.query)}${m.typing ? "▏" : ""}`, width)]);
+				if (m.notice) sheet.add(detail(m.notice));
 				if (m.unreviewed) sheet.add([p.fg("muted", " Unmarked only")]);
 				const indices = m.visible();
 				for (const index of indices) {
@@ -83,9 +85,9 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 						...(records.length > 1 ? detail(`Diff ${at + 1} of ${records.length} · [ switches diff`, "dim") : []),
 						...(file.why ? detail(file.why, "muted", 2) : []),
 						...(file.unavailable ? detail(file.unavailable, "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
-						...(!file.unavailable ? detail(m.showing && m.active === file ? m.mode === "loading" ? "Opening diff · Esc cancels" : "Esc closes diff · r Toggle mark" : "Enter opens diff", "dim", 2) : []), ""]);
+						...(!file.unavailable ? detail(m.showing && m.active === file ? m.mode === "loading" ? "Opening diff · Esc cancels" : "Esc closes diff · m Mark reviewed" : "Enter opens diff · m Mark reviewed", "dim", 2) : []), ""]);
 				}
-				if (!indices.length) sheet.add(detail(m.files.length ? "No matching files." : m.notice));
+				if (!indices.length && m.files.length) sheet.add(detail("No matching files."));
 				const total = m.files.reduce((n, file) => n + file.records.length, 0);
 				if (total > m.files.length) sheet.add(detail(`${m.reviewed.size}/${total} diffs marked`, "dim"));
 			}

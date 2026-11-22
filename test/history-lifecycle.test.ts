@@ -28,7 +28,7 @@ test("report persistence precedes completion; followups and empty native session
 	const running = h.session.prompt("Hand back A");
 	try {
 		await gate.entered; assert.match(h.text(), /Changes in progress/);
-		h.click("○ a.txt"); h.key("r"); assert.match(h.text(), /✓ a.txt/);
+		h.click("○ a.txt"); h.key("m"); assert.match(h.text(), /✓ a.txt/);
 		h.key("v"); assert.match(h.text(), /\+handoff snapshot/);
 	} finally { gate.release(); await running; await h.turn(); }
 	assert.match(h.text(), /\+handoff snapshot/, "handback preserves the reader opened during execution");
@@ -45,7 +45,7 @@ test("report persistence precedes completion; followups and empty native session
 		await followup.entered;
 		for (const line of report.nextSteps) assert.ok(!h.text().includes(line), "sending a prompt immediately hides old suggestions");
 	} finally { followup.release(); await asking; await h.turn(); }
-	assert.equal(h.work().progress["1"].outcome, "paused"); assert.match(h.text(), /Complete task/);
+	assert.equal(h.work().progress["1"].outcome, undefined); assert.match(h.text(), /Complete task/);
 	for (const line of report.nextSteps) assert.ok(!h.text().includes(line), "a normal reply cannot revive old suggestions");
 	await until(() => !/╌╌ Next/.test(h.text()), "ordinary followup has no repetitive Next reminder");
 	assert.deepEqual(h.work().history?.find((entry) => entry.report)?.report?.nextSteps, report.nextSteps, "clearing display does not rewrite the handback");
@@ -74,7 +74,7 @@ test("queued A request cannot recapture authority after its Plan closes and reop
 	const h = await harness(t), b = await sibling(h), gate = h.block("release");
 	h.state.script = [gate.step]; const running = h.session.prompt("An active A request"); await gate.entered;
 	try {
-		await h.session.prompt("A queued implementation", { streamingBehavior: "steer" }); assert.match(h.text(), /queued A queued implementation/);
+		await h.session.prompt("A queued implementation", { streamingBehavior: "steer" }); assert.match(h.text(), /◌ Queued A queued implementation/);
 		await h.edit(async (storage) => {
 			const plan = () => ({ planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision });
 			await storage.setPlanClosed(plan(), true); await storage.setPlanClosed(plan(), false);

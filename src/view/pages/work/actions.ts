@@ -52,7 +52,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		}
 		if (visible.kind === "plan") {
 			const plan = store.planRecord(host.ctx.cwd, visible.id);
-			if (action === "Create new work") {
+			if (action === "Start work") {
 				if (plan.closed) throw new Error("Reopen this Plan before creating linked Work.");
 				if (!workable(store.loadPlan(host.ctx.cwd, plan.id))) throw new Error("Accept every task in this Plan before creating linked Work.");
 				return setupWork(undefined, visible);
@@ -104,7 +104,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			const text = action === "Edit learning"
 				? `Adjust my learning setup. Here is what I want to change:\n\n${adjustment!.trim()}\n\nKeep existing task definitions, progress, paths and evidence. Clarify where needed, then propose revised learning goals and Learn/Build choices for review. Do not start implementation or teaching; nothing changes until I accept the setup.`
 				: "Work out my learning route from the saved Work goal and any earlier answers. Ask questions where needed to clarify the outcome, scope and relevant reasoning. Reuse Plan tasks, or without a Plan propose a small Work-local outline. Then use the shared Learn/Build learning setup review; do not start implementation.";
-			return shell.dispatch(host.ctx, text, { key: "route", place: "work", label: "Learning setup" }, "guide", { subject: entry.id, route: true }, action);
+			return shell.dispatch(host.ctx, text, { key: "route", place: "work", label: "Learning setup" }, "guide", { subject: entry.id, route: true }, action === "Set up learning" ? "Working out your learning setup…" : action, action === "Set up learning");
 		}
 		if (action === "Accept setup" || action === "Skip setup") {
 			const record = store.workRecord(host.ctx.cwd, entry!.id);

@@ -92,13 +92,13 @@ export function stepList(c: Ctx, nav: Nav, sheet: Sheet, journey: Journey, work:
 	for (const [i, step] of journey.steps.entries()) {
 		const past = i < journey.position, now = i === journey.position, cards = taught(step) ? cardsOf(work, step) : [];
 		const question = cards.find((card) => card.kind === "question"), write = cards.find((card) => card.kind === "write");
-		const reads = cards.filter((card) => card.kind === "read" && !card.at).length, codes = cards.filter((card) => card.kind === "read" && card.at).length;
+		const reads = cards.filter((card) => card.kind === "read").length;
 		const spin = now && writing && !ready(step);
 		const glyph = past ? p.fg("success", "✓") : spin ? p.fg("warning", SPIN[c.s.frame % 10]) : now ? p.fg("accent", "▶") : p.fg("dim", "○"), name = `${i + 1}  ${safeText(step.title)}`;
-		// What the step holds, as its cards are named: `2 read · ✓ question`, `3 code · you write`.
+		// What the step holds, as its cards are named: `2 read · ✓ question`, `3 read · you write`. A source pointer is still a Read card.
 		const ask = question ? cardName(question, model).toLowerCase() : write ? "you write" : step.expectation === "read" ? "" : expects(step, model).toLowerCase();
 		const what = spin ? p.fg("warning", "writing…") : !ask ? "" : past && question ? question.state === "missed" ? p.fg("warning", `✗ ${ask}`) : p.fg("success", `✓ ${ask}`) : past && write ? p.fg("success", `✓ ${ask}`) : p.fg(now ? "text" : "muted", ask);
-		const held = [reads && `${reads} read`, codes && `${codes} code`].filter(Boolean).join(" · ");
+		const held = reads ? `${reads} read` : "";
 		const right = [held && p.fg("muted", held), what || (!held ? p.fg(now ? "text" : "muted", expects(step, model).toLowerCase()) : "")].filter(Boolean).join(p.fg("muted", " · "));
 		tile(c, sheet, [[`${glyph} ${now ? p.bold(p.fg("accent", name)) : p.fg(past ? "text" : "muted", name)}`, right]], { id: `lstep:${step.id}`, act: past || now ? () => nav.lesson(step.id) : undefined });
 	}

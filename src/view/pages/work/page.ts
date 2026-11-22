@@ -1,4 +1,5 @@
 /** Work library → task overview → full-width task conversation. */
+import type { Label } from "../../../core/work/status.ts";
 import { approved } from "../../../core/plans/plan.ts";
 import type { PlanRecord, WorkRecord } from "../../../core/storage/model.ts";
 import { blockState, currentOutcome, historyFor, nextStepsAfter } from "../../../core/work/history.ts";
@@ -29,7 +30,8 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	// Model-driven Work has Changes beside the conversation, not a duplicate action/shortcut.
 	const changes = !model && shell.reviewBatches(ctx.cwd).some((batch) => batch.slices.length || batch.saved?.files.length);
 	const review = model ? [] : reports.length ? ["Review changes"] : changes ? ["View changes"] : [];
-	if (busy) return [...(changes ? ["View changes"] : []), ...navigation];
+	if (busy && !canStartElsewhere(c)) return [...(changes ? ["View changes"] : []), ...navigation];
+	if (busy) return [...(task && !task.done && !progress?.started && entry.open && (!entry.onPlan || approved(task)) ? ["Start task"] : []), ...navigation];
 	if (task?.done) return [...review, "Reopen task", ...navigation];
 	if (entry.onPlan && task && !approved(task)) return ["View task plan", ...navigation];
 	const context = record.contexts[record.selectedContextId], plan = entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined;
@@ -50,12 +52,22 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 }
 /** Activity owns this status; it must not scroll away with the conversation. */
 export function workStatus(c: Ctx): string | undefined {
-	const { shell, ctx, s } = c, entry = subjectOf(c);
+	const { shell, ctx } = c, entry = subjectOf(c);
 	if (!entry || !ownsView(c) && !isPresentation(shell) || !workDetail(c)) return undefined;
-	const task = shell.selectedTask(ctx.cwd), work = shell.work(ctx.cwd), block = blockState(work, task?.id);
-	const waiting = entry.open && !work.progress[task?.id ?? WORK_TASK]?.started && !shell.page(ctx.cwd, "work").some((item) => item.kind === "said" || item.kind === "request");
-	const status = waiting ? "ready" : shell.label(ctx.cwd) ?? "not started";
-	return block && status !== "working" && status !== "done" ? block.resolved ? `${status} · blocker resolved` : "blocked" : status;
+	return shell.label(ctx.cwd);
+}
+/** Only Start gets an explicit interrupt choice. Browsing itself cannot change execution. */
+export function canStartElsewhere(c: Ctx) {
+	const shell = actualShell(c.shell), run = shell.runs.serving, target = c.s.browseTask;
+	return !!target && !foreignWork(c) && !!run?.open && shell.subject === target.workId && run.scope.workId === target.workId && target.id !== run.scope.task && !shell.queue.length && !shell.runs.pending.some((item) => item.open);
+}
+const stateMarks: Record<Label, [string, Status["tone"]]> = {
+	"Not started": ["○", "dim"], Next: ["▸", "accent"], Queued: ["◌", "muted"], Running: ["⠸", "workTeal"],
+	"Waiting for you": ["●", "controlFocus"], Interrupted: ["!", "error"], "Ready for review": ["◆", "selection"], Done: ["✓", "success"],
+};
+export function taskMark(label: Label, frame: number, reason = ""): Status {
+	const [glyph, tone] = stateMarks[label];
+	return { word: label + reason, tone, glyph: label === "Running" ? SPIN[frame % SPIN.length] : glyph };
 }
 export type TaskState = "done" | "current" | "open" | "locked";
 /** Use the same completion state for the overview, Finish button and confirmation. */
@@ -118,7 +130,7 @@ function taskOverview(c: Ctx, nav: Nav): Sheet {
 	// With nothing selected yet the cursor starts on the first task card (Enter only opens it; nothing is sent),
 	// or the topmost box below the heading when the route review hides the cards.
 	const top = sheet.rects.length, start = (out: Sheet) => { if (!c.s.sel.work) c.s.sel.work = (out.rects.find((rect) => rect.id.startsWith("work-task:")) ?? out.rects[top])?.id; return out; };
-	sheet.add([` ${p.fg("text", `${total ? Math.round(done / total * 100) : 0}% complete`)}  ${p.meter(done, total, 10)}  ${p.fg("muted", `${done} of ${total} tasks`)}`, ""]);
+	if (total) sheet.add([` ${p.meter(done, total, 10)}  ${p.fg("muted", `${done} of ${total} tasks`)}`, ""]);
 	const card = new Sheet(), inner = { ...c, w: w - 4 }, route = routeState(c);
 	const untouched = !states.some((item) => item.state === "done") && !Object.values(route?.record.contexts ?? {}).some((context) => context.progress !== "idle");
 	// Until the route is settled (worked out and accepted, or skipped) every task waits; the review itself lists them.
@@ -134,7 +146,12 @@ function taskOverview(c: Ctx, nav: Nav): Sheet {
 			...(next.learning && !next.begun ? wrap(p.fg("dim", "Teaching, practice and checks happen inside the task. Nothing is sent until you start."), inner.w - 2).map((line) => ` ${line}`) : []),
 			...(route?.stale ? wrap(p.fg("warning", "The Plan changed since your learning setup was accepted."), inner.w - 2).map((line) => ` ${line}`) : []), ""]);
 		if (!workBusy(c) && entry.open) chips(inner, card, [next.action], (label) => nav.work(label), { id: "next", keys: { [next.action]: next.begun ? "n" : "s" } });
-	} else card.add([` ${p.fg("success", total ? "All tasks are complete." : "No tasks yet.")}`, ...wrap(p.fg("muted", total ? "Finish the work from Manage Work, or reopen a task to keep going." : entry.onPlan ? "Add tasks in Plan first." : "Work out a small outline from your goal first."), inner.w - 2).map((line) => ` ${line}`)]);
+	} else {
+		const complete = total > 0 && done === total;
+		const title = complete ? "All tasks are complete." : total ? "No task is ready to start." : "No tasks yet.";
+		const hint = complete ? "Finish the work from Manage Work, or reopen a task to keep going." : total ? "Accept a task in the Plan first." : entry.onPlan ? "Add tasks in Plan first." : "Work out a small outline from your goal first.";
+		card.add([` ${p.fg(complete ? "success" : "muted", title)}`, ...wrap(p.fg("muted", hint), inner.w - 2).map((line) => ` ${line}`)]);
+	}
 	panel(c, sheet, next?.learning ? "Next · Learning" : "Next", card);
 	return start(taskList(c, sheet, nav, states));
 }
@@ -144,15 +161,9 @@ function taskList(c: Ctx, sheet: Sheet, nav: Nav, states: ReturnType<typeof task
 	if (!states.length) return overviewFooter(c, sheet, nav);
 	sheet.add([section(c, "Tasks")]);
 	cards(c, sheet, states.map(({ task, state }) => {
-		const running = [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === entry.id && run.scope.task === task.id && ["work", "guide", "feedback"].includes(run.purpose));
-		const queued = shell.queue.items.some((item) => item.task === task.id && ["work", "guide", "feedback"].includes(shell.purposeFor(ctx.cwd, item.home)));
-		const status: Status = state === "done" ? { glyph: "✓", word: "done", tone: "success" }
-			: entry.onPlan && !approved(task) ? { glyph: "○", word: "needs approval in Plan", tone: "warning" }
-			: running ? { glyph: SPIN[c.s.frame % 10], word: "working", tone: "warning" }
-			: queued ? { glyph: "⏳", word: "queued", tone: "warning" }
-			: state === "current" ? { glyph: "▶", word: shell.label(ctx.cwd, task) ?? "next", tone: "accent" }
-			: state === "locked" ? { glyph: "○", word: waiting ? "after learning setup" : "later", tone: "dim" }
-			: { glyph: "○", word: shell.label(ctx.cwd, task) ?? "not started", tone: "muted" };
+		const gate = entry.onPlan && !approved(task) ? " · needs Accept in the Plan" : waiting ? " · after learning setup" : state === "locked" ? " · after earlier tasks" : "";
+		const label = shell.label(ctx.cwd, task, state === "current" && !gate) ?? "Not started";
+		const status = taskMark(label, c.s.frame, label === "Not started" ? gate : "");
 		const act = state === "locked" ? () => preview(c, nav, task, waiting) : () => nav.workTask(task.id);
 		const focus = focusOf(c, task.id), text = focus?.focus === "learn" && focus.targets.length ? writes(focus.targets) : focus?.focus === "build" ? `Build · ${task.text}` : task.text;
 		return { id: `work-task:${task.id}`, title: `${task.id}  ${task.name}`, status, text, act, muted: state === "locked", current: state === "current" };
@@ -246,7 +257,7 @@ function workStep(c: Ctx, nav: Nav): Step {
 	const allowed = workActions(c), actions = workActions(c, false).filter((label) => label !== "Choose task" && label !== "View plan");
 	const review = (label: string) => label === "Review changes" || label === "View changes";
 	const labels = [...actions.filter((label) => !review(label)), ...actions.filter(review)];
-	const waiting = workStatus(c) === "ready", busy = workBusy(c), has = (label: string) => allowed.includes(label);
+	const waiting = workStatus(c) === "Not started", busy = workBusy(c), has = (label: string) => allowed.includes(label);
 	const text = has("Resume work") ? "Choose Resume work before sending another prompt."
 		: has("Reopen work") ? "Choose Reopen work if you want to make more changes."
 		: has("View task plan") ? "Open View task plan and Accept its outline and brief before starting."

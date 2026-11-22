@@ -39,6 +39,6 @@ export function localDelta(before: WorkView, next: Work, attribution?: CodeAttri
 	});
 	const progress = next.progress[key], oldProgress = before.progress[key];
 	return { ...(history.length ? { history } : {}), ...(cards.length ? { cards } : {}), ...(evidence.length ? { evidence } : {}), ...(path ? { path } : {}),
-		...(!isDeepStrictEqual(progress, oldProgress) ? { progress: progress?.outcome === "ready" ? "handed-back" : progress?.started ? "active" : "idle" } : {}),
+		...(!isDeepStrictEqual(progress, oldProgress) ? { progress: progress?.outcome === "ready" ? "handed-back" : progress?.outcome === "interrupted" ? "interrupted" : progress?.started ? "active" : "idle" } : {}),
 		...(!isDeepStrictEqual(next.tracked, before.tracked) ? { tracked: next.tracked } : {}) };
 }

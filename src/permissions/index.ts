@@ -235,7 +235,7 @@ export class Permissions {
           why: this.why(ctx), input, checks: analysis.checks, parts: analysis.parts, proposal, trusted: ctx.isProjectTrusted(), count: () => this.waiting.length,
           destinations: { global: config.path("global"), project: config.path("project") }, issues: config.issues, options: config.merged };
         let deniedReason: string | undefined;
-        const answer = await this.enqueue(request, signal, async () => {
+        const decide = () => this.enqueue(request, signal, async () => {
           signal.throwIfAborted();
           if (proposal) verifyProposal(proposal);
           let close: (() => Promise<void>) | undefined;
@@ -286,6 +286,7 @@ export class Permissions {
           } else this.record(request, "yes");
           return answer;
         });
+        const answer = run ? await run.waitForInput(decide, this.changed) : await decide();
         signal.throwIfAborted();
         if (answer.kind === "timeout") return blocked("Nobody answered the permission prompt before it timed out.", true);
         if (answer.kind === "no" || answer.kind === "reason") return blocked(deniedReason?.trim() ? `The user declined: ${deniedReason.trim().replace(/\s+/g, " ")}` : "The user declined this operation.");

@@ -15,6 +15,8 @@ const file = Type.Object({ path, before: Type.Optional(Type.Union([Type.String()
 }, strict);
 export const savedReviewSchema = Type.Object({ id: uuid, contextId: uuid, request, partial: Type.Boolean(),
 	reportId: Type.Optional(uuid), files: Type.Array(file), recorded: Type.Array(path, { uniqueItems: true }),
+	// Disclose incomplete coverage without storing external names or snapshots.
+	omittedFiles: Type.Optional(Type.Boolean()),
 	approved: Type.Optional(Type.Array(Type.String({ pattern: "^[0-9a-f]{64}$" }), { uniqueItems: true })),
 }, strict);
 export type SavedReview = Static<typeof savedReviewSchema>;

@@ -94,15 +94,15 @@ export const changes = (slice: Slice) => [...slice.after].map(([target, after]) 
 /** Review evidence keeps request ownership. Only contiguous model versions merge; a developer's intervening edit is never
  * folded into the model's diff. These records are evidence, never write grants. */
 export type ReviewSlice = { request: number; slice: Slice; partial?: boolean };
-export function reviewChanges(slices: ReviewSlice[]) {
-	const files: (ReturnType<typeof changes>[number] & { target: string; requests: number[]; reviewed: boolean })[] = [];
+export function recordedChanges(slices: ReviewSlice[]) {
+	const files: (Omit<ReturnType<typeof changes>[number], "changedSince"> & { target: string; requests: number[]; reviewed: boolean })[] = [];
 	const latest = new Map<string, typeof files[number]>();
 	for (const { request, slice } of slices) for (const [target, after] of slice.after) {
 		const before = slice.before.get(target) ?? null;
 		if (before === after) continue;
 		const previous = latest.get(target);
 		const file = previous && previous.after === before ? previous
-			: { target, path: slice.targets.get(target)!, before, after, span: null, changedSince: false, requests: [], reviewed: true };
+			: { target, path: slice.targets.get(target)!, before, after, span: null, requests: [], reviewed: true };
 		if (file !== previous) files.push(file);
 		file.reviewed &&= slice.reviewed?.get(target) === true;
 		file.after = after;
@@ -110,8 +110,12 @@ export function reviewChanges(slices: ReviewSlice[]) {
 		file.span = changedSpan(file.before, after) ?? null;
 		latest.set(target, file);
 	}
-	for (const file of files) file.changedSince = snapshot(file.target).text !== file.after;
 	return files.filter((file) => file.before !== file.after);
+}
+
+/** For callers comparing with the live files. Project reviews select their eligible records first. */
+export function reviewChanges(slices: ReviewSlice[]) {
+	return recordedChanges(slices).map((file) => ({ ...file, changedSince: snapshot(file.target).text !== file.after }));
 }
 
 /** Where cards on this slice's work may go: the changed span of each file the model changed, by real path. */

@@ -13,7 +13,7 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	const plans = all.filter((item) => item.kind === "plan"), work = all.filter((item) => item.kind === "work");
 	sheet.add([` ${p.bold(p.fg("pageHeading", "Home"))}`, ""]);
 	const doors = [
-		{ place: "plan" as const, title: "Plan", item: plans.find((item) => item.id === owner?.planId), items: plans },
+		{ place: "plan" as const, title: "Plan", item: owner?.kind === "plan" ? owner : undefined, items: plans },
 		{ place: "work" as const, title: "Work", item: owner?.kind === "work" ? owner : undefined, items: work },
 	];
 	const cols = w >= 64 ? 2 : 1, ws = widths(w - 1, cols), xs = lefts(ws);

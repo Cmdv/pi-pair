@@ -5,7 +5,8 @@ import { unreadKey, unreadPlace } from "../src/app/requests/routing.ts";
 import { painter } from "../src/view/theme/paint.ts";
 import { harness } from "./fixtures/shell.ts";
 import { call, draft, KEY, learning, prepare, until } from "./fixtures/learning.ts";
-import { acknowledgeReply, replyHome } from "../src/view/shell/unread.ts";
+import { acknowledgeReply, atQuestion, pendingDestination, replyHome } from "../src/view/shell/unread.ts";
+import type { State } from "../src/view/shell/state.ts";
 
 test("unread identities distinguish subjects, contexts and cards but not their display labels", () => {
 	const home = { key: "work", subject: "A", contextId: "task-1", card: "card-1" };
@@ -20,7 +21,8 @@ test("unread identities distinguish subjects, contexts and cards but not their d
 	for (const key of ["work", "learn", "route", "plan", "task:1"]) {
 		const work = ["work", "learn", "route"].includes(key), scope = work ? { subject: "A", workId: "A", contextId: "task-1" } : { subject: "plan-A", planId: "plan-A" };
 		const target = { key, place: (work ? "work" : "plan") as "work" | "plan", label: "Action" };
-		assert.equal(unreadKey(replyHome({ home: target, scope })), unreadKey({ key: key === "route" ? "work" : key, subject: scope.subject, contextId: scope.contextId }));
+		assert.equal(unreadKey(replyHome({ home: target, scope })), unreadKey({ key, subject: scope.subject, contextId: scope.contextId }));
+		if (key === "route") assert.ok(unreadPlace(new Set([unreadKey(replyHome({ home: target, scope }))]), "work"));
 		assert.equal(unreadKey(replyHome({ home: { ...target, ...scope }, scope })), unreadKey(replyHome({ home: target, scope })), "typed and action requests use the same identity");
 	}
 	for (const field of ["card", "workCard"] as const) assert.equal(replyHome({ home: { key: "learn", place: "learn", label: "Card" }, scope: { subject: "A", contextId: "task-1", [field]: "card-1" } }).card, "card-1");
@@ -31,6 +33,17 @@ test("unread identities distinguish subjects, contexts and cards but not their d
 	assert.equal(unread.has(unreadKey(home)), false);
 	assert.equal(unread.has(unreadKey({ ...home, key: "learn" })), false);
 	assert.deepEqual([...unread], keys.slice(1), "shared channels acknowledge neither another Work, context nor card");
+});
+
+test("deleted destinations are no longer pending; a foreign preview cannot consume a local question", async (t) => {
+	const h = await harness(t), snapshot = h.snapshot();
+	const target = { subject: h.planId, place: "task" as const, key: "task:1", label: "First" };
+	assert.equal(pendingDestination(snapshot, target), true);
+	assert.equal(pendingDestination(snapshot, { ...target, key: "task:999" }), false);
+	assert.equal(pendingDestination(snapshot, { ...target, subject: "deleted" }), false);
+	const local = { place: "task" } as State;
+	assert.equal(atQuestion(local, target, target), true);
+	assert.equal(atQuestion({ ...local, previewProject: { projectId: "other", entryId: h.planId, kind: "plan" } }, target, target), false);
 });
 
 test("opening a different Work or an overview cannot consume the owner's unread reply", async (t) => {

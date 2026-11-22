@@ -38,7 +38,7 @@ export const unreadKey = (home: Pick<Home, "key" | "subject" | "contextId" | "ca
 /** Highlight the parent tab too: Plan for task replies, Work for Learning replies. */
 export const unreadPlace = (unread: ReadonlySet<string>, place: Place) => [...unread].some((key) => {
 	const page = key.split("\0", 1)[0];
-	return page === place || place === "plan" && page.startsWith("task:") || place === "work" && page === "learn";
+	return page === place || place === "plan" && page.startsWith("task:") || place === "work" && (page === "learn" || page === "route");
 });
 
 /** Requests waiting for the model while it works: each keeps its own home, and they run in turn. */

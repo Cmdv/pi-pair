@@ -1,4 +1,5 @@
 /** Isolated, read-only presentation of a saved project. Nothing here can select a runtime subject. */
+import { workStateWord } from "../../../core/work/status.ts";
 import { globalProjects, projectPresentation } from "../../../app/workspace/queries.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
 import { Sheet, chips, section } from "../../components/sheet.ts";
@@ -28,7 +29,7 @@ export function projectPreview(c: Ctx, nav: Nav): Sheet {
 		}
 	} else {
 		const work = data.works[preview.entryId];
-		sheet.add([` ${p.fg("muted", `${work.status} · ${work.profile.learning.enabled ? "Learning on" : "Learning off"}`)}`, "", section(c, "Conversation")]);
+		sheet.add([` ${p.fg("muted", `${workStateWord(work.status)} · ${work.profile.learning.enabled ? "Learning on" : "Learning off"}`)}`, "", section(c, "Conversation")]);
 		for (const message of work.history) sheet.add(["", ` ${p.bold(p.fg(message.who === "You" ? "accent" : "text", message.who))}`, ...text(message.text)]);
 		if (!work.history.length) sheet.add([`  ${p.fg("dim", "No saved conversation.")}`]);
 	}
