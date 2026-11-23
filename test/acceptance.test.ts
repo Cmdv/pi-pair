@@ -93,12 +93,10 @@ for (const dirty of [false, true]) test(`closed shared append across an editor w
 	assert.deepEqual(h.errors, []);
 });
 
-test("detaching and deleting a linked Work preserve canonical acceptance and sibling history/provenance", async (t) => {
+test("deleting a linked Work preserves canonical acceptance and sibling history/provenance", async (t) => {
 	const e = await navigation(t), { h } = e, before = h.snapshot(), beta = before.works[e.beta], plan = structuredClone(h.plan());
-	await h.edit((s) => s.detachWork({ workId: beta.id, revision: beta.revision }, { planId: h.planId, revision: h.plan().revision }));
-	const detached = h.snapshot().works[beta.id]; assert.equal(detached.planId, undefined); assert.deepEqual(detached.history, beta.history); assert.deepEqual(detached.sessionProvenance, beta.sessionProvenance);
-	assert.ok(Object.values(detached.contexts).some((context) => context.binding.kind === "historical-task"));
-	await h.edit((s) => s.deleteWork({ workId: beta.id, revision: detached.revision }));
+	await h.edit((s) => s.deleteWork({ workId: beta.id, revision: beta.revision }));
+	assert.equal(h.snapshot().works[beta.id], undefined);
 	assert.deepEqual(h.plan(), plan); assert.deepEqual(h.record(), before.works[h.workId]); assert.ok(h.snapshot().works[e.finished]);
 	await assert.rejects(h.edit((s) => s.deletePlan({ planId: h.planId, revision: h.plan().revision })), /linked/i);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);

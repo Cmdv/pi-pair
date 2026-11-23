@@ -14,11 +14,9 @@ export type RequestBinding = {
 };
 export function eligibility(work: Pick<WorkRecord, "status" | "profile" | "planId" | "outline">, context: LocalContext, plan: PlanRecord | undefined, operation: Operation): string | undefined {
 	if (operation === "progress" || operation === "append") return;
-	if (work.status === "paused") return "Resume Work explicitly before continuing.";
 	if (operation === "teach" || operation === "assess") return work.profile.learning.enabled ? undefined : "Turn Learning On before starting teaching or assessment.";
 	if (operation === "feedback") return;
 	if (work.status !== "open") return "Delivery is finished. Reopen Work before further implementation; learning can continue separately.";
-	if (context.binding.kind === "historical-task") return "Detached historical tasks support learning, not implementation. Choose a live context and make a fresh request.";
 	if (work.planId && !plan) return "Broken live Plan reference; normal execution is blocked.";
 	if (context.binding.kind === "plan-task") {
 		const task = plan?.tasks.find((task) => task.id === (context.binding.kind === "plan-task" ? context.binding.taskId : ""));

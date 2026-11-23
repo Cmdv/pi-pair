@@ -82,11 +82,11 @@ test("collections derive current badges, canonical totals and all-status link co
 	const e = await navigation(t), { h } = e, all = entries(h.cwd), plan = e.entry(h.planId);
 	assert.equal(plan.taskTotal, 2); assert.equal(plan.acceptedTotal, 0); assert.equal(plan.linkedCount, 3);
 	assert.equal(learningBadge(e.entry(e.beta)), "Learning"); assert.equal(learningBadge(e.entry(e.solo)), "Learning");
-	assert.equal(learningBadge(e.entry(e.paused)), "Learning off"); assert.equal(learningBadge(e.entry(h.workId)), "");
+	assert.equal(learningBadge(e.entry(e.study)), "Learning off"); assert.equal(learningBadge(e.entry(h.workId)), "");
 	assert.equal(all.filter((item) => item.kind === "plan").length, 2); assert.equal(all.filter((item) => item.kind === "work").length, 5);
-	assert.equal(e.entry(e.beta).open, false); assert.equal(e.entry(e.finished).open, false); assert.equal(e.entry(e.paused).open, true);
+	assert.equal(e.entry(e.beta).open, false); assert.equal(e.entry(e.finished).open, false); assert.equal(e.entry(e.study).open, true);
 	e.list("work"); assert.match(h.text(), /Status:\s+\[ All\s+▾ \][\s\S]*Learning:\s+\[ Any\s+▾ \]/);
-	assert.match(h.text(), /Sketch alpha[^\n]*Plan: Shimmer plugin[^\n]*This session/); assert.match(h.text(), /Paused study[^\n]*Interrupted\s+Learning off/);
+	assert.match(h.text(), /Sketch alpha[^\n]*Plan: Shimmer plugin[^\n]*This session/); assert.match(h.text(), /Study Work[^\n]*open\s+Learning off/);
 	assert.doesNotMatch(h.text(), /plan·work|plan·lesson|Lessons|Profile|Model drives|You drive|\bpaused\b/);
 	e.search("Sketch beta"); assert.match(h.text(), /Sketch beta[^\n]*Learning[^\n]*Plan: Shimmer plugin/); assert.doesNotMatch(h.text(), /Guided walkthrough|Help level/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -96,11 +96,11 @@ test("lifecycle and optional Learning filters combine, including saved-path Off 
 	const e = await navigation(t), { h } = e; e.list("work");
 	const choose = (control: string, option: string) => { h.click(control); h.draw(); h.click(option, true); h.draw(); };
 	choose("All", "Open");
-	assert.match(h.text(), /Status:\s+.*\[ Open\s+▾ \]/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Paused study/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch beta|Finished work/);
-	choose("[ Open", "Finished"); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Standalone/);
+	assert.match(h.text(), /Status:\s+.*\[ Open\s+▾ \]/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Study Work/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch beta|Finished work/);
+	choose("[ Open", "Finished"); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch alpha|Study Work|Standalone/);
 	choose("Any", "On"); assert.match(h.text(), /Sketch beta/); assert.doesNotMatch(h.text(), /Finished work/);
-	choose("[ Finished", "All"); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch alpha|Paused study|Finished work/);
-	choose("[ On", "Off"); assert.match(h.text(), /Paused study/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch beta|Standalone/);
+	choose("[ Finished", "All"); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Standalone/); assert.doesNotMatch(h.text(), /Sketch alpha|Study Work|Finished work/);
+	choose("[ On", "Off"); assert.match(h.text(), /Study Work/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Finished work/); assert.doesNotMatch(h.text(), /Sketch beta|Standalone/);
 	const beta = h.snapshot().works[e.beta];
 	await h.edit((s) => s.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: true, approach: "checked" } } }));
 	h.text(); assert.doesNotMatch(h.text(), /Sketch alpha/); choose("[ Off", "Any"); assert.match(h.text(), /Sketch alpha/);
@@ -168,10 +168,10 @@ test("removing a focused row refreshes focus without activating the newly substi
 	h.key(KEY.esc); h.text(); h.key(KEY.down); h.key(KEY.up); assert.equal(h.state.contracts.length, 0); assert.equal(h.record().id, h.workId); assert.deepEqual(h.errors, []);
 });
 
-test("finished and detached refreshes retain independent record identity and current relationships", async (t) => {
+test("finished refreshes retain independent record identity and current relationships", async (t) => {
 	const e = await navigation(t), { h } = e, beta = h.snapshot().works[e.beta];
-	await h.edit((s) => s.detachWork({ workId: e.beta, revision: beta.revision }, { planId: h.planId, revision: h.plan().revision }));
-	assert.equal(e.entry(e.beta).planId, undefined); assert.equal(e.entry(h.planId).linkedCount, 2);
+	await h.edit((s) => s.updateWork({ workId: e.beta, revision: beta.revision }, { title: "Sketch beta refreshed" }));
+	assert.equal(e.entry(e.beta).planId, h.planId); assert.equal(e.entry(h.planId).linkedCount, 3);
 	e.list("work"); e.search("Sketch beta"); assert.match(h.text(), /Sketch beta/); const first = h.session.sessionManager.getSessionId(); h.key(KEY.enter);
 	await h.turn(); assert.equal(h.session.sessionManager.getSessionId(), first);
 	assert.match(h.text(), /Sketch beta/); assert.equal(h.snapshot().works[e.beta].id, beta.id); assert.deepEqual(h.record().evidence, {}); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);

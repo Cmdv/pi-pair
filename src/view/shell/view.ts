@@ -234,7 +234,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function ready(focusPrompt = false) {
 		s.workTask = undefined; s.listing.work = false; go("work"); toPrompt(focusPrompt); enterAfter = Date.now() + 500;
-		const next = nextUp(c()); s.sel.work = next ? `next:${next.action}` : undefined; // Enter does the next thing once the guard passes.
+		const next = nextUp(c()); s.sel.work = next?.action ? `next:${next.action}` : undefined; // Enter does the next thing once the guard passes.
 	}
 	/** Opening the task list starts on its topmost box; coming Back from a task lands on that task's card. */
 	function workOverview(back = false) {
@@ -373,11 +373,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		};
 		const blockers = item.kind === "plan" ? Object.values(store.snapshot(cwd)?.works ?? {}).filter((work) => work.planId === item.id) : [];
 		if (blockers.length) {
-			askModal({ kind: "choice", title: `Cannot delete ${store.displayTitle(item)}`, text: `Detach every linked Work explicitly before deleting this Plan:\n${blockers.map((work) => `${work.title} (${workStateWord(work.status)}, ${work.id})`).join("\n")}\nNo Plan, Work, source files or Pi sessions were changed.`, options: [["Back", () => {}]] }); return;
+			askModal({ kind: "choice", title: `Cannot delete ${store.displayTitle(item)}`, text: `This Plan can't be deleted while these Works are linked:\n${blockers.map((work) => `- ${work.title}`).join("\n")}\nDelete those Works separately first. Nothing was changed.`, options: [["Back", () => {}]] }); return;
 		}
 		idle();
 		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
-			text: item.kind === "plan" ? "Delete this canonical Plan only. Deletion is blocked while ANY Work remains linked; detach each explicitly first. Source files, native Pi conversations, detached historical evidence and global memory are kept." : "Delete only this Work and its own local history, cards and evidence. The Plan and sibling Work are not changed. Source files, native Pi conversations and global memory are kept. This cannot be undone.",
+			text: item.kind === "plan" ? "Delete this Plan and its Pair conversation. A Plan with linked Works can't be deleted. Source files, Pi conversations and global learning memory are kept. This cannot be undone." : "Delete this Work and all of its Pair-owned data: conversations, task progress, learning paths, cards, evidence and saved change snapshots. The Plan and other Works are not changed. Source files, Pi conversations and global learning memory are kept. This cannot be undone.",
 			options: [["Delete", async () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The session changed. Choose the item again before deleting it.");
 				idle();
@@ -715,7 +715,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		return answer(ids, at);
 	}
 	const { reviews, review, refreshChanges, closeChanges } = createReviewActions(actionHost);
-	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async stopWork(id) {
+	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
 		if (shell.subject !== id) throw new Error("You can only leave this session’s current item.");
 		await shell.retarget(ctx!);
 		closeChanges(); s = fresh(); go("home"); sync(ctx!);
@@ -906,16 +906,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 			if (ownsView(c()) || ["View plan", "View task plan"].includes(action) || s.place === "plan" && showsItem(c()) && subjectOf(c())?.kind === "plan") return work(action);
 			if (action === "Choose task") return workOverview();
-			if (action === "More" || action === "Write first prompt") return toPrompt(true);
+			if (action === "Write first prompt") return toPrompt(true);
 			const item = subjectOf(c());
 			if (item?.kind !== "work") throw new Error("Choose a Work first.");
-			if (action === "Continue task") {
-				if (s.place === "learn" || s.place === "work" && s.workTask) return;
-				const next = nextUp(presentWork(c())); if (!next) throw new Error("Every task is done; reopen one to keep going.");
-				return openWorkTask(next.task.id);
-			}
 			if (foreignWork(c())) return openForeignWork(item);
-			if (["Set up learning", "Ask again", "Start task", "Start learning", "Continue", "Start", "Check my changes"].includes(action)) return openItem(item, { action: { kind: "work", label: action } });
+			if (["Set up learning", "Ask again", "Start task", "Start learning", "Check my changes"].includes(action)) return openItem(item, { action: { kind: "work", label: action } });
 			return work(action);
 		}); },
 		learningAction(action) { run(() => {

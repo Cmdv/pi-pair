@@ -74,12 +74,14 @@ export function nextStepsAfter(work: Work, task: string | undefined, id: string,
 	return steps?.length && currentOutcome(work, task, id) ? steps : undefined;
 }
 
-/** Acknowledgement is history, not a permission or an executable request. */
-export const blockResolutionId = (reportId: string) => `block-resolved:${reportId}`;
-export function blockState(work: Work, task?: string): { report: HistoryEntry; resolved: boolean } | undefined {
-	const history = historyFor(work, "work", task), report = history.findLast((entry) => entry.kind === "message" && entry.who === "Model" && !entry.workCard && entry.report);
+/** A blocked report warns until the next prompt, not until a separate acknowledgement.
+ * Keep the report as history; following up neither resolves the obstacle nor grants authority. */
+export function activeBlock(work: Work, task?: string): HistoryEntry | undefined {
+	const history = historyFor(work, "work", task), at = history.findLastIndex((entry) => entry.kind === "message" && entry.who === "Model" && !entry.workCard && entry.report);
+	const report = history[at];
 	if (report?.report?.status !== "blocked") return;
-	return { report, resolved: history.some((entry) => entry.id === blockResolutionId(report.id) && entry.who === "You" && entry.action) };
+	if (history.slice(at + 1).some((entry) => entry.who === "You" && !entry.action && !entry.workCard && !entry.probe)) return;
+	return report;
 }
 
 /** Removing a thread does not remove the surrounding, unrelated discussion. */

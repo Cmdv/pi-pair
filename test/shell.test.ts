@@ -202,16 +202,16 @@ test("changing another task asks before the write, even if the sibling is not ac
 test("an owned shared Plan revises one task for every linked Work without revising sibling approvals or delivery", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	await h.edit(async (storage) => {
-		for (const title of ["Active delivery", "Paused delivery", "Finished delivery"]) {
+		for (const title of ["Active delivery", "Other open delivery", "Finished delivery"]) {
 			const linked = (await storage.createWork({ title, plan: planToken(storage.inspect()!.plans[h.planId]) })).value;
-			if (title !== "Active delivery") await storage.updateWork({ workId: linked.id, revision: linked.revision }, { status: title === "Paused delivery" ? "paused" : "finished" });
+			if (title === "Finished delivery") await storage.updateWork({ workId: linked.id, revision: linked.revision }, { status: "finished" });
 		}
 	});
 	const original = h.plan(), works = structuredClone(h.snapshot().works), sibling = structuredClone(findTask(original, "2")!);
 	h.click("1  First"); assert.match(h.text(), /Plans › Flow › Task 1/);
 	await h.say("Refine the first shared task", [call("shared-revision", "pair_plan_write", { kind: "task", id: "1", text: "A refined first outcome." })]);
 	assert.equal(h.result("shared-revision").isError, false);
-	for (const title of ["Active delivery", "Paused delivery", "Finished delivery"]) assert.match(textOf(h.result("shared-revision")), new RegExp(title));
+	for (const title of ["Active delivery", "Other open delivery", "Finished delivery"]) assert.match(textOf(h.result("shared-revision")), new RegExp(title));
 	assert.match(textOf(h.result("shared-revision")), /Stale Work requests have been stopped/);
 	assert.equal(h.plan().tasks[0].approved, original.tasks[0].approved); assert.equal(approved(h.plan().tasks[0]), false);
 	assert.deepEqual(findTask(h.plan(), "2"), sibling); assert.deepEqual(h.snapshot().works, works);

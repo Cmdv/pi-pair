@@ -40,11 +40,13 @@ test("opening and selecting linked tasks is passive; only a deliberate request p
 	const saved = h.snapshot(), file = h.session.sessionFile, messages = [...h.session.messages]; h.state.editorText = "Keep my unsent draft";
 	h.click("Manage Work");
 	assert.ok(h.draw().map(stripTerminalSequences).some((line) => line.includes("Leave") && line.includes("Finish…") && line.includes("Delete…")), "primary actions share a row");
-	assert.match(h.text(), /▏ Leave\s+Finish…\s+Delete…\s+Cancel/); assert.doesNotMatch(h.text(), /Detach Plan|Pause work/);
+	assert.match(h.text(), /▏ Leave\s+Finish…\s+Delete…\s+Cancel/); assert.doesNotMatch(h.text(), /Detach|Pause work|Resume work|Stop work/);
+	assert.match(h.text().replace(/[│\s]+/g, " "), /Leave Work takes you Home\. This Work stays saved and open\./);
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	h.key(KEY.enter); await h.turn();
 	const owner = () => { const entry = h.session.sessionManager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "pi-pair").at(-1); return entry?.type === "custom" ? entry.data as { subject?: string } | undefined : undefined; };
 	assert.equal(owner()?.subject, undefined, "Enter on Leave clears the real session owner");
+	assert.match(h.text(), /Home/); assert.equal(h.record().status, "open");
 	assert.ok(!h.session.sessionManager.getSessionName(), "Leave clears Pair's Pi name");
 	assert.deepEqual(h.snapshot(), saved, "leaving does not pause, finish or rewrite any Work or Plan");
 	assert.equal(h.session.sessionFile, file); assert.deepEqual(h.session.messages, messages); assert.equal(h.state.editorText, "Keep my unsent draft");
@@ -91,23 +93,22 @@ for (const choice of ["keep", "escape", "close"] as const) test(`Finish work off
 	assert.equal(h.plan().tasks.some((task) => task.done), false); assert.deepEqual(h.errors, []);
 });
 
-test("finishing Work can close chosen active and paused siblings without changing other links or canonical delivery", async (t) => {
+test("finishing Work can close chosen open siblings without changing other links or canonical delivery", async (t) => {
 	const h = await harness(t, { overview: true });
-	const [active, paused, finished, left] = await h.edit(async (storage) => {
+	const [active, other, finished, left] = await h.edit(async (storage) => {
 		const add = async (title: string) => (await storage.createWork({ title, plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value;
-		const a = await add("Active sibling"), b = await add("Paused sibling"), c = await add("Finished sibling"), d = await add("Unselected sibling");
-		await storage.updateWork({ workId: b.id, revision: b.revision }, { status: "paused" });
+		const a = await add("Active sibling"), b = await add("Other open sibling"), c = await add("Finished sibling"), d = await add("Unselected sibling");
 		await storage.updateWork({ workId: c.id, revision: c.revision }, { status: "finished" });
 		return [a, b, c, d];
 	});
 	const original = h.snapshot().works[left.id]; h.click("Manage Work"); await h.pick("Finish…"); h.key(KEY.enter); await h.turn();
-	await h.pick("Finish Active sibling"); await h.pick("Finish Paused sibling"); await h.pick("Finish selected Works…");
+	await h.pick("Finish Active sibling"); await h.pick("Finish Other open sibling"); await h.pick("Finish selected Works…");
 	const text = h.text().replace(/[│\s]+/g, " ");
-	for (const title of ["Delivery A", "Active sibling", "Paused sibling", "Finished sibling", "Unselected sibling"]) assert.match(text, new RegExp(title));
-	assert.match(text, /Active sibling \(open · active/); assert.match(text, /Paused sibling \(Interrupted/); assert.match(text, /Finished sibling \(finished/); assert.match(text, /Unselected sibling.*leave unchanged/);
-	assert.match(text, /Active sibling: First and Second aren't done/); assert.match(text, /Paused sibling: First and Second aren't done/);
+	for (const title of ["Delivery A", "Active sibling", "Other open sibling", "Finished sibling", "Unselected sibling"]) assert.match(text, new RegExp(title));
+	assert.match(text, /Active sibling \(open · active/); assert.match(text, /Other open sibling \(open · active/); assert.match(text, /Finished sibling \(finished/); assert.match(text, /Unselected sibling.*leave unchanged/);
+	assert.match(text, /Active sibling: First and Second aren't done/); assert.match(text, /Other open sibling: First and Second aren't done/);
 	assert.equal(h.snapshot().works[active.id].status, "open"); h.key(KEY.enter); await h.turn();
-	assert.equal(h.snapshot().works[active.id].status, "finished"); assert.equal(h.snapshot().works[paused.id].status, "finished");
+	assert.equal(h.snapshot().works[active.id].status, "finished"); assert.equal(h.snapshot().works[other.id].status, "finished");
 	assert.deepEqual(h.snapshot().works[finished.id].status, "finished"); assert.deepEqual(h.snapshot().works[left.id], original);
 	assert.equal(!!h.plan().closed, false); assert.ok(h.plan().tasks.every((task) => !task.done)); assert.equal(h.state.contracts.length, 0);
 });

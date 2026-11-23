@@ -14,7 +14,7 @@ export const contextTask = (context: LocalContext) => context.binding.kind === "
 export function goalOf(record: WorkRecord, context: LocalContext, plan?: PlanRecord): string {
 	const goals = record.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text).join("; ");
 	if (goals || record.intent) return goals || record.intent!;
-	const binding = context.binding, task = binding.kind === "plan-task" ? plan?.tasks.find((item) => item.id === binding.taskId)?.name : binding.kind === "work-task" ? record.outline?.find((item) => item.id === binding.taskId)?.name : binding.kind === "historical-task" ? binding.taskTitle : undefined;
+	const binding = context.binding, task = binding.kind === "plan-task" ? plan?.tasks.find((item) => item.id === binding.taskId)?.name : binding.kind === "work-task" ? record.outline?.find((item) => item.id === binding.taskId)?.name : undefined;
 	return [task, plan?.goal].filter(Boolean).join(" · ") || record.title;
 }
 export function taskProgressOf(progress: LocalContext["progress"] = "idle"): Progress {

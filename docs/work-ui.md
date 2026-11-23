@@ -11,16 +11,15 @@ Home offers **Plans** and **Work**. Work collections group Open and Finished;
 Plans retain Open and Closed. Plans show canonical task/accepted totals once and
 the number of linked Works, including finished siblings. Each Work collection row
 uses one line for its title, learning badge and **Plan: <title>** or **No plan**.
-Open/Finished appears only in section headings; paused Work keeps a **Paused**
-label. Long titles and secondary details truncate before **This session** does.
+Work lifecycle is open or finished. Saved paused Works load as open without
+restoring an executing request. Long titles and secondary details truncate before **This session** does.
 Search follows current titles and relationships, not technical identity prefixes.
 Rows retain UUID-based focus. On Home each
 group's rows sit two columns in from its heading, a blank line parts the groups,
 and dates end where the heading's rule ends.
 
 **All / Open / Finished** filters reuse Options' labelled, underlined setting
-rows, with counts; paused Work belongs to Open. The secondary **Learning: Any /
-On / Off** filter uses the saved Learning switch and combines with lifecycle and
+rows, with counts. The secondary **Learning: Any / On / Off** filter uses the saved Learning switch and combines with lifecycle and
 text search. Up/Down moves between filter rows and results; Left/Right moves
 between choices, even when wrapped; Enter applies. The selected choice has a blue
 check/underline and keyboard focus an amber underline. Moving focus alone changes
@@ -341,7 +340,7 @@ The local viewer caches diff text and wrapped, coloured rows for the open snapsh
 width and theme. Large comparisons use a clearly labelled, exact full-file replacement
 rather than an expensive minimal-diff search; neither side is truncated. Sidebar
 paints reuse frozen review data and share one fresh workspace read per synchronous
-UI pass. Opening a review and Continue still validate current evidence independently;
+UI pass. Opening a review and making a fresh request still validate current evidence independently;
 these presentation caches never grant permission or reuse mutation authority.
 
 Cards includes a compact explanation: notes and guidance on your code. Its divider
@@ -370,17 +369,14 @@ New comparisons without matching evidence remain unreviewed. Opening a file neve
 marks it reviewed. Neither route accepts a task, applies changes, commits code or
 grants permission to another write.
 
-Linked task conversations retain **Continue**; standalone Work omits it and offers
-**More** before **Finish work** after implementation is handed back. **More** focuses
-the prompt, keeping any unsent draft; it sends nothing and does not finish Work.
-You can write a follow-up there instead of sending a generic Continue request.
+Follow-ups use Pi's native prompt. There are no generic **Continue**, **More** or
+overview **Continue task** buttons; **Start task** stays explicit. Review snapshots
+remain available, but neither review marks nor a blocker acknowledgement gate a
+follow-up. You can ask about progress in the conversation.
 
-**Continue** warns when any file in the latest handback has unreviewed comparisons,
-or its snapshot coverage is unknown. Choose **Review changes**, **Continue anyway**,
-or **Cancel**. This is a soft warning, not an acceptance gate; overriding it does
-not mark files reviewed. A known handback with no file changes needs no warning.
-The former **Check progress** button (a new read-only model request) is removed;
-you can still ask the model to inspect progress in the conversation.
+A blocked report adds a short inline chat warning. A native follow-up clears the
+active warning without rewriting the report or claiming the obstacle was resolved.
+A later blocked report warns again. There is no **Mark blocker resolved** action.
 
 Coverage is the **recorded Work/context evidence**, not all Git changes. At request
 settlement, Pair saves exact before/after snapshots alongside the Work in the private
@@ -420,13 +416,14 @@ followups.
 | --- | --- |
 | Not started | Start task for linked Work; passive task/Plan navigation. The Next guidance invites a first prompt without a redundant button, and the empty Work conversation has no introductory prose. |
 | Active/queued/settling | Inspect available changes and navigate; no completion/revocation halfway through an executing effect. |
-| Model-driving checkpoint, abort or blocker | Continue for linked tasks, or write a follow-up; inspect changes. A small pause is not handback. |
-| You-driving work started and idle | Check my changes when guidance is present, Continue for linked tasks, available review, explicit finish. |
-| Implemented handback | Inspect Changes in the sidebar (Review changes in user-driven Work), Continue for linked tasks, and explicit **Complete task** (`c`) or **Finish Work** (`f`) for taskless Work. Complete asks only if steps are unread; Finish asks only if tasks remain open. |
+| Model-driving checkpoint, abort or blocker | Write a follow-up and inspect changes. An idle turn is not a handback. |
+| You-driving work started and idle | Check my changes when guidance is present, native follow-up, available review, explicit finish. |
+| Implemented handback | Inspect Changes in the sidebar (Review changes in user-driven Work), write a follow-up, or choose explicit **Complete task** (`c`) or **Finish Work** (`f`) for taskless Work. Complete asks only if steps are unread; Finish asks only if tasks remain open. |
 | Task accepted | Review available changes, explicit Reopen task; learning remains separate. |
-| Work paused/finished or Plan closed | Explicit Work Resume/Reopen when needed; Plan reopening changes guidance only, never revives old requests. |
+| Work finished | Explicit Reopen Work before implementation. Learning may continue when enabled. |
 
-The overview exposes separate Work pause/finish and relationship controls.
+**Manage Work → Leave** takes you Home and keeps the Work saved and open (or
+finished if already finished). Manage has no Pause, Resume or Detach action.
 Canonical task acceptance, Work lifecycle, personal path position and Plan
 closure are distinct. Completing every task does not close the Plan. **Finish
 Work** commits that Work first, then offers separate optional choices to close
@@ -574,7 +571,8 @@ or permission. Forget and consent/content changes invalidate stale recall
 and proposals; reviewed Save cannot refresh an old request. See
 [Learning memory](learning-memory.md).
 
-Detach retains historical contexts/evidence without live task authority. Deleting
-a Plan is blocked by any remaining link, including finished Work. Work deletion
-never cascades to the Plan, siblings, source, native sessions or global memory;
-Forget is separate. Recheck idleness/current relationships after confirmation.
+Deleting a Plan is refused while any Work is linked, including finished Work;
+the refusal names those Works. They must be deleted separately first. Work deletion
+removes all its Pair-owned task progress, conversations, paths, cards, evidence and
+review snapshots, never its Plan, other Works, source, native sessions or global
+memory. Forget is separate. Recheck idleness/current relationships after confirmation.

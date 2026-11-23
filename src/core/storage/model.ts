@@ -54,7 +54,6 @@ export const contextSchema = Type.Object({ id: uuidSchema, binding: Type.Union([
 	Type.Object({ kind: Type.Literal("work") }, strict),
 	Type.Object({ kind: Type.Literal("plan-task"), planId: uuidSchema, taskId }, strict),
 	Type.Object({ kind: Type.Literal("work-task"), taskId }, strict),
-	Type.Object({ kind: Type.Literal("historical-task"), formerPlanId: uuidSchema, taskId, planTitle: text, taskTitle: text, taskHash: digest }, strict),
 ]), participates: Type.Boolean(), progress: Type.Union([Type.Literal("idle"), Type.Literal("active"), Type.Literal("interrupted"), Type.Literal("handed-back"), Type.Literal("finished")]),
 	targets: Type.Array(text), focus: Type.Optional(focusSchema), path: Type.Optional(scopedJourneySchema),
 }, strict);
@@ -66,7 +65,7 @@ export const planRecordSchema = Type.Object({ id: uuidSchema, revision: integer(
 const fileFactSchema = Type.Object({ mtimeMs: Type.Number({ minimum: 0 }), size: integer() }, strict);
 const sessionSchema = Type.Object({ sessionId: text, entryId: Type.Optional(text), contextId: uuidSchema }, strict);
 export const workRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), authorityEpoch: integer(), title: Type.String({ minLength: 1, maxLength: 40 }),
-	intent: Type.Optional(text), created: date, status: Type.Union([Type.Literal("open"), Type.Literal("paused"), Type.Literal("finished")]),
+	intent: Type.Optional(text), created: date, status: Type.Union([Type.Literal("open"), Type.Literal("finished")]),
 	planId: Type.Optional(uuidSchema), profile: profileSchema, learningGoals: Type.Array(goalSchema), selectedContextId: uuidSchema,
 	contexts: Type.Record(uuidSchema, contextSchema), history: Type.Array(scopedHistorySchema), cards: Type.Record(uuidSchema, scopedCardSchema),
 	evidence: Type.Record(uuidSchema, scopedEvidenceSchema), tracked: Type.Record(Type.String(), fileFactSchema), sessionProvenance: Type.Array(sessionSchema),
@@ -257,7 +256,7 @@ export function checkWorkspace(value: unknown): Workspace {
 				const binding = context.binding;
 				requireValid(!work.planId && work.outline?.some((task) => task.id === binding.taskId), "missing Work-local task reference.");
 				requireValid(!liveTasks.has(binding.taskId), "duplicate live task context."); liveTasks.add(binding.taskId);
-			} else requireValid(!context.participates, "historical context cannot participate.");
+			}
 			if (context.path) unique(context.path.id);
 		}
 		requireValid(general === 1, "Work must have exactly one general context.");
@@ -291,6 +290,12 @@ export function checkWorkspace(value: unknown): Workspace {
 	return value;
 }
 
+/** W22: saved lifecycle-paused Works open normally, without restoring execution. */
+export function loadWorkRecord(value: unknown): unknown {
+	if (value && typeof value === "object" && !Array.isArray(value) && "status" in value && value.status === "paused") value.status = "open";
+	return value;
+}
+
 /** Normalize v1 field renames before checking; the next save writes the new names.
  * Work's former closed status becomes finished; Plan closure is unchanged. */
 function legacyWorkspaceFields(value: unknown): boolean {
@@ -300,6 +305,7 @@ function legacyWorkspaceFields(value: unknown): boolean {
 	const works = record(value) && record(value.works) ? Object.values(value.works) : [];
 	for (const work of works) {
 		if (!record(work)) continue;
+		const status = work.status; loadWorkRecord(work); if (status !== work.status) changed = true;
 		if (work.status === "closed") { work.status = "finished"; changed = true; }
 		rename(work, "notes", "cards");
 		for (const entry of Array.isArray(work.history) ? work.history : []) {

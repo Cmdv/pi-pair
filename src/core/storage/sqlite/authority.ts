@@ -5,7 +5,7 @@ import { checkCard } from "../../work/cards.ts";
 import { checkBinding, type AuthorityState, type Operation, type RequestBinding } from "../../work/lifecycle.ts";
 import { taskHash } from "../../plans/plan.ts";
 import { profileSchema } from "../../work/profile.ts";
-import { checkWorkspace, contextSchema, fingerprint, InvalidWorkspace, parseUniqueJson, planRecordSchema, scopedCardSchema, uuidSchema } from "../model.ts";
+import { checkWorkspace, contextSchema, fingerprint, InvalidWorkspace, loadWorkRecord, parseUniqueJson, planRecordSchema, scopedCardSchema, uuidSchema } from "../model.ts";
 import { sqliteWorkMetadataSchema } from "./snapshot.ts";
 import { checkSqlitePath } from "./path.ts";
 import { assertSqliteRecordIds } from "./identities.ts";
@@ -35,7 +35,7 @@ export function captureSqliteBinding(db: DatabaseSync, session: Pick<RequestBind
 	} else {
 		const row = db.prepare("SELECT data_json FROM works WHERE id = ?").get(input.owner.workId);
 		if (!row) throw new Error("The owning Work no longer exists.");
-		const work = json(row.data_json);
+		const work = loadWorkRecord(json(row.data_json));
 		if (!Value.Check(sqliteWorkMetadataSchema, work) || work.id !== input.owner.workId) throw new InvalidWorkspace("invalid SQLite Work authority row.");
 		const contextId = input.contextId ?? work.selectedContextId;
 		const contextRow = db.prepare("SELECT data_json FROM contexts WHERE work_id = ? AND id = ?").get(work.id, contextId);
@@ -88,7 +88,7 @@ export function checkSqliteBinding(db: DatabaseSync, binding: RequestBinding): v
 	if (binding.owner.kind === "work") {
 		const row = db.prepare("SELECT * FROM works WHERE id = ?").get(binding.owner.workId);
 		if (row) {
-			const work = json(row.data_json);
+			const work = loadWorkRecord(json(row.data_json));
 			if (!Value.Check(sqliteWorkMetadataSchema, work) || work.id !== row.id || work.revision !== row.revision || work.authorityEpoch !== row.authority_epoch || (work.planId ?? null) !== row.plan_id || work.selectedContextId !== row.selected_context_id || work.id === root.id || !work.title.trim() || work.intent !== undefined && !work.intent.trim() || !Number.isFinite(Date.parse(work.created)) || new Date(work.created).toISOString() !== work.created) throw new InvalidWorkspace("invalid SQLite Work authority row.");
 			if (work.planId) planIds.add(work.planId);
 			identities.add(work.id);
@@ -97,7 +97,7 @@ export function checkSqliteBinding(db: DatabaseSync, binding: RequestBinding): v
 				const contextRow = db.prepare("SELECT id, data_json FROM contexts WHERE work_id = ? AND id = ?").get(work.id, binding.contextId);
 				if (contextRow) {
 					const context = json(contextRow.data_json);
-					if (!Value.Check(contextSchema, context) || context.id !== contextRow.id || context.id === work.id || context.id === root.id || context.binding.kind === "historical-task" && context.participates || context.binding.kind === "plan-task" && context.binding.planId !== work.planId) throw new InvalidWorkspace("invalid SQLite context authority row.");
+					if (!Value.Check(contextSchema, context) || context.id !== contextRow.id || context.id === work.id || context.id === root.id || context.binding.kind === "plan-task" && context.binding.planId !== work.planId) throw new InvalidWorkspace("invalid SQLite context authority row.");
 					identities.add(context.id);
 					for (const id of checkSqlitePath(db, work, context)) identities.add(id);
 					contexts[context.id] = context;

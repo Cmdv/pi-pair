@@ -13,7 +13,7 @@ for (const finish of [false, true]) test(`delete only the current ${finish ? "fi
 	h.write("global-memory-sentinel.json", "Kept outside the workspace envelope\n"); h.state.editorText = "retained draft";
 	h.key(KEY.focus); h.key("h");
 	h.click("Delivery A", true); h.click("Manage Work"); h.click("Delete…");
-	assert.match(h.text().replace(/[│\s]+/g, " "), /Plan and sibling Work are not changed/); assert.ok(h.snapshot().works[h.workId]);
+	assert.match(h.text().replace(/[│\s]+/g, " "), /Plan and other Works are not changed/); assert.ok(h.snapshot().works[h.workId]);
 	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().works[h.workId]);
 	h.click("Manage Work"); h.click("Delete…"); h.key(KEY.esc); assert.ok(h.snapshot().works[h.workId]);
 	h.click("Manage Work"); h.click("Delete…"); h.key(KEY.enter); await h.turn();
@@ -32,22 +32,23 @@ test("Plan deletion explains linked blockers and asks before deleting an unlinke
 		return [a, b];
 	});
 	for (const id of [a.id, b.id]) {
-		h.key("m"); h.click("Delete…"); assert.match(h.text(), /Cannot delete Flow/); assert.match(h.text(), /Detach every linked Work/);
+		h.key("m"); h.click("Delete…"); assert.match(h.text(), /Cannot delete Flow/); assert.match(h.text(), /Works are linked/); assert.match(h.text(), new RegExp(h.snapshot().works[id].title)); assert.doesNotMatch(h.text(), /Detach|canonical/);
 		assert.ok(h.snapshot().plans[h.planId]); assert.ok(h.snapshot().works[id]); h.key(KEY.esc);
-		await h.edit((storage) => storage.detachWork({ workId: id, revision: storage.inspect()!.works[id].revision }, { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision }));
+		await h.edit((storage) => storage.deleteWork({ workId: id, revision: storage.inspect()!.works[id].revision }));
 	}
-	const detached = structuredClone(h.snapshot().works), file = h.session.sessionFile!;
-	h.key("m"); h.click("Delete…"); assert.match(h.text().replace(/[│\s]+/g, " "), /ANY Work remains linked/);
+	await h.edit((storage) => storage.createWork({ title: "Unrelated Work" }));
+	const remaining = structuredClone(h.snapshot().works), file = h.session.sessionFile!;
+	h.key("m"); h.click("Delete…"); assert.match(h.text().replace(/[│\s]+/g, " "), /A Plan with linked Works can't be deleted/);
 	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().plans[h.planId]);
 	h.key("m"); h.click("Delete…"); h.key(KEY.enter); await h.turn();
-	assert.equal(h.snapshot().plans[h.planId], undefined); assert.deepEqual(h.snapshot().works, detached); assert.ok(existsSync(file)); assert.equal(h.read("a.txt"), "before\n");
+	assert.equal(h.snapshot().plans[h.planId], undefined); assert.deepEqual(h.snapshot().works, remaining); assert.ok(existsSync(file)); assert.equal(h.read("a.txt"), "before\n");
 	assert.deepEqual(h.errors, []);
 });
 
 test("a link created while Delete confirmation is open is rechecked immediately before publication", async (t) => {
 	const h = await harness(t, { place: "plan" }); h.key("m"); h.click("Delete…");
 	const linked = await h.edit(async (storage) => (await storage.createWork({ title: "Late link", plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value);
-	h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().plans[h.planId]); assert.deepEqual(h.snapshot().works[linked.id], linked); assert.match(h.text(), /changed|linked|detach/i);
+	h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().plans[h.planId]); assert.deepEqual(h.snapshot().works[linked.id], linked); assert.match(h.text(), /changed|linked/i);
 });
 
 test("while Pair works, another Work can be browsed but not activated or deleted", async (t) => {

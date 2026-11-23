@@ -112,7 +112,6 @@ function workAt(state: Workspace, token: WorkToken): WorkRecord {
 function localAt(state: Workspace, token: LocalToken): WorkRecord {
 	const work = state.works[token.workId];
 	if (!work || work.authorityEpoch !== token.authorityEpoch || work.selectedContextId !== token.contextId || !work.contexts[token.contextId]) throw new StaleWorkspaceWrite("The captured Work/context authority changed; make a fresh explicit request.");
-	if (work.status === "paused") throw new StaleWorkspaceWrite("Reopen or resume this Work before saving request-owned outcomes.");
 	if (token.plan) { planAt(state, token.plan); if (work.planId !== token.plan.planId) throw new StaleWorkspaceWrite("The Work's Plan link changed."); }
 	if (work.contexts[token.contextId].binding.kind === "plan-task" && !token.plan) throw new StaleWorkspaceWrite("Task-local writes need their captured Plan revision.");
 	const path = work.contexts[token.contextId].path;
@@ -584,7 +583,7 @@ export class WorkspaceStore {
 		const captured = clone(token);
 		return this.mutate((state) => {
 			const work = workAt(state, captured), context = work.contexts[contextId];
-			if (work.status !== "open" || !context || work.selectedContextId !== contextId || context.binding.kind === "historical-task") throw new Error("Participation needs this open Work's selected live context.");
+			if (work.status !== "open" || !context || work.selectedContextId !== contextId) throw new Error("Participation needs this open Work's selected live context.");
 			if (context.participates !== participates) { context.participates = participates; changeEpoch(work); } return work;
 		});
 	}
@@ -594,18 +593,6 @@ export class WorkspaceStore {
 			const work = workAt(state, captured), plan = planAt(state, capturedPlan);
 			if (work.planId || work.outline) throw new Error("A Work with an existing task source cannot be linked to another Plan.");
 			linkable(plan); work.planId = plan.id; if (!plan.usedAt) plan.usedAt = new Date().toISOString(); changeEpoch(work); return work;
-		});
-	}
-	detachWork(token: WorkToken, planToken: PlanToken): Promise<Commit<WorkRecord>> {
-		const captured = clone(token), capturedPlan = clone(planToken);
-		return this.mutate((state) => {
-			const work = workAt(state, captured), plan = planAt(state, capturedPlan);
-			if (work.planId !== plan.id) throw new Error("Detach requires the captured linked Work.");
-			for (const context of Object.values(work.contexts)) if (context.binding.kind === "plan-task") {
-				const taskId = context.binding.taskId, task = plan.tasks.find((task) => task.id === taskId)!;
-				context.binding = { kind: "historical-task", formerPlanId: plan.id, taskId: task.id, planTitle: plan.title, taskTitle: task.name, taskHash: taskHash(task) }; context.participates = false;
-			}
-			delete work.planId; changeEpoch(work); return work;
 		});
 	}
 	/** Bounded mutations use the session's queue and a short SQLite transaction. */
@@ -656,7 +643,7 @@ export class WorkspaceStore {
 		const captured = clone(token); return this.mutate((state) => {
 			const plan = planAt(state, captured);
 			const linked = Object.values(state.works).filter((work) => work.planId === plan.id);
-			if (linked.length) throw new Error(`Detach every linked Work explicitly before deleting this Plan: ${linked.map((work) => `${work.title} (${work.status}, ${work.id})`).join(", ")}.`);
+			if (linked.length) throw new Error(`This Plan can't be deleted while these Works are linked: ${linked.map((work) => work.title).join(", ")}. Delete those Works separately first.`);
 			delete state.plans[plan.id]; if (state.talk) delete state.talk[plan.id]; return plan.id;
 		});
 	}

@@ -35,7 +35,7 @@ an inference from evidence:
 - Explain and checked learning both show **Learning** when enabled.
 - Off with a saved structured path shows **Learning paused**.
 - Ordinary Off work is unbadged.
-- Work status **paused** remains distinct from **Learning paused**.
+- Work status is **open** or **finished**. Saved paused Works load as open without replaying requests.
 
 The boxed **Status** dropdown offers **All / Open / Finished** for Work and
 **All / Open / Closed** for Plans. Work also has **Learning: Any / On / Off**.
@@ -47,7 +47,7 @@ Escape or an outside click cancels, without opening a row underneath. Tab and
 Shift+Tab cancel and move to the next/previous field. Menus remain anchored when
 fields wrap or the terminal resizes. There are no numbered filter shortcuts.
 
-Paused Work belongs under Open; paused learning belongs under Off. Both filters
+Learning Off with a saved path belongs under Off. Both filters
 combine with text search. Collection rows omit profile settings; those remain in
 Work Options. **This session** is bold and accent-coloured, independently of row
 focus. Enter/click on the main row opens it without beginning execution.
@@ -59,8 +59,8 @@ only for the item this Pi session owns. Otherwise focus starts on **Finish** (or
 **Reopen** for a finished item). **Delete…** follows and **Cancel** is last.
 Use ←/→ to move between actions, Enter to choose, or Esc to cancel.
 
-- **Leave** returns Home without changing saved Work, tasks, Plan, history or
-  progress. Pi keeps the conversation and draft. Browsing that Work later does
+- **Leave** returns Home and keeps the Work saved and open (or finished if already
+  finished), without changing its tasks, Plan, history or progress. Pi keeps the conversation and draft. Browsing that Work later does
   not make it the current Work again.
 - **Finish…** names any open tasks before offering **Finish / Cancel**. With no
   open tasks, **Finish** acts immediately. It does not complete tasks. Closing
@@ -141,8 +141,9 @@ identifiers are provenance, never restored execution authority.
 
 Owned Work retains the existing conversation and journey engines. Task selection,
 task detail, learning history, profile expansion and record creation remain
-non-starting actions. Explicit Start/Continue, answer submission and source
-checks keep their existing guards.
+non-starting actions. Explicit Start task, native-prompt follow-ups, answer submission
+and source checks keep their existing guards. There are no generic Continue, More
+or overview Continue task controls.
 
 A queued or held reply keeps its captured owner/context regardless of the visible
 route. A task number is scoped to its Plan or Work-local outline, never a session
@@ -250,7 +251,7 @@ Relevant tests passed across targeted local runs:
 
 - `test/library-navigation.test.ts`: 11 fresh workspace cases, including two similarly
   named linked Work items, a standalone item, contrasting profiles, independent
-  history/provenance, Plan/Work renames, counts, filters, detach/finish/delete refresh,
+  history/provenance, Plan/Work renames, counts, filters, finish/delete refresh,
   held delivery/cancellation, inactive restore and explicit linked creation.
 - `test/work-navigation.test.ts`: 8 cases; `test/routing.test.ts`: 4 cases;
   `test/cursor-focus.test.ts`: 2 cases.

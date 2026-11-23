@@ -81,7 +81,7 @@ test("Work deletion discloses independent global retention and leaves observatio
 	const { h, memory } = await setup(t), saved = await seed(memory), original = structuredClone(h.record());
 	const item = await h.edit(async (storage) => (await storage.createWork({ title: "Delete this Work", profile: { ...h.record().profile, learning: { enabled: true, approach: "checked" } } })).value);
 	await h.command(`/pair:start --session ${JSON.stringify({ id: item.id })}`); h.key(KEY.focus); h.key("w"); pick(h, "Manage Work"); pick(h, "Delete…");
-	assert.match(h.text().replace(/[│\s]+/g, " "), /global memory are kept/);
+	assert.match(h.text().replace(/[│\s]+/g, " "), /global learning memory are kept/);
 	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().works[item.id], "Cancel keeps the Work");
 	pick(h, "Manage Work"); pick(h, "Delete…"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().works[item.id], undefined); assert.deepEqual(h.record(), original); assert.deepEqual(memory.snapshot(), saved);

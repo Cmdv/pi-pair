@@ -58,8 +58,12 @@ Unknown, malformed or inconsistent data must not be treated as an empty workspac
 `src/core/storage/workspace-store.ts` exposes guarded operations and committed receipts.
 `Work.planId` is the only live Plan/Work link. Plans own definitions, approvals,
 acceptance and closure; Works own profiles, contexts, evidence, history and
-provenance. Detach retains historical task contexts without reviving them on a
-later link. Work deletion removes its owned data, not its Plan or siblings.
+provenance. Work is open or finished; saved paused status maps to open at every
+Work metadata load, without restoring execution or rewriting storage on read.
+There are no detached-task bindings or legacy detached-record recovery. Work
+deletion removes all its owned contexts, history, paths, cards, evidence, reviews,
+read marks and session pointer, not its Plan or other Works. Plan deletion refuses
+any remaining link, including finished Work, and names the linked Works.
 
 Standalone learning can instead own an optional `Work.outline`: numeric task IDs,
 names, concrete outcomes and local completion, with `work-task` context bindings.

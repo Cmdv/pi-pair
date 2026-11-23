@@ -58,12 +58,11 @@ for (const change of ["profile", "path", "cancel", "stop"] as const) test(`a hel
 	release.resolve(); await running; await h.turn(); const a = e.record(), originalContext = a.contexts[Object.keys(a.contexts).find((id) => a.contexts[id].binding.kind !== "work" && (a.contexts[id].binding as any).taskId === "1")!];
 	assert.equal(originalContext.path?.basis, change === "path" ? "Newer path" : undefined); assert.deepEqual(store.workRecord(h.cwd, b.id), b); assert.ok(!a.history.some((x) => x.text.startsWith("Learning path:"))); assert.deepEqual(h.errors, []);
 });
-test("accepted delivery and a closed Plan retain learning, while pause/resume does not revive an old request", async (t) => {
+test("accepted delivery and a closed Plan retain learning without reviving an old request", async (t) => {
 	const e = await learning(t, { driver: "model" }), { h } = e; await prepare(e); const saved = structuredClone(e.path());
 	await h.edit(async (s) => { await s.setTaskDone({ planId: h.planId, revision: h.plan().revision }, "1", true); await s.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true); await s.updateWork({ workId: e.id, revision: e.record().revision }, { status: "finished" }); });
 	await h.say("Explain the unfinished learning step", [{ type: "text", text: "The accepted artifact does not answer your prediction." }]); assert.ok(h.state.tools.at(-1)!.includes("pair_lesson")); assert.deepEqual(e.path(), saved);
 	h.key("w"); await h.say("Do not implement a closed Plan task", [call("late-write", "write", { path: "a.txt", content: "no\n" })], []); assert.equal(h.read("a.txt"), "before\n"); h.key("l");
-	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { status: "paused" })); assert.equal(e.record().status, "paused");
-	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { status: "finished" })); const turns = h.state.contracts.length; await open(h, e.id); assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, turns);
+	const turns = h.state.contracts.length; await open(h, e.id); assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, turns);
 	await h.say("Resume from the saved question, not onboarding"); assert.match(h.state.contracts.at(-1)!, /KEY_|Predict assignment/); assert.deepEqual(e.path(), saved); assert.deepEqual(h.errors, []);
 });

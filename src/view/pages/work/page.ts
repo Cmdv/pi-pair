@@ -2,7 +2,7 @@
 import type { Label } from "../../../core/work/status.ts";
 import { approved } from "../../../core/plans/plan.ts";
 import type { PlanRecord, WorkRecord } from "../../../core/storage/model.ts";
-import { blockState, currentOutcome, historyFor, nextStepsAfter } from "../../../core/work/history.ts";
+import { currentOutcome, historyFor, nextStepsAfter } from "../../../core/work/history.ts";
 import { WORK_TASK, contextTask } from "../../../app/workspace/queries.ts";
 import { eligibility } from "../../../core/work/lifecycle.ts";
 import { SPIN, W, fitTo, wrap, safeText, type Status } from "../../theme/paint.ts";
@@ -36,19 +36,14 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	if (entry.onPlan && task && !approved(task)) return ["View task plan", ...navigation];
 	const context = record.contexts[record.selectedContextId], plan = entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined;
 	const unavailable = eligibility(record, { ...context, participates: true }, plan, model ? "implement" : "guide");
-	// Follow-up turns may be paused without undoing an earlier task handback. This exposes
-	// the user's acceptance action only; saved reports never grant model/tool authority.
+	// An earlier task handback keeps acceptance available; it never grants model/tool authority.
 	const handedBack = progress?.outcome === "ready" || reports.some((item) => item.report?.status === "implemented");
-	const finish = task ? ["Complete task"] : ["More", openTaskWarning(record, plan) ? "Finish Work…" : "Finish Work"], continuation = task ? ["Continue"] : [];
-	const block = blockState(work, task?.id), resolve = block && !block.resolved ? ["Mark blocker resolved"] : [];
-	// What unblocks the Work comes first, then reviewing, then finishing.
-	if (unavailable) return [...(record.status === "paused" ? ["Resume work"] : record.status === "finished" ? ["Reopen work"] : []), ...review, ...(handedBack && task ? finish : []), ...navigation];
-	if (resolve.length) return [...resolve, ...review, ...continuation, ...(handedBack ? finish : []), ...navigation];
+	const finish = task ? ["Complete task"] : [openTaskWarning(record, plan) ? "Finish Work…" : "Finish Work"];
+	if (unavailable) return [...(record.status === "finished" ? ["Reopen work"] : []), ...review, ...(handedBack && task ? finish : []), ...navigation];
 	if (!progress?.started && !handedBack) return [...(task ? ["Start task"] : []), ...navigation];
-	if (handedBack) return [...(!model ? ["Review changes"] : []), ...continuation, ...finish, ...navigation];
-	if (model) return [...continuation, ...navigation];
-	return [...(workCardsOf(c).some((card) => card.kind === "guidance" && !card.done) ? ["Check my changes"] : []),
-		...review, ...continuation, ...finish, ...navigation];
+	if (handedBack) return [...(!model ? ["Review changes"] : []), ...finish, ...navigation];
+	if (model) return navigation;
+	return [...(workCardsOf(c).some((card) => card.kind === "guidance" && !card.done) ? ["Check my changes"] : []), ...review, ...finish, ...navigation];
 }
 /** Activity owns this status; it must not scroll away with the conversation. */
 export function workStatus(c: Ctx): string | undefined {
@@ -105,7 +100,7 @@ export function nextUp(c: Pick<Ctx, "shell" | "ctx">) {
 	if (!current || entry?.kind !== "work") return undefined;
 	const record = presentedRecord(shell, ctx.cwd, entry.id), context = Object.values(record.contexts).find((item) => contextTask(item) === current.id);
 	const learning = record.profile.learning.enabled && context?.focus !== "build", begun = !!context && context.progress !== "idle";
-	return { task: current, learning, begun, targets: context?.focus === "learn" ? context.targets : [], action: begun ? "Continue task" : learning ? "Start learning" : "Start task" };
+	return { task: current, learning, begun, targets: context?.focus === "learn" ? context.targets : [], action: begun ? undefined : learning ? "Start learning" : "Start task" };
 }
 /** The route is asked for once, before the first task, and only for Works with Learning On. */
 export function routeState(c: Pick<Ctx, "shell" | "ctx">) {
@@ -144,7 +139,7 @@ function taskOverview(c: Ctx, nav: Nav): Sheet {
 			...(next.targets.length ? wrap(p.fg("text", safeText(writes(next.targets))), inner.w - 2).map((line) => ` ${line}`) : []),
 			...(next.learning && !next.begun ? wrap(p.fg("dim", "Teaching, practice and checks happen inside the task. Nothing is sent until you start."), inner.w - 2).map((line) => ` ${line}`) : []),
 			...(route?.stale ? wrap(p.fg("warning", "The Plan changed since your learning setup was accepted."), inner.w - 2).map((line) => ` ${line}`) : []), ""]);
-		if (!workBusy(c) && entry.open) chips(inner, card, [next.action], (label) => nav.work(label), { id: "next", keys: { [next.action]: next.begun ? "n" : "s" } });
+		if (next.action && !workBusy(c) && entry.open) chips(inner, card, [next.action], (label) => nav.work(label), { id: "next", keys: { [next.action]: "s" } });
 	} else {
 		const complete = total > 0 && done === total;
 		const title = complete ? "All tasks are complete." : total ? "No task is ready to start." : "No tasks yet.";
@@ -245,7 +240,7 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 	const report = historyFor(work, "work", task?.id).findLast((entry) => entry.report);
 	// Suggestions belong to this context/handback, not an old card, a completed task or unavailable work.
 	if (report && (!report.workCard || report.workCard === cards?.content.card) && !task?.done && subjectOf(c)!.open
-		&& !available.some((label) => ["Resume work", "Reopen work", "View task plan"].includes(label))) {
+		&& !available.some((label) => ["Reopen work", "View task plan"].includes(label))) {
 		step.nextSteps = nextStepsAfter(work, task?.id, report.id, report.report?.nextSteps);
 	}
 	return taskView(c, nav, "work", step, cards?.footer ?? taskFooter(c, nav, "work"), cards?.content);
@@ -257,22 +252,19 @@ function workStep(c: Ctx, nav: Nav): Step {
 	const review = (label: string) => label === "Review changes" || label === "View changes";
 	const labels = [...actions.filter((label) => !review(label)), ...actions.filter(review)];
 	const waiting = workStatus(c) === "Not started", busy = workBusy(c), has = (label: string) => allowed.includes(label);
-	const text = has("Resume work") ? "Choose Resume work before sending another prompt."
-		: has("Reopen work") ? "Choose Reopen work if you want to make more changes."
+	const text = has("Reopen work") ? "Choose Reopen work if you want to make more changes."
 		: has("View task plan") ? "Open View task plan and Accept its outline and brief before starting."
 		: has("Reopen task") ? "Choose another task, or Reopen task to make more changes."
-		: has("Mark blocker resolved") ? "Resolve the reported obstacle, then Mark blocker resolved before continuing. Ask here if you need help."
 		: has("Start task") ? "Choose Start task to send its brief, or write your own first prompt."
 		: waiting ? "Write your first prompt to begin the work conversation."
 		: has("Check my changes") ? "Write and save your code, then Check my changes. Ask here if you are stuck."
 		: has("Finish Work") || has("Finish Work…") || has("Complete task") ? `Review the changes. Send another prompt for adjustments, or choose ${task ? "Complete task" : "Finish Work"} if you are satisfied.`
-		: has("Continue") ? "Choose Continue or send another prompt to keep working."
 		: "Send another prompt to continue the work conversation.";
 	const work = shell.work(ctx.cwd), report = historyFor(work, "work", task?.id).findLast((item) => item.report && !item.workCard);
 	const handover = report && currentOutcome(work, task?.id, report.id);
-	const decision = ["Resume work", "Reopen work", "View task plan", "Reopen task", "Start task", "Check my changes"].some(has);
+	const decision = ["Reopen work", "View task plan", "Reopen task", "Start task", "Check my changes"].some(has);
 	// Ordinary conversation (including an idle/aborted turn) needs no repeated reminder to prompt again.
 	const lines = busy || !handover && !decision ? [] : [p.fg("text", text)];
 	return { title: "Next", lines, labels, disabled: labels.filter((label) => !allowed.includes(label)),
-		keys: { "Start task": "s", Continue: "n", "Complete task": "c", "Finish Work": "f", "Finish Work…": "f" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
+		keys: { "Start task": "s", "Complete task": "c", "Finish Work": "f", "Finish Work…": "f" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
 }

@@ -19,13 +19,12 @@ export async function navigation(t: TestContext) {
 		await s.saveLocal(scope(s, beta.id), { history: [{ id: randomUUID(), workId: beta.id, contextId: beta.selectedContextId, time: 1, who: "You", channel: "work", kind: "message", text: "Beta's independently saved draft discussion." }], sessionProvenance: [{ sessionId: "opaque-beta-native-session", contextId: beta.selectedContextId }] });
 		await s.updateWork({ workId: beta.id, revision: state().works[beta.id].revision }, { status: "finished" });
 		const solo = await make("Standalone 界", profile(true, "checked"));
-		const paused = await make("Paused study", profile(false, "checked", "user"));
-		await s.saveLocal(scope(s, paused.id), richEvidence(paused));
-		await s.updateWork({ workId: paused.id, revision: state().works[paused.id].revision }, { status: "paused" });
+		const study = await make("Study Work", profile(false, "checked", "user"));
+		await s.saveLocal(scope(s, study.id), richEvidence(study));
 		const finished = await make("Finished work", profile(false), true);
 		await s.updateWork({ workId: finished.id, revision: finished.revision }, { status: "finished" });
 		const otherPlan = (await s.createPlan({ title: "Unused plan", goal: "Independent canonical definitions" })).value;
-		return { beta: beta.id, solo: solo.id, paused: paused.id, finished: finished.id, otherPlan: otherPlan.id };
+		return { beta: beta.id, solo: solo.id, study: study.id, finished: finished.id, otherPlan: otherPlan.id };
 	});
 	const list = (place: "plan" | "work") => { h.key(place === "plan" ? "p" : "w"); for (let i = 0; i < 3 && !h.text().includes("Opening starts nothing"); i++) h.key(KEY.esc); };
 	const search = (text: string) => { h.key("f"); h.key(KEY.esc); h.key("f"); for (const ch of text) h.key(ch); h.key(KEY.enter); h.text(); };

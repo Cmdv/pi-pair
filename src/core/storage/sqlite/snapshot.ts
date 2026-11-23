@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import { profileSchema } from "../../work/profile.ts";
 import { savedReviewSchema } from "../../work/reviews.ts";
 import {
-	checkWorkspace, contextSchema, InvalidWorkspace, parseUniqueJson, planRecordSchema, planTalkSchema,
+	checkWorkspace, contextSchema, InvalidWorkspace, loadWorkRecord, parseUniqueJson, planRecordSchema, planTalkSchema,
 	scopedCardSchema, scopedEvidenceSchema, scopedHistorySchema, uuidSchema, workRecordSchema,
 	type WorkRecord, type Workspace,
 } from "../model.ts";
@@ -51,7 +51,7 @@ export function readSqliteWorkspace(db: DatabaseSync, options: { omitReviews?: b
 			state.plans[value.id] = value;
 		}
 		for (const row of rows(db, "works", "rowid", projectId)) {
-			const value = json(row.data_json);
+			const value = loadWorkRecord(json(row.data_json));
 			requireRow(Value.Check(sqliteWorkMetadataSchema, value) && value.id === row.id && value.revision === row.revision && value.authorityEpoch === row.authority_epoch && (value.planId ?? null) === row.plan_id && value.selectedContextId === row.selected_context_id, "SQLite Work row does not match its index.");
 			state.works[value.id] = { ...value, contexts: {}, history: [], cards: {}, evidence: {} };
 		}

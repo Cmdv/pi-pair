@@ -96,7 +96,6 @@ export class WorkspaceRuntime {
 		if (receipt.value.revision !== token.revision) this.cancelLinkedWork(token.planId);
 		return receipt;
 	}
-	async detach(token: WorkToken, plan: PlanToken) { return this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before detaching it."); }, (store) => store.detachWork(token, plan)); }
 	async rememberPlan(planId: string, entries: PlanTalk[]) { return this.guard(() => {}, (store) => store.rememberPlan(planId, entries)); }
 	async markRead(workId: string, ids: string[]) { return this.guard(() => {}, (store) => store.markRead(workId, ids)); }
 	async deleteWork(token: WorkToken) { return this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before deleting it."); }, (store) => store.deleteWork(token)); }

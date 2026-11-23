@@ -85,7 +85,7 @@ test("queued A request cannot recapture authority after its Plan closes and reop
 	assert.match(h.text() + h.notices.join("\n"), /changed|fresh|stale/i); assert.deepEqual(h.errors, []);
 });
 
-test("editor wait rechecks captured relationship immediately before A's source effect", async (t) => {
+test("editor wait rechecks captured Work lifecycle immediately before A's source effect", async (t) => {
 	const h = await harness(t, { editor: true }), b = await sibling(h);
 	let entered!: () => void, release!: () => void, armed = false;
 	const waiting = new Promise<void>((resolve) => { entered = resolve; }), held = new Promise<void>((resolve) => { release = resolve; });
@@ -95,7 +95,7 @@ test("editor wait rechecks captured relationship immediately before A's source e
 	const running = h.session.prompt("Wait for the editor before replacing A");
 	try {
 		await waiting;
-		await h.edit((storage) => storage.detachWork({ workId: h.workId, revision: h.record().revision }, { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision }));
+		await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { status: "finished" }));
 	} finally { release(); await running; await h.turn(); }
 	assert.equal(h.result("waited-write").isError, true); assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });
@@ -138,21 +138,4 @@ for (const accepted of [false, true]) test(`code learning remains local and expl
 	assert.equal(!!h.plan().tasks[0].done, accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open");
 	if (!accepted) { assert.match(h.text(), /Close Plan separately/); h.key(KEY.enter); }
 	assert.equal(!!h.plan().tasks[0].done, accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
-});
-
-test("a detached historical context can continue its own settled learning after Plan deletion", async (t) => {
-	const h = await harness(t, { editor: true }), b = await sibling(h); await seedCode(h);
-	h.state.script = [[call("historical-assessment", "pair_lesson", { action: "assess", passed: true, feedback: "Saved source checked before detach." })]];
-	h.click("Check my changes", true); await until(() => !!h.result("historical-assessment"), "actual historical assessment tool result"); await h.turn();
-	assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed"); await until(() => pathOf(h).position === 2, "step finished after the pass"); await h.turn();
-	if (h.text().includes("Close Plan separately")) h.key(KEY.enter);
-	const history = structuredClone(h.record().history), evidence = structuredClone(h.record().evidence);
-	await h.edit(async (storage) => {
-		await storage.detachWork({ workId: h.workId, revision: h.record().revision }, { planId: h.planId, revision: h.plan().revision });
-		await storage.detachWork({ workId: b.id, revision: storage.inspect()!.works[b.id].revision }, { planId: h.planId, revision: h.plan().revision });
-		await storage.deletePlan({ planId: h.planId, revision: h.plan().revision });
-	});
-	assert.equal(h.snapshot().plans[h.planId], undefined); assert.deepEqual(h.record().history, history); assert.deepEqual(h.record().evidence, evidence);
-	h.key("w"); h.key("l"); await h.turn();
-	assert.equal(pathOf(h).position, 2); assert.equal(h.record().status, "open"); assert.equal(h.record().planId, undefined); assert.deepEqual(h.errors, []);
 });

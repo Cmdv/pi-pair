@@ -31,7 +31,7 @@ function fixture(t: TestContext, { side = 0, copyOnSelect = true, width = 80 } =
 	const log = new Conversation();
 	log.items.push({ id: "long", who: "Model", home, kind: "said", time: 0, text: Array.from({ length: 65 }, (_, i) => `Line ${String(i).padStart(3, "0")} | literal pipe 界`).join("\n") });
 	const c = { p: painter(theme, true), t: theme, ctx: { cwd: "." }, s: { place: home.place, open: new Set(), sel: {}, listing: {}, frame: 0 }, shell: {
-		subject: "flow", entry: () => ({ kind: "work", onPlan: true }), page: (_cwd: string, key: string) => log.page(key), conversation: log, runs: { pending: [] }, queue: new Queue(),
+		subject: "flow", work: () => ({ history: [] }), selectedTask: () => undefined, entry: () => ({ kind: "work", onPlan: true }), page: (_cwd: string, key: string) => log.page(key), conversation: log, runs: { pending: [] }, queue: new Queue(),
 	} } as unknown as Ctx;
 	const nav = {} as Nav;
 	const adapter = boundSelection(tui, () => enabled && !nativeInputFocused(tui) && source ? [source] : undefined, (_source, next) => { top = next; });

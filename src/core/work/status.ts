@@ -1,5 +1,5 @@
 /** Persist only observed outcomes. Queued and Running are never restored from storage. */
-export type Progress = { started?: true; outcome?: "paused" | "ready" | "interrupted" };
+export type Progress = { started?: true; outcome?: "ready" | "interrupted" };
 export type Label = "Not started" | "Next" | "Queued" | "Running" | "Waiting for you" | "Interrupted" | "Ready for review" | "Done";
 export type End = "aborted" | "ready" | "blocked" | "checkpoint" | "idle";
 
@@ -22,5 +22,5 @@ export function labelOf({ progress, completed, running, queued, waiting, next }:
 	return progress.started ? "Waiting for you" : next ? "Next" : "Not started";
 }
 
-/** Legacy Work lifecycle values remain readable; stopping is not task completion. */
-export const workStateWord = (status: string) => status === "paused" ? "Interrupted" : status;
+/** Work lifecycle is separate from request/task progress. */
+export const workStateWord = (status: string) => status;

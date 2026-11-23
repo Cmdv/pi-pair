@@ -116,7 +116,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.match(h.nativeDock(), /Choose session for Plan/);
 	assert.match(h.text(), /Start work/);
 	h.key("m"); await h.pick("Delete…");
-	assert.match(h.text(), /Detach every linked Work explicitly before deleting this Plan/); assert.match(h.text(), /Delivery A \(open/); h.key(KEY.esc);
+	assert.match(h.text(), /Works are linked/); assert.match(h.text(), /Delivery A/); assert.doesNotMatch(h.text(), /Detach|canonical/); h.key(KEY.esc);
 	assert.ok(h.snapshot().plans[h.planId]); assert.equal(owner(h), h.workId);
 	h.key("m"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(h.text(), /Plan closed/);
@@ -131,12 +131,11 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("preview closure discloses every linked status, and deletion names every blocker until detached", async (t) => {
+test("preview closure discloses every linked status, and deletion names linked Works until they are deleted", async (t) => {
 	const h = await harness(t), session = h.session, original = h.record(), contracts = h.state.contracts.length;
-	const [paused, finished] = await h.edit(async (storage) => {
-		const a = (await storage.createWork({ title: "Paused sibling", plan: planToken(storage.inspect()!.plans[h.planId]) })).value;
+	const [other, finished] = await h.edit(async (storage) => {
+		const a = (await storage.createWork({ title: "Other open sibling", plan: planToken(storage.inspect()!.plans[h.planId]) })).value;
 		const b = (await storage.createWork({ title: "Finished sibling", plan: planToken(storage.inspect()!.plans[h.planId]) })).value;
-		await storage.updateWork(workToken(a), { status: "paused" });
 		await storage.updateWork(workToken(b), { status: "finished" });
 		return [a.id, b.id];
 	});
@@ -144,7 +143,7 @@ test("preview closure discloses every linked status, and deletion names every bl
 	h.key("m");
 	const dialogText = () => h.text(180).split("\n").map((line) => line.split("│")[1]?.trim()).filter(Boolean).join(" ");
 	const impact = dialogText();
-	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "Interrupted"], [finished, "Finished sibling", "finished"]]) {
+	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [other, "Other open sibling", "open"], [finished, "Finished sibling", "finished"]]) {
 		assert.match(impact, new RegExp(name)); assert.match(impact, new RegExp(id)); assert.match(impact, new RegExp(status === "open" ? "open · active" : `\\(${status},`));
 	}
 	assert.match(impact, /can continue eligible implementation without reopening/);
@@ -154,20 +153,18 @@ test("preview closure discloses every linked status, and deletion names every bl
 	assert.equal(!!h.plan().closed, false); assert.deepEqual(h.record(), original); assert.equal(h.session, session); assert.equal(h.state.contracts.length, contracts);
 	h.key("m"); await h.pick("Delete…");
 	const denied = dialogText();
-	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [paused, "Paused sibling", "Interrupted"], [finished, "Finished sibling", "finished"]]) {
-		assert.match(denied, new RegExp(name)); assert.match(denied, new RegExp(`\\(${status}, ${id}\\)`));
-	}
-	assert.match(denied, /Detach every linked Work explicitly/); h.key(KEY.esc);
+	for (const name of ["Delivery A", "Other open sibling", "Finished sibling"]) assert.match(denied, new RegExp(name));
+	assert.match(denied, /Works are linked/); assert.doesNotMatch(denied, /Detach|canonical/); h.key(KEY.esc);
 	await h.edit(async (storage) => {
-		for (const id of [h.workId, paused, finished]) {
+		for (const id of [h.workId, other, finished]) {
 			const state = storage.inspect()!;
-			await storage.detachWork(workToken(state.works[id]), planToken(state.plans[h.planId]));
+			await storage.deleteWork(workToken(state.works[id]));
 		}
 	});
-	h.key("m"); await h.pick("Delete…"); assert.match(h.text(), /Delete this canonical Plan only/);
+	h.key("m"); await h.pick("Delete…"); assert.match(h.text(), /Delete this Plan and its Pair conversation/);
 	h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId], undefined); assert.equal(h.state.contracts.length, contracts);
-	assert.ok(h.snapshot().works[h.workId]); assert.deepEqual(h.errors, []);
+	assert.equal(h.snapshot().works[h.workId], undefined); assert.deepEqual(h.errors, []);
 });
 
 test("a used Plan browsed from unrelated Work does not offer additions without a linked owner", async (t) => {

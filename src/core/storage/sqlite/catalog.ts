@@ -1,7 +1,7 @@
 /** Bounded Work/Plan index for presentation only. It does not establish execution authority. */
 import type { DatabaseSync } from "node:sqlite";
 import { Value } from "typebox/value";
-import { InvalidWorkspace, parseUniqueJson, planRecordSchema, uuidSchema } from "../model.ts";
+import { InvalidWorkspace, loadWorkRecord, parseUniqueJson, planRecordSchema, uuidSchema } from "../model.ts";
 import type { Entry } from "../catalog.ts";
 import { sqliteWorkMetadataSchema } from "./snapshot.ts";
 
@@ -38,7 +38,7 @@ export function catalogPage(db: DatabaseSync, kind: "plan" | "work", options: { 
 			const acceptedTotal = plan.tasks.filter((task) => task.done).length, linkedCount = row.linked_count;
 			return { id: plan.id, kind: "plan", title: plan.title, created: plan.created, changed: plan.created, open: !plan.closed, onPlan: true, planId: plan.id, used: !!plan.usedAt, sessions: [], taskTotal: plan.tasks.length, acceptedTotal, linkedCount, note: `${acceptedTotal}/${plan.tasks.length} accepted · ${linkedCount} linked work` };
 		}
-		const work = payload(row.data_json);
+		const work = loadWorkRecord(payload(row.data_json));
 		if (!Value.Check(sqliteWorkMetadataSchema, work) || work.id !== row.id || work.revision !== row.revision || work.authorityEpoch !== row.authority_epoch || (work.planId ?? null) !== row.plan_id || work.selectedContextId !== row.selected_context_id || (row.has_path !== 0 && row.has_path !== 1)) throw new InvalidWorkspace("SQLite Work catalog row does not match its index.");
 		let planTitle: string | undefined;
 		if (work.planId) {

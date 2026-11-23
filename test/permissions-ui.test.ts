@@ -116,7 +116,7 @@ test("Talk keeps ordinary Pi tools and diff approvals without a task contract or
 	h.key(KEY.enter); await h.turn(); h.key("m"); assert.match(h.text(), /▌ ✓ a.txt/, "Mark reviewed closes without erasing an apply-time review"); h.key(KEY.esc); await h.turn();
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
 	await h.changes(); assert.match(h.text(), /▌ ✓ a.txt/, "exact apply-time provenance survives reload"); h.key(KEY.esc); await h.turn();
-	const calls = h.state.contracts.length; await h.pick("Continue", true); assert.equal(h.state.contracts.length, calls + 1); assert.doesNotMatch(h.text(), /Continue without reviewing/);
+	const calls = h.state.contracts.length; await h.say("Follow up on the reviewed edit"); assert.equal(h.state.contracts.length, calls + 1); assert.doesNotMatch(h.text(), /Continue without reviewing/);
 	assert.deepEqual(h.errors, []);
 });
 

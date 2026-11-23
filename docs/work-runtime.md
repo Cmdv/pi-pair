@@ -26,7 +26,7 @@ by another route proposal. A Work with this task source cannot also link a Plan.
 
 Creating a Plan creates no Work; it opens the Plan and sends its outline request,
 since the form already says what to work on. Creating Work, opening a task,
-browsing a Plan or restoring history sends no model turn. A new explicit prompt/start/continue
+browsing a Plan or restoring history sends no model turn. A new explicit prompt or Start task
 captures fresh eligibility. An open used Plan can revise existing task definitions;
 the new revision is immediately shared, and older bound Work requests fail their
 next guard rather than acquiring authority from the update. Adding tasks uses a separate frozen-batch
@@ -35,8 +35,8 @@ It never refreshes an older implementation grant.
 
 `src/core/work/presentation.ts` projects only one owned context into the existing
 pure card/journey algorithms. These values are never persisted as whole Work
-snapshots. Updates become narrow owned deltas over the latest envelope. A
-historical task context cannot alias a newly linked task with the same number.
+snapshots. Updates become narrow owned deltas over the latest envelope. Task
+identity stays scoped to its owning Work and task source.
 
 ## Live ownership and effects
 
@@ -67,9 +67,9 @@ active; stopped Pair retains ordinary Pi behavior.
 
 No cross-instance source lock or cancellation is provided. Users coordinate
 concurrent edits and commands, as with ordinary Pi instances. Another instance
-can pause/change Work or a Plan without stopping commands already running here;
-subsequent guarded actions/saves reject stale authority. Closing or pausing a
-record is not a cross-instance kill switch.
+can finish/change Work or a Plan without stopping commands already running here;
+subsequent guarded actions/saves reject stale authority. Finishing a Work or closing
+a Plan is not a cross-instance kill switch.
 
 Existing permission, source-read/version, target-path and editor-buffer checks
 remain required. After waits, captured identity and eligibility are rechecked.
@@ -143,9 +143,10 @@ prefix on providers that support it (OpenAI Codex/Responses, Anthropic).
   Work-local task when there is no Plan. Both require a fresh user action and
   invalidate old task bindings; reopening never revives them. Neither finishes
   Work, advances a path, fabricates evidence or closes a Plan.
-- Finishing/pausing Work is local. Learning can continue in open or
-  finished Work when enabled, for either driver, after canonical task acceptance
-  and while the Plan is closed. Paused Work needs explicit resume; finished delivery needs reopen before implementation.
+- Finishing Work is local. Learning can continue in open or finished Work when
+  enabled, for either driver, after task acceptance and while the Plan is closed.
+  Finished delivery needs reopen before implementation. Saved paused Works load as
+  open without restoring requests. Leave Work returns Home and keeps saved state.
 - Finishing a Work first changes only that Work. Its separate close offer shows
   every linked Work's current status and permits an explicit, reviewed choice to
   close Plan guidance and any selected unfinished linked Works. Skipping/cancelling
@@ -157,19 +158,21 @@ prefix on providers that support it (OpenAI Codex/Responses, Anthropic).
   fresh requests are required. Reopening changes only Plan guidance and never
   revives queued, cancelled or stale requests or starts implementation.
 - Plan deletion refuses **every** remaining link, including finished Work, and
-  names the blocking Works. Each Work must first be explicitly detached. Detach preserves owned history/path/
-  cards/evidence with historical title/hash bindings and clears live task
-  participation. Historical learning remains local after Plan deletion.
-- Deleting Work removes only that Work. Source, native Pi conversations, global
-  memory, the Plan and siblings retain their separate deletion boundaries.
+  names the linked Works. Delete those Works separately first; there is no Detach.
+- Deleting Work removes all its Pair-owned conversations, task progress, paths,
+  cards, evidence, review snapshots and session pointer. Source, native Pi
+  conversations, global memory, the Plan and other Works remain intact.
+- Follow-ups use the native prompt, not generic Continue/More actions. A blocked
+  report adds an inline chat warning until the next native prompt. Clearing the
+  warning never rewrites the report or claims its obstacle was resolved.
 
 ## Validation and remaining boundaries
 
 Deterministic real-Pi fixtures hold model responses and editor checks across
-close/reopen, detach/relink, acceptance and cancellation. Focused tests cover
+close/reopen, Work deletion, acceptance and cancellation. Focused tests cover
 passive starts, sibling isolation, stale queued/waited writes, stopped restore,
 local source-effect draining, independent instances, separate closure choices, all-links
-Plan deletion, historical continuation and provisional assessment settlement.
+Plan deletion, paused-to-open loading and provisional assessment settlement.
 Storage tests also cover simultaneous processes, stale-record conflicts,
 corruption, maintenance lease/transaction faults and guards.
 

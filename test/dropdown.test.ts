@@ -42,7 +42,7 @@ test("highlight never applies a filter; Enter chooses, closed arrows do nothing,
 	assert.match(shown[anchor.y + 2], /▏ ● All/); h.key(KEY.down); shown = lines(h);
 	assert.match(shown[anchor.y + 3], /▏ ○ Open/); assert.match(shown[anchor.y + 2], /● All/); assert.equal(field(h, "Status").value, "All");
 	h.key(KEY.enter); assert.equal(field(h, "Status").value, "Open"); assert.ok(!field(h, "Status").open);
-	assert.match(h.text(), /Sketch alpha|Paused study/); assert.doesNotMatch(h.text(), /Sketch beta|Finished work/);
+	assert.match(h.text(), /Sketch alpha|Study Work/); assert.doesNotMatch(h.text(), /Sketch beta|Finished work/);
 	h.key(KEY.right); h.key(KEY.left); assert.ok(field(h, "Status").focused); h.key(KEY.enter);
 	assert.match(lines(h)[anchor.y + 3], /▏ ● Open/); h.key(KEY.down); h.key(KEY.esc); assert.equal(field(h, "Status").value, "Open");
 	assert.equal(h.session, session); assert.equal(h.pair, overlay); assert.equal(h.state.editorText, "An unsent draft"); assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -53,7 +53,7 @@ test("independently anchored filters combine, and wheel movement only highlights
 	const status = field(h, "Status"); clickField(h, "Status"); h.draw(); h.mouse({ type: "click", button: "left", x: status.x + 5, y: status.y + 4 });
 	const anchor = field(h, "Learning"); clickField(h, "Learning"); assert.equal(lines(h)[anchor.y + 1].indexOf("╭"), anchor.x);
 	h.mouse({ type: "click", button: "left", x: anchor.x + 5, y: anchor.y + 3 }); assert.equal(field(h, "Status").value, "Finished"); assert.equal(field(h, "Learning").value, "On");
-	assert.match(h.text(), /Sketch beta/); assert.doesNotMatch(h.text(), /Finished work|Sketch alpha|Paused study|Standalone/);
+	assert.match(h.text(), /Sketch beta/); assert.doesNotMatch(h.text(), /Finished work|Sketch alpha|Study Work|Standalone/);
 	clickField(h, "Learning"); assert.match(lines(h)[anchor.y + 3], /▏ ● On/); h.mouse({ type: "wheel", x: anchor.x + 3, y: anchor.y + 3, wheelDelta: 1 });
 	assert.match(lines(h)[anchor.y + 4], /▏ ○ Off/); h.key(KEY.esc); assert.equal(field(h, "Learning").value, "On"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -67,7 +67,7 @@ for (const width of [38, 130]) test(`Tab and Shift+Tab leave menus without apply
 
 test("outside clicks dismiss without activating a row; clicking another field switches menus", async (t) => {
 	const e = await navigation(t), { h } = e; e.list("work"); const before = h.snapshot(); clickField(h, "Status"); h.key(KEY.down);
-	const row = lines(h).findIndex((line) => line.includes("Standalone")); assert.ok(row >= 0); h.mouse({ type: "click", button: "left", x: 90, y: row });
+	const row = lines(h).findIndex((line) => line.includes("Sketch beta")); assert.ok(row >= 0); h.mouse({ type: "click", button: "left", x: 90, y: row });
 	assert.equal(field(h, "Status").value, "All"); assert.ok(!field(h, "Status").open); assert.doesNotMatch(h.text(), /Browsing only/);
 	clickField(h, "Status"); clickField(h, "Learning"); assert.ok(field(h, "Learning").open); assert.ok(!field(h, "Status").open);
 	assert.match(h.text(), /● Any/); assert.doesNotMatch(h.text(), /● All/); clickField(h, "Learning"); assert.ok(!field(h, "Learning").open);

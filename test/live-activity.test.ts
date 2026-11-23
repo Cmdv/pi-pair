@@ -354,8 +354,8 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0);
 		h.key(KEY.esc); h.key(KEY.left);
 		const before = h.snapshot(), requests = h.state.contracts.length, footer = foreground(h.draw().at(-1)!);
-		assert.ok(footer.includes(h.theme.fg("dim", "Continue")), "busy Continue stays visible and grey");
-		h.click("Continue", true); h.key("n"); h.click("Manage Work");
+		assert.doesNotMatch(footer, /Continue|More/);
+		h.key("n"); h.click("Manage Work");
 		assert.ok(h.draw().map(stripTerminalSequences).some((line) => line.includes("Leave") && line.includes("Finish…") && line.includes("Delete…")), "Manage Work uses one button row");
 		h.click("Leave", true); h.click("Finish…", true); h.click("Delete…", true); h.key(KEY.enter); h.key("m"); h.key(KEY.esc);
 		assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.snapshot(), before);
@@ -398,8 +398,9 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		await gate.ready; const anchor = topNote(), before = viewport(); assert.ok(anchor, h.text());
 		await until(() => h.text().includes("read a.txt"), "user Work activity opening");
 		const footer = stripTerminalSequences(h.draw().at(-1)!);
-		assert.ok(footer.indexOf("Continue") < footer.indexOf("Complete task") && footer.indexOf("Complete task") < footer.indexOf("View changes") && footer.indexOf("View changes") < footer.indexOf("Choose task") && footer.indexOf("Choose task") < footer.indexOf("Manage Work") && footer.indexOf("Manage Work") < footer.indexOf("Back"), footer);
-		const requests = h.state.contracts.length; h.click("Continue", true); h.key("n");
+		assert.doesNotMatch(footer, /Continue|More/);
+		assert.ok(footer.indexOf("Complete task") < footer.indexOf("View changes") && footer.indexOf("View changes") < footer.indexOf("Choose task") && footer.indexOf("Choose task") < footer.indexOf("Manage Work") && footer.indexOf("Manage Work") < footer.indexOf("Back"), footer);
+		const requests = h.state.contracts.length; h.click("Complete task", true); h.key("n");
 		assert.equal(h.state.contracts.length, requests, "a grey footer shortcut cannot queue a second request");
 		await new Promise((resolve) => setTimeout(resolve, 140));
 		const opened = topNote(); assert.ok(opened); assert.notEqual(opened, anchor, "opening Activity shrinks the chat viewport while following the tail");

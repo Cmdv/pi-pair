@@ -1,7 +1,7 @@
 /** Narrow, request-owned ordinary history writes. */
 import { Value } from "typebox/value";
 import type { RequestBinding } from "../../work/lifecycle.ts";
-import { checkEvidence, contextSchema, InvalidWorkspace, nextRevision, parseUniqueJson, scopedEvidenceSchema, scopedHistorySchema, uuidSchema, type ScopedEvidence, type ScopedHistory, type WorkRecord } from "../model.ts";
+import { checkEvidence, contextSchema, InvalidWorkspace, loadWorkRecord, nextRevision, parseUniqueJson, scopedEvidenceSchema, scopedHistorySchema, uuidSchema, type ScopedEvidence, type ScopedHistory, type WorkRecord } from "../model.ts";
 import { StaleWorkspaceWrite, type Commit } from "../workspace-store.ts";
 import { checkSqliteBinding } from "./authority.ts";
 import { WorkspaceSqliteWriter } from "./connection.ts";
@@ -35,7 +35,7 @@ export function appendSqliteMessages(writer: WorkspaceSqliteWriter, binding: Req
 			const before = readSqliteWorkspace(db, { projectId, omitReviews: true });
 			if (!before) throw new StaleWorkspaceWrite("The captured workspace no longer exists.");
 			const state = structuredClone(before), work = state.works[owner];
-			if (!work || work.status === "paused") throw new StaleWorkspaceWrite("Reopen or resume this Work before saving request-owned outcomes.");
+			if (!work) throw new StaleWorkspaceWrite("The owning Work was deleted; make a fresh explicit request.");
 			for (const entry of frozen) {
 				if (work.history.some((old) => old.id === entry.id)) throw new StaleWorkspaceWrite("History id already exists; do not replay an uncertain commit.");
 				work.history.push(entry);
@@ -58,9 +58,8 @@ export function appendSqliteMessages(writer: WorkspaceSqliteWriter, binding: Req
 		const revision = nextRevision(root.revision);
 		const row = db.prepare("SELECT data_json FROM works WHERE id = ?").get(owner);
 		if (!row || typeof row.data_json !== "string") throw new StaleWorkspaceWrite("The captured Work changed or was deleted; make a fresh explicit request.");
-		const work = parseUniqueJson(row.data_json);
+		const work = loadWorkRecord(parseUniqueJson(row.data_json));
 		if (!Value.Check(sqliteWorkMetadataSchema, work)) throw new InvalidWorkspace("invalid SQLite Work metadata.");
-		if (work.status === "paused") throw new StaleWorkspaceWrite("Reopen or resume this Work before saving request-owned outcomes.");
 		const contextRow = db.prepare("SELECT data_json FROM contexts WHERE work_id = ? AND id = ?").get(owner, contextId);
 		const context = contextRow && typeof contextRow.data_json === "string" ? parseUniqueJson(contextRow.data_json) : undefined;
 		if (!Value.Check(contextSchema, context) || context.id !== contextId) throw new InvalidWorkspace("invalid SQLite message context.");

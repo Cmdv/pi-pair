@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { WorkspaceRuntime, planImpact } from "../src/app/workspace-runtime.ts";
 import { freezeAppend } from "../src/core/plans/append.ts";
-import { eligibility } from "../src/core/work/lifecycle.ts";
 import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 import { defaultProfile } from "../src/core/work/profile.ts";
 import { linked, planToken, workToken, richEvidence, scope, task } from "./workspace-fixtures.ts";
@@ -92,10 +91,9 @@ test("accepted tasks stay ineligible for implementation even when a closed Plan 
 	}
 });
 
-for (const change of ["close", "detach", "selection", "profile", "accept"] as const) test(`captured requests stay stale after ${change}, even after reopening or relinking`, async (t) => {
+for (const change of ["close", "selection", "profile", "accept"] as const) test(`captured requests stay stale after ${change}, even after reopening`, async (t) => {
 	const f = await fixture(t), rt = f.runtime(); await f.begin(f.a); const binding = f.capture(rt, f.a), sibling = structuredClone(f.state().works[f.b]);
 	if (change === "close") { await f.storage.setPlanClosed(planToken(f.state().plans[f.planId]), true); await f.storage.setPlanClosed(planToken(f.state().plans[f.planId]), false); }
-	if (change === "detach") { await rt.detach(workToken(f.state().works[f.a]), planToken(f.state().plans[f.planId])); await f.storage.linkWork(workToken(f.state().works[f.a]), planToken(f.state().plans[f.planId])); }
 	if (change === "selection") { const work = f.state().works[f.a], general = Object.values(work.contexts).find((context) => context.binding.kind === "work")!; await rt.controlWork(workToken(work), { selectedContextId: general.id }); }
 	if (change === "profile") await rt.controlWork(workToken(f.state().works[f.a]), { profile: { ...defaultProfile(), driver: "user" } });
 	if (change === "accept") { await rt.acceptTask(planToken(f.state().plans[f.planId]), "1"); await rt.acceptTask(planToken(f.state().plans[f.planId]), "1", false); }
@@ -114,7 +112,7 @@ test("Plan closure allows active linked Work, revokes stale requests, and waits 
 	try {
 		controller.abort();
 		await assert.rejects(rt.closePlan(planToken(f.state().plans[f.planId]), false), /executing source effect/);
-		await assert.rejects(rt.controlWork(workToken(f.state().works[f.a]), { status: "paused" }), /executing source effect/);
+		await assert.rejects(rt.controlWork(workToken(f.state().works[f.a]), { status: "finished" }), /executing source effect/);
 		await assert.rejects(rt.acceptTask(planToken(f.state().plans[f.planId]), "1"), /executing source effect/);
 		await assert.rejects(rt.sourceEffect(binding, new AbortController(), async () => {}), /source mutation/);
 		const other = f.state().works[f.b]; await rt.controlWork(workToken(other), { title: "Independent sibling" });
@@ -154,23 +152,24 @@ test("another instance can change a Work during an effect; it does not stop the 
 	const binding = f.capture(first, f.a), controller = new AbortController(); first.register(binding, controller, () => true);
 	const gate = hold(), effect = first.sourceEffect(binding, controller, gate.execute); await gate.waiting;
 	try {
-		await second.controlWork(workToken(f.state().works[f.a]), { status: "paused" });
+		await second.controlWork(workToken(f.state().works[f.a]), { status: "finished" });
 		assert.equal(controller.signal.aborted, false); assert.equal(first.store.hasEffect(), true);
 		assert.throws(() => first.validate(binding, controller), /changed|fresh/);
 		await assert.rejects(first.local(binding, { progress: "handed-back" }), /changed|fresh/);
 	} finally { gate.release(); await effect; }
 });
 
-test("all live links must be explicitly detached before Plan deletion; snapshots never rebind", async (t) => {
-	const f = await fixture(t), rt = f.runtime(); let work = f.state().works[f.a];
-	await f.storage.saveLocal(scope(f.storage, f.a), richEvidence(work)); const history = structuredClone(f.state().works[f.a].history);
-	await assert.rejects(rt.deletePlan(planToken(f.state().plans[f.planId])), /detach|linked/i);
-	await rt.detach(workToken(f.state().works[f.a]), planToken(f.state().plans[f.planId]));
-	const detached = f.state().works[f.a]; assert.equal(detached.planId, undefined); assert.deepEqual(detached.history, history); assert.equal(detached.contexts[work.selectedContextId].binding.kind, "historical-task");
-	await assert.rejects(rt.deletePlan(planToken(f.state().plans[f.planId])), /detach|linked/i);
-	await rt.detach(workToken(f.state().works[f.b]), planToken(f.state().plans[f.planId]));
-	await rt.deletePlan(planToken(f.state().plans[f.planId])); assert.equal(f.state().plans[f.planId], undefined); assert.deepEqual(f.state().works[f.a], detached);
-	assert.equal(eligibility(detached, detached.contexts[work.selectedContextId], undefined, "implement")?.includes("historical"), true);
+test("Plan deletion names linked Works; deleting one revokes its requests without changing another", async (t) => {
+	const f = await fixture(t), rt = f.runtime(); await f.begin(f.a);
+	await f.storage.saveLocal(scope(f.storage, f.a), richEvidence(f.state().works[f.a]));
+	const binding = f.capture(rt, f.a), sibling = structuredClone(f.state().works[f.b]), plan = structuredClone(f.state().plans[f.planId]);
+	await assert.rejects(rt.deletePlan(planToken(plan)), (error: Error) => error.message.includes("First") && error.message.includes("Second") && !/detach/i.test(error.message));
+	await rt.deleteWork(workToken(f.state().works[f.a]));
+	assert.equal(f.state().works[f.a], undefined); assert.deepEqual(f.state().works[f.b], sibling); assert.deepEqual(f.state().plans[f.planId], plan);
+	assert.throws(() => rt.validate(binding), /deleted|exists|changed|fresh/);
+	await assert.rejects(rt.deletePlan(planToken(plan)), /Second/);
+	await rt.deleteWork(workToken(f.state().works[f.b])); await rt.deletePlan(planToken(plan));
+	assert.equal(f.state().plans[f.planId], undefined);
 });
 
 test("request-owned publication rechecks its final source guard without a partial outcome", async (t) => {

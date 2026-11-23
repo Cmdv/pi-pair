@@ -1,7 +1,7 @@
 /** Transaction-bound append operations. The caller supplies the live execution guard. */
 import type { DatabaseSync } from "node:sqlite";
 import { Value } from "typebox/value";
-import { InvalidWorkspace, nextRevision, parseUniqueJson, planRecordSchema, planTalkSchema, uuidSchema, type PlanTalk } from "../model.ts";
+import { InvalidWorkspace, loadWorkRecord, nextRevision, parseUniqueJson, planRecordSchema, planTalkSchema, uuidSchema, type PlanTalk } from "../model.ts";
 import type { Commit } from "../workspace-store.ts";
 import { WorkspaceSqliteWriter } from "./connection.ts";
 import type { ProjectRoot } from "../../projects/root.ts";
@@ -27,7 +27,7 @@ function verifyWork(db: DatabaseSync, id: string, scope: Scope): void {
 	const row = db.prepare(`SELECT id, revision, authority_epoch, plan_id, selected_context_id, data_json FROM works WHERE ${scope.clause}id = ?`).get(...scope.bind(id));
 	if (!row) throw new Error("This Work is no longer here.");
 	if (typeof row.data_json !== "string") throw new InvalidWorkspace("invalid SQLite Work payload.");
-	const value = parseUniqueJson(row.data_json);
+	const value = loadWorkRecord(parseUniqueJson(row.data_json));
 	if (!Value.Check(sqliteWorkMetadataSchema, value) || value.id !== row.id || value.revision !== row.revision || value.authorityEpoch !== row.authority_epoch || (value.planId ?? null) !== row.plan_id || value.selectedContextId !== row.selected_context_id) throw new InvalidWorkspace("SQLite Work row does not match its index.");
 }
 /** Verify existing owner markers and contiguous ordering without loading existing payloads. */

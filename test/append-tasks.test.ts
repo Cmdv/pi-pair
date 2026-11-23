@@ -44,7 +44,7 @@ for (const denial of ["deny", "cancel", "abort"] as const) test(`${denial} ends 
 	if (denial === "deny") { const next = e.begin("chat"); await e.confirm(); await next; await h.turn(); assert.equal(h.result("append")?.isError, true, "old result remains independently addressable"); assert.equal(h.plan().tasks.length, 4); }
 });
 
-for (const change of ["add-link", "remove-link", "replace-link", "plan-revision", "close-reopen", "origin-context", "origin-detach", "path", "profile", "owner"] as const) test(`confirmation cannot be reused after ${change}`, async (t) => {
+for (const change of ["add-link", "remove-link", "replace-link", "plan-revision", "close-reopen", "origin-context", "path", "profile", "owner"] as const) test(`confirmation cannot be reused after ${change}`, async (t) => {
 	const e = await liveAppend(t), { h } = e, original = h.plan(), running = e.begin("chat"); await until(() => h.text().includes("? questions"));
 	if (change === "owner") { await h.session.prompt("/pair:stop"); await running; await h.turn(); assert.deepEqual(h.plan().tasks, original.tasks); return; }
 	await h.edit(async (s) => {
@@ -54,7 +54,6 @@ for (const change of ["add-link", "remove-link", "replace-link", "plan-revision"
 		if (change === "plan-revision") await s.editPlan(planToken(plan), { title: "Renamed during confirmation" });
 		if (change === "close-reopen") { await s.setPlanClosed(planToken(plan), true); await s.setPlanClosed(planToken(s.inspect()!.plans[h.planId]), false); }
 		if (change === "origin-context") await s.selectTask(workToken(a), planToken(plan), "1");
-		if (change === "origin-detach") await s.detachWork(workToken(a), planToken(plan));
 		if (change === "profile") await s.updateWork(workToken(a), { profile: { ...a.profile, help: "solution" } });
 		if (change === "path") { const path = structuredClone(a.contexts[a.selectedContextId].path!); path.revision++; path.steps.push({ id: "later", title: "Later", expectation: "answer" }); await s.saveLocal({ workId: a.id, authorityEpoch: a.authorityEpoch, contextId: a.selectedContextId, plan: planToken(plan), path: { id: path.id, revision: path.revision - 1 } }, { path }); }
 	});

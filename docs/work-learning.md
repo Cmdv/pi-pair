@@ -81,7 +81,8 @@ when the current preference changes to Guided walkthrough.
   nudge only for Guided practice, not Guided walkthrough.
 - Learning Work follows its task source's order: later, unbegun tasks wait (preview only) until
   you **Skip ahead**. The Next card on the overview says Start learning, Start
-  task or Continue task; lifecycle actions live under **Manage Work**.
+  task for an unstarted task; open an existing task to continue through the native
+  prompt. Lifecycle actions live under **Manage Work**.
 - Each task is one workspace with **Next** guidance in the shared region when
   the model pauses, naming actions and choices rather than repeating its status.
   While working, **Activity** shows chronological public events, not Next. Its actions are in the full-width footer:
@@ -253,8 +254,9 @@ and unavailable footer actions remain visible but grey until usable.
 
 Task acceptance, Work completion, path position and Plan closure remain separate.
 Learning can continue in open or finished Work after delivery acceptance and Plan
-closure. This grants no further linked implementation. Paused Work needs explicit
-resume; finished delivery needs reopen before implementation, with a fresh request. Fresh Pi sessions retain saved
+closure. This grants no further linked implementation. Finished delivery needs
+reopen before implementation, with a fresh request. Saved paused Works load as
+open without starting a request. Fresh Pi sessions retain saved
 history/choices/results without the original native transcript, but restore no
 live requests, queues, source-read grants or execution/check authority.
 

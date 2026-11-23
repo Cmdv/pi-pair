@@ -4,6 +4,7 @@ import { sliceByColumn, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { markdown as render } from "../pages/learning/cards.ts";
 import { fileChange, type Said } from "../../app/conversation.ts";
 import { snapshot } from "../../app/workspace/queries.ts";
+import { activeBlock } from "../../core/work/history.ts";
 import { reportLead, type Report } from "../../app/requests/run.ts";
 import { fitTo, wrap, SPIN, safeText } from "../theme/paint.ts";
 import { CHAT_TEXT_INSET, Sheet, diff, section } from "../components/sheet.ts";
@@ -197,6 +198,11 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 			}, toggle, toggle);
 		}
 	}
+	const block = homes.includes("work") && card == null ? activeBlock(shell.work(c.ctx.cwd), shell.selectedTask(c.ctx.cwd)?.id) : undefined;
+	if (block) add("active-block", [block.id], () => {
+		const lines = wrap(p.fg("warning", "! Blocked report. You can follow up in the prompt."), w - 4).map((line) => `  ${line}`);
+		return { lines, copy: lines.map(() => "") };
+	}, undefined, undefined, false);
 	const running = shell.runs.serving ?? shell.runs.pending[0];
 	// Pages without a live activity description (Work, Learning, Plan and task pages have one).
 	if (key !== "work" && key !== "learn" && key !== "plan" && !key.startsWith("task:") && running?.open && homes.includes(running.home.key)) {

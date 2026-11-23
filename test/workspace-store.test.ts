@@ -7,8 +7,10 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { defaultProfile, effectiveRun } from "../src/core/work/profile.ts";
 import { approved, taskHash } from "../src/core/plans/plan.ts";
-import { checkWorkspace, nextRevision } from "../src/core/storage/model.ts";
+import { checkWorkspace, nextRevision, parseWorkspace } from "../src/core/storage/model.ts";
 import { StaleWorkspaceWrite, WorkspaceLeaseError, WorkspaceStore, type PublishPoint } from "../src/core/storage/workspace-store.ts";
+import { catalogPage } from "../src/core/storage/sqlite/catalog.ts";
+import { captureSqliteBinding, checkSqliteBinding } from "../src/core/storage/sqlite/authority.ts";
 import { fixture, linked, planToken, richEvidence, scope, task, workToken } from "./workspace-fixtures.ts";
 
 const source = { title: "A Plan", goal: "An independent canonical record", tasks: [task()] };
@@ -57,6 +59,36 @@ test("one canonical Plan, two owned Work records and a standalone Work round-tri
 	try { assert.deepEqual(reopened.inspect(), loaded); assert.equal("request" in loaded.works[a.id], false); } finally { await reopened.release(); }
 });
 
+test("saved paused Works load as open across snapshots, catalogs and fresh request writes", async (t) => {
+	const { root, store } = fixture(t); store.acquire();
+	const work = (await store.createWork({ title: "Saved Work", profile: { ...defaultProfile(), learning: { enabled: true, approach: "explain" } } })).value;
+	const legacy = structuredClone(store.inspect()!);
+	Object.assign(legacy.works[work.id], { status: "paused" });
+	assert.equal(parseWorkspace(JSON.stringify(legacy)).works[work.id].status, "open");
+	const db = new DatabaseSync(store.stateFile);
+	try {
+		db.prepare("UPDATE works SET data_json = json_set(data_json, '$.status', 'paused') WHERE id = ?").run(work.id);
+		const before = readFileSync(store.stateFile);
+		assert.deepEqual(new WorkspaceStore(root).inspect()!.works[work.id], work);
+		assert.deepEqual(store.inspect({ presentation: true })!.works[work.id], work);
+		assert.deepEqual(readFileSync(store.stateFile), before, "loading does not rewrite storage or start execution");
+		db.exec("BEGIN");
+		let binding;
+		try {
+			assert.equal(catalogPage(db, "work", { limit: 10 }).items[0].status, "open");
+			const session = { canonicalRoot: root, sessionId: randomUUID(), generation: 0, requestId: randomUUID() }, owner = { kind: "work" as const, workId: work.id };
+			binding = captureSqliteBinding(db, session, { owner, operation: "teach" }); checkSqliteBinding(db, binding);
+			assert.throws(() => captureSqliteBinding(db, session, { owner, operation: "implement" }), /Begin work explicitly/);
+		} finally { db.exec("ROLLBACK"); }
+		const message = { id: randomUUID(), workId: work.id, contextId: work.selectedContextId, time: 1, who: "You" as const, channel: "learn" as const, kind: "message" as const, text: "A fresh follow-up" };
+		await store.appendMessages(binding!, [message]);
+		assert.equal(store.inspect()!.works[work.id].history[0].text, message.text);
+		await store.saveLocal(scope(store, work.id), { history: [{ ...message, id: randomUUID(), time: 2, text: "A local outcome" }] });
+		const row = db.prepare("SELECT data_json FROM works WHERE id = ?").get(work.id)!;
+		assert.equal(JSON.parse(String(row.data_json)).status, "open", "the next write saves only the current lifecycle");
+	} finally { db.close(); }
+});
+
 test("defaults are separate from saved profiles and no effective setting is substituted", async (t) => {
 	const { store } = fixture(t); store.acquire();
 	const a = (await store.createWork({ title: "Already saved" })).value;
@@ -69,13 +101,12 @@ test("defaults are separate from saved profiles and no effective setting is subs
 });
 
 test("canonical revisions reject stale writes without overwriting or automatic recapture", async (t) => {
-	const { store } = fixture(t), { plan, first, second } = await linked(store);
+	const { store } = fixture(t), { plan, second } = await linked(store);
 	const captured = planToken(plan), changed = await store.editPlan(captured, { title: "New display title" });
 	const before = readFileSync(store.stateFile, "utf8");
 	assert.equal(changed.value.revision, plan.revision + 1); assert.equal(approved(changed.value.tasks[0]), true);
 	assert.equal(changed.value.tasks[0].approved, plan.tasks[0].approved); assert.equal(taskHash(changed.value.tasks[0]), taskHash(plan.tasks[0]));
 	await assert.rejects(store.setPlanClosed(captured, true), StaleWorkspaceWrite);
-	await assert.rejects(store.detachWork(workToken(first), captured), StaleWorkspaceWrite);
 	assert.equal(readFileSync(store.stateFile, "utf8"), before);
 	const revised = await store.editPlan(planToken(changed.value), { goal: "A shared goal" });
 	assert.equal(revised.value.goal, "A shared goal");
@@ -89,9 +120,8 @@ test("used Plan task revisions preserve shared identities, answers, accepted his
 	const { store } = fixture(t); store.acquire();
 	const plan = (await store.createPlan({ title: "Shared", goal: "Two outcomes", tasks: [task("1"), task("2")] })).value;
 	const first = (await store.createWork({ title: "Active", plan: planToken(plan) })).value;
-	const second = (await store.createWork({ title: "Paused", plan: planToken(store.inspect()!.plans[plan.id]) })).value;
+	const second = (await store.createWork({ title: "Other open Work", plan: planToken(store.inspect()!.plans[plan.id]) })).value;
 	const third = (await store.createWork({ title: "Finished", plan: planToken(store.inspect()!.plans[plan.id]) })).value;
-	await store.updateWork(workToken(second), { status: "paused" });
 	await store.updateWork(workToken(third), { status: "finished" });
 	const original = store.inspect()!, before = original.plans[plan.id], works = structuredClone(original.works);
 	const changed = { ...before.tasks[0], text: "A revised shared outcome." };
@@ -145,20 +175,19 @@ test("reordering first, middle and last tasks changes only saved sequence in unu
 
 test("linked closures are atomic across Plan and selected Work revisions; deletion identifies all remaining links", async (t) => {
 	const { store } = fixture(t), { plan, first, second } = await linked(store);
-	const paused = (await store.updateWork(workToken(second), { status: "paused" })).value;
 	const original = store.inspect()!;
-	await assert.rejects(store.deletePlan(planToken(plan)), (error: Error) => error.message.includes(first.id) && error.message.includes(second.id) && error.message.includes("First (open") && error.message.includes("Second (paused"));
-	await assert.rejects(store.closeLinked(planToken(plan), [workToken(paused), workToken(paused)], true), /only once/);
+	await assert.rejects(store.deletePlan(planToken(plan)), (error: Error) => error.message.includes("can't be deleted") && error.message.includes(first.title) && error.message.includes(second.title) && !/detach|canonical/i.test(error.message));
+	await assert.rejects(store.closeLinked(planToken(plan), [workToken(second), workToken(second)], true), /only once/);
 	assert.deepEqual(store.inspect(), original);
-	const changed = (await store.updateWork(workToken(paused), { title: "Renamed but still paused" })).value;
-	await assert.rejects(store.closeLinked(planToken(plan), [workToken(paused)], true), StaleWorkspaceWrite);
+	const changed = (await store.updateWork(workToken(second), { title: "Renamed open Work" })).value;
+	await assert.rejects(store.closeLinked(planToken(plan), [workToken(second)], true), StaleWorkspaceWrite);
 	assert.equal(!!store.inspect()!.plans[plan.id].closed, false);
 	const receipt = await store.closeLinked(planToken(plan), [workToken(changed)], true), saved = store.inspect()!;
 	assert.equal(receipt.value.closed, true); assert.equal(saved.works[second.id].status, "finished");
 	assert.deepEqual(saved.works[first.id], original.works[first.id]); assert.deepEqual(saved.plans[plan.id].tasks, original.plans[plan.id].tasks);
 	await assert.rejects(store.closeLinked(planToken(plan), [workToken(first)], false), StaleWorkspaceWrite);
-	await assert.rejects(store.deletePlan(planToken(saved.plans[plan.id])), (error: Error) => error.message.includes(first.id) && error.message.includes(second.id));
-	for (const id of [first.id, second.id]) { const state = store.inspect()!; await store.detachWork(workToken(state.works[id]), planToken(state.plans[plan.id])); }
+	await assert.rejects(store.deletePlan(planToken(saved.plans[plan.id])), (error: Error) => error.message.includes(first.title) && error.message.includes(changed.title));
+	for (const id of [first.id, second.id]) await store.deleteWork(workToken(store.inspect()!.works[id]));
 	await store.deletePlan(planToken(store.inspect()!.plans[plan.id])); assert.equal(store.inspect()!.plans[plan.id], undefined);
 });
 
@@ -201,38 +230,23 @@ test("local deltas merge on latest state; history does not invalidate its own re
 	await otherSession.release();
 });
 
-test("detach snapshots preserve local history; relink never revives historical contexts; delete never cascades", async (t) => {
+test("deleting a Work removes all its Pair-owned data without cascading to the Plan or another Work", async (t) => {
 	const { store } = fixture(t); let { plan, first, second } = await linked(store);
 	first = (await store.selectTask(workToken(first), planToken(plan), "1")).value;
-	first = (await store.updateTargets(workToken(first), first.selectedContextId, ["Explain captured revisions"])).value;
-	first = (await store.setParticipation(workToken(first), first.selectedContextId, true)).value;
-	first = (await store.saveLocal(scope(store, first.id), { ...richEvidence(first), progress: "active" })).value;
-	const oldContext = first.selectedContextId, savedContext = structuredClone(first.contexts[oldContext]), beforePlan = structuredClone(store.inspect()!.plans[plan.id]);
-	const sibling = structuredClone(store.inspect()!.works[second.id]);
-	await assert.rejects(store.deletePlan(planToken(plan)), /Detach every linked Work/);
-	first = (await store.detachWork(workToken(first), planToken(plan))).value;
-	assert.equal(first.planId, undefined); assert.equal(first.selectedContextId, oldContext);
-	assert.deepEqual(first.contexts[oldContext].path, savedContext.path); assert.deepEqual(first.history.length, 9);
-	assert.equal(savedContext.participates, true); assert.equal(first.contexts[oldContext].participates, false);
-	assert.equal(first.contexts[oldContext].progress, "active"); assert.deepEqual(first.contexts[oldContext].targets, savedContext.targets);
-	assert.deepEqual(first.cards, store.inspect()!.works[first.id].cards);
-	const historical = first.contexts[oldContext].binding;
-	assert.equal(historical.kind, "historical-task"); if (historical.kind !== "historical-task") throw Error("expected history");
-	assert.equal(historical.taskHash, taskHash(plan.tasks[0]));
-	assert.deepEqual(store.inspect()!.plans[plan.id], beforePlan); assert.deepEqual(store.inspect()!.works[second.id], sibling);
-	first = (await store.linkWork(workToken(first), planToken(plan))).value;
-	assert.equal(first.contexts[oldContext].binding.kind, "historical-task");
-	first = (await store.selectTask(workToken(first), planToken(plan), "1")).value;
-	assert.notEqual(first.selectedContextId, oldContext); assert.equal(first.contexts[first.selectedContextId].path, undefined);
-	first = (await store.detachWork(workToken(first), planToken(plan))).value;
-	await store.saveReview(second.id, { id: randomUUID(), contextId: second.selectedContextId, request: 1, partial: true, recorded: [], files: [] }, null);
-	await store.deleteWork(workToken(second));
-	assert.equal(store.inspect()!.reviews?.[second.id], undefined);
-	assert.deepEqual(store.inspect()!.plans[plan.id], beforePlan);
-	await store.deletePlan(planToken(plan));
+	first = (await store.saveLocal(scope(store, first.id), richEvidence(first))).value;
+	await store.saveReview(first.id, { id: randomUUID(), contextId: first.selectedContextId, request: 1, partial: true, recorded: [], files: [] }, null);
+	const beforePlan = structuredClone(store.inspect()!.plans[plan.id]), sibling = structuredClone(store.inspect()!.works[second.id]);
+	await assert.rejects(store.deletePlan(planToken(plan)), /Works are linked/);
+	await store.deleteWork(workToken(first));
 	const remaining = checkWorkspace(store.inspect());
-	assert.deepEqual(remaining.works[first.id], first); assert.equal(remaining.plans[plan.id], undefined);
-	assert.deepEqual(remaining.works[first.id].contexts[oldContext].path, savedContext.path);
+	assert.equal(remaining.works[first.id], undefined); assert.equal(remaining.reviews?.[first.id], undefined); assert.equal(remaining.read?.[first.id], undefined);
+	assert.deepEqual(remaining.plans[plan.id], beforePlan); assert.deepEqual(remaining.works[second.id], sibling);
+	const db = new DatabaseSync(store.stateFile, { readOnly: true });
+	try {
+		for (const table of ["contexts", "history", "cards", "evidence", "reviews", "read_cards"]) assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table} WHERE work_id = ?`).get(first.id)!.n, 0, table);
+	} finally { db.close(); }
+	await store.deleteWork(workToken(second)); await store.deletePlan(planToken(plan));
+	assert.equal(store.inspect()!.plans[plan.id], undefined);
 });
 
 test("acceptance, Work completion and Plan closure are independent explicit deltas", async (t) => {

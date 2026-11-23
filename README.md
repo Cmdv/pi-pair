@@ -84,7 +84,7 @@ Plan guidance warns about linked Works but does not close or prevent them from
 continuing when otherwise eligible; reopening the Plan does not start Work.
 Finishing a Work can separately close the Plan and selected linked Works after
 showing their statuses. Unselected Works and canonical task completion remain
-unchanged. A Plan cannot be deleted until every linked Work is detached.
+unchanged. A Plan cannot be deleted while it has linked Works; delete those Works separately first.
 
 A **Work** item owns its title, intent, profile, learning goals, lifecycle,
 contexts, dialogue, cards, evidence and session provenance. It can be standalone
@@ -145,8 +145,8 @@ Work profile invalidates old grants rather than refreshing them.
 
 Work collections offer Options-style **All / Open / Finished** filters with
 counts, plus an optional **Learning: Any / On / Off** filter. Up/Down moves between
-filter rows and results, Left/Right chooses, and Enter applies. Paused Work remains
-under Open. Both On approaches use the same **Learning** badge. Off with a saved path
+filter rows and results, Left/Right chooses, and Enter applies. Work is either open
+or finished; saved paused Works load as open without restarting a request. Both On approaches use the same **Learning** badge. Off with a saved path
 shows **Learning paused** and belongs to Off; ordinary Off Work has no learning
 badge. **This session** is highlighted in bold accent colour. Work collection rows
 fit on one line, without repeated Open/Finished labels or profile details; inspect
@@ -200,11 +200,16 @@ added task starts, is selected or expands an old implementation grant.
 Stale/cancelled/conflicting batches cannot retry themselves. See
 [Shared additions](docs/shared-append.md).
 
-Detach preserves historical local contexts and evidence. Plan deletion is
-blocked by **any** remaining Work link, including finished Work; explicitly detach
-each one first. Work deletion never deletes its Plan, siblings, source, native
-Pi sessions or global memory. Busy operations must stop/drain before controls
-that would revoke their authority can commit.
+**Manage Work → Leave** takes you Home and keeps the Work saved and open.
+Follow-ups go through Pi's native prompt, not a generic Continue button. A blocked
+report shows a short chat warning; your next prompt clears the active warning,
+not the saved report or a claim that the obstacle was resolved.
+
+Plan deletion is blocked by **any** linked Work, including finished Work, and names
+those Works. Delete them separately first. Work deletion removes all its Pair-owned
+conversations, task progress, paths, cards, evidence and review snapshots, never its
+Plan, other Works, source, native Pi sessions or global memory. Busy operations must
+stop/drain before controls that would revoke their authority can commit.
 
 ## Optional global learning memory
 

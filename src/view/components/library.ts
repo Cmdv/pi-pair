@@ -53,7 +53,7 @@ export function addItem(c: Ctx, sheet: Sheet, nav: Nav, item: Entry, w: number, 
 		const titleWidth = Math.min(W(title), Math.max(8, Math.floor(width / 2)));
 		const badge = session;
 		const detailWidth = Math.max(0, width - titleWidth - 2 - (badge ? W(badge) + 3 : 0));
-		const detail = [item.project ? basename(item.project.root) : "", item.status === "paused" ? workStateWord(item.status) : "", learningBadge(item), relationship(item)].filter(Boolean).join(" · ");
+		const detail = [item.project ? basename(item.project.root) : "", learningBadge(item), relationship(item)].filter(Boolean).join(" · ");
 		// Keep the session marker visible; long titles and secondary details yield first.
 		const tail = [detailWidth >= 4 ? p.fg("muted", fitTo(safeText(detail), detailWidth).trimEnd()) : "", badge].filter(Boolean).join(p.fg("muted", " · "));
 		sheet.add([`${bar(c, key)} ${spread(fitTo(title, titleWidth), tail, width)}`], key, () => nav.pick(item, from));

@@ -23,6 +23,6 @@ export function dialogRow(c: Ctx, labels: string[], selected: number, width: num
 export function manageMenu(kind: "Plan" | "Work", title: string, owned: boolean, busy: boolean, finished: boolean, openTasks: boolean, act: (action: "Leave" | "Finish" | "Reopen" | "Delete") => unknown): Choice {
 	const actions: Action[] = [...(owned ? [["Leave", () => act("Leave")] as Action] : []),
 		finished ? ["Reopen", () => act("Reopen")] : [openTasks ? "Finish…" : "Finish", () => act("Finish")], ["Delete…", () => act("Delete")]];
-	return { kind: "choice", title: `Manage ${kind}`, text: busy ? `Finish or stop the model before changing this ${kind}.` : title,
+	return { kind: "choice", title: `Manage ${kind}`, text: busy ? `Finish or stop the model before changing this ${kind}.` : kind === "Work" && owned ? `${title}\nLeave Work takes you Home. This Work stays saved and ${finished ? "finished" : "open"}.` : title,
 		disabled: busy ? actions.map(([label]) => label) : [], options: [...actions, ["Cancel", noop]] };
 }
