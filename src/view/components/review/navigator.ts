@@ -14,7 +14,7 @@ import type { Ctx } from "../../shell/state.ts";
 type FileRow = { path: string; records: DiffFile[] };
 type Options = {
 	files: DiffFile[]; request: number; task: string | null; partial: boolean;
-	marks?: Set<string>; approved?: Set<string>; scope?: string; notice?: string; handbacks?(): void;
+	marks?: Set<string>; approved?: Set<string>; missing?: ReadonlySet<string>; scope?: string; notice?: string; handbacks?(): void;
 	/** Sidebar diffs are explicitly shown, never opened just by selecting a file. */ manual?: boolean;
 	handback?: { index: number; total: number; older?(): void; newer?(): void };
 	connection: Promise<Connected | undefined>; current(): boolean; redraw(): void; warn(message: string): void;
@@ -61,8 +61,8 @@ export function reviewNavigator(options: Options) {
 					const connection = await options.connection;
 					if (!live() || next.revision !== revision) continue;
 					const file = next.file;
-					if (!file || file.unavailable || !connection || connection.signal.aborted || !connection.capabilities.has("diff") || !connection.capabilities.has("diff_close")) {
-						model.mode = "local"; model.status = file?.unavailable ?? "No editor preview · Enter views this diff in Pair.";
+					if (!file || file.unavailable || options.missing?.has(file.path) || !connection || connection.signal.aborted || !connection.capabilities.has("diff") || !connection.capabilities.has("diff_close")) {
+						model.mode = "local"; model.status = file?.unavailable ?? (file && options.missing?.has(file.path) ? "Current file missing · viewing the recorded diff in Pair." : "No editor preview · Enter views this diff in Pair.");
 						if ((next.focus || options.manual) && file && !file.unavailable) model.reader = true;
 						continue;
 					}
@@ -94,13 +94,13 @@ export function reviewNavigator(options: Options) {
 	const model = {
 		kind: "review" as const, title: options.scope ? `Review changes · ${options.scope}` : "Review changes", files, reviewed, comparisons,
 		scope: `${options.scope ?? "This session"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`, valid: options.current,
-		notice: notice(), handbacks: options.handbacks, handback: options.handback,
+		notice: notice(), missing: options.missing ?? new Set<string>(), handbacks: options.handbacks, handback: options.handback,
 		selected: files.length ? 0 : -1, top: 0, rows: 1, detailTop: 0, detailEnd: 0, detailRows: 1,
 		query: "", typing: false, unreviewed: false, pane: "files" as "files" | "details",
 		reader: false, showing: false, active: undefined as DiffFile | undefined, readerTop: 0, readerEnd: 0, readerRows: 1,
 		mode: "loading" as "loading" | "editor" | "local", status: "Loading preview…",
 		/** Refresh the inventory, not the open comparison, preview queue or reader position. */
-		update(next: Pick<Options, "files" | "approved" | "request" | "partial" | "scope" | "notice">) {
+		update(next: Pick<Options, "files" | "approved" | "missing" | "request" | "partial" | "scope" | "notice">) {
 			const selectedPath = files[model.selected]?.path;
 			const chosen = new Map(files.map((row, index) => [row.path, { key: comparisonKey(row.records[comparisons.get(index) ?? 0]), index: comparisons.get(index) ?? 0 }]));
 			const previous = new Map(files.flatMap((row) => row.records.map((file) => [comparisonKey(file), file] as const)));
@@ -121,7 +121,7 @@ export function reviewNavigator(options: Options) {
 			if (!visible.includes(model.selected)) model.selected = visible[0] ?? -1;
 			model.title = options.scope ? `Review changes · ${options.scope}` : "Review changes";
 			model.scope = `${options.scope ?? "This session"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`;
-			model.notice = notice();
+			model.notice = notice(); model.missing = options.missing ?? new Set<string>();
 		},
 		visible() {
 			const query = model.query.toLowerCase();
@@ -189,7 +189,10 @@ export function reviewNavigator(options: Options) {
 			model.hide(); model.active = file; model.showing = true; model.reader = true; model.readerTop = 0; options.redraw();
 		},
 		text() { return text.text(options.manual ? model.active : model.file()); },
-		lines(c: Ctx, width: number) { return text.lines(options.manual ? model.active : model.file(), c, width); },
+		lines(c: Ctx, width: number) {
+			const file = options.manual ? model.active : model.file();
+			return [...(file && model.missing.has(file.path) ? wrap(c.p.fg("warning", "Current file missing. This is the recorded diff, not a reconstructed file."), width) : []), ...text.lines(file, c, width)];
+		},
 		close() { if (closed) return; closed = true; pending = undefined; if (!running) void release().catch((error) => warn(`Could not close the review preview: ${String(error)}`)); },
 	};
 	return model;
@@ -279,7 +282,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Shee
 	const view = { top: m.top, rows: m.rows, end: 0 };
 	const files = visible.map((index) => {
 		const item = m.files[index], on = index === m.selected, marked = item.records.filter((record) => m.reviewed.has(record)).length;
-		const status = item.records.some((record) => record.unavailable) ? "unavailable" : item.records.some((record) => record.changedSince) ? "changed since" : `${item.records.length} diff${item.records.length === 1 ? "" : "s"}`;
+		const status = item.records.some((record) => record.unavailable) ? "unavailable" : m.missing.has(item.path) ? "missing" : item.records.some((record) => record.changedSince) ? "changed since" : `${item.records.length} diff${item.records.length === 1 ? "" : "s"}`;
 		const symbol = marked === item.records.length ? "✓" : marked ? "◐" : "○", tone = on ? "controlFocus" : "text";
 		const label = `${on ? p.fg(m.pane === "files" ? "controlFocus" : "selection", "▌") : " "} ${p.fg(tone, `${symbol} ${safeText(item.path)}`)}`;
 		return spread(label, p.fg("dim", status), w);
@@ -291,7 +294,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Shee
 		p.fg("accent", safeText(selected.path)),
 		p.fg("muted", safeText(file.why ?? "No explanation was recorded for this file.")),
 		p.fg("text", `Diff ${(m.comparisons.get(m.selected) ?? 0) + 1} of ${selected.records.length} · requests ${file.requests?.join(", ") ?? "unknown"}${m.reviewed.has(file) ? " · reviewed" : ""}`),
-		...(file.changedSince ? [p.fg("warning", "Source changed since this snapshot; this is not the current file.")] : []),
+		...(m.missing.has(file.path) ? [p.fg("warning", "Current file missing; the recorded diff is still available.")] : file.changedSince ? [p.fg("warning", "Source changed since this snapshot; this is not the current file.")] : []),
 		p.fg(file.unavailable ? "warning" : "dim", safeText(m.status)),
 		p.fg("dim", "Recorded before → model result · review does not accept or commit."),
 	] : [p.fg("dim", !m.files.length ? safeText(m.notice) : "No comparison selected.")];

@@ -1,4 +1,4 @@
-/** One page per task: cards and conversation, pinned Next guidance and footer actions. Work and Learning history stay separate in storage
+/** One page per task: cards, conversation and page-bar actions. Work and Learning history stay separate in storage
  * (they carry different permissions) but are shown together in time order. */
 import { DIVIDER, W, fitTo, safeText, wrap } from "../theme/paint.ts";
 import { mountActivity } from "../conversation/activity.ts";
@@ -13,7 +13,7 @@ import { scrollKey } from "../shell/navigation.ts";
 import { journeyFor } from "../../core/learning/lesson.ts";
 
 /** App-written guidance, optional contextual suggestions and the footer's real actions. */
-export type Step = { title: string; lines: string[]; nextSteps?: readonly string[]; labels: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
+export type Step = { title: string; lines: string[]; nextSteps?: readonly string[]; chatNote?: string; hideStatus?: boolean; labels: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
 /** The footer: clicks and keys only; disabled items have neither a shortcut nor a hit target. */
 export type Actions = { labels: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
 export type Mode = "work" | "learn";
@@ -145,7 +145,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 			const list = changes ? changesPanel(c, nav, w - 2, true) : cardPanel(c, nav, w - 2, groups);
 			sheet.head = head; sheet.area = list.area; sheet.sticky = list.sticky; sheet.stickyRects = list.stickyRects; sheet.add(list.lines); sheet.take(list, 0, 0, w - 2);
 		} else {
-			const chat = conversation(c, nav, homes, lw, null, "", mode === "work");
+			const chat = conversation(c, nav, homes, lw, null, "", mode === "work", step.chatNote);
 			sheet.head = head; sheet.virtual = chat.virtual; sheet.add(chat.lines); sheet.take(chat, 0, 0, lw); sheet.bottom = true; sheet.chat = true; sheet.split = lw;
 			sheet.side = panel === "side" ? changes ? changesPanel(c, nav, panelW) : cardPanel(c, nav, panelW, groups) : cardRail(c, nav, groups);
 		}
@@ -165,6 +165,6 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	const outline = mode === "work" && journey?.steps.length ? { key: JSON.stringify([shell.subject, work.origin?.contextId, task?.id]),
 		steps: journey.steps.map((item, i) => ({ id: item.id, title: item.title, current: i === journey.position, done: i < journey.position, available: i <= journey.position })),
 		open: (id: string) => nav.lesson(id) } : undefined;
-	mountActivity(c, sheet, nav, { title: step.title, text: step.lines.join(" "), nextSteps: step.nextSteps }, outline);
+	mountActivity(c, sheet, nav, step.hideStatus ? undefined : { title: step.title, text: step.lines.join(" "), nextSteps: step.nextSteps }, step.hideStatus ? undefined : outline);
 	return sheet;
 }

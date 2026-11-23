@@ -41,8 +41,8 @@ export function createReviewActions(host: PageActionHost) {
 		if (!open.model.valid()) return closeChanges();
 		Object.assign(open.model, navigation(group.id, groups, open.model.valid));
 		if (open.revision === group.batch?.revision) return;
-		const { files, notice, approved } = reviewInventory(root(), group);
-		open.model.update({ files, approved, notice, request: group.batch?.request ?? 1, partial: group.batch?.partial ?? false, scope: group.label });
+		const { files, notice, approved, missing } = reviewInventory(root(), group);
+		open.model.update({ files, approved, notice, missing, request: group.batch?.request ?? 1, partial: group.batch?.partial ?? false, scope: group.label });
 		open.revision = group.batch?.revision;
 		if (host.state.sel.work?.startsWith("change:file:")) host.state.sel.work = `change:file:${open.model.selected}`;
 	}
@@ -50,7 +50,7 @@ export function createReviewActions(host: PageActionHost) {
 		const view = display(), task = view.shell.selectedTask(host.ctx.cwd), groups = reviews();
 		const group = id ? groups.find((item) => item.id === id) : groups.at(-1);
 		if (!group) return askModal({ kind: "choice", title: "Review changes", text: "No recorded changes are available for this Work context.", options: [["Back", () => {}]] });
-		const { files, notice, approved } = reviewInventory(root(), group);
+		const { files, notice, approved, missing } = reviewInventory(root(), group);
 		const inline = host.state.place === "work" && workDetail(c()) && view.shell.settings(host.ctx.cwd).driver === "model";
 		closeChanges();
 		const state = host.state, generation = shell.generation, subject = shell.subject, editorConnection = shell.editor.connection, context = host.ctx, key = destination();
@@ -64,7 +64,7 @@ export function createReviewActions(host: PageActionHost) {
 					else if (host.state.sel.work === "change:reader") host.state.sel.work = `change:file:${modal.selected}`;
 				}
 				redraw();
-			}, marks: group.batch?.reviewed, approved, scope: group.label, notice,
+			}, marks: group.batch?.reviewed, approved, missing, scope: group.label, notice,
 			...navigation(group.id, groups, current),
 			current: () => painting(() => current() && shell.editor.connection === editorConnection && (inline
 				? host.state.changes?.model === modal && host.state.place === "work" && workDetail(c()) && !host.state.workCards && workPanel(c())

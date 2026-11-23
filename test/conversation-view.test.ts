@@ -172,10 +172,10 @@ test("live read metadata is sanitized and kept out of transcript text and copy r
 	run.open = false; assert.doesNotMatch(plain(render().lines), /Reading|⠋/);
 });
 
-test("reports align summary, checks and copyable commit text without repeating file lists or readiness", () => {
+test("handbacks order the assessment, review, Changes pointer, honest checks and single-line commit", () => {
 	for (const status of ["implemented", "blocked"] as const) {
 		const { c, render } = fixture();
-		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Requested change**\n\n- First change\n- Second change", checks: "`npm test` passed", changes: [
+		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Requested change**\n\n- First change\n- Second change", checks: "`npm test` passed. Build failed: fixture error. Manual checks not run: no display.", changes: [
 			{ path: "src/main.ts", why: "Fix the behaviour while keeping longer descriptions aligned underneath the file rather than the section heading." },
 			{ path: "src/next.ts", why: "Preserve the next file's alignment." },
 		], ...(status === "implemented" ? { commitMessage: "fix: preserve handback\n\nKeep explicit user acceptance available." } : {}) } }));
@@ -183,10 +183,10 @@ test("reports align summary, checks and copyable commit text without repeating f
 			const sheet = render(width), text = plain(sheet.lines), rect = sheet.rects.find((item) => item.id === "talk:report")!;
 			const rows = sheet.lines.slice(rect.y, rect.y + rect.h).map((line) => stripTerminalSequences(line).slice(CHAT_TEXT_INSET).trimEnd()), content = rows.join("\n");
 			assert.match(text, status === "implemented" ? /✓ Handed back/ : /! Blocked/);
-			if (status === "blocked") assert.match(content, /Work is blocked\./);
-			assert.doesNotMatch(text, /Ready for your\s+review\.|Task implementation|Awaiting your acceptance/);
-			const inset = rows.find((line) => line.trim() === "Summary")!.indexOf("Summary");
-			for (const label of ["Summary", "Checks", ...(status === "implemented" ? ["Commit message"] : [])]) {
+			assert.match(content.replace(/\s+/g, " "), status === "implemented" ? /I’ve finished the work on this task\. It’s ready for your review\./ : /I couldn’t finish this task\./);
+			assert.doesNotMatch(text, /Task implementation|Awaiting your acceptance/);
+			const inset = rows.find((line) => line.trim() === "Review")!.indexOf("Review");
+			for (const label of ["Review", "Checks", ...(status === "implemented" ? ["Commit message"] : [])]) {
 				const index = rows.findIndex((line) => line.trim() === label);
 				assert.equal(rows[index].indexOf(label), inset, `${label} uses the same content column`);
 				assert.equal(rows[index - 1], "", "one blank row separates sections");
@@ -196,11 +196,16 @@ test("reports align summary, checks and copyable commit text without repeating f
 			assert.equal(c.shell.conversation.items.find((item) => item.id === "report")!.report!.changes.length, 2, "painting preserves file metadata for reviews");
 			if (status === "implemented") {
 				const copied = [...sheet.copy.values()].join("\n");
-				assert.match(content, /Commit message[\s\S]*fix:\s+preserve\s+handback/);
-				assert.match(copied, /fix:\s+preserve\s+handback/);
-				if (width >= 60) assert.match(copied, /Keep explicit user acceptance available\./);
+				assert.match(content, /Commit message[\s\S]*fix:/);
+				if (width >= 35) assert.match(copied, /fix: preserve handback/);
+				assert.doesNotMatch(copied, /Keep explicit user acceptance available\./);
+				assert.equal(c.shell.conversation.items.find((item) => item.id === "report")!.report!.commitMessage, "fix: preserve handback\n\nKeep explicit user acceptance available.", "the full suggested commit stays saved");
+				const commit = rows.findIndex((line) => line.trim() === "Commit message");
+				assert.equal(rows.slice(commit + 1).filter((line) => line.trim()).length, 1, "the commit subject occupies one final line");
 			} else assert.doesNotMatch(text, /Commit message/);
 			assert.match(text, /Requested\s+change/); assert.match(text, /Checks\s*\n/); assert.match(text, /npm test/);
+			assert.match(content.replace(/\s+/g, " "), /Build failed: fixture error\. Manual checks not run: no display\./);
+			assert.ok(content.indexOf("Review") < content.indexOf("Changes →") && content.indexOf("Changes →") < content.indexOf("Checks"));
 			assert.doesNotMatch(text, /flattened fallback|\*\*Requested change\*\*|`npm test`/);
 			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 		}

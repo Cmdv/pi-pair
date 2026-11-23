@@ -32,14 +32,15 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	const review = model ? [] : reports.length ? ["Review changes"] : changes ? ["View changes"] : [];
 	if (busy && !canStartElsewhere(c)) return [...(changes ? ["View changes"] : []), ...navigation];
 	if (busy) return [...(task && !taskCompleted(record, task.id) && !progress?.started && entry.open && (!entry.onPlan || approved(task)) ? ["Start task"] : []), ...navigation];
-	if (taskCompleted(record, task?.id)) return [...review, "Reopen task", ...navigation];
+	if (record.status === "finished") return ["Reopen work", ...review, ...navigation];
+	if (taskCompleted(record, task?.id)) return [...review, "Reopen task", ...(!openTaskWarning(record, entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined) ? ["Finish Work"] : []), ...navigation];
 	if (entry.onPlan && task && !approved(task)) return ["View task plan", ...navigation];
 	const context = record.contexts[record.selectedContextId], plan = entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined;
 	const unavailable = eligibility(record, { ...context, participates: true }, plan, model ? "implement" : "guide");
 	// An earlier task handback keeps acceptance available; it never grants model/tool authority.
 	const handedBack = progress?.outcome === "ready" || reports.some((item) => item.report?.status === "implemented");
 	const finish = task ? ["Complete task"] : [openTaskWarning(record, plan) ? "Finish Work…" : "Finish Work"];
-	if (unavailable) return [...(record.status === "finished" ? ["Reopen work"] : []), ...review, ...(handedBack && task ? finish : []), ...navigation];
+	if (unavailable) return [...review, ...(handedBack && task ? finish : []), ...navigation];
 	if (!progress?.started && !handedBack) return [...(task ? ["Start task"] : []), ...navigation];
 	if (handedBack) return [...(!model ? ["Review changes"] : []), ...finish, ...navigation];
 	if (model) return navigation;
@@ -143,7 +144,7 @@ function taskOverview(c: Ctx, nav: Nav): Sheet {
 	} else {
 		const complete = total > 0 && done === total;
 		const title = complete ? "All tasks are complete." : total ? "No task is ready to start." : "No tasks yet.";
-		const hint = complete ? "Finish the work from Manage Work, or reopen a task to keep going." : total ? "Accept a task in the Plan first." : entry.onPlan ? "Add tasks in Plan first." : "Work out a small outline from your goal first.";
+		const hint = complete ? entry.open ? "Choose Finish Work on the page bar, or reopen a task to keep going." : "This Work is finished. Reopen it from Manage Work to make more changes." : total ? "Accept a task in the Plan first." : entry.onPlan ? "Add tasks in Plan first." : "Work out a small outline from your goal first.";
 		card.add([` ${p.fg(complete ? "success" : "muted", title)}`, ...wrap(p.fg("muted", hint), inner.w - 2).map((line) => ` ${line}`)]);
 	}
 	panel(c, sheet, next?.learning ? "Next · Learning" : "Next", card);
@@ -165,9 +166,11 @@ function taskList(c: Ctx, sheet: Sheet, nav: Nav, states: ReturnType<typeof task
 	return overviewFooter(c, sheet, nav);
 }
 function overviewFooter(c: Ctx, sheet: Sheet, nav: Nav): Sheet {
-	const { ctx } = c;
+	const entry = subjectOf(c)!, record = presentedRecord(c.shell, c.ctx.cwd, entry.id);
+	const plan = entry.onPlan ? presentedPlan(c.shell, c.ctx.cwd, entry.id) : undefined;
+	const finish = entry.open && !openTaskWarning(record, plan) ? ["Finish Work"] : [];
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, [...(subjectOf(c)?.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"], (label) => label === "Back" ? nav.back() : label === "Manage Work" ? manage(c, nav) : nav.work(label), { plain: true, disabled: workBusy(c) ? ["Edit learning"] : [], keys: { "Edit learning": "e", "Manage Work": "m", Back: ctx.isIdle() ? "esc" : "b" } });
+	chips(c, sheet.fixed, [...finish, ...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"], (label) => label === "Back" ? nav.back() : label === "Manage Work" ? manage(c, nav) : nav.work(label), { plain: true, disabled: workBusy(c) ? ["Finish Work", "Edit learning"] : [], keys: { "Finish Work": "f", "Edit learning": "e", "Manage Work": "m", Back: "b" } });
 	return sheet;
 }
 /** Before the first task: ask for a route, show it being worked out, or review the proposal. */
@@ -241,20 +244,24 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 	// Suggestions belong to this context/handback, not an old card, a completed task or unavailable work.
 	if (report && (!report.workCard || report.workCard === cards?.content.card) && !taskCompleted(work, task?.id) && subjectOf(c)!.open
 		&& !available.some((label) => ["Reopen work", "View task plan"].includes(label))) {
-		step.nextSteps = nextStepsAfter(work, task?.id, report.id, report.report?.nextSteps);
+		const suggestions = nextStepsAfter(work, task?.id, report.id, report.report?.nextSteps);
+		if (cards) step.nextSteps = suggestions;
+		else if (!workBusy(c)) step.chatNote = [step.chatNote, ...suggestions ?? []].filter(Boolean).join(" ");
 	}
-	return taskView(c, nav, "work", step, cards?.footer ?? taskFooter(c, nav, "work"), cards?.content);
+	const footer = cards?.footer ?? taskFooter(c, nav, "work");
+	if (!cards) footer.keys = { ...footer.keys, "Edit learning": "e", "Manage Work": "m", Back: "b" };
+	return taskView(c, nav, "work", step, footer, cards?.content);
 }
-/** Next offers real choices; the prompt already shows the current status. */
+/** Task actions stay on the page bar; brief guidance belongs to the chat, never a Next block. */
 function workStep(c: Ctx, nav: Nav): Step {
-	const { p, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd);
+	const { shell, ctx } = c, task = shell.selectedTask(ctx.cwd);
 	const allowed = workActions(c), actions = workActions(c, false).filter((label) => label !== "Choose task" && label !== "View plan");
 	const review = (label: string) => label === "Review changes" || label === "View changes";
 	const labels = [...actions.filter((label) => !review(label)), ...actions.filter(review)];
 	const waiting = workStatus(c) === "Not started", busy = workBusy(c), has = (label: string) => allowed.includes(label);
 	const text = has("Reopen work") ? "Choose Reopen work if you want to make more changes."
 		: has("View task plan") ? "Open View task plan and Accept its outline and brief before starting."
-		: has("Reopen task") ? "Choose another task, or Reopen task to make more changes."
+		: has("Reopen task") ? has("Finish Work") ? "All tasks are complete. Choose Finish Work on the page bar, or Reopen task to make more changes." : "Choose another task, or Reopen task to make more changes."
 		: has("Start task") ? "Choose Start task to send its brief, or write your own first prompt."
 		: waiting ? "Write your first prompt to begin the work conversation."
 		: has("Check my changes") ? "Write and save your code, then Check my changes. Ask here if you are stuck."
@@ -264,7 +271,7 @@ function workStep(c: Ctx, nav: Nav): Step {
 	const handover = report && currentOutcome(work, task?.id, report.id);
 	const decision = ["Reopen work", "View task plan", "Reopen task", "Start task", "Check my changes"].some(has);
 	// Ordinary conversation (including an idle/aborted turn) needs no repeated reminder to prompt again.
-	const lines = busy || !handover && !decision ? [] : [p.fg("text", text)];
-	return { title: "Next", lines, labels, disabled: labels.filter((label) => !allowed.includes(label)),
+	const chatNote = busy || !handover && !decision ? undefined : text;
+	return { title: "", lines: [], hideStatus: true, chatNote, labels, disabled: labels.filter((label) => !allowed.includes(label)),
 		keys: { "Start task": "s", "Complete task": "c", "Finish Work": "f", "Finish Work…": "f" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
 }

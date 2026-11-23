@@ -1,6 +1,8 @@
 /** Saved Work browsing must not borrow execution ownership or hide saved review evidence. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { unlinkSync } from "node:fs";
+import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Shell } from "../src/app/session.ts";
 import { defaultProfile } from "../src/core/work/profile.ts";
@@ -57,4 +59,28 @@ for (const existing of [false, true]) test(`an unowned Work's Changes reads its 
 	assert.equal(owner(h), expectedOwner); assert.equal(h.state.contracts.length, turns);
 	assert.deepEqual(h.snapshot(), before, "review browsing never mutates saved Work or snapshots");
 	assert.deepEqual(h.errors, []);
+});
+
+test("a missing current file keeps its recorded comparison and never opens a fabricated editor file", async (t) => {
+	const h = await harness(t, { editor: true });
+	await h.say("Save the comparison", [call("read", "read", { path: "a.txt" }), call("write", "write", { path: "a.txt", content: "recorded result\n" }),
+		call("report", "pair_report", { status: "implemented", summary: "Saved comparison", checks: "Fixture", commitMessage: "fix: preserve recorded diff", changes: [{ path: "a.txt", why: "Recorded edit" }] })]);
+	const saved = structuredClone(h.snapshot().reviews![h.workId]), turns = h.state.contracts.length;
+	unlinkSync(join(h.cwd, "a.txt"));
+	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
+	await h.changes(); h.click("○ a.txt"); assert.match(h.text(), /Current file missing/);
+	const previews = h.state.views.filter(([method]) => method === "diff").length;
+	h.key(KEY.enter); await h.turn(); assert.match(h.text(), /Current file missing/);
+	assert.match(h.text(), /-before/); assert.match(h.text(), /\+recorded result/);
+	assert.equal(h.state.views.filter(([method]) => method === "diff").length, previews, "missing current files use the saved local reader");
+	assert.deepEqual(h.snapshot().reviews![h.workId], saved); assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.errors, []);
+});
+
+test("a reported file without a saved snapshot stays unavailable rather than being reconstructed from today's file", async (t) => {
+	const h = await harness(t);
+	await h.say("Report without a write", [call("unsaved-report", "pair_report", { status: "implemented", summary: "Older report", checks: "No checks recorded", commitMessage: "docs: report existing work", changes: [{ path: "a.txt", why: "No saved comparison" }] })]);
+	h.write("a.txt", "TODAYS_FILE_MUST_NOT_BECOME_A_SNAPSHOT\n"); await h.changes();
+	assert.match(h.text(), /No snapshot was saved|Unavailable/); assert.doesNotMatch(h.text(), /TODAYS_FILE_MUST_NOT_BECOME_A_SNAPSHOT/);
+	const [file] = h.snapshot().reviews![h.workId][0].files;
+	assert.match(file.unavailable!, /No snapshot was saved/); assert.equal(file.before, undefined); assert.equal(file.after, undefined); assert.deepEqual(h.errors, []);
 });

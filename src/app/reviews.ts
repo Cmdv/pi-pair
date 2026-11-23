@@ -77,7 +77,7 @@ export function reviewGroups(batches: ReviewBatch[], history: HistoryEntry[]): R
 export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" | "report">) {
 	root = realpathSync.native(root);
 	const files: DiffFile[] = (group.batch?.saved?.files ?? []).map((file) => ({ ...file, requests: file.requests?.slice() }));
-	const approved = new Set(group.batch?.saved?.approved), changes = recordedChanges(group.batch?.slices ?? []);
+	const approved = new Set(group.batch?.saved?.approved), missing = new Set<string>(), changes = recordedChanges(group.batch?.slices ?? []);
 	// Writes may be permitted outside the project. Don't reread or encode those files for review.
 	const evidence = changes.filter(({ target }) => projectReviewPath(root, target) !== undefined);
 	let omittedFiles = !!group.batch?.saved?.omittedFiles || evidence.length !== changes.length;
@@ -97,7 +97,8 @@ export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" |
 		if (landing(root, file.path) !== target) {
 			delete file.before; delete file.after; file.unavailable = "The recorded file's resolved location changed.";
 		} else {
-			try { file.changedSince = readFileSync(target, "utf8") !== file.after; } catch { file.changedSince = true; }
+			try { file.changedSince = readFileSync(target, "utf8") !== file.after; }
+			catch (error) { file.changedSince = true; if ((error as NodeJS.ErrnoException).code === "ENOENT") missing.add(file.path); }
 		}
 	}
 	const recorded = recordedPaths(root, group.batch);
@@ -113,7 +114,7 @@ export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" |
 	const available = new Set(files.filter((file) => !file.unavailable).map(comparisonKey));
 	for (const key of approved) if (!available.has(key)) approved.delete(key);
 	const reviewed = new Set([...approved, ...group.batch?.reviewed ?? []]);
-	return { files, recorded, omittedFiles, approved, reviewed, unavailable: !!group.report && !group.batch,
+	return { files, recorded, omittedFiles, approved, reviewed, missing, unavailable: !!group.report && !group.batch,
 		notice: omittedFiles ? "Some changes aren't shown. Diffs are limited to project files."
 			: group.report && !group.batch ? "No snapshots were saved for this handback. Older reports cannot reconstruct their before/after text. Review coverage is unknown."
 			: files.length ? undefined : "No file changes were recorded for this handback.",

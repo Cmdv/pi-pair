@@ -85,15 +85,16 @@ for (const choice of ["keep", "escape", "close"] as const) test(`Finish work off
 	h.click("Manage Work"); h.key(KEY.right); h.key(KEY.enter); await h.turn();
 	assert.match(h.text(), /First and Second aren't done\. Finish anyway\?/); assert.equal(h.record().status, "open");
 	h.key(KEY.enter); await h.turn();
-	const text = h.text().replace(/[│\s]+/g, " "); assert.match(text, /After finishing Work/); assert.match(text, /Open sibling \(open · active/); assert.match(text, /Close Plan \(currently open\)/);
+	const text = h.text().replace(/[│\s]+/g, " "); assert.match(text, /Finish anything else/); assert.match(text, /Finish Work “Open sibling”/); assert.match(text, /Finish Plan/);
+	assert.doesNotMatch(text, /canonical|open · active|Close Plan|captured/); assert.ok(!text.includes(sibling.id)); assert.ok(!text.includes(h.workId));
 	assert.equal(h.record().status, "finished"); assert.equal(!!h.plan().closed, false);
 	if (choice === "keep") await h.pick("Cancel", true); else if (choice === "escape") h.key(KEY.esc);
-	else { await h.pick("Close Plan (currently open)"); await h.pick("Close selected Plan"); }
+	else { await h.pick(`Finish Plan “${h.plan().title}”`); await h.pick("Finish", true); }
 	await h.turn(); assert.equal(!!h.plan().closed, choice === "close"); assert.equal(h.record().status, "finished"); assert.deepEqual(h.snapshot().works[sibling.id], sibling);
 	assert.equal(h.record().completedTasks, undefined); assert.deepEqual(h.errors, []);
 });
 
-test("finishing Work can close chosen open siblings without changing other links or canonical delivery", async (t) => {
+test("finishing Work can finish chosen siblings without changing other Works or task completion", async (t) => {
 	const h = await harness(t, { overview: true });
 	const [active, other, finished, left] = await h.edit(async (storage) => {
 		const add = async (title: string) => (await storage.createWork({ title, plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value;
@@ -102,10 +103,13 @@ test("finishing Work can close chosen open siblings without changing other links
 		return [a, b, c, d];
 	});
 	const original = h.snapshot().works[left.id]; h.click("Manage Work"); await h.pick("Finish…"); h.key(KEY.enter); await h.turn();
-	await h.pick("Finish Active sibling"); await h.pick("Finish Other open sibling"); await h.pick("Finish selected Works…");
+	await h.pick("Finish Work “Active sibling”"); await h.pick("Finish Work “Other open sibling”");
+	assert.match(h.text(), /● Finish Work “Active sibling”/); assert.match(h.text(), /● Finish Work “Other open sibling”/);
+	await h.pick("Finish", true);
 	const text = h.text().replace(/[│\s]+/g, " ");
-	for (const title of ["Delivery A", "Active sibling", "Other open sibling", "Finished sibling", "Unselected sibling"]) assert.match(text, new RegExp(title));
-	assert.match(text, /Active sibling \(open · active/); assert.match(text, /Other open sibling \(open · active/); assert.match(text, /Finished sibling \(finished/); assert.match(text, /Unselected sibling.*leave unchanged/);
+	for (const title of ["Delivery A", "Active sibling", "Other open sibling"]) assert.match(text, new RegExp(title));
+	assert.doesNotMatch(text, /open · active|canonical|captured|Close Plan/);
+	for (const work of [active, other, finished, left]) assert.ok(!text.includes(work.id));
 	assert.match(text, /Active sibling: First and Second aren't done/); assert.match(text, /Other open sibling: First and Second aren't done/);
 	assert.equal(h.snapshot().works[active.id].status, "open"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().works[active.id].status, "finished"); assert.equal(h.snapshot().works[other.id].status, "finished");
@@ -121,13 +125,13 @@ test("the separate offer finishes selected siblings without another prompt when 
 		return sibling;
 	});
 	h.key("m"); h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.equal(h.record().status, "finished");
-	await h.pick("Finish Complete sibling"); assert.equal(h.snapshot().works[sibling.id].status, "open"); assert.doesNotMatch(h.text(), /Finish selected Works…/);
-	await h.pick("Finish selected Works"); assert.equal(h.snapshot().works[sibling.id].status, "finished"); assert.ok(!h.plan().closed);
+	await h.pick("Finish Work “Complete sibling”"); assert.equal(h.snapshot().works[sibling.id].status, "open"); assert.match(h.text(), /● Finish Work “Complete sibling”/);
+	await h.pick("Finish", true); assert.equal(h.snapshot().works[sibling.id].status, "finished"); assert.ok(!h.plan().closed);
 });
 
 test("a changed linked Work invalidates the final multi-closure choice without partial saves", async (t) => {
 	const h = await harness(t, { overview: true }), sibling = await h.edit(async (storage) => (await storage.createWork({ title: "Changing sibling", plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value);
-	h.click("Manage Work"); await h.pick("Finish…"); h.key(KEY.enter); await h.turn(); await h.pick("Finish Changing sibling"); await h.pick("Close Plan (currently open)"); await h.pick("Finish selected Works and close Plan…");
+	h.click("Manage Work"); await h.pick("Finish…"); h.key(KEY.enter); await h.turn(); await h.pick("Finish Work “Changing sibling”"); await h.pick(`Finish Plan “${h.plan().title}”`); await h.pick("Finish", true);
 	await h.edit((storage) => storage.updateWork({ workId: sibling.id, revision: sibling.revision }, { title: "Changed elsewhere" }));
 	h.key(KEY.enter); await h.turn();
 	assert.match(h.text(), /Linked Work changed during confirmation/); assert.equal(!!h.plan().closed, false); assert.equal(h.snapshot().works[sibling.id].status, "open");
@@ -143,7 +147,7 @@ test("Finish warns only for open tasks and cannot apply a stale disclosure", asy
 	h.click("Manage Work"); h.click("Finish…"); await complete("2"); h.key(KEY.enter); await h.turn();
 	assert.match(h.text(), /changed/); assert.equal(h.record().status, "open"); h.key(KEY.esc);
 	h.key("m"); assert.match(h.text(), /Leave.*Finish.*Delete…/); assert.doesNotMatch(h.text(), /Finish…/); h.key(KEY.right); h.key(KEY.enter); await h.turn();
-	assert.equal(h.record().status, "finished"); assert.match(h.text(), /After finishing Work/); assert.deepEqual(h.errors, []);
+	assert.equal(h.record().status, "finished"); assert.match(h.text(), /Finish anything else/); assert.deepEqual(h.errors, []);
 });
 
 test("the taskless page-bar f finishes on one press without opening Manage", async (t) => {

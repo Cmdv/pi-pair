@@ -130,12 +130,11 @@ The shared region appears below the main content in Plan overview, Plan task
 (above its pinned Next/Approve actions), Work in either driving mode, and Learning,
 including open cards. It is outside collapsible conversation/Cards panes. While
 working it is **Activity**, showing only the chronological feed and any failure
-warning. At a handback or an explicit decision point it becomes **Next**: actions
-and choices, not another status summary (the prompt already shows the state).
-Ordinary conversation, a first prompt and an aborted turn need no repeated reminder
-to prompt again. Learning and code-card steps keep their actionable guidance.
-Its learning-path disclosure has no hidden
-hit targets while running. In a short terminal Next can collapse to one guidance row.
+warning. Task chat has no idle **Next** region: its actions live on the page bar
+and short system guidance sits in the conversation, never in a user bubble.
+Learning and code-card steps still keep their separate actionable guidance.
+Their learning-path disclosure has no hidden hit targets while running; in a
+short terminal that guidance can collapse to one row.
 
 App-written guidance is the default and follows the controls actually available.
 Completed/blocked `pair_report` handbacks and unsuccessful `pair_lesson` code
@@ -143,7 +142,7 @@ assessments may add an optional `nextSteps` list: up to three nonblank suggestio
 300 characters each, only when outcome-specific guidance is useful. They are plain
 text, not buttons, permissions or automatically executed commands; alternatives
 use if/or rather than pretending every option is required. They use the existing
-handback/assessment turn, never an extra request just to populate Next. Failed-code
+handback/assessment turn, never an extra request just to add guidance. Failed-code
 suggestions appear only after the result settles and source/guidance are revalidated.
 
 Suggestions belong to the saved Work/context/task and relevant card. Sending the
@@ -151,7 +150,7 @@ next prompt hides them immediately, including pending/queued requests, and a lat
 reply without suggestions cannot revive them. New user actions also supersede them.
 The original handback/result stays intact; restoring an unsuperseded saved report
 can display its suggestions. Older reports still get app-written handback guidance;
-a subsequent ordinary reply or stop does not revive the handback's Next region.
+a subsequent ordinary reply or stop does not revive old handback guidance.
 
 A failed tool leaves a pinned warning in its destination's Activity area:
 **d Details**, the public operation label, and **failed**. Click the warning
@@ -385,6 +384,8 @@ workspace file. Handbacks and unfinished batches remain reviewable after reload 
 reopening the Work in another session. Continuous model versions within one handback
 may combine; versions separated by your own edits or a handback boundary stay separate.
 Changed-since warnings compare the current file without replacing the recorded text.
+If the current file is missing, Pair says so and opens the recorded comparison
+locally; it never invents a file or rebuilds an older diff from today's checkout.
 Restoring snapshots preserves matching apply-time review evidence, but restores no
 request, source-read proof, write grant or session-local manual review marks.
 
@@ -399,12 +400,13 @@ Folder grouping, pinned comparisons and cross-session manual review marks are no
 
 ## Independent endpoints and footer controls
 
-Handbacks show Summary, Checks and the copyable Commit message in one content
-column with consistent section spacing. There is no stock readiness sentence or
-duplicate Changes section: file details remain in the Changes panel, and reports
-retain their file metadata for review. A blocked handback still says **Work is
-blocked.** Neither outcome completes the whole Work or Plan. Markdown formatting
-and copyable commit text are preserved, including for older saved handbacks.
+The task chat shows one ordered handback: the model's finished/blocked assessment,
+a short Review summary, a one-line pointer to Changes, reported checks (including
+failures or checks not run and their reasons), then the suggested commit subject
+on a single final line. The complete commit message and file metadata stay saved;
+file lists and recorded comparisons belong to Changes, not a duplicate chat list.
+The assessment says **I’ve finished the work on this task. It’s ready for your
+review.** or **I couldn’t finish this task.** Neither completes a task, Work or Plan.
 
 The report still records implementation **complete** (`implemented`) or
 **incomplete** (`blocked`). A new completed report requires a ready-to-use commit
@@ -415,12 +417,12 @@ followups.
 
 | State | Available implementation actions, subject to current eligibility |
 | --- | --- |
-| Not started | Start task for linked Work; passive task/Plan navigation. The Next guidance invites a first prompt without a redundant button, and the empty Work conversation has no introductory prose. |
+| Not started | Start task and passive task/Plan navigation; short chat guidance invites a first prompt without a redundant button. |
 | Active/queued/settling | Inspect available changes and navigate; no completion/revocation halfway through an executing effect. |
 | Model-driving checkpoint, abort or blocker | Write a follow-up and inspect changes. An idle turn is not a handback. |
 | You-driving work started and idle | Check my changes when guidance is present, native follow-up, available review, explicit finish. |
 | Implemented handback | Inspect Changes in the sidebar (Review changes in user-driven Work), write a follow-up, or choose explicit **Complete task** (`c`) or **Finish Work** (`f`) for taskless Work. Complete asks only if steps are unread; Finish asks only if tasks remain open. |
-| Task accepted | Review available changes, explicit Reopen task; learning remains separate. |
+| Task accepted | Review available changes, explicit Reopen task; after the last task, **Finish Work** (`f`) is available on the page bar. Learning remains separate. |
 | Work finished | Explicit Reopen Work before implementation. Learning may continue when enabled. |
 
 **Complete task** and **Reopen task** change only the current Work's completion.
@@ -431,16 +433,21 @@ progress is independent: `3/5 accepted`, or `all 5 accepted`.
 
 **Manage Work → Leave** takes you Home and keeps the Work saved and open (or
 finished if already finished). Manage has no Pause, Resume or Detach action.
-Canonical task acceptance, Work lifecycle, personal path position and Plan
-closure are distinct. Completing every task does not close the Plan. **Finish
-Work** commits that Work first, then offers separate optional choices to close
-Plan guidance and any selected linked Works. Each Work's current status, including
-active or finished, is shown before a final review; unselected siblings remain
-unchanged and no task becomes complete in any Work. Cancel/leave changes nothing else.
-Closing a Plan directly warns about linked Works but leaves them able to continue
-when otherwise eligible. A changed Plan revision stops old requests, so fresh
-requests are required; reopening the Plan changes guidance only and never resumes
-Work or revives stale grants. Plan deletion names all attached blocking Works.
+Plan definition approval, Work-local task completion, Work lifecycle, personal
+path position and finishing a Plan are distinct. After every outlined or linked
+task is complete, **Finish Work** appears on the overview and task-chat page bar;
+it is never automatic or hidden only in Manage. Taskless Work uses Finish Work
+as its only acceptance. Finish asks only if tasks remain open.
+
+**Finish Work** saves that Work as finished first. The optional **Finish anything
+else?** dialog then offers separate multi-select choices for the Plan and other
+unfinished Works, named without technical ids or status jargon, with a final
+Finish/Cancel row. Selected Works with open tasks get one additional confirmation
+naming those tasks. Unselected Works stay unchanged and no task becomes complete.
+Cancel or a stale/failed later choice keeps the original Work finished. Reopening
+a Work retains all its completed tasks. Finishing a Plan directly leaves its
+Works able to carry on when eligible; no old request or write grant is revived.
+Plan deletion names all attached blocking Works.
 
 ## Learning and explicit advancement
 

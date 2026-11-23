@@ -131,7 +131,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("preview closure discloses every linked status, and deletion names linked Works until they are deleted", async (t) => {
+test("Plan Finish names linked Works without internal status or ids, and deletion refuses remaining links", async (t) => {
 	const h = await harness(t), session = h.session, original = h.record(), contracts = h.state.contracts.length;
 	const [other, finished] = await h.edit(async (storage) => {
 		const a = (await storage.createWork({ title: "Other open sibling", plan: planToken(storage.inspect()!.plans[h.planId]) })).value;
@@ -143,10 +143,11 @@ test("preview closure discloses every linked status, and deletion names linked W
 	h.key("m");
 	const dialogText = () => h.text(180).split("\n").map((line) => line.split("│")[1]?.trim()).filter(Boolean).join(" ");
 	const impact = dialogText();
-	for (const [id, name, status] of [[h.workId, "Delivery A", "open"], [other, "Other open sibling", "open"], [finished, "Finished sibling", "finished"]]) {
-		assert.match(impact, new RegExp(name)); assert.match(impact, new RegExp(id)); assert.match(impact, new RegExp(status === "open" ? "open · active" : `\\(${status},`));
+	for (const [id, name] of [[h.workId, "Delivery A"], [other, "Other open sibling"], [finished, "Finished sibling"]]) {
+		assert.match(impact, new RegExp(name)); assert.ok(!impact.includes(id));
 	}
-	assert.match(impact, /can continue eligible implementation without reopening/);
+	assert.match(impact, /Finish the Plan/); assert.match(impact, /keeps its completed tasks and learning evidence and can carry on/);
+	assert.doesNotMatch(impact, /canonical|open · active|captured|Tasks needing|Close Plan/);
 	h.key(KEY.enter); await h.turn();
 	assert.equal(h.plan().closed, true); assert.deepEqual(h.record(), original); assert.equal(owner(h), h.workId);
 	h.key("m"); await h.pick("▏ Reopen");

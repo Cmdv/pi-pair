@@ -1,7 +1,6 @@
 /** Plan's list, task cards, and the task's text beside its conversation. */
 import { approved, changedSinceApproval, findTask, initialOutlineReady, openQuestions, paragraphs, stateOf, workable, type Plan, type Task } from "../../../core/plans/plan.ts";
 import { planImpact } from "../../../app/workspace-runtime.ts";
-import { workStateWord } from "../../../core/work/status.ts";
 import { entries, snapshot, planTalk as savedPlanTalk } from "../../../app/workspace/queries.ts";
 import type { Said } from "../../../app/conversation.ts";
 import { unreadKey } from "../../../app/requests/routing.ts";
@@ -137,7 +136,8 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	const manage = () => {
 		const { cwd } = ctx, generation = shell.generation, sessionItem = shell.subject, state = snapshot(cwd)!, token = { planId: entry.id, revision: plan.revision };
 		const impact = planImpact(state, entry.id), linked = Object.values(state.works).filter((work) => work.planId === entry.id);
-		const detail = [entry.title, ...(linked.length ? ["Linked Works:", ...linked.map((work) => `${work.title} (${work.status === "open" ? "open · active" : workStateWord(work.status)}, ${work.id})`), "Finishing changes only the Plan. Linked Works can continue eligible implementation without reopening it."] : [])].join("\n");
+		const detail = [entry.title, ...(linked.length ? ["Linked Works stay unchanged:", ...linked.map((work) => `- ${work.title}`),
+			`${plan.closed ? "Reopen the Plan to edit its guide again." : "Finish the Plan to put its guide away."} Each Work keeps its completed tasks and learning evidence and can carry on.`] : [])].join("\n");
 		nav.modal(manageMenu("Plan", detail, own, busy, !!plan.closed, false, (action) => {
 			if (ctx.cwd !== cwd || shell.generation !== generation || shell.subject !== sessionItem || subjectOf(c)?.id !== entry.id) throw new Error("Session or displayed Plan changed. Open Manage Plan again.");
 			shell.requireIdle(ctx);

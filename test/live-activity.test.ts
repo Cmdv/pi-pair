@@ -429,16 +429,16 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 	await h.setSettings({ driver: "model" });
 	await h.say("Hand back the context", [call("viewport-report", "pair_report", { status: "implemented", summary: "Context reviewed.", checks: "No source changes.", commitMessage: "docs: record context review" })]);
 	assert.equal(h.result("viewport-report")?.isError, false, `${JSON.stringify(h.result("viewport-report"))}\n${h.text()}`);
-	await until(() => h.text().includes("╌╌ Next"), "handback guidance takes its own space");
-	const next = viewport(); assert.equal(next.top, next.total - next.height, "Next keeps the handback's final row in the chat viewport");
+	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(h.text(), /Complete task/);
+	const next = viewport(); assert.equal(next.top, next.total - next.height, "the handback and its short chat note share the conversation viewport");
 	const release = h.block("release", [{ type: "text", text: "Viewport tail marker." }]);
 	const followup = h.say("Continue the conversation", release.step);
 	try {
 		await release.entered;
-		assert.ok(viewport().height > next.height, "removing Next immediately returns its space to the chat");
+		assert.doesNotMatch(h.text(), /╌╌ Next/, "only live Activity, never idle Next guidance, can reserve space during the follow-up");
 	} finally { release.release(); await followup; }
 	await until(() => !h.text().includes("╌╌ Activity"), "followup Activity closes");
-	const closed = viewport(); assert.ok(closed.height > next.height);
+	const closed = viewport(); assert.ok(closed.height >= next.height);
 	assert.equal(closed.top, closed.total - closed.height, "closing Activity follows the tail down into the restored chat space");
 	assert.match(h.text(), /Viewport tail marker/);
 	assert.equal(h.state.editorText, "Keep this unsent draft"); assert.deepEqual(h.errors, []);

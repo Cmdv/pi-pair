@@ -6,13 +6,12 @@ import { previousSession, sessionAvailable } from "../../integrations/pi/session
 import type { SessionReference } from "../../core/storage/global/sessions.ts";
 import type { GlobalProject } from "../../core/storage/global/catalog.ts";
 import { editProjectLocation, deleteSavedProject } from "../../app/projects/manage.ts";
-import { approved, findTask, workable } from "../../core/plans/plan.ts";
+import { findTask, workable } from "../../core/plans/plan.ts";
 import * as store from "../../app/workspace/queries.ts";
 import { createPlan, createWork } from "../../app/workspace/commands.ts";
 import { defaultProfile, type Profile } from "../../core/work/profile.ts";
 import { DRIVE_UNAVAILABLE } from "../../core/projects/directory.ts";
 import { contextTask } from "../../core/work/presentation.ts";
-import { workStateWord } from "../../core/work/status.ts";
 import { LearningMemory } from "../../core/memory/memory.ts";
 import type { ProfileTarget } from "../pages/settings/profile.ts";
 import { planImpact } from "../../app/workspace-runtime.ts";
@@ -192,7 +191,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const options = s.modal?.kind === "options" ? s.modal : s.modal?.returnOptions;
 		close(false); modal.returnOptions = options; s.modal = modal;
 		if (modal.kind === "choice" && !modal.anchor && !modal.reading) modal.options = dialogOptions(modal.options);
-		s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0;
+		s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : modal.choices?.length ? 0 : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0;
 		if (modal.kind === "ask") openQuestionsPane(s, modal, modal.tab >= modal.questions.length);
 		delete s.scroll.modal; redraw();
 	}
@@ -325,8 +324,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const cwd = ctx!.cwd, generation = shell.generation, state = store.snapshot(cwd), subject = shell.subject;
 		const planId = chosen ?? (subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId)), plan = planId && state?.plans[planId];
 		if (!plan || plan.closed) return;
-		const impact = planImpact(state!, plan.id), unaccepted = plan.tasks.filter((task) => !approved(task)), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
-		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nTasks needing Accept: ${unaccepted.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nLinked Works:\n${linked.map((work) => `- ${work.title} (${work.status === "open" ? "open · active" : workStateWord(work.status)}, ${work.id})`).join("\n") || "none"}\nClosing changes only the Plan. Linked Works remain in their current status and can continue eligible implementation without reopening the Plan. Running or queued requests captured before this revision must be made fresh. Work-local task completion and learning evidence do not change.`, options: [["Cancel", () => {}], ["Finish", async () => {
+		const impact = planImpact(state!, plan.id), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
+		askModal({ kind: "choice", title: "Finish the Plan?", text: `Finish “${plan.title}” without finishing its Works. The Plan's tasks stay saved. Each Work keeps its completed tasks and learning evidence and can carry on.\nLinked Works stay unchanged:\n${linked.map((work) => `- ${work.title}`).join("\n") || "None."}`, options: [["Cancel", () => {}], ["Finish", async () => {
 			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("Session or displayed Plan changed during confirmation; ask again.");
 			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
 		}]] });
@@ -336,7 +335,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!plan || !current) return;
 		const linked = Object.values(state!.works).filter((work) => work.planId === plan.id), impact = planImpact(state!, plan.id);
 		const selected = new Set<string>(); let closePlan = false;
-		const label = (work: typeof current) => `${work.title} (${work.status === "open" ? "open · active" : workStateWord(work.status)}, ${work.id})`;
 		const warnings = () => linked.filter((work) => selected.has(work.id)).flatMap((work) => {
 			const warning = openTaskWarning(work, plan); return warning ? [`${work.title}: ${warning}`] : [];
 		});
@@ -348,18 +346,20 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				await shell.runtime(cwd).closeLinked({ planId: plan.id, revision: plan.revision }, chosen.map((work) => ({ workId: work.id, revision: work.revision })), closePlan, impact);
 			};
 			if (!open.length) return apply();
-			const planChoice = `Plan “${plan.title}”: ${closePlan ? "close Plan guidance only" : plan.closed ? "already closed" : "keep open"}.`;
+			const planChoice = `Plan “${plan.title}”: ${closePlan ? "finish" : "leave unchanged"}.`;
 			askModal({ kind: "choice", title: "Finish selected Works?",
-				text: [planChoice, ...linked.map((work) => `${label(work)} → ${selected.has(work.id) ? "finish and stop its running or queued requests" : work.status === "finished" ? "already finished" : "leave unchanged"}`), ...open, "Finish anyway?"].join("\n"),
+				text: [`“${current.title}” is already finished. Cancelling keeps it finished.`, planChoice,
+					...chosen.map((work) => `Finish “${work.title}” and stop any model work running or waiting there.`), ...open, "Finish anyway?"].join("\n"),
 				options: [["Finish", apply], ["Cancel", () => {}]] });
 		};
-		const choose = () => askModal({ kind: "choice", title: "After finishing Work", text: `The current Work is finished. Select any other linked Works to finish, and independently choose whether to close this Plan. Finishing an active Work stops its running and queued requests. Selecting a row changes nothing. If a selected Work has open tasks, you’ll see their names before it finishes.`, options: [
-			...(!plan.closed ? [[`${closePlan ? "●" : "○"} Close Plan (currently open)`, () => { closePlan = !closePlan; choose(); }] as [string, () => void]] : []),
-			...linked.filter((work) => work.status !== "finished").map((work): [string, () => void] => [`${selected.has(work.id) ? "●" : "○"} Finish ${label(work)}`, () => { if (selected.has(work.id)) selected.delete(work.id); else selected.add(work.id); choose(); }]),
-			...(selected.size || closePlan ? [[selected.size ? `Finish selected Works${closePlan ? " and close Plan" : ""}${warnings().length ? "…" : ""}` : "Close selected Plan", finishSelected] as [string, () => unknown]] : []),
-			["Cancel", () => {}],
-		] });
-		choose();
+		const modal: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Finish anything else?",
+			text: `“${current.title}” is finished. Optionally finish the Plan or other Works below. Choose any, then Finish. Other Works may still have tasks to do; you'll see their names before finishing. Finishing a Work stops model work running or waiting there. Cancel leaves everything else unchanged and keeps this Work finished.`,
+			choices: [], disabled: ["Finish"], options: [["Finish", finishSelected], ["Cancel", () => {}]] };
+		const update = () => { modal.disabled = selected.size || closePlan ? [] : ["Finish"]; };
+		if (!plan.closed) modal.choices!.push({ label: `Finish Plan “${plan.title}”`, selected: false, set(value) { closePlan = value; update(); } });
+		for (const work of linked.filter((work) => work.status !== "finished")) modal.choices!.push({ label: `Finish Work “${work.title}”`, selected: false,
+			set(value) { if (value) selected.add(work.id); else selected.delete(work.id); update(); } });
+		if (modal.choices!.length) askModal(modal);
 	}
 	shell.offerClosePlan = () => offerClosePlan();
 	shell.showSteps = (subject, task, step) => {
@@ -377,7 +377,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		idle();
 		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
-			text: item.kind === "plan" ? "Delete this Plan and its Pair conversation. A Plan with linked Works can't be deleted. Source files, Pi conversations and global learning memory are kept. This cannot be undone." : "Delete this Work and all of its Pair-owned data: conversations, task progress, learning paths, cards, evidence and saved change snapshots. The Plan and other Works are not changed. Source files, Pi conversations and global learning memory are kept. This cannot be undone.",
+			text: item.kind === "plan" ? "Delete this Plan and its Pair conversation. A Plan with linked Works can't be deleted. Source files, Pi conversations and global learning memory are kept. This cannot be undone." : "Delete this Work and all of its Pair-owned data: cards, conversation history, task progress, learning paths, learning evidence and saved change snapshots. The Plan and other Works are not changed. Source files, Pi conversations and global learning memory are kept. This cannot be undone.",
 			options: [["Delete", async () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The session changed. Choose the item again before deleting it.");
 				idle();
@@ -1150,7 +1150,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const by = matchesKey(data, "shift+tab") ? -1 : 1;
 				for (let step = 1; step <= n; step++) {
 					const i = (s.modalSel + n + step * by) % n;
-					if (modal.kind !== "choice" || !modal.disabled?.includes(modal.options[i][0])) { s.modalSel = i; break; }
+					if (modal.kind !== "choice" || !modal.disabled?.includes(modalOptions(modal)[i])) { s.modalSel = i; break; }
 				}
 			}
 			else if (dir && n) {

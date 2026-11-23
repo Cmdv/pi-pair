@@ -13,7 +13,9 @@ for (const finish of [false, true]) test(`delete only the current ${finish ? "fi
 	h.write("global-memory-sentinel.json", "Kept outside the workspace envelope\n"); h.state.editorText = "retained draft";
 	h.key(KEY.focus); h.key("h");
 	h.click("Delivery A", true); h.click("Manage Work"); h.click("Delete…");
-	assert.match(h.text().replace(/[│\s]+/g, " "), /Plan and other Works are not changed/); assert.ok(h.snapshot().works[h.workId]);
+	const disclosure = h.text().replace(/[│\s]+/g, " ");
+	for (const detail of [/cards, conversation/, /history, task progress/, /learning paths, learning evidence and saved/, /change snapshots/]) assert.match(disclosure, detail);
+	assert.match(disclosure, /Plan and other Works are not changed/); assert.match(disclosure, /Pi conversations and global learning memory are kept/); assert.ok(h.snapshot().works[h.workId]);
 	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().works[h.workId]);
 	h.click("Manage Work"); h.click("Delete…"); h.key(KEY.esc); assert.ok(h.snapshot().works[h.workId]);
 	h.click("Manage Work"); h.click("Delete…"); h.key(KEY.enter); await h.turn();

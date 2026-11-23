@@ -75,7 +75,7 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 					const tone = missing ? "warning" : done ? "success" : "muted";
 					const lead = `${bar(c, fileId)} ${p.fg(tone, missing ? "!" : done ? "✓" : marked ? "◐" : "○")} `;
 					const name = p.fg(focus ? "controlFocus" : "text", fileLabel(item.path, paths));
-					const warning = missing ? p.fg("warning", " Unavailable ") : "";
+					const warning = missing ? p.fg("warning", " Unavailable ") : m.missing.has(item.path) ? p.fg("warning", " Missing ") : "";
 					const row = `${lead}${fitTo(name, Math.max(1, width - W(lead) - W(warning)))}${warning}`;
 					sheet.add([tinted(row, focus)], fileId, () => { select(); m.open(); }, select);
 					if (index !== m.selected) continue;
@@ -84,7 +84,7 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 					sheet.add(["", ...detail(file.path, "accent"),
 						...(records.length > 1 ? detail(`Diff ${at + 1} of ${records.length} · [ switches diff`, "dim") : []),
 						...(file.why ? detail(file.why, "muted", 2) : []),
-						...(file.unavailable ? detail(file.unavailable, "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
+						...(file.unavailable ? detail(file.unavailable, "warning") : m.missing.has(file.path) ? detail("Current file missing. The recorded diff is still available.", "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
 						...(!file.unavailable ? detail(m.showing && m.active === file ? m.mode === "loading" ? "Opening diff · Esc cancels" : "Esc closes diff · m Mark reviewed" : "Enter opens diff · m Mark reviewed", "dim", 2) : []), ""]);
 				}
 				if (!indices.length && m.files.length) sheet.add(detail("No matching files."));

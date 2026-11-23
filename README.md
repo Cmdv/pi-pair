@@ -187,14 +187,19 @@ See [Work learning](docs/work-learning.md) and [Work UI](docs/work-ui.md).
 ### Independent completion and shared additions
 
 A model report/test pass, task acceptance, Work finish, learning-path position
-and Plan closure are different states. An implemented handback includes a ready
-commit message but creates no commit and marks no task done. Choose **Complete
-task** (`c`) yourself. If steps remain unread, Pair shows how many and asks
-before completing the task. Finishing Work/path can offer a separate Plan
-close choice; neither automatically closes it. A closed Plan blocks linked
-implementation until explicit reopen and a fresh request; eligible learning
-remains available without reopening delivery. Work's former Closed state is now
-Finished, including existing saved workspace records; Plan closure is unchanged.
+and finishing a Plan are different states. The chat handback shows the model's
+assessment, a Review summary, a Changes pointer, reported checks and a one-line
+commit subject; it creates no commit and marks no task done. Task chat has no
+Next block: short guidance stays in the chat, and **Complete task** (`c`) stays
+on the page bar after follow-ups. It asks only if steps remain unread.
+
+After the last outlined or linked task is complete, **Finish Work** (`f`) appears
+on the page bar. Taskless Work uses Finish Work as its only acceptance. Neither
+is automatic. Finish saves this Work first, then optionally offers to finish the
+Plan and other named Works. Cancelling those later choices keeps this Work finished.
+Reopening Work keeps its completed tasks done. A finished Plan does not block
+otherwise eligible delivery or local task reopening; fresh requests still need
+current approval and source guards.
 
 On any Plan, **Add task** uses a guarded request to save unaccepted drafts with
 optional questions, outlines and briefs. Linked Works can also request additions
@@ -214,7 +219,7 @@ not the saved report or a claim that the obstacle was resolved.
 
 Plan deletion is blocked by **any** linked Work, including finished Work, and names
 those Works. Delete them separately first. Work deletion removes all its Pair-owned
-conversations, task progress, paths, cards, evidence and review snapshots, never its
+conversation history, task progress, paths, cards, learning evidence and review snapshots, never its
 Plan, other Works, source, native Pi sessions or global memory. Busy operations must
 stop/drain before controls that would revoke their authority can commit.
 

@@ -40,7 +40,7 @@ function readingCard(c: Ctx, m: Choice, width: number, maxH: number): Sheet {
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
 const matchingProjects = (m: Extract<Modal, { kind: "projects" }>) => m.items.filter((project) => matchesText(`${basename(project.root)} ${project.root}`, m.filter.query));
 const projectChoices = (m: Extract<Modal, { kind: "projects" }>) => [...(m.tab === "choose" && !m.filter.query ? [{ id: "all", root: "All projects" }] : []), ...matchingProjects(m)];
-export const modalOptions = (m: Modal): string[] => m.kind === "review" ? m.visible().map((index) => m.files[index].path) : m.kind === "options" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? m.options.map(([label]) => label) : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan", "Cancel"]
+export const modalOptions = (m: Modal): string[] => m.kind === "review" ? m.visible().map((index) => m.files[index].path) : m.kind === "options" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? [...m.choices?.map((choice) => choice.label) ?? [], ...m.options.map(([label]) => label)] : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan", "Cancel"]
 	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel) : m.kind === "projects" ? projectChoices(m).map((project) => project.root)
 	: m.kind === "grade" ? [...m.options.map((option) => option.text), ...(m.selected ? ["Submit answer"] : [])] : [];
 function listCard(c: Ctx, m: Extract<Modal, { kind: "list" | "rules" | "projects" }>, width: number): Sheet {
@@ -92,9 +92,15 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 		sheet.fixed = dialogRow(c, ["Close"], 0, width - 2);
 	} else {
 		sheet.add(["", ...safeText(m.text).split("\n").flatMap((line) => wrap(p.fg("muted", line), tw).map((text) => ` ${text}`)), ...(m.diff ? ["", ...diff(c, safeText(m.diff), tw).map((line) => ` ${line}`)] : []), ""]);
-		const actions = dialogRow(c, modalOptions(m), s.modalSel, width - 2, m.disabled);
-		// Long pick lists must scroll; a normal confirmation stays pinned below its disclosure.
-		if (actions.lines.length > Math.max(2, maxH - 5)) { sheet.take(actions, 0, sheet.lines.length, width - 2); sheet.add(actions.lines); } else sheet.fixed = actions;
+		if (m.choices?.length) {
+			choiceCards({ ...c, w: width - 3 }, sheet, m.choices.map((choice, i) => ({ id: `opt:${i}`, label: choice.label, selected: choice.selected, focused: s.modalSel === i })), 1);
+			sheet.add([""]);
+			sheet.fixed = dialogRow(c, m.options.map(([label]) => label), s.modalSel, width - 2, m.disabled, m.choices.length);
+		} else {
+			const actions = dialogRow(c, modalOptions(m), s.modalSel, width - 2, m.disabled);
+			// Long pick lists must scroll; a normal confirmation stays pinned below its disclosure.
+			if (actions.lines.length > Math.max(2, maxH - 5)) { sheet.take(actions, 0, sheet.lines.length, width - 2); sheet.add(actions.lines); } else sheet.fixed = actions;
+		}
 	}
 	return modalBox(p, sheet, width, { title, right: m.kind === "keys" ? undefined : dialogHint(c) });
 }
@@ -104,7 +110,12 @@ export function choose(s: State, nav: Nav, i: number) {
 	if (m.kind === "review") return m.open();
 	if (m.kind === "work-setup") return chooseSetup(s, i);
 	if (m.kind === "options") { const control = m.controls[i]; if (control) { s.sel.options = control.id; s.modalSel = i; return control.act?.(); } return; }
-	if (m.kind === "choice") { const option = m.options[i]; if (option && !m.disabled?.includes(option[0])) { nav.close(); return option[1](); } return; }
+	if (m.kind === "choice") {
+		const choice = m.choices?.[i];
+		if (choice) { choice.selected = !choice.selected; choice.set(choice.selected); return; }
+		const option = m.options[i - (m.choices?.length ?? 0)];
+		if (option && !m.disabled?.includes(option[0])) { nav.close(); return option[1](); } return;
+	}
 	if (m.kind === "grade") {
 		const option = m.options[i]; if (option) { m.selected = option.id; s.modalSel = m.options.length; return; }
 		if (i === m.options.length && m.selected) { nav.close(); return m.submit(m.selected); } return;
