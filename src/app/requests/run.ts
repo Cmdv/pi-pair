@@ -12,7 +12,7 @@ import { TALK, type Home } from "./routing.ts";
  * progress: inspect only. ordinary: a message outside task work; Talk retains ordinary Pi's tools. */
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
-export type Scope = { subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "append" | "reorder"; /** A Work card whose conversation this is. */ workCard?: string; appendRevision?: number; appendBefore?: string; route?: true; /** A lesson card whose conversation this is. */ card?: string; /** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
+export type Scope = { /** Correlates saved and live chat rows; never execution authority. */ historyId?: string; subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "append" | "reorder"; /** A Work card whose conversation this is. */ workCard?: string; appendRevision?: number; appendBefore?: string; route?: true; /** A lesson card whose conversation this is. */ card?: string; /** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
 export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[]; nextSteps?: string[] };
 export const NEXT_GUIDANCE = "Prefer Pair's app-written Next guidance. Only if this outcome needs specific user follow-up beyond the available controls, include up to three short nextSteps in this same tool call; otherwise omit them. Describe things to review, try or fix, not the status or what already happened. Use if/or for alternatives and numbers within the text only for ordered instructions. Suggestions are plain guidance, never buttons, automatic execution or permission. They disappear on the next prompt; never make an extra model request to fill Next.";
 /** Model guidance for a terminal handback, shared by the request brief and the report tool. */
@@ -108,7 +108,7 @@ export class Run {
 	/** Plan revision when this request began; a later change makes plan writes/appends stale. */
 	revision?: number;
 	constructor(id: number, purpose: Purpose, text: string, scope: Scope, settings: Settings, revision?: number) {
-		this.id = id; this.purpose = purpose; this.text = text; this.scope = Object.freeze(structuredClone(scope)); this.settings = Object.freeze(structuredClone(settings)); this.revision = revision;
+		this.id = id; this.purpose = purpose; this.text = text; this.scope = Object.freeze({ ...structuredClone(scope), ...(purpose === "work" && scope.workId ? { historyId: this.historyId } : {}) }); this.settings = Object.freeze(structuredClone(settings)); this.revision = revision;
 	}
 	/** Nothing more may change, and anything waiting (a question, a write awaiting the editor) is cancelled. */
 	close() { if (this.open) { this.open = false; this.controller.abort(); this.unregister?.(); } }

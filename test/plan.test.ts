@@ -20,10 +20,6 @@ test("a task write touches only that task; paragraphs a rewrite changed are mark
 	assert.equal(findTask(again, "2")!.fresh, undefined, "writes within the request that drafted the text are still a first draft");
 	const agreed = approveTask(writeTask(extended, "2", { brief: "Do it." }), "2");
 	assert.equal(findTask(agreed, "2")!.fresh, undefined, "approval clears the marks");
-	const legacy = { ...changed, tasks: changed.tasks.map((task) => task.id === "2" ? { ...task, added: [0, 1] } : task) };
-	const kept = findTask(writeTask(legacy, "2", { brief: "Do it." }), "2")!;
-	assert.equal(kept.added, undefined, "marks saved under the old rule, which marked first drafts too, go with the next write");
-	assert.equal(kept.fresh, undefined, "and never become marks of their own");
 });
 
 test("revising one accepted task keeps recorded answers, sibling acceptance and the prior approval hash until review", () => {

@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { appendHistory, dismissThread, historyFor, type HistoryEntry } from "../src/core/work/history.ts";
 import { cardText } from "../src/core/work/saved.ts";
+import { chatPatch } from "../src/integrations/pi/file-patch.ts";
 import { addCard, setDone, updateCard } from "../src/core/work/cards.ts";
 import { checkWork, emptyWork } from "../src/core/work/work.ts";
 import type { Message } from "../src/app/conversation.ts";
@@ -36,6 +37,19 @@ test("semantic history has stable delivery order, identity, scope and strict per
 	assert.throws(() => checkWork({ ...work, history: [entry("same"), entry("same")] }), /Duplicate/);
 	assert.throws(() => checkWork({ ...work, history: [{ ...entry("bad"), runtime: { open: true } }] }), /Work state/);
 	assert.throws(() => checkWork({ ...work, history: [{ ...entry("bad"), kind: "tool" }] }), /Work state/);
+});
+
+test("chat changes are bounded project comparisons, not dialogue or evidence", () => {
+	const change = { tool: "write" as const, path: "src/a.ts", patch: "+new" };
+	const row = entry("file", { kind: "file-change", text: "Write src/a.ts", change });
+	const checked = (item: HistoryEntry) => checkWork({ ...emptyWork(), history: [item] });
+	assert.deepEqual(checked(row).history, [row]);
+	for (const bad of [{ ...row, kind: "message" }, { ...row, who: "You" }, { ...row, channel: "learn" }, { ...row, change: undefined },
+		{ ...row, action: true }, { ...row, text: "Write ../a", change: { ...change, path: "../a" } }, { ...row, change: { ...change, patch: "\0" } }]) {
+		assert.throws(() => checked(bad as HistoryEntry), /Invalid saved chat file change/);
+	}
+	assert.equal(chatPatch(change.path, null, "a".repeat(262145)), undefined); assert.equal(chatPatch(change.path, "\0", "text"), undefined);
+	assert.equal(chatPatch(change.path, null, ""), "Created an empty file."); assert.equal(chatPatch(change.path, "x", "x"), "No content change.");
 });
 
 test("pure card revisions and dismissal retain coherent semantic dialogue", () => {

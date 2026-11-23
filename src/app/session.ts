@@ -2,6 +2,8 @@
 import { randomUUID } from "node:crypto";
 import { explicitAddition, explicitReorder } from "../core/plans/append.ts";
 import { realpathSync, watch, type FSWatcher } from "node:fs";
+import { projectAvailable, projectSelection } from "./workspace/connection.ts";
+import { DRIVE_UNAVAILABLE } from "../core/projects/directory.ts";
 import { basename, dirname, join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -9,7 +11,9 @@ import { askEach, askTabs, type Answers, type Question } from "../integrations/p
 import { clear } from "../integrations/editor/adapter.ts";
 import type { Range } from "../integrations/editor/protocol.ts";
 import { Conversation, ROUTE, contentText, type Message, type Said } from "./conversation.ts";
-import { appendHistory, historyFor, type HistoryEntry } from "../core/work/history.ts";
+import { appendHistory, changeLabel, historyFor, type ChatChange, type HistoryEntry } from "../core/work/history.ts";
+import { fileChangeId, savedWorkChat } from "./work-chat.ts";
+import { chatPatch } from "../integrations/pi/file-patch.ts";
 import * as saved from "../core/work/saved.ts";
 import { sha256 } from "../core/files/hash.ts";
 import { answerAndContinue, continueAnswer, currentStep, journeyFor, readNext, reasoningFor, stepOfCard, submitAnswer, taught, viewJourney } from "../core/learning/lesson.ts";
@@ -61,6 +65,7 @@ export class Shell {
 	subject?: string; selection?: string; named?: string; tools?: string[];
 	generation = 0; checking = false;
 	private retargeting = false; private preparing = 0;
+	private nextTimer?: ReturnType<typeof setTimeout>;
 	readonly runs = new Runs(); readonly queue = new Queue(); readonly conversation = new Conversation(); readonly editor = new Editor();
 	readonly planningRecovery = new PlanningRecovery();
 	private readonly learningSources = createLearningSources(this);
@@ -75,11 +80,26 @@ export class Shell {
 	readonly pi: ExtensionAPI;
 	constructor(pi: ExtensionAPI) { this.pi = pi; }
 	runtime(cwd: string) {
-		const global = store.activeProject(cwd), root = global?.project.root ?? realpathSync(cwd);
+		const selected = projectSelection(cwd), root = selected?.directory.root ?? realpathSync(cwd);
 		if (this.workspace && this.workspace.store.root !== root) throw new Error("The owning project changed; stop and restore before using another workspace.");
-		return this.workspace ??= workspaceRuntime(root, this.sessionId, () => this.active, () => this.generation, global);
+		return this.workspace ??= workspaceRuntime(root, this.sessionId, () => this.active, () => this.generation, selected?.location, selected?.directory);
 	}
-	async dispose() { this.unwatch(); this.conversation.failPending(); this.runs.clear(); this.queue.clear(); await this.workspace?.dispose(); this.workspace = undefined; }
+	private unavailable = false;
+	projectChanged = (_available: boolean) => {};
+	/** Observe the live pin, never a cached mount path. Losing it revokes the old generation even if the original directory returns. */
+	projectReady(cwd: string) {
+		const ready = projectAvailable(cwd);
+		if (this.active && this.unavailable === ready) {
+			this.unavailable = !ready; // Publish before notifying the UI: cancelling a prompt can synchronously redraw.
+			if (!ready) {
+				this.generation++; this.unwatch(); this.conversation.failPending(); this.runs.clear(); this.queue.clear();
+				this.nextInput = undefined; this.passed = undefined; this.returned = undefined;
+			}
+			this.projectChanged(ready);
+		}
+		return ready;
+	}
+	async dispose() { clearTimeout(this.nextTimer); this.nextTimer = undefined; this.unwatch(); this.conversation.failPending(); this.runs.clear(); this.queue.clear(); await this.workspace?.dispose(); this.workspace = undefined; }
 	private watched?: { key: string; paths?: string[]; watchers: FSWatcher[] };
 	/** Which of a code step's files differ on disk from the digests it was last given (guidance baselines or the last check).
 	 * Read-only: it never checks, saves or calls the model. Undefined until the first comparison finishes. */
@@ -148,12 +168,25 @@ export class Shell {
 			this.changed();
 		} catch (error) { this.problem(error); } // Presentation failure must not report an already-saved edit as failed.
 	}
+	/** The source effect has already succeeded. Append only its bounded comparison, under the original Work/context binding. */
+	async rememberFileChange(cwd: string, run: Run, call: string, tool: ChatChange["tool"], path: string, before: string | null, after: string) {
+		const binding = run.binding;
+		if (binding?.owner.kind !== "work" || !binding.contextId || binding.operation !== "implement" || run.home.key !== "work") return;
+		try {
+			const patch = chatPatch(path, before, after), change: ChatChange = { tool, path, ...(patch !== undefined ? { patch } : {}) };
+			const receipt = await this.runtime(cwd).local(binding, { history: [{ workId: binding.owner.workId, contextId: binding.contextId,
+				id: fileChangeId(run.historyId, call), time: Date.now(), kind: "file-change", who: "Model", channel: "work", text: changeLabel(change), change,
+				...(run.scope.workCard ? { workCard: run.scope.workCard } : {}) }] }, run.controller);
+			for (const warning of receipt.warnings) this.problem(warning);
+		} catch (error) { this.problem(`File saved; its task-chat diff could not be saved: ${(error as Error).message}`); }
+	}
 	selectedTask(cwd: string) {
 		if (this.entry(cwd)?.kind === "work") { const work = store.workRecord(cwd, this.subject!), id = store.contextTask(work.contexts[work.selectedContextId]); return id ? findTask(this.load(cwd), id) : undefined; }
 		if (!this.entry(cwd)?.onPlan) return;
 		return findTask(this.load(cwd), this.selection ?? "");
 	}
 	refusal(cwd: string, run?: Run): string | undefined {
+		if (!this.projectReady(cwd)) return DRIVE_UNAVAILABLE;
 		if (run?.append && (run.append.originSubject !== this.subject || run.generation !== this.generation)) return "The originating append owner changed; make a fresh explicit addition request.";
 		if (!run?.binding) return run?.scope.subject ? "This request has no captured workspace owner." : undefined;
 		try { if (run.append?.origin) this.runtime(cwd).validate(run.append.origin, run.controller); this.runtime(cwd).validate(run.binding, run.controller); } catch (error) { return (error as Error).message; }
@@ -213,13 +246,9 @@ export class Shell {
 		const entry = this.subject ? this.entry(cwd) : undefined, plan = planHome(key);
 		if (plan && entry) return this.planPage(cwd, entry.kind === "plan" ? entry.id : entry.planId, key, plan.task);
 		if (!this.subject || entry?.kind === "plan" || key !== "work" && key !== "learn") return this.conversation.page(key);
-		const work = this.work(cwd), contextId = work.origin!.contextId, task = work.selection;
-		const home: Home = { key, place: key, label: key === "work" ? "Work" : "Learning" };
-		const saved: Said[] = historyFor(work, key, task).map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home, kind: "said", ...(item.kind === "question" ? { question: true as const } : {}), ...(item.report ? { report: item.report } : {}), ...(item.kind === "card" ? { workCard: item.workCard } : {}), ...(item.card ? { card: item.card } : key === "work" && item.workCard && item.kind !== "card" ? { card: item.workCard } : {}),
-			// A code check is part of its card's conversation; a question's answer stays on the question card itself.
-			...(item.check && item.workCard && !item.card ? { card: item.workCard } : item.check ? { check: item.check } : {}) }));
+		const work = this.work(cwd), contextId = work.origin!.contextId, saved = savedWorkChat(work, key);
 		const savedIds = new Set(saved.map((item) => item.id));
-		const live = this.conversation.page(key).filter((item) => !savedIds.has(item.id) && item.scope?.workId === this.subject && item.scope?.contextId === contextId && (!item.scope.workCard || !!work.cards[item.scope.workCard]) && !item.workCard && (item.delivery || item.kind === "tool" || item.kind === "thinking" || item.systemNote || item.interruption || item.id.startsWith("stream:")));
+		const live = this.conversation.page(key).filter((item) => !savedIds.has(item.kind === "tool" && item.scope?.historyId ? fileChangeId(item.scope.historyId, item.id) : item.id) && item.scope?.workId === this.subject && item.scope?.contextId === contextId && (!item.scope.workCard || !!work.cards[item.scope.workCard]) && !item.workCard && (item.delivery || item.kind === "tool" || item.kind === "thinking" || item.systemNote || item.interruption || item.id.startsWith("stream:")));
 		return [...saved, ...live].sort((a, b) => a.time - b.time);
 	}
 	/** A Plan's saved discussion, with this session's live tool activity. Sessions from before it was saved keep their transcript. */
@@ -234,10 +263,10 @@ export class Shell {
 	}
 	persist() { this.pi.appendEntry(ENTRY, { subject: this.subject, selection: this.selection, named: this.named, tools: this.tools } satisfies Saved); }
 	async restore(ctx: ExtensionContext) {
-		this.active = this.on = false; await this.dispose(); this.generation++; this.sessionId = `${ctx.sessionManager.getSessionId()}:${randomUUID()}`;
+		this.active = this.on = this.unavailable = false; await this.dispose(); this.generation++; this.sessionId = `${ctx.sessionManager.getSessionId()}:${randomUUID()}`;
 		this.ledger.clear(); this.returned = undefined; this.nextInput = undefined; this.checking = false;
 		const branch = ctx.sessionManager.getBranch(), data = (branch.findLast((entry) => entry.type === "custom" && entry.customType === ENTRY) as { data?: Saved } | undefined)?.data;
-		this.subject = data?.subject && store.entryOf(ctx.cwd, data.subject) ? data.subject : undefined;
+		this.subject = data?.subject && projectAvailable(ctx.cwd) && store.entryOf(ctx.cwd, data.subject) ? data.subject : undefined;
 		this.selection = this.subject && this.entry(ctx.cwd)?.kind === "work" ? this.work(ctx.cwd).selection : data?.selection;
 		this.named = data?.named; this.tools = Array.isArray(data?.tools) && data.tools.every((name) => typeof name === "string") ? data.tools : undefined;
 		this.conversation.restore(branch); // Display provenance only: no lease, owner, queue, reads or provisional grant.
@@ -572,7 +601,7 @@ export class Shell {
 		if (run.capture && work) context.capture = "why" in run.capture ? { why: run.capture.why } : { ...(currentStep(journeyFor(work, run.scope.task))?.code?.expect ? { expect: currentStep(journeyFor(work, run.scope.task))!.code!.expect } : {}), files: codeSources(run.capture.card, run.capture.snapshot) };
 		if (work?.origin && run.scope.task && history) {
 			const general = Object.values(work.origin.record.contexts).find((item) => item.binding.kind === "work")!;
-			const decisions = saved.recent(work.origin.record.history.filter((entry) => entry.contextId === general.id).map((entry) => ({ who: entry.who, text: entry.text, time: entry.time, ...(entry.action ? { action: true as const } : {}) })));
+			const decisions = saved.recent(work.origin.record.history.filter((entry) => entry.contextId === general.id && entry.kind !== "file-change").map((entry) => ({ who: entry.who, text: entry.text, time: entry.time, ...(entry.action ? { action: true as const } : {}) })));
 			if (decisions) context.history = ["Earlier goal and route discussion (historical decisions, not assessment evidence):", decisions, context.history].filter(Boolean).join("\n\n");
 		}
 		if (!run.scope.planId && !work?.origin?.record.outline) return context;
@@ -585,7 +614,7 @@ export class Shell {
 			const record = store.workRecord(cwd, run.scope.workId), context = task === run.scope.task ? run.scope.contextId : Object.values(record.contexts).find((item) => store.contextTask(item) === task)?.id;
 			if (task !== run.scope.task && !context) return [];
 			const channel = mode ?? (run.home.key === "learn" ? "learn" : "work");
-			return historyFor(this.work(cwd, run.scope.workId, context), channel, task).filter((entry) => entry.kind !== "card" && !entry.probe).map((entry) => ({ who: entry.who, text: entry.text, time: entry.time,
+			return historyFor(this.work(cwd, run.scope.workId, context), channel, task).filter((entry) => entry.kind !== "card" && entry.kind !== "file-change" && !entry.probe).map((entry) => ({ who: entry.who, text: entry.text, time: entry.time,
 				...(entry.action ? { action: true as const } : {}), ...(entry.step ? { step: entry.step } : {}), ...(entry.card ? { card: entry.card } : {}), ...(entry.workCard ? { workCard: entry.workCard } : {}) }));
 		}
 		const plan = planHome(run.home.key);
@@ -650,7 +679,14 @@ export class Shell {
 			this.runs.settle(false); run.unregister?.(); this.changed(); }
 		return { run, end };
 	}
-	next(ctx: ExtensionContext) { const generation = this.generation; setTimeout(() => { try { if (generation === this.generation && ctx.isIdle()) this.queue.next()?.run(); } catch (error) { this.problem(error); } }, 0); }
+	next(ctx: ExtensionContext) {
+		clearTimeout(this.nextTimer);
+		const generation = this.generation;
+		this.nextTimer = setTimeout(() => {
+			this.nextTimer = undefined;
+			try { if (generation === this.generation && ctx.isIdle()) this.queue.next()?.run(); } catch (error) { this.problem(error); }
+		}, 0);
+	}
 	async returnCheck(ctx: ExtensionContext) {
 		const subject = this.subject, generation = this.generation; if (!subject || this.entry(ctx.cwd)?.kind !== "work") return;
 		try { const work = this.work(ctx.cwd), contextId = work.origin!.contextId; if (!Object.keys(work.tracked).length) return; const files = projectFiles(ctx.cwd), report = await compareTracked(work.tracked, { stat: files.stat, modified: (paths) => this.editor.modified(paths) }), facts = factsOf(report), seen = await record(report.changed, files); if (!facts.length || generation !== this.generation) return; this.returned = { subject, contextId, facts, seen, missing: report.missing }; ctx.ui.notify(`Since Pair last worked here: ${facts.join("; ")}.`, "info"); } catch (error) { if (generation === this.generation) this.problem(error); }

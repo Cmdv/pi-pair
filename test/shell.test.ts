@@ -208,8 +208,7 @@ test("an owned shared Plan revises one task for every linked Work without revisi
 		}
 	});
 	const original = h.plan(), works = structuredClone(h.snapshot().works), sibling = structuredClone(findTask(original, "2")!);
-	h.click("1  First"); assert.match(h.text(), /Shared with 3 Works/);
-	for (const title of ["Active delivery", "Paused delivery", "Finished delivery"]) assert.match(h.text(), new RegExp(title));
+	h.click("1  First"); assert.match(h.text(), /Plans › Flow › Task 1/);
 	await h.say("Refine the first shared task", [call("shared-revision", "pair_plan_write", { kind: "task", id: "1", text: "A refined first outcome." })]);
 	assert.equal(h.result("shared-revision").isError, false);
 	for (const title of ["Active delivery", "Paused delivery", "Finished delivery"]) assert.match(textOf(h.result("shared-revision")), new RegExp(title));
@@ -469,7 +468,7 @@ test("Talk opens from Home with ordinary Pi tools and makes no Library subject",
 	assert.equal(h.result("inspect").isError, false); assert.match(textOf(h.result("inspect")), /inspected/);
 	assert.equal(h.result("not-work").isError, false); assert.equal(h.read("a.txt"), "ordinary Pi");
 	assert.deepEqual(h.state.contracts, []);
-	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /Open library/);
+	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /Plans & Work/);
 	assert.deepEqual(store.entries(h.cwd), []); assert.deepEqual(h.errors, []);
 });
 

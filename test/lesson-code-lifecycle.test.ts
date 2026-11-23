@@ -29,9 +29,13 @@ test("a pass whose source changed before settlement does not finish the step", a
 	h.write("a.txt", "unassessed\n"); block.release(); await h.turn(); assert.equal(e.path()!.position, 0); assert.notEqual(e.step().code!.attempts.at(-1)!.state, "passed"); assert.deepEqual(h.errors, []);
 });
 test("a separate Model implementation and delivery report never become learner achievement; teaching/assessment cannot write", async (t) => {
-	const e = await learning(t, { driver: "model", editor: true }), { h } = e; await prepare(e, "code"); h.click("Task conversation", true);
+	const e = await learning(t, { driver: "model", editor: true }), { h } = e; await prepare(e, "code");
+	// Learning tasks open in teaching. Turn Learning off explicitly for the separate implementation.
+	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, learning: { ...e.profile.learning, enabled: false } } }));
+	h.key("b"); await h.pick("1  First");
 	await h.say("Implement this explicitly", [call("source", "read", { path: "a.txt" })], [call("implementation", "write", { path: "a.txt", content: "model artifact\n" })], [call("report", "pair_report", { status: "implemented", summary: "Changed the artifact.", checks: "Fixture only.", commitMessage: "fix: apply binding" })], []);
-	assert.equal(h.result("implementation")?.isError, false); assert.equal(h.read("a.txt"), "model artifact\n"); assert.ok(Object.values(e.record().evidence).some((x) => x.kind === "delivery" && x.authorship === "model")); h.key("l");
+	assert.equal(h.result("implementation")?.isError, false); assert.equal(h.read("a.txt"), "model artifact\n"); assert.ok(Object.values(e.record().evidence).some((x) => x.kind === "delivery" && x.authorship === "model"));
+	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: e.profile })); h.key("l");
 	await h.say("Explain, never inherit implementation authority", [call("read-guide", "read", { path: "a.txt" })], [call("guide-write", "write", { path: "a.txt", content: "no\n" })], []); assert.ok(h.result("guide-write")?.isError);
 	e.code(); h.state.script = [[...assess(), call("assess-write", "write", { path: "a.txt", content: "no\n" })], []]; h.key("m"); await until(() => e.step().code!.attempts.at(-1)?.state === "passed"); await h.turn(); assert.ok(h.result("assess-write")?.isError);
 	assert.equal(h.read("a.txt"), "model artifact\n"); assert.ok(!memoryEvidence(e.work(), e.task).some((x) => x.kind === "code")); assert.deepEqual(h.errors, []);
@@ -135,7 +139,6 @@ test("a passed check returns to the steps: the finished step ticked, the next on
 	try {
 		const text = h.text();
 		assert.match(text, /Path\s+1 of 2 done/); assert.match(text, /✓ 1\s+Predict assignment/); assert.match(text, /2\s+Explain the repair.*writing…/);
-		assert.match(text, /Pair is writing step 2…/);
 	} finally { block.release(); await until(() => !h.session.isStreaming, "step request ended"); await h.turn(); }
 	assert.doesNotMatch(h.text(), /writing…/); assert.deepEqual(h.errors, []);
 });

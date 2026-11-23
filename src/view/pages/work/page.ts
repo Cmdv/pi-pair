@@ -52,9 +52,8 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 }
 /** Activity owns this status; it must not scroll away with the conversation. */
 export function workStatus(c: Ctx): string | undefined {
-	const { shell, ctx } = c, entry = subjectOf(c);
-	if (!entry || !ownsView(c) && !isPresentation(shell) || !workDetail(c)) return undefined;
-	return shell.label(ctx.cwd);
+	if (!workDetail(c) || !isPresentation(c.shell) && !ownsView(c)) return undefined;
+	return c.shell.label(c.ctx.cwd);
 }
 /** Only Start gets an explicit interrupt choice. Browsing itself cannot change execution. */
 export function canStartElsewhere(c: Ctx) {

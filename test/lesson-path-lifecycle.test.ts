@@ -18,7 +18,7 @@ for (const driver of ["user", "model"] as const) test(`Guided walkthrough under 
 	assert.ok(h.result("write")?.isError); assert.equal(h.read("a.txt"), "before\n");
 	await h.say("Now I want optional reading practice: a binding is separate from its value", plan(h.cwd, e.id, e.task, "read"), teach, []);
 	assert.equal(h.result("plan")?.isError, false); assert.equal(e.path()!.position, 0);
-	h.state.script = [teach, []]; h.key("e"); h.key("e"); await until(() => e.path()?.position === 1 && !h.session.isStreaming); await h.turn();
+	h.state.script = [teach, []]; h.key("n"); h.key("n"); await until(() => e.path()?.position === 1 && !h.session.isStreaming); await h.turn();
 	assert.deepEqual(e.work().cards, {}); assert.ok(!Object.values(e.record().evidence).some((x) => x.kind === "code" || x.kind === "question")); assert.deepEqual(h.errors, []);
 });
 for (const driver of ["user", "model"] as const) test(`checked ${driver} begins explicitly, captures an ungraded probe and saves a code-free path`, async (t) => {
@@ -29,7 +29,7 @@ for (const driver of ["user", "model"] as const) test(`checked ${driver} begins 
 	await until(() => !!e.step()?.cards && !h.session.isStreaming); await h.turn();
 	assert.equal(h.result("plan")?.isError, false); assert.equal(e.path()!.revision, 2); assert.equal(e.path()!.position, 0);
 	assert.ok(Object.values(e.record().evidence).some((x) => x.kind === "reasoning" && e.record().history.find((v) => v.id === x.historyId)?.kind === "answer"));
-	h.key("e"); await h.turn(); assert.equal(e.path()!.position, 0); assert.deepEqual(e.work().cards, {});
+	h.key("n"); await h.turn(); assert.equal(e.path()!.position, 0); assert.deepEqual(e.work().cards, {});
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) === width)); assert.deepEqual(h.errors, []);
 });
 test("skipped probes provide no evidence and are not silently reopened; recommendations are refused", async (t) => {

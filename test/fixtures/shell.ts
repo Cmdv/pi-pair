@@ -28,13 +28,21 @@ export const KEY = { up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 
-export async function harness(t: TestContext, { editor = false, bufferState = true, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { yoloMode: true, reviewEdits: false } as UnifiedPermissionConfig } = {}) {
+export async function harness(t: TestContext, { editor = false, bufferState = true, separateHome = false, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { yoloMode: true, reviewEdits: false } as UnifiedPermissionConfig } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
+	const home = separateHome ? mkdtempSync(join(tmpdir(), "pair-home-")) : cwd;
 	const env = ["PI_PAIR_BRIDGE_ENDPOINT", "PI_PAIR_BRIDGE_TOKEN", "PI_PAIR_EDITOR", "PI_CODING_AGENT_DIR"];
 	let disposeRuntime: (() => Promise<void>) | undefined;
 	const previous = env.map((key) => process.env[key]);
 	for (const key of env) delete process.env[key];
-	t.after(async () => { await disposeRuntime?.(); env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; }); rmSync(cwd, { recursive: true, force: true }); });
+	t.after(async () => {
+		try { await disposeRuntime?.(); }
+		finally {
+			env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; });
+			rmSync(cwd, { recursive: true, force: true });
+			if (separateHome) rmSync(home, { recursive: true, force: true });
+		}
+	});
 	let planId = "", workId = "";
 	const edit = async <T>(fn: (storage: WorkspaceStore) => Promise<T>) => { const storage = fresh.repository(cwd); storage.acquire(); try { return await fn(storage); } finally { await storage.release(); } };
 	if (seed) {
@@ -47,7 +55,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 			}
 		});
 	}
-	const manager = SessionManager.create(cwd, join(cwd, "sessions"));
+	const manager = SessionManager.create(cwd, join(home, "sessions"));
 	manager.appendCustomEntry("pi-pair", { ...(seed ? { subject: workId || planId, selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
 	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], seen: [] as number[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
@@ -99,7 +107,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		getPrimaryScrollView: () => transcript, getMountedRoots: () => [nativeRoot], isOverlayFocused: () => state.nativeOverlay, compositeOverlays: (lines: string[], width: number) => { const overlay = comp?.render(width) ?? []; chatHeight = overlay.length || viewport; return overlay.length ? [...overlay, ...lines.slice(overlay.length)] : lines; }, get currentLayout() { return { lines: layout }; }, dispatchMouseToLayout() {}, applySelection: (lines: string[]) => lines,
 		showOverlay(component: Component) { comp = component; let removed = false; hidden = false; return { hide() { removed = true; hidden = true; }, setHidden(value: boolean) { hidden = removed || value; }, isHidden: () => hidden, isFocused: () => false, getBounds: () => undefined, focus() {}, unfocus() {} }; } };
 	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
-	const agentDir = join(cwd, "agent");
+	const agentDir = join(home, "agent");
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	mkdirSync(join(agentDir, "extensions/pi-pair"), { recursive: true });
 	writeFileSync(join(agentDir, "extensions/pi-pair/config.json"), JSON.stringify(permissionConfig));
@@ -192,7 +200,6 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		async changes() {
 			// Paint a settled handback before navigating, as the interactive TUI does.
 			h.draw(); h.key(KEY.left); h.key(KEY.right);
-			if (/▌ [▸▾]/.test(h.text()) && /[○◐✓] .+\s+(Needs review|Reviewed|\d+\/\d+)/.test(h.text())) h.key(KEY.down);
 			await h.turn();
 		},
 		async command(message: string) { await session.prompt(message); await h.turn(); },

@@ -24,9 +24,11 @@ import { pageColour } from "../theme/pages.ts";
 import { openGroup, openWorkCard } from "../pages/work/cards.ts";
 
 export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
-	if (c.s.previewProject && !foreignWork(c)) return { place: c.s.place, preview: true, listing: false };
+	const { place } = c.s;
+	if (place === "talk" || place === "home" || place === "options" || c.s.listing[place]) return { place, listing: !!c.s.listing[place] };
+	if (c.s.previewProject && !foreignWork(c)) return { place, preview: true };
 	const subject = subjectOf(c), route = routeOf(c);
-	const display = subject?.kind === "work" && !ownsView(c) ? presentWork(c as Ctx) : c;
+	const display = route?.kind === "work" && subject?.kind === "work" && !ownsView(c) ? presentWork(c as Ctx) : c;
 	const task = c.s.place === "task" && subject?.planId ? loadPlan(c.ctx.cwd, subject.planId).tasks.find((task) => task.id === c.s.task)
 		: subject?.kind === "work" && (c.s.place === "work" && c.s.workTask || c.s.place === "learn") ? display.shell.selectedTask(c.ctx.cwd) : undefined;
 	const overview = c.s.place === "work" && subject?.kind === "work" && !c.s.workTask && (subject.onPlan || !!viewSnapshot(c)?.works[subject.id]?.outline?.length);
@@ -35,9 +37,12 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 }
 /** One plain page heading below the logo, not another coloured header band. */
 function breadcrumb(c: Ctx, width: number): string[] {
-	const { s } = c, at = atPage(c), subject = s.previewProject && !foreignWork(c) ? undefined : subjectOf(c), root = s.place === "plan" || s.place === "task" ? "Plans" : PLACES.find(([place]) => place === (PARENT[s.place] ?? s.place))?.[1] ?? "Home";
-	// Learning shows how deep you are: the Work's tasks, this task's steps, a step, a card.
-	const display = subject?.kind === "work" && !ownsView(c) ? presentWork(c) : c;
+	const { s } = c, root = s.place === "plan" || s.place === "task" ? "Plans" : PLACES.find(([place]) => place === (PARENT[s.place] ?? s.place))?.[1] ?? "Home";
+	const at = atPage(c);
+	if (!at.subject) return [root];
+	const subject = subjectOf(c);
+	// Only a Work destination can interpret its saved task/context. Pi, Home and lists do not inherit it.
+	const display = routeOf(c)?.kind === "work" && subject?.kind === "work" && !ownsView(c) ? presentWork(c) : c;
 	const lesson = s.place === "learn" && showsItem(c) && subject?.kind === "work" ? lessonOf(display) : undefined, workCard = s.place === "work" && showsItem(c) && subject?.kind === "work" ? openGroup(display) : undefined, tasks = hasTaskWorkflow(c) ? ["Tasks"] : [];
 	const leaves = lesson ? [...tasks, "Steps", ...(lesson.step ? [`Step ${lesson.stepIndex + 1}`] : []), ...(lesson.card ? [`Card ${lesson.card.n}`] : [])]
 		: workCard ? [...tasks, ...(at.task ? [`Task ${at.task.id}`] : []), "Cards", `Card ${workCard.card?.n ?? 1}`]
@@ -179,11 +184,16 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const key = scrollKey(pc, area), overlay = part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
 		const limit = Math.max(0, rows - 1);
 		// Small terminals lose heading spacing before content, and retain the final status row.
-		let heading = part.sticky.length > limit ? part.sticky.filter((line) => W(line) > 0) : part.sticky;
+		let heading = part.sticky.map((line, y) => ({ line, y }));
+		if (heading.length > limit) heading = heading.filter(({ line }) => W(line) > 0);
 		if (heading.length > limit) heading = limit ? [...heading.slice(0, limit - 1), heading.at(-1)!] : [];
-		const stickyH = heading.length, sticky = heading.map((line) => fitTo(line, width) + (overlay ? "" : " "));
-		for (const r of part.stickyRects) if (r.y < stickyH) {
-			const hit: Rect = { ...r, x: r.x + left, y: r.y + top, w: Math.min(r.w, width - r.x), ...(name === "side" ? { lane: "side" } : {}), scroll: key };
+		const stickyH = heading.length, sticky = heading.map(({ line }) => fitTo(line, width) + (overlay ? "" : " "));
+		// Hit targets follow the retained rows, not their positions before heading compaction.
+		for (const r of part.stickyRects) {
+			const y = heading.findIndex((row) => row.y >= r.y && row.y < r.y + r.h);
+			if (y < 0) continue;
+			const hit: Rect = { ...r, x: r.x + left, y: y + top, h: heading.filter((row) => row.y >= r.y && row.y < r.y + r.h).length,
+				w: Math.min(r.w, width - r.x), ...(name === "side" ? { lane: "side" } : {}), scroll: key };
 			navRects.push(hit); rects.push(hit);
 		}
 		rows -= stickyH; top += stickyH;

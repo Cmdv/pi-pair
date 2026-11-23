@@ -7,6 +7,7 @@ import { openWorkspaceReader } from "../core/storage/sqlite/connection.ts";
 import { openGlobalWorkspaceReader } from "../core/storage/global/connection.ts";
 import { captureGlobalBinding, checkGlobalBinding } from "../core/storage/global/authority.ts";
 import type { GlobalWorkspaceLocation } from "../core/storage/global/location.ts";
+import type { ProjectDirectory } from "../core/projects/directory.ts";
 import { captureSqliteBinding, checkSqliteBinding } from "../core/storage/sqlite/authority.ts";
 
 type Live = { binding: RequestBinding; controller: AbortController; open: () => boolean };
@@ -18,8 +19,8 @@ export class WorkspaceRuntime {
 	private readonly active: () => boolean;
 	private readonly generation: () => number;
 	private readonly global?: GlobalWorkspaceLocation;
-	constructor(root: string, sessionId: string = randomUUID(), active = () => true, generation = () => 0, global?: GlobalWorkspaceLocation) {
-		this.store = new WorkspaceStore(root, global ? { global } : {}); this.sessionId = sessionId; this.active = active; this.generation = generation; this.global = global;
+	constructor(root: string, sessionId: string = randomUUID(), active = () => true, generation = () => 0, global?: GlobalWorkspaceLocation, directory?: ProjectDirectory) {
+		this.store = new WorkspaceStore(root, { global, directory }); this.sessionId = sessionId; this.active = active; this.generation = generation; this.global = global;
 	}
 	inspect(): Workspace | undefined { return this.store.inspect(); }
 	acquire() { this.store.acquire(); this.acquired = true; }
@@ -34,6 +35,7 @@ export class WorkspaceRuntime {
 	}
 	register(binding: RequestBinding, controller: AbortController, open: () => boolean) { const request = { binding, controller, open }; this.live.add(request); return () => this.live.delete(request); }
 	validate(binding: RequestBinding, controller?: AbortController, settlement = false, state?: Workspace) {
+		this.store.directory.verify();
 		if (binding.canonicalRoot !== this.store.root || binding.sessionId !== this.sessionId || binding.generation !== this.generation()) throw new Error("The owning session/generation changed; make a fresh request.");
 		if (!settlement && (!this.active() || controller?.signal.aborted)) throw new Error("This request is stopped or cancelled; make a fresh request.");
 		if (state) checkBinding(state, binding);
@@ -43,7 +45,7 @@ export class WorkspaceRuntime {
 		}
 	}
 	async guard<T>(check: () => void, edit: (store: WorkspaceStore) => Promise<T>): Promise<T> {
-		this.acquire(); const store = new WorkspaceStore(this.store.root, { guard: check, coordination: this.store.coordination, ...(this.global ? { global: this.global } : {}) }); store.acquire();
+		this.acquire(); const store = new WorkspaceStore(this.store.root, { guard: check, coordination: this.store.coordination, directory: this.store.directory, ...(this.global ? { global: this.global } : {}) }); store.acquire();
 		try { return await edit(store); } finally { await store.release(); }
 	}
 	async local(binding: RequestBinding, delta: LocalDelta, controller?: AbortController, settlement = false, publicationGuard?: () => void): Promise<Commit<WorkRecord> | Commit<{ workId: string; revision: number }>> {
@@ -129,6 +131,6 @@ export class WorkspaceRuntime {
 		if (this.acquired) await this.store.release();
 	}
 }
-export function workspaceRuntime(root: string, sessionId: string, active: () => boolean, generation: () => number, global?: GlobalWorkspaceLocation) { return new WorkspaceRuntime(root, sessionId, active, generation, global); }
+export function workspaceRuntime(root: string, sessionId: string, active: () => boolean, generation: () => number, global?: GlobalWorkspaceLocation, directory?: ProjectDirectory) { return new WorkspaceRuntime(root, sessionId, active, generation, global, directory); }
 export const planImpact = (state: Workspace, planId: string) => JSON.stringify(Object.values(state.works).filter((work) => work.planId === planId).map(({ id, title, status }) => ({ id, title, status })).sort((a, b) => a.id.localeCompare(b.id)));
 export { eligibility };

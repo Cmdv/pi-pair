@@ -170,7 +170,7 @@ test("/pair:stop cancels a question's Other input without swallowing native Pi's
 	const running = h.session.prompt("Ask a question");
 	await until(() => h.text().includes("? questions"), "Pair question");
 	h.state.editorText = "my unfinished answer"; h.key("?"); h.click("Other…");
-	await until(() => h.dialogText().includes("Enter submits"), "local answer field"); h.key("unfinished local answer");
+	await until(() => h.text().includes("Your answer"), "local answer field"); h.key("unfinished local answer");
 	await h.command("/pair:stop"); await running;
 	assert.equal(h.state.editorText, "my unfinished answer"); assert.equal(h.dialogText(), "");
 	await h.say("A native instruction", [call("after-question", "write", { path: "a.txt", content: "native\n" })]);

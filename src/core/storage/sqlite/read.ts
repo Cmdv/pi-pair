@@ -1,6 +1,7 @@
 /** Bounded presentation reads for an already-open workspace database. No read grants authority. */
 import type { DatabaseSync } from "node:sqlite";
 import { Value } from "typebox/value";
+import { validHistoryChange } from "../../work/history.ts";
 import { checkReview, savedReviewSchema, type SavedReview } from "../../work/reviews.ts";
 import { InvalidWorkspace, parseUniqueJson, planTalkSchema, scopedHistorySchema, type PlanTalk, type ScopedHistory } from "../model.ts";
 
@@ -33,7 +34,7 @@ export function historyPage(db: DatabaseSync, owner: Owner, channel: ScopedHisto
 		WHERE ${options.projectId === undefined ? "" : "project_id = ? AND "}work_id = ? AND context_id = ? AND channel = ? AND ordinal > ? ORDER BY ordinal LIMIT ?`);
 	const rows = (options.projectId === undefined ? statement.all(owner.workId, owner.contextId, channel, after, limit + 1) : statement.all(options.projectId, owner.workId, owner.contextId, channel, after, limit + 1)).map((row) => {
 			const index = ordinal(row.ordinal), value = payload(row.data_json);
-			if (!Value.Check(scopedHistorySchema, value) || value.id !== row.id || value.workId !== owner.workId || value.contextId !== owner.contextId || value.channel !== channel) throw new InvalidWorkspace("SQLite history row does not match its owner or index.");
+			if (!Value.Check(scopedHistorySchema, value) || !validHistoryChange(value) || value.id !== row.id || value.workId !== owner.workId || value.contextId !== owner.contextId || value.channel !== channel) throw new InvalidWorkspace("SQLite history row does not match its owner or index.");
 			return { ordinal: index, value };
 		});
 	return page(rows, limit);

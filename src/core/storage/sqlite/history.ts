@@ -22,7 +22,7 @@ export function appendSqliteMessages(writer: WorkspaceSqliteWriter, binding: Req
 	const owner = captured.owner.workId, contextId = captured.contextId;
 	for (const entry of frozen) {
 		if (entry.workId !== owner || entry.contextId !== contextId) throw new InvalidWorkspace("history belongs to a different Work/context.");
-		if (!Value.Check(scopedHistorySchema, entry) || entry.kind !== "message" || entry.workCard || entry.card || entry.pathId || entry.step || entry.check) throw new InvalidWorkspace("ordinary SQLite messages cannot contain path or card references.");
+		if (!Value.Check(scopedHistorySchema, entry) || entry.kind !== "message" || entry.change !== undefined || entry.workCard || entry.card || entry.pathId || entry.step || entry.check) throw new InvalidWorkspace("ordinary SQLite messages cannot contain path or card references.");
 	}
 	for (const item of frozenEvidence) if (!Value.Check(scopedEvidenceSchema, item) || item.workId !== owner || item.contextId !== contextId || item.pathId || item.step || item.check || !["reasoning", "self-report", "delivery"].includes(item.kind) || !frozen.some((entry) => entry.id === item.historyId)) throw new InvalidWorkspace("SQLite message evidence must refer to a new unscoped message.");
 	if (projectId !== undefined) {

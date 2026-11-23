@@ -14,10 +14,10 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	assert.doesNotMatch(JSON.stringify(h.result("question").content), /KEY_|"correct"|recommended/); assert.doesNotMatch(h.state.contracts.at(-1)!, /KEY_|"correct"/);
 	e.answer(); assert.match(h.text(), /Choose answer/); assert.ok(h.text().includes(`○ ${check.options[0].text}`), "the modal's circular choices are embedded in the middle panel");
 	h.key("]"); // Preparing the question opened its conversation; exercise the folded journey too.
-	const focus = `${painter(h.theme, true).fg("controlFocus", "│").split("│")[0]}│`;
+	const focus = painter(h.theme, true).fg("controlFocus", "▏").split("▏")[0];
 	for (const width of [80, 130, 200]) {
 		h.draw(width); h.key(KEY.left); h.key(KEY.right);
-		const focused = () => h.draw(width).some((line) => stripTerminalSequences(line).includes(check.options[0].text) && line.includes(focus));
+		const focused = () => h.draw(width).some((line) => stripTerminalSequences(line).includes(check.options[0].text) && stripTerminalSequences(line).includes("▏ ○ ") && line.includes(focus));
 		assert.ok(focused(), `Right reaches the answers with conversation folded at ${width} columns`);
 		h.key(KEY.left); h.key(KEY.tab); assert.ok(focused(), "Tab reaches the middle panel without activating a card");
 		h.key(KEY.tab); assert.doesNotMatch(h.text(width), /[▾▸] Choose|▶ 1\./, "Tab never expands a second step list in Next");
@@ -39,7 +39,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	try {
 		await until(() => h.session.isStreaming, "next-step teaching has started");
 		const requests = h.state.contracts.length;
-		h.key("e"); assert.match(h.text(), /Step 2/, "the onward action works even while the next cards are being written");
+		h.key("n"); assert.match(h.text(), /Step 2/, "the onward action works even while the next cards are being written");
 		h.key("b"); assert.match(h.text(), /Path\s+1 of 2 done/);
 		h.click("Predict assignment"); h.key(KEY.enter); h.key(">");
 		assert.match(h.text(), /KEY_RIGHT/); assert.equal(h.state.contracts.length, requests, "browsing never duplicates teaching or cancels it");
@@ -52,13 +52,13 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	assert.deepEqual(h.snapshot().works[b.id], b); assert.ok(!h.plan().tasks[0].done);
 	assert.match(h.text(), /Read the feedback, then choose Next step/); assert.match(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
 	const requests = h.state.contracts.length;
-	h.key("e"); assert.match(h.text(), /Step 2 › Card 1/); assert.match(h.text(), /Apply the binding distinction again/);
+	h.key("n"); assert.match(h.text(), /Step 2 › Card 1/); assert.match(h.text(), /Apply the binding distinction again/);
 	h.key(">"); h.key(KEY.tab);
 	const last = e.step().check!; h.state.script = [[]];
 	for (let i = 0; i < last.options.findIndex((option) => option.id === last.correct); i++) h.key(KEY.down);
 	h.key(KEY.enter); await until(() => e.path()!.position === 2); await h.turn();
 	assert.match(h.text(), /Back to steps/); assert.doesNotMatch(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
-	await h.pick("Keep Plan open"); // Path completion offers Plan closure separately; it never marks the task done.
+	await h.pick("Cancel"); // Path completion offers Plan closure separately; declining never marks the task done.
 	h.click("Back to steps", true); assert.match(h.text(), /Path\s+2 of 2 done/);
 	assert.equal(h.state.contracts.length, requests, "following saved cards and finishing the path never requests them again");
 	assert.deepEqual(e.path()!.steps[0].check, saved); assert.deepEqual(h.errors, []);
@@ -69,7 +69,7 @@ test("an incorrect answer stays immutable; a review step then asks a fresh quest
 	assert.equal(e.path()!.position, 1); assert.equal(e.path()!.steps[1].review, true); assert.equal(e.path()!.steps.length, 3); assert.match(h.state.contracts.at(-1)!, /Step 2 reviews the question the user just missed/);
 	assert.equal(memoryEvidence(e.work()).find((x) => x.kind === "question")!.outcome, "difficulty");
 	assert.match(h.text(), /Read the feedback, then choose Next step.*review/i); assert.match(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
-	h.key("e"); assert.match(h.text(), /Step 2/); assert.match(h.text(), /Try again/);
+	h.key("n"); assert.match(h.text(), /Step 2/); assert.match(h.text(), /Try again/);
 	await h.say("Let me answer again", [call("again", "pair_lesson", { action: "question", question: draft })], []); assert.ok(h.result("again")?.isError);
 	assert.deepEqual(e.path()!.steps[0].check, check); assert.equal(Object.values(e.record().evidence).filter((x) => x.kind === "question").length, 1);
 	// A missed review question does not add yet another review.
@@ -92,7 +92,7 @@ test("checked-origin steps cannot become reading-only completion after a profile
 	const long = { ...draft, text: "Predict and explain. ".repeat(30), options: draft.options.map((x) => ({ ...x, text: `${x.text}: ${"binding and value ".repeat(20)}` })) };
 	await h.say("Prepare a long question", [call("long", "pair_lesson", { action: "question", question: long })], []); const saved = structuredClone(e.path()); e.answer(); h.key("s");
 	for (const rows of [12, 16, 30]) for (const width of [38, 64, 130]) { h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) === width)); } h.key(KEY.esc); assert.deepEqual(e.path(), saved); h.resize(48);
-	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, learning: { enabled: true, approach: "explain" } } })); h.key("e"); await h.turn(); assert.deepEqual(e.path(), saved); assert.deepEqual(h.errors, []);
+	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, learning: { enabled: true, approach: "explain" } } })); h.key("n"); await h.turn(); assert.deepEqual(e.path(), saved); assert.deepEqual(h.errors, []);
 });
 test("a step opens on the card that needs you; < > and the card list's arrows move between its cards", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e);

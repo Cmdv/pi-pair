@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { isProjectPath } from "../../../protocol/paths.ts";
-import { historyEntrySchema } from "../work/history.ts";
+import { historyEntrySchema, validHistoryChange } from "../work/history.ts";
 import { sha256 } from "../files/hash.ts";
 import { cardIds, checkJourney, feedbackFor, journeySchema } from "../learning/lesson.ts";
 import { codeFeedback } from "../learning/code.ts";
@@ -265,6 +265,7 @@ export function checkWorkspace(value: unknown): Workspace {
 		for (const entry of work.history) {
 			requireValid(!histories.has(entry.id), "duplicate history id."); histories.add(entry.id);
 			requireValid(entry.workId === work.id, "history Work owner mismatch."); reference(work, entry);
+			requireValid(validHistoryChange(entry), "invalid saved chat file change.");
 			const card = entry.workCard ? work.cards[entry.workCard] : undefined;
 			requireValid(entry.kind !== "card" || entry.workCard, "card history needs a card.");
 			requireValid(!entry.workCard || card && sameScope(entry, card) && (!card.pathId || card.pathId === entry.pathId && card.step === entry.step), "orphaned or incorrectly scoped history card.");

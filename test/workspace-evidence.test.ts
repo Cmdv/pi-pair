@@ -44,23 +44,6 @@ test("same canonical task selected in two Works does not share local scopes or e
 	rejectChanged(state, (copy) => { copy.works[other.id].contexts[other.selectedContextId].path = { ...structuredClone(saved.contexts[saved.selectedContextId].path!), id: randomUUID() }; }, /path owner mismatch/);
 });
 
-test("the workspace parser normalizes older note names in an in-memory payload", async (t) => {
-	const { store } = await populated(t), state = store.inspect()!;
-	const legacy = structuredClone(state) as unknown as { works: Record<string, Record<string, any>> };
-	for (const work of Object.values(legacy.works)) {
-		work.notes = work.cards; delete work.cards;
-		for (const entry of work.history ?? []) { if (entry.workCard) { entry.note = entry.workCard; delete entry.workCard; } if (entry.kind === "card") entry.kind = "note"; }
-		for (const context of Object.values(work.contexts ?? {}) as any[]) for (const step of context.path?.steps ?? []) {
-			if (step.cards) { step.notes = step.cards; delete step.cards; }
-			if (step.code) { step.code.note = step.code.card; delete step.code.card; }
-		}
-	}
-	const text = JSON.stringify(legacy);
-	assert.match(text, /"notes":/); assert.match(text, /"kind":"note"/);
-	assert.deepEqual(parseWorkspace(text), state);
-	assert.deepEqual(store.inspect(), state, "parsing a payload does not replace the database");
-});
-
 test("cross-context, missing task/card/step/check and orphan evidence are invalid, not an empty workspace", async (t) => {
 	const { store, saved, plan } = await populated(t), state = store.inspect()!, contextId = saved.selectedContextId, cardId = Object.keys(saved.cards)[0];
 	const local = (copy: Workspace) => copy.works[saved.id];

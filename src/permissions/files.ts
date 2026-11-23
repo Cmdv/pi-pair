@@ -9,6 +9,7 @@ import type { Run } from "../app/requests/run.ts";
 import type { Shell } from "../app/session.ts";
 import type { Permissions } from "./index.ts";
 import { nativeChat } from "./authority.ts";
+import { projectReviewPath } from "../integrations/editor/diff.ts";
 
 export function requireReadVersion(run: Run, target: string, name: string) {
 	if (existsSync(target) && run.reads.get(target) !== sha256(readFileSync(target))) {
@@ -54,15 +55,19 @@ function guardedOps(ctx: ExtensionContext, run: Run, tool: "edit" | "write", pat
 				// The editor knows unsaved buffers by path: project-relative inside, absolute for a target outside the project.
 				await shell.editor.requireSaved(within(root, first) ? [...new Set([name, live().targets.get(first)!])] : [first], name);
 				if (!run.binding) throw new Error("No captured Work authority for this source effect.");
-				await shell.runtime(ctx.cwd).sourceEffect(run.binding, run.controller, async () => {
-					const slice = live(), final = checkWrite(slice, target);
+				const change = await shell.runtime(ctx.cwd).sourceEffect(run.binding, run.controller, async () => {
+					const slice = live(), final = checkWrite(slice, target), before = slice.after.get(final) ?? slice.before.get(final);
 					permissions.assertCall(id, tool, params, final, content);
 					if (tool === "write") requireReadVersion(run, final, name);
 					if (tool === "write") mkdirSync(resolve(final, ".."), { recursive: true });
 					writeFileSync(final, content, "utf-8"); recordWrite(slice, final, content, permissions.reviewed(id));
 					const digest = sha256(Buffer.from(content, "utf-8")); run.reads.set(final, digest);
 					if (tool === "write") run.saw(final, digest, 1, content.split("\n").length);
+					const path = projectReviewPath(root, final);
+					return path && before !== undefined ? { path, before } : undefined;
 				});
+				// Release the source barrier before appending a display row to the captured Work.
+				if (change) await shell.rememberFileChange(ctx.cwd, run, id, tool, change.path, change.before, content);
 				shell.publishChanges(ctx.cwd, run);
 			},
 		};

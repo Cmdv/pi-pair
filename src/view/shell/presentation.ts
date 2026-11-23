@@ -1,7 +1,6 @@
 /** Saved Work presentation, isolated from the session's execution owner. */
 import * as store from "../../app/workspace/queries.ts";
-import { historyFor } from "../../core/work/history.ts";
-import type { Home } from "../../app/requests/routing.ts";
+import { savedWorkChat } from "../../app/work-chat.ts";
 import type { Said } from "../../app/conversation.ts";
 import type { Shell } from "../../app/session.ts";
 import type { Range } from "../../integrations/editor/protocol.ts";
@@ -38,14 +37,7 @@ export function presentWork(c: Ctx): Ctx {
 	const record = { ...saved, selectedContextId: context.id, contexts: saved.contexts[context.id] ? saved.contexts : { ...saved.contexts, [context.id]: context } };
 	const work = projectWork(record, context.id, savedPlan);
 	const task = plan.tasks.find((item) => item.id === work.selection);
-	const page = (_cwd: string, key: string): Said[] => {
-		if (key !== "work" && key !== "learn") return [];
-		const home: Home = { key, place: key, label: key === "work" ? "Work" : "Learning" };
-		return historyFor(work, key, work.selection).map((item) => ({ id: item.id, who: item.who, text: item.text, time: item.time, home, kind: "said",
-			...(item.report ? { report: item.report } : {}), ...(item.kind === "card" ? { workCard: item.workCard } : {}),
-			...(item.card ? { card: item.card } : key === "work" && item.workCard && item.kind !== "card" ? { card: item.workCard } : {}),
-			...(item.check && item.workCard && !item.card ? { card: item.workCard } : item.check ? { check: item.check } : {}) }));
-	};
+	const page = (_cwd: string, key: string): Said[] => key === "work" || key === "learn" ? savedWorkChat(work, key) : [];
 	const values: Record<PropertyKey, unknown> = {
 		[PRESENTATION_OWNER]: actualShell(c.shell), [PRESENTATION_RECORD]: { work: record, plan: savedPlan }, subject: entry.id, selection: work.selection,
 		entry: () => entry, work: () => work, load: () => plan, settings: () => work.settings, selectedTask: () => task,

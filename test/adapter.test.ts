@@ -28,14 +28,14 @@ test("buffer_state accepts host-absolute targets and refuses incomplete, reorder
 	}
 });
 
-test("handshake negotiates v1 without retired frontend flags", async () => {
+test("handshake negotiates and validates the current wire contract", async () => {
 	const valid = { version: 1, editor: "test", capabilities: ["show", "open_location"] };
 	const reported = await handshake(async (method, args) => {
 		assert.equal(method, "handshake"); assert.deepEqual(args, { version: 1, coreVersion: "0.1.0" }); return valid;
 	}, "0.1.0");
 	assert.deepEqual(reported, { capabilities: new Set(valid.capabilities) });
 	for (const reply of [null, {}, { ...valid, version: 2 }, { ...valid, editor: 42 }, { ...valid, capabilities: [42] },
-		{ ...valid, capabilities: ["show", "show"] }, { ...valid, showWhenOff: true }]) {
+		{ ...valid, capabilities: ["show", "show"] }, { ...valid, unexpected: true }]) {
 		await assert.rejects(handshake(async () => reply, "0.1.0"), /Invalid or incompatible/);
 	}
 });

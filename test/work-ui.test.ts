@@ -1,8 +1,6 @@
 /** Fresh Work footer, independent profile and explicit handback acceptance. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DatabaseSync } from "node:sqlite";
-import { join } from "node:path";
 import { sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY, textOf } from "./fixtures/shell.ts";
 
@@ -51,7 +49,7 @@ test("model handback keeps acceptance available after a blocker but not during e
 	assert.doesNotMatch(h.text(), /Task implementation|Awaiting your acceptance/);
 	assert.doesNotMatch(h.text(), /Check progress/);
 	assert.match(h.text(), /▸ Finished the change\./);
-	assert.match(h.text(), /○ a.txt\s+Needs review/, "files stay visible with the description collapsed to one line");
+	assert.match(h.text(), /○ a.txt/, "files stay visible with the description collapsed to one line");
 	assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "passive presentation opens no editor preview");
 	const requests = h.state.contracts.length;
 	await h.pick("○ a.txt"); assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "selection leaves the diff hidden");
@@ -60,19 +58,17 @@ test("model handback keeps acceptance available after a blocker but not during e
 	h.key(KEY.enter); await h.turn(); assert.equal(previewEvents(), opened, "Enter on the open diff neither closes nor reopens it");
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.at(-1)![0], "diff_close");
 	await h.pick("▸ Finished"); assert.match(h.text(), /▾ Finished the change\./);
-	assert.match(h.text(), /○ a.txt\s+Needs review/, "the heading toggles only its description, never its files");
+	assert.match(h.text(), /○ a.txt/, "the heading toggles only its description, never its files");
 	h.text(); await h.turn(); assert.match(h.text(), /▾ Finished the change\./, "repainting keeps the chosen description state");
-	await h.pick("Continue", true); assert.match(h.text(), /Continue without reviewing\?/); assert.match(h.text(), /1 file is not marked reviewed/);
-	await h.pick("Cancel"); assert.equal(h.state.contracts.length, requests);
-	await h.pick("Continue", true); await h.pick("Review changes"); assert.match(h.text(), /▾ Finished the change\./); assert.match(h.text(), /Needs review/);
-	assert.doesNotMatch(h.text(), /← Older|Newer →/, "one handback needs no switcher");
-	h.key(KEY.esc); await h.turn(); await h.pick("Continue", true); assert.match(h.text(), /Continue without reviewing\?/, "opening a file does not mark it reviewed");
-	await h.pick("Review changes"); h.key("m"); h.key(KEY.esc); await h.turn();
-	await h.pick("Continue", true); assert.equal(h.state.contracts.length, requests + 1); assert.doesNotMatch(h.text(), /Continue without reviewing\?/);
+	assert.doesNotMatch(h.text(), /< Older|Newer >/, "one handback needs no switcher");
+	h.click("○ a.txt"); h.key("m"); assert.match(h.text(), /✓ a.txt/);
+	h.key(KEY.esc); await h.turn();
+	await h.pick("Continue", true); assert.equal(h.state.contracts.length, requests + 1);
+	assert.ok(!h.plan().tasks[0].done, "Continue is not acceptance");
 	await h.say("Make a second handback", [call("read-second", "read", { path: "a.txt" })],
 		[call("write-second", "write", { path: "a.txt", content: "second handback\n" })],
 		[call("ready-second", "pair_report", { status: "implemented", summary: "Second change.\nA fuller description that stays available without hiding the file list.", checks: "No checks needed", commitMessage: "feat: second change", changes: [{ path: "a.txt", why: "Second change" }] })]);
-	await h.changes(); assert.match(h.text(), /Changes/); assert.match(h.text(), /▸ Second change\./); assert.doesNotMatch(h.text(), /▾ Finished the change\./); assert.match(h.text(), /< Older.*2\/2.*Newer >/);
+	await h.changes(); h.key(">"); h.click("○ a.txt"); assert.match(h.text(), /Changes/); assert.match(h.text(), /▸ Second change\./); assert.doesNotMatch(h.text(), /▾ Finished the change\./); assert.match(h.text(), /< Older.*2\/2.*Newer >/);
 	assert.match(h.text(), /▌ ○ a.txt/, "Right enters the current handback's file list"); assert.doesNotMatch(h.text(), /Tab.*details|Tab.*handback/);
 	const navigationRequests = h.state.contracts.length;
 	const panel = () => {
@@ -81,9 +77,9 @@ test("model handback keeps acceptance available after a blocker but not during e
 	};
 	assert.doesNotMatch(panel(), /A fuller description/);
 	h.key(KEY.tab); assert.match(h.text(), /▾ Second change\./); assert.match(h.text(), /▌ ○ a.txt/, "Tab from a file preserves its selection");
-	assert.match(panel(), /A fuller description/); assert.match(panel(), /○ a.txt\s+Needs review/, "Tab expands the description without hiding files");
+	assert.match(panel(), /A fuller description/); assert.match(panel(), /○ a.txt/, "Tab expands the description without hiding files");
 	h.key(KEY.tab); await h.turn(); assert.match(h.text(), /▸ Second change\./);
-	assert.doesNotMatch(panel(), /A fuller description/); assert.match(h.text(), /▌ ○ a.txt\s+Needs review/, "Tab collapses only the description");
+	assert.doesNotMatch(panel(), /A fuller description/); assert.match(h.text(), /▌ ○ a.txt/, "Tab collapses only the description");
 	h.key(KEY.up); h.key(KEY.tab); assert.match(h.text(), /▌ ▾ Second change\./, "Tab also works on the title itself");
 	h.key(KEY.tab); h.key(KEY.down);
 	h.key("v"); assert.match(panel(), /second handback/);
@@ -91,41 +87,36 @@ test("model handback keeps acceptance available after a blocker but not during e
 	h.key(KEY.tab); assert.doesNotMatch(panel(), /A fuller description/);
 	h.key(KEY.enter); assert.match(panel(), /second handback/, "Enter never hides the local reader");
 	h.key(KEY.esc); await h.turn(); assert.match(h.text(), /▌ ○ a.txt/);
-	h.key("<"); await h.turn(); assert.match(h.text(), /▌ ✓ a.txt/); assert.match(h.text(), /Reviewed/);
+	h.key("<"); await h.turn(); assert.match(h.text(), /✓ a.txt/);
 	h.key("<"); assert.match(h.text(), /▸ Finished the change\./); assert.doesNotMatch(h.text(), /▸ Second change\./, "the oldest handback does not wrap");
 	for (const width of [38, 80, 130]) for (const rows of [12, 30]) {
 		h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	}
 	h.resize(48); h.draw(130); await h.pick("Newer >"); h.key(">"); assert.match(h.text(), /▸ Second change\./); await h.pick("< Older");
 	assert.equal(h.state.contracts.length, navigationRequests, "handback navigation never starts a model request");
-	assert.match(h.text(), /▌ ✓ a.txt/, "earlier marks survive reopening");
-	h.key("v"); assert.match(h.text(), /finished change/); assert.doesNotMatch(h.text(), /\+second handback/); h.key(KEY.esc); h.key(KEY.esc); await h.turn();
+	assert.match(h.text(), /✓ a.txt/, "earlier marks survive reopening");
+	h.click("✓ a.txt"); h.key("v"); assert.match(h.text(), /finished change/); assert.doesNotMatch(h.text(), /\+second handback/); h.key(KEY.esc); h.key(KEY.esc); await h.turn();
 	assert.equal(h.snapshot().reviews?.[h.workId].length, 2);
 	h.write("a.txt", "my later edits\n");
 	const beforeRestore = h.state.contracts.length;
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
-	await h.changes(); assert.match(h.text(), /▸ Second change\./); assert.match(h.text(), /Needs review/);
+	await h.changes(); assert.match(h.text(), /▸ Second change\./); h.click("○ a.txt"); assert.match(h.text(), /○ a.txt/);
 	assert.doesNotMatch(h.text(), /No snapshot was saved|coverage is unknown/);
 	h.key(KEY.enter); await h.turn();
 	const restoredDiff = () => h.state.views.filter(([method]) => method === "diff").at(-1)![1];
 	assert.equal(restoredDiff().files[0].before, "finished change\n"); assert.equal(restoredDiff().files[0].after, "second handback\n"); assert.equal(restoredDiff().files[0].changedSince, true);
-	h.key("<"); await h.turn(); assert.match(h.text(), /▸ Finished the change\./); h.key(KEY.enter); await h.turn();
+	h.key("<"); await h.turn(); assert.match(h.text(), /▸ Finished the change\./); h.click("○ a.txt"); h.key(KEY.enter); await h.turn();
 	assert.equal(restoredDiff().files[0].before, "before\n"); assert.equal(restoredDiff().files[0].after, "finished change\n");
 	h.key("v"); assert.match(h.text(), /finished change/); assert.doesNotMatch(h.text(), /\+my later edits/);
 	h.key(KEY.esc); h.key(KEY.esc); await h.turn();
 	assert.equal(h.state.contracts.length, beforeRestore, "restoring review evidence never starts a request");
 	assert.equal(h.read("a.txt"), "my later edits\n"); assert.ok(h.notices.every((notice) => !notice.includes("only in this session")));
-	const beforeOverride = h.state.contracts.length;
-	await h.pick("Continue", true); assert.match(h.text(), /1 file is not marked reviewed/); await h.pick("Continue anyway");
-	assert.equal(h.state.contracts.length, beforeOverride + 1);
-	await h.changes(); h.key(">"); await h.turn(); assert.match(h.text(), /▸ Second change\./); assert.match(h.text(), /Needs review/, "override does not mark or accept anything"); h.key(KEY.esc); await h.turn();
-	await h.pick("Continue", true); assert.match(h.text(), /Continue without reviewing\?/);
+	const beforeContinue = h.state.contracts.length;
+	await h.pick("Continue", true); assert.equal(h.state.contracts.length, beforeContinue + 1);
+	await h.changes(); h.key(">"); await h.turn(); assert.match(h.text(), /▸ Second change\./); assert.match(h.text(), /○ a.txt/, "continuing does not mark or accept anything"); h.key(KEY.esc); await h.turn();
 	await h.say("Continue but hit a blocker", [call("blocked", "pair_report", { status: "blocked", summary: "Need a decision", checks: "Waiting for a decision" })]);
-	const afterBlock = h.state.contracts.length; await h.pick("Continue anyway");
-	assert.equal(h.state.contracts.length, afterBlock, "an old warning cannot authorize continuing a newer handback");
-	assert.match(h.text(), /The Work changed/); h.key(KEY.esc); await h.turn();
 	assert.match(h.text(), /Blocked/); assert.match(h.text(), /Complete task/);
-	await h.changes(); assert.match(h.text(), /▸ Need a decision/); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
+	await h.changes(); h.key(">"); assert.match(h.text(), /▸ Need a decision/); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
 	assert.ok(!h.plan().tasks[0].done); assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false); assert.deepEqual(h.errors, []);
 });
 
@@ -143,13 +134,6 @@ test("follow-up questions do not accept the task; the user's action does not fin
 	assert.match(h.text(), /Changes/); assert.doesNotMatch(h.text(), /Check progress|Review changes|View changes/);
 	await h.changes(); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
 	const known = h.state.contracts.length; await h.pick("Continue", true); assert.equal(h.state.contracts.length, known + 1, "saved empty handbacks retain known coverage");
-	// A report without saved snapshots must not gain an invented baseline.
-	const db = new DatabaseSync(join(h.agentDir, "pi-pair/workspace.sqlite"));
-	try { db.exec("BEGIN IMMEDIATE; DELETE FROM reviews; DELETE FROM collection_sections WHERE kind = 'reviews'; UPDATE workspace SET revision = revision + 1; COMMIT"); }
-	finally { db.close(); }
-	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
-	await h.changes(); assert.match(h.text(), /No snapshots were saved/); h.key(KEY.esc); await h.turn();
-	const restored = h.state.contracts.length; await h.pick("Continue", true); assert.match(h.text(), /coverage is unknown/); await h.pick("Cancel"); assert.equal(h.state.contracts.length, restored);
 	await h.pick("Complete task", true); assert.equal(h.plan().tasks[0].done, true); assert.ok(!h.plan().tasks[1].done);
 	assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false); assert.deepEqual(h.errors, []);
 });

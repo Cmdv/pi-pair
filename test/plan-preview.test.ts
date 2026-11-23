@@ -99,7 +99,7 @@ test("saved unused Plan overview opens its own file and closes, reopens and dele
 test("an eligible displayed Plan creates linked Work only after explicit setup", async (t) => {
 	const { h, plan } = await readyPreview(t), original = h.plan(), previous = h.record(), session = h.session;
 	h.state.editorText = "Keep this draft";
-	h.click("Create new work"); assert.match(h.text(), /New work · Profile/);
+	h.click("Start work"); assert.match(h.text(), /New work · Profile/);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(Object.keys(h.snapshot().works).length, 1);
 	await h.pick("Continue to start"); await h.pick("Keep current session"); await h.turn();
 	const linked = Object.values(h.snapshot().works).filter((work) => work.planId === plan.id);
@@ -114,7 +114,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.match(h.text(), /Preview · Pi session unchanged/); assert.match(h.text(), /Plan in use/);
 	assert.match(h.text(), /Task revisions and draft additions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
 	assert.match(h.nativeDock(), /Choose session for Plan/);
-	assert.match(h.text(), /Create new work/);
+	assert.match(h.text(), /Start work/);
 	h.key("m"); await h.pick("Delete…");
 	assert.match(h.text(), /Detach every linked Work explicitly before deleting this Plan/); assert.match(h.text(), /Delivery A \(open/); h.key(KEY.esc);
 	assert.ok(h.snapshot().plans[h.planId]); assert.equal(owner(h), h.workId);
@@ -176,7 +176,7 @@ test("a used Plan browsed from unrelated Work does not offer additions without a
 	assert.match(h.text(), /Plan in use/); assert.match(h.text(), /draft additions are shared immediately with linked Works/);
 	assert.doesNotMatch(h.text(), /\bAdd task\b/);
 	h.state.editorText = "Unsent unrelated draft";
-	h.click("Create new work"); assert.match(h.text(), /New work · Profile/);
+	h.click("Start work"); assert.match(h.text(), /New work · Profile/);
 	assert.equal(owner(h), h.workId); h.key(KEY.esc);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session);
 	assert.equal(h.state.editorText, "Unsent unrelated draft"); assert.deepEqual(h.record(), original);

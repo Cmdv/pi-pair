@@ -7,7 +7,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { defaultProfile, effectiveRun } from "../src/core/work/profile.ts";
 import { approved, taskHash } from "../src/core/plans/plan.ts";
-import { checkWorkspace, nextRevision, parseWorkspace } from "../src/core/storage/model.ts";
+import { checkWorkspace, nextRevision } from "../src/core/storage/model.ts";
 import { StaleWorkspaceWrite, WorkspaceLeaseError, WorkspaceStore, type PublishPoint } from "../src/core/storage/workspace-store.ts";
 import { fixture, linked, planToken, richEvidence, scope, task, workToken } from "./workspace-fixtures.ts";
 
@@ -49,40 +49,12 @@ test("one canonical Plan, two owned Work records and a standalone Work round-tri
 	const loaded = new WorkspaceStore(root).inspect()!;
 	assert.equal(loaded.works[a.id].status, "finished"); assert.equal(loaded.works[b.id].status, "finished"); assert.equal(loaded.works[standalone.id].status, "open");
 	assert.equal(loaded.plans[plan.id].closed, true); assert.deepEqual(loaded.plans[plan.id].tasks, definitions);
-	const legacy = JSON.parse(JSON.stringify(loaded)); legacy.works[b.id].status = "closed";
-	assert.deepEqual(parseWorkspace(JSON.stringify(legacy)), loaded, "former closed Work becomes finished without changing Plan closure or evidence");
 	assert.equal(Object.values(loaded.works).every((work) => !("tasks" in work)), true);
 	assert.equal(new Set([loaded.id, plan.id, a.id, b.id, standalone.id]).size, 5);
 	assert.equal(loaded.works[standalone.id].contexts[standalone.selectedContextId].binding.kind, "work");
 	assert.deepEqual(untouched.history, loaded.works[b.id].history);
 	await store.release(); const reopened = new WorkspaceStore(root); reopened.acquire();
 	try { assert.deepEqual(reopened.inspect(), loaded); assert.equal("request" in loaded.works[a.id], false); } finally { await reopened.release(); }
-});
-
-test("flat storage ignores nested version directories and reads manually relocated v1 records unchanged", async (t) => {
-	const { root, store } = fixture(t), { first, second } = await linked(store);
-	await store.saveLocal(scope(store, first.id), richEvidence(first));
-	const saved = store.inspect()!, original = readFileSync(store.stateFile, "utf8");
-	await store.release();
-	const nested = join(store.dir, "v1"), exports = join(store.dir, "exports");
-	mkdirSync(nested);
-	renameSync(store.stateFile, join(nested, "state.json"));
-	renameSync(exports, join(nested, "exports"));
-	const marker = join(nested, "unrelated.txt"); writeFileSync(marker, "leave this alone\n");
-	const flat = new WorkspaceStore(root);
-	assert.equal(flat.inspect(), undefined, "no implicit loading or relocation from a version directory");
-	assert.equal(readFileSync(join(nested, "state.json"), "utf8"), original);
-	renameSync(join(nested, "state.json"), flat.stateFile);
-	renameSync(join(nested, "exports"), exports);
-	assert.deepEqual(flat.inspect(), saved, "moving unchanged files preserves every record and identity");
-	flat.acquire();
-	try {
-		await flat.updateWork(workToken(saved.works[first.id]), { title: "Saved at the flat path" });
-		assert.deepEqual(flat.inspect()!.works[second.id], saved.works[second.id]);
-		assert.equal(readFileSync(marker, "utf8"), "leave this alone\n");
-		assert.equal(existsSync(join(nested, "state.json")), false);
-		assert.equal(existsSync(join(nested, "writer.lock")), false);
-	} finally { await flat.release(); }
 });
 
 test("defaults are separate from saved profiles and no effective setting is substituted", async (t) => {

@@ -25,7 +25,7 @@ test("saved questions remain next to Answer in the main lane when text scrolls a
 		const questionRow = text.split("\n").findIndex((line) => line.includes("Question Q2"));
 		const answerRow = text.split("\n").findIndex((line) => line.includes("Answer question"));
 		assert.ok(questionRow >= 4 && answerRow > questionRow && answerRow - questionRow <= 3, `${width}×${height}: Answer belongs directly below the question`);
-		assert.match(text, /What output\?/, `${width}×${height}: question in reading lane`);
+		if (height >= 16) assert.match(text, /What output\?/, `${width}×${height}: question preview in reading lane`);
 		assert.ok(answerRow < height - 4, `${width}×${height}: Answer is not a footer action`);
 		assert.match(text, /Task paragraph/, `${width}×${height}: task text remains visible`);
 	}

@@ -7,6 +7,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { withLineCount } from "./integrations/pi/tool-lines.ts";
 import { contentText, type Said } from "./app/conversation.ts";
 import { painting, useGlobalProject } from "./app/workspace.ts";
+import { projectSelection } from "./app/workspace/connection.ts";
+import { DRIVE_UNAVAILABLE } from "./core/projects/directory.ts";
 import { prepareGlobalWorkspace } from "./core/storage/global/location.ts";
 import { switchDestination } from "./app/projects/switch.ts";
 import type { GlobalProject } from "./core/storage/global/catalog.ts";
@@ -58,10 +60,18 @@ export default function (pi: ExtensionAPI) {
 		if (shell.active) return Promise.resolve();
 		if (starting) return starting;
 		starting = (async () => {
-			const { location, warnings } = await prepareGlobalWorkspace(ctx.cwd);
-			useGlobalProject(ctx.cwd, location);
+			const { location, pin, warnings } = await prepareGlobalWorkspace(ctx.cwd, undefined, projectSelection(ctx.cwd)?.directory);
+			useGlobalProject(ctx.cwd, location, pin);
 			for (const warning of warnings) ctx.ui.notify(warning, "warning");
 			await shell.restore(ctx);
+			pin.verify();
+			shell.projectChanged = (available) => {
+				if (!available) {
+					startingUser = undefined; permissions.reset(); view.projectLost();
+					if (!ctx.isIdle()) ctx.abort();
+				}
+				sync(ctx); view.refresh();
+			};
 			shell.active = true; shell.syncName(ctx.cwd); enableTools(true);
 			try { permissions.config(ctx).initialize(); }
 			catch (error) { ctx.ui.notify(`Pair could not create its permission config; missing rules still ask. ${String(error)}`, "warning"); }
@@ -72,7 +82,7 @@ export default function (pi: ExtensionAPI) {
 		return starting;
 	}
 	async function switchProject(ctx: ExtensionContext, selection: GlobalProject, mark: { activity: number; generation: number }) {
-		const idle = () => activity === mark.activity && shell.active && shell.on && shell.generation === mark.generation && ctx.isIdle() && !ctx.hasPendingMessages()
+		const idle = () => activity === mark.activity && shell.active && shell.projectReady(ctx.cwd) && shell.on && shell.generation === mark.generation && ctx.isIdle() && !ctx.hasPendingMessages()
 			&& !inputAdmission && !starting && !shell.nextInput && !shell.checking && !permissions.count
 			&& !shell.runs.serving?.open && !shell.runs.pending.length && !shell.queue.length && !ctx.ui.getEditorText().length;
 		if (!idle()) throw new Error("Switching projects requires an idle session with no pending requests or prompt draft.");
@@ -97,6 +107,7 @@ export default function (pi: ExtensionAPI) {
 	async function stopPair(ctx: ExtensionContext) {
 		if (starting) await starting;
 		if (!shell.active) return;
+		const available = shell.projectReady(ctx.cwd);
 		if (!ctx.isIdle()) ctx.abort();
 		permissions.reset();
 		const checking = shell.runs.serving;
@@ -105,7 +116,7 @@ export default function (pi: ExtensionAPI) {
 		await shell.dispose();
 		shell.active = shell.on = false; shell.checking = false; shell.generation++; startingUser = undefined;
 		view.stop(); shell.editor.reset();
-		enableTools(false); sync(ctx); shell.persist();
+		enableTools(false); sync(ctx); if (available && shell.projectReady(ctx.cwd)) shell.persist();
 	}
 	pi.on("session_start", async (_event, ctx) => {
 		startingUser = undefined; permissions.reset();
@@ -119,7 +130,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("ui_prompt_end", () => { if (shell.active) view.dialog(false); });
 	pi.on("before_agent_start", async (event, ctx) => {
 		activity++;
-		if (!shell.active) return;
+		if (!shell.active || !shell.projectReady(ctx.cwd)) return;
 		const generation = shell.generation;
 		await shell.editor.connection;
 		if (!shell.active || generation !== shell.generation) return;
@@ -137,13 +148,14 @@ export default function (pi: ExtensionAPI) {
 		(event.systemPromptOptions.sections ??= {}).pair = RULES;
 		if (!run || run.codeCheck && run.purpose === "feedback") return;
 		await shell.supplyFiles(ctx.cwd, run).catch(() => undefined); // Without them the model reads the files itself.
-		if (!shell.active || generation !== shell.generation) return;
+		if (!shell.active || !shell.projectReady(ctx.cwd) || generation !== shell.generation) return;
 		shell.claimFacts(run);
 		return { message: writeBrief(ctx, run) };
 	});
 	pi.on("input", async (event, ctx) => {
 		activity++;
 		if (!shell.active) return;
+		if (!shell.projectReady(ctx.cwd)) { ctx.ui.notify(`${DRIVE_UNAVAILABLE}. Nothing was sent.`, "warning"); return { action: "handled" as const }; }
 		if (event.source !== "extension" && view.typed()) return { action: "handled" as const };
 		const queued = shell.nextInput; shell.nextInput = undefined;
 		// Browsing never authorizes a different Plan/Work. Hold this input until the user chooses a session.
@@ -190,7 +202,7 @@ export default function (pi: ExtensionAPI) {
 		} finally { releasePreparing(); release(); if (inputAdmission === admission) inputAdmission = undefined; }
 	});
 	pi.on("message_start", async (event, ctx) => {
-		if (!shell.active) return;
+		if (!shell.active || !shell.projectReady(ctx.cwd)) return;
 		const message = event.message;
 		if (message.role !== "user" && !(message.role === "custom" && message.customType === ENTRY)) return;
 		const id = message.role === "custom" ? (message.details as { run?: number } | undefined)?.run : startingUser;
@@ -205,7 +217,7 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("message_update", (event) => { if (shell.active) { shell.conversation.update(event.message); shell.changed(); } });
 	pi.on("message_end", async (event, ctx) => {
-		if (!shell.active) return;
+		if (!shell.active || !shell.projectReady(ctx.cwd)) return;
 		const input = event.message.role === "user" && shell.runs.serving ? inputs.get(shell.runs.serving) : undefined;
 		shell.conversation.end(event.message, input?.id);
 		await shell.captureMessage(ctx.cwd, event.message);
@@ -228,7 +240,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("context", (event, ctx) => {
 		const run = shell.runs.serving, native = nativeChat(run) || !run && !shell.on;
 		const messages = event.messages.filter((message) => message.role !== "custom" || message.customType !== CONTRACT && (!native || message.customType !== BRIEF));
-		if (!shell.active || !run || native) return { messages };
+		if (!shell.active || !shell.projectReady(ctx.cwd) || !run || native) return { messages };
 		// Check my changes carries all it needs in its contract; the session's history would only cost time and tokens.
 		if (run.codeCheck && run.purpose === "feedback") { const at = messages.findIndex((message) => message.role === "custom" && message.customType === ENTRY && (message.details as { run?: number } | undefined)?.run === run.id); if (at > 0) messages.splice(0, at); }
 		if (run.codeCheck && run.purpose === "feedback") { messages.push({ role: "custom", customType: CONTRACT, display: false, content: brief(run, settingsFor(ctx, run), shell.contextFor(ctx.cwd, run)), timestamp: Date.now() }); return { messages }; }
@@ -243,14 +255,24 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("tool_call", (event, ctx) => permissions.authorize(event, ctx));
 	pi.on("tool_result", async (event, ctx) => {
-		if (!shell.active || event.toolName !== "read" || event.isError || !shell.runs.ownerOf(event.toolCallId) || nativeChat(shell.runs.ownerOf(event.toolCallId))) return;
+		if (!shell.active || event.toolName !== "read" || event.isError || !shell.projectReady(ctx.cwd) || !shell.runs.ownerOf(event.toolCallId) || nativeChat(shell.runs.ownerOf(event.toolCallId))) return;
 		const target = landing(ctx.cwd, String(event.input.path ?? "")); if (!target) return;
 		const root = realpathSync.native(ctx.cwd), path = within(root, target) ? relative(root, target) : target;
 		const state = await shell.editor.modified([path]).then((modified) => modified[path], () => undefined);
 		const content = state === false ? event.content : [{ type: "text" as const, text: `Pair: ${state ? `${path} has unsaved changes in the editor` : `could not check the editor for unsaved changes to ${path}`}; this is the saved file.` }, ...event.content];
 		return { content: await withLineCount(target, content) ?? content };
 	});
-	pi.on("agent_settled", async (event, ctx) => { if (!shell.active) return; shell.conversation.settle(); const checking = shell.runs.serving; if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted); const done = await shell.settled(ctx, event.aborted); if (done) { if (event.aborted) view.stopped(done.run); else view.replied(done.run); } sync(ctx); await shell.advancePassed(ctx); shell.next(ctx); });
+	pi.on("agent_settled", async (event, ctx) => {
+		if (!shell.active || !shell.projectReady(ctx.cwd)) return;
+		const generation = shell.generation;
+		shell.conversation.settle(); const checking = shell.runs.serving;
+		if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted);
+		if (!shell.projectReady(ctx.cwd) || shell.generation !== generation) return;
+		const done = await shell.settled(ctx, event.aborted);
+		if (!shell.projectReady(ctx.cwd) || shell.generation !== generation) return;
+		if (done) { if (event.aborted) view.stopped(done.run); else view.replied(done.run); }
+		sync(ctx); await shell.advancePassed(ctx); if (shell.generation === generation && shell.projectReady(ctx.cwd)) shell.next(ctx);
+	});
 	pi.on("model_select", (event) => { if (shell.active && event.source !== "restore") shell.conversation.event(`Model · ${event.model.provider}/${event.model.id}`); });
 	pi.on("session_compact", () => { if (shell.active) shell.conversation.event("Context compacted"); });
 }

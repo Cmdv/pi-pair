@@ -464,6 +464,8 @@ test("live Changes survives an external write, resize and Escape, and still revi
 	} finally { more.release(); finish.release(); await running; }
 	const [receipt] = h.snapshot().reviews![h.workId];
 	assert.equal(receipt.omittedFiles, true); assert.deepEqual(receipt.recorded, ["inside.txt"]);
+	const chat = h.record().history.filter((entry) => entry.kind === "file-change");
+	assert.deepEqual(chat.map((entry) => entry.change?.path), ["inside.txt"]); assert.doesNotMatch(JSON.stringify(chat), /external(?:\.txt| result)/);
 	assert.deepEqual(receipt.files.map((file) => file.path), ["inside.txt"]); assert.doesNotMatch(JSON.stringify(receipt), /external(?:\.txt| result)/);
 	assert.doesNotMatch(h.notices.join("\n"), /snapshots remain available only in this session/); assert.deepEqual(h.errors, []);
 });

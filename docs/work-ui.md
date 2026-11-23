@@ -120,7 +120,7 @@ input UI.
 
 ## Conversation, cards and native selection
 
-Work keeps user/model messages, the cards each request left and completed edit/write activity.
+Work keeps user/model messages, the cards each request left, and an expandable row for each successful project Edit or Write. Reopening the same Work/task in another Pi session shows the comparison recorded at the time, not a diff against today's checkout. A change too large for a text patch still shows its filename. Outside-project changes and failed calls aren't saved in task chat; older calls without saved rows remain in their original Pi session.
 Reads, shell/helper outputs and private thinking are not copied into this
 semantic history. Activity is transient presentation, never saved or restored as
 running work. Only execution-started tools count as running. Native Pi retains

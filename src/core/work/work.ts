@@ -2,7 +2,7 @@
  * Deliberately separate from plan.json: saving it never changes a plan revision, so a request's plan writes stay valid. */
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
-import { historyEntrySchema } from "./history.ts";
+import { historyEntrySchema, validHistoryChange } from "./history.ts";
 import { cardIds, checkJourney, feedbackFor, journeySchema, reasoningFor } from "../learning/lesson.ts";
 import { checkCodeEvidence } from "../learning/code.ts";
 import { checkCard, cardSchema } from "./cards.ts";
@@ -59,6 +59,7 @@ export function checkWork(value: unknown): Work {
 	for (const [key, card] of Object.entries(value.cards)) checkCard(card, key);
 	const ids = new Set<string>();
 	for (const entry of value.history ?? []) {
+		if (!validHistoryChange(entry)) throw new Error("Invalid saved chat file change.");
 		if (ids.has(entry.id)) throw new Error("Duplicate Pair history id.");
 		ids.add(entry.id);
 		if (entry.kind === "card" && !entry.workCard || entry.workCard && (!value.cards[entry.workCard] || value.cards[entry.workCard].task !== entry.task)) throw new Error("Orphaned or incorrectly scoped Pair history card.");

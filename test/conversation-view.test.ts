@@ -5,6 +5,7 @@ import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { Conversation, type Said } from "../src/app/conversation.ts";
 import { conversation, invalidateConversation } from "../src/view/conversation/conversation.ts";
+import { ActivityRegion } from "../src/view/components/activity.ts";
 import { CHAT_TEXT_INSET, Sheet } from "../src/view/components/sheet.ts";
 import { painter } from "../src/view/theme/paint.ts";
 import { Queue, TALK, type Home } from "../src/app/requests/routing.ts";
@@ -142,7 +143,7 @@ test("Work leaves transient activity to the shared region, never the transcript 
 		const first = render(), text = plain(first.lines);
 		assert.doesNotMatch(text, /Write pending|Thinking|Building module/i);
 		assert.doesNotMatch(text, /Working…|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
-		assert.match(text, /queued.*Follow-up/);
+		assert.match(text, /Queued.*Follow-up/);
 		c.s.frame++; assert.doesNotMatch(plain(render().lines), /Working…|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
 		run.open = false; assert.doesNotMatch(plain(render().lines), /Working…/);
 		assert.equal(c.shell.conversation.items.length, before, "painting activity never adds history");
@@ -160,8 +161,12 @@ test("live read metadata is sanitized and kept out of transcript text and copy r
 		assert.doesNotMatch(plain(sheet.lines), /Reading|long-directory|⠋/);
 		assert.doesNotMatch([...sheet.copy.values()].join("\n"), /Reading|long-directory/);
 		assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
-		assert.equal(log.activities(work, scope).length, 1);
-		assert.doesNotMatch(log.activities(work, scope)[0].text, /[\t\r\n\u001b]/);
+		const items = log.activities(work, scope); assert.equal(items.length, 1);
+		const region = new ActivityRegion(), options = { theme: c.t, p: c.p, width, maxRows: 8, active: true, items };
+		region.render({ ...options, now: 0 });
+		const activity = region.render({ ...options, now: 200 });
+		assert.ok(activity.length > 2 && activity.every((line) => visibleWidth(line) <= width));
+		for (const line of activity) assert.doesNotMatch(stripTerminalSequences(line), /[\t\r\n\u001b]/);
 	}
 	assert.equal(log.items.length, before);
 	run.open = false; assert.doesNotMatch(plain(render().lines), /Reading|⠋/);
@@ -200,13 +205,6 @@ test("reports align summary, checks and copyable commit text without repeating f
 			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 		}
 	}
-});
-
-test("legacy plain-text handbacks also get the structured presentation", () => {
-	const { c, render } = fixture();
-	c.shell.conversation.items.push(make("legacy", work, "Handed back: Old summary\nChecks: Old checks"));
-	assert.match(plain(render().lines), /✓ Handed back[\s\S]*Old summary[\s\S]*Checks[\s\S]*Old checks/);
-	assert.doesNotMatch(plain(render().lines), /Ready for your review\./);
 });
 
 test("a request's cards show once in its conversation, as one box that opens them", () => {

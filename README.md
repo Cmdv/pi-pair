@@ -305,6 +305,15 @@ package content. No release is published automatically.
 trace, runtime versions and separately pending live walkthroughs. Passing tests
 is not terminal/model/editor acceptance or measured learning improvement.
 
+## Development tests
+
+This is a greenfield project. Tests protect the current feature contracts and
+safety guarantees, not historical formats, retired UI designs or old test counts.
+Remove obsolete compatibility and retired-design cases; keep tests for current
+behavior, including those originally added for bugs.
+
+Run `npm run check` for TypeScript and `npm test` for the current test suite.
+
 ## Licence
 
 GPL-3.0-or-later; see [LICENSE](LICENSE).

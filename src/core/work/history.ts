@@ -1,10 +1,19 @@
 /** Pair's semantic history, not a Pi transcript or resumable execution state. Stored with its subject's work. */
 import { Type, type Static } from "typebox";
 import type { Work } from "./work.ts";
+import { diffText, MAX_SIDE_BYTES } from "../../../protocol/diff.ts";
+import { isProjectPath } from "../../../protocol/paths.ts";
 
 /** Optional, contextual guidance only; never actions, authority or a reason for another model turn. */
 export const nextStepsSchema = Type.Array(Type.String({ minLength: 1, maxLength: 300, pattern: "\\S" }), { minItems: 1, maxItems: 3,
 	description: "Optional specific things the user can try next. Omit when app-written guidance is enough. Plain guidance, not status, buttons or commands to execute; use if/or for alternatives." });
+
+/** A successful, project-local file operation. Missing patch means no bounded text comparison was available. */
+const changeSchema = Type.Object({ tool: Type.Union([Type.Literal("edit"), Type.Literal("write")]),
+	path: Type.String({ minLength: 1, maxLength: 4096 }), patch: Type.Optional(Type.String({ maxLength: MAX_SIDE_BYTES })),
+}, { additionalProperties: false });
+export type ChatChange = Static<typeof changeSchema>;
+export const changeLabel = ({ tool, path }: ChatChange) => `${tool === "edit" ? "Edit" : "Write"} ${path}`;
 
 export const historyEntrySchema = Type.Object({
 	id: Type.String({ minLength: 1 }),
@@ -18,7 +27,8 @@ export const historyEntrySchema = Type.Object({
 	check: Type.Optional(Type.String({ minLength: 1 })),
 	/** The lesson card (Read card, question or code guidance) whose conversation this belongs to. */
 	card: Type.Optional(Type.String({ minLength: 1 })),
-	kind: Type.Union([Type.Literal("message"), Type.Literal("card"), Type.Literal("question"), Type.Literal("answer")]),
+	kind: Type.Union([Type.Literal("message"), Type.Literal("card"), Type.Literal("question"), Type.Literal("answer"), Type.Literal("file-change")]),
+	change: Type.Optional(changeSchema),
 	who: Type.Union([Type.Literal("You"), Type.Literal("Model")]),
 	text: Type.String(),
 	/** A local UI action label, not a user demonstration or answer. */
@@ -36,6 +46,15 @@ export const historyEntrySchema = Type.Object({
 	}, { additionalProperties: false })),
 }, { additionalProperties: false });
 export type HistoryEntry = Static<typeof historyEntrySchema>;
+
+/** File changes are display rows, never dialogue, handbacks, permission, or learner evidence. */
+export function validHistoryChange(entry: HistoryEntry & { pathId?: string; evidenceIds?: string[] }): boolean {
+	if (entry.kind !== "file-change") return entry.change === undefined;
+	const change = entry.change;
+	return !!change && entry.channel === "work" && entry.who === "Model" && entry.text === changeLabel(change)
+		&& isProjectPath(change.path) && (change.patch === undefined || diffText(change.patch))
+		&& !entry.action && !entry.probe && !entry.report && !entry.step && !entry.card && !entry.check && !entry.pathId && !entry.evidenceIds;
+}
 
 /** Delivery order is authoritative; timestamps are display data, not a sorting key. */
 export function appendHistory(work: Work, entry: HistoryEntry): Work {

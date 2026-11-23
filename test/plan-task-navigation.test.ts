@@ -62,7 +62,7 @@ for (const closed of [false, true]) for (const count of [1, 2]) test(`${closed ?
 	const h = await readOnly(t, closed, count), before = structuredClone(h.snapshot()), session = h.session;
 	h.state.editorText = "Unsent native draft";
 	h.click("1  First"); onlyBack(h);
-	if (closed) assert.match(h.text(), /Plan closed/); else assert.match(h.text(), /Plan in use|Preview/);
+	assert.match(h.text(), /Plans › Flow › Task 1/);
 	if (count === 2) { h.click("2 Second"); onlyBack(h); assert.match(h.text(), /Plans › Flow › Task 2/); }
 	h.click("Back"); assert.match(h.text(), /Plans › Flow/); assert.doesNotMatch(h.text(), /Plans › Flow › Task/);
 	assert.equal(h.state.editorText, "Unsent native draft"); assert.equal(h.session, session);

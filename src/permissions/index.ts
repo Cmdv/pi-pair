@@ -1,6 +1,7 @@
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { PathNormalizer } from "./path/path-normalizer.ts";
 import { contentText } from "../app/conversation.ts";
+import { DRIVE_UNAVAILABLE, ProjectUnavailable } from "../core/projects/directory.ts";
 import { entryOf, workRecord } from "../app/workspace.ts";
 import type { Run } from "../app/requests/run.ts";
 import type { Shell } from "../app/session.ts";
@@ -54,16 +55,19 @@ export class Permissions {
   constructor(pi: ExtensionAPI, shell: Shell, agentDir = getAgentDir()) { this.pi = pi; this.shell = shell; this.agentDir = agentDir; }
   connect(ui: { input: NonNullable<Permissions["input"]>; preview: NonNullable<Permissions["preview"]>; maxHeight?: () => number | undefined }) { this.input = ui.input; this.preview = ui.preview; this.maxHeight = ui.maxHeight; }
   config(ctx: ExtensionContext): PermissionConfig {
+    if (!this.shell.projectReady(ctx.cwd)) throw new ProjectUnavailable();
     if (!this.store || this.store.cwd !== ctx.cwd || this.store.trusted !== ctx.isProjectTrusted()) this.store = new PermissionConfig(this.agentDir, ctx.cwd, ctx.isProjectTrusted());
     return this.store;
   }
   private log(ctx: ExtensionContext, kind: "review" | "debug", event: Record<string, unknown>) {
+    if (!this.shell.projectReady(ctx.cwd)) return; // Do not create even a log in a replacement directory.
     try { this.config(ctx).log(kind, event); }
     catch (error) {
       if (!this.logWarning) { this.logWarning = true; ctx.ui.notify(`Pair permission log could not be written: ${String(error)}`, "warning"); }
     }
   }
   refusal(cwd: string, tool: string, run: Run | undefined) {
+    if (!this.shell.projectReady(cwd)) return DRIVE_UNAVAILABLE;
     if (!run && !this.shell.on) return undefined;
     const extension = ![...READ_TOOLS, ...PAIR_TOOLS, "edit", "write"].includes(tool);
     return (run && !nativeChat(run) ? this.shell.refusal(cwd, run) : undefined)
@@ -90,6 +94,7 @@ export class Permissions {
       this.loadout = undefined;
       return;
     }
+    if (!shell.projectReady(ctx.cwd)) { pi.setActiveTools([]); return; }
     // Keep late-registered extension tools too. Availability is not a source/package allowlist.
     const loadout = [...new Set([...(this.loadout ?? []), ...pi.getActiveTools().filter((name) => !PAIR_TOOLS.includes(name))])];
     if (!this.loadout || loadout.length !== this.loadout.length) { this.loadout = loadout; shell.tools = loadout; shell.persist(); }
@@ -271,6 +276,7 @@ export class Permissions {
             }
           }
           stage = "applying your permission decision";
+          if (!this.shell.projectReady(ctx.cwd)) throw new ProjectUnavailable();
           signal.throwIfAborted();
           if (answer.kind === "no" || answer.kind === "reason" || answer.kind === "timeout") {
             deniedReason = answer.kind === "reason" ? await this.input?.(ctx, "Why not? The model receives your reason", signal) : undefined;
@@ -290,6 +296,7 @@ export class Permissions {
         signal.throwIfAborted();
         if (answer.kind === "timeout") return blocked("Nobody answered the permission prompt before it timed out.", true);
         if (answer.kind === "no" || answer.kind === "reason") return blocked(deniedReason?.trim() ? `The user declined: ${deniedReason.trim().replace(/\s+/g, " ")}` : "The user declined this operation.");
+        if (!this.shell.projectReady(ctx.cwd)) throw new ProjectUnavailable();
         if (proposal) verifyProposal(proposal);
         config.refresh();
         if (!review) {

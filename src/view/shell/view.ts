@@ -10,6 +10,7 @@ import { approved, findTask, workable } from "../../core/plans/plan.ts";
 import * as store from "../../app/workspace/queries.ts";
 import { createPlan, createWork } from "../../app/workspace/commands.ts";
 import { defaultProfile, type Profile } from "../../core/work/profile.ts";
+import { DRIVE_UNAVAILABLE } from "../../core/projects/directory.ts";
 import { contextTask } from "../../core/work/presentation.ts";
 import { workStateWord } from "../../core/work/status.ts";
 import { LearningMemory } from "../../core/memory/memory.ts";
@@ -68,6 +69,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	let restoreChat: (() => void) | undefined, theme: ReturnType<typeof pairTheme> | undefined;
 	let selection: ReturnType<typeof boundSelection> | undefined;
 	let rendered: { key: unknown[]; lines: string[] } | undefined, questionStatus = false, presentedAsk: Ask | undefined;
+	const online = () => !shell.active || !ctx || shell.projectReady(ctx.cwd);
+	const offlineFrame = (width: number) => [DRIVE_UNAVAILABLE, "", "Reconnect the original project directory to continue.", "Nothing will be sent or changed while it is unavailable."].map((line) => truncateToWidth(line, width));
 	const native = () => s.place === "talk" && !!s.nativeChat;
 	const composing = () => s.prompt && !s.error && !s.modal;
 	const textInputs = new Map<AbortController, Modal | undefined>();
@@ -100,6 +103,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function redrawFrame() {
 		rendered = undefined;
 		if (!tui) return;
+		if (!online()) { tui.requestRender(); return; }
 		validateReviews(); reviewCheckPending = false;
 		// Reveal each new question once, without replacing another interaction or discarding a draft.
 		const ask = s.ask;
@@ -124,6 +128,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		tui.requestRender();
 	}
 	function failed(error: unknown, repaint = true) {
+		if (!online()) { if (repaint) tui?.requestRender(); return; }
 		const text = safeText(error instanceof Error ? error.message : String(error));
 		if (!shell.on) { try { if (ctx?.hasUI && ctx.mode === "tui") void ctx.ui.select(`Pair error\n\n${text}`, ["Close"]).catch(() => {}); else ctx?.ui.notify(text, "warning"); } catch { /* Retired session. */ } return; }
 		s.error = { text: s.error && !s.error.text.includes(text) ? `${s.error.text}\n\n${text}` : text, prompt: s.error?.prompt ?? s.prompt, top: 0, end: 0 };
@@ -131,6 +136,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function dismissError() { const error = s.error; s.error = undefined; s.scrollbars.error?.dispose(); delete s.scrollbars.error; s.rects = []; s.navRects = []; if (error) s.prompt = error.prompt; redraw(); }
 	function run(action: () => unknown) {
+		if (!online()) return;
 		const generation = shell.generation;
 		try {
 			const value = action();
@@ -192,12 +198,17 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	const home = () => s.previewProject && !foreignWork(c()) ? TALK : homeOf(atPage({ s, ctx: ctx!, shell }));
 	/** The prompt's border redraws with every keystroke; like a frame, it reads the saved workspace once. */
-	const promptDock = (): PromptDock => store.painting(dock);
+	function promptDock(): PromptDock {
+		if (!online()) return { label: DRIVE_UNAVAILABLE, hint: false };
+		// Pi also measures its editor outside our overlay. A stale display must not escape that boundary or redirect input.
+		try { return store.painting(dock); }
+		catch (error) { failed(error, false); return { label: online() ? "Pair error" : DRIVE_UNAVAILABLE, hint: false }; }
+	}
 	function dock(): PromptDock {
 		if (s.error) return { label: "Pair error", hint: false };
 		if (s.modal?.kind === "work-setup") return { label: "Work setup", hint: false };
 		const busy = !!shell.runs.serving?.open || shell.runs.pending.length > 0 || !ctx!.isIdle(), text = ctx!.ui.getEditorText();
-		const at = atPage({ s, ctx: ctx!, shell }), target = homeOf(at), displayed = subjectOf(c());
+		const at = atPage({ s, ctx: ctx!, shell }), target = homeOf(at), displayed = at.subject;
 		const previewPlan = displayed?.kind === "plan" && (s.place === "plan" || s.place === "task") && !ownsView(c());
 		const destination = previewPlan ? displayed.open ? at.task ? `Plan task ${at.task.id}` : `Plan · ${displayed.title}` : "Pi (closed Plan)"
 			: target.card && at.card ? `${at.card.label}` : target.key !== "talk" && at.task ? `Task ${at.task.id}` : target.place === "learn" ? "Learning" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
@@ -1303,6 +1314,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function handleMouse(event: TuiMouseEvent) {
 		if (foreign || !shell.on) return undefined;
+		if (!online()) return { handled: true };
 		if (native() && !s.modal && !s.error && event.y >= 3 && event.y < last.h) return undefined;
 		// A native word/line selection can also emit a click on release. Do not turn
 		// that copy gesture into an action (or clear it by consuming the click).
@@ -1369,6 +1381,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function renderFrame(width: number) {
 		if (!ctx || !tui) return [];
+		if (!online()) return offlineFrame(width);
 		if (reviewCheckPending) { validateReviews(); reviewCheckPending = false; }
 		theme?.refresh(shell.on);
 		last = { w: width, h: rows() };
@@ -1397,16 +1410,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (prior && key.length === prior.key.length && key.every((value, i) => value === prior.key[i])) return prior.lines;
 		}
 		const lines = frame(c(width), nav, last.h, native() ? nativeChatRows(tui) : undefined);
-		queueMicrotask(() => { try { store.painting(followCard); } catch (error) { failed(error); } });
+		queueMicrotask(() => { try { if (online()) store.painting(followCard); } catch (error) { failed(error); } });
 		rendered = key ? { key, lines } : undefined;
 		return native() && !s.modal && !s.error ? [] : lines;
 	}
 	function show(): Promise<void> {
-		const reveal = () => { if (!tui) attach(ctx!); shell.on = true; shell.persist(); handle?.setHidden(false); toPrompt(false); sync(ctx!); redraw(); };
+		const reveal = () => { if (!tui) attach(ctx!); shell.on = true; if (online()) shell.persist(); handle?.setHidden(false); toPrompt(false); sync(ctx!); redraw(); };
 		if (shell.active) { reveal(); return Promise.resolve(); }
 		return start(ctx!).then(reveal);
 	}
-	function hide() { closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.talkScroll = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function hide() { closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.talkScroll = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
 	function dispose() { afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
 	permissions.changed = redraw;
@@ -1424,7 +1437,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		next.ui.setWidget("pair-host", (t) => {
 			tui = t; theme = pairTheme(next.ui);
 			const chrome = (width: number) => {
-				if (!shell.on || !native()) return [];
+				if (!shell.on || !online() || !native()) return [];
 				try { return store.painting(() => { theme?.refresh(true); return frame(c(width), nav, Math.max(12, rows())).slice(0, 3); }); }
 				catch (error) { failed(error, false); return [truncateToWidth(`Pair error: ${s.error?.text ?? "Unable to render"}`, width)]; }
 			};
@@ -1453,6 +1466,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (s.prompt && !s.error && matchesKey(data, Key.escape) && prompt?.isCompleting()) return undefined;
 			if (data === TOGGLE && shell.active) { if (shell.on) hide(); else void show().catch(failed); return { consume: true }; }
 			if (!shell.on || nativeInputFocused(tui!)) return undefined;
+			if (!online()) return { consume: true };
 			if (matchesKey(data, Key.ctrl("c"))) {
 				// Fullscreen text selection still owns Copy, ahead of cancellation.
 				const selected = tui as (TUI & { hasActiveSelection?: () => boolean; copyActiveSelectionToClipboard?: () => Promise<boolean> }) | undefined;
@@ -1482,8 +1496,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return input(data) ? { consume: true } : undefined;
 		};
 		unsub = next.ui.onTerminalInput((data) => { try { return terminalInput(data); } catch (error) { failed(error); return { consume: true }; } });
-		let pulse = Date.now();
+		let pulse = Date.now(), lastDriveCheck = pulse;
 		timer = setInterval(() => {
+			// An idle page (or pending permission) still notices disconnect/reconnect without input.
+			if (Date.now() - lastDriveCheck >= 1000) { lastDriveCheck = Date.now(); online(); }
 			// Pi's foreground dialog/loader owns repainting; don't invalidate its static underlay.
 			if (foreign) return;
 			const now = Date.now(), tick = now - pulse >= 120;
@@ -1494,6 +1510,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	return {
 		attach,
+		projectLost() {
+			afterStop = undefined; firstCards = undefined; followed = undefined; presentedAsk = undefined;
+			for (const controller of textInputs.keys()) controller.abort();
+			s.ask?.cancel?.(); closeChanges(); close(false); selection?.reset(); hideScrollbars(s);
+			if (questionStatus) ctx?.ui.setWorkingMessage(undefined);
+			questionStatus = false; rendered = undefined; s = { ...fresh(), nativeChat: s.nativeChat };
+		},
 		stop() {
 			close(); dispose();
 			ctx?.ui.setWidget("pair-host", undefined);
@@ -1514,7 +1537,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (s.modal?.kind === "options") return;
 			if (s.modal || s.error) throw new Error("Close the current Pair dialog before opening Options.");
 			await show();
-			go("options");
+			if (online()) go("options");
 		},
 		sent, interact,
 		/** Setup cannot accidentally dispatch a native prompt; dialog text never enters this path. */
@@ -1534,6 +1557,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		async command(command: ExtensionCommandContext, args: string) {
 			if (!shell.active && !command.isIdle()) throw new Error("Finish or stop the model before starting Pair.");
 			await show();
+			if (!online()) return;
 			if (args.startsWith("--resume ")) {
 				const request = JSON.parse(args.slice(9)) as { session: SessionReference; interaction: Interaction }, interaction = request.interaction;
 				const generation = shell.generation, state = s, text = interaction?.input?.text;

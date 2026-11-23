@@ -21,6 +21,7 @@ import { saveSqliteReview } from "./sqlite/review.ts";
 import { appendSqliteMessages } from "./sqlite/history.ts";
 import type { RequestBinding } from "../work/lifecycle.ts";
 import type { ProjectRoot } from "../projects/root.ts";
+import { ProjectDirectory } from "../projects/directory.ts";
 import { openGlobalWorkspaceReader, openGlobalWorkspaceWriter } from "./global/connection.ts";
 import { publishGlobalWorkspace } from "./global/publish.ts";
 import { assertGlobalProject } from "./global/project.ts";
@@ -56,6 +57,8 @@ export type EffectOwner = { workId: string; planId?: string; contextId?: string;
 export type WorkspaceCoordination = { queue: Promise<void>; effect?: EffectOwner & { id: string; drained: Promise<void> } };
 export type StoreOptions = {
 	coordination?: WorkspaceCoordination;
+	/** Reuse the session's original directory identity in every guarded transaction. */
+	directory?: ProjectDirectory;
 	/** Synchronous fail-closed admission/publication check; no model/editor waits inside the queue. */
 	guard?: () => void;
 	/** Explicit global backend; callers must resolve and bind the canonical project identity. */
@@ -180,18 +183,21 @@ export class WorkspaceStore {
 	readonly dir: string;
 	readonly stateFile: string;
 	readonly coordination: WorkspaceCoordination;
+	readonly directory: ProjectDirectory;
 	private storageIdentity?: string;
 	private releasing = false;
 	private readonly options: StoreOptions;
 	constructor(root: string, options: StoreOptions = {}) {
-		this.root = realpathSync(root);
+		this.directory = options.directory ?? new ProjectDirectory(root);
+		if (options.directory && root !== options.directory.root) throw new Error("Workspace root does not match its captured project directory.");
+		this.root = this.directory.root;
 		if (options.global && (options.global.project.root !== this.root || realpathSync(options.global.agentDirectory) !== options.global.agentDirectory || !/^[a-zA-Z0-9_-]+$/.test(options.global.projectId))) throw new Error("Global workspace requires canonical directories and a safe project identity.");
 		this.dir = options.global ? join(options.global.agentDirectory, "pi-pair") : join(this.root, ".pi", "pi-pair");
 		this.stateFile = join(this.dir, "workspace.sqlite"); this.options = options;
 		this.coordination = options.coordination ?? { queue: Promise.resolve() };
 	}
 	private directories(create: boolean): boolean {
-		if (realpathSync(this.root) !== this.root) throw new Error("Canonical workspace target changed.");
+		this.directory.verify();
 		if (this.options.global && realpathSync(this.options.global.agentDirectory) !== this.options.global.agentDirectory) throw new Error("Canonical agent directory changed.");
 		for (const path of this.options.global ? [this.dir] : [join(this.root, ".pi"), this.dir]) if (!directory(path, create)) return false;
 		return true;

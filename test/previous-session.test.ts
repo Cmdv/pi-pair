@@ -1,8 +1,6 @@
 /** A cold/unowned Pi session must hold input until an explicit session choice. */
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { lastSession, planTalk } from "../src/app/workspace.ts";
 import { harness, KEY, textOf, until } from "./fixtures/shell.ts";
@@ -83,19 +81,6 @@ test("a native resume cancellation restores the prompt and keeps the current ses
 	await until(() => h.state.editorText === "My cancelled resume draft", "cancelled resume restoration");
 	assert.equal(h.session, current); assert.equal(owner(h), undefined); assert.equal(h.state.contracts.length, 1);
 	assert.equal(h.key("x"), false); assert.deepEqual(h.errors, []);
-});
-
-for (const kind of ["work", "plan"] as const) test(`pre-index ${kind} sessions are discovered read-only from native ownership`, async (t) => {
-	const h = await harness(t, { place: kind }), id = kind === "work" ? h.workId : h.planId;
-	await h.say("A pre-index native session"); const original = h.session.sessionManager.getSessionId();
-	const db = new DatabaseSync(join(h.agentDir, "pi-pair", "workspace.sqlite"));
-	try { db.prepare(`DELETE FROM ${kind}_sessions WHERE ${kind}_id = ?`).run(id); } finally { db.close(); }
-	await h.runtime.newSession(); await h.command(`/pair:start ${id}`);
-	await h.say("Resume this older Work"); await previousOption(h);
-	assert.equal(lastSession(h.cwd, { kind, id }), undefined, "discovery does not write or adopt");
-	await h.pick("Resume previous session"); await until(() => !h.session.isStreaming && messages(h, "Resume this older Work").length === 1, "legacy resume");
-	assert.equal(h.session.sessionManager.getSessionId(), original); assert.equal(owner(h), id);
-	assert.equal(lastSession(h.cwd, { kind, id })?.id, original); assert.deepEqual(h.errors, []);
 });
 
 test("a changed resume pointer at command admission restores the held prompt", async (t) => {

@@ -50,7 +50,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			assert.equal(h.result("route-probe")?.isError, false, JSON.stringify(h.result("route-probe")));
 			assert.equal(h.result("recommended-probe")?.isError, true, "probes still cannot recommend an answer");
 			assert.equal(h.result("route-no-lesson")?.isError, true); assert.equal(h.result("route-no-write")?.isError, true); assert.equal(h.read("a.txt"), "before\n");
-			assert.doesNotMatch(h.draw().map(stripTerminalSequences).join("\n"), /Asking questions failed|See π for details/, "request settlement clears the transient failure warning");
+			assert.match(h.draw().map(stripTerminalSequences).join("\n"), /Asking questions failed/, "failed calls remain visible after request settlement");
 			assert.ok(h.record().history.some((entry) => entry.probe && entry.who === "You" && entry.text.includes("Adjacent representations")), "ungraded route reasoning is saved");
 		} else {
 			h.state.script = [[call("route", "pair_route", proposal)], [said("Parsing is new, so you write the header parser.")]];

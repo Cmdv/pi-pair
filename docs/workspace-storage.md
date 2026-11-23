@@ -134,6 +134,13 @@ receipt with warnings, not a retry signal. If SQLite cannot establish the outcom
 of a failed commit, the outcome is explicitly unknown: inspect before deciding
 what to do, rather than automatically replaying it.
 
+If the project drive disconnects, Pair shows **Project drive unavailable** instead
+of opening a new workspace at the same path. It stops active requests, drops
+queued input and blocks writes, even if its global database is still reachable.
+Reconnect the original directory. Once Pair verifies its identity, it returns to
+Home; inspect any changes already made before starting a fresh request. Interrupted
+writes and permission decisions are not replayed.
+
 Directories, the database and journal sidecars are checked for replacement,
 symlinks and unsafe file identities on the supported cooperative filesystem.
 New database files use private POSIX permissions. Node's SQLite constructor takes

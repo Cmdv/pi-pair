@@ -63,7 +63,7 @@ export function openGlobalWorkspaceReader(agentDirectory: string): WorkspaceSqli
 }
 
 /** Explicit startup only: upgrade known legacy storage before the first catalog read. */
-export async function prepareGlobalWorkspaceDatabase(agentDirectory: string): Promise<void> {
+export async function prepareGlobalWorkspaceDatabase(agentDirectory: string, verifyProject?: () => void): Promise<void> {
 	const target = locations(agentDirectory), opened = target && regular(target.file);
 	try { const reader = openGlobalWorkspaceReader(agentDirectory); reader?.close(); return; }
 	catch (error) { if (!(error instanceof GlobalWorkspaceMigrationRequired)) throw error; }
@@ -75,11 +75,13 @@ export async function prepareGlobalWorkspaceDatabase(agentDirectory: string): Pr
 		}
 		return true;
 	});
+	verifyProject?.();
 	owner.acquire();
 	try {
 		const lease = owner.assert();
 		const pending = lease.queue.then(() => {
-			const guard = () => { owner.assert(); };
+			// The project may disappear in the queue. Guard publication, but still release the agent-directory lease.
+			const guard = () => { owner.assert(); verifyProject?.(); };
 			const writer = openGlobalWorkspaceWriter(agentDirectory, guard);
 			writer.close();
 		});

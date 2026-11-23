@@ -6,7 +6,7 @@ import { fileChange, type Said } from "../../app/conversation.ts";
 import { snapshot } from "../../app/workspace/queries.ts";
 import { reportLead, type Report } from "../../app/requests/run.ts";
 import { fitTo, wrap, SPIN, safeText } from "../theme/paint.ts";
-import { CHAT_TEXT_INSET, Sheet, section } from "../components/sheet.ts";
+import { CHAT_TEXT_INSET, Sheet, diff, section } from "../components/sheet.ts";
 import type { Ctx, Nav, State } from "../shell/state.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { liveActivity, usesActivityRegion } from "./activity.ts";
@@ -81,6 +81,8 @@ function paintedMessage(c: Ctx, item: Said, width: number, cache: Map<string, Pa
 }
 /** Render actual write content / edit replacements using Pi's syntax palette, with separate diff markers. */
 function changeLines(c: Ctx, item: Said, w: number): string[] {
+	if (item.change) return item.change.patch === undefined ? wrap(c.p.fg("muted", "Diff unavailable: the recorded change is too large or isn't lossless UTF-8 text."), w - 4).map((line) => `   ${line}`)
+		: diff(c, safeText(item.change.patch).replace(/\t/g, "  "), w - 4).map((line) => `   ${line}`);
 	const input = item.input, path = input?.path ?? input?.file_path, lines: string[] = [];
 	const language = typeof path === "string" ? getLanguageFromPath(path) : undefined;
 	const code = (text: string, prefix: string, tone: "success" | "error" | "text") => {
@@ -185,7 +187,7 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 		} else {
 			const id = `talk:${item.id}`, toggle = () => nav.toggle(id), input = item.input, open = s.open.has(id);
 			const edits = Array.isArray(input?.edits) ? input.edits : [input];
-			const version = [item.text, item.toolName, item.toolState, item.progress, item.output, item.detail, open,
+			const version = [item.text, item.toolName, item.toolState, item.progress, item.output, item.detail, item.change?.patch, open,
 				input?.path, input?.file_path, input?.content, ...edits.flatMap((edit) => edit && typeof edit === "object" ? [edit.oldText, edit.newText] : [])];
 			add(id, version, () => {
 				const lines = [activityLine(c, item, w), ...(open ? changeLines(c, item, w) : [])], copy = copyLines(lines, w);
