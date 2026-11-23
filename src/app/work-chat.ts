@@ -2,13 +2,14 @@
 import type { Said } from "./conversation.ts";
 import type { Home } from "./requests/routing.ts";
 import { historyFor } from "../core/work/history.ts";
-import type { Work } from "../core/work/work.ts";
+import type { WorkView } from "../core/work/presentation.ts";
 
 export const fileChangeId = (request: string, call: string) => `${request}:file:${call}`;
 
-export function savedWorkChat(work: Work, key: "work" | "learn"): Said[] {
-	const home: Home = { key, place: key, label: key === "work" ? "Work" : "Learning" };
-	return historyFor(work, key, work.selection).map((item): Said => {
+export function savedWorkChat(work: WorkView, key: "work" | "learn" | "route"): Said[] {
+	const setup = key === "route", home: Home = { key, place: setup ? "work" : key, label: setup ? "Learning setup" : key === "work" ? "Work" : "Learning" };
+	const history = setup ? (work.origin?.record.history ?? work.history ?? []).filter((item) => item.channel === "route") : historyFor(work, key, work.selection);
+	return history.map((item): Said => {
 		const row = { id: item.id, who: item.who, text: item.text, time: item.time, home };
 		if (item.kind === "file-change" && item.change) return { ...row, kind: "tool", toolName: item.change.tool, toolState: "success", change: item.change, card: item.workCard };
 		return { ...row, kind: "said", ...(item.kind === "question" ? { question: true } : {}), ...(item.report ? { report: item.report } : {}),

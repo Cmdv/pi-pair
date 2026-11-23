@@ -51,7 +51,7 @@ export class ActivityRegion {
 		}) : [];
 		const details = (status?.details ?? []).slice(0, Math.max(0, maxRows - warningRows.length - statusRows.length - 2)).map((row) => ` ${p.fg(row.disabled ? "dim" : row.focused ? "controlFocus" : "muted", truncateToWidth(safeText(stripTerminalSequences(row.text)), room, "…"))}`);
 		const pinned = warningRows.length + statusRows.length + details.length;
-		const budget = Math.max(0, Math.min(6 - statusRows.length - warningRows.length, maxRows - 2 - pinned));
+		const budget = Math.max(0, Math.min(2 - warningRows.length, items.length || this.items.length ? 2 : 0, maxRows - 2 - pinned));
 		const guidanceRows = statusRows.length + details.length;
 		// Animate the whole live block, not its feed alone: warnings borrow a feed row without moving the top border.
 		const target = active && (budget || warningRows.length) ? budget + warningRows.length + (guidanceRows ? 0 : 1) : 0;

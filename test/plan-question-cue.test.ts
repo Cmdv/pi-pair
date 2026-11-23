@@ -1,4 +1,4 @@
-/** The next Plan-task question and its Answer entry stay in the reading lane. */
+/** Plan task text is followed by its questions and inline Answer entry, then its brief. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
@@ -9,39 +9,33 @@ import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 const visible = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
 
-test("saved questions remain next to Answer in the main lane when text scrolls and chat is folded", async (t) => {
+test("saved questions follow the task text and keep Answer beside their preview in the centre", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	await savePlan(h, (plan) => writeTask(plan, "1", {
 		text: Array.from({ length: 70 }, (_, i) => `Task paragraph ${i}.`).join("\n\n"),
 		questions: [{ q: "What output?", options: ["A", "B"] }, { q: "Where next?", options: ["Here", "There"] }],
 	}));
-	h.click("1  First"); h.key("]"); h.key("]"); // Open and fold the conversation without losing the task cue.
-	assert.match(h.text(), /Question Q2 · 2 to answer/); assert.match(h.text(), /What output\?/);
+	h.click("1  First"); h.key("]");
+	assert.match(h.text(), /Task paragraph 0/); assert.doesNotMatch(h.text(), /What output\?/, "questions scroll after the task text rather than pinning ahead of it");
 	for (const width of [38, 42, 64, 80, 130]) for (const height of [12, 16, 30]) {
-		h.resize(height);
-		h.mouse({ type: "wheel", x: Math.max(32, Math.floor(width / 2)), y: 6, wheelDelta: -1000 });
-		const lines = h.draw(width), text = visible(lines);
+		h.resize(height); const lines = h.draw(width);
 		assert.ok(lines.length <= height && lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
-		const questionRow = text.split("\n").findIndex((line) => line.includes("Question Q2"));
-		const answerRow = text.split("\n").findIndex((line) => line.includes("Answer question"));
-		assert.ok(questionRow >= 4 && answerRow > questionRow && answerRow - questionRow <= 3, `${width}×${height}: Answer belongs directly below the question`);
-		if (height >= 16) assert.match(text, /What output\?/, `${width}×${height}: question preview in reading lane`);
-		assert.ok(answerRow < height - 4, `${width}×${height}: Answer is not a footer action`);
-		assert.match(text, /Task paragraph/, `${width}×${height}: task text remains visible`);
 	}
-	h.resize(12); h.draw(38); h.click("Answer question", true);
-	assert.match(h.text(), /○ Q2/, "the short-screen Answer action opens the saved second question"); h.key(KEY.esc);
-	h.resize(30); h.click("Answer question", true);
+	h.resize(30); h.draw(130);
+	const reveal = () => { for (let i = 0; i < 240 && !h.text().includes("Answer question"); i++) h.mouse({ type: "wheel", x: 50, y: 7, wheelDelta: 1 }); };
+	reveal(); const text = h.text(), questionRow = text.split("\n").findIndex((line) => line.includes("Question Q2")), answerRow = text.split("\n").findIndex((line) => line.includes("Answer question"));
+	assert.ok(questionRow >= 4 && answerRow > questionRow && answerRow - questionRow <= 3, `Answer stays directly below the scrolled question\n${text}`);
+	assert.match(text, /What output\?/); h.click("Answer question", true);
 	assert.match(h.text(), /○ Q2/); assert.match(h.text(), /What output\?/);
 	h.key(KEY.right); h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[1].answer === "A", "first saved answer"); await h.turn();
 	assert.equal(h.plan().tasks[0].questions[1].answer, "A");
-	h.key(KEY.esc);
+	h.key(KEY.esc); reveal();
 	assert.match(h.text(), /Question Q3/); assert.match(h.text(), /Where next\?/);
 	assert.match(h.text(), /Answer question/);
 	assert.deepEqual(h.errors, []);
 });
 
-test("long saved questions have a bounded pinned preview and open their full text", async (t) => {
+test("long saved questions have a bounded inline preview and open their full text", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	const question = "How should the very long metadata description and every subsequent item be shown when the task is reviewed?";
 	await savePlan(h, (plan) => writeTask(plan, "1", { text: "Keep the task text readable.", questions: [{ q: question, options: ["Brief", "Full"] }] }));

@@ -26,8 +26,8 @@ test("a real work request uses guarded edits, records progress, and presents the
 	assert.equal(h.read("a.txt"), "after\n");
 	assert.equal(h.result("edit").isError, false);
 	assert.equal(h.work().progress["1"].outcome, "ready");
-	assert.match(h.text(), /Handed back/);
-	await h.changes(); h.key(KEY.enter); await h.turn();
+	assert.match(h.text(), /Handed back|Ready for review/);
+	await h.changes(); h.click("○ a.txt"); h.key(KEY.enter); await h.turn();
 	const diff = h.state.views.find(([method]) => method === "diff")![1];
 	assert.equal(diff.files[0].before, "before\n"); assert.equal(diff.files[0].after, "after\n");
 	assert.equal(diff.files[0].why, "The requested change");
@@ -77,8 +77,8 @@ test("queued prompts retain different homes and run one at a time without cancel
 	assert.equal(h.state.contracts.length, 1, "queued requests have not been delivered");
 	block.release(); await running; await until(() => h.session.messages.some((message: any) => message.role === "assistant" && JSON.stringify(message.content).includes("The Talk reply")), "all queued replies delivered"); await h.turn();
 	h.key("p");
-	assert.match(h.text(), /The task reply/); assert.doesNotMatch(h.text(), /The Plan reply|The Talk reply/);
-	h.key(KEY.esc); assert.match(h.text(), /The Plan reply/); assert.doesNotMatch(h.text(), /The task reply/);
+	assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Plan reply/); assert.doesNotMatch(h.text(), /The Talk reply/);
+	h.key("h"); assert.match(h.text(), /\[Home\]/); h.key("p"); assert.match(h.text(), /The task reply/);
 	h.key("π"); assert.match(h.text(), /The Plan reply/); assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Talk reply/);
 	assert.deepEqual(h.errors, []);
 });
@@ -208,7 +208,7 @@ test("an owned shared Plan revises one task for every linked Work without revisi
 		}
 	});
 	const original = h.plan(), works = structuredClone(h.snapshot().works), sibling = structuredClone(findTask(original, "2")!);
-	h.click("1  First"); assert.match(h.text(), /Plans › Flow › Task 1/);
+	h.click("1  First"); assert.match(h.text(), /Flow  Plan/); assert.doesNotMatch(h.text(), /Plans ›/);
 	await h.say("Refine the first shared task", [call("shared-revision", "pair_plan_write", { kind: "task", id: "1", text: "A refined first outcome." })]);
 	assert.equal(h.result("shared-revision").isError, false);
 	for (const title of ["Active delivery", "Other open delivery", "Finished delivery"]) assert.match(textOf(h.result("shared-revision")), new RegExp(title));
@@ -323,7 +323,7 @@ test("Work cards select real editor highlights; You write cards check, mark done
 	await h.say("Guide me", [call("read", "read", { path: "a.txt" })], [call("note", "pair_card", { path: "a.txt", start_line: 1, text: "Change before to after.", kind: "guidance" })]);
 	const note = Object.values(h.work().cards)[0];
 	assert.equal(h.state.views.some(([method]) => method === "show"), false, "new notes do not steal editor focus");
-	h.key(KEY.right); h.key(KEY.enter); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected card highlight");
+	h.key(KEY.right); h.key(KEY.right); h.key(KEY.enter); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected card highlight");
 	assert.deepEqual(h.state.views.find(([method]) => method === "show")![1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
 	h.key("c"); await h.turn(); assert.match(h.text(), /No saved source changes found/); h.key(KEY.esc);
 	h.write("a.txt", "after\n"); h.state.dirty = true;
@@ -374,7 +374,7 @@ test("Accept changes one task's approval only; a revised sibling must be accepte
 	const count = h.state.contracts.length;
 	h.key("a"); await until(() => approved(findTask(h.plan(), "1")!), "first acceptance");
 	const first = structuredClone(findTask(h.plan(), "1")!);
-	h.click("2 Second"); h.key("a"); await until(() => approved(findTask(h.plan(), "2")!), "second acceptance");
+	h.click("2  Second"); h.key("a"); await until(() => approved(findTask(h.plan(), "2")!), "second acceptance");
 	const previousHash = findTask(h.plan(), "2")!.approved;
 	await savePlan(h, (plan) => writeTask(plan, "2", { brief: "A changed brief for task two." }));
 	assert.equal(approved(findTask(h.plan(), "2")!), false, "a changed brief invalidates the current hash");
@@ -405,7 +405,7 @@ test("browsing a sibling preserves the queued request and its original task", as
 	const running = h.session.prompt("First request"); await block.entered;
 	try {
 		await h.session.prompt("Queued for the first task", { streamingBehavior: "steer" });
-		h.click("Choose task"); h.click("2  Second");
+		h.click("2  Second");
 		assert.equal(h.record().selectedContextId, context); assert.doesNotMatch(h.text(), /Queued for the first task/);
 	} finally { block.release(); await running; await h.turn(); }
 	assert.equal(h.result("queued-report")?.isError, false);

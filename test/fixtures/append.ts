@@ -35,7 +35,7 @@ export async function liveAppend(t: TestContext, { driver = "model" as Profile["
 	let confirmations = 0;
 	const start = async (route: "plan" | "chat", script = [[call("append", "pair_add_tasks", payload())]]) => {
 		h.state.script = script;
-		if (route === "plan") { h.key("p"); h.click("Add task", true); h.key("Add the two draft outcomes"); h.key(KEY.enter); await h.turn(); }
+		if (route === "plan") { h.key("p"); h.click("New task", true); h.key("Add the two draft outcomes"); h.key(KEY.enter); await h.turn(); }
 		else await h.session.prompt("Add new tasks for the two finalized outcomes");
 	};
 	const begin = (route: "plan" | "chat", script?: Parameters<typeof start>[1]) => start(route, script);

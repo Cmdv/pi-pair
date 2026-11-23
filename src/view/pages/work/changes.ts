@@ -95,6 +95,7 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 		}
 	}
 	const cards = new Sheet(), cardGroups = groupsOf(c), count = cardGroups.reduce((n, group) => n + group.cards.length, 0);
+	if (!count) return sheet;
 	cards.sticky = [p.fg("pageBorder", rule(width)), section(c, "Cards", count ? `· ${count}` : "")];
 	cards.add([fitTo(p.fg("muted", " Notes and guidance on your code."), width)]);
 	for (const group of cardGroups) for (const card of group.cards) {
@@ -102,6 +103,6 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 		cards.add([tinted(`${bar(c, id)} ${p.fg(card.done ? "success" : "muted", card.done ? "✓" : "○")} ${p.fg(focus ? "controlFocus" : "text", title)}`, focus)], id, () => nav.cards(group.id, card.id));
 	}
 	if (stacked) { sheet.add(cards.sticky); const y = sheet.lines.length; sheet.add(cards.lines); sheet.take(cards, 0, y, width); }
-	else { sheet.fixed = cards; sheet.fixedRows = Math.max(3, Math.min(10, Math.floor((c.h ?? 30) / 3))); }
+	else { sheet.fixed = cards; sheet.fixedRows = Math.max(3, Math.min(6, Math.floor((c.h ?? 30) / 4))); }
 	return sheet;
 }

@@ -5,60 +5,52 @@ Work, under either driver. This guide describes the implemented UI; see
 [acceptance](acceptance.md) for automated evidence and separately pending live
 walkthroughs, not a promise of native editor acceptance.
 
-## Collections, details and ownership
+## Home, panels and ownership
 
-Home offers **Plans** and **Work**. Work collections group Open and Finished;
-Plans retain Open and Closed. Plans show canonical task/accepted totals once and
-the number of linked Works, including finished siblings. Each Work collection row
-uses one line for its title, learning badge and **Plan: <title>** or **No plan**.
-Work lifecycle is open or finished. Saved paused Works load as open without
-restoring an executing request. Long titles and secondary details truncate before **Current** does.
-Search follows current titles and relationships, not technical identity prefixes.
-Rows retain UUID-based focus. On Home each
-group's rows sit two columns in from its heading, a blank line parts the groups,
-and dates end where the heading's rule ends.
+Home is the only Plan/Work collection page. Its open rows and named finished/closed
+collections show stable identities, relationships, dates and **Current**, independently
+of keyboard focus. Text search follows current titles and relationships. Refresh
+cannot activate a replacement with the Enter intended for a deleted row.
 
-**All / Open / Finished** filters reuse Options' labelled, underlined setting
-rows, with counts. The secondary **Learning: Any / On / Off** filter uses the saved Learning switch and combines with lifecycle and
-text search. Up/Down moves between filter rows and results; Left/Right moves
-between choices, even when wrapped; Enter applies. The selected choice has a blue
-check/underline and keyboard focus an amber underline. Moving focus alone changes
-nothing. Filters have no numbered shortcuts. Explain and Checked share the **Learning** badge; Off with
-a path shows **Learning paused** and is included under Off. Ordinary Off Work is
-unbadged. Rows omit driver/profile details; those remain in Work Options.
-**Current** uses bold accent colour, distinct from keyboard focus. Clicking
-or pressing Enter on the main row opens details without starting execution.
+Tabs read **Home · Plan · Work · π**, without names or breadcrumbs. Unavailable Plan
+and Work tabs are dim. Each remembers its chosen item, task/step/card, panel folds,
+focus and reading position. Opening another Plan leaves the chosen Work alone.
+With no Work chosen, `w` uses the chosen Plan's Works: one opens directly, several
+open a dropdown, and none explains that **Start work** creates one. `p` can find the
+chosen Work's Plan. Project selection lives on Home, not on detail pages.
 
-Opening another Plan or Work never starts a model turn, switches project or
-adopts a session owner. Saved Work uses the normal task, conversation, learning
-and card views, including for another project. A first prompt or model action
-uses the current conversation silently unless another Plan or Work owns it. Only
-that conflict opens the shared **Which Pi session?** dialog; it names both items,
-explains the effect and hides unavailable Resume. Continuing the current item never
-asks, but a later conflicting start asks again. Beginning to type or choosing an action
-that changes Work in another project instead offers a stop and restart there; the prompt
-or action is not carried across. Cancellation sends nothing and preserves the
-existing draft and prompt focus. Back retains the collection query and stable row focus.
-Refresh/deletion cannot turn an Enter intended for a removed row into activation
-of a replacement.
+A Work has tasks on the left, the selected task in the centre and a side panel:
+**Changes** for build tasks, task chat for learning Steps, and step chat inside a
+step. Inside a step, cards replace tasks on the left. Learning setup is an
+unnumbered first row, not part of task completion, with setup chat in the centre
+and no side panel. Setup has its own persistent conversation across task switches;
+sending there is read-only and never becomes task delivery. A Plan has tasks on the
+left, task text/questions/brief and
+**Works doing this task** in the centre, and Plan chat on the right. Work rows show
+each Work's own task completion, not shared Plan delivery status.
 
-Project selectors and switching actions appear only on Home and the Plans and
-Work collections, never on detail pages. Return to the collection to choose or
-switch projects. Work details show the title once in the breadcrumb, followed by
-**Model is driving · project: <name>** (or **You are driving**, from the saved
-profile). This context is static, uses the displayed Work's actual project rather
-than the collection filter, and wraps at narrow widths. Distinct task and card
-headings remain. The overview shows the saved Work goal (or linked Plan goal)
-as wrapped text in its own **Goal** section, not as a truncated Tasks subtitle.
-An empty outline does not show a Tasks heading. Browsing does not change the selected Work or mark cards read.
-Available non-model actions in the current project apply to the displayed Work
-without changing the session owner. Opening a foreign project's source file offers
-to switch projects first.
+`[` and `]` fold named Tasks/Cards and Chat/Changes rails. Below 96 columns the
+left list starts folded. The right panel is 30–44 columns and folds when the centre
+would be under 34 columns; it never replaces the centre. Very narrow layouts use
+bounded choices/readers. `g` opens **Goal & progress** with goal, Plan, Work-local
+completion, profile and selected brief; taskless Work shows goal and profile only.
+There is no overview or idle Next block: actions are on the wrapping page bar.
+`/pair:start --tasks` opens a separate task-list discussion page without sending a
+request or authorizing implementation. See [navigation](work-navigation.md).
 
-Linked Work has a task overview and task conversations. Opening a task is also
-passive; a first prompt/Begin is separate. **Learning** shares the Work, profile
-and scoped history; Back returns to the task overview. There is no
-standalone Learn creation/list door. Learning context selection starts no turn.
+Opening another Plan, Work or task never starts a model turn, adopts an execution
+owner, selects a runtime task or cancels work. Saved/foreign content stays readable.
+An explicit conflicting start uses **Which Pi session?**; free/current continuation
+is silent. Every later conflict asks again. Cancellation preserves a newer draft;
+confirmed held text and images replay once. Foreign-project activation offers a
+stop/restart without replaying the prompt or action.
+
+The title line names the displayed item and its metadata. Goal/profile/brief are
+available through `g`, rather than duplicated in a task overview. Reading a card
+in Pi's unchanged current context may save its read marker, but task selection and
+panel navigation never acquire execution authority. Esc/`b` backs out one level
+through dialog, side/bar focus, step, task list and Home on the originating row.
+Esc on Home does nothing, and Pair navigation never interrupts a running model.
 
 ## Setup and current-Work Options
 
@@ -129,15 +121,12 @@ semantic history. Activity is transient presentation, never saved or restored as
 running work. Only execution-started tools count as running. Native Pi retains
 its own prompt loader and retry indicators.
 
-The shared region appears below the main content in Plan overview, Plan task
-(above its pinned Next/Approve actions), Work in either driving mode, and Learning,
-including open cards. It is outside collapsible conversation/Cards panes. While
-working it is **Activity**, showing only the chronological feed and any failure
-warning. Task chat has no idle **Next** region: its actions live on the page bar
-and short system guidance sits in the conversation, never in a user bubble.
-Learning and code-card steps still keep their separate actionable guidance.
-Their learning-path disclosure has no hidden hit targets while running; in a
-short terminal that guidance can collapse to one row.
+Activity stays at the bottom of the centre on Plan, Work and Learning pages,
+including open cards, outside collapsible panels. It shows the chronological feed
+and any failure warning, not an idle **Next** region. Actions live on the page bar;
+short guidance and assessment suggestions sit in the relevant chat, never in a
+user bubble. Plan-wide initial outlining remains visible while browsing its
+arriving tasks; later task activity stays scoped to the selected task.
 
 App-written guidance is the default and follows the controls actually available.
 Completed/blocked `pair_report` handbacks and unsuccessful `pair_lesson` code
@@ -177,18 +166,17 @@ was told**. In that reader, **Close** dismisses the warning and Esc keeps it.
 **t Try again** on the strip or **Try again** in the reader starts a fresh
 continuation for the displayed task from its saved draft. Nothing retries on browse.
 
-Next's actions live in the full-width footer, in reading order: current-step
-advance/check actions, task/Work completion, mode and card tools, task/Plan
-navigation, Manage, then Back. Contextually relevant but unavailable actions stay
-grey, including their shortcut letter, and have no mouse target or active
-shortcut. Previous/Next card remain visible and grey at collection boundaries.
-The footer wraps as needed; neither it nor Next scrolls with the content.
+Actions live in the fixed, wrapping page bar: step advance/check, task/Work
+completion, learning/card tools, Goal & progress, Manage and Back. Unavailable
+actions are dim and have no mouse target or active shortcut. Previous/Next card
+remain visible and dim at collection boundaries. Plan's bar offers Edit plan,
+New task, Change order, Start work, Manage Plan and Back; Accept and View brief
+remain in the centre's brief block.
 
-The live feed opens/closes with the prompt's 100 ms row animation; hosts without
-Next guidance or a warning disappear when idle, with no empty dotted rules. A
-warning borrows a row from the live feed and remains visible after the feed ends. The region shares up to
-six body rows with pinned guidance, with at most two rows per message and the oldest rows fading
-out as new public events arrive. Working, generic Thinking, concise public replies
+The live feed opens/closes with the prompt's 100 ms row animation and disappears
+when idle without a warning, leaving no empty rules. It reserves at most two feed
+rows; a warning borrows a feed row and persists after activity ends. Messages wrap
+to at most two rows, and older public events fade as new ones arrive. Working, generic Thinking, concise public replies
 and concrete tool labels join one chronological feed, rather than replacing a
 single status row. Tool names and available arguments use Pi-style wording, such as
 `read src/app/session.ts:1-24`, `bash npm test`, and
@@ -202,13 +190,12 @@ than dimming independently. Read labels shorten paths inside the project and
 include requested line ranges; outside-project absolute paths stay absolute.
 The session-local trail is bounded to 24 public events, not tool output or private
 reasoning. It neither adds conversation entries nor changes request/permission
-authority. Activity and Next are separate from the conversation and resize its
-viewport as they grow or close. At the tail, the last chat row follows that height
+authority. Activity is separate from the conversation and resizes its viewport
+as it grows or closes. At the tail, the last chat row follows that height
 change; after an explicit wheel/page scroll, the message and row being read stay
 anchored instead. Returned space can reveal later rows without moving that anchor.
-Footer controls keep
-hit targets aligned with their displayed rows after wrapping. Plan task's separate
-Next/Approve dock is unchanged.
+Footer controls keep hit targets aligned with their displayed rows after wrapping;
+inline Plan approval stays with the brief.
 
 File-change rows expand in place with Enter/Tab or a click; source paths remain
 recognisable terminal links. Expanded writes and edit replacements use Pi's
@@ -218,8 +205,9 @@ screen it starts in: each lane (a conversation, a Learning card, its card list,
 a Plan's content) and, while one is open, only the dialog's text. A drag,
 double click (word) or triple click (line) copies that part's text without
 painted rails, box frames, fold controls or the parts beside it. Edge dragging
-scrolls that part, not the fixed footer or prompt. Narrow Plan/task pages stack
-controls and conversation without copying controls as dialogue.
+scrolls that part, not the fixed footer or prompt. Automatically folded chat has
+no hidden selectable content; opening a narrow chat reader keeps controls out of
+its copy source.
 
 The main Work conversation uses measured message heights and a bounded paint
 cache, assembling viewport rows plus warming nearby messages rather than
@@ -248,33 +236,21 @@ rendering; this adapter must be checked against supported Pi releases.
 What Pair leaves on the code in Work is a card, named as in Learning: **Code**
 (an explanation, done once read), **You write** (guidance, done when you mark it
 or its check passes) and **Change** (what the model changed, done once read). A
-Work task page keeps its conversation on the left and a panel behind a red `]`
-on the right. With **Model drives**, **Changes** occupies the upper section and
-compact **Cards** groups stay below, with their own scrolling space. Empty Cards
-shrinks to its heading. Live Activity and idle Next guidance share the main-lane
-region, with no duplicate in the conversation. The Cards divider and
-Activity rules have independent heights; both use the same muted horizontal dash pattern. Terminal
-font/cell proportions still determine their physical match to the vertical dashes.
-
-With **You drive**, the full Cards panel retains one item per request, newest
-first, a blank line between items, then **Earlier cards** for cards from before
-requests were grouped. Each item is built like a message: a header saying what is left
-(`● 2 to do`, or `✓ All done`) with the request's time, then a tinted body with
-the prompt (two lines at most) and one pip per card (`■` done, `□` to do) with
-`1 of 3 done`. The header is yellow while any card is still to do and green once
-all are done, and the item keeps that colour folded to the rail at the right
-edge. The panel is open beside the conversation where both fit and in its place
-on narrow pages; `]` opens or folds it until you leave Pair or `/reload`. In the
-conversation each request shows its cards once, as one grey box whose marks say
-which are done (green `✓`) or still to do (yellow `•`); a click or Enter opens them.
+build task keeps its conversation in the centre and **Changes** on the right
+under either driver. Compact **Cards** groups stay below Changes with their own
+scrolling space; an empty Cards section disappears. Cards are also shown once per
+request in the conversation, with done/to-do marks and a control to open them.
+Activity stays at the centre's bottom. Narrow pages fold the side panel instead
+of replacing the centre. Cards and Activity use independent muted dashed rules;
+physical proportions still depend on terminal cells.
 
 `→` moves from the conversation into the panel and `←` back; Enter opens an
-item. Its cards then read like a Learning step: the card list (`[` folds it),
-the open card (its saved code under it, PgUp/PgDn scroll it, the editor
-highlights its lines) and the card's own conversation (`]`). ↑↓ in the list and
-`<` `>` move between cards, opening a card marks it read, Enter edits its file
-and Esc goes back to the task's conversation. A prompt typed while a card is
-open asks about that card and its reply stays with it; it never changes code.
+item. Its cards have a named card list (`[` folds it), an open card in the centre
+with saved code, and Changes on the right. PgUp/PgDn scrolls the card; the editor
+can highlight its lines. ↑↓ and `<`/`>` browse cards, Enter edits its file and
+Back returns to the task conversation. Reading a current-context card marks it
+read. A prompt while a card is open keeps that card's captured context and its
+reply in task history; it never authorizes source changes.
 You write cards have **Check my changes** and **Mark done** (or Reopen).
 
 Cards are Work-owned. Cards, immutable snapshots,
@@ -303,10 +279,9 @@ changing the selected file or open diff. The title remains above the local reade
 This never hides the file list. Individual files retain their review status. `<` / `>` and the visible Older / Newer controls switch
 handbacks without wrapping. Switching replaces the file list and keeps each
 handback's marks. Reopening Changes restores its selected handback. These actions
-never start a model request. On a narrow
-terminal the panel takes the conversation's place and Cards follows Changes.
-The user-driven layout retains the bordered review navigator and its
-Older / Handbacks / Newer controls.
+never start a model request. Narrow terminals fold the side panel while preserving
+the centre; explicit review can use the bounded local/modal reader. The user-driven
+explicit review navigator retains Older / Handbacks / Newer controls.
 A completed or blocked report closes a batch; pauses without a report keep
 collecting changes for the next handback. User-driven Work retains **View changes**
 before handback and **Review changes** afterwards because it uses the modal navigator.
@@ -347,7 +322,7 @@ UI pass. Opening a review and making a fresh request still validate current evid
 these presentation caches never grant permission or reuse mutation authority.
 
 Cards includes a compact explanation: notes and guidance on your code. Its divider
-and Now use short horizontal dashes, paired with shorter vertical segments to
+and Activity use short horizontal dashes, paired with shorter vertical segments to
 account for tall terminal cells; exact proportions remain font-dependent.
 
 Changes can show diffs only for project files. If a request also edited a file
@@ -438,7 +413,7 @@ progress is independent: `3/5 accepted`, or `all 5 accepted`.
 finished if already finished). Manage has no Pause, Resume or Detach action.
 Plan definition approval, Work-local task completion, Work lifecycle, personal
 path position and finishing a Plan are distinct. After every outlined or linked
-task is complete, **Finish Work** appears on the overview and task-chat page bar;
+task is complete, **Finish Work** appears on the task page bar;
 it is never automatic or hidden only in Manage. Taskless Work uses Finish Work
 as its only acceptance. Finish asks only if tasks remain open.
 
@@ -460,7 +435,7 @@ practice** uses the same cards plus actual reasoning, questions, exercises and
 feedback. Both work under either driver; teaching never implements source. Pure
 conceptual steps need no editor, code card or test. The Approach help sentence
 follows keyboard focus without changing the selection; leaving the row restores
-the selected option's description. Work mode points to Learn mode for cards.
+the selected option's description. Learning is part of the Work task layout.
 
 A path saves its origin approach. Assessed steps require actual user reasoning;
 a reading-only walkthrough may have no evidence ids. Discussion, help and model
@@ -495,42 +470,20 @@ approval, not missing research. Task Waves stop at saved drafts. Approving
 another task while one is being approved queues it; it starts once the first is
 saved, and is refused only if its own text changed while it waited.
 
-On the Plan page each task card shows its whole name (up to two lines) and one
-status line that counts its questions, in amber with no glyph: `2 questions to answer · 1 answered`,
-`1 answered`, or `no questions`. The task text itself is on the task's page. On
-a task page the list of tasks shows `N to answer` in place of "ready to
-discuss". An open conversation sits behind a dashed divider (`╎`), like the card and
-task lists and a folded conversation's rail. The task's text is the widest
-column; the conversation takes about two fifths of what the list leaves. Each
-paragraph of the text is its own stop: the one under the cursor has the same
-thick amber bar as a selected message, a cell clear of the text (amber marks
-the keyboard cursor everywhere: bars, outlines and list marks). A first draft
-reads as plain text, however many saves Pair takes to write it. When a later
-request (a prompt, or your answers) changes the text, only the paragraphs that
-are new since you last saw it get a light green band, edged like a message; the
-next change moves the band to whatever it adds, and approving the task clears it. A list's open task or card keeps a grey bar while you are in
-another panel; the bar turns amber when the cursor is on it.
+The Plan/task layout always has a task list on the left and selected content in
+the centre: task text, saved questions, brief/inline approval, then linked Works
+with their Work-local status. Each paragraph remains a selectable stop. New
+paragraphs in later revisions get a light green band; approving clears it. The
+open task keeps a grey list bar while focus is elsewhere and an amber bar when
+selected. Plan chat opens by default wherever the width budget fits; a folded
+rail is named Chat, never a bare bracket.
 
-A Plan or task conversation starts folded, whether or not anything has been said;
-it opens only when you open it (`]`, a click on its rail, or sending a prompt).
-Open and empty, it says what it is for ("Talk about task 2 here. Pair can reword
-the task, ask you questions or look through the code to answer. It won't change
-your files."), and the message cursor's bar rests beside that when you move into
-it. Its `]` sits in the last column, open or folded.
-
-Under a task's text sits one fixed place that says what comes next, in the same
-spot whether the conversation is open or folded: **For you** with the number of
-questions waiting (dots fill in as you answer), the first question, and one
-**Answer questions** button (`?`), with the Research and Implementation brief
-links beside or under it. Answer walks every open question in turn ("Question 2
-of 3"): picking an answer saves it at once and moves on, `→` skips, `esc` stops
-and keeps what you answered (the button then reads **Answer 1 question**).
-Nothing goes to Pair until the last question is answered; then one message,
-"Answered N questions" with each question and answer, appears in the task's
-conversation and asks Pair to fold them into the text (changed paragraphs get
-the light green band). With nothing left to answer, the same place offers **Approve**
-once the text reads right. A question Pair asks live in the task's conversation
-counts there too, and the button opens it.
+Questions follow the task text rather than a pinned overview or Next card.
+**Answer questions** walks every open question in turn; answers save individually,
+Esc preserves them, and only finishing the set sends the combined answers to Pair.
+The brief's inline approval remains explicit. Activity alone stays fixed at the
+centre's bottom. Task-specific prompts retain their scope; **Edit plan** starts a
+Plan-wide editing destination rather than resetting a remembered tab implicitly.
 
 A live model question can open automatically when it is the first public content
 in the current turn, without replacing another dialog or stealing the editor's
@@ -555,7 +508,7 @@ tasks. Only changed accepted definitions need
 Linked Work rows and **Create new work** reuse the normal setup with an independent
 profile, whether first or additional. That action is not implementation and consumes no Plan.
 
-On unused or used Plans, **Add task** saves unaccepted drafts at the end, or
+On unused or used Plans, **New task** saves unaccepted drafts at the end, or
 **Place new task…** chooses an existing task to insert them before, through the guarded
 `pair_add_tasks` operation; explicit Work-conversation addition requests use the
 same coordinator. Clarify questions and prepare text/brief on the Plan, then

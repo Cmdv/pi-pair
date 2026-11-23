@@ -143,8 +143,6 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			const record = store.workRecord(host.ctx.cwd, entry.id);
 			await shell.runtime(host.ctx.cwd).controlWork({ workId: record.id, revision: record.revision }, { status: "open" }); return;
 		}
-		if (action === "View plan") { host.state.listing.plan = false; return go("plan"); }
-		if (action === "View task plan") { host.state.listing.plan = false; host.state.task = task?.id; return go("task"); }
 		if (action === "Complete task" || action === "Reopen task") {
 			if (!task) return;
 			const { cwd, record, guard } = captureChoice(entry.id), done = action === "Complete task";

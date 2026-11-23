@@ -38,7 +38,7 @@ test("report persistence precedes completion; followups and empty native session
 	assert.equal(h.record().completedTasks, undefined); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b);
 	await until(() => /Complete task/.test(h.text()), "page-bar acceptance after handback");
 	assert.doesNotMatch(h.text(), /╌╌ Next/);
-	const chatText = () => h.text().split("\n").map((line) => line.split("┆")[0]).join(" ").replace(/\s+/g, " ");
+	const chatText = () => h.text().split("\n").map((line) => line.split("┆")[1]).join(" ").replace(/\s+/g, " ");
 	for (const line of report.nextSteps) assert.ok(chatText().includes(line), h.text());
 	await fresh(h, h.workId); await h.pick("1  First");
 	for (const line of report.nextSteps) assert.ok(chatText().includes(line), "saved handback suggestions survive a fresh conversation");
@@ -122,7 +122,7 @@ async function seedCode(h: Harness) {
 		delta.history = delta.history!.filter((entry) => entry.time <= 6); delta.evidence = delta.evidence!.filter((evidence) => evidence.kind !== "code");
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
-	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.key("l"); h.draw();
+	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
 	h.click("Open step", true); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw();
 }
 const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;

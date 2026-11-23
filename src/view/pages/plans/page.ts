@@ -1,40 +1,34 @@
 /** Plan's list, task cards, and the task's text beside its conversation. */
 import { approved, changedSinceApproval, findTask, initialOutlineReady, openQuestions, paragraphs, stateOf, workable, type Plan, type Task } from "../../../core/plans/plan.ts";
 import { planImpact } from "../../../app/workspace-runtime.ts";
-import { entries, snapshot, planTalk as savedPlanTalk } from "../../../app/workspace/queries.ts";
+import { entries, snapshot, projectEntries, planTalk as savedPlanTalk } from "../../../app/workspace/queries.ts";
 import type { Said } from "../../../app/conversation.ts";
 import { unreadKey } from "../../../app/requests/routing.ts";
 import { W, fitTo, spread, wrap, safeText, type Status } from "../../theme/paint.ts";
 import { Sheet, back, cards, chips, section, statusText } from "../../components/sheet.ts";
-import { isOn, ownsView, planOf, subjectOf, readOnlyPlan, showsItem, type Ctx, type Nav } from "../../shell/state.ts";
-import { addItem, placeList } from "../../components/library.ts";
+import { isOn, ownsView, planOf, subjectOf, readOnlyPlan, showsItem, viewSnapshot, type Ctx, type Nav } from "../../shell/state.ts";
+import { addItem } from "../../components/library.ts";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import { openTalk, talkRail, talkToggle } from "../../components/task-layout.ts";
+import { openTalk } from "../../components/task-layout.ts";
 import { scrollKey } from "../../shell/navigation.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { manageMenu } from "../../components/dialog.ts";
 import { workBusy } from "../work/page.ts";
 import { liveActivity, mountActivity } from "../../conversation/activity.ts";
 import { taskActivityStrip } from "./activity.ts";
+import { workspaceColumns, workspaceList, foldedPanel } from "../../components/workspace-layout.ts";
 
-/** Approval belongs to the Plan; delivery progress belongs to each independent Work. */
-function approvalProgress(c: Ctx, plan: Plan, w: number): string[] {
-	if (!plan.tasks.length) return [];
-	const count = plan.tasks.filter(approved).length;
-	const label = c.p.fg("muted", count === plan.tasks.length ? `all ${count} accepted` : `${count}/${plan.tasks.length} accepted`), meter = c.p.meter(count, plan.tasks.length, 10);
-	return (W(label) + 11 <= w - 2 ? [`${label} ${meter}`] : [...wrap(label, w - 2), meter]).map((line) => ` ${line}`);
-}
-function planNotice(c: Ctx): string[] {
+function planNotice(c: Ctx): string {
 	const item = subjectOf(c)!, preview = !ownsView(c);
 	const lifecycle = [!item.open ? "Plan closed" : "", item.used ? "Plan in use" : ""].filter(Boolean).join(" · ");
 	const destination = preview ? !item.open ? "Submit a prompt to discuss this Plan in Pi."
 		: "Submit a prompt to start discussing this Plan."
 		: !item.open ? "Prompts open Pi, not Plan drafting." : "";
-	const limits = !item.open ? "Reopen before editing; Add task can reopen only this Plan after confirmation."
+	const limits = !item.open ? "Reopen before editing; New task can reopen only this Plan after confirmation."
 		: item.used ? "Task revisions and draft additions are shared immediately with linked Works; new tasks need Accept before Work can start them."
 		: preview ? "Browsing alone does not edit this Plan." : "";
 	const notice = [preview ? "Preview · current item unchanged" : "", lifecycle, destination, limits].filter(Boolean).join(" · ");
-	return notice ? wrap(c.p.fg("dim", notice), c.w - 2).map((line) => ` ${line}`) : [];
+	return notice;
 }
 /** A live, pre-task decision stays actionable even when the Plan conversation is folded. */
 function waitingPlanAsk(c: Ctx) {
@@ -91,27 +85,19 @@ function changeOrder(c: Ctx, nav: Nav, plan: Plan) {
 	}] as [string, () => void]) });
 }
 export function planPage(c: Ctx, nav: Nav): Sheet {
-	if (!showsItem(c)) return placeList(c, nav, "plan");
-	const { p, s, w, shell, ctx } = c, entry = subjectOf(c)!, plan = planOf(c), sheet = new Sheet(), own = ownsView(c), reply = passivePlanReply(c, entry.id, "plan"), talk = planTalk(c);
-	const lw = !own && !reply ? w : !talk ? w - FOLDED : w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, left = { ...c, w: lw };
-	const linked = entries(ctx.cwd).filter((item) => item.kind === "work" && item.planId === entry.id), outlining = !initialOutlineReady(plan);
-	const working = own && [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === entry.id && run.scope.step === "outline");
-	const recovery = shell.planningRecovery.get(ctx.cwd, entry.id);
-	const phase = waitingPlanAsk(c) && outlining ? "Waiting for your clarification before continuing the initial outline."
-		: working ? "Outlining the initial task set…" : "Initial outline incomplete · Ask Pair to continue from this Plan.";
-	sheet.add([...(outlining ? [] : approvalProgress(c, plan, lw)), ...planNotice(left), "",
-		...wrap(p.fg("muted", safeText(plan.goal)), lw - 2).map((line) => ` ${line}`), "",
-		...((outlining && !recovery || plan.initialOutline === "ready") ? [...wrap(p.fg(outlining ? "warning" : "accent", outlining ? phase : "Initial task set ready · Open a task to discuss its draft."), lw - 2).map((line) => ` ${line}`), ""] : [])]);
-	if (outlining) planClarification(c, nav, sheet, lw);
-	sheet.add([section(left, "Tasks", outlining ? plan.tasks.length ? "Open to browse drafts" : "" : "Enter opens a task")]);
-	if (!plan.tasks.length && !outlining && !liveActivity(c)) sheet.add([` ${p.fg("muted", "No tasks yet. Ask Pair to outline them in the prompt.")}`, ""]);
-	cards(c, sheet, plan.tasks.map((task) => ({ id: `task:${task.id}`, title: `${task.id}  ${task.name}`, ...taskCard(c, task, outlining), text: "",
-		act: () => { s.task = task.id; if (outlining) s.prompt = false; if (s.routes?.plan) s.routes.plan.taskId = task.id; nav.go("task"); } })), lw - 1);
-	if (!outlining || linked.length) {
-		sheet.add(["", section(left, "Linked work", String(linked.length))]);
-		if (!linked.length) sheet.add([` ${p.fg("dim", "No linked work yet.")}`]);
-		for (const item of linked) addItem(left, sheet, nav, item, lw, "plan");
-	}
+	if (!showsItem(c)) throw new Error("Choose a Plan on Home first.");
+	const plan = planOf(c);
+	if (!plan.tasks.some((task) => task.id === c.s.task)) c.s.task = plan.tasks[0]?.id;
+	if (c.s.task) return taskPage(c, nav);
+	const sheet = new Sheet(), cols = workspaceColumns(c, true, planTalk(c));
+	sheet.add([...wrap(c.p.fg("text", safeText(plan.goal)), cols.centre - 2), "", c.p.fg("muted", "No tasks yet. Discuss the Plan in the prompt.")]);
+	planClarification(c, nav, sheet, cols.centre);
+	attachPlanPanels(c, nav, sheet);
+	planFooter(c, nav, sheet); mountActivity(c, sheet, nav);
+	return sheet;
+}
+function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
+	const { shell, ctx } = c, entry = subjectOf(c)!, plan = planOf(c), own = ownsView(c), outlining = !initialOutlineReady(plan), left = { ...c, w: Math.max(1, c.w - 2) };
 	sheet.fixed = new Sheet();
 	const busy = workBusy(c) || shell.checking, create = "Start work";
 	const addTask = (before?: string) => {
@@ -149,28 +135,18 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	chips(left, sheet, ["View plan file", ...(canAdd && plan.tasks.length ? ["Place new task…"] : []), ...(canReorder ? ["Reorder with Pair…"] : [])],
 		(label) => label === "View plan file" ? nav.work("Show plan file") : label === "Place new task…" ? placeTask() : askReorder(), { noKeys: true });
 	const labels = [
-		...(!busy && !plan.closed && workable(plan) ? [create] : []),
-		...(!plan.closed && !ownsView(c) && !busy ? ["Edit plan"] : []),
-		...(canAdd ? ["Add task"] : []),
+		...(!plan.closed && !busy ? ["Edit plan"] : []),
+		...(canAdd ? ["New task"] : []),
 		...(canReorder ? ["Change order"] : []),
+		...(!busy && !plan.closed && workable(plan) ? [create] : []),
 		"Manage Plan", "Back",
 	];
-	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? nav.openItem(entry) : label === "Back" ? nav.back() : label === "Manage Plan" ? manage() : label === "Add task" ? addTask() : label === "Change order" ? changeOrder(c, nav, plan) : nav.work(label),
-		{ keys: { [create]: "s", "Edit plan": "e", "Add task": "a", "Change order": "c", Back: "b", "Manage Plan": "m" }, plain: true });
-	if (own || reply) attachTalk(reply ? savedPlanConversation(c, entry.id) : c, nav, sheet, "plan", lw, w >= 80 ? w - Math.floor(w * 0.36) - 2 : w, EMPTY(entry));
-	mountActivity(c, sheet, nav);
-	return sheet;
+	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? (nav.go("plan", true, true), nav.openItem(entry)) : label === "Back" ? nav.back() : label === "Manage Plan" ? manage() : label === "New task" ? addTask() : label === "Change order" ? changeOrder(c, nav, plan) : nav.work(label),
+		{ keys: { [create]: "s", "Edit plan": "e", "New task": "n", "Change order": "c", Back: "b", "Manage Plan": "m" }, plain: true });
 }
-/** A Plan's and its tasks' conversation starts folded and opens only when you ask (] or a click on its rail); the choice holds
- * on every Plan page until you leave Pair. */
-export const planTalk = (c: Pick<Ctx, "s">) => c.s.planChat ?? false;
-/** Columns a folded conversation's rail takes from the page. */
-const FOLDED = 3;
-/** Only an explicit return to a saved Plan reply shows its conversation in passive browsing. */
-const passivePlanReply = (c: Ctx, planId: string, key: string) => !ownsView(c) && !c.s.previewProject
-	&& c.s.openReply?.subject === planId && c.s.openReply.key === key && c.s.openReply.place === c.s.place;
+export const planTalk = (c: Pick<Ctx, "s">) => c.s.planChat ?? true;
 /** Project saved Plan discussion into a read-only conversation; this never changes the Pi session owner. */
-function savedPlanConversation(c: Ctx, planId: string): Ctx {
+export function savedPlanConversation(c: Ctx, planId: string): Ctx {
 	const page = (cwd: string, key: string): Said[] => savedPlanTalk(cwd, planId, key.startsWith("task:") ? key.slice(5) : undefined)
 		.map((item) => ({ id: item.id, time: item.time, who: item.who, text: item.text, kind: "said" as const,
 			home: { key, place: key.startsWith("task:") ? "task" as const : "plan" as const, label: key, subject: planId },
@@ -188,23 +164,22 @@ function savedPlanConversation(c: Ctx, planId: string): Ctx {
 /** What an empty conversation is for. */
 const EMPTY = (entry: { open: boolean; used?: boolean }, task?: Task) => {
 	const topic = task ? `task ${task.id}` : "the plan";
-	if (!entry.open) return `Talk about ${topic} in Pi. This Plan is closed; Add task can reopen only this Plan after confirmation.`;
+	if (!entry.open) return `Talk about ${topic} in Pi. This Plan is closed; New task can reopen only this Plan after confirmation.`;
 	if (entry.used) return `Talk about ${topic} here. Its definitions and saved order are shared with linked Works; only changed tasks need Accept again. A Plan-level reorder keeps task IDs and acceptance.`;
 	return `Talk about ${topic} here. Pair can ${task ? "reword the task" : "add and reword tasks"}, ask you questions or look through the code to answer. It won't change your files.`;
 };
-/** The page's conversation: beside the page (`left` wide) where it fits, else below it; folded by ] to a rail of message blocks
- * at the right edge, laid out where its messages sit when open (`opened` is the page's width then). */
-function attachTalk(c: Ctx, nav: Nav, sheet: Sheet, key: string, left: number, opened: number, empty: string, below = c.w): void {
-	const { s } = c;
-	if (!planTalk(c)) {
-		const side = opened < c.w ? { top: s.scroll[scrollKey(c, "side")], end: s.scroll[`${scrollKey(c, "side")}:end`] } : {};
-		sheet.side = talkRail(c, nav, [key], null, opened < c.w ? c.w - opened : c.w, side, true); sheet.split = left; return;
+function attachPlanPanels(c: Ctx, nav: Nav, sheet: Sheet, task?: Task): void {
+	const cols = workspaceColumns(c, true, planTalk(c)), plan = planOf(c), entry = subjectOf(c)!;
+	if (cols.listW) { sheet.rail = workspaceList({ ...c, w: cols.listW }, nav, plan.tasks.map((row) => { const status = taskStatus(c, row, !initialOutlineReady(plan)); return {
+		id: `ptask:${row.id}`, name: `${row.id}  ${row.name}`, glyph: status.glyph || "○", status: status.word, current: row.id === task?.id,
+		act: () => { showTask(c, row.id); c.s.listFocus = false; nav.go("task", true, true); },
+	}; }), cols.list === "rail"); sheet.railW = cols.listW; }
+	if (cols.compact) sheet.head = [c.p.fg("key", "Tasks [   Chat ]")];
+	if (cols.sideW) {
+		sheet.split = cols.split;
+		const view = ownsView(c) ? c : savedPlanConversation(c, entry.id);
+		sheet.side = cols.side ? openTalk(view, nav, ["plan", ...(task ? [`task:${task.id}`] : [])], cols.sideW, null, "Plan chat", EMPTY(entry, task), planNotice(c)) : foldedPanel(c, nav, "Chat");
 	}
-	if (left < c.w) { sheet.side = openTalk(c, nav, [key], c.w - left, null, "Conversation", empty); sheet.split = left; return; }
-	// Below the page (`below` wide), the ] keeps to the rail's column.
-	const talk = openTalk(c, nav, [key], below, null, "Conversation", empty), toggle = talkToggle(c, nav, below, false, "Conversation"), y = sheet.lines.length + 1;
-	sheet.add(["", toggle.line, ...talk.sticky.slice(1), ...talk.lines]); sheet.take(talk, 0, y + talk.sticky.length, below);
-	sheet.rects.push({ ...toggle.rect, y });
 }
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
 /** Ids of this task's answers saved since Pair last saw them; they wait for Submit answers. */
@@ -275,40 +250,13 @@ export function showTask(c: Pick<Ctx, "s">, id: string) {
 	s.task = id; if (s.routes?.plan) s.routes.plan.taskId = id;
 	delete s.scroll["task:main"]; delete s.scroll["task:side"]; delete s.scroll["task:side:fixed"];
 }
-/** A task page's list of the Plan's tasks, left of the task; [ folds it to a rail of numbers, and it folds on its own where the
- * task's text would get too narrow beside it. */
-const TASKS = { min: 22, max: 30 }, TEXT = 36, RAIL = 5;
-/** An open conversation beside a task takes 40% of what the task list leaves: the task's text keeps the larger share. */
-const talkWidth = (w: number, list: number) => Math.max(32, Math.floor((w - list - 2) * 0.4));
-export function taskPanels(c: Pick<Ctx, "s" | "w">, talk = planTalk(c)): { list: "open" | "rail"; listW: number } {
-	const { w, s } = c, listW = Math.min(TASKS.max, Math.max(TASKS.min, Math.floor(w * 0.22))), chat = talk && w >= 80 ? talkWidth(w, listW) + 2 : FOLDED;
-	return { list: !s.foldTasks && listW + 2 + TEXT + chat <= w ? "open" : "rail", listW };
-}
-function taskColumn(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, open: Task, folded: boolean) {
-	const { p } = c, w = Math.max(3, c.w), key = p.bold(p.fg("key", "["));
-	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("pageHeading", "Tasks"))}`, w - 2)}${key}`, ""];
-	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 1 : w - 2, y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
-	for (const task of plan.tasks) {
-		const id = `ptask:${task.id}`, here = task.id === open.id, on = isOn(c, id), status = taskStatus(c, task, !initialOutlineReady(plan));
-		// The open task is marked blue; the keyboard's place amber, as everywhere.
-		const mark = on ? p.fg("controlFocus", "▌") : here ? p.fg("muted", "▌") : " ", act = () => { if (!here) showTask(c, task.id); };
-		if (folded) { sheet.add([`${mark}${p.fg(status.tone, [...status.glyph][0] ?? "○")} ${p.fg(here ? "text" : "muted", task.id)}`], id, act); sheet.rects.at(-1)!.current = here; sheet.add([""]); continue; }
-		const asks = openQuestions(task).length, lead = `${p.fg(status.tone, status.glyph)} ${p.fg(here ? "text" : "muted", task.id)} `, hang = " ".repeat(W(lead)), room = Math.max(4, w - 2 - W(lead));
-		sheet.add([...wrap(safeText(task.name), room).slice(0, 2).map((line, i) => `${mark}${i ? hang : lead}${here ? p.bold(p.fg("text", line)) : p.fg("text", line)}`),
-			`${mark}${hang}${asks && status.word === "ready to discuss" ? p.fg("warning", truncateToWidth(`${asks} to answer`, room, "…")) : p.fg("dim", truncateToWidth(status.word, room, "…"))}`], id, act);
-		sheet.rects.at(-1)!.current = here;
-		sheet.add([""]);
-	}
-}
+export const taskPanels = (c: Pick<Ctx, "s" | "w">, talk = planTalk(c)) => workspaceColumns(c, true, talk);
 export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet(), entry = subjectOf(c)!;
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); back(c, sheet, nav, [], () => {}); return sheet; }
-	const outlining = !initialOutlineReady(plan), own = ownsView(c), reply = passivePlanReply(c, entry.id, `task:${task.id}`);
-	const talk = (own || reply) && !outlining && planTalk(c), readOnly = readOnlyPlan(c) || outlining;
-	// The Plan's tasks sit in a list left of the task (or a rail of numbers), the conversation right of it (or a rail of messages).
-	const list = taskPanels(c), railW = list.list === "open" ? list.listW : RAIL, opened = w >= 80 ? w - talkWidth(w, railW) - 2 : w;
-	const full = !own && !reply || outlining ? w : talk ? opened : w - FOLDED, lw = full - railW - 2;
-	const rail = new Sheet(); taskColumn({ ...c, w: railW }, nav, rail, plan, task, list.list === "rail"); sheet.rail = rail; sheet.railW = railW;
+	const outlining = !initialOutlineReady(plan), own = ownsView(c), readOnly = readOnlyPlan(c) || outlining;
+	const cols = workspaceColumns(c, true, planTalk(c)), lw = cols.centre;
+	attachPlanPanels(c, nav, sheet, task);
 	const compact = (c.h ?? 30) <= 14, title = p.fg("pageHeading", safeText(task.name));
 	const hasQuestion = !!openQuestions(task).length || !!(own && s.ask?.home.key === `task:${task.id}`);
 	const status = hasQuestion || liveActivity(c) ? "" : statusText(c, taskStatus(c, task, outlining));
@@ -326,20 +274,30 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	}
 	const drafting = ownsView(c) && [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === subjectOf(c)?.id && run.scope.task === task.id);
 	const queuedDraft = ownTaskQueue(c, task) > 0;
-	taskGuidance(c, nav, sheet, task, lw, drafting || queuedDraft, readOnly || !!plan.closed, outlining);
+	const ask = own && s.ask?.home.key === `task:${task.id}` ? s.ask : undefined;
+	const canAnswerPreview = !outlining && !own && !s.previewProject && entry.open;
+	const canAnswer = !outlining && !plan.closed && (ask ? own : !drafting && !queuedDraft && (own && !readOnly || canAnswerPreview));
+	const questions = new Sheet(); taskQuestionCue(c, nav, questions, task, lw, canAnswer, compact);
+	const questionY = sheet.lines.length; sheet.add(questions.sticky); sheet.rects.push(...questions.stickyRects.map((rect) => ({ ...rect, y: rect.y + questionY })));
 	if (outlining) planClarification(c, nav, sheet, lw);
-	taskActivityStrip(c, nav, sheet, task);
+	if (s.place === "plan" || outlining) mountActivity(c, sheet, nav);
+	else taskActivityStrip(c, nav, sheet, task);
 	const research = task.research?.trim();
 	if (research) chips({ ...c, w: lw }, sheet, ["Findings"], () => nav.modal({ kind: "choice", title: "Research", text: research, reading: true, options: [["Close", () => {}]] }),
 		{ id: "reference", keys: { Findings: "f" }, plain: true, focusable: true });
 	if (task.brief?.trim()) sheet.add([section({ ...c, w: lw }, "Implementation brief", readOnly || plan.closed ? "Saved brief" : "Review before Accept"), "",
 		...paragraphs(task.brief).flatMap((para) => [...wrap(p.fg("text", safeText(para)), lw - 4).map((line) => `  ${line}`), ""])]);
-	const ask = own && s.ask?.home.key === `task:${task.id}` ? s.ask : undefined;
-	const canAnswerPreview = !outlining && !own && !s.previewProject && entry.open;
-	const canAnswer = !outlining && !plan.closed && (ask ? own : !drafting && !queuedDraft && (own && !readOnly || canAnswerPreview));
-	taskQuestionCue(c, nav, sheet, task, lw, canAnswer, compact);
-	sheet.fixed = new Sheet();
-	back({ ...c, w: full }, sheet.fixed, nav, canChangeOrder(c, plan) ? ["Change order"] : [], () => changeOrder(c, nav, plan));
-	if ((own || reply) && !outlining) attachTalk(reply ? savedPlanConversation(c, entry.id) : c, nav, sheet, `task:${task.id}`, full, opened, EMPTY(entry, task), lw);
+	taskGuidance(c, nav, sheet, task, lw, drafting || queuedDraft, readOnly || !!plan.closed, outlining);
+	const records = viewSnapshot(c)?.works ?? {}, linked = (entry.project ? projectEntries(c.ctx.cwd, entry.project.id) : entries(c.ctx.cwd)).filter((work) => work.kind === "work" && work.planId === entry.id);
+	if (linked.length) {
+		sheet.add(["", section({ ...c, w: lw }, "Works doing this task")]);
+		for (const work of linked) {
+			const record = records[work.id], context = record && Object.values(record.contexts).find((context) => context.binding.kind !== "work" && context.binding.taskId === task.id);
+			const live = c.shell.runs.serving, running = live?.open && live.scope.workId === work.id && live.scope.task === task.id;
+			const status = record?.completedTasks?.includes(task.id) ? "Done" : running ? "Running" : context?.progress === "handed-back" || context?.progress === "finished" ? "Ready for review" : context?.progress === "interrupted" ? "Interrupted" : context?.progress === "active" ? "Waiting for you" : "Not started";
+			sheet.add(wrap(c.p.fg("text", safeText(`${work.title} · ${work.learning ? "Learning" : "Build"} · ${status}`)), lw - 3).map((line) => ` ${line}`), `linked-work:${work.id}`, () => nav.pick(work));
+		}
+	}
+	planFooter(c, nav, sheet);
 	return sheet;
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { Conversation, ROUTE } from "../src/app/conversation.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
@@ -65,7 +66,7 @@ test("real Pi restores expandable writes without importing operational traces or
 		await ready;
 		await until(() => /Working…|write later.txt/.test(h.text()), "restored task's activity region opens");
 		assert.match(h.nativeDock(), /working/);
-		assert.equal(h.draw().filter((line) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(line)).length, 0, "the shared region has no spinner; Pi retains its native working status");
+		assert.equal(h.draw().map(stripTerminalSequences).filter((line) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(line.split("┆")[1] ?? "")).length, 0, "the centre Activity has no spinner; the task rail retains its Running glyph");
 	} finally { release(); await running; }
 	await until(() => !/Working…|write later.txt/.test(h.text()), "restored task's activity region closes");
 	assert.match(h.text(), /Write later.txt/); assert.doesNotMatch(h.text(), /Working…|write later.txt/);
@@ -78,15 +79,16 @@ test("queued edits retain their captured context across passive Plan browsing an
 	const running = h.session.prompt("First request");
 	// Submit again before the first input handler finishes preparing, not only once the model is running.
 	await h.session.prompt("Queued for First", { streamingBehavior: "steer" }); await block.entered;
-	assert.equal(h.text().split("Queued for First").length - 1, 1, "queued input is not also echoed as sent");
+	h.key(KEY.focus);
+	assert.equal(h.text().split("Queued for First").length - 1, 1, `queued input is not also echoed as sent\n${h.text()}`);
 	assert.doesNotMatch(h.text(), /Pending delivery/);
 	h.key("p"); h.click("2  Second"); block.release(); await running; await h.turn();
 	assert.equal(h.result("queued-first").isError, false); assert.equal(h.work().selection, "1");
 	assert.equal(h.work().history!.filter((item) => item.text === "Queued for First").length, 1);
-	h.key("w"); h.click("Choose task"); await h.pick("2  Second");
+	h.key("w"); await h.pick("2  Second");
 	await h.say("Save second task", [call("second", "write", { path: "second.txt", content: "Second task\n" })], [said("Second finished")]);
 	await resume(h, "2  Second"); assert.match(h.text(), /Write second.txt/); assert.doesNotMatch(h.text(), /Write queued-first.txt/);
-	h.click("Choose task"); await h.pick("1  First"); assert.match(h.text(), /Write queued-first.txt/); assert.doesNotMatch(h.text(), /Write second.txt/);
+	await h.pick("1  First"); assert.match(h.text(), /Write queued-first.txt/); assert.doesNotMatch(h.text(), /Write second.txt/);
 	assert.equal(h.text().split("Queued for First").length - 1, 1, "restore does not revive the local echo");
 	assert.deepEqual(h.errors, []);
 });

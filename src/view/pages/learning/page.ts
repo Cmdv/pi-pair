@@ -1,4 +1,4 @@
-/** Learning for a task: its path of steps, a step's cards, and one open card with its own conversation.
+/** Learning for a task: its steps, an open card, and a shared conversation for each step.
  * Buttons follow one order everywhere: what moves the step on first, then what acts on this card, then navigation. */
 import { checked, currentStep, journeyFor, taught } from "../../../core/learning/lesson.ts";
 import { guidanceVersion } from "../../../core/learning/code.ts";
@@ -8,13 +8,12 @@ import { approachLabel } from "../settings/profile.ts";
 import { isPresentation, presentWork } from "../../shell/presentation.ts";
 import { type Sheet } from "../../components/sheet.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
-import { placeList } from "../../components/library.ts";
 import { cardBody, cardColumn, cardName, lessonOf, stepList } from "./cards.ts";
 import { taskView, type Actions, type Content, type Mode, type Step } from "../../components/task-layout.ts";
 import { canStartElsewhere, learningControls, manage } from "../work/page.ts";
 import { ownsView, showsItem, subjectOf, hasTaskWorkflow, type Ctx, type Nav } from "../../shell/state.ts";
 export function learnPage(c: Ctx, nav: Nav): Sheet {
-	if (!showsItem(c)) return placeList(c, nav, "work");
+	if (!showsItem(c)) throw new Error("Choose a Work on Home first.");
 	if (!ownsView(c)) c = presentWork(c);
 	const { step, content } = lessonView(c, nav);
 	return taskView(c, nav, "learn", step, taskFooter(c, nav, "learn"), content);
@@ -53,7 +52,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 		return true;
 	};
 
-	// One step: its cards in a column, the open card, and that card's own conversation.
+	// One step: its cards in a column, the open card, and the step's shared conversation.
 	if (step) {
 		const isCurrent = step === current, done = stepIndex < position, lines: string[] = [];
 		let labels: string[] = [], nextSteps: readonly string[] | undefined;
@@ -107,7 +106,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 				else if (label === "Choose answer") nav.lessonChoice?.();
 				else if (label === "Check my changes") { nav.fold("talk", true); void shell.lessonCode(ctx, target(step.code!.card)).catch(nav.error); }
 			} },
-			content: { title: `Step ${stepIndex + 1} of ${journey!.steps.length} · ${step.title}`, sub: `${[kind, `${cards.length} ${cards.length === 1 ? "card" : "cards"}`, left].filter(Boolean).join(" · ")}`, meter: dots, card: card?.id ?? null,
+			content: { title: `Step ${stepIndex + 1} of ${journey!.steps.length} · ${step.title}`, sub: `${[kind, `${cards.length} ${cards.length === 1 ? "card" : "cards"}`, left].filter(Boolean).join(" · ")}`, meter: dots, card: card?.id ?? null, thread: cards.map((card) => card.id),
 				list: (into, sheet, folded) => cardColumn(into, nav, sheet, step, cards, card?.id, model, folded, done),
 				body: (left, sheet) => {
 					if (card) {
@@ -124,7 +123,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 	const lines: string[] = [];
 	let labels: string[] = [];
 	if (!journey) {
-		lines.push(text(working ? "Pair is working…" : practice ? "Start learning uses your reasoning to build a short practice path with questions and feedback." : "Start learning creates walkthrough cards for your topic, without quizzes or required exercises."));
+		if (!working) lines.push(text(practice ? "Start learning uses your reasoning to build a short practice path with questions and feedback." : "Start learning creates walkthrough cards for your topic, without quizzes or required exercises."));
 		labels = ["Start learning"];
 	} else if (current) {
 		const ready = taught(current) && (current.expectation !== "answer" || !!current.check) && (current.expectation !== "code" || !!current.code);
@@ -140,7 +139,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 			if (label === "Start learning") beginLearning(c);
 			else if (label === "Open step" && current) open(current.id);
 		} },
-		// Until the first path exists, keep the normal task conversation and Cards workspace visible.
+		// Until the first path exists, keep the task workspace and its chat available.
 		content: journey ? { sub: `Learning · ${profile.learning.enabled ? approachLabel(practice ? "checked" : "explain") : "Off · saved learning stays readable"} · ${model ? "Model drives" : "You drive"}`, card: null,
 			body: (left, sheet) => stepList(left, nav, sheet, journey, work, model, [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.write && run.scope.task === task)) } : undefined,
 	};
@@ -159,7 +158,7 @@ export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 		: [...(learning ? ["Learning"] : []), ...(hasTaskWorkflow(c) ? ["Choose task"] : []), ...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
 	const disabled = [...(inside && !before ? ["Previous card"] : []), ...(inside && !after ? ["Next card"] : []), ...(busy ? ["Edit learning"] : [])];
-	return { labels, disabled, keys: { "Edit learning": "e", Back: ctx.isIdle() ? "esc" : "b", "Back to steps": ctx.isIdle() ? "esc" : "b", "Previous card": "<", "Next card": ">", "Edit file": "enter", Learning: "l", "Choose task": "t", "Manage Work": "m" },
+	return { labels, disabled, keys: { "Edit learning": "e", Back: "b", "Back to steps": "b", "Previous card": "<", "Next card": ">", "Edit file": "enter", "Choose task": "t", "Manage Work": "m" },
 		act: (label) => label === "Back" || label === "Back to steps" ? nav.back() : label === "Previous card" ? nav.lesson(lesson!.step!.id, before!.id) : label === "Next card" ? nav.lesson(lesson!.step!.id, after!.id)
 			: label === "Edit file" ? void (edit && c.shell.editAt(edit).catch(nav.error))
 			: label === "Learning" ? nav.go("learn") : label === "Manage Work" ? manage(c, nav)

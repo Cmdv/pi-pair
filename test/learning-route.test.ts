@@ -19,6 +19,7 @@ async function learningWork(t: Parameters<typeof harness>[0], standalone = false
 		await h.command(`/pair:start --session ${JSON.stringify({ id: work.id, ready: true })}`); h.key(KEY.esc);
 	}
 	await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...defaultProfile(), driver, learning: { enabled: true, approach: standalone ? "explain" : "checked" } } }));
+	await h.pick("Learning setup");
 	return h;
 }
 const contextOf = (h: Awaited<ReturnType<typeof learningWork>>, id: string) => Object.values(h.record().contexts).find((context) => store.contextTask(context) === id);
@@ -72,26 +73,26 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			assert.match(h.text(), /Edit learning/); assert.match(h.text(), /Manage Work/);
 			h.key("e"); await h.turn(); assert.match(h.dialogText(), /What would you like to change/); h.key(KEY.esc); await h.turn();
 			assert.equal(h.state.contracts.length, turns, "cancelling the prompt sends nothing");
-			await h.pick("Edit learning"); h.key("   "); h.key(KEY.enter); await h.turn();
+			await h.pick("Edit learning", true); h.key("   "); h.key(KEY.enter); await h.turn();
 			assert.equal(h.state.contracts.length, turns, "blank adjustments send nothing");
-			await h.pick("Edit learning");
+			await h.pick("Edit learning", true);
 			await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { intent: "Keep the explanation conceptual" }));
 			h.key("A stale change"); h.key(KEY.enter); await h.turn();
 			assert.equal(h.state.contracts.length, turns, "a changed Work cannot dispatch a stale prompt");
 			assert.match(h.text(), /The Work changed/); h.key(KEY.esc);
 			h.state.script = [[call("adjusted-route", "pair_route", proposal)], [call("adjusted-no-write", "write", { path: "a.txt", content: "not an implementation request" })], []];
-			await h.pick("Edit learning"); h.key("Explain the representation before I write any parser"); h.key(KEY.enter); await h.turn();
+			await h.pick("Edit learning", true); h.key("Explain the representation before I write any parser"); h.key(KEY.enter); await h.turn();
 			assert.equal(h.result("adjusted-route")?.isError, false); assert.equal(h.result("adjusted-no-write")?.isError, true);
 			assert.match(JSON.stringify(h.session.messages), /Explain the representation before I write any parser/);
 			assert.equal(h.record().route!.status, "draft"); assert.deepEqual(h.record().contexts, savedContexts, "adjustment only proposes; progress and task choices stay intact");
-			assert.match(h.text(), /Review learning setup/); assert.match(h.text(), /Accept setup/); assert.equal(h.read("a.txt"), "before\n");
+			assert.match(h.text(), /Learning setup/); assert.match(h.text(), /Accept setup/); assert.equal(h.read("a.txt"), "before\n");
 		}
 		if (standalone) {
 			assert.equal(Object.keys(h.snapshot().plans).length, 0, "no hidden Plan"); assert.equal(saved.outline!.length, 2); assert.equal(contextOf(h, "1")!.binding.kind, "work-task");
 			assert.ok(saved.history.some((entry) => entry.who === "You" && entry.text.includes("Understand the representation")), "goal answers are durable history");
 			await h.pick("1  Trace a header");
 			assert.doesNotMatch(h.text(), /How learning works here|Task conversation|Choose task/);
-			assert.match(h.text(), /Cards/, "the task workspace is available before the first path");
+			assert.match(h.text(), /Start learning on the page bar/, "the task workspace is available before the first path");
 			await h.say("Explain the representation without a quiz", [call("saved-task", "pair_read_task", { id: "1" })], [call("path", "pair_lesson", { action: "plan", basis: "Use the clarified conceptual goal", evidence: [], steps: [{ title: "Trace the representation", expectation: "read" }, { title: "Future field anatomy", expectation: "read" }] })], [call("teach", "pair_lesson", { action: "teach", cards: [{ title: "Header fields", body: "A header gives each field a boundary and a meaning." }] })], [call("no-source", "write", { path: "a.txt", content: "not teaching\n" })], []);
 			assert.equal(h.result("path")?.isError, false, JSON.stringify(h.result("path"))); assert.equal(h.result("teach")?.isError, false, JSON.stringify(h.result("teach"))); assert.equal(h.result("no-source")?.isError, true); assert.equal(h.read("a.txt"), "before\n");
 			assert.equal(h.result("saved-task")?.isError, false, JSON.stringify(h.result("saved-task"))); assert.match(JSON.stringify(h.result("saved-task")), /Understand field boundaries/);
@@ -104,7 +105,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			const followUp = h.record().history.find((entry) => entry.who === "You" && entry.text === "Explain field boundaries again")!;
 			assert.equal(followUp.channel, "learn", "direct task teaching shares the existing step history"); assert.equal(followUp.step, contextOf(h, "1")!.path!.steps[0].id);
 			const path = structuredClone(contextOf(h, "1")!.path!); assert.equal(path.position, 0); assert.equal(path.steps.length, 2);
-			h.key("l"); if (h.text().includes("Back to steps")) h.key(KEY.esc);
+			h.click("1  Trace a header"); if (h.text().includes("Back to steps")) h.key(KEY.esc);
 			assert.match(h.text(), /Path\s+0 of 2 done/); assert.match(h.text(), /Future field anatomy/);
 			h.click("Future field anatomy", true); assert.deepEqual(contextOf(h, "1")!.path, path, "browsing a later step never advances the path");
 			const cards = structuredClone(h.record().cards);
@@ -119,7 +120,7 @@ test("Learn/Build choices made in review override the proposal; skipping keeps l
 	const h = await learningWork(t);
 	h.state.script = [[call("route", "pair_route", route)], [said("Proposed.")]];
 	h.click("Set up learning"); await until(() => h.record().route?.status === "draft" && !h.session.isStreaming, "drafted route"); await h.turn();
-	assert.match(h.text(), /○ Learn\s+● Build/); h.click("○ Learn"); await h.pick("Accept setup");
+	assert.match(h.text(), /○ Learn\s+● Build/); h.click("○ Learn "); assert.doesNotMatch(h.text(), /○ Learn\s+● Build/, "clicking the second task changes its displayed choice"); await h.pick("Accept setup");
 	assert.equal(contextOf(h, "2")!.focus, "learn");
 	const other = await learningWork(t); other.key("t"); await other.turn();
 	assert.equal(other.record().route!.status, "skipped"); assert.equal(contextOf(other, "1")?.focus, undefined); assert.deepEqual(other.record().learningGoals, []);
@@ -129,17 +130,18 @@ test("tasks wait until the route is worked out or skipped", async (t) => {
 	const h = await learningWork(t), before = structuredClone(h.record());
 	await h.pick("1  First");
 	assert.deepEqual(h.record().contexts, before.contexts, "a waiting task does not open"); assert.equal(h.record().selectedContextId, before.selectedContextId);
-	h.key(KEY.esc); await h.pick("Skip setup"); assert.equal(h.record().route!.status, "skipped");
+	h.click("Learning setup"); await h.pick("Skip setup"); assert.equal(h.record().route!.status, "skipped");
 	await h.pick("1  First");
 	assert.ok(contextOf(h, "1"), "after skipping, the task opens");
 });
 
 test("only a route request can propose a route, and a route request cannot teach or change cards", async (t) => {
 	const h = await learningWork(t);
+	await h.pick("1  First");
 	await h.say("Teach me", [call("sneaky", "pair_route", route)]);
 	assert.equal(h.result("sneaky")?.isError, true); assert.equal(h.record().route, undefined);
 	h.state.script = [[call("teach", "pair_card", { path: "a.txt", start_line: 1, end_line: 1, text: "Not here" })], [said("ok")]];
-	h.key("w"); h.click("Set up learning"); await until(() => !!h.result("teach") && !h.session.isStreaming, "refused note"); await h.turn();
+	await h.pick("Learning setup"); h.click("Set up learning"); await until(() => !!h.result("teach") && !h.session.isStreaming, "refused note"); await h.turn();
 	assert.equal(h.result("teach")?.isError, true); assert.deepEqual(h.record().cards, {});
 	// A scope/profile change while the dialog is open cannot turn a stale answer into saved reasoning.
 	h.state.script = [[call("stale-probe", "pair_ask", { purpose: "probe", questions: [{ label: "Predict", question: "What happens next?", options: ["Prediction alpha", "Prediction beta"] }] })], [said("Stopped.")]];

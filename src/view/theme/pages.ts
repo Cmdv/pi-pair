@@ -4,7 +4,7 @@ import type { Modal } from "../shell/state.ts";
 import type { PageColour } from "./palette.ts";
 
 const pages: Record<Place, PageColour> = {
-	home: "home", plan: "plans", task: "plans", work: "work", learn: "learning", talk: "pi", options: "options",
+	home: "home", plan: "plans", task: "plans", work: "work", learn: "learning", tasks: "work", talk: "pi", options: "options",
 };
 
 /** Most dialogs belong to their page; setup and Options have their own identity. */

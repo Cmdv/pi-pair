@@ -3,11 +3,11 @@
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { Card, Chunk } from "../../../core/work/cards.ts";
-import { DIVIDER, fitTo, safeText, wrap } from "../../theme/paint.ts";
+import { fitTo, safeText, wrap } from "../../theme/paint.ts";
 import { Sheet } from "../../components/sheet.ts";
 import { markdown } from "../learning/cards.ts";
 import { paletteFor } from "../../theme/palette.ts";
-import { talkToggle, type Actions, type Content, type Step } from "../../components/task-layout.ts";
+import { type Actions, type Content, type Step } from "../../components/task-layout.ts";
 import { isOn, subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
 
 /** Where a card sits in the code. */
@@ -78,55 +78,11 @@ export function openWorkCard(c: Pick<Ctx, "s" | "ctx" | "shell">): { id: string;
 	const title = firstLine(card.pinned.text);
 	return { id: card.id, label: `Card ${card.n} · ${title.length > 40 ? `${title.slice(0, 39)}…` : title}` };
 }
-/** The panel right of the conversation: one item per request, built like a message. A coloured header says what is
- * left (yellow while any card is to do, green once all are done), a tinted body holds the request and a pip per card. */
-export function cardPanel(c: Ctx, nav: Nav, width: number, groups: CardGroup[]): Sheet {
-	const { p } = c, sheet = new Sheet(), toggle = talkToggle(c, nav, width, false, "Cards");
-	sheet.sticky = [toggle.line, ""]; sheet.stickyRects = [toggle.rect];
-	if (!groups.length) {
-		sheet.add(wrap(p.fg("muted", "Cards Pair leaves on the code appear here, one item for each request. Open one to read its cards and ask about them."), width - 3).map((line) => ` ${line}`));
-		return sheet;
-	}
-	const inner = Math.max(8, width - 3);
-	for (const group of groups) {
-		const id = `cgroup:${group.id}`, on = isOn(c, id), tone = groupTone(c, group), n = group.cards.length, all = group.done === n;
-		const mark = on ? p.fg("controlFocus", "▌") : " ";
-		const row = (text: string, bg: typeof tone.bg) => p.active ? `${c.t.style("▐", { fg: bg })}${p.surface(fitTo(text, inner), inner, bg)}` : `${p.fg("dim", "│")}${fitTo(text, inner)}`;
-		const time = group.time ? clock(group.time) : "", status = all ? "✓ All done" : `● ${n - group.done} to do`;
-		const head = `${fitTo(` ${p.bold(status)}`, Math.max(1, inner - time.length - 1))}${time} `;
-		const lines = wrap(safeText(group.title), inner - 2), title = lines.slice(0, 2);
-		if (lines.length > 2) title[1] = `${fitTo(title[1], inner - 4).trimEnd()}…`;
-		const pips = n <= inner - 12 ? group.cards.map((card) => card.done ? c.t.style("■", { fg: tone.edge }) : p.fg("dim", "□")).join("") : "";
-		const count = p.fg("muted", `${group.done} of ${n} done`);
-		sheet.add([row(p.active ? c.t.style(head, { fg: tone.fg }) : head, tone.bg), row("", tone.body), ...title.map((line) => row(` ${p.fg("text", line)}`, tone.body)),
-			row(` ${pips ? `${pips}  ` : ""}${count}`, tone.body), row("", tone.body)].map((line) => `${mark}${line}`), id, () => nav.cards(group.id));
-		sheet.add([""]);
-	}
-	return sheet;
-}
-/** The folded panel: a rail of the items' colours, so what is left to do still shows. */
-export function cardRail(c: Ctx, nav: Nav, groups: CardGroup[]): Sheet {
-	const { p } = c, sheet = new Sheet();
-	sheet.area = "talkrail";
-	sheet.fit = (height) => {
-		const edge = p.fg("pageBorder", DIVIDER), rows: string[] = [`${edge} ${p.bold(p.fg("key", "]"))}`, edge];
-		for (const group of groups) {
-			const tone = groupTone(c, group), cell = p.active ? c.t.style("  ", { bg: tone.bg }) : p.fg(group.done === group.cards.length ? "success" : "warning", "▒▒");
-			if (rows.length + 2 > height) break;
-			rows.push(`${edge}${cell}`, `${edge}${cell}`, edge);
-		}
-		while (rows.length < height) rows.push(edge);
-		sheet.lines = []; sheet.rects = [];
-		sheet.add(rows);
-		sheet.place("fold:talk", 0, 0, 3, height, () => nav.fold("talk")); sheet.rects.at(-1)!.mouseOnly = true;
-	};
-	return sheet;
-}
 /** An open group's cards as a column left of the open card. */
 export function cardColumn(c: Ctx, nav: Nav, sheet: Sheet, group: CardGroup, open: string | undefined, folded: boolean) {
 	const { p } = c, w = Math.max(3, c.w), key = p.bold(p.fg("key", "["));
-	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("pageHeading", "Cards"))}`, w - 2)}${key}`, ""];
-	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 1 : w - 2, y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
+	sheet.sticky = folded ? [p.fg("muted", "Cards"), ` ${key}`, ""] : [`${fitTo(` ${p.bold(p.fg("pageHeading", "Cards"))}`, w - 2)}${key}`, ""];
+	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 0 : w - 2, y: 0, w: folded ? w : 1, h: folded ? 2 : 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	for (const card of group.cards) {
 		const id = `wcard:${card.id}`, on = isOn(c, id), here = card.id === open;
 		const mark = on ? p.fg("controlFocus", "▌") : here ? p.fg("muted", "▌") : " ";
@@ -149,7 +105,7 @@ export function cardBody(c: Ctx, sheet: Sheet, card: WorkCard) {
 	sheet.add([""]);
 	sheet.add(savedCode(c, card.pinned.code, w).map((line) => ` ${line}`));
 }
-/** A request's cards page: its list, the open card and that card's conversation, as a Learning step shows them. */
+/** A request's cards page keeps its list and selected card beside Changes. */
 export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; footer: Actions } | undefined {
 	const open = openGroup(c); if (!open?.card) return undefined;
 	const { p, ctx } = c, { group, card } = open, at = group.cards.indexOf(card), before = group.cards[at - 1], after = group.cards[at + 1];
@@ -168,7 +124,7 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 		list: (into, sheet, folded) => cardColumn(into, nav, sheet, group, card.id, folded),
 		body: (left, sheet) => { sheet.add([` ${p.bold(p.fg("pageHeading", safeText(`${card.n}  ${firstLine(card.pinned.text) || card.name}`)))}`, ""]); cardBody(left, sheet, card); } };
 	const footer: Actions = { labels: ["Previous card", "Next card", "Edit file", "Back"], disabled: [...(!before ? ["Previous card"] : []), ...(!after ? ["Next card"] : [])],
-		keys: { Back: ctx.isIdle() ? "esc" : "b", "Previous card": "<", "Next card": ">", "Edit file": "enter" },
+		keys: { Back: "b", "Previous card": "<", "Next card": ">", "Edit file": "enter" },
 		act: (label) => label === "Back" ? void nav.back() : label === "Previous card" ? nav.cards(group.id, before!.id) : label === "Next card" ? nav.cards(group.id, after!.id)
 			: void c.shell.editAt(range).catch(nav.error) };
 	return { step, content, footer };

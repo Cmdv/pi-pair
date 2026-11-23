@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { call, harness, KEY } from "./fixtures/shell.ts";
 
-/** Into the conversation's card panel, then open the newest request's cards. */
-const openCards = (h: { key(data: string): boolean }) => { h.key(KEY.right); h.key(KEY.enter); };
+/** Open the request's card block in the task conversation or Changes panel. */
+const openCards = (h: { click(text: string): void }) => h.click("1 card");
 
 test("cards retain the model-read chunk through file changes/deletion, revisions and session restoration", async (t) => {
 	const h = await harness(t, { editor: true });
@@ -23,7 +23,7 @@ test("cards retain the model-read chunk through file changes/deletion, revisions
 	h.key(KEY.focus); h.key("w"); await h.pick("1  First"); openCards(h);
 	assert.match(h.text(), /Saved code[\s\S]*1 before/); assert.doesNotMatch(h.text(), /1 new source|Pair error|not a historical snapshot/);
 	h.key(KEY.esc); await h.turn(); assert.match(h.text(), /✓ 1 card · all done/, "reading a Code card finishes it");
-	h.click("1 card"); assert.match(h.text(), /Cards › Card 1[\s\S]*1 before/, "the conversation's box opens its cards");
+	h.click("1 card"); assert.match(h.text(), /Saved code[\s\S]*1 before/, "the conversation's box opens its cards");
 	assert.deepEqual(h.work().cards[original.id].code, original.code); assert.deepEqual(h.errors, []);
 });
 
@@ -78,9 +78,9 @@ test("a queued question about a card keeps its task when the user browses elsewh
 	const running = h.session.prompt("A busy request");
 	try {
 		await block.entered; openCards(h);
-		assert.match(h.text(), /Cards › Card 1[\s\S]*Task one/);
-		h.click("Back"); assert.doesNotMatch(h.text(), /Cards › Card/, "leaving a card while busy never aborts Pi");
-		assert.match(h.text(), /Choose task/);
+		assert.match(h.text(), /Task one[\s\S]*Saved code/);
+		h.click("Back"); assert.doesNotMatch(h.text(), /Saved code/, "leaving a card while busy never aborts Pi");
+		assert.match(h.text(), /Tasks/);
 		openCards(h); await h.session.prompt("Reply to the original", { streamingBehavior: "steer" });
 		h.click("Back"); h.click("Back"); h.key("p"); h.click("2  Second");
 	} finally { block.release(); await running; await h.turn(); }
@@ -100,7 +100,7 @@ test("saved chunks stay available without a live editor, including after async h
 		rmSync(join(h.cwd, "a.txt")); openCards(h); await h.turn();
 		assert.match(h.text(), /1 before/); assert.doesNotMatch(h.text(), /Pair error/);
 		h.key(KEY.esc); h.click("1 card"); await h.turn();
-		assert.match(h.text(), /Cards › Card 1[\s\S]*1 before/); assert.doesNotMatch(h.text(), /Pair error/);
+		assert.match(h.text(), /Saved code[\s\S]*1 before/); assert.doesNotMatch(h.text(), /Pair error/);
 		assert.deepEqual(h.errors, []);
 	});
 });
@@ -109,7 +109,7 @@ test("ordinary task requests cannot revise another task's card", async (t) => {
 	const h = await harness(t);
 	await h.say("First task note", [call("first-note", "pair_card", { path: "a.txt", start_line: 1, text: "Task one", kind: "explain" })]);
 	const note = Object.values(h.work().cards)[0];
-	await h.pick("Choose task"); await h.pick("2  Second");
+	await h.pick("2  Second");
 	await h.say("Try the other note", [call("wrong-task", "pair_card", { id: note.id, path: "a.txt", start_line: 1, text: "Must not replace task one" })]);
 	assert.equal(h.result("wrong-task").isError, true); assert.match(h.result("wrong-task").content[0].text, /this request's task|context|card/i);
 	assert.equal(h.record().cards[note.id].text, "Task one"); assert.deepEqual(h.errors, []);

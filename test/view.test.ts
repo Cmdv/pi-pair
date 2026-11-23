@@ -69,12 +69,12 @@ test("clicking π from another Work's task keeps the native prompt and breadcrum
 	const h = await harness(t), plan = h.plan();
 	const { value: other } = await h.edit((store) => store.createWork({ title: "Other delivery", plan: { planId: h.planId, revision: plan.revision } }));
 	await h.command(`/pair:start ${other.id}`); await h.pick("2  Second");
-	assert.match(h.nativeDock(), /Task 2/);
+	assert.match(h.nativeDock(), /Send to Second/);
 	const before = h.snapshot(), header = stripTerminalSequences(h.draw()[0]), x = header.indexOf("π"); assert.ok(x >= 0);
 	h.mouse({ type: "click", button: "left", x, y: 0 });
 	assert.match(h.nativeDock(), /Send to Pi/); h.resize(28);
 	assert.match(h.text(90), /\[π\]/); assert.doesNotMatch(h.text(90), /Pair error/);
-	h.key("h"); assert.match(h.text(), /\[Home\]/); h.key("w"); assert.match(h.nativeDock(), /Task 2/);
+	h.key("h"); assert.match(h.text(), /\[Home\]/); h.key("w"); assert.match(h.nativeDock(), /Send to Second/);
 	assert.deepEqual(h.snapshot(), before, "navigation neither selects a different execution context nor edits the preview");
 	assert.deepEqual(h.errors, []);
 });
@@ -273,7 +273,7 @@ test("review navigates files and recorded comparisons with one editor preview an
 		const palette = paletteFor(h.theme), rendered = h.draw();
 		assert.ok(rendered.some((line) => stripTerminalSequences(line).includes("▸") && line.includes(backgroundAnsi(palette.review.heading, h.theme.getColorMode()))), "the one-line description keeps the mockup's filled header with its files visible");
 		assert.ok(rendered.some((line) => /▌ ○ a.txt/.test(stripTerminalSequences(line)) && line.includes(backgroundAnsi(palette.review.focus, h.theme.getColorMode()))), "file focus uses a marker, warm fill and review-state glyph");
-		assert.match(text, /A card alongside the Changes list/, "Cards shows each card's own title, not its request title");
+		assert.match(text, /A card alongside/, "Cards shows the card's title, clipped to the side panel rather than its request title");
 		assert.match(text, /0\/3 diffs marked/); assert.match(text, /▌ ○ a.txt/);
 		assert.match(text, /Diff 1 of 2/); assert.match(text, /Source changed since/);
 		assert.doesNotMatch(text, /UNIQUE_REVIEW_AFTER|SECOND_MODEL_VERSION/);
@@ -297,9 +297,12 @@ test("review navigates files and recorded comparisons with one editor preview an
 		assert.match(h.text(), /Diff 1 of 2/); h.key(KEY.enter); await h.turn(); h.key("m"); await h.turn(); h.key("u"); await h.turn();
 		assert.match(h.text(), /▌ ○ b.ts/); assert.match(h.text(), /2\/3 diffs marked/);
 		for (const width of [38, 80, 130]) for (const rows of [12, 20, 48]) {
-			h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width)); assert.match(h.text(width), /b.ts/); outlined(width);
+			h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width)); if (width >= 80) assert.match(h.text(width), /b.ts/); else assert.match(h.text(width), /Changes/); outlined(width);
 		}
-		h.resize(48);
+		h.resize(48); h.draw(130);
+		// The side panel folds automatically at narrow widths; explicitly return to its file.
+		if (failed) h.key(KEY.esc);
+		h.click("○ b.ts");
 		if (!failed) {
 			h.key("u"); h.key(KEY.enter); await h.turn();
 			const prior = previews().at(-1); assert.equal(prior.files[0].path, "b.ts");
@@ -316,8 +319,9 @@ test("review navigates files and recorded comparisons with one editor preview an
 			h.key(KEY.toggle); assert.doesNotMatch(h.text(), /Review changes/);
 			await h.changes(); assert.match(h.text(), /2\/3 diffs marked/, "exact comparison marks survive closing the navigator within this session");
 		}
+		if (failed) { h.draw(130); h.key(KEY.esc); h.click("○ b.ts"); }
 		h.draw(130); h.key(KEY.down); h.key(KEY.enter); await h.turn();
-		assert.match(h.text(), /Cards › Card 1[\s\S]*A card alongside the Changes list/, "Down reaches Cards after the file rows");
+		assert.match(h.text(), /1\s+A card alongside the Changes list/, "Down reaches Cards after the file rows");
 		h.key(KEY.esc); await h.turn();
 		assert.ok(h.state.views.some(([method]) => method === "diff_close"));
 		assert.equal(h.state.contracts.length, requests); assert.equal(h.state.editorText, "Unsent draft"); assert.deepEqual(h.errors, []);
@@ -334,7 +338,7 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	assert.match(cache.text({ ...file, after: "replacement\n" }), /\+replacement/);
 	h.write("a.txt", before);
 	await h.say("Replace the file", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: after })]);
-	h.resize(20); await h.changes();
+	h.resize(20); await h.changes(); h.click("○ a.txt");
 	assert.match(h.text(), /Changes/); assert.doesNotMatch(h.text(), /BEFORE 0/);
 	h.key(KEY.enter); await h.turn(); const page = h.text(); assert.match(page, /BEFORE 0/); assert.match(page, /Changes/);
 	const inspect = t.mock.method(WorkspaceStore.prototype, "inspect");
@@ -344,7 +348,7 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	h.mouse({ type: "wheel", x: 110, y: 7, wheelDelta: 4 }); const scrolled = h.text();
 	assert.notEqual(scrolled, paged); assert.equal(h.text(), scrolled, "repainting retains the selected comparison's scroll");
 	h.key("\x1b[F"); assert.match(h.text(), /AFTER 2499/);
-	assert.match(h.text(), /Cards/, "Cards stays reachable beside the local reader");
+	assert.doesNotMatch(h.text(), /Notes and guidance on your code/, "an empty Cards section reserves no rows beside the local reader");
 	h.key("m"); assert.match(h.text(), /▌ ✓ a.txt/); assert.doesNotMatch(h.text(), /AFTER 2499/, "Mark reviewed closes without a second keypress");
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.some(([method]) => method === "diff_close"), false);
 	h.key("k"); assert.match(h.text(), /Here/);
@@ -353,20 +357,18 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	assert.deepEqual(h.errors, []);
 });
 
-test("inline finished rows keep their collection filter and wheel does not wrap", async (t) => {
+test("Home's finished collection keeps its own filter and wheel does not wrap", async (t) => {
 	const h = await harness(t, { seed: false });
 	await h.edit(async (storage) => { for (let i = 0; i < 40; i++) { const work = (await storage.createWork({ title: `Extra ${String(i).padStart(2, "0")}` })).value; await storage.updateWork({ workId: work.id, revision: work.revision }, { status: "finished" }); } });
-	h.key("w"); assert.match(h.text(), /Finished\s+40/);
-	h.resize(18); h.draw();
-	for (let i = 0; i < 8 && !/▌ Extra 02/.test(h.text()); i++) h.key(KEY.down);
-	assert.match(h.text(), /▌ Extra 02/, "keyboard scrolls past project and filter controls to the inline rows");
-	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); const bottom = h.text(); assert.match(bottom, /Extra 39/, "wheel reaches the final inline row");
-	h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: 1000 }); assert.equal(h.text(), bottom);
+	h.key("h"); assert.match(h.text(), /Works\s+40/); h.click("Works  40");
+	h.resize(18); h.draw(); h.key(KEY.down); assert.match(h.text(), /▌[^\n]*Extra/);
+	h.mouse({ type: "wheel", x: 60, y: 9, wheelDelta: 1000 }); const bottom = h.text(); assert.match(bottom, /Extra 00/, "wheel reaches the oldest finished Work");
+	h.mouse({ type: "wheel", x: 60, y: 9, wheelDelta: 1000 }); assert.equal(h.text(), bottom);
 	h.key("f"); for (const ch of "extra 17 work") h.key(ch); h.key(KEY.enter);
-	assert.match(h.text(), /Extra 17/); assert.match(h.text(), /Finished\s+1/); assert.doesNotMatch(h.text(), /Extra 16|Extra 18/);
-	h.key(KEY.esc); h.mouse({ type: "wheel", x: 60, y: 7, wheelDelta: -1000 }); assert.match(h.text(), /Open\s+0/);
-	h.resize(48); assert.match(h.text(), /Finished\s+40/); h.key("h");
-	assert.match(h.text(), /Plans & Work/); assert.match(h.text(), /Works\s+40/); assert.deepEqual(h.errors, []);
+	assert.match(h.text(), /Extra 17/); assert.match(h.text(), /1 items/); assert.doesNotMatch(h.text(), /Extra 16|Extra 18/);
+	h.key(KEY.esc); assert.match(h.text(), /40 items/); h.key(KEY.esc); assert.match(h.text(), /\[Home\]/); assert.match(h.text(), /Works\s+40/);
+	h.click("Works  40"); assert.match(h.text(), /40 items/); assert.doesNotMatch(h.text(), /filter: extra 17/);
+	assert.deepEqual(h.errors, []);
 });
 
 test("a different subject uses a fresh session only by choice; returning restores saved dialogue", async (t) => {
@@ -446,7 +448,7 @@ test("one Answer walks a task's questions: each pick is kept at once and stays e
 	assert.equal(h.state.contracts.length, 0, "the last answer waits for Submit answers");
 	h.state.script = [[]]; h.click("Submit answers", true); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
 	assert.match(h.state.contracts[0], /Answered 2 questions\n\nQ\d Which colour\?\n→ Red\n\nQ\d Which size\?\n→ Large/);
-	h.key("]"); assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /Review outline and brief, then Accept/);
+	assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /Review outline and brief, then Accept/);
 	assert.doesNotMatch(h.text(), /Question Q\d|Answer question|Questions & answers|not sent/);
 	h.click("Review saved answers"); assert.match(h.text(), /All submitted/);
 	h.click("✓ Q2"); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "sent answer changed");

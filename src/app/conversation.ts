@@ -21,7 +21,7 @@ export function savedHome(value: unknown): Home {
 	if (!value || typeof value !== "object") return TALK;
 	const home = value as Home;
 	return typeof home.key === "string" && /^(talk|plan|work|learn|route|task:[0-9]+)$/.test(home.key) && typeof home.label === "string"
-		&& ["talk", "plan", "work", "learn", "task"].includes(home.place) ? { key: home.key, label: home.label, place: home.place } : TALK;
+		&& ["talk", "plan", "work", "learn", "task", "tasks"].includes(home.place) ? { key: home.key, label: home.label, place: home.place } : TALK;
 }
 /** Display provenance only. Never restore a Run, planning step, approval or source-read authority. */
 const displayScope = (value: unknown): Scope | undefined => {

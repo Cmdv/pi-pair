@@ -41,7 +41,7 @@ test("model questions open without ?, accept keys from the composer and preserve
 });
 
 test("automatic questions wait for an existing modal instead of replacing it", async (t) => {
-	const h = await harness(t); h.key("k");
+	const h = await harness(t); h.key(KEY.focus); h.key("k"); assert.match(h.text(), /Everywhere/);
 	h.state.script = [question]; const running = h.session.prompt("Ask while I read the keys");
 	try {
 		await until(() => h.nativeDock().includes("? questions"));
@@ -54,18 +54,18 @@ test("automatic questions wait for an existing modal instead of replacing it", a
 
 test("Work and Learning task prompts name their destination and save input/replies in that task", async (t) => {
 	const h = await harness(t);
-	assert.match(h.nativeDock(), /Send to Task 1/);
+	assert.match(h.nativeDock(), /Send to First/);
 	await h.say("A Work task message", [{ type: "text", text: "Its Work reply" }]);
-	await h.setSettings({ learning: "lesson" }); h.key("l");
-	assert.match(h.nativeDock(), /Send to Task 1/); assert.doesNotMatch(h.nativeDock(), /Send to Pi/);
+	await h.setSettings({ learning: "lesson" }); h.click("1  First");
+	assert.match(h.nativeDock(), /Send to First/); assert.doesNotMatch(h.nativeDock(), /Send to Pi/);
 	h.key("i"); await h.say("A Learning task message", [{ type: "text", text: "Its Learning reply" }]);
 	assert.match(h.text(), /A Work task message[\s\S]*Its Work reply[\s\S]*A Learning task message[\s\S]*Its Learning reply/);
 	for (const [text, channel] of [["A Work task message", "work"], ["Its Work reply", "work"], ["A Learning task message", "learn"], ["Its Learning reply", "learn"]]) {
 		const entry = h.work().history!.find((entry) => entry.text === text)!;
 		assert.equal(entry.task, "1"); assert.equal(entry.channel, channel);
 	}
-	h.key(KEY.esc); h.key(KEY.esc); await h.pick("2  Second"); await h.pick("Skip ahead to this task");
-	assert.match(h.nativeDock(), /Send to Task 2/, h.text()); assert.doesNotMatch(h.text(), /A Learning task message|Its Learning reply/);
+	h.key(KEY.esc); h.key(KEY.esc); h.key("w"); await h.pick("2  Second");
+	assert.match(h.nativeDock(), /Send to Second/, h.text()); assert.doesNotMatch(h.text(), /A Learning task message|Its Learning reply/);
 	await h.say("Only task two", [{ type: "text", text: "Second task reply" }]);
 	assert.equal(h.work().history!.find((entry) => entry.text === "Only task two")!.task, "2");
 	assert.deepEqual(h.errors, []);
@@ -75,9 +75,9 @@ test("an unanswered permission prompt leaves a neutral question in its Work task
 	const h = await harness(t, { permissionConfig: { permission: { "*": "allow", bash: "ask" }, yoloMode: false, reviewEdits: false, promptTimeoutMs: 300 } });
 	await h.say("Inspect this task", [call("unanswered", "bash", { command: "printf hello" })], []);
 	assert.equal(h.result("unanswered").isError, true);
-	for (const width of [38, 130]) { const text = h.text(width); assert.match(text, /stopped/); assert.match(text, /prompt to continue/); }
-	assert.match(h.text(), /Nobody answered the permission prompt/); assert.doesNotMatch(h.text(), /You cancelled|You asked to stop|What would you like to do next/);
-	await h.pick("Choose task"); await h.pick("2  Second");
+	for (const width of [38, 130]) { const text = h.text(width).split("\n").map((row) => row.includes("┆") ? row.split("┆")[1] : row).join(" ").replace(/▐/g, "").replace(/\s+/g, " "); assert.match(text, /stopped/); assert.match(text, /prompt to continue/); }
+	assert.match(h.text(130).split("\n").map((row) => row.split("┆")[1]).join(" ").replace(/▐/g, "").replace(/\s+/g, " "), /Nobody answered the permission prompt/); assert.doesNotMatch(h.text(), /You cancelled|You asked to stop|What would you like to do next/);
+	await h.pick("2  Second");
 	assert.doesNotMatch(h.text(), /Nobody answered|What would you like/);
 	await h.say("Run the failing check", [call("failing", "read", { path: "missing.txt" })], [{ type: "text", text: "That file is missing; carrying on." }]);
 	assert.equal(h.result("failing").isError, true);

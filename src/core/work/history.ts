@@ -18,7 +18,7 @@ export const changeLabel = ({ tool, path }: ChatChange) => `${tool === "edit" ? 
 export const historyEntrySchema = Type.Object({
 	id: Type.String({ minLength: 1 }),
 	time: Type.Number({ minimum: 0 }),
-	channel: Type.Union([Type.Literal("work"), Type.Literal("learn")]),
+	channel: Type.Union([Type.Literal("work"), Type.Literal("learn"), Type.Literal("route")]),
 	task: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
 	/** The Work card (in the Work's cards) this entry left or is about. */
 	workCard: Type.Optional(Type.String({ minLength: 1 })),

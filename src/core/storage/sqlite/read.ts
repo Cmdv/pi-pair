@@ -28,7 +28,7 @@ function page<T>(rows: { ordinal: unknown; value: T }[], limit: number): Page<T>
 
 /** Delivery order, not timestamp order. Cursors are exclusive Work-local ordinals. */
 export function historyPage(db: DatabaseSync, owner: Owner, channel: ScopedHistory["channel"], options: PageOptions): Page<ScopedHistory> {
-	if (channel !== "work" && channel !== "learn") throw new RangeError("Invalid history channel.");
+	if (channel !== "work" && channel !== "learn" && channel !== "route") throw new RangeError("Invalid history channel.");
 	const { after, limit } = pageBounds(options);
 	const statement = db.prepare(`SELECT id, ordinal, data_json FROM history
 		WHERE ${options.projectId === undefined ? "" : "project_id = ? AND "}work_id = ? AND context_id = ? AND channel = ? AND ordinal > ? ORDER BY ordinal LIMIT ?`);

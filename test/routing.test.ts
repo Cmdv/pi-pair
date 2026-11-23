@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { homeOf, pageKey, Queue, sendsTo, TALK, unreadPlace, type At } from "../src/app/requests/routing.ts";
+import { homeOf, pageKey, Queue, sendsTo, TALK, unreadKey, unreadPlace, type At } from "../src/app/requests/routing.ts";
 import { Conversation, ROUTE } from "../src/app/conversation.ts";
 
 const at: At = { place: "task", task: { id: "4", name: "Check questions" }, subject: { title: "Learning", onPlan: true, kind: "plan" } };
 test("a message's home is fixed from its page; lists, Options and Chat belong to Talk, not the selected task", () => {
 	assert.deepEqual(homeOf(at), { key: "task:4", label: "Task 4 · Check questions", place: "task" });
 	for (const place of ["home", "options", "talk"] as const) assert.equal(homeOf({ ...at, place }), TALK);
-	for (const place of ["plan", "work", "learn"] as const) assert.equal(homeOf({ ...at, place, listing: true }), TALK);
 	const card = homeOf({ ...at, place: "work", card: { id: "c1", label: "Card 1 · Why" }, subject: { ...at.subject!, kind: "work" } });
 	assert.deepEqual([card.key, card.label, card.card], ["work", "Ask about Card 1 · Why", "c1"], "a card's question goes to the Work, tagged with its card");
 	for (const place of ["plan", "task"] as const) assert.equal(homeOf({ ...at, place, subject: { ...at.subject!, kind: "work" } }), TALK, "attached plans are read only");
@@ -27,6 +26,13 @@ test("captured homes include Work/context identity and previews cannot borrow im
 	const a = homeOf({ place: "learn", subject, contextId: "context-A" });
 	assert.deepEqual(a, { key: "learn", label: "Learning · Same title", place: "learn", subject: "work-A", contextId: "context-A" });
 	assert.equal(homeOf({ place: "learn", subject: { ...subject, id: "work-B" }, contextId: "context-B", preview: true }), TALK);
+	assert.deepEqual(homeOf({ place: "tasks", subject, contextId: "context-A" }), { key: "work", label: "Task-list changes", place: "tasks", subject: "work-A", contextId: "context-A" });
+	assert.equal(pageKey("tasks"), "work");
+	assert.deepEqual(homeOf({ place: "work", subject, contextId: "context-A", setup: true }), { key: "route", label: "Learning setup", place: "work", subject: "work-A", contextId: "context-A" });
+	const setup = homeOf({ place: "work", subject, contextId: "context-A", setup: true });
+	assert.equal(unreadKey(setup), unreadKey({ ...setup, contextId: "context-B" }), "Setup chat remains one thread across tasks");
+	assert.notEqual(unreadKey(setup), unreadKey({ ...setup, subject: "work-B" }), "another Work never acknowledges this Setup reply");
+	assert.notEqual(unreadKey(a), unreadKey({ ...a, contextId: "context-B" }), "task chat remains context-scoped");
 	assert.equal(homeOf({ place: "learn", subject: { ...subject, open: false }, contextId: "context-A" }).key, "learn", "finished Work retains its learning conversation");
 	const queue = new Queue(); queue.push({ home: a, label: "A only", run() {} });
 	assert.deepEqual(queue.next()!.home, a);

@@ -23,7 +23,7 @@ for (const driver of ["user", "model"] as const) test(`Guided walkthrough under 
 });
 for (const driver of ["user", "model"] as const) test(`checked ${driver} begins explicitly, captures an ungraded probe and saves a code-free path`, async (t) => {
 	const e = await learning(t, { driver, linked: false }), { h } = e;
-	h.state.script = [[call("probe", "pair_ask", { purpose: "probe", questions: [probe] })], plan(h.cwd, e.id), teach, []]; h.click("Start learning", true);
+	h.state.script = [[call("probe", "pair_ask", { purpose: "probe", questions: [probe] })], plan(h.cwd, e.id, e.task), teach, []]; h.click("Start learning", true);
 	await until(() => h.text().includes("? questions")); assert.equal(e.path(), undefined); assert.deepEqual(reasoningFor(e.work()), []);
 	h.key("?"); assert.doesNotMatch(h.text(), /recommended|KEY_|Correct\./); h.click(probe.options[0], true); h.click("Submit answers", true);
 	await until(() => !!e.step()?.cards && !h.session.isStreaming); await h.turn();
@@ -34,7 +34,7 @@ for (const driver of ["user", "model"] as const) test(`checked ${driver} begins 
 });
 test("skipped probes provide no evidence and are not silently reopened; recommendations are refused", async (t) => {
 	const e = await learning(t, { linked: false }), { h } = e;
-	h.state.script = [[call("skip", "pair_ask", { purpose: "probe", questions: [probe] })], plan(h.cwd, e.id), []]; h.click("Start learning", true);
+	h.state.script = [[call("skip", "pair_ask", { purpose: "probe", questions: [probe] })], plan(h.cwd, e.id, e.task), []]; h.click("Start learning", true);
 	await until(() => h.text().includes("? questions")); h.key("?"); h.key(KEY.esc); await h.turn();
 	assert.equal(e.path(), undefined); assert.ok(h.result("plan")?.isError); assert.equal(Object.keys(e.record().evidence).length, 0); assert.doesNotMatch(h.text(), /\? questions/);
 	await h.say("Do not recommend a probe answer", [call("leading", "pair_ask", { purpose: "probe", questions: [{ ...probe, recommended: 0 }] })], []); assert.ok(h.result("leading")?.isError); assert.deepEqual(h.errors, []);
@@ -62,7 +62,7 @@ test("accepted delivery and a closed Plan retain learning without reviving an ol
 	const e = await learning(t, { driver: "model" }), { h } = e; await prepare(e); const saved = structuredClone(e.path());
 	await h.edit(async (s) => { await s.setWorkTaskDone({ workId: e.id, revision: e.record().revision }, "1", true); await s.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true); await s.updateWork({ workId: e.id, revision: e.record().revision }, { status: "finished" }); });
 	await h.say("Explain the unfinished learning step", [{ type: "text", text: "The accepted artifact does not answer your prediction." }]); assert.ok(h.state.tools.at(-1)!.includes("pair_lesson")); assert.deepEqual(e.path(), saved);
-	h.key("w"); await h.say("Do not implement a closed Plan task", [call("late-write", "write", { path: "a.txt", content: "no\n" })], []); assert.equal(h.read("a.txt"), "before\n"); h.key("l");
+	h.key("w"); await h.say("Do not implement a closed Plan task", [call("late-write", "write", { path: "a.txt", content: "no\n" })], []); assert.equal(h.read("a.txt"), "before\n"); h.click("1  First");
 	const turns = h.state.contracts.length; await open(h, e.id); assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, turns);
 	await h.say("Resume from the saved question, not onboarding"); assert.match(h.state.contracts.at(-1)!, /KEY_|Predict assignment/); assert.deepEqual(e.path(), saved); assert.deepEqual(h.errors, []);
 });

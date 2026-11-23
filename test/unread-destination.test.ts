@@ -46,7 +46,7 @@ test("deleted destinations are no longer pending; a foreign preview cannot consu
 	assert.equal(atQuestion({ ...local, previewProject: { projectId: "other", entryId: h.planId, kind: "plan" } }, target, target), false);
 });
 
-test("opening a different Work or an overview cannot consume the owner's unread reply", async (t) => {
+test("another Work cannot consume the owner's unread reply; the chosen task conversation can", async (t) => {
 	const h = await harness(t);
 	const other = (await h.edit((storage) => storage.createWork({ title: "Unrelated destination", intent: "Read only" }))).value;
 	const gate = h.block("release", [{ type: "text", text: "OWNER_UNREAD_REPLY" }]);
@@ -57,8 +57,7 @@ test("opening a different Work or an overview cannot consume the owner's unread 
 	await h.command(`/pair:start ${other.id}`);
 	assert.doesNotMatch(h.text(), /OWNER_UNREAD_REPLY/); assert.ok(notice(true), "another Work must not acknowledge this reply");
 	await h.command(`/pair:start ${h.workId}`);
-	assert.ok(notice(true), "the task overview has not shown the conversation either");
-	await h.pick("1  First"); assert.match(h.text(), /OWNER_UNREAD_REPLY/);
+	assert.match(h.text(), /OWNER_UNREAD_REPLY/, "returning opens the remembered task conversation directly");
 	assert.equal(notice(true), false, "showing the actual conversation acknowledges its reply");
 
 	// Reads and a blank assistant turn are not a reply; a tool-only handback still is.
@@ -76,7 +75,7 @@ test("opening a different Work or an overview cannot consume the owner's unread 
 	assert.deepEqual(h.errors, []);
 
 	const p = await harness(t, { place: "plan", approved: [] });
-	const planNotice = (selected: boolean) => p.draw()[0].includes(painter(p.theme, true).notice(selected ? "[Plans]" : " Plans "));
+	const planNotice = (selected: boolean) => p.draw()[0].includes(painter(p.theme, true).notice(selected ? "[Plan]" : " Plan "));
 	const planGate = p.block("release", [{ type: "text", text: "PLAN_UNREAD_REPLY" }]); p.state.script = [planGate.step];
 	const planning = p.session.prompt("Discuss the whole Plan"); await planGate.entered;
 	p.key("h"); planGate.release(); await planning; await p.turn(); assert.ok(planNotice(false));
@@ -86,22 +85,21 @@ test("opening a different Work or an overview cannot consume the owner's unread 
 	await p.pick("1  First"); const askGate = p.block("release", [{ type: "text", text: "PLAN_TASK_ACTION_REPLY" }]); p.state.script = [askGate.step];
 	const taskReply = p.session.prompt("Explain this task"); await askGate.entered;
 	p.click("Back"); p.key("h"); askGate.release(); await taskReply; await p.turn(); assert.ok(planNotice(false));
-	p.key("p"); assert.ok(planNotice(true), "the Plan overview does not show this task's thread");
-	await p.pick("1  First"); assert.match(p.text(), /PLAN_TASK_ACTION_REPLY/); assert.equal(planNotice(true), false);
+	p.key("p"); assert.match(p.text(), /PLAN_TASK_ACTION_REPLY/, "the remembered selected task is included in the right Plan chat"); assert.equal(planNotice(true), false);
 	assert.deepEqual(p.errors, []);
 });
 
-test("a folded Learning conversation and another card leave its reply unread", async (t) => {
+test("a folded step chat leaves replies unread; opening it on any card acknowledges the step's thread", async (t) => {
 	const e = await learning(t); await prepare(e); e.go("Open step"); const h = e.h;
 	const gate = h.block("release", [{ type: "text", text: "CARD_UNREAD_REPLY" }]);
 	h.state.script = [gate.step]; const running = h.session.prompt("Explain this card"); await gate.entered;
-	h.key("]"); assert.doesNotMatch(h.text(), /Conversation\s+\]/);
+	h.key("]"); assert.doesNotMatch(h.text(), /Step chat/);
 	gate.release(); await running; await h.turn();
 	const notice = () => h.draw()[0].includes(painter(h.theme, true).notice("[Work]"));
 	assert.doesNotMatch(h.text(), /CARD_UNREAD_REPLY/); assert.ok(notice(), "a folded conversation is not seen");
 	h.key(">"); h.key("]");
-	assert.doesNotMatch(h.text(), /CARD_UNREAD_REPLY/); assert.ok(notice(), "the other card's open conversation cannot clear this one");
-	h.key("<"); assert.match(h.text(), /CARD_UNREAD_REPLY/); assert.equal(notice(), false);
+	assert.match(h.text(), /CARD_UNREAD_REPLY/); assert.equal(notice(), false, "cards share one step chat and unread identity");
+	h.key("<"); assert.match(h.text(), /CARD_UNREAD_REPLY/);
 
 	h.key(KEY.esc); const shared = h.block("release", [{ type: "text", text: "SHARED_LEARNING_REPLY" }]); h.state.script = [shared.step];
 	const discussing = h.session.prompt("Discuss the whole path"); await shared.entered;
@@ -110,7 +108,7 @@ test("a folded Learning conversation and another card leave its reply unread", a
 	assert.match(h.text(), /SHARED_LEARNING_REPLY/); assert.equal(notice(), false, "Work has shown the same Learning conversation");
 
 	// Reproduce thiserror: answer a question, then auto-teach using an ownerless action home and no chat prose.
-	h.key("l"); e.answer();
+	e.answer();
 	const teaching = h.block("release", [call("auto-teach", "pair_lesson", { action: "teach", cards: [{ title: "Repair", body: "Explain the next binding prediction." }] })]);
 	h.state.script = [teaching.step, [call("auto-question", "pair_lesson", { action: "question", question: draft })]];
 	h.click(e.step().check!.options.find((option) => option.id === e.step().check!.correct)!.text); await teaching.entered;

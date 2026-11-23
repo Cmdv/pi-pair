@@ -52,16 +52,9 @@ export function move(s: State, dir: "up" | "down" | "left" | "right", linear = f
 	s.reveal = true;
 	const items = s.navRects.filter((r) => r.region === "page" && r.w > 0 && !r.mouseOnly), cur = items.find((r) => r.id === s.sel[s.place]) ?? items[0];
 	if (!cur) return;
-	const gridPrefix = s.place === "plan" && !s.listing.plan && cur.id.startsWith("task:") ? "task:"
-		: s.place === "work" && !s.listing.work && !s.workTask && cur.id.startsWith("work-task:") ? "work-task:" : undefined;
-	if (gridPrefix) {
-		// Plan and Work task overviews use the same aligned card rows. Read this frame's projected
-		// rects so scroll and reflow cannot leave us in an old column or another panel.
-		const grid = items.filter((r) => r.id.startsWith(gridPrefix) && r.lane === cur.lane && r.scroll === cur.scroll);
-		const row = grid.filter((r) => r.y === cur.y).sort((a, b) => a.x - b.x);
-		const at = row.indexOf(cur), rows = [...new Set(grid.map((r) => r.y))].sort((a, b) => a - b);
-		const next = dir === "left" || dir === "right" ? row[at + (dir === "left" ? -1 : 1)]
-			: grid.find((r) => r.y === rows[rows.indexOf(cur.y) + (dir === "up" ? -1 : 1)] && r.x === cur.x);
+	if (/^(ptask:|work-task:|work-setup$)/.test(cur.id) && (dir === "up" || dir === "down")) {
+		const tasks = items.filter((r) => /^(ptask:|work-task:|work-setup$)/.test(r.id) && r.scroll === cur.scroll);
+		const next = tasks[Math.max(0, Math.min(tasks.length - 1, tasks.indexOf(cur) + (dir === "up" ? -1 : 1)))];
 		if (next) s.sel[s.place] = next.id;
 		return;
 	}

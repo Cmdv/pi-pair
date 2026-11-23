@@ -35,8 +35,8 @@ test("used Plan model reorder needs an explicit Plan-level request, never task d
 	h.click("1  First");
 	await h.say("Reorder tasks now", [call("task-request", "pair_plan_reorder", { order: ["2", "1"] })], []);
 	assert.equal(h.result("task-request")?.isError, true); assert.deepEqual(h.plan().tasks, before.plans[h.planId].tasks); assert.deepEqual(h.snapshot().works, before.works);
-	h.key(KEY.esc);
-	await h.say("Reorder tasks so the second precedes the first", [call("plan-move", "pair_plan_reorder", { order: ["2", "1"] })], []);
+	h.click("Reorder with Pair…", true); h.state.script = [[call("plan-move", "pair_plan_reorder", { order: ["2", "1"] })], []];
+	h.key("Reorder tasks so the second precedes the first"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("plan-move")?.isError, false, textOf(h.result("plan-move") ?? { content: "No result" })); assert.deepEqual(ids(h), ["2", "1"]);
 	assert.deepEqual(h.snapshot().works, before.works);
 	for (const task of h.plan().tasks) assert.deepEqual(task, before.plans[h.planId].tasks.find((old) => old.id === task.id));
@@ -77,11 +77,11 @@ test("Work follows moved order, warns before deliberate skip-ahead, and never co
 	assert.deepEqual(ids(h), ["2", "1"]); assert.deepEqual(h.snapshot().works, before.works);
 	const page = h.text(); assert.ok(page.indexOf("2  Second") < page.indexOf("1  First"), page);
 	await h.pick("1  First");
-	const calls = h.state.contracts.length; h.click("Start task", true);
+	const calls = h.state.contracts.length; await h.pick("Start task", true);
 	assert.match(h.text(), /Start task 1 out of order/); assert.match(h.text(), /2 · Second/);
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.contracts.length, calls);
 	assert.ok(!h.record().completedTasks?.includes("2"));
-	h.state.script = [[]]; h.click("Start task", true); h.click("Start out of order"); await h.turn();
+	h.state.script = [[]]; await h.pick("Start task", true); await h.pick("Start out of order");
 	assert.equal(h.state.contracts.length, calls + 1);
 	assert.ok(!h.record().completedTasks?.includes("2"));
 	assert.ok(!h.work().progress["2"]?.started);

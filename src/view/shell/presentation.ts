@@ -19,7 +19,8 @@ export const isPresentation = (shell: Shell): boolean => !!(shell as PresentedSh
 export const presentedRecord = (shell: Shell, cwd: string, id: string) => (shell as PresentedShell)[PRESENTATION_RECORD]?.work ?? store.workRecord(cwd, id);
 export const presentedPlan = (shell: Shell, cwd: string, id: string) => (shell as PresentedShell)[PRESENTATION_RECORD]?.plan ?? (isPresentation(shell) ? undefined : store.planRecord(cwd, id));
 
-/** Only expose saved display data; no live messages, runs, source watching or mutations. */
+/** Expose saved data, plus live display data only for Pi's unchanged current context.
+ * Only that context may observe changed files; this facade never selects a context or exposes execution methods. */
 export function presentWork(c: Ctx): Ctx {
 	const route = c.s.routes?.work, cwd = c.ctx.cwd;
 	if (!route) throw new Error("Choose a Work first.");
@@ -36,13 +37,18 @@ export function presentWork(c: Ctx): Ctx {
 	if (!context) context = { id: `preview:${selected}`, binding: saved.planId ? { kind: "plan-task", planId: saved.planId, taskId: selected! } : { kind: "work-task", taskId: selected! }, participates: false, progress: "idle", targets: [] } satisfies LocalContext;
 	const record = { ...saved, selectedContextId: context.id, contexts: saved.contexts[context.id] ? saved.contexts : { ...saved.contexts, [context.id]: context } };
 	const work = projectWork(record, context.id, savedPlan);
-	const task = plan.tasks.find((item) => item.id === work.selection);
-	const page = (_cwd: string, key: string): Said[] => key === "work" || key === "learn" ? savedWorkChat(work, key) : [];
+	const task = plan.tasks.find((item) => item.id === work.selection), owner = actualShell(c.shell);
+	const current = !otherProject && owner.subject === entry.id && saved.selectedContextId === route.contextId
+		&& context.id === route.contextId && work.selection === owner.selection;
+	const page = (_cwd: string, key: string): Said[] => key === "work" || key === "learn" || key === "route"
+		? current ? owner.page(cwd, key) : savedWorkChat(work, key) : [];
 	const values: Record<PropertyKey, unknown> = {
 		[PRESENTATION_OWNER]: actualShell(c.shell), [PRESENTATION_RECORD]: { work: record, plan: savedPlan }, subject: entry.id, selection: work.selection,
 		entry: () => entry, work: () => work, load: () => plan, settings: () => work.settings, selectedTask: () => task,
-		page, readCards: () => foreignWork(c) ? store.projectReadCards(cwd, c.s.previewProject!.projectId, entry.id) : store.readCards(cwd, entry.id), markRead: () => {}, reviewBatches: () => actualShell(c.shell).reviewBatches(cwd, entry.id, context.id, otherProject),
-		label: (_cwd: string, row = task, next = false) => taskLabel(record, row, otherProject ? undefined : actualShell(c.shell).runs, next), lessonOpen: () => !eligibility(record, context, savedPlan, "teach"), editedSince: () => undefined, unwatch: () => {},
+		page, readCards: () => foreignWork(c) ? store.projectReadCards(cwd, c.s.previewProject!.projectId, entry.id) : actualShell(c.shell).subject === entry.id ? actualShell(c.shell).readCards(cwd) : store.readCards(cwd, entry.id), markRead: () => {}, reviewBatches: () => actualShell(c.shell).reviewBatches(cwd, entry.id, context.id, otherProject),
+		label: (_cwd: string, row = task, next = false) => taskLabel(record, row, otherProject ? undefined : actualShell(c.shell).runs, next), lessonOpen: () => !eligibility(record, context, savedPlan, "teach"),
+		editedSince: (_cwd: string, against: Record<string, string | null>) => current ? owner.editedSince(cwd, against) : undefined,
+		unwatch: () => { if (current) owner.unwatch(); },
 		editAt: async (range: Range) => {
 			if (otherProject) {
 				if (!c.switchForeignWork) throw new Error("Switch to this project before opening its files in the editor.");
@@ -50,7 +56,8 @@ export function presentWork(c: Ctx): Ctx {
 			}
 			await actualShell(c.shell).editAt(range);
 		},
-		runs: { serving: undefined, pending: [] }, queue: { length: 0, items: [], for: () => [] },
+		runs: current ? { serving: owner.runs.serving, pending: owner.runs.pending } : { serving: undefined, pending: [] },
+		queue: current ? { length: owner.queue.length, items: owner.queue.items, for: owner.queue.for.bind(owner.queue) } : { length: 0, items: [], for: () => [] },
 	};
 	const shell = new Proxy(c.shell, {
 		get(_target, property) {

@@ -46,9 +46,6 @@ export type State = {
 	/** Presentation scope only; absent means the current project. */
 	projectScope?: string;
 	previewProject?: { projectId: string; entryId: string; kind: "plan" | "work"; taskId?: string };
-	planFilter?: "all" | "open" | "closed";
-	workFilter?: "all" | "open" | "finished";
-	workLearningFilter?: "all" | "on" | "off";
 	place: Place; task?: string; workTask?: true; browseTask?: { workId: string; id: string }; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
 	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; scrollbars: Record<string, Scrollbar>; filters: Partial<Record<Place, Filter>>;
 	/** Chat message focus is separate from the last selected task/footer control. */
@@ -70,8 +67,6 @@ export type State = {
 	/** Each panel's last place (`place|lane|scroll` → rect id): arrows moving back into a panel return there. */ panelSel?: Record<string, string>;
 	/** Each index page's last choice within a logical filter row. */ rowSel?: Partial<Record<Place, Record<string, string>>>;
 	/** A Plan task's list of the Plan's tasks folded to a rail of numbers ([), until Pair is left or reloaded. */ foldTasks?: boolean;
-	/** Where a card's conversation was scrolled when it folded on a screen too narrow for card and conversation side by side. */ talkScroll?: { card: string; top?: number; end?: number };
-	/** The newest message of each card's conversation the user has seen open; a newer reply marks the folded conversation. */ seenTalk?: Record<string, number>;
 	/** Where each Learning card was scrolled to, at the width it was read; another width starts at the top. */ cardScroll?: Record<string, { top: number; w: number }>;
 	/** This frame's selectable parts (each lane, or only the open dialog's text), exposed to Pi's native mouse selection. */
 	textAreas?: TextArea[];
@@ -88,7 +83,11 @@ export type State = {
 	/** Learning's open step and card for a task; presentation intent only. */ lesson?: { task?: string; step?: string; card?: string };
 	/** An answer being saved, separate from card navigation; never a reusable authority grant. */ lessonSubmission?: { question: string; choice: string };
 	modal?: Modal; modalSel: number;
-	listing: Partial<Record<Place, boolean>>; came?: Place; unread: Set<string>;
+	/** Presentation-only position, retained independently for the chosen Plan and Work. */
+	bookmarks?: Record<string, { place: Place; task?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "learnChat" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
+	listFocus?: boolean;
+	note?: string;
+	came?: Place; unread: Set<string>;
 	/** Captured reply destinations for a return cue; presentation only, never request authority. */
 	replyHomes: Map<string, Home>; openReply?: Home; legend: [string, string][];
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
@@ -96,7 +95,7 @@ export type State = {
 };
 export type Ctx = { openDropdown?: string; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type Nav = {
-	go(place: Place): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
+	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
@@ -110,31 +109,38 @@ export type Nav = {
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" | "projects" }> => modal?.kind === "list" || modal?.kind === "rules" || modal?.kind === "projects";
 /** Pair's top-level places: name, key and, where it differs from the name, the tab's text. Pi's own chat is the π tab, typed with
  * ⌥P on a Mac; Alt+P works too, since p opens Plans and i writes in Pi's prompt. */
-export const PLACES: [Place, string, string, string?][] = [["home", "Home", "h"], ["plan", "Plans", "p"], ["work", "Work", "w"], ["talk", "Pi", "π", "π"]];
+export const PLACES: [Place, string, string, string?][] = [["home", "Home", "h"], ["plan", "Plan", "p"], ["work", "Work", "w"], ["talk", "π", "π"]];
 /** How to type the π tab's key here, for the Keys list. */
 export const PI_KEY = process.platform === "darwin" ? "π (⌥P)" : "Alt+P";
-export const PARENT: Partial<Record<Place, Place>> = { task: "plan", learn: "work" };
+export const PARENT: Partial<Record<Place, Place>> = { task: "plan", learn: "work", tasks: "work" };
 export const filterOf = (s: State) => s.filters[s.place] ??= { query: "", typing: false };
 export const isOn = (c: Ctx, id: string) => c.s.modal?.kind === "options" ? c.s.sel.options === id : !c.s.modal && !c.s.chatFocus && c.s.sel[c.s.place] === id;
-export const routeOf = (c: Pick<Ctx, "s">) => c.s.place === "plan" || c.s.place === "task" ? c.s.routes?.plan : ["work", "learn"].includes(c.s.place) ? c.s.routes?.work : undefined;
+export const routeOf = (c: Pick<Ctx, "s">) => c.s.place === "plan" || c.s.place === "task" ? c.s.routes?.plan : ["work", "learn", "tasks"].includes(c.s.place) ? c.s.routes?.work : undefined;
 export const foreignWork = (c: Pick<Ctx, "s">) => c.s.previewProject?.kind === "work" && (c.s.place === "work" || c.s.place === "learn");
 /** Saved presentation only; never use this snapshot for request authority. */
 export const viewSnapshot = (c: Pick<Ctx, "s" | "ctx">) => foreignWork(c) ? projectPresentation(c.ctx.cwd, c.s.previewProject!.projectId) : snapshot(c.ctx.cwd);
 export const subjectOf = (c: Pick<Ctx, "s" | "ctx" | "shell">) => {
 	const route = routeOf(c);
-	if (foreignWork(c)) return projectEntries(c.ctx.cwd, c.s.previewProject!.projectId).find((item) => item.kind === "work" && item.id === c.s.previewProject!.entryId);
+	if (c.s.previewProject) return projectEntries(c.ctx.cwd, c.s.previewProject.projectId).find((item) => item.kind === c.s.previewProject!.kind && item.id === c.s.previewProject!.entryId);
 	return route ? entryOf(c.ctx.cwd, route.kind === "plan" ? route.planId : route.workId) : c.shell.entry(c.ctx.cwd);
 };
-export const ownsView = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const item = subjectOf(c), route = routeOf(c), shell = actualShell(c.shell); return !foreignWork(c) && !!item && item.id === shell.subject && !c.s.browseTask && (route?.kind !== "work" || snapshot(c.ctx.cwd)?.works[item.id]?.selectedContextId === route.contextId); };
+export const ownsView = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const item = subjectOf(c), route = routeOf(c), shell = actualShell(c.shell); return !foreignWork(c) && !!item && item.id === shell.subject && (route?.kind !== "work" || !c.s.browseTask) && (route?.kind !== "work" || snapshot(c.ctx.cwd)?.works[item.id]?.selectedContextId === route.contextId); };
 export const planOf = (c: Ctx) => { const item = subjectOf(c); if (!item?.planId) throw new Error("Choose an existing Plan."); return loadPlan(c.ctx.cwd, item.planId); };
 export const readOnlyPlan = (c: Ctx) => { const item = subjectOf(c); return !ownsView(c) || item?.kind !== "plan" || !item.open; };
 export const fits = (place: Place, item: Entry) => place === "plan" ? item.kind === "plan" : place === "work" ? item.kind === "work" : place === "learn" ? item.kind === "work" : false;
-export const showsItem = (c: Ctx, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(place, item) && !c.s.listing[place]; };
+export const showsItem = (c: Ctx, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(PARENT[place] ?? place, item); };
+/** A tab is available only when it has a chosen item or the specified linked-item fallback. */
+export function tabAvailable(c: Pick<Ctx, "s" | "ctx" | "shell">, place: Place): boolean {
+	const state = snapshot(c.ctx.cwd), routes = c.s.routes;
+	if (place === "plan") return !!(routes?.plan && (state?.plans[routes.plan.planId] || c.s.bookmarks?.[routes.plan.planId]?.previewProject) || routes?.work && state?.works[routes.work.workId]?.planId);
+	if (place === "work") return !!(routes?.work && (state?.works[routes.work.workId] || c.s.bookmarks?.[routes.work.workId]?.previewProject || c.s.previewProject?.kind === "work") || routes?.plan && Object.values(state?.works ?? {}).some((work) => work.planId === routes.plan!.planId));
+	return true;
+}
 export const hasTaskWorkflow = (c: Pick<Ctx, "s" | "ctx" | "shell">) => {
 	const item = subjectOf(c); if (item?.kind !== "work") return false;
-	const work = viewSnapshot(c)?.works[item.id], legacyPath = work && !work.planId && !work.outline && Object.values(work.contexts).some((context) => context.binding.kind === "work" && !!context.path);
-	return !!item.onPlan || !!work?.outline?.length || !!item.profile?.learning.enabled && !legacyPath;
+	const work = viewSnapshot(c)?.works[item.id];
+	return !!item.onPlan || !!work?.outline?.length || !!item.profile?.learning.enabled;
 };
 export const workDetail = (c: Ctx) => c.s.place === "work" && showsItem(c) && (!hasTaskWorkflow(c) || !!c.s.workTask);
 export const chatPage = (c: Ctx) => c.s.place === "talk" || ownsView(c) && (workDetail(c) || c.s.place === "learn" && showsItem(c));
-export const listy = (c: Ctx) => c.s.place === "home" || ["plan", "work"].includes(c.s.place) && !showsItem(c);
+export const listy = (c: Ctx) => c.s.place === "home";

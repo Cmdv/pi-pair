@@ -57,7 +57,7 @@ function fixture(t: TestContext, { side = 0, copyOnSelect = true, width = 80 } =
 for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} exposes the scrolled conversation as its own part, not fixed UI, to native selection`, async (t) => {
 	const h = await harness(t, { place: place === "task" ? "plan" : place === "learn" ? "work" : place });
 	if (place === "task") h.click("1  First");
-	if (place === "learn") { await h.setSettings({ learning: "explain" }); h.key("l"); }
+	if (place === "learn") { await h.setSettings({ learning: "explain" }); h.click("1  First"); }
 	await h.say("Discuss the task", [{ type: "text", text: Array.from({ length: 65 }, (_, i) => `Paragraph ${i} | keep this text`).join("\n") }]);
 	h.resize(24);
 	const snapshot = (width = 130) => {
@@ -71,6 +71,7 @@ for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} 
 		if (composing) h.key("i");
 		for (const width of [42, 80, 130]) {
 			const { box, lines } = snapshot(width);
+			if (!box && ["plan", "task", "learn"].includes(place) && width < 96) { assert.doesNotMatch(lines.map(stripTerminalSequences).join("\n"), /Paragraph \d+/, "an automatically folded chat has no hidden selectable content"); continue; }
 			assert.ok(box, "the actual Pair frame has a selectable conversation");
 			assert.ok(box.rect.y >= 3, "selection starts below Pair's header and any pinned heading"); assert.ok(box.rect.y + box.rect.height < lines.length, "selection ends before the fixed footer");
 			assert.match(box.scrollContentLines.join("\n"), /Paragraph 0[\s\S]*\|/);

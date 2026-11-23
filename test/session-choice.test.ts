@@ -27,7 +27,7 @@ test("another Work shows its saved tasks and conversation without starting anyth
 	await h.command(`/pair:start ${e.beta}`);
 	assert.doesNotMatch(h.text(), /Browsing only|Read only|Open work/); assert.match(h.text(), /1  First/);
 	await h.pick("1  First");
-	assert.match(h.text(), /Beta's independently saved draft discussion/);
+	assert.match(h.text().split("\n").map((row) => row.split("┆").at(-1)).join(" ").replace(/▐/g, "").replace(/\s+/g, " "), /Beta's independently saved draft discussion/);
 	assert.equal(owner(h), h.workId); assert.deepEqual(h.snapshot().works[e.beta], before);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 	await h.say("Keep this task draft");
@@ -111,8 +111,7 @@ test("busy sessions still allow browsing; activation cannot retarget the running
 	const e = await navigation(t), { h } = e, previous = h.session.sessionManager.getSessionId();
 	const hold = h.block("release"); h.state.script = [hold.step]; const running = h.session.prompt("Current owner's request"); await hold.entered;
 	try {
-		h.key("w"); for (let i = 0; i < 3 && !h.text().includes("Sketch beta"); i++) h.key(KEY.esc);
-		h.click("Sketch beta", true); assert.doesNotMatch(h.text(), /Browsing only|Finish or stop/);
+		e.list("work"); e.search("Sketch beta"); h.key(KEY.enter); assert.doesNotMatch(h.text(), /Browsing only|Finish or stop/);
 		h.click("1  First"); h.click("Start learning");
 		assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(h.state.seen.length, 1);
 		assert.equal(owner(h), h.workId); assert.equal(h.session.sessionManager.getSessionId(), previous);

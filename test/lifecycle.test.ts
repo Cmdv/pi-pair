@@ -116,7 +116,7 @@ test("a committed shared Plan revision revokes running and queued Work turns; on
 	assert.equal(h.read("a.txt"), "before\n");
 	assert.equal(h.result("stale-write")?.isError, true);
 	assert.ok(h.state.contracts.every((contract) => !contract.includes("Queued follow-up")), JSON.stringify(h.state.contracts.map((contract) => contract.slice(-900))));
-	assert.match(h.text(), /Accept its outline and brief before starting/);
+	assert.match(h.text().split("\n").map((row) => row.includes("┆") ? row.split("┆")[1] : row).join(" ").replace(/\s+/g, " "), /Accept its outline and brief before starting/);
 	h.key(KEY.esc);
 	const revised = h.plan(); await savePlan(h.cwd, h.planId, approveTask(revised, "1"), revised.revision);
 	await h.turn(); if (h.text().includes("Pair error")) h.key(KEY.esc);

@@ -1,6 +1,7 @@
 /** Scoped activity adapters: shared main-lane regions and the legacy trailing row; never durable history. */
 import { safeText } from "../theme/paint.ts";
 import { pageKey } from "../../app/requests/routing.ts";
+import { initialOutlineReady } from "../../core/plans/plan.ts";
 import { sameActivityDestination } from "../../app/conversation.ts";
 import type { Scope } from "../../app/requests/run.ts";
 import { actualShell } from "../shell/presentation.ts";
@@ -8,9 +9,10 @@ import { foreignWork, planOf, subjectOf, showsItem, workDetail, type Ctx, type N
 import { ActivityRegion, type ActivityMessage, type ActivityStatus } from "../components/activity.ts";
 import type { Sheet } from "../components/sheet.ts";
 
+const wholePlan = (c: Ctx) => c.s.place === "plan" || c.s.place === "task" && subjectOf(c)?.kind === "plan" && !!subjectOf(c)?.planId && !initialOutlineReady(planOf(c));
 function visibleKeys(c: Ctx): string[] {
 	const { s } = c;
-	if (s.place === "task") return subjectOf(c)?.kind === "plan" ? [pageKey(s.place, s.task)] : [];
+	if (s.place === "task") return subjectOf(c)?.kind === "plan" ? wholePlan(c) ? ["plan"] : [pageKey(s.place, s.task)] : [];
 	if (!showsItem(c)) return [];
 	if (s.place === "plan") return ["plan"];
 	// A Work task shows both conversations; the overview also hosts learning setup.
@@ -19,7 +21,7 @@ function visibleKeys(c: Ctx): string[] {
 function destination(c: Ctx): Scope | undefined {
 	if (foreignWork(c) || c.s.previewProject || !visibleKeys(c).length) return;
 	const item = subjectOf(c); if (!item) return;
-	if (item.kind === "plan") return { subject: item.id, planId: item.id, task: c.s.place === "task" ? c.s.task : undefined };
+	if (item.kind === "plan") return { subject: item.id, planId: item.id, task: wholePlan(c) ? undefined : c.s.task };
 	const work = c.shell.work(c.ctx.cwd);
 	return { subject: item.id, workId: item.id, planId: item.planId, contextId: work.origin?.contextId, task: work.selection };
 }
@@ -62,7 +64,7 @@ export function planActivity(c: Ctx) {
 export function openActivityError(c: Ctx, nav: Pick<Nav, "modal">): boolean {
 	if (!usesActivityRegion(c) || c.s.modal || c.s.error) return false;
 	const failure = visibleFailure(c);
-	const plan = c.s.place === "plan" ? planActivity(c) : undefined;
+	const plan = wholePlan(c) ? planActivity(c) : undefined;
 	const detail = plan?.error ? { text: [plan.summary, plan.saved, plan.error].filter(Boolean).join("\n"), label: plan.label!, dismiss: plan.dismiss } : failure && actualShell(c.shell).conversation.inspectFailure(failure.id, failure.scope, c.ctx.cwd);
 	if (!detail) return false;
 	const prompt = c.s.prompt;
@@ -91,7 +93,7 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 	if (!idle) { status = undefined; outline = undefined; }
 	const items: ActivityMessage[] = run ? actualShell(c.shell).conversation.activities(run.home, run.scope, c.ctx.cwd).map(({ id, text, state }) => ({ id, text, state })) : [];
 	if (run && !items.length) items.push({ id: `phase:${run.id}`, text: fallback(run) });
-	const plan = c.s.place === "plan" ? planActivity(c) : undefined, label = plan?.label ?? visibleFailure(c)?.text;
+	const plan = wholePlan(c) ? planActivity(c) : undefined, label = plan?.label ?? visibleFailure(c)?.text;
 	const warning = label ? `⚠ d Details · ${plan?.summary ?? `${label.replace(/…$/, "")} failed`}${plan?.saved ? ` · ${plan.saved}` : ""}` : undefined;
 	sheet.activityMinRows = status?.text.trim() ? Math.min(6, 3 + (status.nextSteps?.length ?? 0)) : warning ? 1 : 0;
 	sheet.activity = (width, maxRows) => {

@@ -23,12 +23,10 @@ test("Work chat navigates messages and scrolls long replies without selecting fo
 		assert.notEqual(content(h.text()), reading, "chat keys scroll the viewport");
 		assert.equal(h.key(down), true); assert.equal(content(h.text()), reading);
 	}
-	for (const key of [KEY.left, KEY.right, KEY.enter]) {
-		assert.equal(h.key(key), true);
-		assert.equal(content(h.text()), reading, "chat focus must not activate or reveal a remembered control");
-	}
+	assert.equal(h.key(KEY.enter), true);
+	assert.equal(content(h.text()), reading, "Enter on chat must not activate a remembered footer control");
 	h.key("h"); h.key("w");
-	assert.match(h.text(), /Conversation line 69/, "returning to chat starts at the bottom, not the old selection");
+	assert.equal(content(h.text()), reading, "returning to Work preserves the exact reading position");
 	const wheel = (delta: number) => h.mouse({ type: "wheel", x: 40, y: 10, wheelDelta: delta });
 	const burst = (drawEach: boolean) => {
 		wheel(10_000); h.draw();
@@ -95,7 +93,7 @@ test("native Chat retains Pair navigation but forwards Pi tool, page and prompt 
 	for (const key of ["\x1b[5~", "\x1b[6~", "\x0f", "\x06", "\x1b[102;6u"]) assert.equal(h.key(key), false, "native shortcuts pass through");
 	assert.equal(h.mouse({ type: "wheel", x: 30, y: 10, wheelDelta: -3 }), undefined, "native body owns its mouse");
 	assert.equal(h.mouse({ type: "wheel", x: 30, y: 25, wheelDelta: -3 }), undefined, "last transcript row is native, not a reserved footer");
-	h.key("?"); assert.match(h.text(), /Keys/); assert.equal(h.key(KEY.down), true); h.key(KEY.esc);
+	h.key("k"); assert.match(h.text(), /Keys/); assert.equal(h.key(KEY.down), true); h.key(KEY.esc);
 	h.state.nativeOverlay = true;
 	for (const key of ["h", "i", KEY.esc, "\x03"]) assert.equal(h.key(key), false, "native search owns input, including letters and Escape");
 	assert.match(h.text(), /\[π\]/); h.state.nativeOverlay = false;
@@ -108,11 +106,11 @@ test("an open Work card scrolls with page keys, and up and down move between its
 	const h = await harness(t);
 	await h.say("A long card", [call("long-note", "pair_card", { path: "a.txt", start_line: 1, kind: "explain",
 		text: Array.from({ length: 80 }, (_, i) => `Note paragraph ${i}.`).join("\n\n") }), call("short-note", "pair_card", { path: "a.txt", start_line: 1, kind: "explain", text: "Short card." })]);
-	h.key(KEY.right); h.key(KEY.up); h.key(KEY.enter); assert.match(h.text(), /Cards › Card 1/);
+	h.click("2 cards"); assert.match(h.text(), /Note paragraph 0/);
 	const start = content(h.text());
 	assert.equal(h.key("\x1b[6~"), true); assert.notEqual(content(h.text()), start, "the card must scroll, not just flash its gutter");
 	assert.equal(h.key("\x1b[5~"), true); assert.equal(content(h.text()), start);
-	h.key(KEY.down); assert.match(h.text(), /Cards › Card 2[\s\S]*Short card\./);
-	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Cards › Card/, "Esc goes back to the conversation");
+	h.key(KEY.down); assert.match(h.text(), /2\s+Short card\./);
+	h.key(KEY.esc); assert.match(h.text(), /Task 1 · First/, "Esc returns to the task conversation");
 	assert.deepEqual(h.errors, []);
 });

@@ -5,6 +5,8 @@ import { page, recent, RECENT, type Message } from "../src/core/work/saved.ts";
 import { entries } from "../src/app/workspace.ts";
 import { call, harness, KEY } from "./fixtures/shell.ts";
 import { learning, prepare } from "./fixtures/learning.ts";
+import { projectWork } from "../src/core/work/presentation.ts";
+import { savedWorkChat } from "../src/app/work-chat.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 
@@ -19,6 +21,21 @@ test("a brief shows the latest messages and says how to read back; pair_read pag
 	const back = page(said(30), 25);
 	assert.match(back, /^#5 User: message 5\n/); assert.match(back, /#24 Model: message 24\nOlder: pair_read what "messages" with before 5\.$/);
 	assert.match(page(said(3)), /^#1 User: message 1\n#2 Model: message 2\n#3 User: message 3\nThat is the start of this conversation\.$/);
+});
+
+test("Setup history spans its Work's contexts without mixing task conversations", async (t) => {
+	const h = await harness(t), original = h.record(), first = original.selectedContextId, second = "second-context";
+	const message = (id: string, contextId: string, channel: "route" | "work", text: string, time: number) => ({ id, contextId, channel, text, time, workId: h.workId, kind: "message" as const, who: "Model" as const });
+	const record = { ...original, contexts: { ...original.contexts, [second]: { ...original.contexts[first], id: second, binding: { kind: "plan-task" as const, planId: h.planId, taskId: "2" } } }, history: [
+		message("setup-first", first, "route", "First setup discussion", 1), message("setup-second", second, "route", "Later setup discussion", 2),
+		message("task-first", first, "work", "Only the first task", 3), message("task-second", second, "work", "Only the second task", 4),
+	] };
+	for (const [context, taskText] of [[first, "Only the first task"], [second, "Only the second task"]]) {
+		const view = projectWork(record, context, h.snapshot().plans[h.planId]);
+		assert.deepEqual(savedWorkChat(view, "route").map((item) => item.text), ["First setup discussion", "Later setup discussion"]);
+		assert.deepEqual(savedWorkChat(view, "work").map((item) => item.text), [taskText]);
+	}
+	assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
 });
 
 /** Browse first, then explicitly request a fresh Pi session to exercise saved-history restoration. */
@@ -83,7 +100,7 @@ test("Plan discussion is saved with the Plan, never moves its revision, and come
 	const first = h.session.sessionManager.getSessionId();
 	await open(h, "w", "Solo build"); await open(h, "p", "Flow");
 	assert.notEqual(h.session.sessionManager.getSessionId(), first);
-	h.key("]"); assert.match(h.text(), /Keep it whole; it is small\./);
+	assert.match(h.text(), /Keep it whole; it is small\./);
 	const before = h.state.contracts.length;
 	await h.say("Remind me what you said", [{ type: "text", text: "Keep task 1 whole." }]);
 	assert.match(h.state.contracts[before], /#2 Model: Keep it whole; it is small\./);

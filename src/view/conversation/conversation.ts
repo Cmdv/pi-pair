@@ -126,10 +126,10 @@ export const EMPTY = "talk:empty";
 /** KEYS merges homes into one time-ordered conversation (a task's Work and Learning history); storage stays per home. */
 /** CARD keeps a lesson card's conversation on that card: a card id shows only its thread, null hides every card's thread. */
 /** EMPTY is what an empty conversation says it is for; an empty string leaves it blank. */
-export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null, empty?: string, windowed = false, note?: string): Sheet {
+export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null | readonly string[], empty?: string, windowed = false, note?: string): Sheet {
 	const homes = typeof keys === "string" ? [keys] : keys, key = homes[0];
 	const { p, s, shell } = c, sheet = new Sheet(), items = homes.flatMap((home) => shell.page(c.ctx.cwd, home)).sort((a, b) => a.time - b.time).filter((item) => item.workCard || words(item) || homes.includes("work") && fileChange(item) && item.toolState !== "running")
-		.filter((item) => card === undefined || !item.check && (item.card ?? item.scope?.card ?? item.scope?.workCard ?? null) === card);
+		.filter((item) => card === undefined || !item.check && (typeof card === "object" && card !== null ? card.includes(item.card ?? item.scope?.card ?? item.scope?.workCard ?? "") : (item.card ?? item.scope?.card ?? item.scope?.workCard ?? null) === card));
 	const ask = s.ask, question = ask && homes.includes(ask.home.key) ? items.findLast((item) => item.question && ask.questions.every((q) => item.text.includes(q.question))) : undefined;
 	// Keep the semantic question saved, but show its text only once while the answer dialog is open.
 	const shown = items.filter((item) => item !== question || s.modal !== ask).map((item) => item === question && s.modal !== ask

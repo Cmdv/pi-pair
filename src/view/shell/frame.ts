@@ -3,7 +3,7 @@ import { compositeTuiLine, sliceByColumn, truncateToWidth } from "@earendil-work
 import { DIVIDER, LOGO, painter, spread, fitTo, height, W, safeText } from "../theme/paint.ts";
 import { CHAT_TEXT_INSET, Sheet, copyText, hot } from "../components/sheet.ts";
 import { lessonOf, openCard } from "../pages/learning/cards.ts";
-import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
+import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { homeOf, pageKey, unreadKey, unreadPlace, type At } from "../../app/requests/routing.ts";
 import { acknowledgeReply, atQuestion, pendingDestination } from "./unread.ts";
@@ -11,7 +11,7 @@ import { homePage } from "../pages/home/page.ts";
 import { projectPreview } from "../pages/projects/preview.ts";
 import { projectSummary } from "../pages/projects/selector.ts";
 import { planPage, taskPage } from "../pages/plans/page.ts";
-import { workPage } from "../pages/work/page.ts";
+import { workPage, taskListPage } from "../pages/work/page.ts";
 import { learnPage } from "../pages/learning/page.ts";
 import { talkPage } from "../pages/pi/page.ts";
 import { modalCard } from "../components/modal.ts";
@@ -25,39 +25,24 @@ import { openGroup, openWorkCard } from "../pages/work/cards.ts";
 
 export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const { place } = c.s;
-	if (place === "talk" || place === "home" || place === "options" || c.s.listing[place]) return { place, listing: !!c.s.listing[place] };
+	if (place === "talk" || place === "home" || place === "options") return { place };
 	if (c.s.previewProject && !foreignWork(c)) return { place, preview: true };
 	const subject = subjectOf(c), route = routeOf(c);
 	const display = route?.kind === "work" && subject?.kind === "work" && !ownsView(c) ? presentWork(c as Ctx) : c;
 	const task = c.s.place === "task" && subject?.planId ? loadPlan(c.ctx.cwd, subject.planId).tasks.find((task) => task.id === c.s.task)
 		: subject?.kind === "work" && (c.s.place === "work" && c.s.workTask || c.s.place === "learn") ? display.shell.selectedTask(c.ctx.cwd) : undefined;
-	const overview = c.s.place === "work" && subject?.kind === "work" && !c.s.workTask && (subject.onPlan || !!viewSnapshot(c)?.works[subject.id]?.outline?.length);
 	const card = c.s.place === "learn" ? openCard(display) : c.s.place === "work" && c.s.workCards ? openWorkCard(display) : undefined;
-	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(task ? { task: { id: task.id, name: task.name } } : {}), listing: c.s.listing[c.s.place] || overview, ...(card ? { card } : {}) };
+	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(c.s.place === "work" && subject?.learning && !c.s.workTask && !c.s.workCards ? { setup: true } : {}), ...(task ? { task: { id: task.id, name: task.name } } : {}), ...(c.s.place === "learn" && c.s.lesson?.step ? { step: lessonOf(display).stepIndex + 1 } : {}), ...(card ? { card } : {}) };
 }
-/** One plain page heading below the logo, not another coloured header band. */
-function breadcrumb(c: Ctx, width: number): string[] {
-	const { s } = c, root = s.place === "plan" || s.place === "task" ? "Plans" : PLACES.find(([place]) => place === (PARENT[s.place] ?? s.place))?.[1] ?? "Home";
-	const at = atPage(c);
-	if (!at.subject) return [root];
-	const subject = subjectOf(c);
-	// Only a Work destination can interpret its saved task/context. Pi, Home and lists do not inherit it.
-	const display = routeOf(c)?.kind === "work" && subject?.kind === "work" && !ownsView(c) ? presentWork(c) : c;
-	const lesson = s.place === "learn" && showsItem(c) && subject?.kind === "work" ? lessonOf(display) : undefined, workCard = s.place === "work" && showsItem(c) && subject?.kind === "work" ? openGroup(display) : undefined, tasks = hasTaskWorkflow(c) ? ["Tasks"] : [];
-	const leaves = lesson ? [...tasks, "Steps", ...(lesson.step ? [`Step ${lesson.stepIndex + 1}`] : []), ...(lesson.card ? [`Card ${lesson.card.n}`] : [])]
-		: workCard ? [...tasks, ...(at.task ? [`Task ${at.task.id}`] : []), "Cards", `Card ${workCard.card?.n ?? 1}`]
-		: s.place === "learn" ? ["Learning"] : at.task ? s.place === "work" ? [...tasks, `Task ${at.task.id}`] : [`Task ${at.task.id}`]
-		: s.place === "work" && showsItem(c) && hasTaskWorkflow(c) ? ["Tasks"] : [];
-	const title = subject && (showsItem(c) || s.place === "task")
-		? safeText(s.place === "plan" || s.place === "task" ? subject.title : displayTitle(subject)) : undefined;
-	const ends = [root, ...leaves], room = width - W(ends.join(" › ")) - 3;
-	const parts = title && room >= 7 ? [root, truncateToWidth(title, room, "..."), ...leaves] : ends;
-	// Too narrow: keep the deepest parts, they say where you are.
-	for (let from = 0; from < parts.length; from++) if (W(parts.slice(from).join(" › ")) <= width) return parts.slice(from);
-	return [truncateToWidth(parts.at(-1) ?? root, width, "...")];
+/** The chosen item's identity is separate from the stable, nameless tabs. */
+function itemTitle(c: Ctx): string {
+	const item = subjectOf(c); if (!item || !showsItem(c)) return c.s.place === "talk" ? "π" : "";
+	const detail = item.kind === "plan" ? `Plan · ${item.acceptedTotal ?? 0} of ${item.taskTotal ?? 0} tasks accepted · ${item.linkedCount ?? 0} Works · made ${item.created.slice(0, 10)}`
+		: `${item.learning ? "Learning" : "Build"} Work · ${item.planTitle ? `from Plan ${item.planTitle}` : "no plan"} · updated ${item.changed.slice(0, 16).replace("T", " ")}`;
+	return `${safeText(item.title)}  ${safeText(detail)}`;
 }
 const page = (c: Ctx, nav: Nav) => c.s.previewProject && !foreignWork(c) ? projectPreview(c, nav) : c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
-	: c.s.place === "work" ? workPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c) : homePage(c, nav);
+	: c.s.place === "tasks" ? taskListPage(c, nav) : c.s.place === "work" ? workPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c) : homePage(c, nav);
 /** Pages ask for the Work, Plan and lesson many times per frame; they all share one read of the saved workspace. */
 export const frame = (c: Ctx, nav: Nav, h: number, native?: string[]): string[] => painting(() => draw(c, nav, h, native));
 function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
@@ -67,11 +52,11 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const scroll = { ...actual.scroll }; delete scroll.modalTab;
 		c = { ...c, s: { ...actual, modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...scroll, modal: actual.error.top, modalChoice: 0 } } };
 	}
-	const { s, t, shell, ctx, w } = c, showBreadcrumb = s.place !== "home", planHeading = s.place === "task" || s.place === "plan" && showsItem(c), headerH = showBreadcrumb ? planHeading ? 4 : 3 : 2;
+	const { s, t, shell, ctx, w } = c, showBreadcrumb = s.place !== "home", workspace = ["plan", "task", "work", "learn", "tasks"].includes(s.place), headerH = showBreadcrumb ? 3 : 2;
 	const footerH = s.place === "talk" && s.nativeChat && !s.modal && !filterOf(s).typing ? 0 : 1, pageH = h - headerH - footerH;
 	const dropdown = s.modal?.kind === "choice" && s.modal.anchor ? s.modal : undefined;
 	if (dropdown) s.reveal = true; // Keep its field visible when a narrow resize wraps the filter row.
-	const p = painter(t, !s.modal || !!dropdown, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (chatPage(c) ? 0 : 3)), h: Math.max(1, pageH) }, rects: Rect[] = [];
+	const p = painter(t, !s.modal || !!dropdown, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 3)), h: Math.max(1, pageH) }, rects: Rect[] = [];
 	let returnRect: Rect | undefined;
 	if (h < 12 || w < 38) { actual.rects = []; actual.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
 	if (listy(pc)) s.chatFocus = undefined;
@@ -105,7 +90,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const parts = pages.map(([place, name, key, tab], i) => {
 		const label = tab ?? name;
 		const selected = s.place === place || PARENT[s.place] === place;
-		return { place, text: unreadPlace(unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? p.bold(p.fg("text", `[${label}]`)) : ` ${hot(pc, label, label.toLowerCase().indexOf(key) < 0 ? undefined : label.toLowerCase().indexOf(key), "muted")}${i < pages.length - 1 ? " " : ""}` };
+		const available = tabAvailable(pc, place), painted = available ? hot(pc, label, 0, selected ? "text" : "muted") : p.fg("dim", label);
+		return { place, text: available && unreadPlace(unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? `[${painted}]` : ` ${painted} ` };
 	});
 	const tabs = parts.map((part) => part.text).join(" ");
 	let x = w - 2 - W(tabs);
@@ -125,31 +111,30 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	const contextW = Math.max(1, available);
 	// The last part is where you are, so it stands out.
-	const crumbs = breadcrumb(pc, contextW);
-	const context = crumbs.map((part, i) => i === crumbs.length - 1 ? p.bold(p.fg("pageHeading", part)) : p.fg("text", part)).join(p.fg("muted", " › "));
+	const context = p.bold(p.fg("pageHeading", s.note ?? itemTitle(pc)));
 	const third = `  ${fitTo(context, contextW)}  `;
 	const head = [p.band(spread(`  ${p.grad(LOGO[0], "accent", "success")}`, `${tabs}  `, w), w, "customMessageBg", "selectedBg"),
 		p.band(spread(logo, `${cue ? `${p.notice(cue, true)}  ` : ""}${tools}  `, w), w, "customMessageBg", "selectedBg")];
 	// Work's card panel beside its conversation takes the arrows while the user is in it.
 	if (s.inPanel && sheet.area !== "changes" && (!sheet.chat || !sheet.side || sheet.side.chat || sheet.side.area === "talkrail")) s.inPanel = false;
-	if (sheet.chat && !s.inPanel && !s.sel[s.place]?.startsWith("now")) s.chatFocus = "main";
-	else if (!sheet.side?.chat || s.chatFocus === "main") s.chatFocus = undefined;
+	if (sheet.chat && !s.inPanel && !s.listFocus && !s.sel[s.place]?.startsWith("now")) s.chatFocus = "main";
+	else if (s.listFocus || !sheet.side?.chat || s.chatFocus === "main") s.chatFocus = undefined;
 	// Fixed page actions consume the existing footer row, not an extra row above it.
 	const fixedH = Math.min(sheet.fixed?.lines.length ?? 0, Math.max(0, pageH - 3)), bodyH = pageH - Math.max(0, fixedH - 1);
 	// Chats and a folded conversation's rail reclaim the outer right padding and scrollbar column; ordinary lanes keep their gutters.
-	const mainW = sheet.side ? sheet.split : sheet.chat ? w : Math.max(1, w - 3);
-	if ((!s.previewProject || foreignWork(pc)) && showsItem(pc)) {
+	const mainW = sheet.side ? sheet.split : workspace || sheet.chat ? w : Math.max(1, w - 3);
+	if (!workspace && (!s.previewProject || foreignWork(pc)) && showsItem(pc)) {
 		const work = subject?.kind === "work" && (s.place === "work" || s.place === "learn");
 		sheet.head = [...projectSummary({ p, w: mainW }, foreignWork(pc) ? subject?.project?.root ?? ctx.cwd : activeProject(ctx.cwd)?.project.root ?? ctx.cwd,
 			work ? { driver: subject.profile?.driver } : {}), ...(sheet.head ?? [])];
 	}
 	// Beside a chat (Work's conversation) the side lane starts right after the divider and runs to the screen's edge.
 	const sideOverlay = !!sheet.side && (sheet.side.chat || sheet.side.area === "talkrail");
-	const sideW = !sheet.side ? 0 : sheet.chat ? Math.max(1, w - sheet.split - (sideOverlay ? 1 : 2)) : pc.w - sheet.split - (sideOverlay ? 0 : 2) - (chatPage(c) ? 3 : 0), fixedW = Math.max(1, w - 2);
+	const sideW = !sheet.side ? 0 : workspace ? Math.max(1, w - sheet.split - 2) : sheet.chat ? Math.max(1, w - sheet.split - (sideOverlay ? 1 : 2)) : pc.w - sheet.split - (sideOverlay ? 0 : 2) - (chatPage(c) ? 3 : 0), fixedW = Math.max(1, w - 2);
 	const aboveFooterH = Math.min(sheet.aboveFooter?.lines.length ?? 0, Math.max(0, bodyH - 1));
 	// A page head spans the main lane and its rail; the rail (a step's card list) scrolls on its own left of the main lane.
 	const railW = sheet.rail ? Math.max(1, Math.min(sheet.railW, mainW - 8)) : 0;
-	const railOff = railW ? railW + 2 + (sheet.chat ? 1 : 0) : 0;
+	const railOff = railW ? railW + (workspace ? 3 : 2 + (sheet.chat ? 1 : 0)) : 0;
 	// Activity is outside scrolling content and side panes, immediately above the existing Next/action dock.
 	const activityRoom = bodyH - aboveFooterH;
 	const activityBudget = Math.max(0, activityRoom - (sheet.head?.length ?? 0) - sheet.sticky.length - 3, Math.min(sheet.activityMinRows ?? 0, activityRoom - 1));
@@ -181,7 +166,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const navRects: Rect[] = returnRect ? [returnRect] : [];
 	const lane = (part: Sheet, name: "main" | "side", left: number, width: number, rows = bodyH, top = headerH, area: string = name) => {
 		// A chat, and a folded conversation's rail, run to the screen's edge without the lane's gutter.
-		const key = scrollKey(pc, area), overlay = part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
+		const key = scrollKey(pc, area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
 		const limit = Math.max(0, rows - 1);
 		// Small terminals lose heading spacing before content, and retain the final status row.
 		let heading = part.sticky.map((line, y) => ({ line, y }));
@@ -257,27 +242,28 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			? `${compositeTuiLine(line, cursor, focused.x, 1, drawW)}\x1b[0m` : line)];
 	};
 	const lanesH = mainBodyH - headH, lanesTop = headerH + headH;
-	let body = lane(sheet, "main", (sheet.chat ? 0 : 1) + railOff, mainW - railOff, lanesH, lanesTop, sheet.area ?? "main");
-	body.push(...activity.map((line) => fitTo(line, mainW - railOff) + (sheet.chat ? "" : " ")),
-		...(sheet.aboveFooter?.lines.slice(aboveCut) ?? []).map((line) => fitTo(line, mainW - railOff) + (sheet.chat ? "" : " ")));
+	let body = lane(sheet, "main", (workspace || sheet.chat ? 0 : 1) + railOff, mainW - railOff, lanesH, lanesTop, sheet.area ?? "main");
+	if (workspace) body = body.map((line) => fitTo(line, mainW - railOff));
+	body.push(...activity.map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")),
+		...(sheet.aboveFooter?.lines.slice(aboveCut) ?? []).map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")));
 	if (sheet.rail) {
 		// The list owns its full-height lane, including the rows beside the card's pinned dock.
-		const rail = lane(sheet.rail, "main", 1, railW, lanesH + activityH + aboveFooterH, lanesTop, "rail"), edge = p.fg("pageBorder", DIVIDER);
-		body = body.map((line, i) => `${sheet.chat ? " " : ""}${rail[i]}${edge}${line}`);
+		const rail = lane(sheet.rail, "main", workspace ? 0 : 1, railW, lanesH + activityH + aboveFooterH, lanesTop, "rail"), edge = p.fg("pageBorder", DIVIDER);
+		body = body.map((line, i) => workspace ? `${fitTo(rail[i] ?? "", railW)} ${edge} ${fitTo(line, mainW - railOff)}` : `${sheet.chat ? " " : ""}${rail[i]}${edge}${line}`);
 	}
-	body.unshift(...(sheet.head ?? []).slice(0, headH).map((line) => sheet.chat ? fitTo(` ${line}`, mainW) : fitTo(line, mainW) + " "));
+	body.unshift(...(sheet.head ?? []).slice(0, headH).map((line) => workspace ? fitTo(line, mainW) : sheet.chat ? fitTo(` ${line}`, mainW) : fitTo(line, mainW) + " "));
 	if (sheet.side) {
 		// Beside a step's card list the conversation starts level with the card, so its ] sits on the list's [ line.
-		const below = sheet.rail ? headH : 0, left = sheet.split + (sheet.chat ? 1 : 3), side = lane(sheet.side, "side", left, sideW, sideBodyH - below, headerH + below, sheet.side.area ?? "side");
+		const below = sheet.rail ? headH : 0, left = sheet.split + (workspace ? 2 : sheet.chat ? 1 : 3), side = lane(sheet.side, "side", left, sideW, sideBodyH - below, headerH + below, sheet.side.area ?? "side");
 		side.unshift(...Array.from({ length: below }, () => " ".repeat(W(side[0] ?? ""))));
 		if (sideFixedH) side.push(...lane(sheet.side.fixed!, "side", left, sideW, sideFixedH, headerH + sideBodyH, "side:fixed"));
 		// An open conversation sits behind a divider in the gap; a folded one's rail draws its own edge.
 		const edge = sheet.side.area === "talkrail" ? " " : p.fg("pageBorder", DIVIDER);
-		body = body.map((line, i) => line + (i < below ? " " : edge) + side[i]);
+		body = body.map((line, i) => workspace ? `${fitTo(line, mainW)} ${i < below ? " " : edge}${fitTo(side[i] ?? "", sideW)}` : line + (i < below ? " " : edge) + side[i]);
 	}
-	const bodyRows = body.map((line) => sheet.chat ? fitTo(line, w) : sheet.side?.chat || sheet.side?.area === "talkrail" ? ` ${fitTo(line, w - 1)}` : ` ${fitTo(line, w - 2)} `);
+	const bodyRows = body.map((line) => workspace || sheet.chat ? fitTo(line, w) : sheet.side?.chat || sheet.side?.area === "talkrail" ? ` ${fitTo(line, w - 1)}` : ` ${fitTo(line, w - 2)} `);
 	navRects.push(...activityRects, ...aboveFooterRects, ...fixedRects); rects.push(...activityRects, ...aboveFooterRects, ...fixedRects);
-	let out = [...head, ...(showBreadcrumb ? [fitTo(third, w), ...(planHeading ? [" ".repeat(w)] : [])] : []), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => p.band(` ${fitTo(line, fixedW)} `, w, "customMessageBg", "selectedBg"))];
+	let out = [...head, ...(showBreadcrumb ? [fitTo(third, w)] : []), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => p.band(` ${fitTo(line, fixedW)} `, w, "customMessageBg", "selectedBg"))];
 	if (native && s.place === "talk") out = height(native.slice(0, h - footerH), h - footerH);
 	const filter = filterOf(s), keys: [string, string][] = s.modal?.kind === "review" ? [["↑↓", "file / scroll"], ["[ ]", "comparison"], ["enter", "open diff"], ["m", "Mark reviewed"], ...(s.modal.handbacks ? [["←→", "older / newer"], ["h", "handbacks"]] as [string, string][] : []), ["tab", "details"], ["esc", "back"]] : s.modal?.kind === "options" ? [["↑↓", "row"], ["tab", "next control"], ["enter / space", "open or choose"], ["1–4", "section"], ["esc", "close"]] : s.modal?.kind === "work-setup" ? [["↑↓", "row / text edge"], ["←→", "choice / edit"], ["⇥", "next control"], ["⇧⏎", "new line"], ["⏎", "select"], ["esc", "cancel setup"]] : s.modal?.kind === "form" ? [["↑↓", "move at text edges"], ["⇥", "next field"], ["⏎", "next, or create"], ["⇧⏎", "new line"], ["esc", "cancel"]]
 		: dropdown ? [["↑↓", "option"], ["⏎ / space", "select"], ["tab", "next field"], ["esc", "cancel"]] : isListModal(s.modal) ? [["↑↓", "row"], ["PgUp / PgDn", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal?.kind === "choice" && s.modal.reading ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["←→", "action"], ["⏎", "select"], ["esc", "close"]] : s.modal ? [["↑↓", "row"], ["←→", "choice"], ["PgUp / PgDn", "page"], ["⏎", "select"], ["esc", "close"]]
@@ -305,7 +291,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			rects.length = 0;
 			for (const r of shown.rects) if (r.dropdown) rects.push({ ...r, id: form.controls[Number(r.id.slice(4))].id, x: r.x + x, y: r.y + y, region: "page" });
 		}
-		const anchor = dropdown && rects.find((rect) => rect.id === dropdown.anchor && rect.region === "page");
+		const anchor = dropdown && rects.find((rect) => rect.id === dropdown.anchor && (rect.region === "page" || rect.region === "place"));
 		const bounds = anchor && dropdown && dropdownBounds(anchor, dropdown.options.map(([label]) => label), w, h, headerH, footerH);
 		const modalH = bounds ? bounds.h : bodyH; // Header and footer stay outside every menu/dialog.
 		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "options" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);

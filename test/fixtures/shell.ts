@@ -199,7 +199,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		async pick(label: string, last = false) { h.click(label, last); await h.turn(); },
 		async changes() {
 			// Paint a settled handback before navigating, as the interactive TUI does.
-			h.draw(); h.key(KEY.left); h.key(KEY.right);
+			h.draw(); h.key(KEY.left); h.key(KEY.right); h.key(KEY.right);
 			await h.turn();
 		},
 		async command(message: string) { await session.prompt(message); await h.turn(); },
@@ -216,7 +216,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	if (pairOn && mode === "tui") {
 		await h.command("/pair:start"); await editorReady; key(KEY.focus);
 		if (seed) {
-			key(place === "plan" ? "p" : "w");
+			if (place === "plan") h.click(h.plan().title); else key("w");
 			if (place !== "plan" && !overview) {
 				// Opening is passive. The real explicit request path starts participation later.
 				h.click(`${selection}  ${h.plan().tasks.find((task) => task.id === selection)!.name}`); await h.turn();

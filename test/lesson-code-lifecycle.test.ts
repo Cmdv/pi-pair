@@ -32,10 +32,10 @@ test("a separate Model implementation and delivery report never become learner a
 	const e = await learning(t, { driver: "model", editor: true }), { h } = e; await prepare(e, "code");
 	// Learning tasks open in teaching. Turn Learning off explicitly for the separate implementation.
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, learning: { ...e.profile.learning, enabled: false } } }));
-	h.key("b"); await h.pick("1  First");
+	h.key("w"); await h.pick(`1  ${e.record().outline?.[0].name ?? h.plan().tasks[0].name}`);
 	await h.say("Implement this explicitly", [call("source", "read", { path: "a.txt" })], [call("implementation", "write", { path: "a.txt", content: "model artifact\n" })], [call("report", "pair_report", { status: "implemented", summary: "Changed the artifact.", checks: "Fixture only.", commitMessage: "fix: apply binding" })], []);
 	assert.equal(h.result("implementation")?.isError, false); assert.equal(h.read("a.txt"), "model artifact\n"); assert.ok(Object.values(e.record().evidence).some((x) => x.kind === "delivery" && x.authorship === "model"));
-	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: e.profile })); h.key("l");
+	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: e.profile })); h.click(`1  ${e.record().outline?.[0].name ?? h.plan().tasks[0].name}`);
 	await h.say("Explain, never inherit implementation authority", [call("read-guide", "read", { path: "a.txt" })], [call("guide-write", "write", { path: "a.txt", content: "no\n" })], []); assert.ok(h.result("guide-write")?.isError);
 	e.code(); h.state.script = [[...assess(), call("assess-write", "write", { path: "a.txt", content: "no\n" })], []]; h.key("m"); await until(() => e.step().code!.attempts.at(-1)?.state === "passed"); await h.turn(); assert.ok(h.result("assess-write")?.isError);
 	assert.equal(h.read("a.txt"), "model artifact\n"); assert.ok(!memoryEvidence(e.work(), e.task).some((x) => x.kind === "code")); assert.deepEqual(h.errors, []);
@@ -58,7 +58,9 @@ for (const change of ["dirty", "unchanged", "missing-capability"] as const) test
 test("editor waits do not hold the storage queue and recheck changed guidance before starting", async (t) => {
 	const e = await learning(t, { linked: false, editor: true }), { h } = e; await prepare(e, "code"); h.write("a.txt", "saved\n"); const entered = deferred(), release = deferred(); t.after(release.resolve); let held = false;
 	h.state.bridgeGate = async (method) => { if (method === "buffer_state" && !held) { held = true; entered.resolve(); await release.promise; } }; e.code(); h.key("m"); await entered.promise;
-	await e.save((w) => ({ ...w, cards: updateCard(w.cards, e.step().code!.card, { text: "Changed during editor wait" }) })); release.resolve(); await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.deepEqual(h.errors, []);
+	await e.save((w) => ({ ...w, cards: updateCard(w.cards, e.step().code!.card, { text: "Changed during editor wait" }) })); release.resolve();
+	await until(() => h.text().includes("The captured guidance changed."), "changed guidance refusal settles before teardown");
+	await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.deepEqual(h.errors, []);
 });
 test("guidance for a file the user has yet to create links its code step; files named in a revision count as changed", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e, evidence = await e.reason();
@@ -97,14 +99,16 @@ test("Check my changes is one lean request: the card, its answer key and the cha
 	assert.match(contract, /Changes one binding and keeps the other\./); assert.match(contract, /a\.txt:\n```\nafter\n/); assert.match(contract, /b\.txt:\n```\nhelper\n/);
 	assert.doesNotMatch(contract, /Saved Pair dialogue|earlier talk|agent\/pi-pair\/workspace\.sqlite|\.pi\/pi-pair\/workspace\.sqlite/);
 	// The feedback is the start of the card's conversation, where the user can answer it.
-	assert.match(h.text(200), /Repair the edge/); assert.match(h.text(200), /reply if you think it is right/); assert.equal(h.text().match(/▐ Check my/g)?.length, 1, "the check once in the conversation");
+	const feedbackText = () => h.text(200).split("\n").map((row) => row.split("┆").at(-1)).join(" ").replace(/▐/g, "").replace(/\s+/g, " ");
+	const feedback = feedbackText();
+	assert.match(feedback, /Repair the edge/); assert.match(feedback, /reply if you think it is right/); assert.equal(h.text().match(/▐ Check my/g)?.length, 1, "the check once in the conversation");
 	assert.deepEqual(e.step().code!.attempts.at(-1)!.result!.nextSteps, nextSteps);
-	for (const line of nextSteps) assert.ok(h.text(200).includes(line), h.text(200));
-	assert.match(h.text(), /╌╌ Next/); assert.equal(e.path()!.position, 0, "suggestions cannot pass or advance the step");
+	for (const line of nextSteps) assert.ok(feedback.includes(line), feedback);
+	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.equal(e.path()!.position, 0, "suggestions cannot pass or advance the step");
 	const gate = h.block("release"), replying = h.say("Explain the edge again", gate.step);
-	try { await gate.entered; for (const line of nextSteps) assert.ok(!h.text(200).includes(line), "the next prompt hides assessment suggestions immediately"); }
+	try { await gate.entered; for (const line of nextSteps) assert.ok(!feedbackText().includes(line), "the next prompt hides assessment suggestions immediately"); }
 	finally { gate.release(); await replying; await h.turn(); }
-	for (const line of nextSteps) assert.ok(!h.text(200).includes(line), "an ordinary reply cannot revive old assessment suggestions");
+	for (const line of nextSteps) assert.ok(!feedbackText().includes(line), "an ordinary reply cannot revive old assessment suggestions");
 	assert.deepEqual(h.errors, []);
 });
 test("a reply on the code card carries the saved code, so the model can pass it there and the step finishes", async (t) => {

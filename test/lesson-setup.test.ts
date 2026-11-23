@@ -26,7 +26,7 @@ async function seed(h: Harness, unfinished = false) {
 		if (unfinished) { delta.path!.position = 1; delta.path!.steps[1].code = { card: delta.cards![0].value.id, attempts: [] }; delta.history = delta.history!.filter((entry) => entry.time <= 6); delta.evidence = delta.evidence!.filter((entry) => entry.kind !== "code"); }
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
-	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.key("l"); h.draw();
+	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
 	if (unfinished) { h.click("Open step", true); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
 }
 
@@ -35,12 +35,12 @@ test("Learn creates the same Work draft with independent Model driving and optio
 	await h.edit((storage) => storage.updateDefaults(0, { ...defaultProfile(), learning: { enabled: false, approach: "checked" } }));
 	h.key("l"); assert.match(h.text(), /New work/); assert.doesNotMatch(h.text(), /New lesson|Create lesson/);
 	h.click("New work"); h.key("Practice an argument"); h.click("Without a plan"); h.click("Continue to profile");
-	h.click("On"); h.click("Guided practice"); assert.doesNotMatch(h.text(), /Suggested|Model pauses/); assert.match(h.text(), /●\s*Guided practice/); assert.match(h.text(), /Help level/); await pick(h, "Continue to goal"); h.key("Explain a counterexample"); await pick(h, "Continue to start"); await pick(h, "Create Work");
+	h.click("○ On"); h.click("Guided practice"); assert.doesNotMatch(h.text(), /Suggested|Model pauses/); assert.match(h.text(), /●\s*Guided practice/); assert.match(h.text(), /Help level/); await pick(h, "Continue to goal"); h.key("Explain a counterexample"); await pick(h, "Continue to start"); await pick(h, "Create Work");
 	const [work] = Object.values(h.snapshot().works); assert.equal(work.profile.driver, "model"); assert.deepEqual(work.profile.learning, { enabled: true, approach: "checked" });
-	assert.equal(work.intent, "Explain a counterexample"); assert.ok(work.history.every((entry) => entry.channel === "work" && work.contexts[entry.contextId].binding.kind === "work")); assert.deepEqual(work.evidence, {}); assert.deepEqual(work.learningGoals, []);
+	assert.equal(work.intent, "Explain a counterexample"); assert.ok(work.history.every((entry) => entry.channel === "route" && work.contexts[entry.contextId].binding.kind === "work")); assert.deepEqual(work.evidence, {}); assert.deepEqual(work.learningGoals, []);
 	assert.equal(h.state.contracts.length, 1); assert.match(h.state.contracts[0], /Work out my learning route/); assert.match(h.state.contracts[0], /Explicit Work intent: Explain a counterexample/);
 	assert.doesNotMatch(h.text(), /Browsing only|Open work|Which Pi session/);
-	h.key(KEY.esc); h.key("l"); assert.match(h.text(), /Model is driving/); assert.match(h.text(), /Start learning/); assert.doesNotMatch(h.text(), /\bDeep\b|Saved Lesson|New lesson|Starting point/);
+	h.key(KEY.esc); h.key("w"); h.key("g"); assert.match(h.text(), /Model drives/); h.key(KEY.esc); assert.match(h.text(), /Learning setup/); assert.doesNotMatch(h.text(), /\bDeep\b|Saved Lesson|New lesson|Starting point/);
 	for (const [width, height] of [[38, 12], [80, 24], [130, 48]]) { h.resize(height); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width)); }
 	h.key(KEY.esc); assert.match(h.text(), /Set up learning/); assert.equal(h.state.contracts.length, 1, "browsing does not restart setup"); assert.deepEqual(h.errors, []);
 });

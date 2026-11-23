@@ -62,22 +62,23 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		if (learning !== "off") { await until(() => h.result("setup-route")?.isError === false && !h.session.isStreaming, "read-only setup completes"); await h.turn(); }
 		const work = h.snapshot().works[created.id];
 		assert.equal(h.session, previousSession, "free current conversation is used silently");
+		if (linked && learning === "off") assert.match(h.text(), /Send to Retain an approval/, "the initial build task is the visible prompt destination");
 		assert.equal(memory.snapshot().enabled, learning === "checked" || learning === "explain" && driver === "model");
 		assert.deepEqual(memory.snapshot().observations, []);
 		assert.equal(work.title, "Concept practice"); assert.equal(work.intent, linked ? undefined : "Compare deductive and inductive reasoning"); assert.equal(work.profile.driver, driver);
 		assert.deepEqual(work.profile.learning, { enabled: learning !== "off", approach: learning === "checked" ? "checked" : "explain" });
 		assert.equal(work.planId, linked ? planId : undefined); assert.equal(work.status, "open");
 		assert.deepEqual(work.learningGoals, [], "creation does not invent learning goals");
-		assert.deepEqual(work.evidence, {}); assert.ok(work.history.every((entry) => entry.channel === "work" && work.contexts[entry.contextId].binding.kind === "work"), "creation only starts route dialogue, not learning or implementation"); assert.ok(Object.values(work.contexts).every((context) => !context.participates && context.progress === "idle" && !context.path && !context.targets.length));
+		assert.deepEqual(work.evidence, {}); assert.ok(work.history.every((entry) => entry.channel === "route" && work.contexts[entry.contextId].binding.kind === "work"), "creation only starts route dialogue, not learning or implementation"); assert.ok(Object.values(work.contexts).every((context) => !context.participates && context.progress === "idle" && !context.path && !context.targets.length));
 		const setupRequests = learning === "off" ? 0 : 2; // One route request, two scripted model turns.
 		assert.equal(h.state.contracts.length, setupRequests); assert.equal(h.state.editorText, "Unrelated unsent native draft");
 		if (linked || learning !== "off") {
-			assert.match(h.text(), /Goal/); assert.match(h.text(), linked ? /Evaluate an argument/ : /Compare deductive and inductive reasoning/);
-			assert.doesNotMatch(h.text(), /Tasks\s+(?:Evaluate an argument|Compare deductive)/);
+			h.key(KEY.esc); h.key("g"); assert.match(h.text(), /Goal & progress/); assert.match(h.text(), linked ? /Evaluate an argument/ : /Compare deductive and inductive reasoning/);
+			assert.doesNotMatch(h.text(), /Tasks\s+(?:Evaluate an argument|Compare deductive)/); h.key(KEY.esc); h.key("i");
 		}
 		if (learning !== "off") {
 			assert.equal(h.result("setup-route")?.isError, false); assert.equal(work.route?.status, "draft"); assert.equal(work.outline, undefined);
-			assert.match(h.text(), /Review learning setup/); assert.match(h.text(), /Accept setup/);
+			assert.match(h.text(), /Learning setup/); assert.match(h.text(), /Accept setup/);
 			assert.match(h.state.contracts[0], /Work out my learning route from the saved Work goal/);
 		}
 		for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
@@ -148,9 +149,10 @@ test("compact creation preserves chosen preferences and defers goals", async (t)
 	assert.deepEqual(work.profile, { ...defaultProfile(), driver: "user", learning: { enabled: true, approach: "explain" }, help: "examples", create: "tdd" });
 	assert.deepEqual(work.learningGoals, []); assert.deepEqual(work.evidence, {});
 	assert.equal(h.state.contracts.length, 1); assert.match(h.state.contracts[0], /Work out my learning route/);
-	h.key(KEY.esc); h.resize(80); const overview = h.text(80);
-	assert.match(overview, /Goal/); assert.match(overview, /Reasoning line 1\b/); assert.match(overview, /Reasoning line 24\b/);
-	assert.doesNotMatch(overview, /^\s+Tasks\s*$/m, "no empty task list before a route supplies an outline"); assert.deepEqual(h.errors, []);
+	h.key(KEY.esc); h.resize(80); h.key("g");
+	assert.match(h.text(80), /Goal & progress/); assert.match(h.text(80), /Reasoning line 1\b/);
+	for (let i = 0; i < 30 && !/Reasoning line 24\b/.test(h.text(80)); i++) h.key(KEY.down);
+	assert.match(h.text(80), /Reasoning line 24\b/); h.key(KEY.esc); assert.deepEqual(h.errors, []);
 });
 
 test("missing intent starts clarification automatically, reusing a selected Plan's goal", async (t) => {
@@ -200,7 +202,7 @@ test("linked Work creation is passive; its first conflicting task start uses the
 	assert.notEqual(first.id, second.id); assert.equal(second.planId, h.planId);
 	assert.deepEqual(first.history, []); assert.deepEqual(second.history, []);
 	assert.equal(h.state.editorText, "Unsent native draft");
-	await h.pick("1  First"); await h.pick("Start task");
+	await h.pick("1  First"); await h.pick("Start task", true);
 	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0);
 	await h.pick("Start new session"); await until(() => h.session !== current && !h.session.isStreaming, "explicit task starts separately");
 	assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.snapshot().works[first.id], first);

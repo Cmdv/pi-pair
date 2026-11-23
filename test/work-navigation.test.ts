@@ -31,12 +31,13 @@ test("linked Learning Work creation retains canonical Plan identity and starts o
 test("opening and selecting linked tasks is passive; only a deliberate request participates", async (t) => {
 	const h = await harness(t, { overview: true });
 	await h.pick("1  First"); assert.equal(h.state.contracts.length, 0); assert.equal(h.record().contexts[h.record().selectedContextId].participates, false);
-	await h.pick("Choose task"); await h.pick("2  Second");
+	await h.pick("2  Second");
 	assert.equal(h.state.contracts.length, 0); assert.ok(Object.values(h.work().progress).every((progress) => !progress.started));
 	await h.say("Start task two explicitly");
 	assert.equal(h.state.contracts.length, 1); assert.match(h.state.contracts[0], /Second/); assert.equal(h.record().contexts[h.record().selectedContextId].participates, true);
-	await h.pick("Choose task"); await h.pick("1  First");
-	assert.equal(h.state.contracts.length, 1); assert.equal(h.record().contexts[h.record().selectedContextId].participates, false);
+	const active = h.record().selectedContextId;
+	await h.pick("1  First");
+	assert.equal(h.state.contracts.length, 1); assert.equal(h.record().selectedContextId, active, "browsing does not change the active context");
 	assert.equal(h.session.sessionManager.getSessionName(), "Delivery A");
 	const saved = h.snapshot(), file = h.session.sessionFile, messages = [...h.session.messages]; h.state.editorText = "Keep my unsent draft";
 	h.click("Manage Work");
@@ -69,7 +70,7 @@ test("adopting a different item updates only a Pair-owned Pi name; Leave preserv
 	await h.command(`/pair:start --activate ${JSON.stringify({ id: h.planId, place: "plan", resume: h.session.sessionManager.getSessionId() })}`);
 	assert.equal(h.session.sessionManager.getSessionName(), "My session name");
 	h.click("Manage Plan"); h.key(KEY.enter); await h.turn();
-	assert.match(h.text(), /No current plan/i); assert.equal(h.session.sessionManager.getSessionName(), "My session name");
+	assert.match(h.text().split("\n")[0], /\[Home\]/); assert.equal(h.session.sessionManager.getSessionName(), "My session name");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -167,57 +168,29 @@ test("a closed Plan still permits fresh eligible linked implementation without r
 	assert.equal(h.record().completedTasks, undefined);
 });
 
-test("Work Tasks card arrows follow the visual grid with bounded edges", () => {
-	const directions = ["left", "right", "up", "down"] as const;
-	for (const columns of [1, 2, 3]) {
-		const cards: Rect[] = Array.from({ length: 7 }, (_, index) => ({ id: `work-task:${index + 1}`, region: "page", scroll: "work:main",
-			x: index % columns * 32 + 1, y: Math.floor(index / columns) * 7 - 21, w: 30, h: 6 }));
-		const s = { place: "work", listing: { work: false }, sel: { work: "work-task:1" }, navRects: [
-			{ id: "next", region: "page", x: 1, y: -30, w: 30, h: 1 }, ...cards,
-			{ id: "work-task:other-panel", region: "page", lane: "side", x: 120, y: -21, w: 20, h: 6 },
-		] } as State;
-		for (let index = 0; index < cards.length; index++) for (const dir of directions) {
-			s.sel.work = cards[index].id;
-			move(s, dir);
-			const target = dir === "left" ? index % columns ? index - 1 : index
-				: dir === "right" ? index % columns < columns - 1 && index + 1 < cards.length ? index + 1 : index
-				: dir === "up" ? index >= columns ? index - columns : index
-				: index + columns < cards.length ? index + columns : index;
-			assert.equal(s.sel.work, cards[target].id, `${columns} columns, card ${index + 1}, ${dir}`);
-		}
-		if (columns === 3) {
-			s.sel.work = "work-task:3";
-			s.navRects = cards.map((r, index) => ({ ...r, x: index % 2 * 32 + 1, y: Math.floor(index / 2) * 7 - 21 }));
-			move(s, "down"); assert.equal(s.sel.work, "work-task:5", "resize uses the current two-column layout");
-		}
+test("task rail arrows are vertical, bounded and cannot enter another panel", () => {
+	const tasks: Rect[] = Array.from({ length: 7 }, (_, index) => ({ id: `work-task:${index + 1}`, region: "page", scroll: "work:rail", x: 0, y: index * 3 - 9, w: 26, h: 3 }));
+	const s = { place: "work", listFocus: true, sel: { work: "work-task:1" }, navRects: [...tasks,
+		{ id: "work-task:other", region: "page", scroll: "work:side", lane: "side", x: 100, y: 0, w: 30, h: 2 },
+	] } as State;
+	for (let index = 0; index < tasks.length; index++) for (const dir of ["up", "down"] as const) {
+		s.sel.work = tasks[index].id; move(s, dir);
+		assert.equal(s.sel.work, tasks[Math.max(0, Math.min(tasks.length - 1, index + (dir === "up" ? -1 : 1)))].id);
 	}
 });
 
-test("Work task cards remain bounded on scroll and resize; only Enter opens a task", async (t) => {
-	const h = await harness(t, { overview: true });
+test("task rails browse without selecting contexts across the full width and height matrix", async (t) => {
+	const h = await harness(t);
 	await h.edit((storage) => storage.appendPlan(freezeAppend(storage.inspect()!, h.planId, h.plan().revision, {
 		tasks: ["Third", "Fourth", "Fifth", "Sixth", "Seventh"].map((name) => ({ name, text: `${name} task.`, brief: "Done when: delivered. Start from: the task. Checks: verify." })),
 	})));
-	for (const width of [38, 64, 130]) for (const rows of [12, 30]) {
-		h.resize(rows); const lines = h.draw(width), text = lines.map(stripTerminalSequences);
-		assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width)); assert.match(text.at(-1)!, /Back/);
+	const before = h.snapshot();
+	for (const width of [38, 64, 80, 95, 96, 130]) for (const rows of [12, 30]) {
+		h.resize(rows); const lines = h.draw(width);
+		assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width));
+		assert.doesNotMatch(lines.map(stripTerminalSequences).join("\n"), /Unavailable in a saved Work view|Cannot read|is not a function/);
 	}
-	const before = h.snapshot(), open = async (id: number, width: number) => {
-		h.text(width); h.key(KEY.enter); await h.turn();
-		const binding = h.record().contexts[h.record().selectedContextId].binding;
-		assert.ok(binding.kind === "plan-task" && binding.taskId === String(id), `Enter opens task ${id}, not an arrow`);
-		h.key("b"); await h.turn(); // Back retains the card just opened.
-	};
-	h.resize(48); h.text(130);
-	h.key(KEY.right); assert.deepEqual(h.snapshot(), before, "arrow focus alone does not change Plan or Work state");
-	await open(2, 130); h.key(KEY.right); await open(3, 130); h.key(KEY.right); await open(3, 130);
-	h.key(KEY.down); await open(6, 130); h.key(KEY.down); await open(6, 130); // No third-column card in the last row.
-	h.key(KEY.left); await open(5, 130);
-	h.resize(16); h.text(130); h.key(KEY.down); await open(5, 130); // Offscreen last row lacks a second-column card.
-	h.text(80); h.key(KEY.down); await open(7, 80); h.key(KEY.up); await open(5, 80); h.key(KEY.right); await open(6, 80);
-	h.key(KEY.down); await open(6, 80); // No second-column card in the last row.
-	h.text(58); h.key(KEY.left); await open(6, 58); h.key(KEY.up); await open(5, 58); h.key(KEY.right); await open(5, 58);
-	h.key("m"); assert.match(h.text(58), /Leave/, "other Work controls remain reachable by their keys"); h.key(KEY.esc);
-	assert.deepEqual(h.plan().tasks, before.plans[h.planId].tasks); assert.equal(h.state.contracts.length, 0);
-	assert.ok(Object.values(h.work().progress).every((progress) => !progress.started)); assert.deepEqual(h.errors, []);
+	h.resize(48); h.text(130); await h.pick("2  Second"); assert.match(h.text(), /Task 2 · Second/);
+	h.key(KEY.down); assert.match(h.text(), /Task 3 · Third/); h.key(KEY.up); assert.match(h.text(), /Task 2 · Second/);
+	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

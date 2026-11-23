@@ -1,55 +1,40 @@
-/** A Plan's and its tasks' conversation folds with ], and a Plan task's list of tasks with [. */
+/** Plan columns fold independently and tab visits preserve presentation. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { harness, KEY } from "./fixtures/shell.ts";
 
-const open = /Conversation\s+\]/, list = /Tasks\s+\[/, cursor = /▌ Talk about task 1/;
-test("a Plan's conversation starts folded on the Plan and its tasks; ] opens and folds it until Pair is left, and a prompt opens it", async (t) => {
-	const h = await harness(t, { place: "plan" });
-	assert.doesNotMatch(h.text(), open, "it waits for you to open it");
-	h.key("i"); await h.say("What is the plan?", [{ type: "text", text: "Two tasks." }]);
-	assert.match(h.text(), open); assert.match(h.text(), /Two tasks/, "sending a prompt opens it");
-	h.key(KEY.esc);
-	h.key("]"); assert.doesNotMatch(h.text(), open); assert.doesNotMatch(h.text(), /Two tasks/, "folded, only its blocks remain");
-	h.click("1  First"); assert.doesNotMatch(h.text(), open, "a task page follows the same choice");
-	h.key("]"); assert.match(h.text(), open, "] opens it again");
-	h.key(KEY.toggle); h.key(KEY.toggle); assert.doesNotMatch(h.text(), open, "leaving Pair resets it to folded");
-	h.key(KEY.esc); assert.doesNotMatch(h.text(), open, "even with words in it, it stays folded until you open it");
-	h.click("1  First"); h.key("i"); await h.say("And task one?", [{ type: "text", text: "It is approved." }]);
-	assert.match(h.text(), open); assert.match(h.text(), /It is approved/);
+const open = /Plan chat\s+\]/;
+const left = (text: string) => text.split("\n").slice(3).map((row) => row.split("┆")[0]).join("\n");
+test("Plan chat starts open, folds to a named rail and stays folded when returning through Home", async (t) => {
+	const h = await harness(t, { place: "plan" }), before = h.snapshot();
+	assert.match(h.text(), open); h.key("]"); assert.doesNotMatch(h.text(), open); assert.match(h.text(), /Chat/);
+	h.key("h"); h.key("p"); assert.doesNotMatch(h.text(), open);
+	h.click("1  First"); assert.doesNotMatch(h.text(), open); h.key("]"); assert.match(h.text(), open);
+	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);
 });
-test("the arrows never open a folded conversation; once ] opens it, → moves into it, where an empty one says what it is for", async (t) => {
-	const h = await harness(t, { place: "plan" });
-	h.click("1  First");
+test("arrows do not unfold chat; an explicit fold key makes the Plan conversation reachable", async (t) => {
+	const h = await harness(t, { place: "plan" }); h.click("1  First"); h.key("]");
 	for (let i = 0; i < 4; i++) h.key(KEY.right);
-	assert.doesNotMatch(h.text(), open, "moving right stops at the task's text");
-	h.key("]"); assert.match(h.text(), open);
-	assert.match(h.text().replace(/\s+/g, " "), /Talk about task 1 here\./, "an empty conversation says what it is for");
-	assert.doesNotMatch(h.text(), /Try asking/); assert.doesNotMatch(h.text(), cursor);
+	assert.doesNotMatch(h.text(), open); h.key("]"); assert.match(h.text(), open);
+	assert.match(h.text().replace(/\s+/g, " "), /Talk about task 1 here\./);
 	for (let i = 0; i < 4; i++) h.key(KEY.right);
-	assert.match(h.text(), cursor, "→ moves into the open conversation, whose cursor rests on what it is for");
-	h.key(KEY.left); assert.doesNotMatch(h.text(), cursor); assert.match(h.text(), open, "← leaves it open");
+	assert.match(h.text(), /▌\s+Talk about task 1/); h.key(KEY.left);
+	assert.match(h.text(), open); assert.deepEqual(h.errors, []);
 });
-test("a Plan task lists the Plan's tasks on its left: [ folds them to numbers, and picking one opens it", async (t) => {
-	const h = await harness(t, { place: "plan" });
-	h.click("1  First");
-	assert.match(h.text(), list); assert.match(h.text(), /Plans › Flow › Task 1/);
-	h.click("2 Second"); assert.match(h.text(), /Plans › Flow › Task 2/, "a click on a listed task opens it");
-	h.key(KEY.up); assert.match(h.text(), /Plans › Flow › Task 1/, "arrows in the list open the task they reach");
-	h.key("["); assert.doesNotMatch(h.text(), list, "[ folds the list to numbers");
-	h.key(KEY.down); assert.match(h.text(), /Plans › Flow › Task 2/, "the numbers still open tasks");
-	h.key("["); assert.match(h.text(), list);
+test("the Plan task list folds to numbers and bounded arrows browse without changing the Plan", async (t) => {
+	const h = await harness(t, { place: "plan" }), before = h.snapshot(); h.click("1  First");
+	assert.match(left(h.text()), /1  First/); h.click("2  Second"); assert.match(h.nativeDock(), /Send to Second/);
+	h.key(KEY.up); assert.match(h.nativeDock(), /Send to First/); h.key("["); assert.doesNotMatch(left(h.text()), /1  First/);
+	h.key(KEY.down); assert.match(h.nativeDock(), /Send to Second/); h.key("["); assert.match(left(h.text()), /1  First/);
+	assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 });
-test("←→ step between a task's list, its text and its open conversation, and stop at the last panel instead of wrapping round", async (t) => {
-	const h = await harness(t, { place: "plan" });
-	h.click("1  First"); h.key("]");
-	const text = /▌  First paragraph/;
+test("arrows move list to centre to chat without wrapping, and Back remains usable", async (t) => {
+	const h = await harness(t, { place: "plan" }); h.click("1  First");
 	for (let i = 0; i < 4; i++) h.key(KEY.left);
-	assert.doesNotMatch(h.text(120), text, "in the task list");
-	h.key(KEY.right); assert.match(h.text(120), text, "→ from the list reaches the task's text, with the conversation open");
-	h.key(KEY.right); assert.match(h.text(120), cursor, "then the conversation");
-	h.key(KEY.right); assert.match(h.text(120), cursor, "and stops there");
-	h.key(KEY.left); assert.match(h.text(120), text);
-	h.key("]"); h.key(KEY.right); h.key(KEY.right);
-	assert.match(h.text(120), text, "with the conversation folded, the text is the last panel: → stays put");
+	h.key(KEY.right); assert.match(h.text(), /▌\s+First paragraph/);
+	h.key(KEY.right); assert.match(h.text(), /▌\s+Talk about task 1/);
+	h.key(KEY.right); assert.match(h.text(), /▌\s+Talk about task 1/);
+	h.key(KEY.left); assert.match(h.text(), /▌\s+First paragraph/);
+	h.key("]"); h.key(KEY.right); assert.match(h.text(), /▌\s+First paragraph/);
+	h.click("Back"); h.click("Back"); assert.match(h.text().split("\n")[0], /\[Home\]/); assert.deepEqual(h.errors, []);
 });

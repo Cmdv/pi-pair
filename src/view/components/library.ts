@@ -2,13 +2,11 @@
 import { workStateWord } from "../../core/work/status.ts";
 import { activeProject, type Entry } from "../../app/workspace/queries.ts";
 import { fitTo, spread, wrap, safeText, W } from "../theme/paint.ts";
-import { Sheet, bar, chips, filterText, listRow, listRule, panel, section, type ListColumn } from "./sheet.ts";
+import { Sheet, bar, listRow, listRule, section, type ListColumn } from "./sheet.ts";
 import { profileSummary } from "../pages/settings/profile.ts";
 import { filterOf, isOn, type Ctx, type Nav } from "../shell/state.ts";
 import type { Place } from "../../app/requests/routing.ts";
 import { basename } from "node:path";
-import { dropdownControl } from "./dropdown.ts";
-import { projectChooser, scopedEntries } from "../pages/projects/selector.ts";
 
 export const label = (item: Entry) => item.kind === "plan" ? "Plan" : "Work";
 export const learningBadge = (item: Entry) => item.kind !== "work" ? "" : item.learning ? "Learning" : item.hasPath ? "Learning off" : "";
@@ -110,48 +108,3 @@ export function lifecycleList(c: Ctx, nav: Nav, all: Entry[], w: number, from: S
 	return sheet;
 }
 export type Scope = "plan" | "work";
-export const SCOPES: Record<Scope, { title: string; description: string; scope: (item: Entry) => boolean }> = {
-	plan: {
-		title: "Plans", scope: (item) => item.kind === "plan",
-		description: "Plans turn a goal into clear tasks. Discuss and approve what needs doing, then use the same plan to guide one or more work items.",
-	},
-	work: {
-		title: "Work", scope: (item) => item.kind === "work",
-		description: "Work is where you and the model build, investigate or learn together. Start on its own or follow a plan, keeping conversations and progress in one place.",
-	},
-};
-export function placeList(c: Ctx, nav: Nav, place: Scope): Sheet {
-	const { p, s, w } = c, sheet = new Sheet(), table = new Sheet(), tableWidth = Math.max(1, w - 5);
-	const sc = SCOPES[place], all = scopedEntries(c).filter(sc.scope);
-	sheet.add(["", ...wrap(p.fg("muted", sc.description), Math.max(1, w - 2)).map((line) => ` ${line}`), ""]);
-	projectChooser({ ...c, w: tableWidth }, table, nav);
-	const learning = s.workLearningFilter ?? "all", status = place === "work" ? s.workFilter ?? "all" : s.planFilter ?? "all";
-	const byLearning = all.filter((item) => place !== "work" || learning === "all" || (learning === "on") === !!item.learning);
-	const shown = byLearning.filter((item) => status === "all" || (status === "open") === item.open);
-	const statuses: ("all" | "open" | "finished" | "closed")[] = place === "work" ? ["all", "open", "finished"] : ["all", "open", "closed"];
-	const names = place === "work" ? ["All", "Open", "Finished"] : ["All", "Open", "Closed"];
-	const settings = ["all", "on", "off"] as const, learningNames = ["Any", "On", "Off"];
-	const statusText = dropdownControl(c, `${place}-status`, "Status", names, statuses.indexOf(status));
-	const learningText = dropdownControl(c, "work-learning", "Learning", learningNames, settings.indexOf(learning));
-	const wrapLearning = place === "work" && W(statusText) + W(learningText) + 3 > tableWidth;
-	const statusY = table.lines.length, learningY = wrapLearning ? statusY + 1 : statusY;
-	table.add([` ${statusText}${place === "work" && !wrapLearning ? `  ${learningText}` : ""}`, ...(wrapLearning ? [` ${learningText}`] : []), ""]);
-	table.place(`${place}-status`, statusY, 1 + W("Status: "), W(statusText) - W("Status: "), 1, () => nav.modal({ kind: "choice", title: "Status", text: "", anchor: `${place}-status`, selected: statuses.indexOf(status), options: names.map((name, i) => [name, () => { const selected = statuses[i]; if (place === "work" && selected !== "closed") s.workFilter = selected; else if (place === "plan" && selected !== "finished") s.planFilter = selected; delete s.scroll[`${s.place}:list:main`]; }]) }));
-	table.rects.at(-1)!.row = `${place}-filters:${statusY}`; table.rects.at(-1)!.dropdown = true;
-	if (place === "work") {
-		table.place("work-learning", learningY, (wrapLearning ? 1 : W(statusText) + 3) + W("Learning: "), W(learningText) - W("Learning: "), 1, () => nav.modal({ kind: "choice", title: "Learning", text: "", anchor: "work-learning", selected: settings.indexOf(learning), options: learningNames.map((name, i) => [name, () => { s.workLearningFilter = settings[i]; delete s.scroll[`${s.place}:list:main`]; }]) }));
-		table.rects.at(-1)!.row = `${place}-filters:${learningY}`; table.rects.at(-1)!.dropdown = true;
-	}
-	const states = status === "all" ? [true, false] : [status === "open"];
-	const list = lifecycleList(c, nav, shown, tableWidth, place, states);
-	table.take(list, 0, table.lines.length, tableWidth); table.add(list.lines);
-	const filter = ` ${filterText(c, filterOf(s), Math.max(10, w - W(sc.title) - 11))} `, top = sheet.lines.length;
-	panel(c, sheet, sc.title, table, "pageBorder", filter);
-	sheet.place("filter", top, w - W(filter) - 2, W(filter), 1, () => nav.filter());
-	sheet.rects.at(-1)!.mouseOnly = true;
-	sheet.fixed = new Sheet();
-	if (!s.projectScope || s.projectScope === "all" || s.projectScope === activeProjectId(c)) {
-		chips(c, sheet.fixed, [place === "plan" ? "New plan" : "New work"], () => place === "plan" ? nav.newPlan() : nav.newWork(), { plain: true });
-	}
-	return sheet;
-}

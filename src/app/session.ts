@@ -214,14 +214,14 @@ export class Shell {
 		if (next !== work) await this.saveWork(cwd, next, subject, request, settlement);
 	}
 	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { workCard?: string; time?: number; action?: true; probe?: true; report?: HistoryEntry["report"] }) {
-		const subject = run.scope.workId, channel = run.home.key === "route" ? "work" : run.home.key; if (run.append) return;
+		const subject = run.scope.workId, channel = run.home.key; if (run.append) return;
 		if (!subject && run.scope.planId && planHome(channel)) {
 			if (this.refusal(cwd, run) || !run.open) return;
 			const task = planHome(channel)!.task;
 			await this.runtime(cwd).rememberPlan(run.scope.planId, [{ id: entry.id, time: entry.time ?? Date.now(), ...(task ? { task } : {}), who: entry.who, text: entry.text, ...(entry.action ? { action: true as const } : {}) }]);
 			this.changed(); return;
 		}
-		if (!subject || channel !== "work" && channel !== "learn") return;
+		if (!subject || channel !== "work" && channel !== "learn" && channel !== "route") return;
 		await this.changeWork(cwd, subject, (work) => {
 			// A card's conversation belongs to the step that holds the card, which may be an earlier one.
 			const card = run.scope.card, journey = card ? journeyFor(work, run.scope.task) : undefined, step = card ? journey?.steps[stepOfCard(journey, card)]?.id : run.lesson?.step;
@@ -245,7 +245,7 @@ export class Shell {
 	page(cwd: string, key: string): Said[] {
 		const entry = this.subject ? this.entry(cwd) : undefined, plan = planHome(key);
 		if (plan && entry) return this.planPage(cwd, entry.kind === "plan" ? entry.id : entry.planId, key, plan.task);
-		if (!this.subject || entry?.kind === "plan" || key !== "work" && key !== "learn") return this.conversation.page(key);
+		if (!this.subject || entry?.kind === "plan" || key !== "work" && key !== "learn" && key !== "route") return this.conversation.page(key);
 		const work = this.work(cwd), contextId = work.origin!.contextId, saved = savedWorkChat(work, key);
 		const savedIds = new Set(saved.map((item) => item.id));
 		const live = this.conversation.page(key).filter((item) => !savedIds.has(item.kind === "tool" && item.scope?.historyId ? fileChangeId(item.scope.historyId, item.id) : item.id) && item.scope?.workId === this.subject && item.scope?.contextId === contextId && (!item.scope.workCard || !!work.cards[item.scope.workCard]) && !item.workCard && (item.delivery || item.kind === "tool" || item.kind === "thinking" || item.systemNote || item.interruption || item.id.startsWith("stream:")));
@@ -441,6 +441,8 @@ export class Shell {
 	purposeFor(cwd: string, home: Home): Purpose {
 		const entry = this.entry(cwd); if (!entry || home.key === "talk") return "ordinary";
 		if (entry.kind === "plan") return !entry.open ? "progress" : "plan";
+		if (home.place === "tasks") return "progress";
+		if (home.key === "route") return "guide";
 		// Asking about a card is discussion; an existing Work-level path keeps its shared teaching entry too.
 		const work = store.workRecord(cwd, entry.id), context = work.contexts[work.selectedContextId];
 		if (home.place === "learn" || home.card || this.settings(cwd).learning !== "off" && (context.focus === "learn" || !store.contextTask(context) && !!context.path)) return "guide";
@@ -459,7 +461,8 @@ export class Shell {
 			if (home.key !== "talk" && (!scope.subject || home.subject && home.subject !== scope.subject || home.contextId && home.contextId !== scope.contextId)) {
 				throw new Error("This conversation is not bound to the selected Work or Plan. Activate it and send the prompt again.");
 			}
-			if (!captured && home.key === "work" && !home.card && !scope.task && this.entry(cwd)?.kind === "work" && this.settings(cwd).learning !== "off") {
+			if (home.key === "route" && this.entry(cwd)?.kind === "work") { purpose = "guide"; scope = { ...scope, route: true }; }
+			if (!captured && home.place !== "tasks" && home.key === "work" && !home.card && !scope.task && this.entry(cwd)?.kind === "work" && this.settings(cwd).learning !== "off") {
 				const record = store.workRecord(cwd, this.subject!);
 				if (!record.contexts[record.selectedContextId].path && (!record.route || record.route.status === "draft")) { purpose = "guide"; scope = { ...scope, route: true }; home = { key: "route", place: "work", label: "Learning setup" }; }
 			}

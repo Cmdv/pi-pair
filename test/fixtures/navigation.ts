@@ -26,8 +26,15 @@ export async function navigation(t: TestContext) {
 		const otherPlan = (await s.createPlan({ title: "Unused plan", goal: "Independent canonical definitions" })).value;
 		return { beta: beta.id, solo: solo.id, study: study.id, finished: finished.id, otherPlan: otherPlan.id };
 	});
-	const list = (place: "plan" | "work") => { h.key(place === "plan" ? "p" : "w"); for (let i = 0; i < 3 && !h.text().includes("Opening starts nothing"); i++) h.key(KEY.esc); };
-	const search = (text: string) => { h.key("f"); h.key(KEY.esc); h.key("f"); for (const ch of text) h.key(ch); h.key(KEY.enter); h.text(); };
+	const list = (_place: "plan" | "work") => { h.key(KEY.esc); h.key("h"); };
+	const search = (text: string) => {
+		h.key("f"); h.key(KEY.esc); h.key("f"); for (const ch of text) h.key(ch); h.key(KEY.enter); h.text();
+		const target = entries(h.cwd).find((item) => item.title.toLowerCase().includes(text.toLowerCase()));
+		if (target && !target.open) {
+			h.click(target.kind === "work" ? "Works" : "Plans", true);
+			h.key("f"); for (const ch of text) h.key(ch); h.key(KEY.enter); h.text();
+		}
+	};
 	const entry = (id: string) => entries(h.cwd).find((item) => item.id === id)!;
 	return { h, ...records, list, search, entry };
 }

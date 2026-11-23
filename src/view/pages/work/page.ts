@@ -1,4 +1,4 @@
-/** Work library → task overview → full-width task conversation. */
+/** A task list, task workspace and task-specific side panel. */
 import { taskCompleted, type Label } from "../../../core/work/status.ts";
 import { approved } from "../../../core/plans/plan.ts";
 import type { PlanRecord, WorkRecord } from "../../../core/storage/model.ts";
@@ -6,17 +6,16 @@ import { currentOutcome, historyFor, nextStepsAfter } from "../../../core/work/h
 import { WORK_TASK, contextTask } from "../../../app/workspace/queries.ts";
 import { eligibility } from "../../../core/work/lifecycle.ts";
 import { SPIN, W, fitTo, wrap, safeText, type Status } from "../../theme/paint.ts";
-import { Sheet, cards, chips, panel, section } from "../../components/sheet.ts";
-import { foreignWork, ownsView, showsItem, subjectOf, workDetail, hasTaskWorkflow, type Ctx, type Nav } from "../../shell/state.ts";
-import { workHeading } from "./preview.ts";
+import { Sheet, chips } from "../../components/sheet.ts";
+import { foreignWork, ownsView, showsItem, subjectOf, workDetail, type Ctx, type Nav } from "../../shell/state.ts";
 import { actualShell, isPresentation, presentWork, presentedPlan, presentedRecord } from "../../shell/presentation.ts";
 import { taskView, type Step } from "../../components/task-layout.ts";
 import { taskFooter } from "../learning/page.ts";
 import { pickSetting } from "../settings/profile.ts";
 import { manageMenu } from "../../components/dialog.ts";
-import { placeList } from "../../components/library.ts";
+import { conversation } from "../../conversation/conversation.ts";
 import { cardsView, workCardsOf } from "./cards.ts";
-import { mountActivity } from "../../conversation/activity.ts";
+import { workspaceColumns } from "../../components/workspace-layout.ts";
 
 export const workBusy = ({ ctx, shell }: Ctx) => !ctx.isIdle() || [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open) || shell.queue.length > 0;
 
@@ -77,7 +76,7 @@ export function openTaskWarning(record: WorkRecord, plan?: PlanRecord): string |
 	const { done } = taskProgress(record), names = (plan?.tasks ?? record.outline ?? []).filter((task) => !done(task)).map((task) => task.name);
 	if (names.length) return `${new Intl.ListFormat("en").format(names)} ${names.length === 1 ? "isn't" : "aren't"} done.`;
 }
-/** Learning Work follows plan order: earlier tasks are done or current, later ones wait (Skip ahead opens one). Without learning nothing waits. */
+/** Learning suggests Plan order; every task remains available for passive browsing. */
 export function taskStates(c: Pick<Ctx, "shell" | "ctx">): { task: ReturnType<Ctx["shell"]["load"]>["tasks"][number]; state: TaskState }[] {
 	const { shell, ctx } = c, entry = shell.entry(ctx.cwd);
 	if (entry?.kind !== "work") return [];
@@ -85,7 +84,7 @@ export function taskStates(c: Pick<Ctx, "shell" | "ctx">): { task: ReturnType<Ct
 	const record = presentedRecord(shell, ctx.cwd, entry.id), learning = record.profile.learning.enabled;
 	const { done, begun } = taskProgress(record);
 	const current = plan.tasks.find((task) => !done(task) && begun(task) && task.id === shell.selection) ?? plan.tasks.find((task) => !done(task) && (!entry.onPlan || approved(task)));
-	// Learning follows the task source's order: untouched later tasks wait until the current one is done or the user skips ahead.
+	// The task source's order informs the suggested start, never whether a task can be browsed.
 	const at = current ? plan.tasks.indexOf(current) : -1;
 	return plan.tasks.map((task, i) => ({ task, state: done(task) ? "done" : task === current ? "current" : learning && at >= 0 && i > at && !begun(task) && task.id !== shell.selection ? "locked" : "open" }));
 }
@@ -95,7 +94,7 @@ export function focusOf(c: Pick<Ctx, "shell" | "ctx">, taskId: string) {
 	const context = Object.values(presentedRecord(c.shell, c.ctx.cwd, entry.id).contexts).find((item) => contextTask(item) === taskId);
 	return context?.focus ? { focus: context.focus, targets: context.targets } : undefined;
 }
-/** What the Next card offers: the current task, and whether it has begun. */
+/** The suggested explicit start action, and whether its task has begun. */
 export function nextUp(c: Pick<Ctx, "shell" | "ctx">) {
 	const { shell, ctx } = c, entry = shell.entry(ctx.cwd), current = taskStates(c).find((item) => item.state === "current")?.task;
 	if (!current || entry?.kind !== "work") return undefined;
@@ -115,63 +114,22 @@ export function routeState(c: Pick<Ctx, "shell" | "ctx">) {
 const piece = (target: string) => target.trim().replace(/[.;,]+$/, "");
 const writes = (targets: string[]) => `You'll write: ${targets.map(piece).join("; ")}`;
 export const learningControls = (c: Ctx): string[] => subjectOf(c)?.profile?.learning.enabled && subjectOf(c)?.open ? ["Edit learning"] : [];
-function taskOverview(c: Ctx, nav: Nav): Sheet {
-	const { p, w, shell, ctx } = c, entry = subjectOf(c)!, plan = shell.load(ctx.cwd), sheet = new Sheet();
-	const states = taskStates(c), done = states.filter((item) => item.state === "done").length, total = plan.tasks.length, next = nextUp(c);
-	workHeading(c, sheet, nav);
-	const goal = presentedRecord(shell, ctx.cwd, entry.id).intent?.trim() || plan.goal;
-	if (goal) sheet.add([section(c, "Goal"), ...wrap(p.fg("text", safeText(goal)), Math.max(1, w - 2)).map((line) => ` ${line}`), ""]);
-	mountActivity(c, sheet, nav);
-	// With nothing selected yet the cursor starts on the first task card (Enter only opens it; nothing is sent),
-	// or the topmost box below the heading when the route review hides the cards.
-	const top = sheet.rects.length, start = (out: Sheet) => { if (!c.s.sel.work) c.s.sel.work = (out.rects.find((rect) => rect.id.startsWith("work-task:")) ?? out.rects[top])?.id; return out; };
-	if (total) sheet.add([` ${p.meter(done, total, 10)}  ${p.fg("muted", `${done} of ${total} tasks`)}`, ""]);
-	const card = new Sheet(), inner = { ...c, w: w - 4 }, route = routeState(c);
-	const untouched = !states.some((item) => item.state === "done") && !Object.values(route?.record.contexts ?? {}).some((context) => context.progress !== "idle");
-	// Until the route is settled (worked out and accepted, or skipped) every task waits; the review itself lists them.
-	if (route && entry.open && (route.working || route.route?.status === "draft" || !route.route && untouched)) {
-		routePanel(c, sheet, nav, route);
-		if (!route.working && route.route?.status === "draft") return start(overviewFooter(c, sheet, nav));
-		return start(taskList(c, sheet, nav, states.map((item) => item.state === "done" ? item : { ...item, state: "locked" as const }), route.working ? "working" : "route"));
-	}
-	if (next) {
-		card.add([` ${p.bold(p.fg("text", safeText(`Task ${next.task.id} · ${next.task.name}`)))}`,
-			...wrap(p.fg("muted", safeText(next.task.text.split("\n")[0] ?? "")), inner.w - 2).slice(0, 2).map((line) => ` ${line}`),
-			...(next.targets.length ? wrap(p.fg("text", safeText(writes(next.targets))), inner.w - 2).map((line) => ` ${line}`) : []),
-			...(next.learning && !next.begun ? wrap(p.fg("dim", "Teaching, practice and checks happen inside the task. Nothing is sent until you start."), inner.w - 2).map((line) => ` ${line}`) : []),
-			...(route?.stale ? wrap(p.fg("warning", "The Plan changed since your learning setup was accepted."), inner.w - 2).map((line) => ` ${line}`) : []), ""]);
-		if (next.action && !workBusy(c) && entry.open) chips(inner, card, [next.action], (label) => nav.work(label), { id: "next", keys: { [next.action]: "s" } });
-	} else {
-		const complete = total > 0 && done === total;
-		const title = complete ? "All tasks are complete." : total ? "No task is ready to start." : "No tasks yet.";
-		const hint = complete ? entry.open ? "Choose Finish Work on the page bar, or reopen a task to keep going." : "This Work is finished. Reopen it from Manage Work to make more changes." : total ? "Accept a task in the Plan first." : entry.onPlan ? "Add tasks in Plan first." : "Work out a small outline from your goal first.";
-		card.add([` ${p.fg(complete ? "success" : "muted", title)}`, ...wrap(p.fg("muted", hint), inner.w - 2).map((line) => ` ${line}`)]);
-	}
-	panel(c, sheet, next?.learning ? "Next · Learning" : "Next", card);
-	return start(taskList(c, sheet, nav, states));
+function setupPage(c: Ctx, nav: Nav): Sheet {
+	const frame = c; c = { ...c, w: workspaceColumns(c, false).centre };
+	const body = new Sheet(), state = routeState(c), busy = workBusy(c), entry = subjectOf(c)!;
+	if (state) routePanel(c, body, nav, state);
+	const chat = conversation(c, nav, "route", c.w, undefined, "Discuss what you want to learn in the prompt.");
+	const y = body.lines.length; body.add(["", ...chat.lines]); body.take(chat, 0, y + 1, c.w);
+	const labels = !entry.open || state?.working ? [] : state?.route?.status === "draft" ? ["Accept setup", "Ask again", "Skip setup"] : ["Set up learning", ...(state?.plan || state?.record.outline?.length ? ["Skip setup"] : [])];
+	const step: Step = { title: "Learning setup", lines: [], labels, disabled: busy ? labels : [], keys: { "Accept setup": "a", "Set up learning": "s", "Ask again": "r", "Skip setup": "t" }, act: (label) => nav.work(label) };
+	return taskView(frame, nav, "work", step, taskFooter(c, nav, "work"), { title: "Learning setup", body: (_left, into) => { into.add(body.lines); into.take(body, 0, 0, c.w); }, setup: true });
 }
-/** `waiting` says why every task is greyed: the route has not been chosen yet, or is being worked out. */
-function taskList(c: Ctx, sheet: Sheet, nav: Nav, states: ReturnType<typeof taskStates>, waiting?: "route" | "working"): Sheet {
-	const { w, shell, ctx } = c, entry = subjectOf(c)!;
-	if (!states.length) return overviewFooter(c, sheet, nav);
-	sheet.add([section(c, "Tasks")]);
-	cards(c, sheet, states.map(({ task, state }) => {
-		const gate = state !== "done" && entry.onPlan && !approved(task) ? " · needs Accept in the Plan" : waiting ? " · after learning setup" : state === "locked" ? " · after earlier tasks" : "";
-		const label = shell.label(ctx.cwd, task, state === "current" && !gate) ?? "Not started";
-		const status = taskMark(label, c.s.frame, label === "Not started" ? gate : "");
-		const act = state === "locked" ? () => preview(c, nav, task, waiting) : () => nav.workTask(task.id);
-		const focus = focusOf(c, task.id), text = focus?.focus === "learn" && focus.targets.length ? writes(focus.targets) : focus?.focus === "build" ? `Build · ${task.text}` : task.text;
-		return { id: `work-task:${task.id}`, title: `${task.id}  ${task.name}`, status, text, act, muted: state === "locked", current: state === "current" };
-	}), w - 1);
-	return overviewFooter(c, sheet, nav);
-}
-function overviewFooter(c: Ctx, sheet: Sheet, nav: Nav): Sheet {
-	const entry = subjectOf(c)!, record = presentedRecord(c.shell, c.ctx.cwd, entry.id);
-	const plan = entry.onPlan ? presentedPlan(c.shell, c.ctx.cwd, entry.id) : undefined;
-	const finish = entry.open && !openTaskWarning(record, plan) ? ["Finish Work"] : [];
-	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, [...finish, ...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"], (label) => label === "Back" ? nav.back() : label === "Manage Work" ? manage(c, nav) : nav.work(label), { plain: true, disabled: workBusy(c) ? ["Finish Work", "Edit learning"] : [], keys: { "Finish Work": "f", "Edit learning": "e", "Manage Work": "m", Back: "b" } });
-	return sheet;
+export function goalProgress(c: Ctx): { title: string; text: string; reading: true } {
+	if (!ownsView(c)) c = presentWork(c);
+	const record = presentedRecord(c.shell, c.ctx.cwd, subjectOf(c)!.id), plan = c.shell.load(c.ctx.cwd), selected = c.s.workTask ? c.shell.selectedTask(c.ctx.cwd) : undefined;
+	const profile = record.profile, lines = [record.intent?.trim() || plan.goal, "", "Profile", `${profile.driver === "model" ? "Model drives" : "You drive"} · Learning ${profile.learning.enabled ? "On" : "Off"}`];
+	if (plan.tasks.length) lines.push("", record.planId ? `Plan: ${plan.title}` : "No plan", `${plan.tasks.filter((task) => taskCompleted(record, task.id)).length} of ${plan.tasks.length} tasks done`, ...(selected ? ["", `Task ${selected.id} · ${selected.name}`, selected.text, ...(selected.brief ? ["", "Brief", selected.brief] : [])] : []));
+	return { title: "Goal & progress", text: lines.join("\n"), reading: true };
 }
 /** Before the first task: ask for a route, show it being worked out, or review the proposal. */
 function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnType<typeof routeState>>) {
@@ -182,11 +140,16 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 		const last = shell.page(ctx.cwd, "route").filter((item) => item.kind === "said" && item.who === "Model").at(-1);
 		if (last) say(last.text.split("\n").filter((line) => line.trim()).slice(-3).join(" "));
 		say("Answer its questions as they appear. Nothing changes until you accept the learning setup.", "dim");
+	} else if (state.route?.status === "accepted") {
+		say(state.stale ? "The Plan changed since you accepted this learning setup. Use Edit learning to review your choices." : "Learning setup accepted. Choose a task to begin, or use Edit learning to change your choices.", "text");
+		for (const goal of state.route.goals) say(`· ${goal}`);
+		card.add([""]);
+		const tasks = shell.load(ctx.cwd).tasks;
+		for (const item of state.route.tasks) say(`${item.taskId} · ${tasks.find((task) => task.id === item.taskId)?.name ?? "Removed task"} · ${item.focus === "learn" ? "Learn" : "Build"}`);
 	} else if (!draft) {
 		say(state.plan ? "Before the first task, work out what you want to learn across the whole plan." : "Turn your goal into a small task outline and choose what to learn or build.", "text");
 		say("Pair can ask questions to clarify your goal and reasoning, then proposes a small outline and which tasks use teaching/practice or are built for you. Nothing changes until you accept it.");
 		card.add([""]);
-		if (!busy) chips(inner, card, ["Set up learning", ...(state.plan || state.record.outline?.length ? ["Skip setup"] : [])], (label) => nav.work(label), { id: "next", keys: { "Set up learning": "s", "Skip setup": "t" } });
 	} else {
 		// Bullets hang so wrapped lines stay under their text, not under the bullet.
 		const bullets = (items: string[], indent: number, tone: "text" | "muted") => { for (const item of items) card.add(wrap(p.fg(tone, safeText(item)), Math.max(8, inner.w - indent - 3)).map((line, i) => `${" ".repeat(indent)}${i ? "  " : p.fg("muted", "· ")}${line}`)); };
@@ -211,22 +174,20 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 			else bullets(item.targets.map(piece), 4, "muted");
 		}
 		if (draft.targets.length) { card.add([""]); heading("You'll write"); bullets(draft.targets.map(piece), 1, "muted"); }
-		// The decision stays in view above the footer however long the review is.
-		if (!busy) chips(c, sheet.aboveFooter = new Sheet(), ["Accept setup", "Ask again", ...(state.plan || state.record.outline?.length ? ["Skip setup"] : [])], (label) => nav.work(label), { id: "next", keys: { "Accept setup": "a", "Ask again": "g", "Skip setup": "t" } });
 	}
-	panel(c, sheet, draft && !state.working ? "Review learning setup" : "Next · Learning setup", card);
+	sheet.add(card.lines); sheet.take(card, 0, sheet.lines.length - card.lines.length, c.w);
 }
-/** A later task, read-only: what it asks for, and an explicit way past the order. */
-function preview(c: Ctx, nav: Nav, task: ReturnType<Ctx["shell"]["load"]>["tasks"][number], waiting?: "route" | "working") {
-	if (waiting) return nav.modal({ kind: "choice", title: `Task ${task.id} · ${task.name}`,
-		text: [task.text, "", waiting === "working" ? "Pair is working out your learning setup. Tasks open once you accept or skip it." : "Tasks open once you choose what to learn: Set up learning, or Skip setup to go task by task."].join("\n"),
-		options: [...(waiting === "route" && !workBusy(c) ? ["Set up learning", "Skip setup"].map((label): [string, () => unknown] => [label, () => nav.work(label)]) : []), ["Back", () => {}]] });
-	const ordered = taskStates(c), position = ordered.findIndex((item) => item.task.id === task.id);
-	const earlier = ordered.slice(0, position).filter((item) => item.state !== "done").map((item) => `${item.task.id} · ${item.task.name}`);
-	nav.modal({ kind: "choice", title: `Task ${task.id} · ${task.name}`, text: [task.text, "", earlier.length ? `Comes after: ${earlier.join(", ")}.` : "", "Learning normally follows the Plan's saved order. You may start an eligible task out of order; nothing is sent until you start."].filter((line, i, all) => line || all[i - 1]).join("\n"),
-		options: [["Skip ahead to this task", () => nav.workTask(task.id)], ["Back", () => {}]] });
+/** A command opens task-list discussion separately from task delivery and Learning. */
+export function taskListPage(c: Ctx, nav: Nav): Sheet {
+	if (!ownsView(c)) c = presentWork(c);
+	const sheet = conversation(c, nav, ["work", "learn"], c.w, null, "Discuss changes to the task list in the prompt.", true,
+		"This is task-list discussion, not task delivery. New Plan tasks still require an explicit addition request; existing Plan changes belong in its Plan discussion.");
+	sheet.head = [` ${c.p.bold(c.p.fg("pageHeading", "Task-list changes"))}`];
+	sheet.chat = true; sheet.bottom = true; sheet.fixed = new Sheet();
+	chips({ ...c, w: c.w - 2 }, sheet.fixed, ["Goal & progress", "Back"], (label) => label === "Back" ? nav.back() : nav.work(label), { id: "foot", plain: true, keys: { "Goal & progress": "g", Back: "b" } });
+	return sheet;
 }
-/** Lifecycle actions live behind one menu so the overview's footer stays about the work. */
+/** Lifecycle actions live behind one shared menu. */
 export function manage(c: Ctx, nav: Nav) {
 	const entry = subjectOf(c)!, shell = actualShell(c.shell), busy = workBusy({ ...c, shell });
 	const record = presentedRecord(c.shell, c.ctx.cwd, entry.id), plan = entry.planId ? presentedPlan(c.shell, c.ctx.cwd, entry.planId) : undefined;
@@ -234,10 +195,10 @@ export function manage(c: Ctx, nav: Nav) {
 		(action) => nav.work(({ Leave: "Leave", Finish: "Finish Work", Reopen: "Reopen work", Delete: "Delete work" })[action])));
 }
 export function workPage(c: Ctx, nav: Nav): Sheet {
-	if (!showsItem(c)) return placeList(c, nav, "work");
+	if (!showsItem(c)) throw new Error("Choose a Work on Home first.");
 	if (!ownsView(c)) c = presentWork(c);
-	if (!c.s.workTask && hasTaskWorkflow(c)) return taskOverview(c, nav);
-	// A request's cards open like a Learning step; otherwise the conversation, with the card panel beside it.
+	if (!c.s.workTask && routeState(c)) return setupPage(c, nav);
+	// A request's cards open like a Learning step; Changes stays beside the task.
 	const cards = cardsView(c, nav);
 	const step = cards?.step ?? workStep(c, nav), work = c.shell.work(c.ctx.cwd), task = c.shell.selectedTask(c.ctx.cwd), available = workActions(c);
 	const report = historyFor(work, "work", task?.id).findLast((entry) => entry.report);

@@ -1,5 +1,5 @@
 /** Learning as cards: a task's path is a list of steps, a step is a list of cards (Read cards, its question, the code you write),
- * and a card opens on its own screen with its own conversation. Cards are read from the saved path; nothing here saves. */
+ * and opening a card keeps the step's shared conversation alongside it. Cards are read from the saved path; nothing here saves. */
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { Markdown, truncateToWidth } from "@earendil-works/pi-tui";
 import { journeyFor, taught, type Journey, type LessonCard, type Step as LessonStep } from "../../../core/learning/lesson.ts";
@@ -115,8 +115,8 @@ export function startCard(c: Pick<Ctx, "shell" | "ctx">, cards: StepCard[], fini
  * A red [ folds the column to a rail of card numbers. */
 export function cardColumn(c: Ctx, nav: Nav, sheet: Sheet, step: LessonStep, cards: StepCard[], open: string | undefined, model: boolean, folded: boolean, finished = false) {
 	const { p, s } = c, w = Math.max(3, c.w), key = p.bold(p.fg("key", "[")), read = c.shell.readCards(c.ctx.cwd);
-	sheet.sticky = [folded ? ` ${key}` : `${fitTo(` ${p.bold(p.fg("pageHeading", "Cards"))}`, w - 2)}${key}`, ""];
-	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 1 : w - 2, y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
+	sheet.sticky = folded ? [p.fg("muted", "Cards"), ` ${key}`, ""] : [`${fitTo(` ${p.bold(p.fg("pageHeading", "Cards"))}`, w - 2)}${key}`, ""];
+	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 0 : w - 2, y: 0, w: folded ? w : 1, h: folded ? 2 : 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	if (!cards.length) { if (!folded) sheet.add(wrap(p.fg("dim", "This step's cards appear here as soon as Pair writes them."), w - 2).map((line) => ` ${line}`)); return; }
 	for (const card of cards) {
 		const todo = card.kind !== "read" && (card.state === "todo" || card.state === "failed"), id = `card:${card.id}`, here = card.id === open, on = isOn(c, id);

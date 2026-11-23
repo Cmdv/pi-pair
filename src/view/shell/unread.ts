@@ -13,7 +13,7 @@ export function replyHome({ home, scope }: Pick<Run, "home" | "scope">): Home {
 /** Questions may open at their destination, never over a different task or a draft elsewhere. */
 export function atQuestion(s: State, target: Home, home: Home) {
 	if (s.previewProject) return false;
-	if (target.key === "route") return s.place === "work" && !s.listing.work && !s.workTask && s.routes?.work?.workId === target.subject;
+	if (target.key === "route") return s.place === "work" && !s.workTask && s.routes?.work?.workId === target.subject;
 	return s.place === target.place && unreadKey(target) === unreadKey(home);
 }
 
@@ -27,7 +27,7 @@ export function pendingDestination(state: Workspace, home: Home): boolean {
 	}
 	const work = state.works[home.subject];
 	if (!work) return false;
-	if (home.key === "route") return work.profile.learning.enabled && work.route?.status !== "accepted" && work.route?.status !== "skipped";
+	if (home.key === "route") return work.profile.learning.enabled;
 	const context = home.contextId && work.contexts[home.contextId];
 	return !!context && (!home.card || (home.key === "learn" ? stepOfCard(context.path, home.card) >= 0 : work.cards[home.card]?.contextId === context.id));
 }

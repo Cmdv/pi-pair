@@ -37,7 +37,7 @@ test("Research opens a read-only modal while the brief appears only once inline 
 	h.resize(48); h.draw(); const pairFooter = footerAt(h); h.key("f");
 	const top = rows(h).findIndex((line) => line.includes("╭") && line.includes("Research"));
 	const bottom = rows(h).findIndex((line, i) => i > top && line.includes("╰"));
-	assert.equal(top, 4); assert.equal(bottom, pairFooter - 1, "the modal fills only the space between Pair's header and footer");
+	assert.equal(top, 3); assert.equal(bottom, pairFooter - 1, "the modal fills only the space between Pair's header and footer");
 	const title = rows(h)[top], close = rows(h)[bottom - 1], firstBody = withoutBars(rows(h)[top + 2]); assert.match(close, /Close/);
 	h.mouse({ type: "wheel", x: 65, y: top + 3, wheelDelta: 1000 });
 	assert.match(h.text(), /Last research paragraph/); assert.equal(rows(h)[top], title); assert.equal(rows(h)[bottom - 1], close);
@@ -54,11 +54,11 @@ test("Research opens a read-only modal while the brief appears only once inline 
 		assert.match(text, /Task paragraph/, `task text remains visible at ${width}×${height}`);
 		assert.match(text, /Back/); assert.doesNotMatch(rows(h)[footerAt(h)], /Research|Implementation brief|Activity|Next task|\bAsk\b|Accept/, "only Back is pinned");
 		h.key("f"); const modal = h.draw(width), modalRows = modal.map(stripTerminalSequences); assert.match(modalRows.join("\n"), /Saved finding/);
-		assert.deepEqual(modalRows.slice(0, 4), lines.slice(0, 4).map(stripTerminalSequences), `Pair header remains visible at ${width}×${height}`);
+		assert.deepEqual(modalRows.slice(0, 3), lines.slice(0, 3).map(stripTerminalSequences), `Pair header remains visible at ${width}×${height}`);
 		assert.equal(modalRows.at(-1), lines.map(stripTerminalSequences).at(-1), `Pair footer remains visible at ${width}×${height}`);
 		assert.ok(modal.length <= height); assert.ok(modal.every((line) => visibleWidth(line) <= width), `modal at ${width}×${height}`); h.key(KEY.esc);
 	}
-	h.resize(24); h.draw(); h.click("2 Second"); assert.doesNotMatch(h.text(), /Research|Implementation brief|none saved|pending approval/);
+	h.resize(24); h.draw(); h.click("2  Second"); assert.doesNotMatch(h.text(), /Research|Implementation brief|none saved|pending approval/);
 	assert.equal(h.state.contracts.length, 0, "reference links only display saved content"); assert.deepEqual(h.errors, []);
 });
 
@@ -67,17 +67,18 @@ test("Plan and task meters count valid acceptances, never delivery completion", 
 	let plan = addTasks(h.plan(), ["Third", "Fourth"]);
 	for (const id of ["3", "4"]) plan = writeTask(plan, id, { text: `Draft ${id}.`, brief: `Brief ${id}.` });
 	plan = await savePlan(h, () => plan);
-	assert.match(h.text(), /1\/4 accepted/); assert.doesNotMatch(h.text(), /canonical tasks|ready to work|\d+ completed|\d+ drafted/); assert.match(h.text(), /███░{7}/);
-	h.click("1  First"); assert.match(rows(h)[2], /Plans › Flow › Task 1/); assert.equal(rows(h)[3].trim(), "");
-	assert.doesNotMatch(h.text(), /1\/4 accepted/, "the Plan meter is not repeated in task details");
-	assert.match(h.text(), /✓ accepted/); assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*✓ done/, "done in Activity describes the draft, not delivery"); h.key("b");
+	assert.match(h.text(), /1 of 4 tasks accepted/); assert.doesNotMatch(h.text(), /canonical tasks|ready to work|\d+ completed|\d+ drafted/);
+	h.click("1  First"); assert.match(rows(h)[2], /Flow  Plan/); assert.doesNotMatch(h.text(), /›/);
+	assert.equal((h.text().match(/1 of 4 tasks accepted/g) ?? []).length, 1, "acceptance totals appear once in the item title");
+	assert.match(h.text(), /✓ accepted/); assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*✓ done/, "done in Activity describes the draft, not delivery");
 	plan = await savePlan(h, (current) => approveTask(current, "2"));
-	assert.match(h.text(), /2\/4 accepted/); assert.match(h.text(), /█{5}░{5}/);
+	assert.match(h.text(), /2 of 4 tasks accepted/);
 	plan = await savePlan(h, (current) => writeTask(current, "2", { text: "Changed since approval." }));
-	assert.match(h.text(), /1\/4 accepted/); assert.match(h.text(), /███░{7}/);
-	h.click("1  First"); assert.doesNotMatch(h.text(), /1\/4 accepted/); assert.match(h.text(), /✓ accepted/); assert.doesNotMatch(h.text(), /completed task/);
-	h.resize(12); const pinned = rows(h).slice(4, 6).map((line) => line.slice(0, 73));
+	assert.match(h.text(), /1 of 4 tasks accepted/);
+	h.click("1  First"); assert.equal((h.text().match(/1 of 4 tasks accepted/g) ?? []).length, 1); assert.match(h.text(), /✓ accepted/); assert.doesNotMatch(h.text(), /completed task/);
+	h.resize(12); const title = rows(h)[2], heading = rows(h)[3], before = rows(h).slice(4, 8).map((line) => line.split("┆")[0]);
 	h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });
-	assert.deepEqual(rows(h).slice(4, 6).map((line) => line.slice(0, 73)), pinned); assert.match(h.text(), /✓ accepted/);
+	assert.equal(rows(h)[2], title); assert.equal(rows(h)[3], heading);
+	assert.notDeepEqual(rows(h).slice(4, 8).map((line) => line.split("┆")[0]), before, "the task list scrolls independently of the selected task's title"); assert.match(h.text(), /✓ accepted/);
 	assert.deepEqual(h.errors, []);
 });

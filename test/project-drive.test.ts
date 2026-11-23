@@ -55,7 +55,7 @@ test("a write waiting on the editor and a queued follow-up do not resume when th
 		assert.match(h.text(), /\[Home\]/); // Return the directory before releasing the held effect.
 	} finally { release(); await running; await h.turn(); }
 	assert.equal(existsSync(join(h.cwd, "late.txt")), false); assert.equal(h.state.contracts.length, 1, "old queued input was not replayed");
-	h.key("w"); await h.pick("1  First"); await h.say("A fresh write", [call("fresh-write", "write", { path: "fresh.txt", content: "new request" })]);
+	await h.pick("Delivery A"); await h.pick("1  First"); await h.say("A fresh write", [call("fresh-write", "write", { path: "fresh.txt", content: "new request" })]);
 	assert.equal(h.read("fresh.txt"), "new request"); assert.deepEqual(h.errors, []);
 });
 
@@ -72,7 +72,7 @@ test("losing the project dismisses an unanswered write permission without granti
 		});
 	} finally { await h.session.abort(); await pending; await h.turn(); }
 	assert.equal(existsSync(join(h.cwd, "consent.txt")), false);
-	h.key("w"); await h.pick("1  First");
+	await h.pick("Delivery A"); await h.pick("1  First");
 	const again = request("after-return");
 	try { await until(() => h.dialogText().includes("⚠ asking"), "new permission"); }
 	finally { await h.session.abort(); await again; await h.turn(); }

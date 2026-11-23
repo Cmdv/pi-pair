@@ -25,7 +25,7 @@ import { painter, safeText } from "../theme/paint.ts";
 import { pageColour } from "../theme/pages.ts";
 import { frame, atPage } from "./frame.ts";
 import { homeOf, pageKey, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
-import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
+import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, planOf, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { lessonView } from "../pages/learning/page.ts";
 import { hit, move, moveRows, scrollbar, hideScrollbars, scrollTo, scrollKey } from "./navigation.ts";
@@ -38,12 +38,13 @@ import { pairTheme } from "../theme/native.ts";
 import { pairPrompt, type PromptDock } from "../../integrations/pi/prompt.ts";
 import { invalidateConversation } from "../conversation/conversation.ts";
 import { activityAnimating, planActivity } from "../conversation/activity.ts";
-import { canStartElsewhere, focusOf, nextUp, openTaskWarning, routeState, workActions, workBusy, workStatus } from "../pages/work/page.ts";
+import { canStartElsewhere, focusOf, nextUp, openTaskWarning, routeState, workActions, workBusy, workStatus, goalProgress } from "../pages/work/page.ts";
 import { cardRange, cardsOf, lessonOf, startCard } from "../pages/learning/cards.ts";
 import { currentStep, journeyFor } from "../../core/learning/lesson.ts";
-import { conversationShown, panels, workPanel } from "../components/task-layout.ts";
+import { workspaceColumns } from "../components/workspace-layout.ts";
+import { conversationShown, panels, workPanel, workTaskRows } from "../components/task-layout.ts";
 import { cardsView, groupsOf } from "../pages/work/cards.ts";
-import { planTalk, showTask, taskPanels } from "../pages/plans/page.ts";
+import { planTalk, showTask, taskPanels, savedPlanConversation } from "../pages/plans/page.ts";
 import { goalDraft, setupKey, type WorkSetup } from "../pages/work/setup.ts";
 import { textDialog, textEditor } from "../components/text-input.ts";
 import { viewportKey } from "../components/modal-frame.ts";
@@ -54,10 +55,10 @@ export type PairView = ReturnType<typeof createView>;
 /** Plain intent can cross Pi's runtime replacement; no callbacks or captured request grants. */
 type LearningSelection = { task?: string; step: string; card?: string; pathRevision: number };
 type WorkCardSelection = { group: string; card: string; revision: number };
-type Interaction = { id: string; resume?: string; created?: true; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; text?: string; revision?: number }; input?: Pick<InputEvent, "text" | "images"> };
+type Interaction = { id: string; resume?: string; created?: true; place: Place; setup?: true; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; text?: string; revision?: number }; input?: Pick<InputEvent, "text" | "images"> };
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
-const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), replyHomes: new Map(), legend: [] });
+const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, unread: new Set(), replyHomes: new Map(), legend: [] });
 export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../../permissions/index.ts").Permissions, start: (ctx: ExtensionContext) => Promise<void>, switchProject: (ctx: ExtensionContext, project: GlobalProject, mark: { activity: number; generation: number }) => Promise<void>, activity: () => number) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
@@ -163,28 +164,59 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			s.sel.options = "who"; askModal(modal); s.scroll.modal = modal.top; toPrompt(false); return;
 		}
 		if (place === "task" && !s.task) return;
-		if (!(foreignWork(c()) && (place === "work" || place === "learn"))) s.previewProject = undefined;
+		if (s.previewProject?.kind !== (PARENT[place] ?? place)) s.previewProject = undefined;
 		keepCard(); close(false); hideScrollbars(s); s.chatFocus = undefined;
-		// New chat visits start at the latest message; returning from cards keeps the reading position.
-		// A task's page keeps its conversation in the side lane when wide and the main lane when narrow.
-		const chatLanes = place === "talk" ? ["main"] : place === "work" || place === "learn" ? ["main", "side"] : place === "plan" || place === "task" ? ["side"] : [];
-		if (!preserveScroll) for (const lane of chatLanes) { delete s.scroll[`${place}:${lane}`]; delete s.scroll[`${place}:${lane}:end`]; delete s.chatMessage?.[`${place}:${lane}`]; }
+		// New chat visits start at the latest message; bookmarks and cards preserve their reading position.
+		const chatLanes = place === "talk" || place === "tasks" ? ["main"] : place === "work" || place === "learn" ? ["main", "side"] : place === "plan" || place === "task" ? ["side"] : [];
+		if (!preserveScroll) for (const lane of chatLanes) { const key = pageScroll(place, lane); delete s.scroll[key]; delete s.scroll[`${key}:end`]; delete s.chatMessage?.[key]; }
 		if ((place === "learn" || place === "work") && !preserveScroll) reopenCard(place);
-		if (place === "task" && !resume) { delete s.scroll["task:main"]; delete s.scroll["task:side"]; delete s.scroll["task:side:fixed"]; s.sel.task = undefined; }
+		if (place === "task" && !resume) { delete s.scroll[pageScroll(place)]; delete s.scroll[pageScroll(place, "side")]; delete s.scroll[`${pageScroll(place, "side")}:fixed`]; s.sel.task = undefined; }
 		s.place = place; s.visited[PARENT[place] ?? place] = place; s.came = undefined;
-		if ((place === "work" || place === "learn") && s.routes?.work) s.routes.work.panel = place === "learn" ? "learning" : s.workTask || !hasTaskWorkflow(c()) ? "conversation" : "tasks";
+		if ((place === "work" || place === "learn" || place === "tasks") && s.routes?.work) s.routes.work.panel = place === "learn" ? "learning" : s.workTask || !hasTaskWorkflow(c()) ? "conversation" : "tasks";
 		if ((place === "task" || place === "plan") && s.routes?.plan) s.routes.plan.taskId = place === "task" ? s.task : undefined;
 		if (place === "talk" && !resume) { delete s.scroll["talk:main"]; s.sel.talk = undefined; }
 		followCard(); redraw();
 	}
+	function rememberView() {
+		const item = subjectOf(c()); if (!item || !["plan", "task", "work", "learn", "tasks"].includes(s.place)) return;
+		const places = item.kind === "plan" ? ["plan", "task"] : ["work", "learn", "tasks"];
+		(s.bookmarks ??= {})[item.id] = { place: s.place, task: s.task, workTask: s.workTask, browseTask: s.browseTask && { ...s.browseTask }, lesson: s.lesson && { ...s.lesson }, workCards: s.workCards && { ...s.workCards }, listFocus: s.listFocus, chatFocus: s.chatFocus,
+			previewProject: s.previewProject && { ...s.previewProject }, cardScroll: structuredClone(s.cardScroll), chatMessage: { ...s.chatMessage }, panelSel: { ...s.panelSel }, zones: { ...s.zones },
+			panels: { planChat: s.planChat, workPanel: s.workPanel, learnChat: s.learnChat, foldTasks: s.foldTasks, foldCards: s.foldCards, inPanel: s.inPanel, changesSelected: s.changesSelected, changesDescription: s.changesDescription },
+			sel: Object.fromEntries(Object.entries(s.sel).filter(([key]) => places.includes(key))), scroll: Object.fromEntries(Object.entries(s.scroll).filter(([key]) => places.some((place) => key.startsWith(`${place}:`)))) };
+	}
+	function restoreView(id: string) {
+		const saved = s.bookmarks?.[id]; if (!saved) return false;
+		s.place = saved.place; s.task = saved.task; s.chatFocus = saved.chatFocus; s.listFocus = saved.listFocus;
+		if (["work", "learn", "tasks"].includes(saved.place)) { s.workTask = saved.workTask; s.browseTask = saved.browseTask && { ...saved.browseTask }; s.lesson = saved.lesson && { ...saved.lesson }; s.workCards = saved.workCards && { ...saved.workCards }; }
+		s.previewProject = saved.previewProject && { ...saved.previewProject }; s.cardScroll = structuredClone(saved.cardScroll);
+		Object.assign(s.chatMessage ??= {}, saved.chatMessage); Object.assign(s.panelSel ??= {}, saved.panelSel); Object.assign(s.zones ??= {}, saved.zones);
+		const places = ["plan", "task"].includes(saved.place) ? ["plan", "task"] : ["work", "learn", "tasks"];
+		for (const key of Object.keys(s.scroll)) if (places.some((place) => key.startsWith(`${place}:`))) delete s.scroll[key];
+		Object.assign(s, saved.panels); Object.assign(s.sel, saved.sel); Object.assign(s.scroll, saved.scroll); s.visited[PARENT[s.place] ?? s.place] = s.place;
+		return true;
+	}
 	function visit(place: Place) {
-		const owner = shell.entry(ctx!.cwd); s.routes ??= {};
-		if (place === "plan" && !s.routes.plan && owner?.planId) s.routes.plan = { kind: "plan", planId: owner.planId };
-		if ((place === "work" || place === "learn") && !s.routes.work && owner?.kind === "work") setWorkRoute(owner);
-		if (place === "learn" && !s.routes.work) return;
-		const next = place === "learn" ? "learn" : s.visited[place] ?? place;
-		go(next, true);
-		if (s.projectScope && (place === "plan" || place === "work")) { s.listing[place] = true; s.sel[place] = undefined; }
+		rememberView(); s.routes ??= {}; s.note = undefined;
+		const state = store.snapshot(ctx!.cwd);
+		if (place === "plan" && !s.routes.plan) {
+			const planId = s.routes.work && state?.works[s.routes.work.workId]?.planId;
+			if (planId) s.routes.plan = { kind: "plan", planId };
+		}
+		if (place === "work" && !s.routes.work && s.routes.plan) {
+			const works = store.entries(ctx!.cwd).filter((work) => work.kind === "work" && work.planId === s.routes!.plan!.planId).sort((a, b) => Number(!a.open) - Number(!b.open) || b.changed.localeCompare(a.changed));
+			if (works.length === 1) { pick(store.entryOf(ctx!.cwd, works[0].id)!); return; }
+			if (works.length > 1) {
+				askModal({ kind: "choice", title: "Works in this Plan", text: "", anchor: "tab:work", options: works.map((work) => [ `${work.title} · ${work.learning ? "Learning" : "Build"} · ${work.status} · ${work.changed.slice(0, 16).replace("T", " ")}`, () => pick(store.entryOf(ctx!.cwd, work.id)!) ]) }); return;
+			}
+		}
+		if (!tabAvailable(c(), place)) { s.note = place === "work" ? "Start work in the chosen Plan to make a Work." : "Choose a Plan on Home first."; redraw(); return; }
+		const id = place === "plan" ? s.routes.plan?.planId : place === "work" ? s.routes.work?.workId : undefined;
+		const saved = id ? s.bookmarks?.[id] : undefined;
+		if (saved?.task) s.task = saved.task;
+		go(saved?.place ?? s.visited[place] ?? place, true, true);
+		if (id) restoreView(id);
+		redraw();
 	}
 	function askModal(modal: Modal) {
 		if (modal.kind === "ask") { presentedAsk = modal; s.prompt = false; }
@@ -209,16 +241,17 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const busy = !!shell.runs.serving?.open || shell.runs.pending.length > 0 || !ctx!.isIdle(), text = ctx!.ui.getEditorText();
 		const at = atPage({ s, ctx: ctx!, shell }), target = homeOf(at), displayed = at.subject;
 		const previewPlan = displayed?.kind === "plan" && (s.place === "plan" || s.place === "task") && !ownsView(c());
-		const destination = previewPlan ? displayed.open ? at.task ? `Plan task ${at.task.id}` : `Plan · ${displayed.title}` : "Pi (closed Plan)"
-			: target.card && at.card ? `${at.card.label}` : target.key !== "talk" && at.task ? `Task ${at.task.id}` : target.place === "learn" ? "Learning" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
-		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : previewPlan ? "Start discussing" : (target.card ? busy || shell.queue.length ? "Queue a question about" : "Ask about" : `${busy || shell.queue.length ? "Queue" : "Send"} to`);
+		const lesson = s.place === "learn" && displayed?.kind === "work" ? lessonOf(presentWork(c())) : undefined;
+		const destination = lesson?.step ? `step ${lesson.stepIndex + 1}` : previewPlan ? displayed.open ? at.task ? `Plan task ${at.task.id}` : `Plan · ${displayed.title}` : "Pi (closed Plan)"
+			: target.key === "route" ? "Learning setup" : s.place === "tasks" ? "Task list" : at.task ? at.task.name : target.place === "learn" ? "Learning" : target.place === "talk" ? "Pi" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
+		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : previewPlan ? "Start discussing" : `${busy || shell.queue.length ? "Queue" : "Send"} to`;
 		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : workStatus(c());
 		return { label, destination: command ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, hint: s.prompt || !s.modal && !filterOf(s).typing };
 	}
 	/** Typing on a narrow Learning page shows the conversation it was sent to; Show cards goes back. */
 	function sent(target: Home, typed = false) {
 		if (!shell.on) return;
-		if (s.place === "learn" && !s.lesson?.step && target.key === "learn" && ownsView(c())
+		if (s.place === "learn" && !s.lesson?.step && target.key === "learn" && (ownsView(c()) || displaysCurrentContext(presentWork(c())))
 			&& (!target.subject || target.subject === shell.subject) && (!target.contextId || target.contextId === shell.work(ctx!.cwd).origin?.contextId)) {
 			const work = shell.work(ctx!.cwd), step = currentStep(journeyFor(work, shell.selectedTask(ctx!.cwd)?.id));
 			if (!step || !cardsOf(work, step).length) firstCards = { state: s, key: learningKey() };
@@ -232,30 +265,21 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		shell.dispatch(ctx!, text, target, purpose, scope, label); sent(target);
 	}
 	function ready(focusPrompt = false) {
-		s.workTask = undefined; s.listing.work = false; go("work"); toPrompt(focusPrompt); enterAfter = Date.now() + 500;
-		const next = nextUp(c()); s.sel.work = next?.action ? `next:${next.action}` : undefined; // Enter does the next thing once the guard passes.
+		const item = subjectOf(c()), view = item?.kind === "work" ? presentWork(c()) : undefined;
+		s.workTask = !!view && !item?.learning && !!view.shell.selectedTask(ctx!.cwd) || undefined;
+		go("work"); toPrompt(focusPrompt); enterAfter = Date.now() + 500;
 	}
 	/** Opening the task list starts on its topmost box; coming Back from a task lands on that task's card. */
 	function workOverview(back = false) {
 		const selected = s.browseTask?.id ?? shell.selection;
-		s.workTask = undefined; s.browseTask = undefined; s.workCards = undefined; s.inPanel = false; s.sel.work = back && selected ? `work-task:${selected}` : undefined;
-		go("work"); s.reveal = true; toPrompt(false);
+		s.listFocus = true; s.chatFocus = undefined; s.inPanel = false;
+		s.sel[s.place] = selected ? `work-task:${selected}` : "work-setup"; s.reveal = true; toPrompt(false); redraw();
 	}
 	async function openWorkTask(id: string) {
-		// A busy cursor is presentation only: selecting a context would revoke the live binding.
-		if (!ownsView(c()) || workBusy(c()) && id !== shell.selectedTask(ctx!.cwd)?.id) {
-			const entry = subjectOf(c()), state = viewSnapshot(c());
-			if (!entry || entry.kind !== "work" || !state || !findTask(store.presentationTasks(state, entry.id), id)) throw new Error("Choose an existing task in this Work first.");
-			s.browseTask = { workId: entry.id, id }; s.workTask = true; s.sel.work = s.sel.learn = undefined; s.lesson = undefined; s.workCards = undefined; s.inPanel = false;
-			s.listing.work = s.listing.learn = false;
-			go(state.works[entry.id].profile.learning.enabled && focusOf(presentWork(c()), id)?.focus !== "build" ? "learn" : "work"); toPrompt(false); return;
-		}
-		const cwd = ctx!.cwd, entry = shell.entry(cwd);
-		if (entry?.kind !== "work" || !findTask(shell.load(cwd), id)) throw new Error("Choose an existing task in this Work first.");
-		await shell.selectTask(ctx!, id); setWorkRoute(store.entryOf(cwd, entry.id)!); s.workTask = true; s.sel.work = s.sel.learn = undefined; s.lesson = undefined; s.workCards = undefined; s.inPanel = false;
-		s.listing.work = s.listing.learn = false;
-		// Learning Work opens its tasks in Learning, so prompts teach. Selection is passive, never Start or Continue.
-		go(store.workRecord(cwd, entry.id).profile.learning.enabled && focusOf(c(), id)?.focus !== "build" ? "learn" : "work"); toPrompt(false);
+		const entry = subjectOf(c()), state = viewSnapshot(c());
+		if (!entry || entry.kind !== "work" || !state || !findTask(store.presentationTasks(state, entry.id), id)) throw new Error("Choose an existing task in this Work first.");
+		s.browseTask = { workId: entry.id, id }; s.workTask = true; s.sel.work = s.sel.learn = undefined; s.lesson = undefined; s.workCards = undefined; s.inPanel = false; s.listFocus = true;
+		go(state.works[entry.id].profile.learning.enabled && focusOf(presentWork(c()), id)?.focus !== "build" ? "learn" : "work"); s.sel[s.place] = `work-task:${id}`; toPrompt(false);
 	}
 	function setupWork(entry?: store.Entry, linkedPlan?: store.Entry) {
 		const owner = shell.subject, generation = shell.generation, before = { place: s.place, prompt: s.prompt }, cwd = ctx!.cwd;
@@ -308,7 +332,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		(s.routes ??= {}).work = { kind: "work", workId: record.id, contextId: record.selectedContextId, panel: record.planId || record.outline?.length || record.profile.learning.enabled ? "tasks" : "conversation" };
 	}
 	function startItem(item: store.Entry, from?: Place) {
-		shell.select(ctx!, item.id); s.lessonSubmission = undefined; s.workTask = undefined; s.listing = {}; s.visited = {}; s.sel = {}; s.scroll = {}; s.routes = {};
+		rememberView(); shell.select(ctx!, item.id); s.lessonSubmission = undefined; s.workTask = item.kind === "work" && !item.learning || undefined; s.routes ??= {};
 		if (item.kind === "work") setWorkRoute(item); else s.routes.plan = { kind: "plan", planId: item.id };
 		go(from && fits(from, item) ? from : item.kind === "work" ? "work" : "plan"); sync(ctx!);
 	}
@@ -386,25 +410,27 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				shell.generation++; shell.subject = shell.selection = undefined;
 				shell.runs.clear(); shell.ledger.clear(); shell.returned = undefined; shell.nextInput = undefined;
 				shell.persist();
-				s.task = undefined; s.visited = {}; s.sel = {}; s.listing = {}; s.open.clear();
+				s.task = undefined; s.visited = {}; s.sel = {}; s.routes = {}; s.bookmarks = {}; s.open.clear();
 				go("home"); sync(ctx!);
 			}], ["Cancel", () => {}]] });
 	}
 	/** Browsing changes presentation only, even while another item is working. */
 	function pick(item: store.Entry, _from?: Place) {
+		rememberView(); s.note = undefined;
 		const active = store.activeProject(ctx!.cwd);
 		if (item.project && item.project.id !== active?.projectId) {
 			const latest = store.projectEntries(ctx!.cwd, item.project.id).find((entry) => entry.id === item.id && entry.kind === item.kind);
 			if (!latest) throw new Error("This item is no longer available in that project.");
 			close(); s.previewProject = undefined; go(item.kind === "plan" ? "plan" : "work", true);
 			s.previewProject = { projectId: item.project.id, entryId: item.id, kind: item.kind }; s.workTask = undefined; s.browseTask = undefined; s.lesson = undefined; s.workCards = undefined;
+			if (item.kind === "plan") (s.routes ??= {}).plan = { kind: "plan", planId: item.id };
 			if (item.kind === "work") {
 				const record = store.projectPresentation(ctx!.cwd, item.project.id)?.works[item.id];
 				if (!record) throw new Error("This Work is no longer available in that project.");
 				(s.routes ??= {}).work = { kind: "work", workId: record.id, contextId: record.selectedContextId, panel: record.planId || record.outline?.length || record.profile.learning.enabled ? "tasks" : "conversation" };
-				s.listing.work = s.listing.learn = false;
 			}
-			s.prompt = false; s.sel[s.place] = undefined; redraw(); return;
+			s.prompt = false; s.sel[s.place] = undefined;
+			if (!restoreView(item.id)) rememberView(); redraw(); return;
 		}
 		const latest = store.entryOf(ctx!.cwd, item.id);
 		if (!latest || latest.kind !== item.kind) throw new Error("This item is no longer here.");
@@ -412,7 +438,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const place = latest.kind === "plan" ? "plan" : "work";
 		if (latest.kind === "plan") { s.routes.plan = { kind: "plan", planId: latest.id }; s.task = undefined; }
 		else setWorkRoute(latest);
-		s.listing[place] = false; s.sel[place] = undefined; go(place, true, true); toPrompt(false);
+		s.sel[place] = undefined; go(place, true, true);
+		if (!restoreView(latest.id)) {
+			if (latest.kind === "plan") s.task = store.planRecord(ctx!.cwd, latest.id).tasks[0]?.id;
+			else { const record = store.workRecord(ctx!.cwd, latest.id), task = store.presentationTasks(store.snapshot(ctx!.cwd)!, latest.id).tasks.find((task) => !record.completedTasks?.includes(task.id)) ?? store.presentationTasks(store.snapshot(ctx!.cwd)!, latest.id).tasks[0];
+				if (!record.profile.learning.enabled && task) void openWorkTask(task.id); }
+		}
+		toPrompt(false);
 	}
 	/** Open a captured reply's saved conversation, without changing the Pi session owner or sending a request. */
 	function returnReply(target = [...s.replyHomes].reverse().find(([key]) => s.unread.has(key))?.[1]) {
@@ -426,10 +458,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				throw new Error("That reply's Plan task is no longer available.");
 			pick(item);
 			if (target.place === "task") { showTask({ s }, target.key.slice(5)); go("task"); }
+			else go("plan");
 			s.openReply = target; // A passive Plan has no prompt home; show only its saved conversation.
-			fold("talk", true); return;
+			fold("talk", true);
+			if (s.ask && atQuestion(s, s.ask.home, home())) askModal(s.ask);
+			return;
 		}
-		if (item.kind === "work" && target.key === "route") { pick(item); workOverview(); return; }
+		if (item.kind === "work" && target.key === "route") { pick(item); s.workTask = undefined; s.browseTask = undefined; go("work"); s.openReply = target; return; }
 		if (item.kind !== "work" || !target.contextId || (target.key !== "work" && target.key !== "learn"))
 			throw new Error("That reply's Work context is no longer available.");
 		const work = store.workRecord(ctx!.cwd, item.id), context = work.contexts[target.contextId];
@@ -449,12 +484,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				openLesson(step.id, target.card);
 			} else fold("talk", true);
 		} else {
-			go("work");
+			go(target.place === "tasks" ? "tasks" : "work");
 			if (target.card) {
 				const group = groupsOf(ownsView(c()) ? c() : presentWork(c())).find((group) => group.cards.some((card) => card.id === target.card));
 				if (!group) throw new Error("That reply's Work card is no longer available.");
 				openCards(group.id, target.card);
-			} else fold("talk", true);
+			} else if (target.place !== "tasks") fold("talk", true);
 		}
 	}
 	/** A saved card selection is display intent, never a captured lesson or source grant. */
@@ -504,7 +539,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (item.kind === "plan" && request.place === "task" && request.task) { s.task = request.task; go("task"); }
 		if (item.kind === "work") {
-			if (request.input || request.action && (request.task || request.place === "learn")) { s.workTask = true; go(request.place === "learn" ? "learn" : "work"); }
+			if (request.input || request.action && (request.task || request.place === "learn")) { s.workTask = request.setup ? undefined : true; go(request.place === "tasks" ? "tasks" : request.place === "learn" ? "learn" : "work"); }
 			else ready();
 		}
 		toPrompt(false);
@@ -574,8 +609,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const route = routeOf(c());
 		const contextId = latest.kind === "work" ? route?.kind === "work" && route.workId === latest.id ? route.contextId : store.workRecord(ctx!.cwd, latest.id).selectedContextId : undefined;
 		if (contextId && store.workRecord(ctx!.cwd, latest.id).selectedContextId !== contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
-		const lesson = learningSelection(), selectedCard = workCardSelection();
-		const request: Interaction = { id: latest.id, place: s.place, ...(s.place === "task" ? { task: s.task } : s.browseTask?.workId === latest.id ? { task: s.browseTask.id } : {}), ...(contextId ? { contextId } : {}), ...(lesson ? { lesson } : {}), ...(selectedCard ? { workCard: selectedCard } : {}), ...intent };
+		const lesson = learningSelection(), selectedCard = workCardSelection(), setup = home().key === "route";
+		const request: Interaction = { id: latest.id, place: s.place, ...(setup ? { setup: true as const } : s.place === "task" ? { task: s.task } : s.browseTask?.workId === latest.id ? { task: s.browseTask.id } : {}), ...(contextId ? { contextId } : {}), ...(lesson ? { lesson } : {}), ...(selectedCard ? { workCard: selectedCard } : {}), ...intent };
 		if (shell.subject === latest.id) {
 			const current = ctx!, generation = shell.generation;
 			const serving = shell.runs.serving;
@@ -653,8 +688,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	/** Called before input admission: a preview cannot silently send into Pi or the old owner. */
 	function interact(input: Pick<InputEvent, "text" | "images">): boolean {
-		if (!shell.on || s.previewProject && !foreignWork(c()) || input.text.trimStart().startsWith("/") || !["plan", "task", "work", "learn"].includes(s.place) || s.listing[s.place] || ownsView(c())) return false;
+		if (!shell.on || s.previewProject && !foreignWork(c()) || input.text.trimStart().startsWith("/") || !["plan", "task", "work", "learn", "tasks"].includes(s.place) || ownsView(c())) return false;
 		const item = subjectOf(c());
+		// Browsing the already-current task needs no adoption or page reset. Pi still
+		// admits this input against its existing context, including queued prompts.
+		if (item?.kind === "work" && displaysCurrentContext(presentWork(c()))) return false;
 		if (!item) { if (foreignWork(c())) { if (!ctx!.ui.getEditorText()) ctx!.ui.setEditorText(input.text); s.prompt = true; failed(new Error("This Work is no longer available. Choose it again.")); return true; } return false; }
 		try { openItem(item, { input: structuredClone(input) }); }
 		catch (error) { if (!ctx!.ui.getEditorText()) ctx!.ui.setEditorText(input.text); s.prompt = true; failed(error); }
@@ -664,7 +702,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function outline() { dispatch("Outline the tasks for this plan from what I want to work on.", home(), undefined, undefined, "Outline tasks"); }
 	function savedPlanError(item: store.Entry, error: unknown) {
 		const reason = error instanceof Error ? error.message : String(error);
-		return new Error(`Plan "${item.title}" remains saved (${item.id}). Reopen it from Plans to outline its tasks. ${reason}`);
+		return new Error(`Plan "${item.title}" remains saved (${item.id}). Reopen it from Home to outline its tasks. ${reason}`);
 	}
 	function savedWorkError(item: store.Entry, error: unknown) {
 		const reason = error instanceof Error ? error.message : String(error);
@@ -722,13 +760,23 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		await shell.retarget(ctx!);
 		closeChanges(); s = fresh(); go("home"); sync(ctx!);
 	} });
-	/** A card reopens where it was left, unless Pair's width changed since; a narrow card showing only its conversation has no reading place to keep. */
+	/** Card positions use the displayed item's scroll identity, including passive views. */
 	const openCardOf = (place: Place) => place === "learn" ? s.lesson?.step ? s.lesson.card : undefined : place === "work" ? s.workCards?.card : undefined;
+	function pageScroll(place: Place, lane = "main") { return scrollKey({ ...c(), s: { ...s, place } }, lane); }
 	function keepCard() {
 		const card = openCardOf(s.place);
-		if (card && !s.rects.some((rect) => rect.id === "chat:main")) (s.cardScroll ??= {})[card] = { top: s.scroll[`${s.place}:main`] ?? 0, w: last.w };
+		if (card && !s.rects.some((rect) => rect.id === "chat:main")) (s.cardScroll ??= {})[card] = { top: s.scroll[pageScroll(s.place)] ?? 0, w: last.w };
 	}
-	function reopenCard(place: Place = s.place) { const card = openCardOf(place), kept = card ? s.cardScroll?.[card] : undefined; if (kept?.w === last.w) s.scroll[`${place}:main`] = kept.top; }
+	function reopenCard(place: Place = s.place) { const card = openCardOf(place), kept = card ? s.cardScroll?.[card] : undefined; if (kept?.w === last.w) s.scroll[pageScroll(place)] = kept.top; }
+	/** Recognize Pi's unchanged context without making the presentation an execution owner. */
+	function displaysCurrentContext(view: Ctx): boolean {
+		const route = s.routes?.work;
+		return !!route && !foreignWork(c()) && route.workId === shell.subject
+			&& store.workRecord(ctx!.cwd, route.workId).selectedContextId === route.contextId && view.shell.selection === shell.selection;
+	}
+	function markDisplayedCard(card: string | undefined, view: Ctx, owned: boolean) {
+		if (card && (owned || displaysCurrentContext(view))) shell.markRead(ctx!.cwd, [card]);
+	}
 	/** Learning opens the path, or a step on one of its cards: the first not read or still to do, unless one is named.
 	 * The page starts on that card in the step's card list, its conversation at its end. */
 	function openLesson(step?: string, card?: string) {
@@ -739,16 +787,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (at >= 0) card = startCard(view, cardsOf(work, journey!.steps[at]), at < journey!.position)?.id;
 		}
 		keepCard(); s.lesson = step ? { task, step, ...(card ? { card } : {}) } : undefined;
-		if (card && owned) shell.markRead(cwd, [card]);
-		s.sel.learn = undefined; s.chatFocus = undefined; s.reveal = false;
-		for (const lane of ["main", "side"]) { delete s.scroll[`learn:${lane}`]; delete s.scroll[`learn:${lane}:end`]; delete s.chatMessage?.[`learn:${lane}`]; }
-		if (step !== before) delete s.scroll["learn:rail"];
+		markDisplayedCard(card, view, owned);
+		s.sel.learn = undefined; s.chatFocus = undefined; s.listFocus = false; s.reveal = false;
+		for (const lane of step === before ? ["main"] : ["main", "side"]) { const key = pageScroll("learn", lane); delete s.scroll[key]; delete s.scroll[`${key}:end`]; delete s.chatMessage?.[key]; }
+		if (step !== before) delete s.scroll[pageScroll("learn", "rail")];
 		reopenCard("learn");
 		if (s.place !== "learn") go("learn"); else redraw();
 	}
 	/** An inline answer captures authority only after its Work/task is active, never while browsing. */
 	function chooseLesson(choice?: string) {
-		if (!ownsView(c())) {
+		if (!ownsView(c()) && !displaysCurrentContext(presentWork(c()))) {
 			const item = subjectOf(c());
 			if (item?.kind === "work") openItem(item, { action: { kind: "lesson-choice", label: choice ?? "" } });
 			return;
@@ -774,10 +822,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const before = s.workCards?.group;
 		card ??= (found.cards.find((item) => !item.done) ?? found.cards[0])?.id;
 		keepCard(); s.workCards = { group, ...(card ? { card } : {}) }; s.inPanel = false;
-		if (card && owned) shell.markRead(cwd, [card]);
+		// Explicitly reading a card may mark the current context read without adopting a browsed task.
+		markDisplayedCard(card, view, owned);
 		s.sel.work = card ? `wcard:${card}` : undefined; s.chatFocus = undefined; s.reveal = true;
-		for (const lane of ["main", "side"]) { delete s.scroll[`work:${lane}`]; delete s.scroll[`work:${lane}:end`]; delete s.chatMessage?.[`work:${lane}`]; }
-		if (group !== before) delete s.scroll["work:rail"];
+		for (const lane of ["main", "side"]) { const key = pageScroll("work", lane); delete s.scroll[key]; delete s.scroll[`${key}:end`]; delete s.chatMessage?.[key]; }
+		if (group !== before) delete s.scroll[pageScroll("work", "rail")];
 		reopenCard("work");
 		if (s.place !== "work") go("work"); else redraw();
 	}
@@ -785,51 +834,35 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function closeCards() {
 		const group = s.workCards?.group, card = s.workCards?.card;
 		keepCard(); s.workCards = undefined; s.chatFocus = undefined;
-		for (const lane of ["main", "side"]) { delete s.scroll[`work:${lane}`]; delete s.scroll[`work:${lane}:end`]; delete s.chatMessage?.[`work:${lane}`]; }
+		for (const lane of ["main", "side"]) { const key = pageScroll("work", lane); delete s.scroll[key]; delete s.scroll[`${key}:end`]; delete s.chatMessage?.[key]; }
 		const view = ownsView(c()) ? c() : presentWork(c());
 		if (group) { s.sel.work = `cgroup:${group}${card && view.shell.settings(ctx!.cwd).driver === "model" ? `:${card}` : ""}`; s.inPanel = true; s.reveal = true; }
 		redraw();
 	}
-	/** [ folds or unfolds a page's left list (a step's cards, a Plan task's tasks); ] its conversation. Unfolding the list where it
-	 * can't fit beside an open conversation folds the conversation. Where a card and its conversation can't sit side by side they
-	 * share one place, each keeping its scroll. */
+	/** Folding never replaces the centre or moves either chat's reading position. */
 	function fold(side: "cards" | "talk", show = false) {
-		if (s.place === "plan" || s.place === "task") {
-			if (side === "cards") {
-				if (taskPanels(c()).list === "open") s.foldTasks = true;
-				else { s.foldTasks = false; if (planTalk(c()) && taskPanels(c()).list === "rail") s.planChat = false; }
-			} else if (!show || !planTalk(c())) s.planChat = !planTalk(c());
-			s.chatFocus = undefined; redraw(); return;
-		}
-		if (s.place === "work" && !s.workCards) {
-			// Work's task page folds its card panel; the conversation stays.
-			if (side === "talk" && (!show || !workPanel(c()))) { s.workPanel = !workPanel(c()); s.inPanel = false; }
-			redraw(); return;
-		}
-		if (s.place === "learn" && !s.lesson?.step) {
-			// The Steps page folds only its conversation.
-			if (side === "talk" && (!show || !conversationShown(c(), false))) { s.learnChat = !conversationShown(c(), false); s.chatFocus = undefined; }
-			redraw(); return;
-		}
-		const now = panels(c());
+		const plan = s.place === "plan" || s.place === "task", cards = !!(s.lesson?.step && s.place === "learn" || s.workCards && s.place === "work");
 		if (side === "cards") {
-			if (now.list === "open") s.foldCards = true;
-			else { s.foldCards = false; if (now.talk && panels(c()).list === "rail") fold("talk"); }
-		} else if (!show || !now.talk) {
-			const open = !now.talk, card = openCardOf(s.place), main = `${s.place}:main`;
-			if (!panels(c(), true).card) {
-				// One place for both: each keeps where it was read.
-				if (open) {
-					keepCard(); const kept = s.talkScroll?.card === card ? s.talkScroll : undefined;
-					if (kept?.top !== undefined) { s.scroll[main] = kept.top; s.scroll[`${main}:end`] = kept.end ?? -1; } else { delete s.scroll[main]; delete s.scroll[`${main}:end`]; }
-				} else {
-					if (card) s.talkScroll = { card, top: s.scroll[main], end: s.scroll[`${main}:end`] };
-					delete s.scroll[main]; delete s.scroll[`${main}:end`]; reopenCard();
-				}
+			if (last.w < 52) {
+				const view = plan ? c() : ownsView(c()) ? c() : presentWork(c());
+				if (cards) return askModal({ kind: "choice", title: "Cards", text: "", options: s.place === "learn" ? cardsOf(view.shell.work(ctx!.cwd), lessonOf(view).step!).map((card) => [`${card.n} · ${card.title}`, () => openLesson(s.lesson?.step, card.id)]) : groupsOf(view).find((group) => group.id === s.workCards?.group)!.cards.map((card) => [`Card ${card.n} · ${card.name}`, () => openCards(s.workCards!.group, card.id)]) });
+				return askModal({ kind: "choice", title: "Tasks", text: "", options: plan ? planOf(c()).tasks.map((task) => [`${task.id} · ${task.name}`, () => { showTask(c(), task.id); go("task"); }]) : workTaskRows(view, nav).map((row) => [row.name, row.act]) });
 			}
-			s.learnChat = open; s.chatFocus = undefined;
+			const key = cards ? "foldCards" : "foldTasks"; s[key] = !(s[key] ?? last.w < 96);
+		} else {
+			const key = plan ? "planChat" : s.place === "learn" ? "learnChat" : "workPanel", cols = workspaceColumns(c(), true, s[key] ?? true, cards ? s.foldCards : s.foldTasks);
+			if (!cols.side && !workspaceColumns(c(), true, true, cards ? s.foldCards : s.foldTasks).side) {
+				if (!plan && s.place === "work") return nav.work("View changes");
+				const view = plan ? ownsView(c()) ? c() : savedPlanConversation(c(), subjectOf(c())!.id) : ownsView(c()) ? c() : presentWork(c());
+				const keys = plan ? ["plan", ...(s.task ? [`task:${s.task}`] : [])] : ["learn", "work"], step = !plan && s.lesson?.step ? lessonOf(view).step : undefined;
+				const ids = step ? cardsOf(view.shell.work(ctx!.cwd), step).map((card) => card.id) : undefined;
+				const messages = keys.flatMap((key) => view.shell.page(ctx!.cwd, key)).filter((item) => item.kind === "said" && (ids ? ids.includes(item.card ?? item.scope?.card ?? "") : !item.card)).sort((a, b) => a.time - b.time);
+				return askModal({ kind: "choice", title: plan ? "Plan chat" : step ? "Step chat" : "Task chat", text: messages.map((item) => `${item.who}\n${item.text}`).join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [["Back", () => {}]] });
+			}
+			if (!show || !cols.side) s[key] = !cols.side;
+			s.inPanel = false;
 		}
-		redraw();
+		s.chatFocus = undefined; redraw();
 	}
 	function projectManager(project: GlobalProject, filter: string) {
 		const context = ctx!, active = store.activeProject(context.cwd), same = project.id === active?.projectId;
@@ -857,7 +890,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		askModal({ kind: "projects", title: "Choose project", items, current, tab, filter: { query, typing: false }, top: 0, rows: 10, done: (id) => {
 			s.projectScope = id === current ? undefined : id; s.previewProject = undefined;
 			s.sel[s.place] = undefined; delete s.scroll[`${s.place}:main`];
-			if (s.place === "plan" || s.place === "work") s.listing[s.place] = true;
+			go("home", true, true);
 		}, manage: (project) => projectManager(project, query) });
 		if (selected) s.modalSel = Math.max(0, visible.findIndex((item) => item.id === selected) + (tab === "choose" && !query ? 1 : 0));
 	}
@@ -877,13 +910,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}, filter() { filterOf(s).typing = true; }, error: failed,
 		toggle(id) { if (!s.open.delete(id)) s.open.add(id); }, modal: askModal, close, pick, openItem, newPlan, newWork,
 		editWork() { run(() => {
-			const entry = (s.place === "work" || s.place === "learn") && showsItem(c()) ? subjectOf(c()) : shell.entry(ctx!.cwd);
+			const entry = ["work", "learn", "tasks"].includes(s.place) && showsItem(c()) ? subjectOf(c()) : shell.entry(ctx!.cwd);
 			if (entry?.kind !== "work") throw new Error("Choose a Work first.");
 			if (foreignWork(c())) return openForeignWork(entry);
 			return setupWork(entry);
 		}); },
 		answer(ids, at) { run(() => requestAnswer(ids, at)); }, approve() { run(approve); },
 		work(action) { run(async () => {
+			if (action === "Goal & progress") return askModal({ kind: "choice", ...goalProgress(c()), options: [["Back", () => {}]] });
+			if (action === "Learning setup") { s.workTask = undefined; s.browseTask = undefined; s.lesson = undefined; s.workCards = undefined; s.listFocus = false; return go("work"); }
 			if (action === "Edit learning") {
 				const item = subjectOf(c());
 				if (item?.kind !== "work") throw new Error("Choose a Work first.");
@@ -916,7 +951,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return work(action);
 		}); },
 		learningAction(action) { run(() => {
-			if (ownsView(c())) {
+			if (ownsView(c()) || displaysCurrentContext(presentWork(c()))) {
 				const step = lessonView(c(), nav).step;
 				if (step.labels.includes(action) && !step.disabled?.includes(action)) return step.act(action);
 				return;
@@ -948,7 +983,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	};
 	function back(): boolean {
 		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); return true; }
-		if (s.previewProject && !foreignWork(c())) { if (s.previewProject.taskId) s.previewProject.taskId = undefined; else { s.previewProject = undefined; s.listing[s.place] = true; } s.sel[s.place] = undefined; redraw(); return true; }
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {
 			const { group, model } = s.changes;
 			if (model.showing) { model.hide(); s.sel.work = `change:file:${model.selected}`; }
@@ -963,16 +997,23 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		const filter = filterOf(s);
 		if (filter.typing || listy(c()) && filter.query) { filter.query = ""; filter.typing = false; return true; }
-		if (s.place === "talk" && s.came) { const from = s.came; go(from, true); return true; }
+		if (s.place === "home") return true;
+		if (s.place === "talk") { visit(s.came ?? "home"); return true; }
+		const chosen = s.sel[s.place];
+		if (s.inPanel || s.chatFocus === "side" || /^(foot|chip|back):/.test(chosen ?? "")) {
+			s.inPanel = false; s.chatFocus = s.navRects.some((rect) => rect.chat && !rect.lane) ? "main" : undefined; s.sel[s.place] = undefined; s.listFocus = false; redraw(); return true;
+		}
 		if (s.place === "learn" && s.lesson?.step && subjectOf(c())?.kind === "work") {
 			const { step } = s.lesson; openLesson(); s.sel.learn = `lstep:${step}`; return true;
 		}
 		if (s.place === "work" && s.workCards && subjectOf(c())?.kind === "work") { closeCards(); return true; }
-		if ((s.place === "work" && s.workTask || s.place === "learn" && hasTaskWorkflow(c())) && showsItem(c()) && subjectOf(c())?.kind === "work") { workOverview(true); return true; }
-		if (foreignWork(c())) { s.previewProject = undefined; s.listing.work = true; s.place = "work"; s.sel.work = undefined; redraw(); return true; }
-		if (PARENT[s.place]) { go(PARENT[s.place]!); return true; }
-		if (ctx && showsItem(c())) { const item = subjectOf(c()); s.listing[s.place] = true; s.sel[s.place] = item?.id; s.reveal = true; return true; }
-		return false;
+		if (ctx && showsItem(c())) {
+			if (!s.listFocus && s.navRects.some((rect) => rect.scroll?.endsWith(":rail"))) {
+				s.listFocus = true; s.chatFocus = undefined; s.sel[s.place] = s.navRects.find((rect) => rect.current && rect.scroll?.endsWith(":rail"))?.id; redraw(); return true;
+			}
+			const item = subjectOf(c()); rememberView(); go("home", true, true); s.sel.home = item?.project ? `${item.project.id}:${item.id}` : item?.id; s.reveal = true; redraw(); return true;
+		}
+		go("home", true, true); return true;
 	}
 	function pageModal(data: string) {
 		const state = { top: s.scroll.modal ?? 0, end: s.scroll["modal:end"] ?? 0, rows: s.scroll["modal:rows"] ?? 1 };
@@ -980,7 +1021,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		scrollTo(c(), "modal", state.top); return true;
 	}
 	function focusMessage(rect: Rect, reveal = false) {
-		s.chatFocus = rect.lane ?? "main";
+		s.listFocus = false; s.chatFocus = rect.lane ?? "main";
 		if (s.chatFocus === "main") s.inPanel = false;
 		(s.chatMessage ??= {})[scrollKey(c(), s.chatFocus)] = rect.id;
 		s.reveal = reveal;
@@ -989,13 +1030,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	/** Work's task page (conversation and card panel), or a request's cards. */
 	const workCardsPage = () => s.place === "work" && !!ctx && subjectOf(c())?.kind === "work" && workDetail(c()) && s.navRects.some((rect) => rect.id === "fold:talk" || rect.id.startsWith("cgroup:") || rect.id.startsWith("wcard:"));
 	function chatKey(data: string, dir: ReturnType<typeof arrow>): boolean {
+		if (s.listFocus) { if (dir !== "right") return false; s.listFocus = false; s.chatFocus = s.navRects.some((rect) => rect.chat && !rect.lane) ? "main" : undefined; return true; }
+		if (dir === "left" && s.chatFocus === "main" && s.navRects.some((rect) => rect.scroll?.endsWith(":rail"))) { s.listFocus = true; s.chatFocus = undefined; s.sel[s.place] = s.navRects.find((rect) => rect.scroll?.endsWith(":rail") && rect.current)?.id ?? s.navRects.find((rect) => rect.scroll?.endsWith(":rail") && !rect.mouseOnly)?.id; return true; }
 		// Work's card panel sits right of its conversation: → steps into the panel, ← back to the conversation.
 		if (s.place === "work" && !s.workCards && s.navRects.some((rect) => rect.lane === "side" && /^(cgroup|change):/.test(rect.id))) {
 			const panel = s.navRects.filter((rect) => rect.lane === "side" && !rect.mouseOnly && /^(cgroup|change):/.test(rect.id));
 			if (dir === "right" && (!s.inPanel || s.chatFocus === "main") && panel.length) {
 				s.inPanel = true; s.workPanel = true; s.chatFocus = undefined;
+				const passive = s.changes?.passive;
 				if (s.changes) s.changes.passive = false;
-				if (!panel.some((rect) => rect.id === s.sel.work)) s.sel.work = (panel.find((rect) => rect.id.startsWith("change:file:")) ?? panel[0]).id;
+				if (passive || !panel.some((rect) => rect.id === s.sel.work)) s.sel.work = (panel.find((rect) => rect.id.startsWith("change:file:")) ?? panel[0]).id;
 				s.reveal = true; return true;
 			}
 			if (dir === "left" && s.inPanel) { s.inPanel = false; s.chatFocus = "main"; s.reveal = false; return true; }
@@ -1054,7 +1098,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (rect.region === "place") return rect.act?.();
 		if (rect.chat) {
-			s.chatFocus = rect.lane ?? "main"; s.reveal = false;
+			s.listFocus = false; s.chatFocus = rect.lane ?? "main"; s.reveal = false;
 			if (s.chatFocus === "main") s.inPanel = false;
 			const visible = s.rects.filter((r) => r.message && (r.lane ?? "main") === s.chatFocus);
 			const message = visible.find((r) => r.id === s.chatMessage?.[scrollKey(c(), s.chatFocus!)]) ?? visible.at(-1);
@@ -1062,7 +1106,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return;
 		}
 		if (rect.message) focusMessage(rect);
-		else if (!rect.mouseOnly) { s.chatFocus = undefined; s.sel[s.place] = rect.id; s.reveal = true; if (rect.lane === "side" && /^(change|cgroup):/.test(rect.id)) { s.inPanel = true; s.workPanel = true; } }
+		else if (!rect.mouseOnly) { s.chatFocus = undefined; s.listFocus = /^(ptask:|work-task:|work-setup$)/.test(rect.id); s.sel[s.place] = rect.id; s.reveal = true; if (rect.lane === "side" && /^(change|cgroup):/.test(rect.id)) { s.inPanel = true; s.workPanel = true; } }
+		// Clicking Back navigates; the button must not immediately trap itself in bar focus.
+		if (rect.key === "b") s.sel[s.place] = undefined;
 		return expand ? rect.expand?.() : rect.act?.();
 	}
 	/** The π tab's key: π as a Mac types it with ⌥P, or Alt+P (also ⌥P where the terminal sends Option as Alt). */
@@ -1087,6 +1133,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (data === "h") visit("home");
 			else if (data === "p") visit("plan");
 			else if (data === "w") visit("work");
+			else if (data === "[") fold("cards");
+			else if (data === "]") fold("talk");
 			else if (dir) move(s, dir, true);
 			else if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) { const key = scrollKey(c()); scrollTo(c(), key, (s.scroll[key] ?? 0) + (matchesKey(data, Key.pageUp) ? -1 : 1) * Math.max(1, last.h - 6)); }
 			else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => s.navRects.find((rect) => !rect.mouseOnly && rect.id === s.sel[s.place])?.act?.());
@@ -1161,8 +1209,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
 			else if (data === "k" && modal.kind === "keys") close();
-		} else if (data === "l" && subjectOf(c())?.kind === "work" && !listy(c())) visit("learn");
-		else if (data === "b") back();
+		} else if (data === "b") back();
 		else if ((data === "f" || data === "/") && listy(c())) filter.typing = true;
 		else if (data === "k") askModal({ kind: "keys", here: s.legend });
 		else if (data === "o") go("options");
@@ -1188,10 +1235,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (s.place === "work" && s.workCards && id?.startsWith("wcard:") && id.slice(6) !== s.workCards.card) { openCards(s.workCards.group, id.slice(6)); s.sel.work = id; s.reveal = true; }
 				// So does a Plan task's list of tasks.
 				if (s.place === "task" && id?.startsWith("ptask:") && id.slice(6) !== s.task) { showTask({ s }, id.slice(6)); s.sel.task = id; s.reveal = true; }
+				if (s.listFocus && id?.startsWith("work-task:") && id.slice(10) !== s.browseTask?.id) { void openWorkTask(id.slice(10)); s.listFocus = true; s.sel[s.place] = id; }
 			}
 		}
-		else if (data === "]" && (s.place === "learn" || workCardsPage() || ["plan", "task"].includes(s.place) && showsItem(c(), "plan") && ownsView(c()))) fold("talk");
-		else if (data === "[" && (s.place === "learn" && s.lesson?.step || s.place === "work" && !!s.workCards && workCardsPage() || s.place === "task" && showsItem(c(), "plan"))) fold("cards");
+		else if (data === "]" && ["plan", "task", "work", "learn"].includes(s.place)) fold("talk");
+		else if (data === "[" && ["plan", "task", "work", "learn"].includes(s.place)) fold("cards");
 		else if (matchesKey(data, Key.tab) && !s.chatFocus && s.sel[s.place] === "now:steps") run(() => activate(s.rects.find((rect) => rect.id === "now:steps"), true));
 		else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && taskZones().length) cycleZone(matchesKey(data, "shift+tab") ? -1 : 1);
 		else if (data === " ") run(() => activate(s.rects.find((rect) => rect.dropdown && rect.id === s.sel[s.place])));
@@ -1277,7 +1325,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function filterKey(filter: { typing: boolean; query: string }, data: string) {
 		if (matchesKey(data, Key.escape)) { filter.query = ""; filter.typing = false; }
-		else if (matchesKey(data, Key.enter) || arrow(data) === "down" || arrow(data) === "up") filter.typing = false;
+		else if (matchesKey(data, Key.enter) || arrow(data) === "down" || arrow(data) === "up") {
+			filter.typing = false;
+			if (s.place === "home" && !s.modal) {
+				const ids = new Set(store.entries(ctx!.cwd).map((item) => item.project ? `${item.project.id}:${item.id}` : item.id));
+				const first = s.navRects.find((rect) => ids.has(rect.id));
+				if (first) { s.sel.home = first.id; s.reveal = true; }
+			}
+		}
 		else if (matchesKey(data, Key.backspace)) filter.query = [...filter.query].slice(0, -1).join("");
 		else if (!/[\x00-\x1f\x7f]/.test(data)) filter.query += data;
 	}
@@ -1288,9 +1343,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		// A request's card in Work follows the selected card in its list, else the open one; a lesson card the same way.
 		const chosen = s.sel[s.place];
-		const work = s.place === "work" && s.workCards && ctx && ownsView(c()) ? !s.chatFocus && chosen?.startsWith("wcard:") ? chosen.slice(6) : s.workCards.card : undefined;
-		const card = !work && s.place === "learn" && ctx && ownsView(c()) ? !s.chatFocus && chosen?.startsWith("card:") ? chosen.slice(5) : s.lesson?.card : undefined;
-		const range = card ? cardRange(c(), card) : undefined, key = work ?? (range ? `card:${card}:${range.path}:${range.start_line}:${range.end_line}` : undefined);
+		const owned = ownsView(c()), view = ctx && (s.place === "work" || s.place === "learn") && subjectOf(c())?.kind === "work" ? owned ? c() : presentWork(c()) : undefined;
+		const follows = !!view && (owned || displaysCurrentContext(view));
+		const work = s.place === "work" && s.workCards && follows ? !s.chatFocus && chosen?.startsWith("wcard:") ? chosen.slice(6) : s.workCards.card : undefined;
+		const card = !work && s.place === "learn" && follows ? !s.chatFocus && chosen?.startsWith("card:") ? chosen.slice(5) : s.lesson?.card : undefined;
+		const range = card && view ? cardRange(view, card) : undefined, key = work ?? (range ? `card:${card}:${range.path}:${range.start_line}:${range.end_line}` : undefined);
 		if (key === followed) return;
 		followed = key; s.highlightError = undefined;
 		const state = s, generation = shell.generation;
@@ -1326,7 +1383,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const viewport = !s.modal ? hit(s.navRects.filter((rect) => rect.chat || rect.id.startsWith("viewport:")), event.x, event.y) : undefined;
 		const chat = viewport?.chat ? viewport : undefined;
 		if (chat && (event.type === "wheel" || event.type === "click" && event.button === "left")) {
-			s.chatFocus = chat.lane ?? "main"; s.reveal = false;
+			s.listFocus = false; s.chatFocus = chat.lane ?? "main"; s.reveal = false;
 			if (s.chatFocus === "main") s.inPanel = false;
 		}
 		else if (!s.modal && event.type === "wheel" && !s.prompt) s.chatFocus = undefined;
@@ -1416,7 +1473,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (shell.active) { reveal(); return Promise.resolve(); }
 		return start(ctx!).then(reveal);
 	}
-	function hide() { closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.talkScroll = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function hide() { closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
 	function dispose() { afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
 	permissions.changed = redraw;
@@ -1430,6 +1487,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	});
 	function attach(next: ExtensionContext) {
 		dispose(); ctx = next; s = fresh(); foreign = false; followed = undefined;
+		const owner = shell.entry(next.cwd);
+		if (owner?.kind === "work") { setWorkRoute(owner); s.place = "work"; s.visited.work = "work"; s.workTask = !owner.learning || undefined; }
+
 		if (!shell.active || !next.hasUI || next.mode !== "tui") return;
 		next.ui.setWidget("pair-host", (t) => {
 			tui = t; theme = pairTheme(next.ui);
@@ -1544,8 +1604,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		replied(run: Run) {
 			const target = replyHome(run);
 			if (run.hasReply || run.report) { s.unread.add(unreadKey(target)); s.replyHomes.set(unreadKey(target), target); }
-			if (shell.on && !s.modal && !s.error && ownsView(c()) && unreadKey(home()) === unreadKey(target) && !s.listing[s.place]
-				&& s.place === "learn" && !s.lesson?.step && firstCards?.state === s && firstCards.key === learningKey()) {
+			if (shell.on && !s.modal && !s.error && s.place === "learn" && (ownsView(c()) || displaysCurrentContext(presentWork(c())))
+				&& unreadKey(home()) === unreadKey(target) && !s.lesson?.step && firstCards?.state === s && firstCards.key === learningKey()) {
 				const work = shell.work(ctx!.cwd), step = currentStep(journeyFor(work, shell.selectedTask(ctx!.cwd)?.id));
 				if (step && cardsOf(work, step).length) openLesson(step.id);
 			}
@@ -1555,6 +1615,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (!shell.active && !command.isIdle()) throw new Error("Finish or stop the model before starting Pair.");
 			await show();
 			if (!online()) return;
+			if (args === "--tasks") {
+				if (s.modal || s.error) throw new Error("Close the current dialog before opening task-list discussion.");
+				visit("work");
+				if (s.modal || subjectOf(c())?.kind !== "work") return;
+				if (foreignWork(c())) throw new Error("Switch to this project before discussing its task list.");
+				rememberView(); s.lesson = undefined; s.workCards = undefined; s.workTask = true; go("tasks"); toPrompt(false); return;
+			}
 			if (args.startsWith("--resume ")) {
 				const request = JSON.parse(args.slice(9)) as { session: SessionReference; interaction: Interaction }, interaction = request.interaction;
 				const generation = shell.generation, state = s, text = interaction?.input?.text;
@@ -1641,7 +1708,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const item = store.entryOf(command.cwd, args.trim());
 				if (!item) throw new Error("Choose an existing Work or Plan by its stable ID, or use its collection row.");
 				pick(item, "plan");
-			} else go("home");
+			}
 		},
 	};
 }

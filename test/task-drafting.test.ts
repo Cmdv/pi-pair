@@ -82,9 +82,9 @@ test("partial outline cards are browse-only across an interruption, and explicit
 	// A free current conversation saves and outlines immediately, without a chooser.
 	h.key(KEY.enter);
 	try {
-		await first.entered; assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.match(h.text(), /Plans › Wave plan/);
-		assert.equal(h.result("names").isError, false); assert.equal((h.text().match(/drafting/g) ?? []).length, 2);
-		assert.match(h.text(), /Build the flow/); assert.match(h.text(), /Outlining the initial task set/);
+		await first.entered; assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.match(h.text(), /Wave plan\s+Plan/);
+		assert.equal(h.result("names").isError, false); assert.equal(Object.values(h.snapshot().plans).find((plan) => plan.title === "Wave plan")!.tasks.length, 2);
+		assert.equal(Object.values(h.snapshot().plans).find((plan) => plan.title === "Wave plan")!.goal, "Build the flow"); assert.match(h.text(), /Initial outline incomplete · browse only/);
 		assert.doesNotMatch(h.text(), /approved|Enter opens a task|Linked work|No linked work yet|Add task|Create new work/);
 		await until(() => h.text().includes("Updating plan"), "shared outlining activity");
 		await new Promise((resolve) => setTimeout(resolve, 120));
@@ -98,9 +98,9 @@ test("partial outline cards are browse-only across an interruption, and explicit
 		h.click("1  First"); assert.match(h.text(), /Initial outline incomplete · browse only/); assert.match(h.text(), /The first saved outcome/);
 		assert.match(h.text(), /Implementation brief[\s\S]*Deliver the first outcome/);
 		assert.doesNotMatch(h.text(), /Ask|Answer questions|Approve|Accept|approved|Talk about task/);
-		h.key(KEY.esc); await until(() => h.text().includes("Updating plan"), "shared activity after leaving a task"); assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)), "unfinished tasks use static status, not duplicate loaders");
+		await until(() => h.text().includes("Updating plan"), "shared initial-outlining activity while browsing a task"); assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)), "unfinished tasks use static status, not duplicate loaders");
 		second.release(); await finish.entered;
-		assert.equal(h.result("second-draft").isError, false); assert.equal((h.text().match(/draft saved · outlining/g) ?? []).length, 2);
+		assert.equal(h.result("second-draft").isError, false); assert.equal(Object.values(h.snapshot().plans).find((plan) => plan.title === "Wave plan")!.tasks.filter((task) => task.text).length, 2);
 		assert.doesNotMatch(h.text(), /approved|ready to discuss|Create new work|Linked work|Enter opens a task|to answer/);
 		assert.ok(!WAVE.some((glyph) => h.text().includes(glyph)));
 		assert.equal(h.dialogText(), "", "Pair tools do not show permission prompts even with deny rules");
@@ -108,24 +108,24 @@ test("partial outline cards are browse-only across an interruption, and explicit
 	const id = Object.values(h.snapshot().plans).find((plan) => plan.title === "Wave plan")!.id;
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting", "interruption does not infer readiness from both saved texts");
 	assert.equal(h.snapshot().plans[id].tasks[0].approved, undefined, "a saved brief cannot accept an interrupted draft");
-	assert.match(h.text(), /Initial outlining stopped · Saved: 2 tasks, 2 draft texts/);
+	assert.match(h.text(), /Initial outlining stopped/);
 	const callsAtStop = h.state.contracts.length;
 	h.key("π"); await h.say("Unrelated request", [{ type: "text", text: "Unrelated reply." }]);
 	assert.equal(h.state.contracts.length, callsAtStop, "an unrelated native request did not dispatch a Plan continuation");
 	assert.match(JSON.stringify(h.session.messages), /Unrelated reply/);
-	h.key("p"); assert.match(h.text(), /Initial outlining stopped · Saved: 2 tasks, 2 draft texts/);
-	h.click("Details"); assert.match(h.text(), /stopped before it finished|fresh continuation/); h.key(KEY.esc);
+	h.key("p"); assert.match(h.text(), /Initial outlining stopped/);
+	h.click("Details"); assert.match(h.text(), /Saved: 2 tasks, 2 draft texts/); assert.match(h.text(), /stopped before it finished|fresh continuation/); h.key(KEY.esc);
 	h.click("1  First"); assert.match(h.text(), /Initial outline incomplete · browse only|Initial outlining stopped/); assert.doesNotMatch(h.text(), /Answer questions|Approve|Ask/);
 	const beforeAttempt = h.state.contracts.length;
 	await h.say("Amend task early", [{ type: "text", text: "Must not run." }]);
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting"); assert.equal(h.state.contracts.length, beforeAttempt, "task-specific prompt is rejected before a run");
-	await h.pick("Close"); h.key(KEY.esc); assert.match(h.text(), /Initial outlining stopped/); assert.doesNotMatch(h.text(), /approved|Linked work|Enter opens a task/);
+	await h.pick("Close"); await h.pick("Edit plan", true); assert.match(h.text(), /Initial outlining stopped/); assert.doesNotMatch(h.text(), /approved|Linked work|Enter opens a task/);
 	await h.say("Continue the outline", [call("too-early", "pair_plan_write", { kind: "ready", goal: "Surprise" })], [call("ready", "pair_plan_write", { kind: "ready" })]);
 	assert.ok(h.result("too-early")?.isError, "completion accepts no other fields");
 	assert.equal(h.result("ready")?.isError, false);
 	assert.equal(h.snapshot().plans[id].initialOutline, "ready"); assert.match(h.state.contracts.at(-1)!, /Outline the smallest useful set of tasks/);
 	assert.doesNotMatch(h.text(), /Initial outlining stopped|Initial outline incomplete · Initial outlining/);
-	assert.match(h.text(), /Initial task set ready|0 of 2 approved/); assert.match(h.text(), /Enter opens a task|Linked work/);
+	assert.match(h.text(), /0 of 2 tasks accepted/); assert.match(h.text(), /First|Second/);
 	h.click("1  First"); assert.match(h.text(), /ready to discuss|Ask/); assert.match(h.text(), /Deliver the first outcome|Accept/); assert.doesNotMatch(h.text(), /Browse this draft now/);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
 });
@@ -146,7 +146,7 @@ test("an interrupted zero-task outline stays visibly pending and can resume", as
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting", "dismissing feedback cannot mark a Plan ready");
 	await h.say("Continue with tasks", [call("new-names", "pair_plan_write", { kind: "tasks", names: ["First"] })], [call("new-text", "pair_plan_write", { kind: "task", id: "1", text: "Build the first part" })], [call("finish-set", "pair_plan_write", { kind: "ready" })]);
 	assert.equal(h.result("finish-set")?.isError, false); assert.equal(h.snapshot().plans[id].initialOutline, "ready");
-	assert.match(h.text(), /0 of 1 approved|Enter opens a task/); assert.deepEqual(h.errors, []);
+	assert.match(h.text(), /0 of 1 tasks accepted/); assert.deepEqual(h.errors, []);
 });
 
 test("a failed outline tool leaves its saved partial task and an inspectable Plan notice", async (t) => {
@@ -159,8 +159,8 @@ test("a failed outline tool leaves its saved partial task and an inspectable Pla
 	assert.equal(h.result("text")?.isError, false); assert.ok(h.result("failed-ready")?.isError);
 	const plan = Object.values(h.snapshot().plans).find((item) => item.title === "Failed outline")!;
 	assert.equal(plan.initialOutline, "drafting"); assert.equal(plan.tasks[0].text, "Saved partial task");
-	assert.match(h.text(), /Initial outlining failed · Saved: 1 task, 1 draft text/);
-	h.click("Details"); assert.match(h.text(), /failed|ready|fields/i); h.key(KEY.esc);
+	assert.match(h.text(), /Initial outlining failed/);
+	h.click("Details"); assert.match(h.text(), /Saved: 1 task, 1 draft text/); assert.match(h.text(), /failed|ready|fields/i); h.key(KEY.esc);
 	h.click("1  First"); assert.match(h.text(), /Initial outline incomplete · browse only/);
 	assert.doesNotMatch(h.text(), /t Try again/, "a task cannot retry a failure belonging to the Plan"); assert.doesNotMatch(h.text(), /Answer questions|Approve/);
 	assert.deepEqual(h.errors, []);
@@ -179,14 +179,14 @@ test("a names-only outline resumes after interruption without mistaking saved ca
 	} finally { await h.session.abort(); await h.turn(); }
 	const id = Object.values(h.snapshot().plans).find((plan) => plan.title === "Names plan")!.id;
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting"); assert.deepEqual(h.snapshot().plans[id].tasks.map((task) => task.text), ["", ""]);
-	h.click("1  First"); assert.match(h.text(), /No task text saved|Browse this draft now/); h.key(KEY.esc);
+	h.click("1  First"); assert.match(h.text(), /No task text saved|Browse this draft now/); await h.pick("Edit plan", true);
 	await h.say("Finish the initial outline", [call("premature-ready", "pair_plan_write", { kind: "ready" })],
 		[call("first-text", "pair_plan_write", { kind: "task", id: "1", text: "First part" })],
 		[call("second-text", "pair_plan_write", { kind: "task", id: "2", text: "Second part" })],
 		[call("now-ready", "pair_plan_write", { kind: "ready" })]);
 	assert.ok(h.result("premature-ready")?.isError);
 	assert.equal(h.result("now-ready")?.isError, false); assert.equal(h.snapshot().plans[id].initialOutline, "ready");
-	assert.match(h.text(), /Enter opens a task/); assert.deepEqual(h.errors, []);
+	assert.match(h.text(), /0 of 2 tasks accepted/); assert.deepEqual(h.errors, []);
 });
 
 test("a failed task draft preserves saved text and answers, with scoped detail until acknowledged, even after another task write", async (t) => {
@@ -200,11 +200,11 @@ test("a failed task draft preserves saved text and answers, with scoped detail u
 	assert.match(h.text(), /Saved before failure/); assert.equal(h.snapshot().plans[h.planId].tasks[0].questions[0].answer, "saved");
 	assert.equal(h.state.editorText, "Unsent native draft");
 	h.click("Details"); assert.match(h.text(), /Task 1|task 1|plan request/i); h.key(KEY.esc);
-	h.key(KEY.esc); assert.doesNotMatch(h.text(), /! failed/);
-	h.click("2  Second"); await h.say("Refine a different task", [call("other-draft", "pair_plan_write", { kind: "task", id: "2", text: "An unrelated saved change" })]);
+	h.click("2  Second"); assert.doesNotMatch(h.text(), /! failed/);
+	 await h.say("Refine a different task", [call("other-draft", "pair_plan_write", { kind: "task", id: "2", text: "An unrelated saved change" })]);
 	assert.equal(h.result("other-draft")?.isError, false);
 	const count = h.state.contracts.length;
-	h.key(KEY.esc); h.click("1  First");
+	h.click("1  First");
 	assert.match(h.text(), /! failed/); assert.equal(h.state.contracts.length, count, "navigation made no recovery request");
 	await h.say("Continue drafting the first task", [call("recovered-draft", "pair_plan_write", { kind: "task", id: "1", text: "Recovered draft" })]);
 	assert.equal(h.result("recovered-draft")?.isError, false); assert.match(h.text(), /! failed/, "later success does not hide an error");
@@ -306,7 +306,7 @@ test("a cancelled native session switch reports the already saved Plan and how t
 	await until(() => h.text().includes("remains saved"), "saved Plan failure feedback");
 	const saved = Object.values(h.snapshot().plans).find((plan) => plan.title === "Saved despite failure");
 	assert.ok(saved); assert.equal(saved.tasks.length, 0);
-	assert.match(h.text(), /Reopen it from Plans to outline/);
+	assert.match(h.text(), /Reopen it from Home to outline/);
 	assert.equal(h.session.sessionManager.getSessionId(), first); assert.equal(owner(h), previousOwner);
 	assert.equal(h.state.editorText, "Keep this draft"); assert.equal(h.state.contracts.length, 0);
 	assert.deepEqual(h.errors, []);
@@ -321,5 +321,5 @@ test("a created Plan outlines in a fresh Pi session only after explicit confirma
 	await h.pick("Start new session");
 	await until(() => h.state.contracts.length === 1, "outline request in the new session"); await h.turn();
 	assert.notEqual(h.session.sessionManager.getSessionId(), first); assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/);
-	assert.match(h.text(), /Plans › Side plan/); assert.deepEqual(h.errors, []);
+	assert.match(h.text(), /Side plan\s+Plan/); assert.deepEqual(h.errors, []);
 });

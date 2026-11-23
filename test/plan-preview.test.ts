@@ -5,6 +5,7 @@ import { harness, KEY, until } from "./fixtures/shell.ts";
 import { planToken, task, workToken } from "./workspace-fixtures.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
+const rightChat = (h: Harness) => h.text().split("\n").map((row) => row.split("┆").at(-1)).join(" ").replace(/\s+/g, " ");
 const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
 async function preview(t: TestContext) {
 	const h = await harness(t);
@@ -76,7 +77,7 @@ async function readyPreview(t: TestContext, editor = false) {
 test("saved unused Plan overview opens its own file and closes, reopens and deletes without adopting it", async (t) => {
 	const { h, plan } = await readyPreview(t, true), session = h.session, original = h.plan(), work = h.record();
 	h.state.editorText = "Unsent Work draft";
-	assert.match(h.text(), /Preview · current item unchanged/); assert.match(h.text(), /Saved passive Plan/);
+	assert.match(rightChat(h), /Preview · current item unchanged/); assert.match(h.text(), /Saved passive Plan/);
 	assert.match(h.nativeDock(), /Start discussing Plan/);
 	await h.pick("View plan file");
 	assert.match(h.text(), /Plan file · Saved passive Plan/);
@@ -112,8 +113,8 @@ test("an eligible displayed Plan creates linked Work only after explicit setup",
 test("used Plan overview actions act on the displayed Plan or explain unavailable deletion", async (t) => {
 	const h = await harness(t), session = h.session, work = h.record();
 	await h.command(`/pair:start ${h.planId}`);
-	assert.match(h.text(), /Preview · current item unchanged/); assert.match(h.text(), /Plan in use/);
-	assert.match(h.text().replace(/\s+/g, " "), /Task revisions and draft additions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
+	assert.match(rightChat(h), /Preview · current item unchanged/); assert.match(rightChat(h), /Plan in use/);
+	assert.match(rightChat(h), /Task revisions and draft additions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
 	assert.match(h.nativeDock(), /Start discussing Plan/);
 	assert.match(h.text(), /Start work/);
 	h.key("m"); await h.pick("Delete…");
@@ -121,7 +122,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.ok(h.snapshot().plans[h.planId]); assert.equal(owner(h), h.workId);
 	h.key("m"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(h.text(), /Plan closed/);
-	assert.match(h.text(), /Plan in use/); assert.match(h.nativeDock(), /Start discussing Pi \(closed Plan\)/);
+	assert.match(rightChat(h), /Plan in use/); assert.match(h.nativeDock(), /Start discussing Pi \(closed Plan\)/);
 	h.key("m"); await h.pick("▏ Reopen"); assert.equal(h.snapshot().plans[h.planId].closed, false);
 	const sending = h.session.prompt("Discuss the linked Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit used-Plan session choice");
@@ -172,7 +173,7 @@ test("Plan Finish names linked Works without internal status or ids, and deletio
 test("a used Plan browsed from unrelated Work does not offer additions without a linked owner", async (t) => {
 	const { h, plan } = await readyPreview(t), session = h.session, original = h.record();
 	await h.edit((storage) => storage.createWork({ title: "Elsewhere", plan: planToken(storage.inspect()!.plans[plan.id]) }));
-	assert.match(h.text(), /Plan in use/); assert.match(h.text(), /Task revisions/); assert.match(h.text(), /shared immediately with linked Works/);
+	assert.match(rightChat(h), /Plan in use/); assert.match(rightChat(h), /Task revisions/); assert.match(rightChat(h), /shared immediately with linked Works/);
 	assert.doesNotMatch(h.text(), /\bAdd task\b/);
 	h.state.editorText = "Unsent unrelated draft";
 	h.click("Start work"); assert.match(h.text(), /New work · Profile/);
@@ -185,11 +186,11 @@ test("a used Plan browsed from unrelated Work does not offer additions without a
 test("an active used Plan invites shared revision, while a closed Plan does not promise editing", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	await h.edit((storage) => storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }));
-	h.key("]"); assert.match(h.text(), /Task revisions and draft additions are shared immediately/); assert.match(h.text(), /new tasks need Accept/); assert.match(h.text(), /Plan-level reorder keeps task IDs/);
+	assert.match(rightChat(h), /Task revisions and draft additions are shared immediately/); assert.match(rightChat(h), /new tasks need Accept/); assert.match(rightChat(h), /Plan-level reorder keeps task IDs/);
 	const plan = h.snapshot().plans[h.planId];
 	await h.edit((storage) => storage.setPlanClosed(planToken(plan), true));
-	assert.match(h.text(), /Plan closed/); assert.match(h.text(), /Plan in use/);
-	assert.match(h.text(), /Talk about the plan in Pi/); assert.match(h.text(), /before editing; Add task can reopen only this Plan/);
+	assert.match(h.text(), /Plan closed/); assert.match(rightChat(h), /Plan in use/);
+	assert.match(rightChat(h), /Prompts open Pi, not Plan drafting/); assert.match(rightChat(h), /before editing; New task can reopen only this Plan/);
 	assert.doesNotMatch(h.text(), /Edit plan/);
 	assert.equal(owner(h), h.planId); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

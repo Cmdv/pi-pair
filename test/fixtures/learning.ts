@@ -36,13 +36,15 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	const profile: Profile = { ...defaultProfile(), driver: options.driver ?? "user", learning: { enabled: true, approach: options.approach ?? "checked" } };
 	let id = h.workId;
 	if (!id) { id = (await store.createWork(h.cwd, "Bindings", { intent: "Distinguish assignment and mutation", profile })).id; await open(h, id); }
-	else { await h.edit((s) => s.updateWork({ workId: id, revision: h.record().revision }, { profile, intent: "Distinguish assignment and mutation" })); h.key("l"); }
-	if (options.outline) {
+	else { await h.edit((s) => s.updateWork({ workId: id, revision: h.record().revision }, { profile, intent: "Distinguish assignment and mutation" })); h.click("1  First"); }
+	if (options.outline || options.linked === false) {
 		await h.edit(async (s) => {
 			await s.draftRoute(id, { basis: "Use a Work-local task for the same learning flow", goals: ["Distinguish assignment and mutation"], targets: [], tasks: [{ taskId: "1", name: "Explore bindings", text: "Explain and apply the binding distinction.", focus: "learn", targets: [] }] });
 			await s.settleRoute({ workId: id, revision: s.inspect()!.works[id].revision }, { status: "accepted", focus: { "1": "learn" } });
+			await s.selectTask({ workId: id, revision: s.inspect()!.works[id].revision }, undefined, "1");
 		});
-		h.key(KEY.esc); await h.pick("1  Explore bindings"); h.key("l");
+		// Fixture preparation changed the selected context; explicitly reopen it before interaction.
+		await open(h, id);
 	}
 	const work = () => store.loadWork(h.cwd, id), record = () => store.workRecord(h.cwd, id), task = work().selection;
 	const path = () => journeyFor(work(), task), step = () => currentStep(path())!;
@@ -61,7 +63,9 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	return { ...env, h, id, task, profile, work, record, path, step, save, reason, answer, code, go };
 }
 export type Learning = Awaited<ReturnType<typeof learning>>;
-export async function open(h: Harness, id: string) { await h.command(`/pair:start --session ${JSON.stringify({ id })}`); h.key(KEY.focus); h.key("w"); h.key("l"); }
+export async function open(h: Harness, id: string) { await h.command(`/pair:start --session ${JSON.stringify({ id })}`); h.key(KEY.focus); h.key("w"); const task = store.loadWork(h.cwd, id).selection;
+	if (task) { const definition = store.presentationTasks(store.snapshot(h.cwd)!, id).tasks.find((item) => item.id === task); if (definition) h.click(`${task}  ${definition.name}`); }
+}
 export async function prepare(e: Learning, expectation: StepDraft["expectation"] = "answer", question = true, start?: Record<string, string | null>) {
 	const evidence = await e.reason();
 	await e.save((w) => planPath(w, e.task, 0, "Apply the actual binding distinction", [evidence], [{ title: "Predict assignment", expectation }, { title: "Explain the repair", expectation: "answer" }]) as store.WorkView);
