@@ -21,8 +21,8 @@ import { taskActivityStrip } from "./activity.ts";
 /** Approval belongs to the Plan; delivery progress belongs to each independent Work. */
 function approvalProgress(c: Ctx, plan: Plan, w: number): string[] {
 	if (!plan.tasks.length) return [];
-	const count = plan.tasks.filter((task) => task.done || approved(task)).length;
-	const label = c.p.fg("muted", `${count} of ${plan.tasks.length} approved`), meter = c.p.meter(count, plan.tasks.length, 10);
+	const count = plan.tasks.filter(approved).length;
+	const label = c.p.fg("muted", count === plan.tasks.length ? `all ${count} accepted` : `${count}/${plan.tasks.length} accepted`), meter = c.p.meter(count, plan.tasks.length, 10);
 	return (W(label) + 11 <= w - 2 ? [`${label} ${meter}`] : [...wrap(label, w - 2), meter]).map((line) => ` ${line}`);
 }
 function planNotice(c: Ctx): string[] {
@@ -62,7 +62,7 @@ export function taskStatus(c: Ctx, task: Task, outlining = false): Status {
 	if (drafting && run?.open && planning && run.scope.subject === c.shell.subject && (!run.scope.task || run.scope.task === task.id)) return { glyph: "○", word: "drafting", tone: "warning" };
 	if (queued) return { glyph: "◌", word: queued === 1 ? "Queued" : `Queued (${queued})`, tone: "muted" };
 	if (own && c.s.unread.has(unreadKey({ key: `task:${task.id}`, subject: subjectOf(c)?.id }))) return { glyph: "●", word: "new reply", tone: "notice" };
-	if (task.done || approved(task)) return { glyph: "✓", word: "task approved", tone: "success" };
+	if (approved(task)) return { glyph: "✓", word: "accepted", tone: "success" };
 	if (changedSinceApproval(task)) return { glyph: "○", word: "changed · Accept again", tone: "muted" };
 	if (outlining && !drafting) return { glyph: "○", word: "draft saved · outlining", tone: "muted" };
 	return drafting ? { glyph: "○", word: "waiting for draft", tone: "muted" } : { glyph: "○", word: "ready to discuss", tone: "accent" };
@@ -262,7 +262,7 @@ function taskGuidance(c: Ctx, nav: Nav, sheet: Sheet, task: Task, w: number, bus
 		if (label === "Accept") return nav.approve();
 		if (label === "Review saved answers") {
 			// Saved answers stay editable until the task is accepted; then (or while drafting) they are only shown, since a change would revise accepted work.
-			if (!busy && !readOnly && !outlining && !task.done && !approved(task)) return nav.answer(undefined, "review");
+			if (!busy && !readOnly && !outlining && !approved(task)) return nav.answer(undefined, "review");
 			const answers = task.questions.map((q) => q.answer === undefined ? null : { answer: q.answer, typed: !q.options.includes(q.answer) });
 			return nav.modal({ kind: "ask", saved: true, reviewOnly: true, title: "Saved task answers", home: { key: `task:${task.id}`, label: task.name, place: "task" },
 				questions: task.questions.map((q) => ({ label: q.id, question: q.q, options: q.options })), tab: task.questions.length, answers: [...answers], recorded: answers, done: () => {} });
@@ -304,7 +304,7 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet(), entry = subjectOf(c)!;
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); back(c, sheet, nav, [], () => {}); return sheet; }
 	const outlining = !initialOutlineReady(plan), own = ownsView(c), reply = passivePlanReply(c, entry.id, `task:${task.id}`);
-	const talk = (own || reply) && !outlining && planTalk(c), readOnly = readOnlyPlan(c) || !!task.done || outlining;
+	const talk = (own || reply) && !outlining && planTalk(c), readOnly = readOnlyPlan(c) || outlining;
 	// The Plan's tasks sit in a list left of the task (or a rail of numbers), the conversation right of it (or a rail of messages).
 	const list = taskPanels(c), railW = list.list === "open" ? list.listW : RAIL, opened = w >= 80 ? w - talkWidth(w, railW) - 2 : w;
 	const full = !own && !reply || outlining ? w : talk ? opened : w - FOLDED, lw = full - railW - 2;
@@ -320,7 +320,7 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const bar = p.fg("controlFocus", "▌"), changed = paletteFor(c.t).changed, edge = c.t.style("▐", { fg: changed });
 	if (!task.text) sheet.add([`    ${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""]);
 	for (const [i, para] of paragraphs(task.text).entries()) {
-		const id = `para:${task.id}:${i}`, mark = isOn(c, id) ? bar : " ", fresh = !task.done && !approved(task) && task.fresh?.includes(i);
+		const id = `para:${task.id}:${i}`, mark = isOn(c, id) ? bar : " ", fresh = !approved(task) && task.fresh?.includes(i);
 		sheet.add(wrap(p.fg("text", safeText(para)), lw - 6).map((line) => fresh ? ` ${mark}${edge}${p.surface(` ${line}`, lw - 4, changed)}` : ` ${mark}  ${line}`), id);
 		sheet.add([""]);
 	}
@@ -335,8 +335,8 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	if (task.brief?.trim()) sheet.add([section({ ...c, w: lw }, "Implementation brief", readOnly || plan.closed ? "Saved brief" : "Review before Accept"), "",
 		...paragraphs(task.brief).flatMap((para) => [...wrap(p.fg("text", safeText(para)), lw - 4).map((line) => `  ${line}`), ""])]);
 	const ask = own && s.ask?.home.key === `task:${task.id}` ? s.ask : undefined;
-	const canAnswerPreview = !outlining && !own && !s.previewProject && entry.open && !task.done;
-	const canAnswer = !outlining && !task.done && !plan.closed && (ask ? own : !drafting && !queuedDraft && (own && !readOnly || canAnswerPreview));
+	const canAnswerPreview = !outlining && !own && !s.previewProject && entry.open;
+	const canAnswer = !outlining && !plan.closed && (ask ? own : !drafting && !queuedDraft && (own && !readOnly || canAnswerPreview));
 	taskQuestionCue(c, nav, sheet, task, lw, canAnswer, compact);
 	sheet.fixed = new Sheet();
 	back({ ...c, w: full }, sheet.fixed, nav, canChangeOrder(c, plan) ? ["Change order"] : [], () => changeOrder(c, nav, plan));

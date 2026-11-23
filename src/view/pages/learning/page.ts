@@ -2,6 +2,7 @@
  * Buttons follow one order everywhere: what moves the step on first, then what acts on this card, then navigation. */
 import { checked, currentStep, journeyFor, taught } from "../../../core/learning/lesson.ts";
 import { guidanceVersion } from "../../../core/learning/code.ts";
+import { taskCompleted } from "../../../core/work/status.ts";
 import { nextStepsAfter } from "../../../core/work/history.ts";
 import { approachLabel } from "../settings/profile.ts";
 import { isPresentation, presentWork } from "../../shell/presentation.ts";
@@ -30,7 +31,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 	const can = !s.lessonSubmission && shell.lessonOpen(ctx.cwd, shell.subject, task) && ctx.isIdle() && !shell.runs.serving?.open && !shell.queue.length && !shell.runs.pending.length;
 	const live = shell.runs.serving;
 	const working = !!live?.open && live.scope.workId === work.origin?.record.id && live.scope.contextId === work.origin?.contextId && live.home.key === "learn";
-	const current = currentStep(journey), position = journey?.position ?? 0, finish = taskEntry && !taskEntry.done ? ["Complete task"] : [];
+	const current = currentStep(journey), position = journey?.position ?? 0, finish = taskEntry && !taskCompleted(work, taskEntry.id) ? ["Complete task"] : [];
 	const open = (stepId?: string, cardId?: string) => nav.lesson(stepId, cardId);
 	const writeStep = () => shell.continueTeaching(ctx, { subject: shell.subject!, task });
 	const target = (question: string) => shell.lessonTarget(ctx.cwd, journey!.revision, step!.id, question);

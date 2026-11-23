@@ -139,10 +139,16 @@ prefix on providers that support it (OpenAI Codex/Responses, Anthropic).
 ## Independent lifecycles
 
 - A completed model report is a handback, **not task acceptance**.
-- Explicit task acceptance changes the canonical Plan task, or only the
-  Work-local task when there is no Plan. Both require a fresh user action and
-  invalidate old task bindings; reopening never revives them. Neither finishes
-  Work, advances a path, fabricates evidence or closes a Plan.
+- **Accept** records approval of a Plan task's definition. Plan tasks are drafting,
+  ready or accepted, and Plan progress counts accepted definitions only.
+- **Complete task** and **Reopen task** change only the current Work's
+  `completedTasks`, for linked and standalone Work alike. They never revise the
+  Plan, change another Work or cancel its requests. Own stale bindings stay stale;
+  reopening never revives them. A finished Plan does not block Reopen task.
+  Neither action finishes Work, advances a path, fabricates evidence or closes a Plan.
+- Revised Plan definitions keep each Work's completion unchanged. Incomplete tasks
+  see the new definition and need Accept again. Saved Plan task done flags are
+  dropped on load without copying them into any Work.
 - Finishing Work is local. Learning can continue in open or finished Work when
   enabled, for either driver, after task acceptance and while the Plan is closed.
   Finished delivery needs reopen before implementation. Saved paused Works load as

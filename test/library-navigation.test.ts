@@ -80,7 +80,7 @@ test("rendered Plan cards keep directional focus on reflow and scroll; only Ente
 
 test("collections derive current badges, canonical totals and all-status link counts from stable identities", async (t) => {
 	const e = await navigation(t), { h } = e, all = entries(h.cwd), plan = e.entry(h.planId);
-	assert.equal(plan.taskTotal, 2); assert.equal(plan.acceptedTotal, 0); assert.equal(plan.linkedCount, 3);
+	assert.equal(plan.taskTotal, 2); assert.equal(plan.acceptedTotal, 2); assert.equal(plan.linkedCount, 3);
 	assert.equal(learningBadge(e.entry(e.beta)), "Learning"); assert.equal(learningBadge(e.entry(e.solo)), "Learning");
 	assert.equal(learningBadge(e.entry(e.study)), "Learning off"); assert.equal(learningBadge(e.entry(h.workId)), "");
 	assert.equal(all.filter((item) => item.kind === "plan").length, 2); assert.equal(all.filter((item) => item.kind === "work").length, 5);
@@ -122,7 +122,7 @@ test("independent renames update relationships and search without redirecting si
 
 test("Plan details list linked Work once and create another without consuming or renaming the Plan", async (t) => {
 	const e = await navigation(t), { h } = e, plan = h.plan(); e.list("plan"); e.search("Shimmer"); h.key(KEY.enter);
-	assert.match(h.text(), /2 of 2 approved/); assert.match(h.text(), /Linked work\s+3/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/);
+	assert.match(h.text(), /all 2 accepted/); assert.match(h.text(), /Linked work\s+3/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/);
 	const before = new Set(Object.keys(h.snapshot().works)); await h.pick("Start work");
 	assert.match(h.text(), /New work · Profile/); assert.doesNotMatch(h.text(), /Work name|Continue to profile|Suggested/);
 	await h.pick("Continue to start"); await h.pick("Keep current session"); await h.turn();

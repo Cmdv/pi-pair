@@ -71,7 +71,9 @@ Home has independent **Plans** and **Work** collections. Learning is a panel of
 Work, not a separate item type or creation door.
 
 A **Plan** owns its goal, canonical tasks, research, implementation briefs,
-approval hashes, explicit task acceptance and open/closed state. Creating a Plan
+approval hashes, explicit definition acceptance and open/closed state. Plan tasks
+are drafting, ready or accepted—never done. Plan progress counts accepted tasks,
+independently of every Work. Creating a Plan
 opens it and has Pair outline its tasks; it does not create Work. Task outlines and
 implementation briefs are drafted together and reviewed before **Accept**.
 Answers, research and draft text alone are not approval. A used open Plan can be
@@ -83,7 +85,7 @@ inserts unaccepted drafts before a chosen task. Changed accepted definitions nee
 Plan guidance warns about linked Works but does not close or prevent them from
 continuing when otherwise eligible; reopening the Plan does not start Work.
 Finishing a Work can separately close the Plan and selected linked Works after
-showing their statuses. Unselected Works and canonical task completion remain
+showing their statuses. Unselected Works and each Work's task completion remain
 unchanged. A Plan cannot be deleted while it has linked Works; delete those Works separately first.
 
 A **Work** item owns its title, intent, profile, learning goals, lifecycle,
@@ -91,7 +93,12 @@ contexts, dialogue, cards, evidence and session provenance. It can be standalone
 or link an open, fully approved Plan. Standalone learning can clarify your goal
 and propose a small Work-local task outline, then use the same route, task,
 card, practice and check infrastructure—without creating a hidden Plan. Several Works can share the same canonical
-tasks without sharing local progress, learning results or tool authority. A
+tasks without sharing local progress, learning results or tool authority.
+**Complete task** and **Reopen task** change only that Work, never the Plan or
+another Work's requests. Reopen task works even with a finished Plan. Revisions
+keep completed tasks done in their Work; incomplete tasks see the revised definition
+and need its new **Accept**. Saved Plan task done flags are dropped on load, not
+copied into any Work. A
 Work's title need not match its Plan's title. **Plan: <title>** / **No plan** makes
 the relationship visible; open, fully accepted Plan details offer **Create new work**
 for the first or any additional independent linked Work. This opens setup, not implementation.

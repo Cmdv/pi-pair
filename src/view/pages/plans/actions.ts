@@ -10,7 +10,7 @@ export function createPlanActions(host: PageActionHost) {
 	async function answer(ids?: string[], at?: "review") {
 		if (!ownsView(c()) || !host.state.task || !shell.subject || shell.entry(host.ctx.cwd)?.kind !== "plan") return;
 		const subject = shell.subject, plan = shell.load(host.ctx.cwd), task = findTask(plan, host.state.task)!;
-		if (!initialOutlineReady(plan) || task.done) return;
+		if (!initialOutlineReady(plan)) return;
 		const questions = task.questions.filter((q) => q.answer !== undefined || !ids || ids.includes(q.id));
 		const round = `${subject}:${task.id}`, unsent = () => Object.keys(host.state.answered?.[round] ?? {});
 		const open = questions.findIndex((q) => q.answer === undefined);
@@ -49,7 +49,7 @@ export function createPlanActions(host: PageActionHost) {
 	async function approve() {
 		if (!ownsView(c()) || shell.entry(host.ctx.cwd)?.kind !== "plan") return;
 		const plan = shell.load(host.ctx.cwd), task = findTask(plan, host.state.task ?? "");
-		if (!initialOutlineReady(plan) || plan.closed || task?.done || !task || approved(task)) return;
+		if (!initialOutlineReady(plan) || plan.closed || !task || approved(task)) return;
 		if ([shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === shell.subject && run.scope.task === task.id)
 			|| shell.queue.items.some((item) => item.task === task.id)) throw new Error("Wait for this task's draft to finish, then review it before Accept.");
 		if (!task.text.trim() || !task.brief?.trim() || openQuestions(task).length) throw new Error("Save the outline and implementation brief and answer its questions before Accept.");

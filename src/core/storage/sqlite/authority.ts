@@ -5,7 +5,7 @@ import { checkCard } from "../../work/cards.ts";
 import { checkBinding, type AuthorityState, type Operation, type RequestBinding } from "../../work/lifecycle.ts";
 import { taskHash } from "../../plans/plan.ts";
 import { profileSchema } from "../../work/profile.ts";
-import { checkWorkspace, contextSchema, fingerprint, InvalidWorkspace, loadWorkRecord, parseUniqueJson, planRecordSchema, scopedCardSchema, uuidSchema } from "../model.ts";
+import { checkWorkspace, contextSchema, fingerprint, InvalidWorkspace, loadPlanRecord, loadWorkRecord, parseUniqueJson, planRecordSchema, scopedCardSchema, uuidSchema } from "../model.ts";
 import { sqliteWorkMetadataSchema } from "./snapshot.ts";
 import { checkSqlitePath } from "./path.ts";
 import { assertSqliteRecordIds } from "./identities.ts";
@@ -24,7 +24,7 @@ export function captureSqliteBinding(db: DatabaseSync, session: Pick<RequestBind
 	const readPlan = (id: string) => {
 		const row = db.prepare("SELECT id, revision, data_json FROM plans WHERE id = ?").get(id);
 		if (!row) throw new Error("The owning Plan no longer exists.");
-		const plan = json(row.data_json);
+		const plan = loadPlanRecord(json(row.data_json));
 		if (!Value.Check(planRecordSchema, plan) || plan.id !== row.id || plan.revision !== row.revision) throw new InvalidWorkspace("invalid SQLite Plan authority row.");
 		return plan;
 	};
@@ -117,7 +117,7 @@ export function checkSqliteBinding(db: DatabaseSync, binding: RequestBinding): v
 	for (const id of planIds) {
 		const row = db.prepare("SELECT id, revision, data_json FROM plans WHERE id = ?").get(id);
 		if (!row) continue;
-		const plan = json(row.data_json);
+		const plan = loadPlanRecord(json(row.data_json));
 		if (!Value.Check(planRecordSchema, plan) || plan.id !== row.id || plan.revision !== row.revision || state.works[plan.id]) throw new InvalidWorkspace("invalid SQLite Plan authority row.");
 		identities.add(plan.id); state.plans[plan.id] = plan;
 	}

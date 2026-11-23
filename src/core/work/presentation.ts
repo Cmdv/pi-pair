@@ -29,6 +29,6 @@ export function projectWork(record: WorkRecord, contextId = record.selectedConte
 	const history = record.history.filter((entry) => entry.contextId === context.id).map(({ workId: _workId, contextId: _contextId, pathId: _pathId, evidenceIds: _evidenceIds, ...entry }) => ({ ...entry, ...scope }));
 	const path = context.path, journey = path && (({ id: _id, workId: _workId, contextId: _contextId, approach: _approach, ...journey }) => ({ ...journey, evidence: path.evidence.map((id) => record.evidence[id].historyId) }))(path);
 	return { ...emptyWork(settingsOf(record.profile)), origin: { record, contextId: context.id }, styleChosen: true, ...(task ? { selection: task } : {}), cards, history, tracked: record.tracked,
-		progress: { [key]: taskProgressOf(context.progress) },
+		progress: { [key]: taskProgressOf(context.progress) }, ...(record.completedTasks ? { completedTasks: [...record.completedTasks] } : {}),
 		...(record.profile.learning.enabled || journey ? { lesson: { goal: goalOf(record, context, plan), depth: (path?.approach ?? record.profile.learning.approach) === "checked" ? "deep" : "lesson", ...(journey ? { paths: { [task ?? "0"]: journey } } : {}) } } : {}) };
 }

@@ -23,6 +23,8 @@ export const workSchema = Type.Object({
 	}, { additionalProperties: false })),
 	selection: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
 	progress: Type.Record(Type.String({ pattern: "^[0-9]+$" }), progress),
+	/** User-completed tasks in this Work; never a model outcome or shared Plan field. */
+	completedTasks: Type.Optional(Type.Array(Type.String({ pattern: "^[1-9][0-9]*$" }), { uniqueItems: true })),
 	cards: Type.Record(Type.String(), cardSchema),
 	/** Semantic Work/Learn dialogue; never an operational transcript. */
 	history: Type.Optional(Type.Array(historyEntrySchema)),

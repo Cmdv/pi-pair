@@ -68,8 +68,9 @@ session confirmation. With Learning On it automatically starts read-only route
 setup, with or without a Plan; route acceptance and task starts stay explicit.
 Learning Off waits for a prompt/action. Opening/restoring existing Work stays
 passive. Choice dialogs show their
-title only in the frame. A linked Plan must be open, nonempty and fully
-approved/done.
+title only in the frame. A newly linked Plan must be open, nonempty and fully
+accepted. Plan tasks are drafting, ready or accepted; their progress counts valid
+acceptances, never Work completion.
 
 Options shows the current Work's saved profile directly, for inspection or
 mid-Work changes. There is no future-profile-defaults editor; new Work setup
@@ -422,6 +423,12 @@ followups.
 | Task accepted | Review available changes, explicit Reopen task; learning remains separate. |
 | Work finished | Explicit Reopen Work before implementation. Learning may continue when enabled. |
 
+**Complete task** and **Reopen task** change only the current Work's completion.
+They neither revise the Plan nor cancel another Work's requests. Reopen task works
+while the Plan is finished. A revised Plan definition does not undo a Work's
+completion; incomplete tasks need Accept again for the changed definition. Plan
+progress is independent: `3/5 accepted`, or `all 5 accepted`.
+
 **Manage Work → Leave** takes you Home and keeps the Work saved and open (or
 finished if already finished). Manage has no Pause, Resume or Detach action.
 Canonical task acceptance, Work lifecycle, personal path position and Plan
@@ -429,7 +436,7 @@ closure are distinct. Completing every task does not close the Plan. **Finish
 Work** commits that Work first, then offers separate optional choices to close
 Plan guidance and any selected linked Works. Each Work's current status, including
 active or finished, is shown before a final review; unselected siblings remain
-unchanged and no canonical task becomes done. Cancel/leave changes nothing else.
+unchanged and no task becomes complete in any Work. Cancel/leave changes nothing else.
 Closing a Plan directly warns about linked Works but leaves them able to continue
 when otherwise eligible. A changed Plan revision stops old requests, so fresh
 requests are required; reopening the Plan changes guidance only and never resumes

@@ -27,7 +27,7 @@ test("fresh scoped reasoning, incorrect attempt, feedback, Continue, source asse
 	assert.equal(question.outcome, "difficulty"); assert.equal(question.assistance, "unknown");
 	const code = Object.values(saved.evidence).find((evidence) => evidence.kind === "code")!;
 	assert.equal(code.authorship, "model"); assert.equal(code.outcome, "demonstrated"); assert.equal(code.assistance, "unknown");
-	assert.equal(state.works[first.id].status, "open"); assert.equal(state.plans[plan.id].tasks[0].done, undefined);
+	assert.equal(state.works[first.id].status, "open"); assert.equal(state.works[first.id].completedTasks, undefined);
 	assert.equal(state.plans[plan.id].closed, false); assert.equal(saved.contexts[saved.selectedContextId].progress, "idle");
 });
 

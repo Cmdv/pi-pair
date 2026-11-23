@@ -34,7 +34,7 @@ test("a real work request uses guarded edits, records progress, and presents the
 	h.key(KEY.esc); await h.turn();
 	assert.equal(h.state.views.at(-1)![0], "diff_close");
 	h.key("c"); await h.turn();
-	assert.equal(findTask(h.plan(), "1")!.done, true);
+	assert.deepEqual(h.record().completedTasks, ["1"]);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -155,7 +155,7 @@ test("typed planning guards other tasks and stale writes; Accept saves the revie
 	assert.equal(h.state.contracts.length, count, "Accept neither sends nor queues a model request");
 	assert.equal(findTask(h.plan(), "1")!.text, "First paragraph.\n\nSecond paragraph.");
 	assert.deepEqual(h.snapshot().works, {}, "Accept alone does not create Work");
-	assert.equal(findTask(h.plan(), "1")!.done, undefined);
+	assert.equal("done" in findTask(h.plan(), "1")!, false);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -416,7 +416,7 @@ test("browsing a sibling preserves the queued request and its original task", as
 
 test("typed Work cannot bypass approval of the rest of the plan", async (t) => {
 	const h = await harness(t, { place: "plan", approved: ["1"] });
-	await assert.rejects(h.edit((storage) => storage.createWork({ title: "Not approved", plan: { planId: h.planId, revision: h.plan().revision } })), /fully approved/);
+	await assert.rejects(h.edit((storage) => storage.createWork({ title: "Not approved", plan: { planId: h.planId, revision: h.plan().revision } })), /every task accepted/);
 	assert.deepEqual(h.snapshot().works, {}); assert.equal(h.read("a.txt"), "before\n");
 	assert.equal(h.state.contracts.length, 0);
 });
@@ -441,7 +441,7 @@ test("a hand-back ends later writes in the same batch, but only the user complet
 	const h = await harness(t, { editor: true });
 	await h.say("Hand back", [report(), call("after-report", "edit", { path: "a.txt", oldText: "before", newText: "too late" })]);
 	assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.work().progress["1"].outcome, "ready");
-	assert.equal(findTask(h.plan(), "1")!.done, undefined); assert.deepEqual(h.errors, []);
+	assert.equal(h.record().completedTasks, undefined); assert.deepEqual(h.errors, []);
 });
 
 test("session restoration stays stopped and uses canonical Work context, without replaying old selection or source rights", async (t) => {

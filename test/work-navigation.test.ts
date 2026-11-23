@@ -72,11 +72,11 @@ test("adopting a different item updates only a Pair-owned Pi name; Leave preserv
 	assert.deepEqual(h.errors, []);
 });
 
-test("report, canonical acceptance and Work delivery finish are three distinct actions", async (t) => {
+test("report, Work-local task completion and Work finish are three distinct actions", async (t) => {
 	const h = await harness(t); await h.say("Finish implementation", [call("ready", "pair_report", report)]);
-	assert.equal(h.result("ready").isError, false); assert.equal(h.plan().tasks[0].done, undefined); assert.equal(!!h.plan().closed, false); assert.equal(h.record().status, "open");
+	assert.equal(h.result("ready").isError, false); assert.equal(h.record().completedTasks, undefined); assert.equal(!!h.plan().closed, false); assert.equal(h.record().status, "open");
 	await h.say("What was the commit message?"); assert.match(h.text(), /Complete task/);
-	h.key("c"); await h.turn(); assert.equal(h.plan().tasks[0].done, true); assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false);
+	h.key("c"); await h.turn(); assert.deepEqual(h.record().completedTasks, ["1"]); assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false);
 	assert.equal(h.state.contracts.length, 2); assert.deepEqual(h.errors, []);
 });
 
@@ -90,7 +90,7 @@ for (const choice of ["keep", "escape", "close"] as const) test(`Finish work off
 	if (choice === "keep") await h.pick("Cancel", true); else if (choice === "escape") h.key(KEY.esc);
 	else { await h.pick("Close Plan (currently open)"); await h.pick("Close selected Plan"); }
 	await h.turn(); assert.equal(!!h.plan().closed, choice === "close"); assert.equal(h.record().status, "finished"); assert.deepEqual(h.snapshot().works[sibling.id], sibling);
-	assert.equal(h.plan().tasks.some((task) => task.done), false); assert.deepEqual(h.errors, []);
+	assert.equal(h.record().completedTasks, undefined); assert.deepEqual(h.errors, []);
 });
 
 test("finishing Work can close chosen open siblings without changing other links or canonical delivery", async (t) => {
@@ -110,14 +110,15 @@ test("finishing Work can close chosen open siblings without changing other links
 	assert.equal(h.snapshot().works[active.id].status, "open"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().works[active.id].status, "finished"); assert.equal(h.snapshot().works[other.id].status, "finished");
 	assert.deepEqual(h.snapshot().works[finished.id].status, "finished"); assert.deepEqual(h.snapshot().works[left.id], original);
-	assert.equal(!!h.plan().closed, false); assert.ok(h.plan().tasks.every((task) => !task.done)); assert.equal(h.state.contracts.length, 0);
+	assert.equal(!!h.plan().closed, false); assert.equal(h.record().completedTasks, undefined); assert.equal(h.state.contracts.length, 0);
 });
 
 test("the separate offer finishes selected siblings without another prompt when none have open tasks", async (t) => {
 	const h = await harness(t, { overview: true });
 	const sibling = await h.edit(async (s) => {
-		for (const task of h.plan().tasks) await s.setTaskDone({ planId: h.planId, revision: s.inspect()!.plans[h.planId].revision }, task.id, true);
-		return (await s.createWork({ title: "Complete sibling", plan: { planId: h.planId, revision: s.inspect()!.plans[h.planId].revision } })).value;
+		const sibling = (await s.createWork({ title: "Complete sibling", plan: { planId: h.planId, revision: s.inspect()!.plans[h.planId].revision } })).value;
+		for (const workId of [h.workId, sibling.id]) for (const task of h.plan().tasks) await s.setWorkTaskDone({ workId, revision: s.inspect()!.works[workId].revision }, task.id, true);
+		return sibling;
 	});
 	h.key("m"); h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.equal(h.record().status, "finished");
 	await h.pick("Finish Complete sibling"); assert.equal(h.snapshot().works[sibling.id].status, "open"); assert.doesNotMatch(h.text(), /Finish selected Works…/);
@@ -130,12 +131,12 @@ test("a changed linked Work invalidates the final multi-closure choice without p
 	await h.edit((storage) => storage.updateWork({ workId: sibling.id, revision: sibling.revision }, { title: "Changed elsewhere" }));
 	h.key(KEY.enter); await h.turn();
 	assert.match(h.text(), /Linked Work changed during confirmation/); assert.equal(!!h.plan().closed, false); assert.equal(h.snapshot().works[sibling.id].status, "open");
-	assert.equal(h.record().status, "finished"); assert.ok(h.plan().tasks.every((task) => !task.done));
+	assert.equal(h.record().status, "finished"); assert.equal(h.record().completedTasks, undefined);
 });
 
 test("Finish warns only for open tasks and cannot apply a stale disclosure", async (t) => {
 	const h = await harness(t, { overview: true });
-	const complete = (id: string) => h.edit((s) => s.setTaskDone({ planId: h.planId, revision: h.plan().revision }, id, true));
+	const complete = (id: string) => h.edit((s) => s.setWorkTaskDone({ workId: h.workId, revision: h.record().revision }, id, true));
 	await complete("1"); h.click("Manage Work"); h.key(KEY.right); h.key(KEY.right); h.key(KEY.left); h.key(KEY.enter);
 	assert.match(h.text(), /Second isn't done\. Finish anyway\?/); assert.doesNotMatch(h.text(), /First and Second/);
 	h.key(KEY.right); h.key(KEY.enter); assert.equal(h.record().status, "open");
@@ -158,7 +159,7 @@ test("a closed Plan still permits fresh eligible linked implementation without r
 	await h.edit((storage) => storage.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true));
 	await h.say("Continue the linked Work while the Plan stays closed", [call("allowed", "write", { path: "created.txt", content: "created" })]);
 	assert.equal(h.result("allowed")?.isError, false, h.text() + h.notices.join("\n")); assert.equal(h.read("created.txt"), "created"); assert.equal(!!h.plan().closed, true);
-	assert.ok(h.plan().tasks.every((task) => !task.done));
+	assert.equal(h.record().completedTasks, undefined);
 });
 
 test("Work Tasks card arrows follow the visual grid with bounded edges", () => {

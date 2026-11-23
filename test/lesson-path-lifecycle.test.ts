@@ -60,7 +60,7 @@ for (const change of ["profile", "path", "cancel", "stop"] as const) test(`a hel
 });
 test("accepted delivery and a closed Plan retain learning without reviving an old request", async (t) => {
 	const e = await learning(t, { driver: "model" }), { h } = e; await prepare(e); const saved = structuredClone(e.path());
-	await h.edit(async (s) => { await s.setTaskDone({ planId: h.planId, revision: h.plan().revision }, "1", true); await s.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true); await s.updateWork({ workId: e.id, revision: e.record().revision }, { status: "finished" }); });
+	await h.edit(async (s) => { await s.setWorkTaskDone({ workId: e.id, revision: e.record().revision }, "1", true); await s.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true); await s.updateWork({ workId: e.id, revision: e.record().revision }, { status: "finished" }); });
 	await h.say("Explain the unfinished learning step", [{ type: "text", text: "The accepted artifact does not answer your prediction." }]); assert.ok(h.state.tools.at(-1)!.includes("pair_lesson")); assert.deepEqual(e.path(), saved);
 	h.key("w"); await h.say("Do not implement a closed Plan task", [call("late-write", "write", { path: "a.txt", content: "no\n" })], []); assert.equal(h.read("a.txt"), "before\n"); h.key("l");
 	const turns = h.state.contracts.length; await open(h, e.id); assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, turns);

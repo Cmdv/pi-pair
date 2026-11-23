@@ -10,7 +10,7 @@ import { fitTo, safeText, SPIN, W } from "../../theme/paint.ts";
 export function taskActivityStrip(c: Ctx, nav: Nav, sheet: Sheet, task: Task) {
 	const { p, shell, ctx, s } = c, plan = planOf(c), owner = subjectOf(c)!, generation = shell.generation;
 	const a = planActivity(c), failed = !!a.error, drafted = !!task.text.trim(), running = a.running;
-	const canRetry = failed && owner.open && !task.done && initialOutlineReady(plan) && ctx.isIdle() && !shell.runs.serving?.open && !shell.runs.pending.some((run) => run.open);
+	const canRetry = failed && owner.open && initialOutlineReady(plan) && ctx.isIdle() && !shell.runs.serving?.open && !shell.runs.pending.some((run) => run.open);
 	const retry = () => {
 		if (shell.generation !== generation || subjectOf(c)?.id !== owner.id || s.task !== task.id || planOf(c).revision !== plan.revision || !canRetry) throw new Error("The task changed. Review its current Activity before trying again.");
 		shell.requireIdle(ctx);

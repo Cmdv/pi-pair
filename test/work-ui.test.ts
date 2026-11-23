@@ -39,7 +39,7 @@ test("model handback keeps acceptance available after a blocker but not during e
 	try {
 		await gate.entered; assert.match(h.text(), /Choose task.*View plan/);
 		const requests = h.state.contracts.length; h.key("c"); h.key("n");
-		assert.ok(!h.plan().tasks[0].done); assert.equal(h.state.contracts.length, requests, "busy shortcuts cannot complete or continue the task");
+		assert.ok(!h.record().completedTasks?.includes("1")); assert.equal(h.state.contracts.length, requests, "busy shortcuts cannot complete or continue the task");
 	}
 	finally { gate.release(); await running; await h.turn(); }
 	assert.match(h.text(), /Complete task/); assert.doesNotMatch(h.text(), /Review changes|View changes/);
@@ -64,7 +64,7 @@ test("model handback keeps acceptance available after a blocker but not during e
 	h.click("○ a.txt"); h.key("m"); assert.match(h.text(), /✓ a.txt/);
 	h.key(KEY.esc); await h.turn();
 	await h.say("Follow up without accepting"); assert.equal(h.state.contracts.length, requests + 1);
-	assert.ok(!h.plan().tasks[0].done, "a native follow-up is not acceptance");
+	assert.ok(!h.record().completedTasks?.includes("1"), "a native follow-up is not acceptance");
 	await h.say("Make a second handback", [call("read-second", "read", { path: "a.txt" })],
 		[call("write-second", "write", { path: "a.txt", content: "second handback\n" })],
 		[call("ready-second", "pair_report", { status: "implemented", summary: "Second change.\nA fuller description that stays available without hiding the file list.", checks: "No checks needed", commitMessage: "feat: second change", changes: [{ path: "a.txt", why: "Second change" }] })]);
@@ -117,7 +117,7 @@ test("model handback keeps acceptance available after a blocker but not during e
 	await h.say("Continue but hit a blocker", [call("blocked", "pair_report", { status: "blocked", summary: "Need a decision", checks: "Waiting for a decision" })]);
 	assert.match(h.text(), /Blocked/); assert.match(h.text(), /Complete task/);
 	await h.changes(); h.key(">"); assert.match(h.text(), /▸ Need a decision/); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
-	assert.ok(!h.plan().tasks[0].done); assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false); assert.deepEqual(h.errors, []);
+	assert.ok(!h.record().completedTasks?.includes("1")); assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false); assert.deepEqual(h.errors, []);
 });
 
 test("blocked reports warn inline until a native follow-up, survive reload, and can warn again", async (t) => {
@@ -133,7 +133,7 @@ test("blocked reports warn inline until a native follow-up, survive reload, and 
 	try { await gate.entered; assert.doesNotMatch(h.text(), warning); }
 	finally { gate.release(); await followup; await h.turn(); }
 	assert.deepEqual(h.work().history!.find((entry) => entry.id === saved.id), saved, "a follow-up does not rewrite or resolve the report");
-	assert.ok(!h.plan().tasks[0].done); assert.equal(h.record().status, "open");
+	assert.ok(!h.record().completedTasks?.includes("1")); assert.equal(h.record().status, "open");
 	assert.ok(h.work().history!.every((entry) => !entry.id.startsWith("block-resolved:")), "no synthetic acknowledgement is created");
 	await h.say("A different obstacle remains", [call("blocked-again", "pair_report", { ...report, summary: "Another decision is needed" })]);
 	assert.match(h.text(), warning); assert.equal(h.work().history!.filter((entry) => entry.report?.status === "blocked").length, 2);
@@ -146,7 +146,7 @@ test("follow-up questions do not accept the task; the user's action does not fin
 	assert.deepEqual(h.work().history!.find((entry) => entry.report)?.report, report);
 	for (const question of ["Is the task complete?", "Give me a commit message"]) {
 		await h.say(question, [{ type: "text", text: "Review and accept the implementation." }]);
-		assert.equal(h.work().progress["1"].outcome, undefined); assert.match(h.text(), /Complete task/); assert.ok(!h.plan().tasks[0].done);
+		assert.equal(h.work().progress["1"].outcome, undefined); assert.match(h.text(), /Complete task/); assert.ok(!h.record().completedTasks?.includes("1"));
 	}
 	await h.changes(); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
 	const requests = h.state.contracts.length; await h.say("Follow up on the empty handback"); assert.equal(h.state.contracts.length, requests + 1, "a native follow-up needs no review gate");
@@ -154,8 +154,26 @@ test("follow-up questions do not accept the task; the user's action does not fin
 	assert.match(h.text(), /Changes/); assert.doesNotMatch(h.text(), /Check progress|Review changes|View changes/);
 	await h.changes(); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
 	const known = h.state.contracts.length; await h.say("Follow up after reloading"); assert.equal(h.state.contracts.length, known + 1, "saved empty handbacks do not gate follow-ups");
-	await h.pick("Complete task", true); assert.equal(h.plan().tasks[0].done, true); assert.ok(!h.plan().tasks[1].done);
+	await h.pick("Complete task", true); assert.ok(h.record().completedTasks?.includes("1")); assert.ok(!h.record().completedTasks?.includes("2"));
 	assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false); assert.deepEqual(h.errors, []);
+});
+
+test("two Works complete independently; revised Plan definitions do not undo completion and a finished Plan permits Reopen task", async (t) => {
+	const h = await harness(t), sibling = (await h.edit((s) => s.createWork({ title: "Independent B", plan: { planId: h.planId, revision: h.plan().revision } }))).value;
+	const plan = structuredClone(h.plan()), other = structuredClone(h.snapshot().works[sibling.id]);
+	await h.say("Deliver task one", [call("local-ready", "pair_report", { status: "implemented", summary: "Ready", checks: "Fixture", commitMessage: "fix: local delivery" })]);
+	await h.pick("Complete task", true);
+	assert.deepEqual(h.record().completedTasks, ["1"]); assert.deepEqual(h.plan(), plan); assert.deepEqual(h.snapshot().works[sibling.id], other);
+	assert.match(h.text(), /1 of 2 tasks/); assert.match(h.text(), /First[^\n]*Done/);
+	await h.edit((s) => s.editPlan({ planId: h.planId, revision: h.plan().revision }, { tasks: h.plan().tasks.map((task) => task.id === "1" ? { ...task, text: "Revised definition" } : task) }));
+	assert.deepEqual(h.record().completedTasks, ["1"]); assert.match(h.text(), /First[^\n]*Done/);
+	await h.command(`/pair:start --session ${JSON.stringify({ id: sibling.id })}`); h.key("w");
+	assert.match(h.text(), /0 of 2 tasks/); assert.match(h.text(180), /needs Accept in the Plan/);
+	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key("w"); await h.pick("1  First");
+	await h.edit((s) => s.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true)); const closed = structuredClone(h.plan());
+	assert.match(h.text(), /Reopen task/); await h.pick("Reopen task", true);
+	assert.equal(h.record().completedTasks, undefined); assert.deepEqual(h.plan(), closed); assert.deepEqual(h.snapshot().works[sibling.id], other);
+	assert.deepEqual(h.errors, []);
 });
 
 test("new completed reports require commit text and incomplete reports cannot offer it", async (t) => {
@@ -183,7 +201,7 @@ test("new completed reports require commit text and incomplete reports cannot of
 	assert.equal(h.result("complete").isError, false); assert.equal(h.result("complete").details.report.commitMessage, "fix: finish the task\n\nKeep explicit acceptance.");
 	assert.match(textOf(h.result("complete")), /^Commit message:\nfix: finish the task/);
 	assert.doesNotMatch(h.text(), /Ready for your review\./);
-	assert.match(h.text(), /Complete task/); assert.ok(!h.plan().tasks[0].done);
+	assert.match(h.text(), /Complete task/); assert.ok(!h.record().completedTasks?.includes("1"));
 	for (const line of nextSteps) assert.ok(!h.text().includes(line), "the next prompt supersedes blocked suggestions too");
 	assert.deepEqual(h.errors, []);
 });

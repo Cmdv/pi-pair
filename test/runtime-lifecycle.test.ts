@@ -30,7 +30,7 @@ test("explicit participation and sibling-local controls never move canonical tas
 	await f.begin(f.a); const binding = f.capture(rt, f.a), controller = new AbortController();
 	await rt.local(binding, { history: [{ id: randomUUID(), time: 1, workId: f.a, contextId: binding.contextId!, channel: "work", kind: "message", who: "Model", text: "Only A" }], progress: "handed-back" }, controller);
 	const saved = f.state(); assert.deepEqual(saved.works[f.b], b); assert.deepEqual(saved.plans[f.planId], before.plans[f.planId]);
-	assert.equal(saved.works[f.a].history.length, 1); assert.equal(saved.plans[f.planId].tasks[0].done, undefined);
+	assert.equal(saved.works[f.a].history.length, 1); assert.equal(saved.works[f.a].completedTasks, undefined);
 	await assert.rejects(rt.local(binding, { history: [{ id: randomUUID(), time: 2, workId: f.b, contextId: b.selectedContextId, channel: "work", kind: "message", who: "Model", text: "Wrong owner" }] }), /different Work\/context/i);
 	assert.deepEqual(f.state().works[f.b], b);
 
@@ -49,11 +49,28 @@ test("explicit participation and sibling-local controls never move canonical tas
 	await assert.rejects(f.storage.linkWork(workToken(standalone), planToken(f.state().plans[f.planId])), /existing task source/);
 	await f.begin(standalone.id); const implementation = f.capture(rt, standalone.id);
 	await rt.acceptWorkTask(workToken(f.state().works[standalone.id]), "1");
-	assert.equal(f.state().works[standalone.id].outline![0].done, true); assert.throws(() => rt.validate(implementation), /changed|fresh/);
+	assert.deepEqual(f.state().works[standalone.id].completedTasks, ["1"]); assert.throws(() => rt.validate(implementation), /changed|fresh/);
 	await assert.rejects(rt.sourceEffect(implementation, new AbortController(), async () => { assert.fail("stale local effect executed"); }), /changed|fresh/);
 	assert.throws(() => f.capture(rt, standalone.id), /accepted|complete|done/i); assert.doesNotThrow(() => f.capture(rt, standalone.id, "teach"));
 	await rt.acceptWorkTask(workToken(f.state().works[standalone.id]), "1", false); assert.throws(() => rt.validate(implementation), /changed|fresh/);
 	assert.deepEqual(f.state().plans, canonical); assert.deepEqual(f.state().works[f.b], b);
+});
+
+test("completing one Work task cancels nothing and preserves sibling and Plan request authority", async (t) => {
+	const f = await fixture(t), rt = f.runtime(); await f.begin(f.a); await f.begin(f.b);
+	const own = f.capture(rt, f.a), sibling = f.capture(rt, f.b), planning = rt.capture({ owner: { kind: "plan", planId: f.planId }, operation: "plan-draft" });
+	const siblingController = new AbortController(), planController = new AbortController(), ownController = new AbortController();
+	const unregister = rt.register(own, ownController, () => true);
+	await assert.rejects(rt.acceptWorkTask(workToken(f.state().works[f.a]), "1"), /Stop and drain/); unregister();
+	rt.register(sibling, siblingController, () => true); rt.register(planning, planController, () => true);
+	const before = f.state();
+	await rt.acceptWorkTask(workToken(before.works[f.a]), "1");
+	assert.equal(ownController.signal.aborted, false); assert.equal(siblingController.signal.aborted, false); assert.equal(planController.signal.aborted, false);
+	assert.deepEqual(f.state().works[f.a].completedTasks, ["1"]); assert.deepEqual(f.state().works[f.b], before.works[f.b]); assert.deepEqual(f.state().plans[f.planId], before.plans[f.planId]);
+	rt.validate(sibling); rt.validate(planning); assert.throws(() => rt.validate(own), /changed|fresh/);
+	assert.equal(await rt.sourceEffect(sibling, siblingController, async () => "sibling continues"), "sibling continues");
+	await rt.acceptWorkTask(workToken(f.state().works[f.a]), "1", false);
+	rt.validate(sibling); rt.validate(planning); assert.throws(() => rt.validate(own), /changed|fresh/);
 });
 
 test("selecting a different task cannot revoke a live request or change its saved context", async (t) => {
@@ -74,10 +91,10 @@ test("accepted tasks stay ineligible for implementation even when a closed Plan 
 		await rt.controlWork(workToken(work), { profile: { ...defaultProfile(), driver, learning: { enabled: true, approach: "checked" } } });
 		work = f.state().works[f.a]; await f.storage.saveLocal(scope(f.storage, f.a), richEvidence(work));
 		const evidence = structuredClone(f.state().works[f.a].evidence), context = structuredClone(f.state().works[f.a].contexts[work.selectedContextId]);
-		await rt.acceptTask(planToken(f.state().plans[f.planId]), "1");
+		await rt.acceptWorkTask(workToken(f.state().works[f.a]), "1");
 		assert.equal(f.state().plans[f.planId].closed, false); assert.equal(f.state().works[f.a].status, "open"); assert.equal(f.state().works[f.b].status, "open");
 		assert.deepEqual(f.state().works[f.a].evidence, evidence); assert.deepEqual(f.state().works[f.a].contexts[work.selectedContextId], context);
-		assert.throws(() => f.capture(rt, f.a), /accepted/);
+		assert.throws(() => f.capture(rt, f.a), /done in this Work/);
 		await rt.closePlan(planToken(f.state().plans[f.planId]), true);
 		for (const id of [f.a]) for (const operation of ["teach", "assess"] as const) {
 			const binding = f.capture(rt, id, operation); rt.validate(binding);
@@ -96,7 +113,7 @@ for (const change of ["close", "selection", "profile", "accept"] as const) test(
 	if (change === "close") { await f.storage.setPlanClosed(planToken(f.state().plans[f.planId]), true); await f.storage.setPlanClosed(planToken(f.state().plans[f.planId]), false); }
 	if (change === "selection") { const work = f.state().works[f.a], general = Object.values(work.contexts).find((context) => context.binding.kind === "work")!; await rt.controlWork(workToken(work), { selectedContextId: general.id }); }
 	if (change === "profile") await rt.controlWork(workToken(f.state().works[f.a]), { profile: { ...defaultProfile(), driver: "user" } });
-	if (change === "accept") { await rt.acceptTask(planToken(f.state().plans[f.planId]), "1"); await rt.acceptTask(planToken(f.state().plans[f.planId]), "1", false); }
+	if (change === "accept") { await rt.acceptWorkTask(workToken(f.state().works[f.a]), "1"); await rt.acceptWorkTask(workToken(f.state().works[f.a]), "1", false); }
 	assert.throws(() => rt.validate(binding), /changed|fresh/);
 	await assert.rejects(rt.sourceEffect(binding, new AbortController(), async () => { assert.fail("stale source effect executed"); }), /changed|fresh/);
 	assert.deepEqual(f.state().works[f.b], sibling);
@@ -113,7 +130,7 @@ test("Plan closure allows active linked Work, revokes stale requests, and waits 
 		controller.abort();
 		await assert.rejects(rt.closePlan(planToken(f.state().plans[f.planId]), false), /executing source effect/);
 		await assert.rejects(rt.controlWork(workToken(f.state().works[f.a]), { status: "finished" }), /executing source effect/);
-		await assert.rejects(rt.acceptTask(planToken(f.state().plans[f.planId]), "1"), /executing source effect/);
+		await assert.rejects(rt.acceptWorkTask(workToken(f.state().works[f.a]), "1"), /executing source effect/);
 		await assert.rejects(rt.sourceEffect(binding, new AbortController(), async () => {}), /source mutation/);
 		const other = f.state().works[f.b]; await rt.controlWork(workToken(other), { title: "Independent sibling" });
 		await rt.local(binding, { history: [{ id: randomUUID(), time: 1, workId: f.a, contextId: binding.contextId!, kind: "message", channel: "work", who: "You", text: "History can settle without a control lock" }] });

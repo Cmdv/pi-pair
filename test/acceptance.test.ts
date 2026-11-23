@@ -39,8 +39,8 @@ test("You-driven approved implementation, checked learning and a differently pro
 	await h.command(`/pair:start --activate ${JSON.stringify({ id: e.id, task: e.task, contextId: e.record().selectedContextId, place: "work", input: { text: "Guide my implementation" } })}`);
 	assert.equal(h.result("no-user-write").isError, true); assert.equal(h.read("a.txt"), "before\n");
 	h.key("l"); if (h.text().includes("Back to steps")) h.key(KEY.esc);
-	h.key("c"); assert.match(h.text(), /1 step unread\. Complete the task anyway\?/); assert.ok(!h.plan().tasks[0].done);
-	h.key(KEY.enter); await h.turn(); assert.equal(h.plan().tasks.find((task) => task.id === "1")!.done, true);
+	h.key("c"); assert.match(h.text(), /1 step unread\. Complete the task anyway\?/); assert.ok(!e.record().completedTasks?.includes("1"));
+	h.key(KEY.enter); await h.turn(); assert.ok(e.record().completedTasks?.includes("1"));
 	assert.equal(e.record().status, "open"); assert.equal(h.plan().closed, undefined); assert.deepEqual(e.path(), path);
 	// Learning stays open on the accepted task: the next step can still be written.
 	await h.pick("1  First"); h.state.script = [[said("Learning may continue after delivery acceptance.")], []]; h.click("Write this step", true);

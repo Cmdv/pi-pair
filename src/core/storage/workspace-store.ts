@@ -120,7 +120,7 @@ function localAt(state: Workspace, token: LocalToken): WorkRecord {
 }
 function linkable(plan: PlanRecord) {
 	if (plan.initialOutline === "drafting") throw new Error("Finish the initial task set before linking this Plan to Work.");
-	if (plan.closed || !plan.tasks.length || !plan.tasks.every((task) => task.done || approved(task))) throw new Error("Link requires an open, nonempty, fully approved/done Plan.");
+	if (plan.closed || !plan.tasks.length || !plan.tasks.every(approved)) throw new Error("Link requires an open, nonempty Plan with every task accepted.");
 }
 function changeEpoch(work: WorkRecord) { work.authorityEpoch = nextRevision(work.authorityEpoch); }
 function onlyFields(value: object, allowed: string[]) {
@@ -444,14 +444,12 @@ export class WorkspaceStore {
 			const plan = planAt(state, captured);
 			if (frozen.initialOutline === "drafting" && plan.initialOutline !== "drafting") throw new Error("The initial task set cannot return to drafting.");
 			if (plan.initialOutline === "drafting" && frozen.initialOutline === "ready" && (!(frozen.tasks ?? plan.tasks).length || (frozen.tasks ?? plan.tasks).some((task) => !task.text.trim()))) throw new Error("Save every initial task draft before marking the set ready.");
-			if (plan.initialOutline === "drafting" && frozen.tasks?.some((task) => task.approved || task.done || task.questions.some((question) => question.answer !== undefined))) throw new Error("Initial tasks cannot be approved or answered before the set is ready.");
+			if (plan.initialOutline === "drafting" && frozen.tasks?.some((task) => task.approved || task.questions.some((question) => question.answer !== undefined))) throw new Error("Initial tasks cannot be approved or answered before the set is ready.");
 			if (plan.closed && (frozen.goal !== undefined && frozen.goal !== plan.goal || frozen.tasks !== undefined && !isDeepStrictEqual(frozen.tasks, plan.tasks))) throw new Error("Reopen the Plan before editing its definitions.");
 			if (plan.usedAt && frozen.tasks) {
 				if (frozen.tasks.length !== plan.tasks.length || frozen.tasks.some((task, i) => task.id !== plan.tasks[i].id)) throw new Error("Shared Plan task IDs and order must stay fixed; additions use the guarded append operation.");
 				for (const [i, task] of frozen.tasks.entries()) {
 					const old = plan.tasks[i];
-					if (old.done && !isDeepStrictEqual(task, old)) throw new Error(`Completed task ${old.id} cannot be changed without explicitly reopening it.`);
-					if (task.done !== old.done) throw new Error(`Task ${old.id} completion cannot be changed through a definition edit.`);
 					if (task.approved !== old.approved) {
 						const { approved: _before, fresh: _oldFresh, added: _oldAdded, ...oldBody } = old;
 						const { approved: _after, fresh: _newFresh, added: _newAdded, ...newBody } = task;
@@ -486,16 +484,6 @@ export class WorkspaceStore {
 			return plan;
 		});
 	}
-	/** Acceptance/reopening is an explicit canonical delta, never a local completion side effect. */
-	setTaskDone(token: PlanToken, taskId: string, done: boolean): Promise<Commit<PlanRecord>> {
-		const captured = clone(token);
-		return this.mutate((state) => {
-			const plan = planAt(state, captured), task = plan.tasks.find((task) => task.id === taskId);
-			if (plan.initialOutline === "drafting" || !task || !approved(task)) throw new Error("Task acceptance needs a ready initial set and current valid approval.");
-			if (!done && plan.closed) throw new Error("Reopen the Plan explicitly before reopening a task.");
-			if (done) task.done = true; else delete task.done; return plan;
-		});
-	}
 	updateWork(token: WorkToken, changes: Partial<Pick<WorkRecord, "title" | "intent" | "profile" | "status" | "learningGoals" | "selectedContextId">>): Promise<Commit<WorkRecord>> {
 		const captured = clone(token), frozen = clone(changes);
 		return this.mutate((state) => {
@@ -517,14 +505,20 @@ export class WorkspaceStore {
 			if (work.selectedContextId !== context.id) { work.selectedContextId = context.id; changeEpoch(work); } return work;
 		});
 	}
-	/** Standalone completion is a Work-local user decision, never canonical Plan acceptance. */
+	/** Completion belongs to one Work, never its Plan, another Work or a report outcome. */
 	setWorkTaskDone(token: WorkToken, taskId: string, done: boolean): Promise<Commit<WorkRecord>> {
 		const captured = clone(token);
 		return this.mutate((state) => {
-			const work = workAt(state, captured), task = !work.planId && work.outline?.find((task) => task.id === taskId);
-			if (!task) throw new Error("Choose this Work's current standalone task.");
+			const work = workAt(state, captured), plan = work.planId ? state.plans[work.planId] : undefined;
+			const task = (plan?.tasks ?? work.outline)?.find((task) => task.id === taskId);
+			if (!task) throw new Error("Choose a task from this Work's current task source.");
 			if (work.status !== "open") throw new Error("Reopen Work before changing task completion.");
-			if (done) task.done = true; else delete task.done;
+			if (done && plan && !approved(plan.tasks.find((task) => task.id === taskId)!)) throw new Error("Accept this task in the Plan before completing it in this Work.");
+			const completed = new Set(work.completedTasks);
+			if (completed.has(taskId) === done) return work;
+			if (done) completed.add(taskId); else completed.delete(taskId);
+			if (completed.size) work.completedTasks = [...completed]; else delete work.completedTasks;
+			// Old requests in this Work cannot revive after complete/reopen; sibling bindings stay valid.
 			changeEpoch(work); return work;
 		});
 	}

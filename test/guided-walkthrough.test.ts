@@ -56,7 +56,7 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 	e.go("Open step"); h.key(">"); assert.equal(e.path()!.position, 0, "card navigation is not a check or step completion");
 	h.state.script = [[call("next-reading", "pair_lesson", { action: "teach", cards: [{ title: "Connection", body: "The parsed configuration supplies the connection details." }] })], []];
 	h.click("Next step", true); await until(() => e.path()?.position === 1 && !h.session.isStreaming); await h.turn();
-	assert.deepEqual(e.record().evidence, {}); if (linked) assert.notEqual(h.plan().tasks.find((task) => task.id === e.task)!.done, true);
+	assert.deepEqual(e.record().evidence, {}); assert.equal(e.record().completedTasks, undefined);
 	await open(h, e.id); assert.equal(e.path()!.position, 1); assert.equal(e.path()!.steps[0].cards!.length, 2);
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	assert.deepEqual(h.errors, []);

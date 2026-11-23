@@ -80,10 +80,10 @@ test("Work follows moved order, warns before deliberate skip-ahead, and never co
 	const calls = h.state.contracts.length; h.click("Start task", true);
 	assert.match(h.text(), /Start task 1 out of order/); assert.match(h.text(), /2 · Second/);
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.contracts.length, calls);
-	assert.equal(h.plan().tasks.find((task) => task.id === "2")?.done, undefined);
+	assert.ok(!h.record().completedTasks?.includes("2"));
 	h.state.script = [[]]; h.click("Start task", true); h.click("Start out of order"); await h.turn();
 	assert.equal(h.state.contracts.length, calls + 1);
-	assert.equal(h.plan().tasks.find((task) => task.id === "2")?.done, undefined);
+	assert.ok(!h.record().completedTasks?.includes("2"));
 	assert.ok(!h.work().progress["2"]?.started);
 	assert.equal(h.record().contexts[h.record().selectedContextId].binding.kind, "plan-task");
 	assert.deepEqual(h.plan().tasks.find((task) => task.id === "1"), prior.tasks[0]); assert.deepEqual(h.errors, []);

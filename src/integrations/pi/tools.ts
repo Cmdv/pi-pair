@@ -416,7 +416,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_add_tasks",
 		label: "Add tasks",
-		description: "Add draft tasks only for an explicit Plan Add task action or addition request in a linked Work conversation. Supply names and, when ready, draft text, brief, research and unresolved questions; none is accepted by this request. Optionally place the entire batch before an existing task ID (before); omit for the end. Existing tasks, their approvals and completion never change. Pair asks before a shared or closed Plan commit. Does not select or start a task, edit existing tasks or change the goal.",
+		description: "Add draft tasks only for an explicit Plan Add task action or addition request in a linked Work conversation. Supply names and, when ready, draft text, brief, research and unresolved questions; none is accepted by this request. Optionally place the entire batch before an existing task ID (before); omit for the end. Existing task definitions, their approvals and every Work's local completion never change. Pair asks before a shared or closed Plan commit. Does not select or start a task, edit existing tasks or change the goal.",
 		parameters: appendSchema,
 		executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
@@ -451,7 +451,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_plan_write",
 		label: "Write plan",
-		description: "Save a new Plan's goal/task names (kind tasks), or refine a task's outline, implementation brief, questions and research together (kind task, id). A used open Plan allows edits to existing unfinished tasks and its goal, but not direct task additions/order changes; add drafts through the Plan's Add task action or a linked Work's guarded addition flow. During the initial outline, save text and brief for every task, then mark the set ready (kind ready alone). Drafts are not accepted; the user accepts in Pair after review, without a model turn. Answers belong to the user. If a request about one task would change another, or a Plan-wide request would revise an existing task draft, explain the impact in the impact field; Pair shows the exact proposed change and affected Works and asks before saving it. Never assume consent from a previous decision.",
+		description: "Save a new Plan's goal/task names (kind tasks), or refine a task's outline, implementation brief, questions and research together (kind task, id). A used open Plan allows edits to existing task definitions and its goal without changing any Work's local completion, but not direct task additions/order changes; add drafts through the Plan's Add task action or a linked Work's guarded addition flow. During the initial outline, save text and brief for every task, then mark the set ready (kind ready alone). Drafts are not accepted; the user accepts in Pair after review, without a model turn. Answers belong to the user. If a request about one task would change another, or a Plan-wide request would revise an existing task draft, explain the impact in the impact field; Pair shows the exact proposed change and affected Works and asks before saving it. Never assume consent from a previous decision.",
 		parameters: Type.Object({
 			kind: Type.Union([Type.Literal("tasks"), Type.Literal("task"), Type.Literal("ready")]),
 			goal: Type.Optional(Type.String()),

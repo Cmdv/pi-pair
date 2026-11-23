@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import { profileSchema } from "../../work/profile.ts";
 import { savedReviewSchema } from "../../work/reviews.ts";
 import {
-	checkWorkspace, contextSchema, InvalidWorkspace, loadWorkRecord, parseUniqueJson, planRecordSchema, planTalkSchema,
+	checkWorkspace, contextSchema, InvalidWorkspace, loadPlanRecord, loadWorkRecord, parseUniqueJson, planRecordSchema, planTalkSchema,
 	scopedCardSchema, scopedEvidenceSchema, scopedHistorySchema, uuidSchema, workRecordSchema,
 	type WorkRecord, type Workspace,
 } from "../model.ts";
@@ -47,7 +47,7 @@ export function readSqliteWorkspace(db: DatabaseSync, options: { omitReviews?: b
 		requireRow(Value.Check(profileSchema, profile), "invalid SQLite defaults.");
 		const state: Workspace = { version: 1, id: id(root.id), revision: Number(root.revision), defaults: { revision: Number(root.defaults_revision), profile }, plans: {}, works: {} };
 		for (const row of rows(db, "plans", "rowid", projectId)) {
-			const value = json(row.data_json); requireRow(Value.Check(planRecordSchema, value) && value.id === row.id && value.revision === row.revision, "SQLite Plan row does not match its index.");
+			const value = loadPlanRecord(json(row.data_json)); requireRow(Value.Check(planRecordSchema, value) && value.id === row.id && value.revision === row.revision, "SQLite Plan row does not match its index.");
 			state.plans[value.id] = value;
 		}
 		for (const row of rows(db, "works", "rowid", projectId)) {

@@ -1,7 +1,7 @@
 /** Transaction-bound append operations. The caller supplies the live execution guard. */
 import type { DatabaseSync } from "node:sqlite";
 import { Value } from "typebox/value";
-import { InvalidWorkspace, loadWorkRecord, nextRevision, parseUniqueJson, planRecordSchema, planTalkSchema, uuidSchema, type PlanTalk } from "../model.ts";
+import { InvalidWorkspace, loadPlanRecord, loadWorkRecord, nextRevision, parseUniqueJson, planRecordSchema, planTalkSchema, uuidSchema, type PlanTalk } from "../model.ts";
 import type { Commit } from "../workspace-store.ts";
 import { WorkspaceSqliteWriter } from "./connection.ts";
 import type { ProjectRoot } from "../../projects/root.ts";
@@ -20,7 +20,7 @@ function verifyPlan(db: DatabaseSync, id: string, scope: Scope): void {
 	const row = db.prepare(`SELECT id, revision, data_json FROM plans WHERE ${scope.clause}id = ?`).get(...scope.bind(id));
 	if (!row) throw new Error("This Plan is no longer here.");
 	if (typeof row.data_json !== "string") throw new InvalidWorkspace("invalid SQLite Plan payload.");
-	const value = parseUniqueJson(row.data_json);
+	const value = loadPlanRecord(parseUniqueJson(row.data_json));
 	if (!Value.Check(planRecordSchema, value) || value.id !== row.id || value.revision !== row.revision) throw new InvalidWorkspace("SQLite Plan row does not match its index.");
 }
 function verifyWork(db: DatabaseSync, id: string, scope: Scope): void {

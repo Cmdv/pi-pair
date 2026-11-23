@@ -147,11 +147,9 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (action === "View task plan") { host.state.listing.plan = false; host.state.task = task?.id; return go("task"); }
 		if (action === "Complete task" || action === "Reopen task") {
 			if (!task) return;
-			const { cwd, record, plan, guard } = captureChoice(entry.id), done = action === "Complete task";
+			const { cwd, record, guard } = captureChoice(entry.id), done = action === "Complete task";
 			const save = async () => {
-				const runtime = shell.runtime(cwd);
-				if (plan) await runtime.acceptTask({ planId: plan.id, revision: plan.revision }, task.id, done, guard);
-				else await runtime.acceptWorkTask({ workId: record.id, revision: record.revision }, task.id, done, guard);
+				await shell.runtime(cwd).acceptWorkTask({ workId: record.id, revision: record.revision }, task.id, done, guard);
 				workOverview();
 			};
 			const path = journeyFor(view.shell.work(cwd), task.id), unread = path ? path.steps.length - path.position : 0;

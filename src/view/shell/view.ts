@@ -325,8 +325,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const cwd = ctx!.cwd, generation = shell.generation, state = store.snapshot(cwd), subject = shell.subject;
 		const planId = chosen ?? (subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId)), plan = planId && state?.plans[planId];
 		if (!plan || plan.closed) return;
-		const impact = planImpact(state!, plan.id), unfinished = plan.tasks.filter((task) => !task.done), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
-		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nUnfinished canonical tasks: ${unfinished.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nLinked Works:\n${linked.map((work) => `- ${work.title} (${work.status === "open" ? "open · active" : workStateWord(work.status)}, ${work.id})`).join("\n") || "none"}\nClosing changes only the Plan. Linked Works remain in their current status and can continue eligible implementation without reopening the Plan. Running or queued requests captured before this revision must be made fresh. Canonical task completion and learning evidence do not change.`, options: [["Cancel", () => {}], ["Finish", async () => {
+		const impact = planImpact(state!, plan.id), unaccepted = plan.tasks.filter((task) => !approved(task)), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
+		askModal({ kind: "choice", title: "Close Plan separately?", text: `Finishing delivery or a learning path does not close this Plan.\nTasks needing Accept: ${unaccepted.map((task) => `${task.id}: ${task.name}`).join(", ") || "none"}.\nLinked Works:\n${linked.map((work) => `- ${work.title} (${work.status === "open" ? "open · active" : workStateWord(work.status)}, ${work.id})`).join("\n") || "none"}\nClosing changes only the Plan. Linked Works remain in their current status and can continue eligible implementation without reopening the Plan. Running or queued requests captured before this revision must be made fresh. Work-local task completion and learning evidence do not change.`, options: [["Cancel", () => {}], ["Finish", async () => {
 			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("Session or displayed Plan changed during confirmation; ask again.");
 			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
 		}]] });
@@ -710,7 +710,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.previewProject || !item || item.kind !== "plan" || !item.open || store.planRecord(ctx!.cwd, item.id).initialOutline === "drafting") return;
 		const task = findTask(store.loadPlan(ctx!.cwd, item.id), s.task ?? "");
 		const unsent = !ids && !!task && Object.keys(s.answered?.[`${shell.subject}:${task.id}`] ?? {}).length > 0;
-		if (!task || task.done || !(at === "review" && task.questions.length || unsent || task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id))))) return;
+		if (!task || !(at === "review" && task.questions.length || unsent || task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id))))) return;
 		if (!ownsView(c())) return openItem(item, { answer: ids ?? true });
 		return answer(ids, at);
 	}

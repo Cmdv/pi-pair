@@ -532,7 +532,7 @@ export class Shell {
 		this.requireIdle(ctx);
 		const entry = this.entry(ctx.cwd), plan = entry?.kind === "plan" && this.load(ctx.cwd, entry.id);
 		const task = plan && plan.tasks.find((row) => row.id === id);
-		if (!entry?.open || !plan || plan.initialOutline === "drafting" || plan.revision !== revision || !task || task.done) throw new Error("The Plan task changed. Review the current draft before trying again.");
+		if (!entry?.open || !plan || plan.initialOutline === "drafting" || plan.revision !== revision || !task) throw new Error("The Plan task changed. Review the current draft before trying again.");
 		const home: Home = { key: `task:${id}`, place: "task", label: `Task ${id} · ${task.name}`, subject: entry.id };
 		const run = await this.newRun(ctx.cwd, `Continue drafting task ${id} from its current saved text, brief and answers. Preserve other tasks.`, home);
 		try {

@@ -67,11 +67,13 @@ const sessionSchema = Type.Object({ sessionId: text, entryId: Type.Optional(text
 export const workRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), authorityEpoch: integer(), title: Type.String({ minLength: 1, maxLength: 40 }),
 	intent: Type.Optional(text), created: date, status: Type.Union([Type.Literal("open"), Type.Literal("finished")]),
 	planId: Type.Optional(uuidSchema), profile: profileSchema, learningGoals: Type.Array(goalSchema), selectedContextId: uuidSchema,
+	/** User-completed task IDs in this Work only, independent of definitions and report outcomes. */
+	completedTasks: Type.Optional(Type.Array(taskId, { uniqueItems: true })),
 	contexts: Type.Record(uuidSchema, contextSchema), history: Type.Array(scopedHistorySchema), cards: Type.Record(uuidSchema, scopedCardSchema),
 	evidence: Type.Record(uuidSchema, scopedEvidenceSchema), tracked: Type.Record(Type.String(), fileFactSchema), sessionProvenance: Type.Array(sessionSchema),
 	route: Type.Optional(routeSchema),
 	/** The standalone task source; accepted by the user, never a hidden Plan or canonical approval. */
-	outline: Type.Optional(Type.Array(Type.Pick(taskSchema, ["id", "name", "text", "done"]), { minItems: 1, maxItems: 100 })),
+	outline: Type.Optional(Type.Array(Type.Pick(taskSchema, ["id", "name", "text"]), { minItems: 1, maxItems: 100 })),
 }, strict);
 /** One saved message of a Plan's discussion: the whole Plan's (no task) or one task's. Kept beside the
  * Plan, not in it, so talking never changes the Plan's revision. */
@@ -205,7 +207,7 @@ export function checkWorkspace(value: unknown): Workspace {
 	for (const plan of Object.values(value.plans)) {
 		unique(plan.id); checkDate(plan.created); if (plan.usedAt) checkDate(plan.usedAt);
 		requireValid(plan.title.trim(), "Plan title is blank.");
-		requireValid(plan.initialOutline !== "drafting" || !plan.usedAt && plan.tasks.every((task) => !task.approved && !task.done && task.questions.every((question) => question.answer === undefined)), "unfinished initial outline cannot enter Work or approval.");
+		requireValid(plan.initialOutline !== "drafting" || !plan.usedAt && plan.tasks.every((task) => !task.approved && task.questions.every((question) => question.answer === undefined)), "unfinished initial outline cannot enter Work or approval.");
 		requireValid(plan.initialOutline !== "ready" || plan.tasks.length > 0, "completed initial outline needs initial tasks.");
 		const ids = new Set<string>();
 		for (const task of plan.tasks) {
@@ -214,7 +216,6 @@ export function checkWorkspace(value: unknown): Workspace {
 			requireValid(new Set(task.questions.map((question) => question.id)).size === task.questions.length, "duplicate task question id.");
 			requireValid(!task.approved || /^[a-f0-9]{64}$/.test(task.approved), "invalid task approval hash.");
 			requireValid(!approved(task) || task.text.trim() && task.brief?.trim() && task.questions.every((question) => question.answer?.trim()), "approved task needs its outline, brief and recorded answers.");
-			requireValid(!task.done || approved(task), "accepted task must retain a valid approval.");
 		}
 	}
 	for (const [planId, talk] of Object.entries(value.talk ?? {})) {
@@ -244,6 +245,8 @@ export function checkWorkspace(value: unknown): Workspace {
 			requireValid(!work.planId && new Set(work.outline.map((task) => task.id)).size === work.outline.length, "invalid standalone task source.");
 			for (const task of work.outline) requireValid(/^[1-9][0-9]*$/.test(task.id) && Number.isSafeInteger(Number(task.id)) && task.name.trim() && task.text.trim(), "invalid standalone task definition.");
 		}
+		const definitions = work.planId ? value.plans[work.planId].tasks : work.outline ?? [];
+		requireValid((work.completedTasks ?? []).every((id) => definitions.some((task) => task.id === id)), "completed task must belong to this Work's task source.");
 		const liveTasks = new Set<string>(); let general = 0;
 		for (const context of Object.values(work.contexts)) {
 			unique(context.id);
@@ -290,9 +293,23 @@ export function checkWorkspace(value: unknown): Workspace {
 	return value;
 }
 
-/** W22: saved lifecycle-paused Works open normally, without restoring execution. */
+/** Shared Plan definitions never carry delivery completion, including previously saved flags. */
+export function loadPlanRecord(value: unknown): unknown {
+	if (value && typeof value === "object" && "tasks" in value && Array.isArray(value.tasks))
+		for (const task of value.tasks) if (task && typeof task === "object" && "done" in task) delete task.done;
+	return value;
+}
+/** Normalize saved Work-local fields without restoring execution or importing Plan completion. */
 export function loadWorkRecord(value: unknown): unknown {
-	if (value && typeof value === "object" && !Array.isArray(value) && "status" in value && value.status === "paused") value.status = "open";
+	if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+	const work = value as Record<string, unknown>;
+	if (work.status === "paused") work.status = "open";
+	if (Array.isArray(work.outline) && (work.completedTasks === undefined || Array.isArray(work.completedTasks))) {
+		for (const task of work.outline) if (task && typeof task === "object" && "done" in task) {
+			if (task.done === true) work.completedTasks = [...new Set([...(work.completedTasks as unknown[] | undefined ?? []), task.id])];
+			delete task.done;
+		}
+	}
 	return value;
 }
 
@@ -302,10 +319,16 @@ function legacyWorkspaceFields(value: unknown): boolean {
 	const record = (item: unknown): item is Record<string, unknown> => !!item && typeof item === "object" && !Array.isArray(item);
 	let changed = false;
 	const rename = (item: Record<string, unknown>, from: string, to: string) => { if (from in item && !(to in item)) { item[to] = item[from]; delete item[from]; changed = true; } };
+	const plans = record(value) && record(value.plans) ? Object.values(value.plans) : [];
+	for (const plan of plans) {
+		if (record(plan) && Array.isArray(plan.tasks) && plan.tasks.some((task) => record(task) && "done" in task)) changed = true;
+		loadPlanRecord(plan);
+	}
 	const works = record(value) && record(value.works) ? Object.values(value.works) : [];
 	for (const work of works) {
 		if (!record(work)) continue;
-		const status = work.status; loadWorkRecord(work); if (status !== work.status) changed = true;
+		const status = work.status, outlineDone = Array.isArray(work.outline) && work.outline.some((task) => record(task) && "done" in task);
+		loadWorkRecord(work); if (status !== work.status || outlineDone) changed = true;
 		if (work.status === "closed") { work.status = "finished"; changed = true; }
 		rename(work, "notes", "cards");
 		for (const entry of Array.isArray(work.history) ? work.history : []) {

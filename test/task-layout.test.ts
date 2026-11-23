@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { addTasks, approveTask, completeTask, writeTask } from "../src/core/plans/plan.ts";
+import { addTasks, approveTask, writeTask } from "../src/core/plans/plan.ts";
 import { savePlan } from "./fixtures/records.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 
@@ -62,24 +62,22 @@ test("Research opens a read-only modal while the brief appears only once inline 
 	assert.equal(h.state.contracts.length, 0, "reference links only display saved content"); assert.deepEqual(h.errors, []);
 });
 
-test("Plan and task meters count approvals, not drafts or per-Work completion, and approved tasks keep their checkmark", async (t) => {
+test("Plan and task meters count valid acceptances, never delivery completion", async (t) => {
 	const h = await harness(t, { place: "plan", approved: ["1"] });
 	let plan = addTasks(h.plan(), ["Third", "Fourth"]);
 	for (const id of ["3", "4"]) plan = writeTask(plan, id, { text: `Draft ${id}.`, brief: `Brief ${id}.` });
 	plan = await savePlan(h, () => plan);
-	assert.match(h.text(), /1 of 4 approved/); assert.doesNotMatch(h.text(), /canonical tasks|ready to work|\d+ completed|\d+ drafted/); assert.match(h.text(), /███░{7}/);
+	assert.match(h.text(), /1\/4 accepted/); assert.doesNotMatch(h.text(), /canonical tasks|ready to work|\d+ completed|\d+ drafted/); assert.match(h.text(), /███░{7}/);
 	h.click("1  First"); assert.match(rows(h)[2], /Plans › Flow › Task 1/); assert.equal(rows(h)[3].trim(), "");
-	assert.doesNotMatch(h.text(), /1 of 4 approved/, "the Plan meter is not repeated in task details");
-	assert.match(h.text(), /✓ task approved/); assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*✓ done/, "done in Activity describes the draft, not delivery"); h.key("b");
+	assert.doesNotMatch(h.text(), /1\/4 accepted/, "the Plan meter is not repeated in task details");
+	assert.match(h.text(), /✓ accepted/); assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*✓ done/, "done in Activity describes the draft, not delivery"); h.key("b");
 	plan = await savePlan(h, (current) => approveTask(current, "2"));
-	assert.match(h.text(), /2 of 4 approved/); assert.match(h.text(), /█{5}░{5}/);
+	assert.match(h.text(), /2\/4 accepted/); assert.match(h.text(), /█{5}░{5}/);
 	plan = await savePlan(h, (current) => writeTask(current, "2", { text: "Changed since approval." }));
-	assert.match(h.text(), /1 of 4 approved/); assert.match(h.text(), /███░{7}/);
-	await savePlan(h, (current) => completeTask(current, "1"));
-	assert.match(h.text(), /1 of 4 approved/); assert.match(h.text(), /███░{7}/);
-	h.click("1  First"); assert.doesNotMatch(h.text(), /1 of 4 approved/); assert.match(h.text(), /✓ task approved/); assert.doesNotMatch(h.text(), /completed task/);
+	assert.match(h.text(), /1\/4 accepted/); assert.match(h.text(), /███░{7}/);
+	h.click("1  First"); assert.doesNotMatch(h.text(), /1\/4 accepted/); assert.match(h.text(), /✓ accepted/); assert.doesNotMatch(h.text(), /completed task/);
 	h.resize(12); const pinned = rows(h).slice(4, 6).map((line) => line.slice(0, 73));
 	h.mouse({ type: "wheel", x: 5, y: 6, wheelDelta: 1000 });
-	assert.deepEqual(rows(h).slice(4, 6).map((line) => line.slice(0, 73)), pinned); assert.match(h.text(), /✓ task approved/);
+	assert.deepEqual(rows(h).slice(4, 6).map((line) => line.slice(0, 73)), pinned); assert.match(h.text(), /✓ accepted/);
 	assert.deepEqual(h.errors, []);
 });

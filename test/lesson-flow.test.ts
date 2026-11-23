@@ -9,7 +9,7 @@ import { learning, sibling, open, call, until, KEY } from "./fixtures/learning.t
 for (const outline of [false, true]) test(`Complete task counts unread steps without advancing the path (${outline ? "Work outline" : "Plan tasks"})`, async (t) => {
 	const e = await learning(t, { approach: "explain", outline }), { h } = e;
 	await e.save((w) => planPath(w, e.task, 0, "Two readings", [], ["First reading", "Second reading"].map((title) => ({ title, expectation: "read" }))));
-	const done = () => (outline ? e.record().outline! : h.plan().tasks).find((task) => task.id === e.task)!.done;
+	const done = () => e.task ? e.record().completedTasks?.includes(e.task) : undefined;
 	const readOne = async () => {
 		await e.save((w) => teachStep(w, e.task, e.path()!.revision, e.step().id, [{ title: "Read", body: "A concrete example." }]));
 		await e.save((w) => readNext(w, e.task, e.path()!.revision));
@@ -64,5 +64,5 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	assert.match(h.state.contracts.at(-1)!, /Why can another binding keep the old value/); assert.match(h.state.contracts.at(-1)!, /saved artifact changes one association/); assert.deepEqual(e.path(), saved);
 	assert.equal(e.record().history.filter((entry) => entry.kind === "answer" && entry.check).length, 1); assert.equal(e.record().history.filter((entry) => entry.id.endsWith(":continue")).length, 1);
 	assert.equal(e.record().history.filter((entry) => entry.id.endsWith(":next")).length, 1); assert.deepEqual(h.snapshot().works[b.id], b);
-	assert.equal((driver === "model" ? e.record().outline! : h.plan().tasks).find((task) => task.id === e.task)!.done, undefined); assert.deepEqual(h.errors, []);
+	assert.equal(e.record().completedTasks, undefined); assert.deepEqual(h.errors, []);
 });

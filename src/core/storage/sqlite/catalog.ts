@@ -1,7 +1,8 @@
 /** Bounded Work/Plan index for presentation only. It does not establish execution authority. */
 import type { DatabaseSync } from "node:sqlite";
 import { Value } from "typebox/value";
-import { InvalidWorkspace, loadWorkRecord, parseUniqueJson, planRecordSchema, uuidSchema } from "../model.ts";
+import { approved } from "../../plans/plan.ts";
+import { InvalidWorkspace, loadPlanRecord, loadWorkRecord, parseUniqueJson, planRecordSchema, uuidSchema } from "../model.ts";
 import type { Entry } from "../catalog.ts";
 import { sqliteWorkMetadataSchema } from "./snapshot.ts";
 
@@ -33,16 +34,16 @@ export function catalogPage(db: DatabaseSync, kind: "plan" | "work", options: { 
 	const rows = scoped ? statement.all(project, options.after ?? "", options.limit + 1) : statement.all(options.after ?? "", options.limit + 1);
 	const items = rows.slice(0, options.limit).map((row): Entry => {
 		if (kind === "plan") {
-			const plan = payload(row.data_json);
+			const plan = loadPlanRecord(payload(row.data_json));
 			if (!Value.Check(planRecordSchema, plan) || plan.id !== row.id || plan.revision !== row.revision || typeof row.linked_count !== "number" || !Number.isSafeInteger(row.linked_count) || row.linked_count < 0) throw new InvalidWorkspace("SQLite Plan catalog row does not match its index.");
-			const acceptedTotal = plan.tasks.filter((task) => task.done).length, linkedCount = row.linked_count;
+			const acceptedTotal = plan.tasks.filter(approved).length, linkedCount = row.linked_count;
 			return { id: plan.id, kind: "plan", title: plan.title, created: plan.created, changed: plan.created, open: !plan.closed, onPlan: true, planId: plan.id, used: !!plan.usedAt, sessions: [], taskTotal: plan.tasks.length, acceptedTotal, linkedCount, note: `${acceptedTotal}/${plan.tasks.length} accepted · ${linkedCount} linked work` };
 		}
 		const work = loadWorkRecord(payload(row.data_json));
 		if (!Value.Check(sqliteWorkMetadataSchema, work) || work.id !== row.id || work.revision !== row.revision || work.authorityEpoch !== row.authority_epoch || (work.planId ?? null) !== row.plan_id || work.selectedContextId !== row.selected_context_id || (row.has_path !== 0 && row.has_path !== 1)) throw new InvalidWorkspace("SQLite Work catalog row does not match its index.");
 		let planTitle: string | undefined;
 		if (work.planId) {
-			const plan = payload(row.plan_json);
+			const plan = loadPlanRecord(payload(row.plan_json));
 			if (!Value.Check(planRecordSchema, plan) || plan.id !== work.planId || plan.revision !== row.plan_revision || !plan.usedAt) throw new InvalidWorkspace("SQLite Work catalog link is invalid.");
 			planTitle = plan.title;
 		}

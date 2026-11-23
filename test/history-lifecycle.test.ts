@@ -35,7 +35,7 @@ test("report persistence precedes completion; followups and empty native session
 	h.key(KEY.esc); assert.match(h.text(), /✓ a.txt/, "exact snapshot marks survive live-to-handback refresh");
 	h.key(KEY.left);
 	assert.equal(h.result("report").isError, false); assert.deepEqual(atCompletion?.at(-1)?.report, report); assert.deepEqual(h.work().history, atCompletion);
-	assert.equal(h.plan().tasks[0].done, undefined); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b);
+	assert.equal(h.record().completedTasks, undefined); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b);
 	await until(() => /╌╌ Next/.test(h.text()), "idle Next after handback");
 	for (const line of report.nextSteps) assert.ok(h.text().includes(line), h.text());
 	await fresh(h, h.workId); await h.pick("1  First");
@@ -128,14 +128,14 @@ const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId]
 for (const accepted of [false, true]) test(`code learning remains local and explicit after accepted=${accepted}; path finish is not delivery acceptance`, async (t) => {
 	const h = await harness(t, { editor: true }), b = await sibling(h); await seedCode(h);
 	const evidence = structuredClone(h.record().evidence);
-	if (accepted) await h.edit(async (storage) => { await storage.setTaskDone({ planId: h.planId, revision: h.plan().revision }, "1", true); await storage.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true); });
+	if (accepted) await h.edit(async (storage) => { await storage.setWorkTaskDone({ workId: h.workId, revision: h.record().revision }, "1", true); await storage.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true); });
 	assert.deepEqual(h.record().evidence, evidence); assert.equal(h.record().status, "open"); assert.equal(pathOf(h).position, 1);
 	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved comparison is correct." })]];
 	h.click("Check my changes", true); await until(() => !!h.result("assess"), "actual assessment tool result"); await h.turn();
 	assert.equal(h.result("assess")?.isError, false, h.text()); assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed");
 	// A revalidated pass finishes the step by itself; finishing the path still only offers to close the Plan.
 	await until(() => pathOf(h).position === 2, "step finished after the pass"); await h.turn();
-	assert.equal(!!h.plan().tasks[0].done, accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open");
+	assert.equal(!!h.record().completedTasks?.includes("1"), accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open");
 	if (!accepted) { assert.match(h.text(), /Close Plan separately/); h.key(KEY.enter); }
-	assert.equal(!!h.plan().tasks[0].done, accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
+	assert.equal(!!h.record().completedTasks?.includes("1"), accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });

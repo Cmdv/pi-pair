@@ -1,4 +1,5 @@
 /** Isolated, read-only presentation of a saved project. Nothing here can select a runtime subject. */
+import { approved } from "../../../core/plans/plan.ts";
 import { workStateWord } from "../../../core/work/status.ts";
 import { globalProjects, projectPresentation } from "../../../app/workspace/queries.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
@@ -24,7 +25,7 @@ export function projectPreview(c: Ctx, nav: Nav): Sheet {
 		} else {
 			if (plan.goal) sheet.add([section(c, "Goal"), ...text(plan.goal), ""]);
 			sheet.add([section(c, "Tasks")]);
-			for (const task of plan.tasks) sheet.add([`  ${task.done ? "✓" : "○"} ${safeText(task.id)} · ${safeText(task.name)}`], `preview-task:${task.id}`, () => { preview.taskId = task.id; s.sel[s.place] = undefined; delete s.scroll[`${s.place}:main`]; });
+			for (const task of plan.tasks) sheet.add([`  ${approved(task) ? "✓" : "○"} ${safeText(task.id)} · ${safeText(task.name)}`], `preview-task:${task.id}`, () => { preview.taskId = task.id; s.sel[s.place] = undefined; delete s.scroll[`${s.place}:main`]; });
 			for (const message of data.talk?.[plan.id]?.filter((entry) => !entry.task) ?? []) sheet.add(["", ` ${p.bold(p.fg("accent", message.who))}`, ...text(message.text)]);
 		}
 	} else {

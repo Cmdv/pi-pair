@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addTasks, appendTasks, answerQuestions, approved, approveTask, checkPlan, completeTask, findTask, markdown, modelText, newPlan, nextTask, openQuestions, taskHash, taskText, reopenTask, workable, writeTask } from "../src/core/plans/plan.ts";
+import { addTasks, appendTasks, answerQuestions, approved, approveTask, checkPlan, findTask, markdown, modelText, newPlan, openQuestions, stateOf, taskHash, taskText, workable, writeTask } from "../src/core/plans/plan.ts";
 
 const outline = () => addTasks(newPlan("Flow", "Do the flow"), ["First", "Second"]);
 const drafted = () => writeTask(outline(), "1", { text: "One outcome.\n\nOne constraint.", questions: [{ q: "Which way?", options: ["a", "b"] }, { q: "Which size?", options: ["small", "large"] }] });
@@ -50,7 +50,7 @@ test("a model rewrite refreshes open questions but cannot replace, drop or renum
 	assert.throws(() => answerQuestions(plan, "1", { Q1: " " }), /blank/);
 });
 
-test("approval covers the text, brief and decisions; accepting or reopening tasks never changes Plan closure", () => {
+test("approval covers definitions and decisions; Plan task states are drafting, ready and accepted", () => {
 	const plan = ready();
 	assert.equal(approved(findTask(plan, "1")!), true);
 	assert.equal(workable(plan), false);
@@ -58,24 +58,16 @@ test("approval covers the text, brief and decisions; accepting or reopening task
 	assert.throws(() => approveTask(answerQuestions(drafted(), "1", { Q1: "a", Q2: "b" }), "1"), /no implementation brief/);
 	assert.throws(() => approveTask(writeTask(outline(), "1", { brief: "A brief without an outline." }), "1"), /no outline/);
 	for (const changed of [writeTask(plan, "1", { text: "Changed" }), writeTask(plan, "1", { brief: "Changed" }), answerQuestions(plan, "1", { Q1: "b" })]) assert.equal(approved(findTask(changed, "1")!), false);
-	assert.throws(() => completeTask(outline(), "1"), /Accept/);
-	const done = completeTask(plan, "1");
-	for (const input of [{ name: "Changed" }, { text: "Changed" }, { research: "Changed" }, { brief: "Changed" }, { questions: [] }]) assert.throws(() => writeTask(done, "1", input), /completed and cannot be changed/);
-	assert.throws(() => answerQuestions(done, "1", { Q1: "Changed" }), /completed and cannot be changed/);
-	assert.throws(() => approveTask(done, "1"), /completed and cannot be changed/);
-	const reopened = reopenTask(done, "1");
-	assert.equal(findTask(reopened, "1")!.done, undefined);
-	assert.equal(approved(findTask(reopened, "1")!), true);
-	assert.equal(approved(findTask(writeTask(reopened, "1", { text: "Explicitly reopened" }), "1")!), false);
+	assert.equal(stateOf(outline().tasks[0]), "drafting"); assert.equal(stateOf(drafted().tasks[0]), "ready"); assert.equal(stateOf(plan.tasks[0]), "accepted");
+	assert.throws(() => checkPlan({ ...plan, tasks: plan.tasks.map((task) => ({ ...task, done: true })) }), /done|unexpected/);
+	assert.equal(approved(findTask(writeTask(plan, "1", { text: "Revised without a completion lock" }), "1")!), false);
 	const second = approveTask(writeTask(plan, "2", { text: "Second", brief: "Its brief" }), "2");
 	assert.equal(approved(findTask(second, "1")!), true, "accepting the sibling leaves the first task accepted");
-	const accepted = completeTask(completeTask(second, "1"), "2");
-	assert.equal(accepted.closed, undefined);
-	assert.equal(reopenTask({ ...accepted, closed: true }, "1").closed, true);
+	assert.equal(second.closed, undefined); assert.equal(workable(second), true);
 });
 
-test("appending draft tasks preserves existing approvals, answers and completion and is atomic", () => {
-	const plan = completeTask(approveTask(writeTask(ready(), "2", { text: "Second", brief: "Second brief" }), "2"), "1"), before = structuredClone(plan);
+test("appending draft tasks preserves existing approvals and answers and is atomic", () => {
+	const plan = approveTask(writeTask(ready(), "2", { text: "Second", brief: "Second brief" }), "2"), before = structuredClone(plan);
 	const input = { name: "Third", text: "Third outcome.", brief: "Done when: third works. Start from: flow.ts. Checks: npm test.", research: "Reuse the existing flow." };
 	const next = appendTasks(plan, [input, { ...input, name: "Fourth" }]);
 	assert.deepEqual(next.tasks.slice(0, 2), before.tasks); assert.deepEqual(plan, before);
@@ -89,7 +81,7 @@ test("appending draft tasks preserves existing approvals, answers and completion
 	const answered = answerQuestions(clarified, id, { Q1: "Left" });
 	const drafted = writeTask(answered, id, { text: "Go left.", brief: "Done when: left works. Start from: flow. Checks: test." });
 	assert.equal(approved(approveTask(drafted, id).tasks.at(-1)!), true); assert.deepEqual(drafted.tasks.slice(0, 2), plan.tasks);
-	const closed = completeTask(plan, "2"), reopened = appendTasks(closed, [input]);
+	const closed = { ...plan, closed: true as const }, reopened = appendTasks(closed, [input]);
 	assert.equal(reopened.closed, undefined); assert.deepEqual(reopened.tasks.slice(0, 2), closed.tasks);
 	for (const tasks of [[], [{ ...input, name: " " }]]) assert.throws(() => appendTasks(plan, tasks), /at least one|needs a name/);
 	assert.deepEqual(plan, before);
@@ -97,15 +89,14 @@ test("appending draft tasks preserves existing approvals, answers and completion
 	assert.equal(appendTasks(sparse, [input]).tasks.at(-1)!.id, "10");
 });
 
-test("a pure position change preserves approval hashes and chooses the next task by saved order, never numeric ID", () => {
+test("a pure position change preserves approval hashes and saved order, never introducing completion", () => {
 	let plan = approveTask(writeTask(ready(), "2", { text: "The second result.", brief: "Check the second result." }), "2");
 	const original = structuredClone(plan.tasks), hashes = original.map(taskHash);
 	plan = { ...plan, tasks: [plan.tasks[1], plan.tasks[0]] };
 	assert.deepEqual(plan.tasks.map((task) => task.id), ["2", "1"]);
 	assert.deepEqual(plan.tasks.map((task) => taskHash(task)), [hashes[1], hashes[0]]);
 	assert.deepEqual(plan.tasks, [original[1], original[0]]);
-	assert.equal(nextTask(plan)?.id, "2"); assert.equal(workable(plan), true);
-	assert.equal(nextTask(completeTask(plan, "2"))?.id, "1", "the following task is selected by position, not by its ID");
+	assert.equal(workable(plan), true); assert.deepEqual(plan.tasks.map(stateOf), ["accepted", "accepted"]);
 });
 
 test("malformed saved plans are rejected instead of conferring task authority", () => {

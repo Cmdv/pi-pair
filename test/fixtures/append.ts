@@ -26,7 +26,7 @@ export async function prepare(storage: WorkspaceStore, planId: string, workId: s
 		await storage.saveLocal(scope(storage, sibling.id), richEvidence(sibling));
 		await storage.updateWork(workToken(storage.inspect()!.works[sibling.id]), { status: "finished" });
 	}
-	await storage.setTaskDone(planToken(storage.inspect()!.plans[planId]), "1", true);
+	await storage.setWorkTaskDone(workToken(storage.inspect()!.works[workId]), "1", true);
 	if (closed) await storage.setPlanClosed(planToken(storage.inspect()!.plans[planId]), true);
 }
 export async function liveAppend(t: TestContext, { driver = "model" as Profile["driver"], shared = true, closed = false, editor = false, bufferState = true } = {}) {

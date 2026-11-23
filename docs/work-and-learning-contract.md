@@ -55,7 +55,7 @@ Decision IDs link this table to the acceptance matrix in section 10.
 | D04 | Creation, browsing and restoration are passive. | Saved display provenance; ephemeral activation and request registry. | Save setup, view details, activate Pair, then explicitly begin/continue the requested activity. | No unsolicited model turn, automatic task start, restored queue or restored execution grant. Activation alone grants no implementation rights. |
 | D05 | One commit has one authoritative publication point within a single writer. | Versioned workspace envelope; process-owned writer lease and in-process queue. | Acquire the lease before mutable authority, then apply a validated operation delta and atomically replace the envelope. | Stale/invalid operations publish nothing. Corruption, unknown versions, unsafe paths or an occupied writer lease fail clearly; no silent reset or last-write-wins overwrite. |
 | D06 | A grant belongs to the delivered request, operation, Work/context and optional canonical task, not the visible page. | Ephemeral grant, queue capture and tool-call ownership. | Deliver a newly authorized request and permit only its purpose-specific tools. | Recheck after waits and before effects. Never recapture current selection, rebase a stale request or promote teaching/assessment into implementation. |
-| D07 | Canonical acceptance, local handback/finish, learning progress and Plan closure are different transitions. | `Task.done`, Work/context progress, path/evidence, `Plan.closed`. | Explicit user acceptance; explicit local finish; authentic learning actions; explicit Plan close/reopen. | Reports, tests, answers and all-done totals cannot accept tasks or close Plans. Skip/cancel of a close offer leaves the Plan unchanged. |
+| D07 | Plan definition acceptance, Work-local completion, handback/finish, learning progress and Plan closure are different transitions. | Task approval hashes, `Work.completedTasks`, Work/context progress, path/evidence, `Plan.closed`. | Explicit Accept of a definition; Complete/Reopen task in one Work; explicit local finish; authentic learning actions; explicit Plan close/reopen. | Reports, tests and answers cannot complete tasks. Work completion never changes the Plan, another Work or its requests. Totals never close a Plan; skip/cancel leaves it unchanged. |
 | D08 | Plan closure is independent of linked Work status and implementation; deletion requires zero linked Works. | `Plan.closed`, current link set and live operation registry. | Explicitly close/reopen Plan guidance; optionally finish individually selected linked Works; delete linked Works separately before Plan deletion. | Closure invalidates stale revision-bound requests but does not block fresh eligible Work. Reopening cannot revive old grants; Plan deletion never cascades into Work. |
 | D09 | Driver and Learning are independent choices for each Work. | Current Work profile/goals; legacy defaults retained only for compatibility. | Options inspects/edits this Work; new setup always asks for its own profile. Change approaches without losing hidden choices or evidence. | Profile, goals, selection and relationship changes invalidate obsolete local grants. Learning On never enables global memory. |
 | D10 | Learning evidence records actual user activity, not model delivery or completion claims. | Work-local semantic history, path, submitted answers and settled assessments. | Probe reasoning, submit once, inspect feedback, explicitly continue; assess genuine contributions. | Model-authored code, explanation, skipped steps or stale/provisional results cannot demonstrate learner implementation or understanding. No mastery score. |
@@ -140,7 +140,7 @@ type PlanRecord = {
 type TaskDefinition = {
   id: string; name: string; text: string;
   questions: { id: string; q: string; options: string[]; answer?: string }[];
-  research?: string; brief?: string; approved?: string; done?: true;
+  research?: string; brief?: string; approved?: string;
   fresh?: number[];              // paragraph-highlighting metadata, not authority
 };
 
@@ -153,6 +153,7 @@ type WorkRecord = {
   created: ISODate;
   status: "open" | "finished";
   planId?: UUID;
+  completedTasks?: string[];     // explicit completion in this Work only
   profile: Profile;
   learningGoals: Goal[];
   selectedContextId: UUID;
@@ -292,9 +293,10 @@ current single-file helper already coordinates writers or multiple files.
 - Creating a Plan creates no default Work. Creating linked Work creates a new Work
   UUID and atomically sets `Plan.usedAt` if absent. Creating a second linked Work
   does not convert, rename, copy or consume the Plan or the first Work.
-- A new link requires an open Plan with nonempty, fully approved/done tasks. An
-  all-done open Plan can support learning. A closed Plan can be inspected; reopen
-  it explicitly before creating a new link. Existing links can learn while closed.
+- A new link requires an open Plan with nonempty, fully accepted task definitions.
+  Plan tasks are drafting, ready or accepted, never done. A closed Plan can be
+  inspected; reopen it explicitly before creating a new link. Existing links can
+  continue otherwise eligible implementation and learning while closed.
 - Every Work has a general local context, including linked Work. A task context
   is created only when explicitly selected for local use, not for every available
   Plan task. Selecting one does not begin a model turn or mark participation.
@@ -325,41 +327,43 @@ authority. Renaming a Plan is a display operation. Approval hashing keeps the
 current content basis: task name, normalized paragraphs, question IDs/text/answers,
 brief and optional research. Work/profile/relationship metadata, IDs, acceptance
 and closure are not added to that hash. Appending must not recompute or replace
-old tasks' recorded approvals. Task acceptance requires a current valid approval
-and an explicit user action; it does not reopen implementation or undo earlier
-delivery. A closed Plan must be reopened before further definition edits or Accept;
-reopening a completed task also requires the Plan open. Approval requires a
-complete brief and no unanswered questions. Only actual user actions supply
-recorded answers; the model may refine open questions but cannot overwrite an
-answered question/answer.
+old tasks' recorded approvals. Accept requires a complete brief, no unanswered
+questions and an explicit user action. Plan progress counts valid acceptances:
+`3/5 accepted`, or `all 5 accepted`. A closed Plan must be reopened before further
+definition edits or Accept, but not before Reopen task in a Work. A revision never
+undoes a Work's completion; incomplete tasks see the revised definition and need
+Accept again. Only actual user actions supply recorded answers; the model may
+refine open questions but cannot overwrite an answered question/answer. Saved
+Plan task done flags are dropped on load, never imported into a Work.
 
 ### Independent transitions
 
 | Explicit transition | Changes | Does not imply |
 | --- | --- | --- |
-| Model handback / `pair_report` | Local semantic outcome and handback progress. | Canonical task acceptance, path success, Work finish or Plan close. |
-| User accepts a canonical task | That task's `done` and Plan revision. | Any Work/context/path completion or Plan closure, including when all tasks are done. |
-| User reopens a task | Removes that task's `done`; Plan must already be open. | Reopening Work, resuming a request or granting implementation. |
+| Model handback / `pair_report` | Local semantic outcome and handback progress. | Definition acceptance, Work-local task completion, path success, Work finish or Plan close. |
+| Accept a Plan task | The definition's approval hash and Plan revision. | Completing it in any Work, or closing the Plan when all definitions are accepted. |
+| Complete task in a Work | Only that Work's `completedTasks` and local revision/authority epoch. | Changing the Plan, another Work or its requests, learning completion or Plan closure. |
+| Reopen task in a Work | Removes only that Work's completion; a finished Plan does not block it. | Reopening Work, resuming a request, cancelling another Work's request or granting implementation. |
 | Finish Work | This Work becomes `finished`; local delivery stays finished. | Completing canonical tasks, learning goals or siblings. Learning may still explicitly continue. |
 | Finish a learning path/goal | Local endpoint with actual outcomes/gaps preserved. | Understanding without evidence, task acceptance, Work finish or Plan closure. |
 | Close/reopen Plan | Only Plan lifecycle and revision. | Changing task acceptance, Work status or learning results. Reopen never restores a stale grant. |
 
 Implementation eligibility is: active Pair + current delivered implementation
 request + Work `open` + current selected/participating context + appropriate driver
-and permissions + current approved, unaccepted task if task-bound + linked Plan
-open. The closed-Plan gate applies to all implementation in linked Work, including
-its general context; changing panels is not a bypass. Unlinked Work has no Plan
-gate. You driving authorizes guidance/checks, not model implementation writes.
+and permissions + a currently accepted definition, not completed in this Work,
+if task-bound. A finished Plan does not block a fresh otherwise eligible request.
+You driving authorizes guidance/checks, not model implementation writes.
 
 Teaching/assessment eligibility is separate: Learning On + explicit appropriate
 request + valid Work/context/evidence. Work `open` or `finished` can learn. Saved
-paused Work loads as open without replaying any request. Canonical task acceptance
+paused Work loads as open without replaying any request. Work-local task completion
 and Plan closure are **not** learning blockers. General-context implementation
 requires its own fresh explicit request. There is no detached-task recovery.
 
 At explicit Work/path finish, offer the linked Plan's separate close choice if it
-is open. Default/skip/cancel leaves it open; show unfinished tasks and other open
-linked Work before an affirmative close. Never show “all done” as automatic closure.
+is open. Default/skip/cancel leaves it open; show definitions needing Accept and
+other linked Works before an affirmative close. Neither all accepted definitions
+nor all completed Work tasks imply automatic closure.
 Plan close is refused while linked implementation is live, queued or an effect is
 still settling: explicitly stop/cancel and drain those operations first, then make
 a fresh close request. This avoids pretending closure can undo an already running
@@ -490,7 +494,7 @@ must remain unavailable; hiding only a button is not protection.
    refuses the old attempt; do not refresh the dialog or automatically retry
    through another tool. A fresh explicit request can create a new attempt.
 5. Append complete, immediately approved tasks at monotonically allocated IDs;
-   preserve every existing task/answer/research/brief/hash/done value and Plan goal.
+   preserve every existing task/answer/research/brief/hash value and Plan goal.
    Reopen only the Plan if disclosed. No Work record, selected context,
    participation, progress, path, evidence or status changes; nothing is queued and
    no implementation grant expands. Older Plan-bound grants become stale under
@@ -667,7 +671,7 @@ observed live evidence, including unavailable checks and blockers.
 | C12 Source settlement | D06, D11 | Hold check across source/guidance/link/profile/owner change, dismissal, stop and editor disconnect; no stale pass. Pure conceptual path needs no source. | Only owning request settlement can publish a source-bound pass; Next separate; no editor-free fallback when expected. | 5 |
 | C13 Memory | D10, D12 | Default Off, reviewed eligible evidence, Reject first, assistance unknown; exact concept+context recall ≤6, once/request, bounded store. | Both-driver teaching never promotes model code; consent/content/location invalidation and mid-request enablement refusal; local delete keeps global data. | 5 |
 | C14 Lists/routes | D14 | Canonical totals/link counts; both Learning badges, paused under Off, readable Plan link, Start another work. Stable focus after rename/filter/refresh/delete. | Browsing/late replies cannot change owner or start work; routes include owning IDs. | 6 |
-| C15 Append surface parity | D02, D13 | Plan action, Work chat and tool; both drivers; zero/one/many links; one unaccepted draft batch at the end or before an existing task ID; closed-Plan reopen disclosed. Finished siblings unchanged. | One Cancel-first impact confirmation for any linked or closed Plan; freeze placement, digest and exact link set, preserve old hashes/done/goal, end addition grant. Each draft needs separate Accept. | 7 |
+| C15 Append surface parity | D02, D13 | Plan action, Work chat and tool; both drivers; zero/one/many links; one unaccepted draft batch at the end or before an existing task ID; closed-Plan reopen disclosed. Finished siblings unchanged. | One Cancel-first impact confirmation for any linked or closed Plan; freeze placement, digest and exact link set, preserve old hashes/goal and every Work's completion, end addition grant. Each draft needs separate Accept. | 7 |
 | C16 Append races/refusal | D05, D06, D13 | Hold confirmation/editor wait; append, Work deletion, equal-count replacement, dirty/disconnect/cancel/deny; malformed batch and projection failure. Compete with an executing source effect. | Stale/denied/conflicting batch saves nothing, no fallback retry; committed warning is not replayable failure. | 2, 3, 7 |
 | C17 Real interaction | D04, D09, D14 | Actual Pi keyboard/mouse, small/large terminal, conceptual and code paths, saved/dirty configured-editor flows; no unreachable actions. | UI and underlying tools enforce the same operation/owner gates; no view-only protection. | 8, using 3–7 |
 | C18 Evidence ledger | All | Trace every row to actual revision/dirty changes, Node/Pi/model/editor/terminal metadata, expected/observed outcome and artifact. Docs describe implemented behaviour. | No automated/headless result presented as live/model acceptance; no unrun minimum-version claim or dev/global reset. | 8 |

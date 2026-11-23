@@ -21,7 +21,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: a source pass 
 	const evidence = Object.values(e.record().evidence).find((x) => x.kind === "code")!; assert.equal(evidence.authorship, "unknown"); assert.equal(evidence.assistance, "unknown"); assert.ok(!memoryEvidence(e.work(), e.task).some((x) => x.kind === "code"));
 	assert.deepEqual(e.work().cards[note.id].baselines, note.baselines); assert.equal(e.work().cards[note.id].revisions!.at(-1)!.code.text, "after"); assert.deepEqual(h.snapshot().works[b.id], b);
 	assert.equal(e.record().history.filter((x) => x.id.endsWith(":next")).length, 1); assert.match(h.state.contracts.at(-1)!, /Write step 2/);
-	assert.deepEqual(h.snapshot().works[b.id], b); assert.ok(!h.plan().tasks[0].done); assert.deepEqual(h.errors, []);
+	assert.deepEqual(h.snapshot().works[b.id], b); assert.equal(e.record().completedTasks, undefined); assert.deepEqual(h.errors, []);
 });
 test("a pass whose source changed before settlement does not finish the step", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code");

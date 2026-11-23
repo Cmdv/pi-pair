@@ -1,5 +1,5 @@
 /** Work library → task overview → full-width task conversation. */
-import type { Label } from "../../../core/work/status.ts";
+import { taskCompleted, type Label } from "../../../core/work/status.ts";
 import { approved } from "../../../core/plans/plan.ts";
 import type { PlanRecord, WorkRecord } from "../../../core/storage/model.ts";
 import { currentOutcome, historyFor, nextStepsAfter } from "../../../core/work/history.ts";
@@ -31,8 +31,8 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	const changes = !model && shell.reviewBatches(ctx.cwd).some((batch) => batch.slices.length || batch.saved?.files.length);
 	const review = model ? [] : reports.length ? ["Review changes"] : changes ? ["View changes"] : [];
 	if (busy && !canStartElsewhere(c)) return [...(changes ? ["View changes"] : []), ...navigation];
-	if (busy) return [...(task && !task.done && !progress?.started && entry.open && (!entry.onPlan || approved(task)) ? ["Start task"] : []), ...navigation];
-	if (task?.done) return [...review, "Reopen task", ...navigation];
+	if (busy) return [...(task && !taskCompleted(record, task.id) && !progress?.started && entry.open && (!entry.onPlan || approved(task)) ? ["Start task"] : []), ...navigation];
+	if (taskCompleted(record, task?.id)) return [...review, "Reopen task", ...navigation];
 	if (entry.onPlan && task && !approved(task)) return ["View task plan", ...navigation];
 	const context = record.contexts[record.selectedContextId], plan = entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined;
 	const unavailable = eligibility(record, { ...context, participates: true }, plan, model ? "implement" : "guide");
@@ -68,7 +68,7 @@ export type TaskState = "done" | "current" | "open" | "locked";
 function taskProgress(record: WorkRecord) {
 	const progress = new Map(Object.values(record.contexts).map((context) => [contextTask(context), context.progress]));
 	return {
-		done: (task: { id: string; done?: boolean }) => task.done || progress.get(task.id) === "finished",
+		done: (task: { id: string }) => taskCompleted(record, task.id),
 		begun: (task: { id: string }) => (progress.get(task.id) ?? "idle") !== "idle",
 	};
 }
@@ -155,7 +155,7 @@ function taskList(c: Ctx, sheet: Sheet, nav: Nav, states: ReturnType<typeof task
 	if (!states.length) return overviewFooter(c, sheet, nav);
 	sheet.add([section(c, "Tasks")]);
 	cards(c, sheet, states.map(({ task, state }) => {
-		const gate = entry.onPlan && !approved(task) ? " · needs Accept in the Plan" : waiting ? " · after learning setup" : state === "locked" ? " · after earlier tasks" : "";
+		const gate = state !== "done" && entry.onPlan && !approved(task) ? " · needs Accept in the Plan" : waiting ? " · after learning setup" : state === "locked" ? " · after earlier tasks" : "";
 		const label = shell.label(ctx.cwd, task, state === "current" && !gate) ?? "Not started";
 		const status = taskMark(label, c.s.frame, label === "Not started" ? gate : "");
 		const act = state === "locked" ? () => preview(c, nav, task, waiting) : () => nav.workTask(task.id);
@@ -239,7 +239,7 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 	const step = cards?.step ?? workStep(c, nav), work = c.shell.work(c.ctx.cwd), task = c.shell.selectedTask(c.ctx.cwd), available = workActions(c);
 	const report = historyFor(work, "work", task?.id).findLast((entry) => entry.report);
 	// Suggestions belong to this context/handback, not an old card, a completed task or unavailable work.
-	if (report && (!report.workCard || report.workCard === cards?.content.card) && !task?.done && subjectOf(c)!.open
+	if (report && (!report.workCard || report.workCard === cards?.content.card) && !taskCompleted(work, task?.id) && subjectOf(c)!.open
 		&& !available.some((label) => ["Reopen work", "View task plan"].includes(label))) {
 		step.nextSteps = nextStepsAfter(work, task?.id, report.id, report.report?.nextSteps);
 	}

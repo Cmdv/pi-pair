@@ -28,7 +28,6 @@ export const taskSchema = Type.Object({
 	/** What the model needs to do the task (Done when, Start from, Checks), drafted alongside its text. */
 	brief: Type.Optional(Type.String()),
 	approved: Type.Optional(Type.String()),
-	done: Type.Optional(Type.Literal(true)),
 }, { additionalProperties: false });
 export const planSchema = Type.Object({
 	version: Type.Literal(1),
@@ -73,21 +72,14 @@ export const approved = (task: Task) => !!task.approved && task.approved === has
 /** Approved once, but its text, answers, research or brief differ now: it needs approving again before work. */
 export const changedSinceApproval = (task: Task) => !!task.approved && task.approved !== hashOf(task);
 /** A saved draft is ready to discuss, not approved for implementation. Derive it from persisted text, not a live model turn. */
-export type TaskState = "drafting" | "ready" | "approved" | "done";
-export const stateOf = (task: Task): TaskState => task.done ? "done" : approved(task) ? "approved" : task.text.trim() ? "ready" : "drafting";
-/** Every task is approved (or done): the plan can be worked on. */
-export const workable = (plan: Plan) => initialOutlineReady(plan) && plan.tasks.length > 0 && plan.tasks.every((task) => task.done || approved(task));
-/** The task work goes on next: approved and not done. */
-export const nextTask = (plan: Plan) => plan.tasks.find((task) => !task.done && approved(task));
+export type TaskState = "drafting" | "ready" | "accepted";
+export const stateOf = (task: Task): TaskState => approved(task) ? "accepted" : task.text.trim() ? "ready" : "drafting";
+/** Every task is accepted: the Plan can guide a new Work. Delivery is Work-local. */
+export const workable = (plan: Plan) => initialOutlineReady(plan) && plan.tasks.length > 0 && plan.tasks.every(approved);
 export const findTask = (plan: Pick<Plan, "tasks">, id: string) => plan.tasks.find((task) => task.id === id);
 function taskOf(plan: Pick<Plan, "tasks">, id: string) {
 	const task = findTask(plan, id);
 	if (!task) throw new Error(`The plan has no task ${id}.`);
-	return task;
-}
-function editableTask(plan: Pick<Plan, "tasks">, id: string): Task {
-	const task = taskOf(plan, id);
-	if (task.done) throw new Error(`Task ${id} is completed and cannot be changed. Reopen it explicitly before editing it.`);
 	return task;
 }
 const withTask = <P extends Pick<Plan, "tasks">>(plan: P, id: string, change: (task: Task) => Task): P => ({ ...plan, tasks: plan.tasks.map((task) => task.id === id ? change(task) : task) });
@@ -121,7 +113,7 @@ export type TaskWrite = { name?: string; text?: string; questions?: { q: string;
  * text the user last had in front of them (by default the saved text): paragraphs new since then are marked, and nothing when it
  * was empty, since a first draft is all new. */
 export function writeTask(plan: Plan, id: string, input: TaskWrite, read?: string): Plan {
-	const task = editableTask(plan, id);
+	const task = taskOf(plan, id);
 	if (input.name === undefined && input.text === undefined && input.questions === undefined && input.research === undefined && input.brief === undefined) throw new Error("Send a name, text, questions, research or a brief.");
 	if (input.name !== undefined && !input.name.trim()) throw new Error("A task needs a name.");
 	const { added: _, ...rest } = task;
@@ -154,7 +146,7 @@ export function writeTask(plan: Plan, id: string, input: TaskWrite, read?: strin
 
 /** Your answers, saved by code: the model folds them into the text afterwards. */
 export function answerQuestions<P extends Pick<Plan, "tasks">>(plan: P, id: string, answers: Readonly<Record<string, string>>): P {
-	const task = editableTask(plan, id);
+	const task = taskOf(plan, id);
 	const unknown = Object.keys(answers).filter((qid) => !task.questions.some((q) => q.id === qid));
 	if (unknown.length) throw new Error(`Task ${id} has no question ${unknown.join(", ")}.`);
 	if (Object.values(answers).some((answer) => !answer.trim())) throw new Error("An answer cannot be blank.");
@@ -162,24 +154,12 @@ export function answerQuestions<P extends Pick<Plan, "tasks">>(plan: P, id: stri
 }
 
 export function approveTask(plan: Plan, id: string): Plan {
-	const task = editableTask(plan, id);
+	const task = taskOf(plan, id);
 	if (openQuestions(task).length) throw new Error(`Task ${id} still has open questions: answer them before accepting it.`);
 	if (!task.text.trim()) throw new Error(`Task ${id} has no outline yet: draft it before accepting the task.`);
 	if (!task.brief?.trim()) throw new Error(`Task ${id} has no implementation brief yet: draft it before accepting the task.`);
 	// Approved text has been read and agreed: nothing in it is new any more.
 	return withTask(plan, id, (t) => { const { added: _, fresh: __, ...rest } = t; return { ...rest, approved: hashOf(t) }; });
-}
-/** Explicit canonical acceptance only. Work, learning and Plan closure are independent. */
-export function completeTask(plan: Plan, id: string): Plan {
-	const task = taskOf(plan, id);
-	if (task.done) throw new Error(`Task ${id} is already done.`);
-	if (!approved(task)) throw new Error(`Accept task ${id} before marking it done.`);
-	return withTask(plan, id, (t) => ({ ...t, done: true }));
-}
-/** Undo acceptance only; reopening a closed Plan is a separate explicit action. */
-export function reopenTask(plan: Plan, id: string): Plan {
-	if (!taskOf(plan, id).done) throw new Error(`Task ${id} is not done.`);
-	return withTask(plan, id, ({ done: _done, ...rest }) => rest);
 }
 export function setClosed(plan: Plan, closed: boolean): Plan {
 	const { closed: _closed, ...rest } = plan;

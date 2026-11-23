@@ -49,7 +49,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	const evidence = memoryEvidence(e.work(), e.task).find((x) => x.kind === "question")!; assert.equal(evidence.outcome, "demonstrated"); assert.equal(e.record().evidence[evidence.id].authorship, "user"); assert.equal(e.record().evidence[evidence.id].assistance, "unknown");
 	assert.equal(e.record().history.filter((x) => x.id === `${check.id}:answer`).length, 1); assert.equal(e.record().history.filter((x) => x.id === `${check.id}:continue`).length, 1); assert.deepEqual(e.work().cards, {});
 	assert.equal(Object.values(e.record().evidence).filter((x) => x.kind === "question").length, 1);
-	assert.deepEqual(h.snapshot().works[b.id], b); assert.ok(!h.plan().tasks[0].done);
+	assert.deepEqual(h.snapshot().works[b.id], b); assert.equal(e.record().completedTasks, undefined);
 	assert.match(h.text(), /Read the feedback, then choose Next step/); assert.match(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
 	const requests = h.state.contracts.length;
 	h.key("n"); assert.match(h.text(), /Step 2 › Card 1/); assert.match(h.text(), /Apply the binding distinction again/);
