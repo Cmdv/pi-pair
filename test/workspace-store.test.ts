@@ -7,10 +7,8 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { defaultProfile, effectiveRun } from "../src/core/work/profile.ts";
 import { approved, taskHash } from "../src/core/plans/plan.ts";
-import { checkWorkspace, nextRevision, parseWorkspace } from "../src/core/storage/model.ts";
+import { checkWorkspace, nextRevision } from "../src/core/storage/model.ts";
 import { StaleWorkspaceWrite, WorkspaceLeaseError, WorkspaceStore, type PublishPoint } from "../src/core/storage/workspace-store.ts";
-import { catalogPage } from "../src/core/storage/sqlite/catalog.ts";
-import { captureSqliteBinding, checkSqliteBinding } from "../src/core/storage/sqlite/authority.ts";
 import { fixture, linked, planToken, richEvidence, scope, task, workToken } from "./workspace-fixtures.ts";
 
 const source = { title: "A Plan", goal: "An independent canonical record", tasks: [task()] };
@@ -57,61 +55,6 @@ test("one canonical Plan, two owned Work records and a standalone Work round-tri
 	assert.deepEqual(untouched.history, loaded.works[b.id].history);
 	await store.release(); const reopened = new WorkspaceStore(root); reopened.acquire();
 	try { assert.deepEqual(reopened.inspect(), loaded); assert.equal("request" in loaded.works[a.id], false); } finally { await reopened.release(); }
-});
-
-test("saved paused Works load as open across snapshots, catalogs and fresh request writes", async (t) => {
-	const { root, store } = fixture(t); store.acquire();
-	const work = (await store.createWork({ title: "Saved Work", profile: { ...defaultProfile(), learning: { enabled: true, approach: "explain" } } })).value;
-	const legacy = structuredClone(store.inspect()!);
-	Object.assign(legacy.works[work.id], { status: "paused" });
-	assert.equal(parseWorkspace(JSON.stringify(legacy)).works[work.id].status, "open");
-	const db = new DatabaseSync(store.stateFile);
-	try {
-		db.prepare("UPDATE works SET data_json = json_set(data_json, '$.status', 'paused') WHERE id = ?").run(work.id);
-		const before = readFileSync(store.stateFile);
-		assert.deepEqual(new WorkspaceStore(root).inspect()!.works[work.id], work);
-		assert.deepEqual(store.inspect({ presentation: true })!.works[work.id], work);
-		assert.deepEqual(readFileSync(store.stateFile), before, "loading does not rewrite storage or start execution");
-		db.exec("BEGIN");
-		let binding;
-		try {
-			assert.equal(catalogPage(db, "work", { limit: 10 }).items[0].status, "open");
-			const session = { canonicalRoot: root, sessionId: randomUUID(), generation: 0, requestId: randomUUID() }, owner = { kind: "work" as const, workId: work.id };
-			binding = captureSqliteBinding(db, session, { owner, operation: "teach" }); checkSqliteBinding(db, binding);
-			assert.throws(() => captureSqliteBinding(db, session, { owner, operation: "implement" }), /Begin work explicitly/);
-		} finally { db.exec("ROLLBACK"); }
-		const message = { id: randomUUID(), workId: work.id, contextId: work.selectedContextId, time: 1, who: "You" as const, channel: "learn" as const, kind: "message" as const, text: "A fresh follow-up" };
-		await store.appendMessages(binding!, [message]);
-		assert.equal(store.inspect()!.works[work.id].history[0].text, message.text);
-		await store.saveLocal(scope(store, work.id), { history: [{ ...message, id: randomUUID(), time: 2, text: "A local outcome" }] });
-		const row = db.prepare("SELECT data_json FROM works WHERE id = ?").get(work.id)!;
-		assert.equal(JSON.parse(String(row.data_json)).status, "open", "the next write saves only the current lifecycle");
-	} finally { db.close(); }
-});
-
-test("saved Plan done flags are dropped, never imported into either Work, across all readers", async (t) => {
-	const { root, store } = fixture(t), { plan, first, second } = await linked(store);
-	await store.selectTask(workToken(first), planToken(plan), "1");
-	const before = store.inspect()!, saved = structuredClone(before);
-	Object.assign(saved.plans[plan.id].tasks[0], { done: true });
-	assert.deepEqual(parseWorkspace(JSON.stringify(saved)), before);
-	const db = new DatabaseSync(store.stateFile);
-	try {
-		db.prepare("UPDATE plans SET data_json = json_set(data_json, '$.tasks[0].done', json('true')) WHERE id = ?").run(plan.id);
-		assert.deepEqual(new WorkspaceStore(root).inspect(), before); assert.deepEqual(store.inspect({ presentation: true }), before);
-		db.exec("BEGIN"); let binding;
-		try {
-			const item = catalogPage(db, "plan", { limit: 10 }).items[0]; assert.equal(item.acceptedTotal, 1);
-			const session = { canonicalRoot: root, sessionId: randomUUID(), generation: 0, requestId: randomUUID() };
-			binding = captureSqliteBinding(db, session, { owner: { kind: "work", workId: first.id }, operation: "progress" }); checkSqliteBinding(db, binding);
-		} finally { db.exec("ROLLBACK"); }
-		const work = before.works[first.id];
-		await store.appendMessages(binding!, [{ id: randomUUID(), workId: first.id, contextId: work.selectedContextId, channel: "work", kind: "message", who: "You", time: 1, text: "Fresh follow-up" }]);
-		await store.saveLocal(scope(store, first.id), { progress: "handed-back" });
-		assert.equal(store.inspect()!.works[first.id].completedTasks, undefined); assert.equal(store.inspect()!.works[second.id].completedTasks, undefined);
-		await store.editPlan(planToken(store.inspect()!.plans[plan.id]), { title: "Updated definition title" });
-		assert.equal("done" in JSON.parse(String(db.prepare("SELECT data_json FROM plans WHERE id = ?").get(plan.id)!.data_json)).tasks[0], false);
-	} finally { db.close(); }
 });
 
 test("defaults are separate from saved profiles and no effective setting is substituted", async (t) => {

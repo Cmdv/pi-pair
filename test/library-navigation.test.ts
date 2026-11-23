@@ -86,7 +86,7 @@ test("collections derive current badges, canonical totals and all-status link co
 	assert.equal(all.filter((item) => item.kind === "plan").length, 2); assert.equal(all.filter((item) => item.kind === "work").length, 5);
 	assert.equal(e.entry(e.beta).open, false); assert.equal(e.entry(e.finished).open, false); assert.equal(e.entry(e.study).open, true);
 	e.list("work"); assert.match(h.text(), /Status:\s+\[ All\s+▾ \][\s\S]*Learning:\s+\[ Any\s+▾ \]/);
-	assert.match(h.text(), /Sketch alpha[^\n]*Plan: Shimmer plugin[^\n]*This session/); assert.match(h.text(), /Study Work[^\n]*open\s+Learning off/);
+	assert.match(h.text(), /Sketch alpha[^\n]*Plan: Shimmer plugin[^\n]*Current/); assert.match(h.text(), /Study Work[^\n]*open\s+Learning off/);
 	assert.doesNotMatch(h.text(), /plan·work|plan·lesson|Lessons|Profile|Model drives|You drive|\bpaused\b/);
 	e.search("Sketch beta"); assert.match(h.text(), /Sketch beta[^\n]*Learning[^\n]*Plan: Shimmer plugin/); assert.doesNotMatch(h.text(), /Guided walkthrough|Help level/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -125,7 +125,7 @@ test("Plan details list linked Work once and create another without consuming or
 	assert.match(h.text(), /all 2 accepted/); assert.match(h.text(), /Linked work\s+3/); assert.match(h.text(), /Sketch alpha/); assert.match(h.text(), /Sketch beta/); assert.match(h.text(), /Finished work/);
 	const before = new Set(Object.keys(h.snapshot().works)); await h.pick("Start work");
 	assert.match(h.text(), /New work · Profile/); assert.doesNotMatch(h.text(), /Work name|Continue to profile|Suggested/);
-	await h.pick("Continue to start"); await h.pick("Keep current session"); await h.turn();
+	await h.pick("Continue to start"); await h.pick("Create Work"); await h.turn();
 	const gamma = Object.values(h.snapshot().works).find((work) => !before.has(work.id))!; assert.equal(gamma.title, plan.title);
 	assert.ok(gamma); assert.equal(gamma.planId, h.planId); assert.equal(h.plan().title, "Shimmer plugin"); assert.deepEqual(h.plan().tasks, plan.tasks);
 	assert.equal(e.entry(h.planId).linkedCount, 4); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);

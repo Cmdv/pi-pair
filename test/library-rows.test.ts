@@ -37,7 +37,7 @@ for (const appearance of ["dark", "light"] as const) test(`list rows alternate q
 	assert.ok(!render(false, true).includes(colours.focus), "inactive focus must not look selected");
 });
 
-test("Work metadata starts in fixed columns despite short, wide and truncated titles or an empty session badge", () => {
+test("Work metadata starts in fixed columns despite short, wide and truncated titles or an empty current-item badge", () => {
 	const c = context(), rows = [
 		item("current", { title: "Tiny", learning: true, planId: "plan", planTitle: "Shared plan" }),
 		item("other", { title: "界界 a much longer title that must truncate predictably", status: "finished", hasPath: true, planId: "plan", planTitle: "Shared plan" }),
@@ -46,7 +46,7 @@ test("Work metadata starts in fixed columns despite short, wide and truncated ti
 	assert.equal(column(rows[0], "Learning"), column(rows[1], "Learning off"));
 	assert.equal(column(rows[0], "Plan: Shared plan"), column(rows[1], "Plan: Shared plan"));
 	assert.equal(column(rows[0], "today"), column(rows[1], "today"));
-	assert.match(stripTerminalSequences(rows[0]), /This session/);
+	assert.match(stripTerminalSequences(rows[0]), /Current/);
 	for (const row of rows) { assert.equal(visibleWidth(row), 130); assert.doesNotMatch(stripTerminalSequences(row), /WORK|pi-pair/); }
 });
 
@@ -57,7 +57,7 @@ test("responsive collection rows fit every width and retain identity badges befo
 		const row = itemRow(c, entry, width, 0, { index: width % 2, showKind: false, showProject: entry === foreign });
 		assert.equal(visibleWidth(row), width, `row overflow at ${width}`);
 		if (entry === foreign) assert.doesNotMatch(stripTerminalSequences(row), /Read only/);
-		else if (width >= 30) assert.match(stripTerminalSequences(row), /This session/);
+		else if (width >= 30) assert.match(stripTerminalSequences(row), /Current/);
 		if (width >= 38 && entry === foreign) assert.match(stripTerminalSequences(row), /alpha/);
 	}
 });

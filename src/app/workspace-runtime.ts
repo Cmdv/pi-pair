@@ -36,7 +36,7 @@ export class WorkspaceRuntime {
 	register(binding: RequestBinding, controller: AbortController, open: () => boolean) { const request = { binding, controller, open }; this.live.add(request); return () => this.live.delete(request); }
 	validate(binding: RequestBinding, controller?: AbortController, settlement = false, state?: Workspace) {
 		this.store.directory.verify();
-		if (binding.canonicalRoot !== this.store.root || binding.sessionId !== this.sessionId || binding.generation !== this.generation()) throw new Error("The owning session/generation changed; make a fresh request.");
+		if (binding.canonicalRoot !== this.store.root || binding.sessionId !== this.sessionId || binding.generation !== this.generation()) throw new Error("The owning item changed; make a fresh request.");
 		if (!settlement && (!this.active() || controller?.signal.aborted)) throw new Error("This request is stopped or cancelled; make a fresh request.");
 		if (state) checkBinding(state, binding);
 		else {

@@ -1,4 +1,4 @@
-/** Browsing is presentation; only an explicit choice may adopt an item or replace Pi. */
+/** Browsing is passive; only a conflicting start asks where to run. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { workRecord } from "../src/app/workspace.ts";
@@ -159,5 +159,64 @@ test("a Work route whose selected context already changed refuses input rather t
 	await h.say("Do not follow the newer task");
 	assert.match(h.text(), /selected task changed/); assert.equal(h.state.seen.length, 0);
 	assert.equal(owner(h), h.workId); assert.equal(h.state.editorText, "Do not follow the newer task");
+	assert.deepEqual(h.errors, []);
+});
+
+for (const kind of ["work", "plan"] as const) test(`a free current conversation starts ${kind} silently and continuing it never asks`, async (t) => {
+	const h = await harness(t, { place: kind }), id = kind === "work" ? h.workId : h.planId;
+	await h.say("Save an older conversation");
+	await h.runtime.newSession(); const current = h.session;
+	await h.command(`/pair:start ${id}`);
+	assert.equal(owner(h), undefined); assert.equal(h.state.contracts.length, 1);
+	await h.say("Start here without asking");
+	assert.equal(h.session, current); assert.equal(owner(h), id);
+	assert.doesNotMatch(h.text(), /Which Pi session|Resume previous session/);
+	assert.equal(messages(h, "Start here without asking").length, 1);
+	await h.say("Continue the same item");
+	assert.equal(h.session, current); assert.equal(messages(h, "Continue the same item").length, 1);
+	await h.command("/pair:stop"); await h.command(`/pair:start ${id}`);
+	await h.say("Continue after reopening Pair");
+	assert.equal(h.session, current); assert.equal(owner(h), id);
+	assert.doesNotMatch(h.text(), /Which Pi session/); assert.deepEqual(h.errors, []);
+});
+
+test("a later conflicting restart asks again, while browsing and Options never do", async (t) => {
+	const e = await navigation(t), { h } = e, current = h.session;
+	await h.command(`/pair:start ${e.beta}`); await h.pick("Manage Work");
+	assert.doesNotMatch(h.text(), /Which Pi session/); h.key(KEY.esc);
+	await h.command("/pair:options"); assert.doesNotMatch(h.text(), /Pi session|\bsession\b/i); h.key(KEY.esc);
+	await h.say("Start beta here");
+	assert.match(h.text(), /Which Pi session/); assert.match(h.text(), /Sketch alpha is open/);
+	assert.match(h.text(), /leaves Sketch alpha saved/); await h.turn();
+	assert.doesNotMatch(h.text(), /Resume previous session|No other resumable/);
+	await h.pick("Keep current session"); assert.equal(owner(h), e.beta);
+	await h.say("Continue beta"); assert.doesNotMatch(h.text(), /Which Pi session/);
+	await h.command(`/pair:start ${h.workId}`); await h.say("Return to alpha");
+	assert.match(h.text(), /Which Pi session/); await h.pick("Keep current session");
+	await h.command(`/pair:start ${e.beta}`); await h.say("Restart beta with a fresh choice");
+	assert.match(h.text(), /Which Pi session/); assert.equal(owner(h), h.workId);
+	h.state.editorText = "A newer unsent draft"; await h.pick("Cancel");
+	assert.equal(h.state.editorText, "A newer unsent draft");
+	assert.equal(messages(h, "Restart beta with a fresh choice").length, 0);
+	assert.equal(h.session, current); assert.deepEqual(h.errors, []);
+});
+
+for (const occupied of [false, true]) test(`new Plan uses the shared conflict-only chooser: occupied=${occupied}`, async (t) => {
+	const h = await harness(t, { seed: occupied }); const current = h.session;
+	const before = Object.keys(h.snapshot()?.plans ?? {}).length;
+	h.state.editorText = "Keep my native draft"; h.key("h"); await h.pick("New plan");
+	h.key("Fresh destination"); h.key(KEY.enter); h.key("Outline this goal"); h.key(KEY.enter); await h.turn();
+	if (occupied) {
+		assert.match(h.text(), /Which Pi session/); assert.match(h.text(), /Start Fresh destination here/);
+		assert.equal(Object.keys(h.snapshot().plans).length, before); assert.equal(h.state.contracts.length, 0);
+		assert.doesNotMatch(h.text(), /Resume previous session/);
+		await h.pick("Cancel"); assert.equal(Object.keys(h.snapshot().plans).length, before);
+		assert.equal(h.state.editorText, "Keep my native draft");
+	} else {
+		assert.doesNotMatch(h.text(), /Which Pi session/);
+		assert.equal(Object.keys(h.snapshot().plans).length, before + 1);
+		assert.equal(h.state.contracts.length, 1); assert.equal(h.session, current);
+		await h.say("Continue this Plan"); assert.doesNotMatch(h.text(), /Which Pi session/);
+	}
 	assert.deepEqual(h.errors, []);
 });

@@ -14,7 +14,7 @@ import { moveRows } from "../../shell/navigation.ts";
 import { modalBox, viewportKey } from "../../components/modal-frame.ts";
 import { fieldKey, inputField } from "../../components/text-input.ts";
 import type { Ctx, Rect, State } from "../../shell/state.ts";
-type Step = "details" | "profile" | "goal" | "memory" | "session";
+type Step = "details" | "profile" | "goal" | "memory" | "start";
 export type GoalDraft = Omit<Goal, "text"> & { input: Editor };
 export const goalDraft = ({ text, ...goal }: Goal, input: Editor): GoalDraft => { input.setText(text); return { ...goal, input }; };
 export type WorkDraft = { title: string; intent: string; profile: Profile; learningGoals: Goal[] };
@@ -23,7 +23,7 @@ export type WorkSetup = {
 	goals: GoalDraft[]; error: string; committed: boolean; rowSel?: Record<string, string>; controls: { label: string; act: () => unknown; input?: Editor; changed?: () => void }[]; rects: Rect[];
 	validate: (name: string, plan?: Entry) => void; selectPlan: (plan: Entry) => void;
 	readMemory: () => MemorySnapshot; memory?: MemorySnapshot; enableMemory?: MemorySnapshot; newInput: () => Editor;
-	done: (draft: WorkDraft, plan?: Entry, enableMemory?: MemorySnapshot, session?: "current" | "new") => void | Promise<void>; cancel: () => void;
+	done: (draft: WorkDraft, plan?: Entry, enableMemory?: MemorySnapshot) => void | Promise<void>; cancel: () => void;
 };
 export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m.error = ""; s.modalSel = 0; s.scroll.modal = 0; delete s.scroll.modalChoice; }
 export function setupCard(c: Ctx, width: number): Sheet {
@@ -54,15 +54,15 @@ export function setupCard(c: Ctx, width: number): Sheet {
 		if (!m.mode) throw new Error("Choose with or without a plan."); if (m.mode === "plan" && !m.plan) throw new Error("Choose a plan.");
 		m.validate(name, m.mode === "plan" ? m.plan : undefined); return name;
 	};
-	const sessionStep = (enableMemory?: MemorySnapshot) => { m.enableMemory = enableMemory; setupStep(s, m, "session"); };
+	const startStep = (enableMemory?: MemorySnapshot) => { m.enableMemory = enableMemory; setupStep(s, m, "start"); };
 	const beforeStart = () => setupStep(s, m, m.mode === "none" ? "goal" : "profile");
 	const continueStart = () => {
 		if (m.profile.learning.enabled) { m.memory = m.readMemory(); if (!m.memory.enabled) { setupStep(s, m, "memory"); return; } }
-		sessionStep();
+		startStep();
 	};
-	const commit = async (session?: "current" | "new") => {
+	const commit = async () => {
 		if (m.committed) return; const title = validate(); m.committed = true;
-		try { await m.done({ title, intent: m.intent.getExpandedText().trim(), profile: structuredClone(m.profile), learningGoals: m.goals.filter((goal) => goal.input.getExpandedText().trim()).map(({ input, ...goal }) => ({ ...goal, text: input.getExpandedText().trim() })) }, m.mode === "plan" ? m.plan : undefined, m.enableMemory, session); }
+		try { await m.done({ title, intent: m.intent.getExpandedText().trim(), profile: structuredClone(m.profile), learningGoals: m.goals.filter((goal) => goal.input.getExpandedText().trim()).map(({ input, ...goal }) => ({ ...goal, text: input.getExpandedText().trim() })) }, m.mode === "plan" ? m.plan : undefined, m.enableMemory); }
 		catch (error) { m.committed = false; throw error; }
 	};
 	if (m.editing) { lines("This Work only. Edit intent, goals and profile; saving invalidates old requests, not saved evidence."); body.add([""]); }
@@ -90,12 +90,12 @@ export function setupCard(c: Ctx, width: number): Sheet {
 		lines("Memory is user-wide, across projects. Learning can recall relevant reviewed observations; every new observation still needs your review before saving. No observations are saved automatically.");
 		lines(`Database: ${m.memory!.database}`, "dim"); body.add([""]);
 		lines("Either choice continues to Start. Keeping memory off does not limit local learning."); body.add([""]);
-		actions(["Keep memory off", () => sessionStep()], ["Enable memory", () => sessionStep(m.memory)]);
+		actions(["Keep memory off", () => startStep()], ["Enable memory", () => startStep(m.memory)]);
 		actions([m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
-	} else if (m.step === "session") {
-		lines(`Create ${m.name.getExpandedText().trim()} in the current Pi session or a new Pi session?`, "text"); body.add([""]);
-		lines(m.profile.learning.enabled ? "Your choice creates the Work and starts read-only learning setup automatically. Pair may ask questions, then proposes learning choices for you to accept. No task or implementation starts." : "Your choice creates and opens the Work. Nothing is sent to the model until you write a prompt or start a task."); body.add([""]);
-		actions(["Keep current session", () => commit("current")], ["Start new session", () => commit("new")], [m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
+	} else if (m.step === "start") {
+		lines(`Create ${m.name.getExpandedText().trim()}?`, "text"); body.add([""]);
+		lines(m.profile.learning.enabled ? "Creating the Work starts read-only learning setup automatically. Pair may ask questions, then proposes learning choices for you to accept. No task or implementation starts." : "Creating the Work opens it for browsing. Nothing is sent to the model until you write a prompt or start a task."); body.add([""]);
+		actions(["Create Work", () => commit()], [m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
 	} else {
 		if (m.editing) { lines(m.name.getExpandedText().trim(), "text"); if (m.plan) lines(`Plan: ${m.plan.title}`); }
 		if (m.editing && m.intent.getExpandedText().trim()) lines(`Intent: ${m.intent.getExpandedText().trim()}`); body.add([""]);
@@ -123,7 +123,7 @@ export function setupCard(c: Ctx, width: number): Sheet {
 	}
 	// Creating: "New work · Profile" with what it is for on the right (its name and Plan), as in the mockups.
 	const about = m.step === "profile" && !m.editing ? [...new Set([m.name.getExpandedText().trim(), m.plan?.title ?? ""].filter(Boolean))].join(" · ") : "";
-	const title = ` ${p.bold(p.fg("pageHeading", m.step === "details" ? "New work" : m.editing ? "Work options" : m.step === "memory" ? "New work · Learning memory" : m.step === "session" ? "New work · Start" : m.step === "goal" ? "New work · Goal" : "New work · Profile"))} `;
+	const title = ` ${p.bold(p.fg("pageHeading", m.step === "details" ? "New work" : m.editing ? "Work options" : m.step === "memory" ? "New work · Learning memory" : m.step === "start" ? "New work · Start" : m.step === "goal" ? "New work · Goal" : "New work · Profile"))} `;
 	const heading = about ? `${title}${p.fg("muted", truncateToWidth(safeText(about), Math.max(1, width - W(title) - 31), "…"))} ` : title;
 	const sheet = modalBox(p, body, width, { title: heading, right: dialogHint(c) });
 	m.rects = sheet.rects; s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1)); return sheet;

@@ -236,7 +236,7 @@ export class Permissions {
           proposal = await propose(ctx.cwd, event.toolName as "edit" | "write", input, signal);
           if (pathFlavorForPlatform(process.platform).fold(proposal.target) !== analysis.target) throw new Error("The file's location changed while preparing permission. Ask again.");
         }
-        const request: PermissionRequest = { tool: event.toolName, what: String(input.command ?? input.path ?? event.toolName), home: run ? `${run.home.label}${run.scope.task && !run.home.key.startsWith("task:") ? ` · Task ${run.scope.task}` : ""}` : "Pi · this session", task: !!run?.scope.task,
+        const request: PermissionRequest = { tool: event.toolName, what: String(input.command ?? input.path ?? event.toolName), home: run ? `${run.home.label}${run.scope.task && !run.home.key.startsWith("task:") ? ` · Task ${run.scope.task}` : ""}` : "Pi", task: !!run?.scope.task,
           why: this.why(ctx), input, checks: analysis.checks, parts: analysis.parts, proposal, trusted: ctx.isProjectTrusted(), count: () => this.waiting.length,
           destinations: { global: config.path("global"), project: config.path("project") }, issues: config.issues, options: config.merged };
         let deniedReason: string | undefined;
@@ -283,7 +283,7 @@ export class Permissions {
             signal.throwIfAborted();
             this.record(request, answer.kind === "timeout" ? "timed out (no decision)" : deniedReason?.trim() ? `no: ${deniedReason.trim()}` : "no");
           } else if (answer.kind === "scope") {
-            this.addGrants(ctx, run, analysis, answer.both); this.record(request, `yes for this ${run?.scope.task ? "task" : "session"}${answer.both ? " · read + write" : ""}`);
+            this.addGrants(ctx, run, analysis, answer.both); this.record(request, `${run?.scope.task ? "yes for this task" : "yes until Pi closes"}${answer.both ? " · read + write" : ""}`);
           } else if (answer.kind === "always") {
             const check = analysis.checks.find((check) => check.result.state === "ask");
             if (!check) throw new Error("No permission rule is waiting to be saved.");

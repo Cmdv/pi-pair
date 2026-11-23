@@ -59,8 +59,9 @@ test("Next stays to the right of the card rail when a narrow page shows only the
 for (const width of [80, 130]) test(`footer focuses embedded modal choices; clicking one answers directly (${width} columns)`, async (t) => {
 	const e = await learning(t, { linked: false }), { h } = e; await prepare(e);
 	if (width === 80) {
-		// A cold-session preview must activate before an embedded answer can save.
-		await h.runtime.newSession(); await h.command(`/pair:start ${e.id}`); h.key(KEY.focus); h.key("l"); e.answer();
+		// A conflicting owner must be confirmed before an embedded answer can save.
+		const other = (await h.edit((storage) => storage.createWork({ title: "Another owner" }))).value;
+		await h.command(`/pair:start --session ${JSON.stringify({ id: other.id })}`); await h.command(`/pair:start ${e.id}`); h.key(KEY.focus); h.key("l"); e.answer();
 		const before = structuredClone(e.path()); h.click(e.step().check!.options[0].text);
 		assert.match(h.text(), /Which Pi session/); assert.deepEqual(e.path(), before);
 		await h.pick("Cancel"); h.key(KEY.focus); assert.deepEqual(e.path(), before);

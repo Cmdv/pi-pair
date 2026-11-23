@@ -93,7 +93,7 @@ export function reviewNavigator(options: Options) {
 	}
 	const model = {
 		kind: "review" as const, title: options.scope ? `Review changes · ${options.scope}` : "Review changes", files, reviewed, comparisons,
-		scope: `${options.scope ?? "This session"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`, valid: options.current,
+		scope: `${options.scope ?? "Current conversation"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`, valid: options.current,
 		notice: notice(), missing: options.missing ?? new Set<string>(), handbacks: options.handbacks, handback: options.handback,
 		selected: files.length ? 0 : -1, top: 0, rows: 1, detailTop: 0, detailEnd: 0, detailRows: 1,
 		query: "", typing: false, unreviewed: false, pane: "files" as "files" | "details",
@@ -120,7 +120,7 @@ export function reviewNavigator(options: Options) {
 			const visible = model.visible();
 			if (!visible.includes(model.selected)) model.selected = visible[0] ?? -1;
 			model.title = options.scope ? `Review changes · ${options.scope}` : "Review changes";
-			model.scope = `${options.scope ?? "This session"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`;
+			model.scope = `${options.scope ?? "Current conversation"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`;
 			model.notice = notice(); model.missing = options.missing ?? new Set<string>();
 		},
 		visible() {

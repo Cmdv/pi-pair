@@ -474,7 +474,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const subject = run.scope.subject, file = shell.file(ctx.cwd, subject);
 			const requireDraftPlan = () => {
 				const entry = store.entryOf(ctx.cwd, subject);
-				if (entry?.kind !== "plan" || !entry.open) throw new Error("Open this Plan as the owning session and reopen it before editing definitions.");
+				if (entry?.kind !== "plan" || !entry.open) throw new Error("Start this Plan and reopen it before editing definitions.");
 			};
 			requireDraftPlan();
 			if (params.kind !== "task" && params.impact !== undefined) throw new Error("Impact is only for a proposed change to another task.");

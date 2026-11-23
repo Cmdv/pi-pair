@@ -57,7 +57,7 @@ export function presentWork(c: Ctx): Ctx {
 			if (property in values) return values[property];
 			throw new Error(`Unavailable in a saved Work view: ${String(property)}`);
 		},
-		set() { throw new Error("A saved Work view cannot change the active session."); },
+		set() { throw new Error("A saved Work view cannot change the current item."); },
 	}) as Shell;
 	return { ...c, shell };
 }

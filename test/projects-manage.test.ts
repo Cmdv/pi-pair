@@ -26,7 +26,7 @@ test("editing a missing old location preserves the saved identity and data; dele
 	try {
 		await f.a.createPlan({ title: "Unrelated", goal: "Keep this" });
 		const work = (await f.b.createWork({ title: "Moved Work" })).value;
-		await assert.rejects(editProjectLocation(f.here, f.catalog().find((item) => item.id === f.here.projectId)!, f.moved), /current session/);
+		await assert.rejects(editProjectLocation(f.here, f.catalog().find((item) => item.id === f.here.projectId)!, f.moved), /current project/);
 		await f.b.release();
 		const old = f.catalog().find((item) => item.id === f.there.projectId)!;
 		rmSync(f.old, { recursive: true });
@@ -63,7 +63,7 @@ test("Choose/Manage tabs share a project list; the standalone switch action is g
 	h.click("Manage"); assert.doesNotMatch(h.text(), /All projects/);
 	h.click("○ Choose"); assert.match(h.text(), /All projects/);
 	h.key(KEY.right); assert.match(h.text(), /Manage/); assert.doesNotMatch(h.text(), /All projects/);
-	h.key(KEY.enter); assert.match(h.text(), /current session's project/);
+	h.key(KEY.enter); assert.match(h.text(), /current project/);
 	h.key(KEY.esc); h.click("Choose project"); h.key(KEY.right); h.key(KEY.left);
 	assert.match(h.text(), /All projects/); h.key(KEY.esc);
 	assert.deepEqual(h.errors, []);

@@ -16,10 +16,11 @@ for (const existing of [false, true]) test(`a modal cannot turn an unowned Work 
 	const work = (await h.edit((storage) => storage.createWork({ title: "Modal destination", intent: "Save this Work's replies" }))).value;
 	await h.command(`/pair:start ${work.id}`); await h.command("/pair:options"); assert.match(h.text(), /Options/);
 	await h.say("A prompt from the displayed Work", [{ type: "text", text: "MODAL_BOUND_REPLY" }]);
-	assert.match(h.text(), /Which Pi session/);
-	assert.equal(h.state.contracts.length, 0, "no ordinary Talk turn can escape the activation prompt");
-	assert.equal(owner(h), existing ? h.workId : undefined);
-	await h.pick("Keep current session");
+	if (existing) {
+		assert.match(h.text(), /Which Pi session/);
+		assert.equal(h.state.contracts.length, 0, "no ordinary Talk turn can escape the conflict prompt");
+		assert.equal(owner(h), h.workId); await h.pick("Keep current session");
+	} else { assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 1); }
 	assert.equal(owner(h), work.id);
 	assert.match(h.text(), /MODAL_BOUND_REPLY/);
 	assert.ok(h.snapshot().works[work.id].history.some((entry) => entry.text === "MODAL_BOUND_REPLY"));

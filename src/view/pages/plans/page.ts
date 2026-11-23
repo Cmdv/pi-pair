@@ -27,13 +27,13 @@ function approvalProgress(c: Ctx, plan: Plan, w: number): string[] {
 function planNotice(c: Ctx): string[] {
 	const item = subjectOf(c)!, preview = !ownsView(c);
 	const lifecycle = [!item.open ? "Plan closed" : "", item.used ? "Plan in use" : ""].filter(Boolean).join(" · ");
-	const destination = preview ? !item.open ? "Submitting a prompt asks you to choose a Pi session, then opens Pi."
-		: "Submitting a Plan prompt asks you to choose a Pi session before discussion."
+	const destination = preview ? !item.open ? "Submit a prompt to discuss this Plan in Pi."
+		: "Submit a prompt to start discussing this Plan."
 		: !item.open ? "Prompts open Pi, not Plan drafting." : "";
 	const limits = !item.open ? "Reopen before editing; Add task can reopen only this Plan after confirmation."
 		: item.used ? "Task revisions and draft additions are shared immediately with linked Works; new tasks need Accept before Work can start them."
 		: preview ? "Browsing alone does not edit this Plan." : "";
-	const notice = [preview ? "Preview · Pi session unchanged" : "", lifecycle, destination, limits].filter(Boolean).join(" · ");
+	const notice = [preview ? "Preview · current item unchanged" : "", lifecycle, destination, limits].filter(Boolean).join(" · ");
 	return notice ? wrap(c.p.fg("dim", notice), c.w - 2).map((line) => ` ${line}`) : [];
 }
 /** A live, pre-task decision stays actionable even when the Plan conversation is folded. */
@@ -120,7 +120,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		if (before && !plan.tasks.some((task) => task.id === before)) throw new Error("The chosen insertion point is no longer in this Plan.");
 		const originBinding = shell.runtime(ctx.cwd).capture({ owner: owner.kind === "work" ? { kind: "work", workId: owner.id } : { kind: "plan", planId: owner.id }, operation: "progress" });
 		nav.type(before ? `Add before task ${before}` : "Add task", (text) => {
-			if (origin !== shell.subject || generation !== shell.generation) throw new Error("The originating session changed while preparing additions. Make a fresh explicit request.");
+			if (origin !== shell.subject || generation !== shell.generation) throw new Error("The current item changed while preparing additions. Make a fresh explicit request.");
 			shell.runtime(ctx.cwd).validate(originBinding);
 			shell.dispatch(ctx, `Add only the requested tasks as drafts for later clarification and Accept. Place the batch ${before ? `before task ${before}` : "at the end"} using pair_add_tasks${before ? ` with before: "${before}"` : " without before"}. Preserve existing Plan and Work state:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "append", appendRevision: plan.revision, appendBefore: before ?? "" }, `Add task · ${text}`);
 		});
@@ -139,7 +139,7 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 		const detail = [entry.title, ...(linked.length ? ["Linked Works stay unchanged:", ...linked.map((work) => `- ${work.title}`),
 			`${plan.closed ? "Reopen the Plan to edit its guide again." : "Finish the Plan to put its guide away."} Each Work keeps its completed tasks and learning evidence and can carry on.`] : [])].join("\n");
 		nav.modal(manageMenu("Plan", detail, own, busy, !!plan.closed, false, (action) => {
-			if (ctx.cwd !== cwd || shell.generation !== generation || shell.subject !== sessionItem || subjectOf(c)?.id !== entry.id) throw new Error("Session or displayed Plan changed. Open Manage Plan again.");
+			if (ctx.cwd !== cwd || shell.generation !== generation || shell.subject !== sessionItem || subjectOf(c)?.id !== entry.id) throw new Error("The current item or displayed Plan changed. Open Manage Plan again.");
 			shell.requireIdle(ctx);
 			if (action === "Leave" || action === "Delete") return nav.work(action === "Leave" ? action : "Delete plan");
 			return shell.runtime(cwd).closePlan(token, action === "Finish", impact);
@@ -181,7 +181,7 @@ function savedPlanConversation(c: Ctx, planId: string): Ctx {
 			if (property in values) return values[property];
 			throw new Error(`Unavailable in a saved Plan conversation: ${String(property)}`);
 		},
-		set() { throw new Error("A saved Plan conversation cannot change the active session."); },
+		set() { throw new Error("A saved Plan conversation cannot change the current item."); },
 	});
 	return { ...c, shell };
 }

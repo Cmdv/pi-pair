@@ -54,7 +54,7 @@ export type PairView = ReturnType<typeof createView>;
 /** Plain intent can cross Pi's runtime replacement; no callbacks or captured request grants. */
 type LearningSelection = { task?: string; step: string; card?: string; pathRevision: number };
 type WorkCardSelection = { group: string; card: string; revision: number };
-type Interaction = { id: string; resume?: string; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; text?: string; revision?: number }; input?: Pick<InputEvent, "text" | "images"> };
+type Interaction = { id: string; resume?: string; created?: true; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; text?: string; revision?: number }; input?: Pick<InputEvent, "text" | "images"> };
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
 const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, listing: {}, unread: new Set(), replyHomes: new Map(), legend: [] });
@@ -211,7 +211,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const previewPlan = displayed?.kind === "plan" && (s.place === "plan" || s.place === "task") && !ownsView(c());
 		const destination = previewPlan ? displayed.open ? at.task ? `Plan task ${at.task.id}` : `Plan · ${displayed.title}` : "Pi (closed Plan)"
 			: target.card && at.card ? `${at.card.label}` : target.key !== "talk" && at.task ? `Task ${at.task.id}` : target.place === "learn" ? "Learning" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
-		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : previewPlan ? "Choose session for" : (target.card ? busy || shell.queue.length ? "Queue a question about" : "Ask about" : `${busy || shell.queue.length ? "Queue" : "Send"} to`);
+		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : previewPlan ? "Start discussing" : (target.card ? busy || shell.queue.length ? "Queue a question about" : "Ask about" : `${busy || shell.queue.length ? "Queue" : "Send"} to`);
 		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : workStatus(c());
 		return { label, destination: command ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, hint: s.prompt || !s.modal && !filterOf(s).typing };
 	}
@@ -264,7 +264,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		name.setText(saved?.title ?? linkedPlan?.title.slice(0, store.MAX_WORK_TITLE).replace(/[\uD800-\uDBFF]$/, "") ?? ""); intent.setText(saved?.intent ?? "");
 		const plans = store.entries(cwd).filter((item) => item.kind === "plan" && item.open && workable(store.loadPlan(cwd, item.id)));
 		const revisions = new Map([...plans, ...(initialPlan ? [initialPlan] : [])].map((plan) => [plan.id, store.planRecord(cwd, plan.id).revision]));
-		const currentSession = () => { if (ctx!.cwd !== cwd || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The session changed. Reopen setup in the current session."); };
+		const currentSession = () => { if (ctx!.cwd !== cwd || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The current item changed. Reopen setup."); };
 		const modal: WorkSetup = { kind: "work-setup", step: saved || linkedPlan ? "profile" : "details", editing: !!saved, fromPlan: !!linkedPlan, name, intent,
 			mode: initialPlan ? "plan" : saved ? "none" : undefined, plan: initialPlan, plans,
 			profile: structuredClone(saved?.profile ?? defaultProfile()), goals: (saved?.learningGoals ?? []).map((goal) => goalDraft(goal, newInput())), newInput,
@@ -280,7 +280,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			},
 			selectPlan(plan) { revisions.set(plan.id, store.planRecord(cwd, plan.id).revision); },
 			readMemory() { currentSession(); return memory.snapshot(); },
-			async done(draft, plan, enableMemory, session) {
+			async done(draft, plan, enableMemory) {
 				if (saved) {
 					await shell.runtime(cwd).controlWork({ workId: saved.id, revision: saved.revision }, { title: draft.title, intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals }, currentSession);
 					if (shell.generation !== generation) return;
@@ -290,16 +290,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (enableMemory) await memory.setEnabled(enableMemory, true, () => { idle(); return s.modal === modal; });
 				const created = await createWork(cwd, draft.title, { intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals, ...(plan ? { plan: { planId: plan.id, revision: revisions.get(plan.id)! } } : {}) }, idle);
 				if (shell.generation !== generation) {
-					ctx?.ui.notify(savedWorkError(created, new Error("The session changed after saving the Work.")).message, "warning"); return;
+					ctx?.ui.notify(savedWorkError(created, new Error("The current item changed after saving the Work.")).message, "warning"); return;
 				}
 				try {
 					close(); pick(created); // A cancelled or failed activation leaves the saved Work available to open later.
-					if (session === "new") {
-						pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: created.id, created: true })}`, { expandPromptTemplates: true });
-						return;
-					}
-					await shell.retarget(ctx!, created.id);
-					await startCreatedWork(created);
+					if (draft.profile.learning.enabled) openItem(created, { created: true });
+					else if (!shell.subject) { await shell.retarget(ctx!, created.id); await startCreatedWork(created); }
+					else ready(true); // Saving a draft does not take another item's execution ownership.
 				} catch (error) { failed(savedWorkError(created, error)); }
 			},
 			cancel() { close(); toPrompt(before.prompt); },
@@ -326,7 +323,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!plan || plan.closed) return;
 		const impact = planImpact(state!, plan.id), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
 		askModal({ kind: "choice", title: "Finish the Plan?", text: `Finish “${plan.title}” without finishing its Works. The Plan's tasks stay saved. Each Work keeps its completed tasks and learning evidence and can carry on.\nLinked Works stay unchanged:\n${linked.map((work) => `- ${work.title}`).join("\n") || "None."}`, options: [["Cancel", () => {}], ["Finish", async () => {
-			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("Session or displayed Plan changed during confirmation; ask again.");
+			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("The current item or displayed Plan changed during confirmation; ask again.");
 			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
 		}]] });
 	}
@@ -341,7 +338,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const finishSelected = () => {
 			const chosen = linked.filter((work) => selected.has(work.id)), open = warnings();
 			const apply = async () => {
-				if (ctx!.cwd !== cwd || shell.generation !== generation || subjectOf(c())?.id !== workId || foreignWork(c())) throw new Error("Session or displayed Work changed; review a fresh choice.");
+				if (ctx!.cwd !== cwd || shell.generation !== generation || subjectOf(c())?.id !== workId || foreignWork(c())) throw new Error("The current item or displayed Work changed; review a fresh choice.");
 				shell.requireIdle(ctx!);
 				await shell.runtime(cwd).closeLinked({ planId: plan.id, revision: plan.revision }, chosen.map((work) => ({ workId: work.id, revision: work.revision })), closePlan, impact);
 			};
@@ -379,7 +376,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
 			text: item.kind === "plan" ? "Delete this Plan and its Pair conversation. A Plan with linked Works can't be deleted. Source files, Pi conversations and global learning memory are kept. This cannot be undone." : "Delete this Work and all of its Pair-owned data: cards, conversation history, task progress, learning paths, learning evidence and saved change snapshots. The Plan and other Works are not changed. Source files, Pi conversations and global learning memory are kept. This cannot be undone.",
 			options: [["Delete", async () => {
-				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The session changed. Choose the item again before deleting it.");
+				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The current item changed. Choose it again before deleting it.");
 				idle();
 				if (!store.entryOf(cwd, item.id)) throw new Error("This item is no longer here.");
 				const runtime = shell.runtime(cwd);
@@ -483,6 +480,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (item.kind === "work" && request.contextId && store.workRecord(ctx!.cwd, item.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
 		if (request.workCard && (item.kind !== "work" || request.place !== "work" || store.workRecord(ctx!.cwd, item.id).revision !== request.workCard.revision)) throw new Error("The Work card changed. Choose it again.");
 		if (request.action?.label === "Edit learning" && (item.kind !== "work" || request.action.revision !== store.workRecord(ctx!.cwd, item.id).revision)) throw new Error("The Work changed; choose Edit learning again.");
+		if (request.created) {
+			try { return await startCreatedWork(item); } catch (error) { throw savedWorkError(item, error); }
+		}
 		if (item.kind === "work" && request.task) await shell.selectTask(ctx!, request.task);
 		s.browseTask = undefined; startItem(item);
 		if (item.kind === "work") {
@@ -542,7 +542,32 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			});
 		}
 	}
-	function openItem(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action" | "retryRevision"> = {}) {
+	/** The only destination chooser: free/current ownership needs no confirmation. */
+	function choosePiSession(item: { title: string; id?: string; kind?: "work" | "plan" }, confirm: (choice: "current" | "new" | "previous", previous?: SessionReference) => void, cancel: () => void) {
+		const current = ctx!, state = s, generation = shell.generation, owner = shell.subject;
+		if (!owner || owner === item.id) { confirm("current"); return; }
+		const discovery = new AbortController();
+		let chosen = false, previous: SessionReference | undefined;
+		const select = (choice: "current" | "new" | "previous") => {
+			if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The current item changed. Start again.");
+			chosen = true; confirm(choice, previous);
+		};
+		const open = store.entryOf(current.cwd, owner)?.title ?? "Another item";
+		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Which Pi session?",
+			text: `${open} is open in this Pi session. Start ${item.title} here, or in a new Pi session?\nUsing current keeps the conversation and leaves ${open} saved. New keeps its conversation separate.`,
+			options: [["Keep current session", () => select("current")], ["Start new session", () => select("new")], ["Cancel", () => {}]],
+			close: () => { discovery.abort(); queueMicrotask(() => run(() => { if (!chosen) cancel(); })); } };
+		askModal(chooser); toPrompt(false);
+		if (item.id && item.kind) void previousSession(current, { kind: item.kind, id: item.id }, store.lastSession(current.cwd, { kind: item.kind, id: item.id }), discovery.signal).then((session) => {
+			if (!session || ctx !== current || s !== state || s.modal !== chooser || shell.generation !== generation || chosen) return;
+			previous = session;
+			const focused = modalOptions(chooser)[s.modalSel];
+			chooser.options.splice(chooser.options.length - 1, 0, ["Resume previous session", () => select("previous")]);
+			s.modalSel = Math.max(0, modalOptions(chooser).indexOf(focused));
+			redraw();
+		}).catch((error) => { if (!discovery.signal.aborted && ctx === current && s.modal === chooser) failed(error); });
+	}
+	function openItem(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action" | "retryRevision" | "created"> = {}) {
 		if (foreignWork(c())) return openForeignWork(item, intent);
 		const latest = store.entryOf(ctx!.cwd, item.id);
 		if (!latest) throw new Error("This item is no longer here.");
@@ -571,49 +596,31 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		shell.requireIdle(ctx!);
 		const current = ctx!, state = s, generation = shell.generation, owner = shell.subject, draft = intent.input?.text, place = s.place;
-		let chosen = false, acceptedGeneration: number | undefined;
+		let acceptedGeneration: number | undefined;
 		const restoreDraft = () => {
 			if (draft === undefined || ctx !== current || shell.generation !== generation && (shell.generation !== acceptedGeneration || shell.subject !== request.id)) return;
 			if (!current.ui.getEditorText()) current.ui.setEditorText(draft);
 			// Return to the native prompt only if this is still the same view and no other dialog owns focus.
 			if (s === state && s.place === place && subjectOf(c())?.id === request.id && !s.modal && !foreign) s.prompt = true;
 		};
-		let previous: SessionReference | undefined;
-		const confirm = (choice: "current" | "new" | "previous") => {
-			chosen = true;
+		const confirm = (choice: "current" | "new" | "previous", previous?: SessionReference) => {
 			void (async () => {
-				if (ctx !== current || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The session changed during confirmation. Choose the item again.");
+				if (ctx !== current || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The current item changed during confirmation. Choose the item again.");
 				shell.requireIdle(current);
 				const target = store.entryOf(current.cwd, request.id);
 				if (!target) throw new Error("This item is no longer here.");
 				if (request.contextId && store.workRecord(current.cwd, request.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
 				if (choice === "previous") {
-					if (!previous || !await sessionAvailable(current.cwd, previous)) throw new Error("The previous Pi session is no longer available. Choose Current or New instead.");
+					if (!previous || !await sessionAvailable(current.cwd, previous)) throw new Error("The previous conversation is no longer available. Start again and choose Current or New.");
 					pi.sendUserMessage(`/pair:start --resume ${JSON.stringify({ session: previous, interaction: request })}`, { expandPromptTemplates: true }); return;
 				}
-				if (choice === "new") { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: request.id, interaction: request })}`, { expandPromptTemplates: true }); return; }
+				if (choice === "new") { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: request.id, interaction: request, ...(request.created ? { created: true } : {}) })}`, { expandPromptTemplates: true }); return; }
 				await shell.retarget(current, request.id);
 				acceptedGeneration = shell.generation;
 				await activateItem(request);
 			})().catch((error) => { try { restoreDraft(); } finally { failed(error); } }).catch(failed);
 		};
-		const discovery = new AbortController();
-		const planState = latest.kind === "plan" ? store.planRecord(current.cwd, latest.id) : undefined;
-		const promptIntent = planState?.closed ? `Discuss ${store.displayTitle(latest)} in Pi. This Plan is closed; reopen it before editing tasks.`
-			: planState?.usedAt ? `Edit ${store.displayTitle(latest)}. Its task definitions are shared with linked Works; revised tasks need Accept again.`
-			: `Work on ${store.displayTitle(latest)}`;
-		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Which Pi session?", text: `${promptIntent} Choose the current Pi session, a new session, or its previous session when available.\nBrowsing has not changed the current session or sent a request.`,
-			options: [["Keep current session", () => confirm("current")], ["Start new session", () => confirm("new")], ["Resume previous session", () => confirm("previous")], ["Cancel", () => {}]], disabled: ["Resume previous session"],
-			close: () => { discovery.abort(); queueMicrotask(() => run(() => { if (!chosen) restoreDraft(); })); } };
-		askModal(chooser); toPrompt(false);
-		void previousSession(current, { kind: latest.kind, id: latest.id }, store.lastSession(current.cwd, latest), discovery.signal).then((session) => {
-			if (ctx !== current || s !== state || s.modal !== chooser || shell.generation !== generation || chosen) return;
-			previous = session;
-			// Keep option positions stable while discovery finishes (especially Cancel).
-			chooser.disabled = previous ? [] : ["Resume previous session"];
-			chooser.text += previous ? `\nPrevious session last used: ${previous.usedAt}` : "\nNo other resumable session is available for this item.";
-			redraw();
-		}).catch((error) => { if (ctx === current && s.modal === chooser) failed(error); });
+		choosePiSession(latest, confirm, restoreDraft);
 	}
 	/** A foreign Work can be browsed, but interaction first switches the project. */
 	function openForeignWork(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action"> = {}) {
@@ -640,7 +647,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				await switchProject(current, project, mark);
 			})().catch((error) => { try { restore(); } finally { failed(error); } }).catch(failed);
 		};
-		askModal({ kind: "choice", title: "Switch project?", text: `Current: ${current.cwd}\nDestination: ${project.root}\n\nPair and the current Pi session will stop, then Pair will restart there. Your prompt or action will not be carried over; type it or repeat it after switching.`,
+		askModal({ kind: "choice", title: "Switch project?", text: `Current: ${current.cwd}\nDestination: ${project.root}\n\nPair will close here and restart in the destination project. Your prompt or action will not be carried over; type it or repeat it after switching.`,
 			options: [["Switch project", confirm], ["Cancel", () => {}]], close: () => { queueMicrotask(() => run(() => { if (!chosen) restore(); })); } });
 		toPrompt(false);
 	}
@@ -661,7 +668,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function savedWorkError(item: store.Entry, error: unknown) {
 		const reason = error instanceof Error ? error.message : String(error);
-		return new Error(`Work "${item.title}" remains saved (${item.id}) in Work. Its Pi-session activation did not complete. ${reason}`);
+		return new Error(`Work "${item.title}" remains saved (${item.id}) in Work. Opening it did not complete. ${reason}`);
 	}
 	function newPlan() {
 		if (!tui || !ctx) return;
@@ -671,16 +678,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			// Choosing a session is still reversible: do not persist the Plan until confirmation.
 			if (shell.subject && workBusy(c())) throw new Error("Finish or stop the model and queued requests before starting a new plan.");
 			close();
-			let chosen = false;
-			const confirm = (choice: "current" | "new") => {
-				chosen = true;
+			const confirm = (choice: "current" | "new" | "previous") => {
 				void (async () => {
 					let item: store.Entry | undefined;
 					try {
-						if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The session changed during confirmation. Create the Plan again.");
+						if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The current item changed during confirmation. Create the Plan again.");
 						shell.requireIdle(current);
 						item = await createPlan(current.cwd, name, text, "drafting");
-						if (ctx !== current || s !== state || s.place !== place || s.modal || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The view or session changed after saving the Plan.");
+						if (ctx !== current || s !== state || s.place !== place || s.modal || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The view or current item changed after saving the Plan.");
 						if (choice === "new") {
 							pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: item.id, createdPlan: true })}`, { expandPromptTemplates: true });
 						} else {
@@ -694,10 +699,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					}
 				})();
 			};
-			askModal({ kind: "choice", title: "Which Pi session?", text: "Choose where to outline the new Plan. Nothing has been saved or sent yet.",
-				options: [["Keep current session", () => confirm("current")], ["Start new session", () => confirm("new")], ["Cancel", () => {}]],
-				close: () => { queueMicrotask(() => { if (!chosen && ctx === current && s === state && !s.modal) toPrompt(beforePrompt); }); } });
-			toPrompt(false);
+			choosePiSession({ title: name }, confirm, () => { if (ctx === current && s === state && !s.modal) toPrompt(beforePrompt); });
 		} };
 		askModal(form);
 	}
@@ -716,7 +718,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	const { reviews, review, refreshChanges, closeChanges } = createReviewActions(actionHost);
 	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
-		if (shell.subject !== id) throw new Error("You can only leave this session’s current item.");
+		if (shell.subject !== id) throw new Error("You can only leave the current item.");
 		await shell.retarget(ctx!);
 		closeChanges(); s = fresh(); go("home"); sync(ctx!);
 	} });
@@ -833,16 +835,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const context = ctx!, active = store.activeProject(context.cwd), same = project.id === active?.projectId;
 		const back = () => chooseProjects("manage", filter, project.id);
 		const changed = (id: string) => { if (s.projectScope === id) s.projectScope = undefined; if (s.previewProject?.projectId === id) s.previewProject = undefined; redraw(); };
-		askModal({ kind: "choice", title: `Manage ${project.root}`, text: `${project.plans} Plans · ${project.works} Work\n${same ? "This is the current session's project. Open Pair from another project to manage it." : "Editing keeps its saved data and ID. Deleting permanently removes its saved Plans and Work, not source files, native Pi sessions or learning memory."}`,
+		askModal({ kind: "choice", title: `Manage ${project.root}`, text: `${project.plans} Plans · ${project.works} Work\n${same ? "This is the current project. Open Pair from another project to manage it." : "Editing keeps its saved data and ID. Deleting permanently removes its saved Plans and Work, not source files, Pi conversations or learning memory."}`,
 			options: [["Edit location", () => nav.type("New project directory", (path) => {
 				askModal({ kind: "choice", title: "Change project location?", text: `From: ${project.root}\nTo: ${path.trim()}\n\nThe project's saved Plans and Work keep their IDs. No source files are moved.`, options: [["Cancel", back], ["Save location", async () => {
-					if (ctx !== context || !active) throw new Error("The session changed. Choose the project again.");
+					if (ctx !== context || !active) throw new Error("The current project changed. Choose it again.");
 					const result = await editProjectLocation(active, project, path);
 					for (const warning of result.warnings) context.ui.notify(warning, "warning");
 					if (ctx === context) chooseProjects("manage", filter, project.id);
 				}]] });
 			}, project.root)], ["Delete project", () => askModal({ kind: "choice", title: "Delete saved project?", text: `Delete ${project.root} and its ${project.plans} Plans and ${project.works} Work permanently?\n\nThe project directory, source files, native Pi conversations and learning memory are NOT deleted. This cannot be undone.`, options: [["Cancel", back], ["Delete saved project", async () => {
-				if (ctx !== context || !active) throw new Error("The session changed. Choose the project again.");
+				if (ctx !== context || !active) throw new Error("The current project changed. Choose it again.");
 				const result = await deleteSavedProject(active, project);
 				for (const warning of result.warnings) context.ui.notify(warning, "warning");
 				if (ctx === context) { changed(project.id); chooseProjects("manage", filter); }
@@ -933,7 +935,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const cwd = ctx!.cwd, generation = shell.generation, owner = shell.subject, state = s;
 			const selected = (s.place === "work" || s.place === "learn") && showsItem(c()) ? subjectOf(c()) : undefined;
 			const current = () => {
-				if (ctx!.cwd !== cwd || generation !== shell.generation || shell.subject !== owner || !shell.active || s !== state || selected?.kind === "work" && (!showsItem(c()) || subjectOf(c())?.id !== selected.id || foreignWork(c()))) throw new Error("The Work or session changed; reopen Options before saving.");
+				if (ctx!.cwd !== cwd || generation !== shell.generation || shell.subject !== owner || !shell.active || s !== state || selected?.kind === "work" && (!showsItem(c()) || subjectOf(c())?.id !== selected.id || foreignWork(c()))) throw new Error("The Work or current item changed; reopen Options before saving.");
 			};
 			run(async () => {
 				if (target.workId !== (selected?.kind === "work" ? selected.id : owner)) throw new Error("The Work changed; reopen Options before saving.");
@@ -1528,7 +1530,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		show, hide,
 		async options(command: ExtensionCommandContext) {
 			if (!shell.active) { command.ui.notify("Start Pair with /pair:start before opening Options.", "info"); return; }
-			if (ctx?.cwd !== command.cwd) throw new Error("The Pair session changed; reopen Options.");
+			if (ctx?.cwd !== command.cwd) throw new Error("The current item changed; reopen Options.");
 			if (s.modal?.kind === "options") return;
 			if (s.modal || s.error) throw new Error("Close the current Pair dialog before opening Options.");
 			await show();
@@ -1565,8 +1567,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					shell.requireIdle(command);
 					const item = interaction && store.entryOf(command.cwd, interaction.id), saved = item && store.lastSession(command.cwd, item);
 					if (!item) throw new Error("This subject is no longer in the Library.");
-					if (saved && (saved.id !== request.session?.id || saved.file !== request.session?.file)) throw new Error("The last used Pi session changed. Choose the item again.");
-					if (!request.session || !await sessionAvailable(command.cwd, request.session)) throw new Error("The previous Pi session is no longer available. Choose Current or New instead.");
+					if (saved && (saved.id !== request.session?.id || saved.file !== request.session?.file)) throw new Error("The last used conversation changed. Choose the item again.");
+					if (!request.session || !await sessionAvailable(command.cwd, request.session)) throw new Error("The previous conversation is no longer available. Start again and choose Current or New.");
 					if (interaction.contextId && store.workRecord(command.cwd, item.id).selectedContextId !== interaction.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
 					const result = await command.switchSession(request.session.file, { withSession: async (next) => {
 						await next.sendUserMessage(`/pair:start --activate ${JSON.stringify({ ...interaction, resume: request.session.id })}`, { expandPromptTemplates: true });
@@ -1592,8 +1594,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					// Native session references are provenance, not paths to switch or execution grants.
 					const result = await command.newSession({ setup: async (manager) => { manager.appendCustomEntry(ENTRY, { on: true, subject: item.id }); }, withSession: async (next) => { await next.sendUserMessage(open, { expandPromptTemplates: true }); } });
 					if (result.cancelled) {
-						if (request.createdPlan) throw new Error("The new Pi session was cancelled after saving the Plan.");
-						if (request.created) throw new Error("The new Pi session was cancelled after saving the Work.");
+						if (request.createdPlan) throw new Error("Opening a new conversation was cancelled after saving the Plan.");
+						if (request.created) throw new Error("Opening a new conversation was cancelled after saving the Work.");
 						restore();
 					}
 					return result;
@@ -1605,7 +1607,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (args.startsWith("--activate ")) {
 				const request = JSON.parse(args.slice(11)) as Interaction;
 				if (request.resume) {
-					if (command.sessionManager.getSessionId() !== request.resume || !store.entryOf(command.cwd, request.id)) throw new Error("The resumed Pi session changed. Choose the item again.");
+					if (command.sessionManager.getSessionId() !== request.resume || !store.entryOf(command.cwd, request.id)) throw new Error("The reopened conversation changed. Choose the item again.");
 					if (request.contextId && store.workRecord(command.cwd, request.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
 					await shell.retarget(command, request.id);
 				}

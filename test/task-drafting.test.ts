@@ -79,9 +79,8 @@ test("partial outline cards are browse-only across an interruption, and explicit
 	const second = h.block("release", [call("second-draft", "pair_plan_write", { kind: "task", id: "2", text: "The second saved outcome" })]);
 	const finish = h.block("abort");
 	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["First", "Second"] })], first.step, second.step, finish.step];
-	// Creating saves the Plan; outlining waits for the explicit session choice.
-	h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0);
-	assert.match(h.text(), /Which Pi session/); h.click("Keep current session");
+	// A free current conversation saves and outlines immediately, without a chooser.
+	h.key(KEY.enter);
 	try {
 		await first.entered; assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.match(h.text(), /Plans › Wave plan/);
 		assert.equal(h.result("names").isError, false); assert.equal((h.text().match(/drafting/g) ?? []).length, 2);
@@ -134,7 +133,7 @@ test("partial outline cards are browse-only across an interruption, and explicit
 test("an interrupted zero-task outline stays visibly pending and can resume", async (t) => {
 	const h = await harness(t, { seed: false });
 	h.click("New plan"); for (const ch of "Zero plan") h.key(ch); h.key(KEY.tab); for (const ch of "Decide what to build") h.key(ch);
-	const waiting = h.block("abort"); h.state.script = [waiting.step]; h.key(KEY.enter); await h.turn(); h.click("Keep current session");
+	const waiting = h.block("abort"); h.state.script = [waiting.step]; h.key(KEY.enter);
 	try {
 		await waiting.entered; assert.match(h.text(), /Decide what to build|Outlining the initial task set/);
 		assert.doesNotMatch(h.text(), /approved|Enter opens a task|Linked work|No linked work yet|Add task|Create new work/);
@@ -156,7 +155,7 @@ test("a failed outline tool leaves its saved partial task and an inspectable Pla
 	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["First"] })],
 		[call("text", "pair_plan_write", { kind: "task", id: "1", text: "Saved partial task" })],
 		[call("failed-ready", "pair_plan_write", { kind: "ready", goal: "Unrequested change" })]];
-	h.key(KEY.enter); await h.turn(); h.click("Keep current session"); await h.turn();
+	h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("text")?.isError, false); assert.ok(h.result("failed-ready")?.isError);
 	const plan = Object.values(h.snapshot().plans).find((item) => item.title === "Failed outline")!;
 	assert.equal(plan.initialOutline, "drafting"); assert.equal(plan.tasks[0].text, "Saved partial task");
@@ -172,7 +171,7 @@ test("a names-only outline resumes after interruption without mistaking saved ca
 	h.click("New plan"); for (const ch of "Names plan") h.key(ch); h.key(KEY.tab); for (const ch of "Build two parts") h.key(ch);
 	const waiting = h.block("abort");
 	h.state.script = [[call("names-only", "pair_plan_write", { kind: "tasks", names: ["First", "Second"] })], waiting.step];
-	h.key(KEY.enter); await h.turn(); h.click("Keep current session");
+	h.key(KEY.enter);
 	try {
 		await waiting.entered; assert.equal(h.result("names-only")?.isError, false);
 		assert.match(h.text(), /First|Second|Outlining the initial task set/);
@@ -240,7 +239,7 @@ test("pre-task clarifications stay actionable with folded discussion and partial
 	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["Chosen task"] })],
 		[call("draft", "pair_plan_write", { kind: "task", id: "1", text: "A partial draft", questions: [{ q: "Which saved answer?", options: ["A", "B"] }] })], block.step,
 		[call("after-answer", "pair_plan_write", { kind: "task", id: "1", text: "Completed after clarification" })]];
-	h.key(KEY.enter); await h.turn(); h.click("Keep current session");
+	h.key(KEY.enter);
 	await block.entered;
 	try {
 		h.click("1  Chosen task"); assert.match(h.text(), /Browse this draft now|A partial draft/); assert.doesNotMatch(h.text(), /Answer questions|Approve/);
@@ -262,7 +261,7 @@ test("live picks stay local until submitted, and Cancel sends no answer or agree
 		{ label: "Scope", question: "Which scope?", options: ["Small", "Large"] },
 		{ label: "Timing", question: "When?", options: ["Now", "Later"] },
 	] })], [{ type: "text", text: "The skipped question grants no decision." }]];
-	h.key(KEY.enter); await h.turn(); h.click("Keep current session");
+	h.key(KEY.enter);
 	await until(() => h.nativeDock().includes("? questions"), "live question");
 	h.click("Small"); assert.match(h.text(), /1 of 2 answered/); assert.match(h.text(), /When\?/);
 	assert.equal(h.result("local"), undefined, "a local choice is not a submitted set");

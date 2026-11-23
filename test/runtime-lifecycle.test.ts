@@ -214,7 +214,7 @@ test("used open Plans can draft but closed Plans and restore-shaped data never g
 	await f.storage.setPlanClosed(planToken(f.state().plans[f.planId]), false);
 	await f.begin(f.a); let active = true, generation = 0; const session = f.runtime(undefined, () => active, () => generation), binding = f.capture(session, f.a);
 	active = false; assert.throws(() => session.validate(binding), /stopped/); active = true; generation++;
-	assert.throws(() => session.validate(binding), /generation changed/);
+	assert.throws(() => session.validate(binding), /owning item changed/);
 	assert.equal(Object.keys(f.state().works[f.a]).some((key) => ["runs", "reads", "owner", "queue"].includes(key)), false);
 });
 

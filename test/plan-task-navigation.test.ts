@@ -20,7 +20,7 @@ async function oneTaskPlan(h: Harness) {
 for (const count of [1, 2]) test(`editable Plan task with ${count} task${count === 1 ? "" : "s"} uses native discussion and passive navigation`, async (t) => {
 	const h = await harness(t, { place: "plan", approved: [], seed: count === 2 });
 	const planId = count === 1 ? await oneTaskPlan(h) : h.planId;
-	if (count === 1) { await h.command(`/pair:start ${planId}`); await h.pick("Edit plan"); await h.pick("Keep current session"); }
+	if (count === 1) { await h.command(`/pair:start ${planId}`); await h.pick("Edit plan"); assert.doesNotMatch(h.text(), /Which Pi session/); }
 	const plan = () => loadPlan(h.cwd, planId), before = structuredClone(plan());
 	h.state.editorText = "Unsent native draft";
 	h.click("1  First"); onlyBack(h);
@@ -52,7 +52,7 @@ async function readOnly(t: TestContext, closed: boolean, count: number) {
 	if (count === 1) {
 		const id = await oneTaskPlan(h);
 		await h.command(`/pair:start ${id}`);
-		if (closed) { await h.pick("Edit plan"); await h.pick("Keep current session"); }
+		if (closed) { await h.pick("Edit plan"); assert.doesNotMatch(h.text(), /Which Pi session/); }
 		if (closed) await h.edit((storage) => storage.setPlanClosed({ planId: id, revision: loadPlan(h.cwd, id).revision }, true));
 	} else if (closed) await h.edit((storage) => storage.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true));
 	else await h.command("/pair:start --view-plan");

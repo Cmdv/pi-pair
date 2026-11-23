@@ -197,16 +197,14 @@ test("a fresh project's New plan form makes real indexed tasks; filters belong t
 	const save = t.mock.method(WorkspaceStore.prototype, "createPlan", async () => { throw new Error("Storage unavailable"); });
 	try {
 		h.click("Create plan"); await h.turn();
-		assert.match(h.text(), /Which Pi session/); assert.equal(store.entries(h.cwd).length, 0);
-		await h.pick("Keep current session");
+		assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(store.entries(h.cwd).length, 0);
 		assert.match(h.text(), /Storage unavailable/); assert.match(h.text(), /New design/); assert.match(h.text(), /Preserve the current behaviour/);
 		assert.equal(store.entries(h.cwd).length, 0); assert.equal(h.state.editorText, "Unsent native draft");
-		h.key(KEY.enter); await h.turn(); // The keyboard path reaches the same confirmation boundary.
-		await h.pick("Keep current session");
+		h.key(KEY.enter); await h.turn(); // The keyboard path reaches the same guarded save boundary.
 		assert.match(h.text(), /Storage unavailable/); assert.deepEqual(h.errors, []);
 	} finally { save.mock.restore(); }
 	h.state.script = [[]]; await h.pick("Create plan");
-	assert.match(h.text(), /Which Pi session/); await h.pick("Keep current session");
+	assert.doesNotMatch(h.text(), /Which Pi session/);
 	await until(() => h.state.contracts.length === 1, "outline request"); await h.turn();
 	assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.equal(store.entries(h.cwd).length, 1);
 	assert.match(store.entries(h.cwd)[0].id, /^[a-f0-9-]{36}$/);
@@ -383,18 +381,21 @@ test("a different subject uses a fresh session only by choice; returning restore
 	assert.deepEqual(h.record(), saved); assert.equal(h.snapshot().plans[other.id].title, "Other"); assert.deepEqual(h.errors, []);
 });
 
-test("a new Work stays passive until a fresh session is explicitly chosen, without sending its name", async (t) => {
+test("a new Work stays passive until its first request asks about a conflicting owner, without sending its name", async (t) => {
 	const h = await harness(t); await h.say("Previous subject"); const first = h.session.sessionFile, calls = h.state.contracts.length;
 	h.key("h"); h.click("New work"); for (const ch of "Work title") h.key(ch);
 	h.click("Without a plan"); h.click("Continue to profile"); h.click("Continue to goal"); h.click("Continue to start"); await h.turn();
 	assert.equal(h.session.sessionFile, first); assert.equal(h.state.contracts.length, calls);
-	assert.match(h.text(), /New work · Start/); await h.pick("Start new session");
-	await until(() => h.session.sessionFile !== first && h.text().includes("Work title"), "new work ready"); await h.turn();
-	const entry = store.entries(h.cwd).find((item) => !item.onPlan)!;
-	assert.equal(entry.title, "Work title"); assert.equal(entry.kind, "work");
+	assert.match(h.text(), /New work · Start/); await h.pick("Create Work", true);
+	assert.equal(h.session.sessionFile, first); assert.doesNotMatch(h.text(), /Which Pi session/);
+	const entry = store.entries(h.cwd).find((item) => item.kind === "work" && item.title === "Work title")!;
+	assert.ok(entry, h.text()); assert.equal(entry.title, "Work title"); assert.equal(entry.kind, "work");
 	assert.doesNotMatch(h.text(), /╌╌ Next/, "a blank no-Plan, no-Learning conversation needs no prompt reminder");
-	assert.equal(h.state.contracts.length, calls); assert.equal(h.session.messages.filter((message) => message.role === "user").length, 0);
+	assert.equal(h.state.contracts.length, calls);
 	await h.say("My actual first request\nKeep this second line too.");
+	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, calls);
+	await h.pick("Start new session");
+	await until(() => h.session.sessionFile !== first, "explicit first request starts separately"); await h.turn();
 	assert.equal(h.state.contracts.length, calls + 1); assert.match(h.text(), /Keep this second line too/);
 	await until(() => !/╌╌ Next/.test(h.text()), "ordinary standalone replies do not add Next");
 	assert.deepEqual(h.errors, []);

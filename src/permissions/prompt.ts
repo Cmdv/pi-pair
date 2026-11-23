@@ -75,8 +75,8 @@ export class PermissionPrompt implements Component {
   }
   private choices(): [string, Choice][] {
     if (this.request.proposal) return [["Yes", "yes"], ["No", "no"], ["No, and say why", "reason"]];
-    const scope = this.request.task ? "task" : "session", choices: [string, Choice][] = [["Yes", "yes"], [`Yes for this ${scope}`, "scope"]];
-    if (this.request.checks.some((check) => check.result.state === "ask" && surfaceFamilyMembers(surfaceFamilyOf(check.surface)))) choices.push([`Yes for this ${scope} · read + write`, "both"]);
+    const scoped = this.request.task ? "Yes for this task" : "Yes until Pi closes", choices: [string, Choice][] = [["Yes", "yes"], [scoped, "scope"]];
+    if (this.request.checks.some((check) => check.result.state === "ask" && surfaceFamilyMembers(surfaceFamilyOf(check.surface)))) choices.push([`${scoped} · read + write`, "both"]);
     return [...choices, [`Always · ${this.destination === "project" ? "this directory" : "global"} · ${safeText(this.pattern.getExpandedText())}`, "always"], ["No", "no"], ["No, and say why", "reason"]];
   }
   private shortcut(kind: Choice) { return kind === "always" ? undefined : this.bindings.keys[decisionKey[kind]]; }
@@ -142,7 +142,7 @@ export class PermissionPrompt implements Component {
     if (issues.length) body.push(...wrap(p.fg("warning", "The permission config needs attention (Tab for details)."), w).map((line) => ` ${line}`));
     if (this.expanded) {
       body.push(...issues.flatMap((issue) => wrap(p.fg("warning", safeText(issue)), w)));
-      body.push("", ...req.checks.flatMap((check) => wrap(p.fg("dim", `${check.surface} · ${check.result.state} · ${check.result.origin} · ${safeText(check.result.matchedPattern ?? "default")}${check.result.floor ? ` · ${check.result.floor}` : ""}`), w).map((line) => ` ${line}`)), "",
+      body.push("", ...req.checks.flatMap((check) => wrap(p.fg("dim", `${check.surface} · ${check.result.state} · ${check.result.origin === "session" ? "temporary" : check.result.origin} · ${safeText(check.result.matchedPattern ?? "default")}${check.result.floor ? ` · ${check.result.floor}` : ""}`), w).map((line) => ` ${line}`)), "",
         ...wrap(p.fg("dim", safeText(JSON.stringify(req.input, null, 2))), w).map((line) => ` ${line}`));
     }
     if (this.editing) {
@@ -180,7 +180,7 @@ export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, req
   signal?.throwIfAborted();
   if (!ctx.hasUI) return { kind: "no" };
   if (ctx.mode !== "tui") {
-    const options = request.proposal ? ["Yes", "No", "No, and say why"] : ["Yes", `Yes for this ${request.task ? "task" : "session"}`, "No", "No, and say why"];
+    const options = request.proposal ? ["Yes", "No", "No, and say why"] : ["Yes", request.task ? "Yes for this task" : "Yes until Pi closes", "No", "No, and say why"];
     const deadline = new AbortController(); let expired = false;
     const timer = request.options?.promptTimeoutMs === undefined ? undefined : setTimeout(() => { expired = true; deadline.abort(); }, request.options.promptTimeoutMs);
     try {
@@ -197,7 +197,7 @@ export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, req
     let arm = setTimeout(() => tui.requestRender(), ARM_MS);
     const component = new PermissionPrompt(request, tui, theme, finish, Date.now, () => { if (!ended) tui.requestRender(); }, activity), view = viewportState();
     if (request.options?.promptTimeoutMs !== undefined) deadline = setTimeout(() => finish({ kind: "timeout" }), request.options.promptTimeoutMs);
-    const notice = safeText(`Session ${ctx.sessionManager.getSessionId().slice(0, 8)}: ${request.tool}`).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 140);
+    const notice = safeText(`Pi permission: ${request.tool}`).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 140);
     for (const channel of new Set(request.options?.promptNotifications ?? [])) tui.terminal.write(channel === "bell" ? "\x07" : channel === "osc9" ? `\x1b]9;${notice}\x07` : `\x1b]777;notify;Pi permission;${notice}\x07`);
     const redraw = () => { if (!ended && !component.armed) { clearTimeout(arm); arm = setTimeout(() => tui.requestRender(), ARM_MS); } tui.requestRender(); };
     signal?.addEventListener("abort", abort, { once: true }); if (signal?.aborted) abort();

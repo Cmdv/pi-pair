@@ -88,7 +88,7 @@ test("browsing while a reply streams never moves the page back; its home is mark
 	const block = h.block("release", [said("The answer stayed home")]);
 	h.state.script = [block.step]; const running = h.session.prompt("first"); await block.entered;
 	h.key("h"); block.release(); await running; await h.turn();
-	assert.match(h.text(), /This session/);
+	assert.match(h.text(), /Current/);
 	assert.ok(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")));
 	h.key("w"); assert.match(h.text(), /The answer stayed home/);
 	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")), false);
@@ -111,9 +111,9 @@ test("outlining keeps its brief across task saves, whose results confirm them; t
 		[call("second", "pair_plan_write", { kind: "task", id: "2", text: "Second outcome.", brief: "Build the second outcome. Check the saved flow." })],
 		[call("ready", "pair_plan_write", { kind: "ready" })],
 	];
-	// Creating saves the Plan; outlining waits for an explicit session choice.
-	h.key(KEY.enter); await h.turn(); assert.equal(h.state.contracts.length, 0);
-	await h.pick("Keep current session"); await until(() => !h.state.script.length, "outline request"); await h.turn();
+	// A free current conversation outlines immediately without a destination question.
+	h.key(KEY.enter); await until(() => !h.state.script.length, "outline request"); await h.turn();
+	assert.doesNotMatch(h.text(), /Which Pi session/);
 	for (const id of ["issue", "names", "research", "first", "second", "ready"]) assert.equal(h.result(id).isError, false);
 	assert.match(textOf(h.result("issue")), /Issue research: issue view 2099 --repo IntersectMBO\/cardano-db-sync --comments/);
 	assert.ok(h.state.tools.every((tools) => tools.includes("bash")), "research commands remain available during outlining");

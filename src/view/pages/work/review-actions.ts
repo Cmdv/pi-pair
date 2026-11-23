@@ -25,7 +25,7 @@ export function createReviewActions(host: PageActionHost) {
 		const index = groups.findIndex((group) => group.id === id);
 		return { handbacks: groups.length > 1 ? () => {
 			if (!current()) return;
-			askModal({ kind: "choice", title: "Handbacks", text: "Newest first. Each review contains only that handback's recorded changes. Marks stay with their exact comparisons for this session.",
+			askModal({ kind: "choice", title: "Handbacks", text: "Newest first. Each review contains only that handback's recorded changes. Marks stay with their exact comparisons in this conversation.",
 				options: [...reviews().toReversed().map((item): [string, () => void] => [
 					`${item.label} · ${safeText(item.report?.summary ?? "Not yet handed back").slice(0, 70)}`,
 					() => { if (current()) review(item.id); },

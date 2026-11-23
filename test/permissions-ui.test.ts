@@ -77,7 +77,7 @@ test("unconfigured Chat extension tools ask, including late registrations; expli
 		assert.equal(h.result(id).isError, !approve);
 	}
 	assert.equal(executions, 3); assert.equal(notifications.length, 9);
-	assert.equal(notifications[0], "\x07"); assert.match(notifications[1], /Session .*: compress/);
+	assert.equal(notifications[0], "\x07"); assert.match(notifications[1], /Pi permission: compress/);
 	writeFileSync(join(h.agentDir, "extensions/pi-pair/config.json"), JSON.stringify({ permission: { "*": "allow", compress: "deny" } }));
 	await h.say("A denied tool", [call("denied-context", "compress")]);
 	assert.match(JSON.stringify(h.result("denied-context")), /Permission denied: compress/); assert.equal(executions, 3);
@@ -139,6 +139,13 @@ test("permission keys decide once after the arm delay; Esc is an unadvertised No
 		now = ARM_MS - 1; prompt.handleInput(key); assert.deepEqual(answers, []);
 		now = ARM_MS; prompt.handleInput(key); assert.deepEqual(answers, [{ kind }]);
 	}
+	const req = request(); req.task = false; req.checks[0].result.origin = "session";
+	let now = 0;
+	const temporary = new PermissionPrompt(req, h.screen, h.theme, () => {}, () => now);
+	temporary.renderContent(100, 24); now = ARM_MS; temporary.handleInput(KEY.tab);
+	const details = temporary.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
+	assert.match(details, /Yes until Pi closes/); assert.match(details, /ask · temporary/);
+	assert.doesNotMatch(details, /\bsession\b/i);
 });
 
 test("opt-in double press and editable Always retain their input guards", async (t) => {
@@ -330,7 +337,7 @@ test("queued asks get their own arm and timeout; input stops the timer, and expi
 
 test("Options edits real session policy; sequential rule inputs preserve the draft, and filtered rules can be removed", async (t) => {
 	const h = await harness(t); await h.command("/pair:options"); h.key("3"); h.text();
-	h.key(KEY.enter); h.click("This session", true); h.key(KEY.down); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter); h.click("Off", true); h.draw();
+	h.key(KEY.enter); h.click("Until Pi closes", true); h.key(KEY.down); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter); h.click("Off", true); h.draw();
 	h.state.editorText = "keep my draft"; h.click("Add rule");
 	await until(() => h.dialogText().includes("tool/surface")); h.key("bash"); h.key(KEY.enter);
 	await until(() => h.dialogText().includes("pattern (*")); h.key("printf *"); h.key(KEY.enter); await h.turn();

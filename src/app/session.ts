@@ -273,12 +273,12 @@ export class Shell {
 	}
 	/** Cover input admission's render yield as well as asynchronous request binding. */
 	holdAdmission(): () => void {
-		if (this.retargeting) throw new Error("Wait for the session's Plan or Work to finish changing before sending a request.");
+		if (this.retargeting) throw new Error("Wait for the current Plan or Work to finish changing before sending a request.");
 		this.preparing++;
 		return () => { this.preparing--; };
 	}
 	requireIdle(ctx: ExtensionContext) {
-		if (!ctx.isIdle() || this.retargeting || this.preparing || this.runs.serving?.open || this.runs.pending.some((run) => run.open) || this.queue.length || this.checking) throw new Error("Finish or stop the model and queued requests before changing the session's Plan or Work.");
+		if (!ctx.isIdle() || this.retargeting || this.preparing || this.runs.serving?.open || this.runs.pending.some((run) => run.open) || this.queue.length || this.checking) throw new Error("Finish or stop the model and queued requests before changing the current Plan or Work.");
 	}
 	/** Explicitly adopt or stop an item: retain Pi's transcript, not the old owner's authority. */
 	async retarget(ctx: ExtensionContext, id?: string) {
@@ -289,7 +289,7 @@ export class Shell {
 		const generation = ++this.generation;
 		try {
 			await this.dispose(); // Drain effects and release the previous Work's ownership before adopting another.
-			if (!this.active || generation !== this.generation || !ctx.isIdle()) throw new Error("The session changed during confirmation. Choose the item again.");
+			if (!this.active || generation !== this.generation || !ctx.isIdle()) throw new Error("The current item changed during confirmation. Choose the item again.");
 			if (id && !store.entryOf(ctx.cwd, id)) throw new Error("The selected Plan/Work no longer exists.");
 			this.ledger.clear(); this.returned = undefined; this.nextInput = undefined; this.passed = undefined;
 			this.subject = undefined; this.selection = undefined;
@@ -313,7 +313,7 @@ export class Shell {
 		this.named = title;
 	}
 	select(ctx: ExtensionContext, id: string) {
-		if (this.subject && this.subject !== id) throw new Error("Choose whether to keep this Pi session or start a new one before working on another item.");
+		if (this.subject && this.subject !== id) throw new Error("Start the item before sending it a request.");
 		if (!store.entryOf(ctx.cwd, id)) throw new Error("The selected Plan/Work no longer exists.");
 		this.subject = id; this.selection = this.entry(ctx.cwd)?.kind === "work" ? this.work(ctx.cwd).selection : undefined;
 		this.nameItem(this.entry(ctx.cwd)?.title); this.persist(); void this.returnCheck(ctx).catch(this.problem); this.changed();
@@ -557,7 +557,7 @@ export class Shell {
 		if (run.append) { this.changed(); return; }
 		const owner = run.scope.subject && store.entryOf(ctx.cwd, run.scope.subject), file = ctx.sessionManager.getSessionFile();
 		if (owner && file) await store.rememberSession(ctx.cwd, { kind: owner.kind, id: owner.id }, { id: ctx.sessionManager.getSessionId(), file, usedAt: new Date().toISOString() }, () => {
-			if (!this.active || !run.open || run.controller.signal.aborted || run.generation !== this.generation || this.subject !== owner.id) throw new Error("The session changed before its resume reference could be saved.");
+			if (!this.active || !run.open || run.controller.signal.aborted || run.generation !== this.generation || this.subject !== owner.id) throw new Error("The current item changed before its conversation reference could be saved.");
 		});
 		if ((run.purpose === "work" || run.purpose === "guide") && run.scope.workId && !run.scope.route) {
 			await this.progress(ctx.cwd, run, () => start());
@@ -673,7 +673,7 @@ export class Shell {
 					const receipt = await runtime.guard(() => runtime.validate(run.binding!, run.controller, true),
 						(store) => store.saveReview(run.scope.workId!, review, batch.receipt ? fingerprint(batch.receipt) : null));
 					batch.receipt = receipt.value;
-				} catch (error) { ctx.ui.notify(`Review snapshots remain available only in this session: ${String(error)}`, "warning"); }
+				} catch (error) { ctx.ui.notify(`Review snapshots remain available only in the current conversation: ${String(error)}`, "warning"); }
 			}
 		} finally { try { this.settlePlanning(ctx.cwd, run, aborted); } catch (error) { this.problem(error); }
 			this.runs.settle(false); run.unregister?.(); this.changed(); }

@@ -22,7 +22,7 @@ export function itemRow(c: Ctx, item: Entry, w: number, indent = 0, options: { f
 	const project = basename(item.project?.root ?? active?.project.root ?? c.ctx.cwd), width = Math.max(1, w - indent), room = Math.max(0, width - 3);
 	const focused = options.focused ?? isOn(c, item.project ? `${item.project.id}:${item.id}` : item.id);
 	const title = p.bold(p.fg("text", safeText(item.title)));
-	const badge = !foreign && item.id === c.shell.subject ? p.bold(p.fg("accent", "This session")) : "";
+	const badge = !foreign && item.id === c.shell.subject ? p.bold(p.fg("accent", "Current")) : "";
 	// Widths depend on the viewport and collection, never a row's title or whether its badge is empty.
 	const kindWidth = options.showKind !== false && width >= 48 ? 4 : 0;
 	const projectWidth = options.showProject !== false ? Math.min(16, Math.floor(room * (width < 62 ? .24 : .16))) : 0;
@@ -49,7 +49,7 @@ export function addItem(c: Ctx, sheet: Sheet, nav: Nav, item: Entry, w: number, 
 	const { p } = c, lines = (text: string, tone: "text" | "muted" | "accent" | "warning" = "muted") => wrap(p.fg(tone, safeText(text)), Math.max(1, w - 4)).map((line) => `   ${line}`);
 	if (item.kind === "work" && from === "work") {
 		const width = Math.max(1, w - 3), title = p.bold(p.fg(item.open ? "text" : "muted", safeText(item.title)));
-		const session = current && item.id === c.shell.subject ? p.bold(p.fg("accent", "This session")) : "";
+		const session = current && item.id === c.shell.subject ? p.bold(p.fg("accent", "Current")) : "";
 		const titleWidth = Math.min(W(title), Math.max(8, Math.floor(width / 2)));
 		const badge = session;
 		const detailWidth = Math.max(0, width - titleWidth - 2 - (badge ? W(badge) + 3 : 0));
@@ -62,7 +62,7 @@ export function addItem(c: Ctx, sheet: Sheet, nav: Nav, item: Entry, w: number, 
 	sheet.add([...wrap(p.bold(p.fg(item.open ? "text" : "muted", safeText(item.title))), Math.max(1, w - 4)).map((line, i) => `${i ? "  " : bar(c, key)} ${line}`),
 		...lines([item.project ? basename(item.project.root) : "", item.kind === "plan" ? `${item.open ? "Open" : "Closed"} · ${item.note}` : [workStateWord(item.status ?? ""), learningBadge(item)].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")),
 		...(item.kind === "work" ? lines(relationship(item)) : []),
-		...(current && item.id === c.shell.subject ? lines("This session", "accent").map((line) => p.bold(line)) : [])], key, () => nav.pick(item, from));
+		...(current && item.id === c.shell.subject ? lines("Current", "accent").map((line) => p.bold(line)) : [])], key, () => nav.pick(item, from));
 	sheet.add([""]);
 }
 const activeProjectId = (c: Ctx) => activeProject(c.ctx.cwd)?.projectId;

@@ -12,7 +12,7 @@ Plans retain Open and Closed. Plans show canonical task/accepted totals once and
 the number of linked Works, including finished siblings. Each Work collection row
 uses one line for its title, learning badge and **Plan: <title>** or **No plan**.
 Work lifecycle is open or finished. Saved paused Works load as open without
-restoring an executing request. Long titles and secondary details truncate before **This session** does.
+restoring an executing request. Long titles and secondary details truncate before **Current** does.
 Search follows current titles and relationships, not technical identity prefixes.
 Rows retain UUID-based focus. On Home each
 group's rows sit two columns in from its heading, a blank line parts the groups,
@@ -26,13 +26,16 @@ check/underline and keyboard focus an amber underline. Moving focus alone change
 nothing. Filters have no numbered shortcuts. Explain and Checked share the **Learning** badge; Off with
 a path shows **Learning paused** and is included under Off. Ordinary Off Work is
 unbadged. Rows omit driver/profile details; those remain in Work Options.
-**This session** uses bold accent colour, distinct from keyboard focus. Clicking
+**Current** uses bold accent colour, distinct from keyboard focus. Clicking
 or pressing Enter on the main row opens details without starting execution.
 
 Opening another Plan or Work never starts a model turn, switches project or
 adopts a session owner. Saved Work uses the normal task, conversation, learning
 and card views, including for another project. A first prompt or model action
-asks for a session in the current project. Beginning to type or choosing an action
+uses the current conversation silently unless another Plan or Work owns it. Only
+that conflict opens the shared **Which Pi session?** dialog; it names both items,
+explains the effect and hides unavailable Resume. Continuing the current item never
+asks, but a later conflicting start asks again. Beginning to type or choosing an action
 that changes Work in another project instead offers a stop and restart there; the prompt
 or action is not carried across. Cancellation sends nothing and preserves the
 existing draft and prompt focus. Back retains the collection query and stable row focus.
@@ -61,12 +64,12 @@ standalone Learn creation/list door. Learning context selection starts no turn.
 
 Title, intent and optional Plan lead to one editable Work profile and up to three
 learning goals. Bounded local suggestions are editable drafts, not assessment or
-a hidden model request. **Continue to session** leads to a final **Keep current
-session / Start new session** choice (after memory consent when needed). That
-choice creates and opens Work directly, without a read-only detour or repeated
-session confirmation. With Learning On it automatically starts read-only route
-setup, with or without a Plan; route acceptance and task starts stay explicit.
-Learning Off waits for a prompt/action. Opening/restoring existing Work stays
+a hidden model request. **Continue to start** leads to **Create Work** (after
+memory consent when needed), not another destination chooser. With Learning On,
+creation starts read-only learning setup through the shared conflict-only chooser,
+with or without a Plan; setup acceptance and task starts stay explicit.
+Learning Off opens for browsing and waits for a prompt/action, preserving another
+current item's ownership. Opening/restoring existing Work stays
 passive. Choice dialogs show their
 title only in the frame. A newly linked Plan must be open, nonempty and fully
 accepted. Plan tasks are drafting, ready or accepted; their progress counts valid

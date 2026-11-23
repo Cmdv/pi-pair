@@ -19,12 +19,12 @@ title, status, Learning, relationship (**Plan: Shimmer plugin** or **No plan**) 
 updated date into columns where space allows. Plan rows align titles and saved
 summaries. Rows inherit the page background with a quiet tint on every second
 row, restarting in each Open/Finished/Closed section. Keyboard focus uses a
-stronger fill and amber left marker, independently of **This session**.
+stronger fill and amber left marker, independently of **Current**.
 
 Kind and project labels are omitted when the collection heading and project
 selector already establish them. All-project lists retain project names without
 a separate browsing-status badge. Narrow layouts drop secondary columns before
-identity badges; long titles/details truncate while **This session** stays
+identity badges; long titles/details truncate while **Current** stays
 visible. Renaming a Plan updates relationship text and search without renaming
 Work or changing IDs. Finished Work rows remain inline, searchable and
 independently openable; Plans retain their separate Closed state.
@@ -49,7 +49,7 @@ fields wrap or the terminal resizes. There are no numbered filter shortcuts.
 
 Learning Off with a saved path belongs under Off. Both filters
 combine with text search. Collection rows omit profile settings; those remain in
-Work Options. **This session** is bold and accent-coloured, independently of row
+Work Options. **Current** is bold and accent-coloured, independently of row
 focus. Enter/click on the main row opens it without beginning execution.
 
 ## Manage Work and edit learning
@@ -71,11 +71,11 @@ Use ←/→ to move between actions, Enter to choose, or Esc to cancel.
 Busy state disables lifecycle changes. When Learning is on and the Work is open,
 **Edit learning** (`e`) opens a local text prompt, not an immediate model call. Cancel/blank input
 sends nothing. Submission is revalidated against the Work and uses the normal
-current/new-session choice when browsing another Work. It proposes learning goals
+shared conflict-only chooser when another item owns the current conversation. It proposes learning goals
 and task Learn/Build choices for review, not Plan task definitions or implementation.
 The visible term is **learning setup**; the Work's items remain **Tasks**.
 
-## Browse first, choose a session when interacting
+## Browse first, ask only at a conflicting start
 
 View state stores stable routes:
 
@@ -93,19 +93,23 @@ mounted, Pi's session and unsent draft stay intact, and no owner is adopted.
 Another Work shows its own saved tasks, conversation, learning and cards using the
 normal Work layout. Task and card browsing does not select a working task, mark a
 card read or change the saved Work. Plan previews show saved questions and
-choices; **Answer question** (or `?`) asks for a session before opening the answer
-dialog. Closed and in-use Plans retain their editing restrictions.
+choices; **Answer question** (or `?`) activates the displayed Plan before opening
+the answer dialog, asking only if another item owns Pi's current conversation.
+Closed and in-use Plans retain their editing restrictions.
 
-The first message or model-starting action on another Work in the current
-project asks **Which Pi session?**. Plan editing and answering questions retain
-their own explicit session choice:
+A free current conversation is used silently. Continuing its current Plan or Work
+also never asks. Only a conflicting start asks **Which Pi session?**, naming the
+open item, the destination and what happens to the open item. A later conflicting
+restart asks again; browsing, Options and ordinary continuation never do.
+Plan outlining, Plan interaction, Work learning setup and task starts share this
+one dialog:
 
 - **Keep current session** retains the native Pi conversation, drains and releases
   the previous item's authority, then adopts the selected item in place.
 - **Start new session** creates a fresh Pi session for the selected item.
 - **Resume previous session** restores the last-used native Pi session for that
-  Work or Plan, then explicitly binds the selected item. It is disabled until a
-  matching session file is found. The file ID and project are checked again at
+  Work or Plan, then explicitly binds the selected item. It is hidden unless a
+  matching session file is available. The file ID and project are checked again at
   confirmation; deleted, replaced or incompatible files are never recreated.
   New and Previous replace the runtime through Pi's native session API.
 - **Cancel** (or Escape) sends nothing and restores held message text and prompt
@@ -128,10 +132,12 @@ Browsing itself changes no saved Work. Available non-model actions in the curren
 project apply to the selected Work without switching the session owner, subject
 to the usual safeguards. Opening a foreign project's file also offers a project
 switch rather than using the current project's editor connection. New Work puts
-the session choice at the end of setup: either choice creates and opens the Work
-without another confirmation. Cancelling the draft creates nothing, and creating/opening Work
-sends no model request. Creating a Plan saves it first, then asks which session
-should perform its initial outline. An already-owned item needs no new choice. Activation is refused while requests, queued work or checks are busy;
+a **Create Work** action at the end of setup, not a destination chooser. With
+Learning Off it opens for browsing, preserving any other owner until actual work
+starts. With Learning On, read-only learning setup starts through the same
+conflict-only chooser. Cancelling the draft creates nothing. New Plans are saved
+only after a conflicting choice is confirmed; with no owner they save and outline
+immediately. An already-owned item needs no new choice. Activation is refused while requests, queued work or checks are busy;
 browsing remains available. Confirmations recheck the session and selected Work
 context instead of silently following a changed task.
 

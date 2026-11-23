@@ -69,7 +69,7 @@ See [Learning memory](learning-memory.md) for relevance and privacy limits.
 | --- | --- |
 | Global | `~/.pi/agent/extensions/pi-pair/config.json` |
 | Trusted project | `<cwd>/.pi/extensions/pi-pair/config.json` |
-| This session | In memory; edited through Options or prompt grants, not a file |
+| Until Pi closes | In memory; edited through Options or prompt grants, not a file |
 
 `PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Options → Permissions shows the
 actual paths. More settings live in these files rather than extra Options controls.
@@ -107,7 +107,8 @@ pattern moves it to the end. `shellTools` merges by tool name; `commandEffects`
 merges by command name, replacing a colliding command entry as a whole.
 
 “Yes for this task” expires outside that task scope; without a task it is a
-session grant. These grants are ephemeral, not saved when restoring a session.
+temporary grant labelled **Yes until Pi closes**. These grants are ephemeral,
+cleared on a native conversation switch or close, not restored with saved history.
 “Always” saves the visible pattern in the selected global or project file. If a
 call has several independent asks, Always saves its first asking surface; it is
 not an implicit grant to every gate.
@@ -301,7 +302,8 @@ input, saved-byte or final execution checks.
 }
 ```
 
-`y`: Yes once; `s`: current task/session; `b`: current task/session plus both
+`y`: Yes once; `s`: **Yes for this task**, or **Yes until Pi closes** without a task;
+`b`: the same scope plus both
 read/write directions for asking path/external gates; `n`: No; `r`: No and why.
 The `b` choice exists only for directional gates. File diffs offer only Yes,
 No, and No with reason: scope/Always/both grants never approve future diffs.
@@ -327,7 +329,8 @@ while waiting behind another decision. Any TUI key, click or wheel interaction
 stops it, including input during the accidental-input guard. RPC selectors
 cannot report input activity, so their deadline remains active. Timeouts never
 approve and are reported as “nobody answered”, not a deliberate user denial.
-Notifications contain only session ID/tool name, not the command/path/input.
+Notifications name **Pi permission** and the tool, never a native conversation ID,
+command, path or input.
 Their delivery depends on terminal/multiplexer support.
 
 ### Infrastructure reads and logs

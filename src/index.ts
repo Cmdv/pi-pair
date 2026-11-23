@@ -85,22 +85,22 @@ export default function (pi: ExtensionAPI) {
 		const idle = () => activity === mark.activity && shell.active && shell.projectReady(ctx.cwd) && shell.on && shell.generation === mark.generation && ctx.isIdle() && !ctx.hasPendingMessages()
 			&& !inputAdmission && !starting && !shell.nextInput && !shell.checking && !permissions.count
 			&& !shell.runs.serving?.open && !shell.runs.pending.length && !shell.queue.length && !ctx.ui.getEditorText().length;
-		if (!idle()) throw new Error("Switching projects requires an idle session with no pending requests or prompt draft.");
+		if (!idle()) throw new Error("Switching projects requires Pi to be idle with no pending requests or prompt draft.");
 		let project = switchDestination(ctx.cwd, selection);
 		const connected = await shell.editor.require("project_prepare");
 		if (!connected.capabilities.has("project_cancel")) throw new Error("The editor cannot safely cancel a project handoff; update the editor integration.");
-		if (!idle()) throw new Error("The session is no longer idle; the project was not switched.");
+		if (!idle()) throw new Error("Pi is no longer idle; the project was not switched.");
 		project = switchDestination(ctx.cwd, project);
 		const id = randomUUID();
 		try {
 			await prepareProject(connected.send, id, project.root, connected.signal);
-			if (!idle()) throw new Error("The session is no longer idle; the project was not switched.");
+			if (!idle()) throw new Error("Pi is no longer idle; the project was not switched.");
 			switchDestination(ctx.cwd, project);
 			// No await between the final idle check and shutdown: session_shutdown drains this session's effects before exit.
 			ctx.shutdown();
 		} catch (error) {
 			try { await cancelProject(connected.send, id, connected.signal); }
-			catch { ctx.ui.notify("Could not cancel the prepared editor handoff. Keep this Pi session open for one minute before closing it.", "warning"); }
+			catch { ctx.ui.notify("Could not cancel the prepared editor handoff. Keep Pi open for one minute before closing it.", "warning"); }
 			throw error;
 		}
 	}
@@ -174,7 +174,7 @@ export default function (pi: ExtensionAPI) {
 				input = shell.conversation.submit(event.text + (event.images?.length ? "\n[image]" : ""), target, display);
 				view.sent(target, true);
 				await yieldToRender(); // Let the requested frame paint before synchronous repository work.
-				if (!shell.active || generation !== shell.generation) throw new Error("The session changed before this message could be sent.");
+				if (!shell.active || generation !== shell.generation) throw new Error("The current item changed before this message could be sent.");
 			}
 			const purpose = queued?.purpose ?? shell.purposeFor(ctx.cwd, target), scope = queued?.scope ?? shell.scopeFor(ctx.cwd, target, purpose);
 			const displayedScope = input?.scope;
@@ -185,7 +185,7 @@ export default function (pi: ExtensionAPI) {
 				const current = !queued && shell.scopeFor(ctx.cwd, target, purpose);
 				if (current && !sameDestination(current, scope)) throw new Error("The message's destination changed. Send it again from the intended conversation.");
 			}
-			if (!shell.active || generation !== shell.generation) throw new Error("The session changed before this message could be sent.");
+			if (!shell.active || generation !== shell.generation) throw new Error("The current item changed before this message could be sent.");
 			run ??= await shell.newRun(ctx.cwd, event.text, target, purpose, scope);
 			const why = shell.refusal(ctx.cwd, run); if (why) throw new Error(why);
 			if (!ctx.isIdle() || shell.runs.pending.some((pending) => pending !== run && pending.open && !pending.queued)) {

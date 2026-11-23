@@ -36,10 +36,10 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		details(h); h.click(linked ? "With a plan" : "Without a plan"); if (linked) h.click("Reasoning Plan", true); h.click("Continue to profile");
 		assert.match(h.text(), /Model drives/); assert.match(h.text(), /Learning/); assert.doesNotMatch(h.text(), /Starting point|New lesson|Create lesson|\bDeep\b/);
 		if (driver === "user") h.click("You drive");
-		if (learning !== "off") h.click("On");
+		if (learning !== "off") h.click("○ On");
 		if (learning === "checked") h.click("Guided practice");
 		assert.match(h.text(), /Test style/); assert.doesNotMatch(h.text(), /Model pauses|Run tests|Suggested|Learning goals/);
-		assert.equal(/Approach/.test(h.text()), learning !== "off", "Learning On reveals its teaching approach"); assert.equal(/Help level/.test(h.text()), learning !== "off" || driver === "user");
+		assert.equal(/Approach/.test(h.text()), learning !== "off", `Learning On reveals its teaching approach:\n${h.text()}`); assert.equal(/Help level/.test(h.text()), learning !== "off" || driver === "user");
 		if (learning !== "off") assert.match(h.text(), new RegExp(`●\\s*${learning === "checked" ? "Guided practice" : "Guided walkthrough"}`));
 		assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0); assert.equal(h.state.contracts.length, 0);
 		await start(h, linked);
@@ -48,19 +48,20 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 			assert.equal(h.state.contracts.length, 0); await pick(h, driver === "model" ? "Enable memory" : "Keep memory off");
 		}
 		assert.match(h.text(), /New work · Start/); assert.doesNotMatch(h.text(), /New work · Goal/); assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0);
-		assert.equal(memory.snapshot().enabled, learning === "checked", "memory consent stays a draft until the session choice");
+		assert.equal(memory.snapshot().enabled, learning === "checked", "memory consent stays a draft until creating the Work");
 		assert.equal(/automatically\./.test(h.text()), learning !== "off");
 		if (learning !== "off") h.state.script = [[call("setup-route", "pair_route", {
 			basis: "Use the saved conceptual goal; no prior knowledge assumed.", goals: [linked ? "Evaluate an argument" : "Compare deductive and inductive reasoning"],
 			tasks: [linked ? { id: "1", focus: "learn", writes: [] } : { id: "1", name: "Compare reasoning", text: "Compare deductive and inductive reasoning conceptually.", focus: "learn", writes: [] }],
 		})], [{ type: "text", text: "Review this conceptual route." }]];
 		const previousSession = h.session;
-		await pick(h, driver === "model" ? "Keep current session" : "Start new session");
+		assert.doesNotMatch(h.text(), /Pi session|Keep current|Start new/);
+		await pick(h, "Create Work");
 		const [created] = Object.values(h.snapshot().works);
 		await until(() => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject === created.id && h.shown(), "created Work owns the chosen session");
 		if (learning !== "off") { await until(() => h.result("setup-route")?.isError === false && !h.session.isStreaming, "read-only setup completes"); await h.turn(); }
 		const work = h.snapshot().works[created.id];
-		assert.equal(h.session === previousSession, driver === "model");
+		assert.equal(h.session, previousSession, "free current conversation is used silently");
 		assert.equal(memory.snapshot().enabled, learning === "checked" || learning === "explain" && driver === "model");
 		assert.deepEqual(memory.snapshot().observations, []);
 		assert.equal(work.title, "Concept practice"); assert.equal(work.intent, linked ? undefined : "Compare deductive and inductive reasoning"); assert.equal(work.profile.driver, driver);
@@ -140,9 +141,9 @@ test("compact creation preserves chosen preferences and defers goals", async (t)
 	await pick(h, "Continue to start"); assert.match(h.text(), /Learning memory is off/);
 	traversal(4); // Keep off / Enable, then Back / Cancel: every bottom-row button is reachable.
 	await memory.setEnabled(memory.snapshot(), false); // A concurrent preference write invalidates the displayed choice.
-	await pick(h, "Enable memory"); assert.match(h.text(), /New work · Start/); await pick(h, "Keep current session"); assert.match(h.text(), /Learning memory changed/); assert.equal(memory.snapshot().enabled, false);
+	await pick(h, "Enable memory"); assert.match(h.text(), /New work · Start/); await pick(h, "Create Work"); assert.match(h.text(), /Learning memory changed/); assert.equal(memory.snapshot().enabled, false);
 	assert.equal(Object.keys(h.snapshot()?.works ?? {}).length, 0);
-	await pick(h, "Back to goal"); await pick(h, "Continue to start"); await pick(h, "Enable memory"); await pick(h, "Keep current session");
+	await pick(h, "Back to goal"); await pick(h, "Continue to start"); await pick(h, "Enable memory"); await pick(h, "Create Work");
 	assert.equal(memory.snapshot().enabled, true); const [work] = Object.values(h.snapshot().works); assert.equal(work.intent, intent);
 	assert.deepEqual(work.profile, { ...defaultProfile(), driver: "user", learning: { enabled: true, approach: "explain" }, help: "examples", create: "tdd" });
 	assert.deepEqual(work.learningGoals, []); assert.deepEqual(work.evidence, {});
@@ -157,7 +158,7 @@ test("missing intent starts clarification automatically, reusing a selected Plan
 	h.key(KEY.esc); assert.equal(store.snapshot(h.cwd), undefined);
 	const plan = await h.edit(async (storage) => (await storage.createPlan({ title: "Available context", goal: "Explain a causal claim", tasks: [task()] })).value);
 	details(h, "Contextual objectives", ""); h.click("With a plan"); h.click("Available context", true); h.click("Continue to profile");
-	h.click("On"); assert.doesNotMatch(h.text(), /Explain a causal claim|Learning goals/); await start(h, true); await pick(h, "Keep current session");
+	h.click("On"); assert.doesNotMatch(h.text(), /Explain a causal claim|Learning goals/); await start(h, true); await pick(h, "Create Work");
 	const [work] = Object.values(h.snapshot().works); assert.equal(work.planId, plan.id); assert.deepEqual(work.learningGoals, []); assert.equal(h.state.contracts.length, 1);
 	assert.match(h.state.contracts[0], /Goal: Explain a causal claim/); assert.match(h.state.contracts[0], /Work out my learning route/);
 	assert.doesNotMatch(h.text(), /Browsing only|Which Pi session/);
@@ -167,7 +168,7 @@ test("missing intent starts clarification automatically, reusing a selected Plan
 	assert.deepEqual(h.errors, []);
 });
 
-for (const step of ["details", "memory"]) for (const cancel of ["escape", "button"]) test(`cancel ${step === "memory" ? "session with pending memory consent" : step} via ${cancel} publishes no draft or memory change`, async (t) => {
+for (const step of ["details", "memory"]) for (const cancel of ["escape", "button"]) test(`cancel ${step === "memory" ? "start with pending memory consent" : step} via ${cancel} publishes no draft or memory change`, async (t) => {
 	const { h, memory } = await setup(t), before = await memory.setEnabled(memory.snapshot(), false);
 	h.state.editorText = "Keep my unsent intent"; details(h, "Discarded name");
 	if (step === "memory") { h.click("Without a plan"); h.click("Continue to profile"); h.click("On"); h.click("You drive"); h.click("TDD"); await start(h); assert.match(h.text(), /Learning memory is off/); await pick(h, "Enable memory"); assert.match(h.text(), /New work · Start/); }
@@ -183,30 +184,28 @@ test("creation rechecks the selected Plan revision instead of adopting newer app
 	await pick(h, "Continue to start"); assert.match(h.text(), /chosen Plan changed/); assert.equal(Object.keys(h.snapshot().works).length, 0); assert.equal(h.state.contracts.length, 0); h.key(KEY.esc); assert.deepEqual(h.errors, []);
 });
 
-test("an accepted Plan creates first and additional independent Works through explicit Pi-session choices", async (t) => {
-	const h = await harness(t, { place: "plan" }), original = structuredClone(h.plan()), firstSession = h.session;
+test("linked Work creation is passive; its first conflicting task start uses the shared chooser", async (t) => {
+	const h = await harness(t, { place: "plan" }), original = structuredClone(h.plan()), current = h.session;
 	h.state.editorText = "Unsent native draft";
-	assert.match(h.text(), /Start work/); assert.equal(Object.keys(h.snapshot().works).length, 0);
-	h.click("Start work"); assert.match(h.text(), /New work · Profile/); assert.equal(h.state.contracts.length, 0);
-	await h.pick("Continue to start"); assert.match(h.text(), /current Pi session or a new Pi session/);
-	assert.match(h.text(), /Keep current session/); assert.match(h.text(), /Start new session/);
-	h.click("Cancel"); await h.turn();
-	assert.equal(Object.keys(h.snapshot().works).length, 0); assert.equal(h.session, firstSession);
+	h.click("Start work"); await h.pick("Continue to start");
+	assert.doesNotMatch(h.text(), /Pi session|Keep current|Start new/);
+	await h.pick("Cancel"); assert.equal(Object.keys(h.snapshot().works).length, 0);
+	for (let i = 0; i < 2; i++) {
+		await h.command(`/pair:start ${h.planId}`); await h.pick("Start work");
+		await h.pick("Continue to start"); await h.pick("Create Work");
+		assert.equal(h.session, current); assert.equal(h.state.contracts.length, 0);
+		assert.doesNotMatch(h.text(), /Which Pi session/);
+	}
+	const [first, second] = Object.values(h.snapshot().works);
+	assert.notEqual(first.id, second.id); assert.equal(second.planId, h.planId);
+	assert.deepEqual(first.history, []); assert.deepEqual(second.history, []);
 	assert.equal(h.state.editorText, "Unsent native draft");
-	h.click("Start work"); await h.pick("Continue to start"); await h.pick("Keep current session");
-	const [first] = Object.values(h.snapshot().works);
-	assert.equal(first.planId, h.planId); assert.equal(first.status, "open"); assert.equal(h.session, firstSession);
-	assert.deepEqual(first.history, []); assert.equal(h.state.contracts.length, 0);
-	await h.command(`/pair:start ${h.planId}`);
-	assert.match(h.text(), /Start work/); assert.match(h.text(), /Linked work/);
-	await h.pick("Start work"); await h.pick("Continue to start"); await h.pick("Start new session");
-	await until(() => Object.keys(h.snapshot().works).length === 2 && h.session !== firstSession, "additional linked Work in a new Pi session");
-	const second = Object.values(h.snapshot().works).find((work) => work.id !== first.id)!;
-	assert.equal(second.planId, h.planId); assert.equal(second.status, "open"); assert.notEqual(second.id, first.id);
-	assert.deepEqual(second.history, []); assert.deepEqual(h.snapshot().works[first.id], first);
-	assert.deepEqual(h.plan().tasks, original.tasks); assert.equal(h.plan().title, original.title);
-	assert.equal(h.plan().goal, original.goal); assert.equal(h.state.editorText, "Unsent native draft");
-	assert.equal(h.state.contracts.length, 0, "creating Work does not dispatch implementation"); assert.deepEqual(h.errors, []);
+	await h.pick("1  First"); await h.pick("Start task");
+	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0);
+	await h.pick("Start new session"); await until(() => h.session !== current && !h.session.isStreaming, "explicit task starts separately");
+	assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.snapshot().works[first.id], first);
+	assert.deepEqual(h.plan().tasks, original.tasks); assert.equal(h.plan().goal, original.goal);
+	assert.equal(h.state.editorText, "Unsent native draft"); assert.deepEqual(h.errors, []);
 });
 
 for (const state of ["unaccepted", "changed", "closed"] as const) test(`${state} Plan cannot create linked Work`, async (t) => {
@@ -232,16 +231,18 @@ test("Plan changes during linked setup block creation without consuming the nati
 });
 
 for (const outcome of ["cancelled", "failed"] as const) test(`post-commit ${outcome} Pi-session activation reports one saved linked Work`, async (t) => {
+	const { memory } = privateMemory(t); await memory.setEnabled(memory.snapshot(), true);
 	const h = await harness(t, { place: "plan" }), session = h.session, original = h.runtime.newSession;
 	h.runtime.newSession = async () => outcome === "cancelled" ? { cancelled: true } : Promise.reject(new Error("Session switch failed"));
 	t.after(() => { h.runtime.newSession = original; });
 	h.state.editorText = "Unsent native draft";
-	h.click("Start work"); await h.pick("Continue to start"); await h.pick("Start new session");
+	h.click("Start work"); h.click("On"); await h.pick("Continue to start"); await h.pick("Create Work");
+	assert.match(h.text(), /Which Pi session/); await h.pick("Start new session");
 	await until(() => Object.keys(h.snapshot().works).length === 1 && h.text().includes("remains saved"), "saved Work activation warning");
 	const [saved] = Object.values(h.snapshot().works), warning = h.text();
 	assert.equal(saved.planId, h.planId); assert.ok(store.entryOf(h.cwd, saved.id), "saved Work remains discoverable");
 	assert.ok(warning.includes(`Work "${saved.title}" remains saved (${saved.id})`));
-	assert.match(warning, /Pi-session activation did not complete/);
+	assert.match(warning, /Opening it did not complete/);
 	assert.match(warning, outcome === "cancelled" ? /cancelled after saving the Work/ : /Session switch failed/);
 	assert.equal(Object.keys(h.snapshot().works).length, 1); assert.equal(h.session, session);
 	assert.equal(h.state.editorText, "Unsent native draft"); assert.equal(h.state.contracts.length, 0);

@@ -18,13 +18,17 @@ There is no separate lesson record or creation flow. See the reviewed
    screen because the Plan supplies the context. Goal text survives Back and
    profile edits. When Learning is On and global memory is Off, choose **Enable
    memory** or **Keep memory off** before Start; consent is still only a draft.
-4. At **Start**, choose **Keep current session** or **Start new session**
-   to create and open the Work in that Pi session. There is no intermediate preview or
-   second confirmation. Finishing new Work setup places the cursor in the
-   prompt; opening existing Work or editing its profile does not auto-focus it.
-   Back/Cancel changes neither Work nor memory.
+4. At **Start**, choose **Create Work**. This saves and opens the Work without
+   asking for a destination. Learning Off opens it for browsing, leaving any
+   other current item in place until an actual prompt/action. Finishing setup
+   places the cursor in the prompt; opening existing Work or editing its profile
+   does not auto-focus it. Back/Cancel before creation changes neither Work nor memory.
 5. With Learning On, completing creation starts read-only learning setup
-   automatically, in either Pi session and with or without a Plan. Pair uses
+   automatically, with or without a Plan. Starting uses the current conversation
+   silently when free or already owned by this item. Only a conflicting owner
+   opens the shared **Which Pi session?** dialog. It names both items, explains the
+   effect, and shows Resume only when available. A later conflicting start asks
+   again; browsing and Options never ask. Pair uses
    the saved goal, asks necessary questions and proposes learning choices for review.
    **Accept setup** remains explicit; no task, teaching or implementation starts
    automatically. Learning Off still waits for an explicit prompt/action.
@@ -32,7 +36,7 @@ There is no separate lesson record or creation flow. See the reviewed
    and goal suggestions send no model request. **Set up learning** remains
    available to retry unfinished setup.
 
-Draft setup and keeping the current session preserve the native unsent prompt.
+Draft setup and keeping the current conversation preserve the native unsent prompt.
 Escape/Cancel publishes neither a
 Work nor chosen goals and does not change another Work's profile. Reopening starts a
 new draft. Plan revisions and request/session ownership are checked again when

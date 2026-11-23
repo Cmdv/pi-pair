@@ -21,7 +21,7 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 		const y = sheet.lines.length, boxes = doors.slice(i, i + cols).map(({ place, title, item, items }, j) => {
 			const id = `door:${place}`, body = item
 				? [p.fg("text", safeText(item.title)), p.fg("muted", safeText(item.kind === "plan" ? item.note : [shell.label(ctx.cwd) ?? item.status, learningBadge(item)].filter(Boolean).join(" · ")))]
-				: [p.fg("muted", `No ${place} in this session`), p.fg("dim", `${items.filter((entry) => entry.open).length} open to choose from`)];
+				: [p.fg("muted", `No current ${place}`), p.fg("dim", `${items.filter((entry) => entry.open).length} open to choose from`)];
 			sheet.place(id, y, xs[j], ws[j], 3, () => { if (item) nav.pick(item); else { s.listing[place] = true; nav.go(place); } });
 			// Side-by-side cards share a navigation row; stacked cards remain separate rows.
 			sheet.rects.at(-1)!.row = `home-session:${i}`;

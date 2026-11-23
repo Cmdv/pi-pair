@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { call, harness, KEY } from "./fixtures/shell.ts";
+import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import { freezeAppend } from "../src/core/plans/append.ts";
 import { move } from "../src/view/shell/navigation.ts";
 import type { Rect, State } from "../src/view/shell/state.ts";
@@ -14,7 +14,8 @@ test("linked Learning Work creation retains canonical Plan identity and starts o
 	assert.match(h.text(), /New work · Profile/); assert.match(h.text(), /Driving/); assert.match(h.text(), /Learning/); assert.match(h.text(), /Test style/);
 	assert.doesNotMatch(h.text(), /Work name|Continue to profile|Back to name|Suggested|Model pauses|Run tests/);
 	h.click("You drive"); h.click("On"); h.click("With changes"); await h.pick("Continue to start");
-	const gate = h.block("release", [{ type: "text", text: "Setup reviewed." }]); h.state.script = [gate.step]; h.click("Keep current session");
+	const gate = h.block("release", [{ type: "text", text: "Setup reviewed." }]); h.state.script = [gate.step]; h.click("Create Work");
+	await until(() => h.text().includes("Which Pi session"), "conflicting route setup"); h.click("Keep current session");
 	try { await gate.entered; assert.match(h.text(), /Working out your learning setup/); assert.doesNotMatch(h.text(), /Set up learning|0 of 0 tasks/); }
 	finally { gate.release(); await h.turn(); }
 	const state = h.snapshot(), works = Object.values(state.works);
@@ -68,7 +69,7 @@ test("adopting a different item updates only a Pair-owned Pi name; Leave preserv
 	await h.command(`/pair:start --activate ${JSON.stringify({ id: h.planId, place: "plan", resume: h.session.sessionManager.getSessionId() })}`);
 	assert.equal(h.session.sessionManager.getSessionName(), "My session name");
 	h.click("Manage Plan"); h.key(KEY.enter); await h.turn();
-	assert.match(h.text(), /No plan in this session/i); assert.equal(h.session.sessionManager.getSessionName(), "My session name");
+	assert.match(h.text(), /No current plan/i); assert.equal(h.session.sessionManager.getSessionName(), "My session name");
 	assert.deepEqual(h.errors, []);
 });
 

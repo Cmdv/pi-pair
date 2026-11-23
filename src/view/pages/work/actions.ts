@@ -74,7 +74,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (foreignWork(c())) throw new Error("Switch to this Work's project first.");
 		if (action === "Delete work") return deleteItem(visible);
 		const owned = ownsView(c());
-		if (!owned && !["Write first prompt", "Back", "Choose task", "Accept setup", "Skip setup", "Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action)) throw new Error("Choose the Work's session before sending a request.");
+		if (!owned && !["Write first prompt", "Back", "Choose task", "Accept setup", "Skip setup", "Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action)) throw new Error("Start this Work before sending a request.");
 		const view = owned ? c() : presentWork(c());
 		const entry = view.shell.entry(host.ctx.cwd);
 		const task = entry?.kind === "work" ? view.shell.selectedTask(host.ctx.cwd) : undefined;

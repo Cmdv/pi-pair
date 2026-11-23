@@ -20,7 +20,7 @@ test("Plan preview shows saved questions, choices and Answer without claiming or
 	const { h } = await preview(t), session = h.session, overlay = h.pair, before = h.snapshot();
 	h.state.editorText = "Unsent draft";
 	for (const width of [90, 130, 200]) {
-		assert.match(h.text(width), /Choose session for Plan task 1/); assert.match(h.text(width), /Question Q1/);
+		assert.match(h.text(width), /Start discussing Plan task 1/); assert.match(h.text(width), /Question Q1/);
 		assert.match(h.text(width), /Which details should be emphasized/);
 		assert.doesNotMatch(h.text(width), /Not answered|All metadata visible by default|Questions & answers/);
 		assert.match(h.text(width), /Answer question/);
@@ -35,7 +35,7 @@ for (const trigger of ["button", "keyboard"] as const) test(`preview Answer via 
 	if (trigger === "button") await h.pick("Answer question"); else { h.key("?"); await h.turn(); }
 	assert.match(h.text(), /Which Pi session/); assert.equal(h.session, session); assert.equal(owner(h), h.workId);
 	assert.equal(h.state.contracts.length, 0); await h.pick("Cancel");
-	assert.match(h.text(), /Choose session for Plan task 1/); assert.match(h.text(), /Answer question/);
+	assert.match(h.text(), /Start discussing Plan task 1/); assert.match(h.text(), /Answer question/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -76,8 +76,8 @@ async function readyPreview(t: TestContext, editor = false) {
 test("saved unused Plan overview opens its own file and closes, reopens and deletes without adopting it", async (t) => {
 	const { h, plan } = await readyPreview(t, true), session = h.session, original = h.plan(), work = h.record();
 	h.state.editorText = "Unsent Work draft";
-	assert.match(h.text(), /Preview · Pi session unchanged/); assert.match(h.text(), /Saved passive Plan/);
-	assert.match(h.nativeDock(), /Choose session for Plan/);
+	assert.match(h.text(), /Preview · current item unchanged/); assert.match(h.text(), /Saved passive Plan/);
+	assert.match(h.nativeDock(), /Start discussing Plan/);
 	await h.pick("View plan file");
 	assert.match(h.text(), /Plan file · Saved passive Plan/);
 	assert.match(h.text(), new RegExp(`${plan.id}\\.md`));
@@ -85,7 +85,7 @@ test("saved unused Plan overview opens its own file and closes, reopens and dele
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(h.state.editorText, "Unsent Work draft");
 	h.key("m"); assert.match(h.text(), /▏ Finish\s+Delete…\s+Cancel/); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[plan.id].closed, true); assert.match(h.text(), /Preview/); assert.match(h.text(), /Plan closed/);
-	assert.match(h.nativeDock(), /Choose session for Pi \(closed Plan\)/);
+	assert.match(h.nativeDock(), /Start discussing Pi \(closed Plan\)/);
 	assert.doesNotMatch(h.text(), /Pair can add and reword tasks/);
 	h.key("m"); await h.pick("▏ Reopen"); assert.equal(h.snapshot().plans[plan.id].closed, false);
 	h.key("m"); await h.pick("Delete…"); assert.match(h.text(), /Delete Saved passive Plan/);
@@ -101,9 +101,10 @@ test("an eligible displayed Plan creates linked Work only after explicit setup",
 	h.state.editorText = "Keep this draft";
 	h.click("Start work"); assert.match(h.text(), /New work · Profile/);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(Object.keys(h.snapshot().works).length, 1);
-	await h.pick("Continue to start"); await h.pick("Keep current session"); await h.turn();
+	await h.pick("Continue to start"); await h.pick("Create Work"); await h.turn();
 	const linked = Object.values(h.snapshot().works).filter((work) => work.planId === plan.id);
-	assert.equal(linked.length, 1); assert.equal(owner(h), linked[0].id); assert.equal(h.session, session);
+	assert.equal(linked.length, 1); assert.equal(owner(h), h.workId); assert.equal(h.session, session);
+	assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0);
 	assert.deepEqual(h.plan(), original); assert.deepEqual(h.record(), previous);
 	assert.equal(h.state.editorText, "Keep this draft"); assert.deepEqual(h.errors, []);
 });
@@ -111,20 +112,20 @@ test("an eligible displayed Plan creates linked Work only after explicit setup",
 test("used Plan overview actions act on the displayed Plan or explain unavailable deletion", async (t) => {
 	const h = await harness(t), session = h.session, work = h.record();
 	await h.command(`/pair:start ${h.planId}`);
-	assert.match(h.text(), /Preview · Pi session unchanged/); assert.match(h.text(), /Plan in use/);
-	assert.match(h.text(), /Task revisions and draft additions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
-	assert.match(h.nativeDock(), /Choose session for Plan/);
+	assert.match(h.text(), /Preview · current item unchanged/); assert.match(h.text(), /Plan in use/);
+	assert.match(h.text().replace(/\s+/g, " "), /Task revisions and draft additions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
+	assert.match(h.nativeDock(), /Start discussing Plan/);
 	assert.match(h.text(), /Start work/);
 	h.key("m"); await h.pick("Delete…");
 	assert.match(h.text(), /Works are linked/); assert.match(h.text(), /Delivery A/); assert.doesNotMatch(h.text(), /Detach|canonical/); h.key(KEY.esc);
 	assert.ok(h.snapshot().plans[h.planId]); assert.equal(owner(h), h.workId);
 	h.key("m"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(h.text(), /Plan closed/);
-	assert.match(h.text(), /Plan in use/); assert.match(h.nativeDock(), /Choose session for Pi \(closed Plan\)/);
+	assert.match(h.text(), /Plan in use/); assert.match(h.nativeDock(), /Start discussing Pi \(closed Plan\)/);
 	h.key("m"); await h.pick("▏ Reopen"); assert.equal(h.snapshot().plans[h.planId].closed, false);
 	const sending = h.session.prompt("Discuss the linked Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit used-Plan session choice");
-	assert.match(h.text(), /Edit Flow/); assert.match(h.text(), /definitions are shared with linked Works/);
+	assert.match(h.text(), /Start Flow here/); assert.match(h.text(), /leaves Delivery A saved/);
 	await h.pick("Cancel"); await sending; await h.turn();
 	assert.equal(h.state.editorText, "Discuss the linked Plan");
 	assert.deepEqual(h.record(), work); assert.equal(h.session, session); assert.equal(owner(h), h.workId);
@@ -171,7 +172,7 @@ test("Plan Finish names linked Works without internal status or ids, and deletio
 test("a used Plan browsed from unrelated Work does not offer additions without a linked owner", async (t) => {
 	const { h, plan } = await readyPreview(t), session = h.session, original = h.record();
 	await h.edit((storage) => storage.createWork({ title: "Elsewhere", plan: planToken(storage.inspect()!.plans[plan.id]) }));
-	assert.match(h.text(), /Plan in use/); assert.match(h.text(), /draft additions are shared immediately with linked Works/);
+	assert.match(h.text(), /Plan in use/); assert.match(h.text(), /Task revisions/); assert.match(h.text(), /shared immediately with linked Works/);
 	assert.doesNotMatch(h.text(), /\bAdd task\b/);
 	h.state.editorText = "Unsent unrelated draft";
 	h.click("Start work"); assert.match(h.text(), /New work · Profile/);
@@ -197,10 +198,11 @@ for (const closed of [false, true]) test(`preview prompt on ${closed ? "closed" 
 	const { h, plan } = await readyPreview(t), session = h.session;
 	if (closed) await h.edit((storage) => storage.setPlanClosed({ planId: plan.id, revision: plan.revision }, true));
 	const current = h.snapshot();
-	assert.match(h.text(), /Preview/); assert.match(h.nativeDock(), closed ? /Choose session for Pi \(closed Plan\)/ : /Choose session for Plan/);
+	assert.match(h.text(), /Preview/); assert.match(h.nativeDock(), closed ? /Start discussing Pi \(closed Plan\)/ : /Start discussing Plan/);
 	const sending = h.session.prompt("Discuss the displayed Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit preview session choice");
-	if (closed) { assert.match(h.text(), /This Plan is closed/); assert.match(h.text(), /reopen it before/); assert.match(h.text(), /editing tasks/); }
+	assert.match(h.text(), /Start Saved passive Plan here/);
+	assert.equal(!!h.snapshot().plans[plan.id].closed, closed, "starting discussion never reopens the Plan");
 	assert.equal(owner(h), h.workId); await h.pick("Cancel"); await sending; await h.turn();
 	assert.equal(h.state.editorText, "Discuss the displayed Plan"); assert.deepEqual(h.snapshot(), current);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(h.state.contracts.length, 0);

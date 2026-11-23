@@ -22,7 +22,7 @@ function destination(path: string, kind: GlobalProject["kind"]): string {
 
 /** Serialize maintenance, not sessions. Other instances must recheck their captured project/record identity. */
 async function maintain<T>(location: GlobalWorkspaceLocation, selection: GlobalProject, change: (db: import("node:sqlite").DatabaseSync, current: GlobalProject) => T): Promise<{ value: T; warnings: string[] }> {
-	if (selection.id === location.projectId) throw new Error("The current session's project cannot be changed. Open Pair from another project first.");
+	if (selection.id === location.projectId) throw new Error("The current project cannot be changed. Open Pair from another project first.");
 	if (!/^[a-zA-Z0-9_-]+$/.test(selection.id)) throw new Error("Invalid saved project identity.");
 	const agent = location.agentDirectory, base = join(agent, "pi-pair");
 	const directories = () => { if (realpathSync(agent) !== agent) throw new WorkspaceLeaseError("The agent directory changed."); directory(base); return true; };

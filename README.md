@@ -106,24 +106,28 @@ for the first or any additional independent linked Work. This opens setup, not i
 Setup asks for a name and Plan choice, then a profile. Only without a Plan,
 a large goal editor asks what you want to work on or learn. Goal suggestions
 are drafts, not a hidden model call, diagnosis or knowledge claim.
-New Work ends with **Keep current session** or **Start new session**,
-which creates and opens the Work in the chosen Pi session with the cursor in the prompt. With Learning On,
-read-only route setup starts automatically, with or without a Plan; you review
-and accept its proposal before starting a task. Learning Off waits for your first
-prompt/action.
+New Work ends with **Create Work**. With Learning On, read-only learning setup
+starts automatically, with or without a Plan; you review and accept its proposal
+before starting a task. Learning Off opens the saved Work for browsing and waits
+for your first prompt/action, leaving any other current item in place.
 Cancelling setup saves nothing. Opening a task, viewing a Plan or browsing
-another item starts nothing and keeps the current Pi session, even while busy.
-For another saved Work in the current project, the first message or model action
-asks which Pi session to use: **Keep current session**, **Start new session**, or
-**Resume previous session** when the item's last-used native session is available.
-Pair remembers this separately for each Work and Plan; restarting Pi or browsing
-an old item never silently resumes it. Previous restores the native Pi session,
-then sends the held prompt once to the selected item. Cancel sends nothing and
-returns to the draft. Missing session files leave Current and New available.
+another item starts nothing and keeps Pi's conversation and draft, even while busy.
+
+Starting silently uses the current conversation when it is free or already belongs
+to that item. Only a conflicting start shows **Which Pi session?**, naming both
+items and explaining what happens to the open one. Its shared dialog offers
+**Keep current session**, **Start new session**, and **Resume previous session**
+only when the item's previous conversation can be restored. Continuing the current
+item never asks; a later conflicting start asks again so you can choose afresh.
+Previous restores the recorded conversation, then sends held text and images once
+to the captured item/task. Cancel sends nothing and restores held text only if it
+would not overwrite a newer draft. New Plans are not saved until this choice is
+confirmed; a free conversation needs no confirmation. "Pi session" appears only
+in this chooser, not on other Pair screens.
 When you begin typing or choose an action that changes Work in another project,
 Pair asks to stop and restart there. After switching, type the prompt or repeat the action;
-nothing is carried across the restart. Plan editing and outlining also wait for
-an explicit session choice. Keeping the session retains Pi's
+nothing is carried across the restart. Plan editing and outlining use the same
+conflict-only chooser. Keeping the current conversation retains Pi's
 message thread but releases the old item's authority. Changing the active item
 waits until requests and checks finish. Pair saves Plan and Work conversations,
 so a new session can pick up their saved context. Late replies stay with their
@@ -155,7 +159,7 @@ counts, plus an optional **Learning: Any / On / Off** filter. Up/Down moves betw
 filter rows and results, Left/Right chooses, and Enter applies. Work is either open
 or finished; saved paused Works load as open without restarting a request. Both On approaches use the same **Learning** badge. Off with a saved path
 shows **Learning paused** and belongs to Off; ordinary Off Work has no learning
-badge. **This session** is highlighted in bold accent colour. Work collection rows
+badge. **Current** is highlighted in bold accent colour. Work collection rows
 fit on one line, without repeated Open/Finished labels or profile details; inspect
 or change the profile in the Work's Options.
 
@@ -327,7 +331,8 @@ is not terminal/model/editor acceptance or measured learning improvement.
 This is a greenfield project. Tests protect the current feature contracts and
 safety guarantees, not historical formats, retired UI designs or old test counts.
 Remove obsolete compatibility and retired-design cases; keep tests for current
-behavior, including those originally added for bugs.
+behavior, including those originally added for bugs. Do not add migration or
+round-trip coverage for retired stored fields.
 
 Run `npm run check` for TypeScript and `npm test` for the current test suite.
 
