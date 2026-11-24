@@ -147,8 +147,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		fullRects.push(...sheet.side.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
 		if (sideFixedH) fullRects.push(...sheet.side.fixed!.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, y: r.y + sideBodyH, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
 	}
-	// Page footer actions are click/shortcut targets, never keyboard-navigation stops.
-	const fixedRects = (sheet.fixed?.rects ?? []).filter((r) => r.y < fixedH).map((r) => ({ ...r, x: r.x + 1, y: r.y + headerH + bodyH, w: Math.min(r.w, fixedW - r.x), mouseOnly: true }));
+	// Home's list reaches its bar with arrows; workspace footers remain click/shortcut targets.
+	const fixedRects = (sheet.fixed?.rects ?? []).filter((r) => r.y < fixedH).map((r) => ({ ...r, x: r.x + 1, y: r.y + headerH + bodyH, w: Math.min(r.w, fixedW - r.x), mouseOnly: listy(pc) ? r.mouseOnly : true }));
 	// Where the bar is taller than the room, its bottom (the buttons) stays.
 	const aboveCut = (sheet.aboveFooter?.lines.length ?? 0) - aboveFooterH;
 	// The bar under the page belongs to its panel: arrows reach it from the page's text, not from a list or the conversation.
@@ -292,7 +292,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			for (const r of shown.rects) if (r.dropdown) rects.push({ ...r, id: setup ? r.id : dropdown.returnOptions!.controls[Number(r.id.slice(4))].id, x: r.x + x, y: r.y + y, region: "page" });
 		}
 		const anchor = dropdown && rects.find((rect) => rect.id === dropdown.anchor && (rect.region === "page" || rect.region === "place"));
-		const bounds = anchor && dropdown && dropdownBounds(anchor, dropdown.options.map(([label]) => label), w, h, headerH, footerH);
+		const bounds = anchor && dropdown && dropdownBounds(anchor, [...(dropdown.choices?.map((choice) => choice.label) ?? []), ...dropdown.options.map(([label]) => label)], w, h, headerH, footerH);
 		const modalH = bounds ? bounds.h : bodyH; // Header and footer stay outside every menu/dialog.
 		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "options" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
 		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" ? s.modal.tab : undefined;
@@ -319,6 +319,6 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const hint = !s.prompt && !s.modal && filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : "";
 	const footer = hint ? p.band(` ${hint}`, w, "customMessageBg", "selectedBg") : "";
 	if (!fixedH && footerH) out.push(footer);
-	else if (hint) out[out.length - 1] = footer;
+	else if (hint && s.place !== "home") out[out.length - 1] = footer;
 	return out.map((line) => fitTo(line, w));
 }

@@ -1,13 +1,11 @@
-/** Global layout, with atomic upgrades from PPGW v1 and the previous PPAI v2 layout. */
+/** The complete current global workspace layout is greenfield version 1. */
 import type { DatabaseSync } from "node:sqlite";
 
 // Distinct from the project-local PPAI layout, which also uses version 1.
 const APPLICATION_ID = 0x50504757; // PPGW (Pair global workspace)
-const VERSION = 2;
-const LEGACY_APPLICATION_ID = 0x50504149; // PPAI v2 was global; PPAI v1 is project-local.
-const LEGACY_VERSION = 2;
+const VERSION = 1;
 
-// Shared by initialization and migration so both install exactly the same memory layout.
+// User-wide learning memory is part of the initial global schema.
 const LEARNING_MEMORY_SCHEMA = `
 	-- User-wide memory outlives project/Work deletion. Project fields are provenance, not ownership.
 	CREATE TABLE learning_memory_settings (
@@ -46,20 +44,11 @@ function installSessionSchema(db: DatabaseSync): void {
 	`);
 }
 
-export class GlobalWorkspaceMigrationRequired extends Error {
-	constructor() { super("This Pair global workspace database needs migration; start Pair to upgrade it."); this.name = "GlobalWorkspaceMigrationRequired"; }
-}
-
-/** Read-only checks never migrate, including when called outside explicit Pair startup. */
+/** Check the complete current layout without initializing, repairing or relabeling it. */
 export function assertGlobalWorkspaceSchema(db: DatabaseSync): void {
 	const application = db.prepare("PRAGMA application_id").get()?.application_id;
 	const version = db.prepare("PRAGMA user_version").get()?.user_version;
-	if (application === APPLICATION_ID && version === 1 || application === LEGACY_APPLICATION_ID && version === LEGACY_VERSION) throw new GlobalWorkspaceMigrationRequired();
 	if (application !== APPLICATION_ID || version !== VERSION) throw new Error("Not a supported Pair global workspace database.");
-}
-
-/** Reject incomplete/mistagged layouts before changing the old global database's identity. */
-function assertLegacyGlobalWorkspace(db: DatabaseSync): void {
 	const columns = {
 		projects: "id, root, kind", workspace: "project_id, id, revision, defaults_revision, defaults_json",
 		collection_sections: "project_id, kind", collection_owners: "project_id, kind, owner_id",
@@ -68,15 +57,22 @@ function assertLegacyGlobalWorkspace(db: DatabaseSync): void {
 		cards: "project_id, work_id, context_id, id, data_json", evidence: "project_id, work_id, context_id, id, history_id, data_json",
 		reviews: "project_id, work_id, context_id, id, ordinal, data_json", plan_talk: "project_id, plan_id, id, task_id, ordinal, data_json",
 		read_cards: "project_id, work_id, card_id, ordinal",
+		learning_memory_settings: "id, enabled, preferences_revision, data_revision, revision",
+		learning_observations: "id, evidence_key, project_id, project_name, concept, context, summary, kind, outcome, assistance, observed_at, recorded_at, corrected_at, imported_at, source_lesson, source_evidence",
+		learning_project_links: "origin_project_id, local_project_id, local_project_name",
+		work_sessions: "project_id, work_id, session_id, session_file, used_at",
+		plan_sessions: "project_id, plan_id, session_id, session_file, used_at",
 	};
-	for (const [table, fields] of Object.entries(columns)) {
-		if (db.prepare("SELECT type FROM sqlite_schema WHERE name = ?").get(table)?.type !== "table") throw new Error(`Missing legacy Pair global table: ${table}`);
-		db.prepare(`SELECT ${fields} FROM ${table} LIMIT 0`).all();
-	}
-	if (db.prepare("PRAGMA foreign_key_check").get()) throw new Error("Cannot migrate a Pair global workspace with foreign key violations.");
+	try {
+		const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => row.name));
+		for (const [table, fields] of Object.entries(columns)) {
+			if (!tables.has(table)) throw new Error(`Missing Pair global table: ${table}`);
+			db.prepare(`SELECT ${fields} FROM ${table} LIMIT 0`).all();
+		}
+	} catch (cause) { throw new Error("Not a supported Pair global workspace database.", { cause }); }
 }
 
-/** Caller owns the file, lease and transaction guard. Initializes or upgrades in place; never replaces data. */
+/** Initialize an empty database or recognize the current layout; never migrate or replace data. */
 export function initializeGlobalWorkspaceSchema(db: DatabaseSync, beforeCommit: () => void = () => {}): void {
 	if (db.isTransaction) throw new Error("Initialize the workspace schema outside a transaction.");
 	db.exec("PRAGMA foreign_keys = ON");
@@ -85,15 +81,12 @@ export function initializeGlobalWorkspaceSchema(db: DatabaseSync, beforeCommit: 
 	try {
 		const application = db.prepare("PRAGMA application_id").get()?.application_id;
 		const version = db.prepare("PRAGMA user_version").get()?.user_version;
-		if (application === APPLICATION_ID && version === VERSION) { beforeCommit(); db.exec("COMMIT"); return; }
-		if (application === APPLICATION_ID && version === 1) {
-			assertLegacyGlobalWorkspace(db);
-		} else if (application === LEGACY_APPLICATION_ID && version === LEGACY_VERSION) {
-			assertLegacyGlobalWorkspace(db);
-			db.exec(LEARNING_MEMORY_SCHEMA);
-		} else {
-			if (application !== 0 || version !== 0 || db.prepare("SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 1").get()) throw new Error("Not an empty or supported Pair global workspace database.");
-			db.exec(`
+		if (application === APPLICATION_ID && version === VERSION) {
+			assertGlobalWorkspaceSchema(db);
+			beforeCommit(); db.exec("COMMIT"); return;
+		}
+		if (application !== 0 || version !== 0 || db.prepare("SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 1").get()) throw new Error("Not an empty or supported Pair global workspace database.");
+		db.exec(`
 			CREATE TABLE projects (
 				id TEXT PRIMARY KEY, root TEXT NOT NULL UNIQUE, kind TEXT NOT NULL CHECK (kind IN ('git', 'directory'))
 			) STRICT;
@@ -167,8 +160,7 @@ export function initializeGlobalWorkspaceSchema(db: DatabaseSync, beforeCommit: 
 				PRIMARY KEY(project_id, work_id, card_id), UNIQUE(project_id, work_id, ordinal),
 				FOREIGN KEY(project_id, work_id) REFERENCES works(project_id, id) ON DELETE CASCADE
 			) STRICT;
-			`);
-		}
+		`);
 		installSessionSchema(db);
 		db.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = ${VERSION};`);
 		beforeCommit(); db.exec("COMMIT");

@@ -5,7 +5,7 @@ import { guidanceVersion } from "../../../core/learning/code.ts";
 import { taskCompleted } from "../../../core/work/status.ts";
 import { nextStepsAfter } from "../../../core/work/history.ts";
 import { approachLabel } from "../settings/profile.ts";
-import { isPresentation, presentWork } from "../../shell/presentation.ts";
+import { actualShell, isPresentation, presentWork } from "../../shell/presentation.ts";
 import { type Sheet } from "../../components/sheet.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
 import { cardBody, cardColumn, cardName, lessonOf, stepList } from "./cards.ts";
@@ -18,14 +18,14 @@ export function learnPage(c: Ctx, nav: Nav): Sheet {
 	const { step, content } = lessonView(c, nav);
 	return taskView(c, nav, "learn", step, taskFooter(c, nav, "learn"), content);
 }
-const WRITE = "I'll write this one";
-const KEYS: Record<string, string> = { "Start learning": "s", "Write this step": "s", "Open step": "s", "Next step": "n", "Complete task": "c", "Choose answer": "s", "Check my changes": "m" };
+const WRITE = "Do it myself";
+const KEYS: Record<string, string> = { "Start learning": "s", "Write this step": "s", "Open step": "s", "Next step": "n", "Complete task": "c", "Choose answer": "s", "Check my changes": "c", [WRITE]: "d" };
 
 /** App-written Next guidance, footer actions and the path, step or open card. */
 export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } {
 	const { shell, ctx, p, s } = c, { work, task, journey, step, stepIndex, cards, card } = lessonOf(c), lesson = work.lesson, profile = work.origin!.record.profile;
 	const muted = (text: string) => p.fg("muted", safeText(text)), dim = (text: string) => p.fg("dim", safeText(text)), text = (value: string) => p.fg("text", safeText(value));
-	if (!lesson) return { step: { title: "Next", lines: [muted("Turn Learning On in this Work's Options when you want teaching or practice.")], labels: [], act: () => {} } };
+	if (!lesson) return { step: { title: "Learning", lines: [muted("Turn Learning On in this Work's Options when you want teaching or practice.")], labels: [], act: () => {} } };
 	const model = profile.driver === "model", practice = checked(work), taskEntry = shell.selectedTask(ctx.cwd);
 	const can = !s.lessonSubmission && shell.lessonOpen(ctx.cwd, shell.subject, task) && ctx.isIdle() && !shell.runs.serving?.open && !shell.queue.length && !shell.runs.pending.length;
 	const live = shell.runs.serving;
@@ -34,7 +34,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 	const open = (stepId?: string, cardId?: string) => nav.lesson(stepId, cardId);
 	const writeStep = () => shell.continueTeaching(ctx, { subject: shell.subject!, task });
 	const target = (question: string) => shell.lessonTarget(ctx.cwd, journey!.revision, step!.id, question);
-	const mine = (on: typeof step) => model && !!on && on === current && on.expectation !== "code" && !on.check?.attempt ? [WRITE] : [];
+	const mine = (on: typeof step) => model && !!on && on === current && on.expectation === "answer" && !on.check?.attempt ? [WRITE] : [];
 	const handOver = () => shell.dispatch(ctx, "I'll write this one. Keep my profile as it is: turn what this step teaches into a code step I write myself, with guidance pinned where the code goes, then I'll use Check my changes.",
 		{ key: "learn", place: "learn", label: "Learning" }, "guide", { subject: shell.subject, task }, WRITE);
 	/** Finishes the open step when it is the current one (reading, a saved answer or a passed check), then opens the next step. */
@@ -88,16 +88,18 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 			const rest = cards.find((item) => item.kind !== "read" && (item.state === "todo" || item.state === "failed"));
 			lines.push(muted(card.from ? "Read this follow-up card, or ask more about it." : later ? "Read it, then Next card. Ask about anything in it." : rest ? `Read it, then card ${rest.n}.` : "Ask about this card; Pair answers in its conversation and improves the card if it was unclear."));
 			// A reading step is finished by Next step; a finished step needs nothing more (Esc returns to the steps).
-			labels = !later && step.expectation === "read" && isCurrent && !checked(work) ? ["Next step"] : [];
+			labels = !later && step.expectation === "read" && isCurrent ? ["Next step"] : [];
 		} else lines.push(text(done ? "Revisit this step's cards, or choose Back to steps." : "Choose Write this step to get its cards."));
-		labels.push(...mine(step).filter(() => card?.kind !== "write"));
+		const advance = labels.includes("Next step") || done && !!journey!.steps[stepIndex + 1];
+		labels = ["Next step", ...labels.filter((label) => label !== "Next step"), ...mine(step).filter(() => card?.kind !== "write")];
+		const checkReason = step.code ? actualShell(shell).editor.unavailable("buffer_state") : undefined;
 		const kind = step.review ? "Try again" : step.expectation === "answer" ? model ? "Explain it back" : "Question" : step.expectation === "code" ? "You write" : "Read";
 		const question = cards.find((item) => item.kind === "question"), write = cards.find((item) => item.kind === "write");
 		// What still blocks the step, and where it sits in the path: ● done, ◆ this step, ○ later.
 		const left = done ? "done" : question?.state === "todo" ? "1 question left" : write && write.state !== "done" ? "your code left" : "";
 		const dots = journey!.steps.map((_, i) => i < position ? c.p.fg("success", "●") : i === stepIndex ? c.p.fg("accent", "◆") : c.p.fg("dim", "○")).join(" ");
 		return {
-			step: { title: "Next", lines, nextSteps, labels, disabled: labels.filter((label) => !(label === "Next step" && done) && !can), keys: KEYS, act: (label) => {
+			step: { title: "Learning", lines, nextSteps, labels, disabled: labels.filter((label) => label === "Next step" ? !advance || !done && !can : !can || label === "Check my changes" && !!checkReason), reasons: { "Check my changes": checkReason }, keys: KEYS, act: (label) => {
 				// Reading an already-saved next step needs neither idle execution nor Work activation.
 				if (label === "Next step" && done) return open(journey!.steps[stepIndex + 1]?.id);
 				if (isPresentation(shell)) return nav.learningAction?.(label);
@@ -106,7 +108,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 				else if (label === "Choose answer") nav.lessonChoice?.();
 				else if (label === "Check my changes") { nav.fold("talk", true); void shell.lessonCode(ctx, target(step.code!.card)).catch(nav.error); }
 			} },
-			content: { title: `Step ${stepIndex + 1} of ${journey!.steps.length} · ${step.title}`, sub: `${[kind, `${cards.length} ${cards.length === 1 ? "card" : "cards"}`, left].filter(Boolean).join(" · ")}`, meter: dots, card: card?.id ?? null, thread: cards.map((card) => card.id),
+			content: { title: `Step ${stepIndex + 1} of ${journey!.steps.length} · ${step.title}`, sub: `${[kind, `${cards.length} ${cards.length === 1 ? "card" : "cards"}`, `${Math.min(position, journey!.steps.length)} of ${journey!.steps.length} done`, left].filter(Boolean).join(" · ")}`, meter: dots, card: card?.id ?? null, thread: cards.map((card) => card.id),
 				list: (into, sheet, folded) => cardColumn(into, nav, sheet, step, cards, card?.id, model, folded, done),
 				body: (left, sheet) => {
 					if (card) {
@@ -132,7 +134,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 	} else lines.push(text(`Revisit any step and its ${practice ? "answers and feedback" : "cards"}${finish.length ? ", or choose Complete task if you are ready" : ""}.`));
 	labels.push(...finish);
 	return {
-		step: { title: "Next", lines, labels, disabled: labels.filter((label) => label !== "Open step" && !(label === "Start learning" && canStartElsewhere(c)) && !can), keys: KEYS, act: (label) => {
+		step: { title: "Learning", lines, labels, disabled: labels.filter((label) => label !== "Open step" && !(label === "Start learning" && canStartElsewhere(c)) && !can), keys: KEYS, act: (label) => {
 			if (isPresentation(shell) && label === "Complete task") return nav.work(label);
 			if (isPresentation(shell) && label !== "Open step") return nav.learningAction?.(label);
 			if (shared(label)) return;
@@ -154,11 +156,11 @@ export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 	// the task's Steps page keeps Work mode, where the model implements.
 	const edit = lesson?.card?.at;
 	const labels = mode === "learn"
-		? inside ? ["Previous card", "Next card", ...(edit ? ["Edit file"] : []), "Back to steps"] : [...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"]
+		? inside ? [...(before ? ["Previous card"] : []), "Next card", "Edit file", "Back to steps"] : [...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"]
 		: [...(learning ? ["Learning"] : []), ...(hasTaskWorkflow(c) ? ["Choose task"] : []), ...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
-	const disabled = [...(inside && !before ? ["Previous card"] : []), ...(inside && !after ? ["Next card"] : []), ...(busy ? ["Edit learning"] : [])];
-	return { labels, disabled, keys: { "Edit learning": "e", Back: "b", "Back to steps": "b", "Previous card": "<", "Next card": ">", "Edit file": "enter", "Choose task": "t", "Manage Work": "m" },
+	const disabled = [...(inside && !edit ? ["Edit file"] : []), ...(inside && !after ? ["Next card"] : []), ...(busy ? ["Edit learning"] : [])];
+	return { labels, disabled, ...(inside ? { reserve: ["Next step", ...(lesson!.step!.expectation === "answer" ? ["Choose answer", ...(entry.profile?.driver === "model" ? [WRITE] : [])] : lesson!.step!.expectation === "code" ? ["Check my changes"] : []), "Previous card", "Next card", "Edit file", "Back to steps"] } : {}), keys: { "Edit learning": "e", Back: "b", "Back to steps": "b", "Previous card": "<", "Next card": ">", "Edit file": "enter", "Choose task": "t", "Manage Work": "m" },
 		act: (label) => label === "Back" || label === "Back to steps" ? nav.back() : label === "Previous card" ? nav.lesson(lesson!.step!.id, before!.id) : label === "Next card" ? nav.lesson(lesson!.step!.id, after!.id)
 			: label === "Edit file" ? void (edit && c.shell.editAt(edit).catch(nav.error))
 			: label === "Learning" ? nav.go("learn") : label === "Manage Work" ? manage(c, nav)

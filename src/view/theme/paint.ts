@@ -21,7 +21,7 @@ let fittedChars = 0;
 export function fitTo(text: string, width: number): string {
 	const key = `${width}:${text}`, prior = fitted.get(key);
 	if (prior !== undefined) { fitted.delete(key); fitted.set(key, prior); return prior; }
-	const cut = truncateToWidth(text.replace(/[\t\r\n]+/g, " "), Math.max(0, width));
+	const cut = truncateToWidth(text.replace(/[\t\r\n]+/g, " "), Math.max(0, width), "…");
 	const result = cut + " ".repeat(Math.max(0, width - W(cut))), size = key.length + result.length;
 	if (size <= 65536) {
 		fitted.set(key, result); fittedChars += size;

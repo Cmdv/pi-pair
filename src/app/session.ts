@@ -59,6 +59,7 @@ export function heard(entries: SessionEntry[], talk: string) {
 	return false;
 }
 type Saved = { subject?: string; selection?: string; named?: string; tools?: string[] };
+export type PromptRequest = { text: string; home: Home; purpose?: Purpose; scope?: Scope; label: string; systemNote: boolean };
 export type LessonTarget = { subject: string; task?: string; generation: number; depth?: "lesson" | "deep"; planRevision?: number; revision: number; step: string; question: string; guidance?: string; binding: RequestBinding };
 export class Shell {
 	active = false; on = false;
@@ -70,6 +71,8 @@ export class Shell {
 	readonly planningRecovery = new PlanningRecovery();
 	private readonly learningSources = createLearningSources(this);
 	readonly ledger = new Map<string, ReviewBatch[]>();
+	/** Hold plain user intent before admission; the view may choose/switch the native session and replay it. */
+	requestSession?: (ctx: ExtensionContext, request: PromptRequest) => boolean;
 	askInView?: (questions: Question[], signal: AbortSignal, title: string, home: Home) => Promise<Answers>;
 	offerClosePlan?: (ctx: ExtensionContext) => void;
 	/** A finished step's next one is being written: the view shows the task's steps (only if Learning is already on screen). */
@@ -332,17 +335,17 @@ export class Shell {
 		return saved;
 	}
 	async changePlan(ctx: ExtensionContext, edit: (plan: Plan) => Plan, subject = this.subject!) {
-		const plan = this.load(ctx.cwd, subject), next = edit(plan), generation = this.generation;
+		const plan = this.load(ctx.cwd, subject), next = edit(plan), generation = this.generation, owner = this.subject;
 		this.runtime(ctx.cwd); // Passive Plan actions also need the correct editor paths before the wait.
-		const guard = () => { if (!this.active || generation !== this.generation || subject !== this.subject) throw new Error("The Plan action stopped or changed; make a fresh action."); };
+		const guard = () => { if (!this.active || generation !== this.generation || owner !== this.subject) throw new Error("The Plan action stopped or changed; make a fresh action."); };
 		await this.requireSavedPlan(subject); guard();
 		const saved = await store.savePlan(ctx.cwd, subject, next, plan.revision, guard); if (saved.warning) this.problem(saved.warning); this.changed();
 	}
 	/** The user's answers to one task's questions, new or changed (see answerPlan). */
 	async answerPlan(ctx: ExtensionContext, task: string, answers: Record<string, string>, subject = this.subject!) {
-		const plan = this.load(ctx.cwd, subject), generation = this.generation;
+		const plan = this.load(ctx.cwd, subject), generation = this.generation, owner = this.subject;
 		this.runtime(ctx.cwd);
-		const guard = () => { if (!this.active || generation !== this.generation || subject !== this.subject) throw new Error("The Plan action stopped or changed; make a fresh action."); };
+		const guard = () => { if (!this.active || generation !== this.generation || owner !== this.subject) throw new Error("The Plan action stopped or changed; make a fresh action."); };
 		await this.requireSavedPlan(subject); guard();
 		const saved = await store.answerPlan(ctx.cwd, subject, task, answers, plan.revision, guard); if (saved.warning) this.problem(saved.warning); this.changed();
 	}
@@ -458,7 +461,7 @@ export class Shell {
 		const release = this.holdAdmission();
 		try {
 			// A displayed destination is not authority. Never admit a Work-labelled Talk fallback.
-			if (home.key !== "talk" && (!scope.subject || home.subject && home.subject !== scope.subject || home.contextId && home.contextId !== scope.contextId)) {
+			if (home.key !== "talk" && (!scope.subject || !this.ownsDestination(cwd, scope.subject, scope.step) || home.subject && home.subject !== scope.subject || home.contextId && home.contextId !== scope.contextId)) {
 				throw new Error("This conversation is not bound to the selected Work or Plan. Activate it and send the prompt again.");
 			}
 			if (home.key === "route" && this.entry(cwd)?.kind === "work") { purpose = "guide"; scope = { ...scope, route: true }; }
@@ -544,14 +547,21 @@ export class Shell {
 		} catch (error) { run.close(); throw error; }
 	}
 	private runtimeRoot() { return this.workspace!.store.root; }
-	dispatch(ctx: ExtensionContext, text: string, home: Home, purpose?: Purpose, scope?: Scope, label = text, systemNote = false): void {
+	/** Appending to a linked Plan stays in its Work's conversation; every other destination needs session ownership. */
+	ownsDestination(cwd: string, subject: string, step?: Scope["step"]) {
+		return subject === this.subject || step === "append" && this.entry(cwd)?.kind === "work" && this.entry(cwd)?.planId === subject;
+	}
+	dispatch(ctx: ExtensionContext, text: string, home: Home, purpose?: Purpose, scope?: Scope, label = text, systemNote = false): boolean {
+		if (this.requestSession?.(ctx, { text, home, purpose, scope, label, systemNote })) return false;
 		void this.newRun(ctx.cwd, text, home, purpose, scope).then((run) => {
 			const send = () => { try { this.send(run, label, systemNote); } catch (error) { this.problem(error); } };
 			if (!ctx.isIdle() || this.runs.pending.filter((pending) => pending.open).length > 1 || this.queue.length) { run.queued = true; this.queue.push({ label, home, task: run.scope.task, run: send }); } else send(); this.changed();
 		}).catch(this.problem);
+		return true;
 	}
 	/** Creation is an explicit idle start: surface admission errors to the saved-Work recovery dialog. */
 	async dispatchStart(ctx: ExtensionContext, text: string, home: Home, purpose?: Purpose, scope?: Scope, label = text, systemNote = false) {
+		if (this.requestSession?.(ctx, { text, home, purpose, scope, label, systemNote })) return;
 		this.requireIdle(ctx);
 		const run = await this.newRun(ctx.cwd, text, home, purpose, scope);
 		try {

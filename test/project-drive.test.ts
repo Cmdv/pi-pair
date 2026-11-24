@@ -64,7 +64,7 @@ test("losing the project dismisses an unanswered write permission without granti
 	const request = (id: string) => { h.state.script = [[call(id, "write", { path: "consent.txt", content: "needs consent" })]]; return h.session.prompt("Write consent.txt"); };
 	const pending = request("before-loss");
 	try {
-		await until(() => h.dialogText().includes("⚠ asking"));
+		await until(() => h.dialogText().includes("Allow?"));
 		await detached(h.cwd, async () => {
 			mkdirSync(h.cwd); assert.match(h.text(), /Project drive unavailable/);
 			await until(() => h.dialogText() === "", "dismissed permission");
@@ -74,7 +74,7 @@ test("losing the project dismisses an unanswered write permission without granti
 	assert.equal(existsSync(join(h.cwd, "consent.txt")), false);
 	await h.pick("Delivery A"); await h.pick("1  First");
 	const again = request("after-return");
-	try { await until(() => h.dialogText().includes("⚠ asking"), "new permission"); }
+	try { await until(() => h.dialogText().includes("Allow?"), "new permission"); }
 	finally { await h.session.abort(); await again; await h.turn(); }
 	assert.equal(existsSync(join(h.cwd, "consent.txt")), false); assert.deepEqual(h.errors, []);
 });

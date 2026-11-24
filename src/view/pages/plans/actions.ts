@@ -1,6 +1,6 @@
 /** Plan question and approval interactions, separate from overlay input and layout. */
 import { approved, approveTask, findTask, initialOutlineReady, openQuestions, type Question } from "../../../core/plans/plan.ts";
-import { ownsView, type Ask } from "../../shell/state.ts";
+import { subjectOf, type Ask } from "../../shell/state.ts";
 import type { PageActionHost } from "../../shell/action-host.ts";
 
 export function createPlanActions(host: PageActionHost) {
@@ -8,8 +8,9 @@ export function createPlanActions(host: PageActionHost) {
 	/** Open a task's questions. Each pick saves to the Plan at once and stays editable, including answers Pair already folded;
 	 * Submit answers tells Pair what was answered or changed since it last saw the task. */
 	async function answer(ids?: string[], at?: "review") {
-		if (!ownsView(c()) || !host.state.task || !shell.subject || shell.entry(host.ctx.cwd)?.kind !== "plan") return;
-		const subject = shell.subject, plan = shell.load(host.ctx.cwd), task = findTask(plan, host.state.task)!;
+		const item = subjectOf(c());
+		if (!host.state.task || !item?.open || item.kind !== "plan" || host.state.previewProject) return;
+		const subject = item.id, plan = shell.load(host.ctx.cwd, subject), task = findTask(plan, host.state.task)!;
 		if (!initialOutlineReady(plan)) return;
 		const questions = task.questions.filter((q) => q.answer !== undefined || !ids || ids.includes(q.id));
 		const round = `${subject}:${task.id}`, unsent = () => Object.keys(host.state.answered?.[round] ?? {});
@@ -36,7 +37,7 @@ export function createPlanActions(host: PageActionHost) {
 				await saving;
 				const current = findTask(shell.load(host.ctx.cwd, subject), task.id)!;
 				if (openQuestions(current).length) return;
-				const sent = host.state.answered?.[round] ?? {}; delete host.state.answered?.[round];
+				const sent = host.state.answered?.[round] ?? {};
 				const items = current.questions.filter((q) => q.id in sent && q.answer !== undefined);
 				if (!items.length) return;
 				const added = items.filter((q) => sent[q.id] === null).length, changed = items.length - added;
@@ -47,13 +48,14 @@ export function createPlanActions(host: PageActionHost) {
 		askModal(ask);
 	}
 	async function approve() {
-		if (!ownsView(c()) || shell.entry(host.ctx.cwd)?.kind !== "plan") return;
-		const plan = shell.load(host.ctx.cwd), task = findTask(plan, host.state.task ?? "");
+		const item = subjectOf(c());
+		if (!item?.open || item.kind !== "plan" || host.state.previewProject) return;
+		const plan = shell.load(host.ctx.cwd, item.id), task = findTask(plan, host.state.task ?? "");
 		if (!initialOutlineReady(plan) || plan.closed || !task || approved(task)) return;
-		if ([shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === shell.subject && run.scope.task === task.id)
-			|| shell.queue.items.some((item) => item.task === task.id)) throw new Error("Wait for this task's draft to finish, then review it before Accept.");
+		if ([shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === item.id && run.scope.task === task.id)
+			|| shell.queue.items.some((queued) => queued.task === task.id && queued.home.subject === item.id)) throw new Error("Wait for this task's draft to finish, then review it before Accept.");
 		if (!task.text.trim() || !task.brief?.trim() || openQuestions(task).length) throw new Error("Save the outline and implementation brief and answer its questions before Accept.");
-		await shell.changePlan(host.ctx, (current) => approveTask(current, task.id));
+		await shell.changePlan(host.ctx, (current) => approveTask(current, task.id), item.id);
 	}
 	return { answer, approve };
 }

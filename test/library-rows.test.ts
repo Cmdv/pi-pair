@@ -5,7 +5,7 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import type { Entry } from "../src/app/workspace/queries.ts";
-import { homeLibrary, itemRow, lifecycleList } from "../src/view/components/library.ts";
+import { homeLibrary, homeGroups, homeProgress, homeWhen, itemRow, lifecycleList } from "../src/view/components/library.ts";
 import { modalCard } from "../src/view/components/modal.ts";
 import { modalViewport, viewportState } from "../src/view/components/modal-frame.ts";
 import { listRow } from "../src/view/components/sheet.ts";
@@ -66,7 +66,7 @@ test("grouped Home and lifecycle lists omit contextual labels, restart stripes p
 	const c = context(), chosen: string[] = [], nav = { pick(entry: Entry) { chosen.push(entry.id); } } as unknown as Nav;
 	const all = [item("Alpha"), item("Beta"), item("Gamma"), item("Delta", { open: false, status: "finished" }), item("Epsilon", { open: false, status: "finished" })];
 	const before = structuredClone(all), sheet = lifecycleList(c, nav, all, 130, "work"), colours = bg(c);
-	assert.match(stripTerminalSequences(sheet.lines.join("\n")), /Open 3[\s\S]*Finished 2/);
+	assert.match(stripTerminalSequences(sheet.lines.join("\n")), /Works 3[\s\S]*Finished 2/);
 	for (const [id, striped] of [["Alpha", false], ["Beta", true], ["Gamma", false], ["Delta", false], ["Epsilon", true]] as const) {
 		const rect = sheet.rects.find((rect) => rect.id === id)!;
 		assert.equal(rect.h, 1); assert.equal(sheet.lines[rect.y].includes(colours.stripe), striped);
@@ -78,6 +78,55 @@ test("grouped Home and lifecycle lists omit contextual labels, restart stripes p
 	const home = homeLibrary(c, nav, [...all, item("A plan", { kind: "plan", note: "2 tasks" })], 130);
 	assert.doesNotMatch(stripTerminalSequences(home.lines.join("\n")), /WORK|PLAN|pi-pair/);
 	assert.equal(visibleWidth(home.lines.find((line) => stripTerminalSequences(line).includes("A plan"))!), 130);
+});
+
+test("Home groups use only visible Works for ordering, all linked Works for Finished, and dim retained parents", () => {
+	const at = (day: number) => new Date(2026, 10, day).toISOString();
+	const a = item("a", { kind: "plan", title: "Earlier", changed: at(1) }), b = item("b", { kind: "plan", title: "Later", changed: at(3) });
+	const build = item("build", { title: "Own build name", planId: "a", changed: at(5), goal: "Find the needle" });
+	const learning = item("learn", { planId: "a", learning: true, changed: at(2), taskNames: ["Learn sorting"] });
+	const all = [a, b, build, learning], before = structuredClone(all);
+	assert.deepEqual(homeGroups(all, "").Plans.map((row) => row.item.id), ["a", "b"]);
+	assert.deepEqual(homeGroups(all, "", { Build: false }).Plans.map((row) => row.item.id), ["b", "a"]);
+	const filtered = homeGroups(all, "needle").Plans;
+	assert.equal(filtered.length, 1); assert.equal(filtered[0].dim, true); assert.deepEqual(filtered[0].children.map((work) => work.title), ["Own build name"]);
+	assert.equal(homeGroups(all, "sorting").Plans[0].children[0].id, "learn");
+	assert.equal(homeGroups(all, "", { Plans: false }).Plans.length, 0);
+	assert.deepEqual(all, before, "filtering and sorting must not mutate saved items");
+	a.open = false; build.open = false;
+	assert.equal(homeGroups(all, "", { Learning: false }).Finished.length, 0, "an invisible open Work still keeps its Plan out of Finished");
+	learning.open = false;
+	assert.equal(homeGroups(all, "").Finished[0].item.id, "a");
+	assert.equal(homeGroups(all, "", { Finished: false }).Finished.length, 0);
+});
+
+test("Home keeps cross-project links separate and counts progress independently", () => {
+	const projects = ["first", "second"].map((id) => ({ id, root: `/saved/${id}`, kind: "directory" as const, works: 1, plans: 1 }));
+	const all = projects.flatMap((project) => [item("plan", { kind: "plan", project, taskTotal: 2, acceptedTotal: 2 }), item("work", { project, planId: "plan", taskTotal: 2, doneTotal: project.id === "first" ? 1 : 0 })]);
+	const groups = homeGroups(all, "").Plans;
+	for (const group of groups) { assert.equal(group.children.length, 1); assert.equal(group.children[0].project!.id, group.item.project!.id); }
+	assert.equal(homeProgress(all[0]), "all 2 accepted"); assert.equal(homeProgress(all[1]), "1/2 done"); assert.equal(homeProgress(all[3]), "0/2 done");
+	assert.equal(homeProgress(item("empty")), "no tasks yet");
+	assert.equal(homeProgress(item("done", { taskTotal: 2, doneTotal: 2 })), "all 2 done");
+});
+
+test("Home dates and responsive tree rows fit without hiding their own identity", () => {
+	const now = new Date(2026, 10, 24, 12, 0);
+	assert.equal(homeWhen(new Date(2026, 10, 24, 11, 56).toISOString(), now), "4 min ago");
+	assert.equal(homeWhen(new Date(2026, 10, 24, 10, 5).toISOString(), now), "today 10:05");
+	assert.equal(homeWhen(new Date(2026, 10, 23, 17, 30).toISOString(), now), "yesterday 17:30");
+	assert.equal(homeWhen(new Date(2026, 10, 22, 11, 20).toISOString(), now), "Sun 11:20");
+	assert.equal(homeWhen(new Date(2026, 10, 12).toISOString(), now), "12 Nov");
+	const c = context(), all = [item("Plan", { kind: "plan", taskTotal: 2, acceptedTotal: 2 }), item("Own Work 界", { planId: "Plan", learning: true, taskTotal: 2, doneTotal: 1 })];
+	for (let width = 1; width <= 180; width++) {
+		const sheet = homeLibrary(c, {} as Nav, all, width);
+		for (const rect of sheet.rects) assert.equal(visibleWidth(sheet.lines[rect.y]), width);
+		if (width >= 72) assert.match(stripTerminalSequences(sheet.lines.join("\n")), /Own Work 界.*Learning.*1\/2 done/);
+		if (width >= 100) {
+			const plan = sheet.lines[sheet.rects.find((rect) => rect.id === "Plan")!.y];
+			assert.match(stripTerminalSequences(plan), /all 2 accepted/); assert.doesNotMatch(stripTerminalSequences(plan), /[━─]/, "100% has no progress bar");
+		}
+	}
 });
 
 test("all-project lists retain project names and separate same-title identities", () => {

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { Conversation, type Said } from "../src/app/conversation.ts";
 import { conversation, invalidateConversation } from "../src/view/conversation/conversation.ts";
 import { ActivityRegion } from "../src/view/components/activity.ts";
 import { CHAT_TEXT_INSET, Sheet } from "../src/view/components/sheet.ts";
 import { painter } from "../src/view/theme/paint.ts";
+import { paletteFor } from "../src/view/theme/palette.ts";
 import { Queue, TALK, type Home } from "../src/app/requests/routing.ts";
 import type { Ctx, Nav } from "../src/view/shell/state.ts";
 
@@ -35,7 +36,8 @@ function fixture() {
 }
 const plain = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
 
-test("Work keeps scoped words and file changes, not reads, commands or thinking", () => {
+test("Work keeps scoped words and file changes, not reads, commands or thinking", (t) => {
+	t.after(() => initTheme("dark"));
 	const { c, render } = fixture();
 	c.shell.conversation.items.find((item) => item.id === "reply")!.text = "\n\nWork reply\n\nSecond paragraph\n\n";
 	const sheet = render(60), text = plain(sheet.lines);
@@ -43,29 +45,46 @@ test("Work keeps scoped words and file changes, not reads, commands or thinking"
 	for (const id of ["user", "reply"]) {
 		const rect = sheet.rects.find((rect) => rect.id === `talk:${id}`)!;
 		const rows = sheet.lines.slice(rect.y, rect.y + rect.h).map((line) => stripTerminalSequences(line).slice(2).trim());
-		assert.equal(rows[1], "", "one blank row separates the header from the body");
-		assert.notEqual(rows[2], "", "Markdown must not double the gap below the header");
-		assert.equal(rows.at(-1), "", "messages have bottom padding inside their rail");
+		assert.notEqual(rows[1], "", "compact Work messages put their body directly below the speaker");
+		assert.equal(rows.at(-1), "", "messages have bottom padding inside their background");
 		assert.notEqual(rows.at(-2), "", "existing Markdown padding is not doubled");
-		if (id === "reply") assert.deepEqual(rows.slice(2, -1), ["Work reply", "", "Second paragraph"], "internal paragraph spacing stays intact");
+		if (id === "reply") assert.deepEqual(rows.slice(1, -1), ["Work reply", "", "Second paragraph"], "internal paragraph spacing stays intact");
 	}
 	assert.doesNotMatch(text, /Ordinary Chat|Plan reply|secret|reasoning|Thinking|Run |Read /);
 	for (const id of ["edit", "write"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`)?.h, 1);
 	for (const id of ["ok", "error", "pending", "thinking"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`), undefined);
 	const planSheet = render(60, "plan");
 	assert.match(plain(planSheet.lines), /Plan reply/); assert.doesNotMatch(plain(planSheet.lines), /Work reply|Read|Run/);
+	for (const appearance of ["dark", "light"]) {
+		initTheme(appearance); c.t = theme; c.p = painter(theme, true);
+		const palette = paletteFor(theme), mode = theme.getColorMode();
+		for (const place of ["work", "learn", "plan"] as const) {
+			c.s.place = place;
+			const filled = render(60);
+			for (const [id, colors] of [["user", palette.you], ["reply", palette.model]] as const) {
+				const rect = filled.rects.find((rect) => rect.id === `talk:${id}`)!;
+				const rows = filled.lines.slice(rect.y, rect.y + rect.h);
+				assert.notEqual(colors.bg, colors.body, "the header and body have distinct colours");
+				assert.ok(rows[0].includes(backgroundAnsi(colors.bg, mode)), `${appearance} ${place} ${id} has a filled header`);
+				assert.ok(rows.slice(1).every((line) => line.includes(backgroundAnsi(colors.body, mode))), `${appearance} ${place} ${id} fills the body and padding`);
+				assert.ok(rows.every((line) => visibleWidth(line) === 60), "message backgrounds span the available row");
+			}
+		}
+	}
 });
 
 test("static message paint/copy is reused across activity frames, with material/theme/width invalidation and pruning", () => {
 	const { c, render } = fixture(), reply = c.shell.conversation.items.find((item) => item.id === "reply")!;
 	c.shell.conversation.items.splice(0, c.shell.conversation.items.length, reply);
-	const paint = c.p; let surfaces = 0;
-	c.p = { ...paint, surface(...args) { surfaces++; return paint.surface(...args); } };
-	const first = render(); assert.ok(surfaces > 0); surfaces = 0;
+	const paint = c.p; let surfaces = 0, paints = 0;
+	const watched: Ctx["p"] = { ...paint, fg(...args) { paints++; return paint.fg(...args); }, surface(...args) { surfaces++; return paint.surface(...args); } };
+	c.p = watched;
+	const first = render(); assert.ok(paints > 0); assert.ok(surfaces > 0, "Work fills the message header and body"); paints = 0; surfaces = 0;
 	for (let i = 0; i < 10; i++) { c.s.frame++; c.shell.conversation.items[0] = { ...reply }; const next = render(); assert.deepEqual(next.lines, first.lines); assert.deepEqual(next.copy, first.copy); }
 	c.shell.conversation.items[0] = reply;
-	assert.equal(surfaces, 0, "spinner ticks cannot repaint static history");
-	const change = (edit: () => void) => { surfaces = 0; edit(); const next = render(); assert.ok(surfaces > 0); return next; };
+	assert.equal(paints, 0, "spinner ticks cannot repaint static history");
+	assert.equal(surfaces, 0, "spinner ticks reuse the filled message surfaces");
+	const change = (edit: () => void) => { paints = 0; edit(); const next = render(); assert.ok(paints > 0); return next; };
 	assert.match(plain(change(() => { reply.text = "Updated literal | text"; }).lines), /Updated literal \| text/);
 	assert.match(plain(change(() => { reply.delivery = "pending"; }).lines), /Pending delivery/);
 	assert.match(plain(change(() => { reply.delivery = "failed"; }).lines), /Not sent/);
@@ -73,16 +92,18 @@ test("static message paint/copy is reused across activity frames, with material/
 	change(() => { reply.time += 60_000; }); change(() => { reply.who = "Pi"; reply.severity = "error"; });
 	change(() => { reply.report = { status: "implemented", summary: "First summary", checks: "npm test", changes: [] }; });
 	assert.match(plain(change(() => { reply.report!.summary = "Changed summary"; }).lines), /Changed summary/);
-	surfaces = 0; render(60); assert.ok(surfaces > 0, "wrapping changes invalidate paint/copy");
+	paints = 0; render(60); assert.ok(paints > 0, "wrapping changes invalidate paint/copy");
 	const base = c.t; const colors = { ...base.colors };
 	c.t = new Proxy(base, { get(target, key) { return key === "colors" ? colors : Reflect.get(target, key); } });
-	surfaces = 0; render(60); assert.ok(surfaces > 0, "live theme colors invalidate cached ANSI");
+	paints = 0; render(60); assert.ok(paints > 0, "live theme colors invalidate cached ANSI");
 	const active = render(60); c.p = painter(c.t, false); const inactive = render(60);
 	assert.notEqual(inactive.lines.join("\n"), active.lines.join("\n")); assert.deepEqual(inactive.copy, active.copy);
-	c.p = { ...paint, surface(...args) { surfaces++; return paint.surface(...args); } }; render();
-	surfaces = 0; invalidateConversation(c.s); render(); assert.ok(surfaces > 0, "native invalidation clears paint");
+	c.p = watched; render();
+	paints = 0; invalidateConversation(c.s); render(); assert.ok(paints > 0, "native invalidation clears paint");
+	c.s.place = "plan"; surfaces = 0; render(); assert.ok(surfaces > 0, "Plan retains its existing message surfaces");
+	c.s.place = "learn"; surfaces = 0; render(); assert.ok(surfaces > 0, "Learning restores the filled message in the compact layout");
 	c.shell.conversation.items.splice(0); render(); c.shell.conversation.items.push(reply);
-	surfaces = 0; render(); assert.ok(surfaces > 0, "leaving a conversation prunes its old cache");
+	paints = 0; render(); assert.ok(paints > 0, "leaving a conversation prunes its old cache");
 });
 
 test("file changes toggle inline with native syntax colours and never navigate to Chat", (t) => {

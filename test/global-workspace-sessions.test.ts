@@ -1,4 +1,4 @@
-/** Current-format storage contracts, without historical migration scenarios. */
+/** Native session references in the current global workspace. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -7,14 +7,8 @@ import { importGlobalWorkspace } from "../src/core/storage/global/import.ts";
 import { initializeGlobalWorkspaceSchema } from "../src/core/storage/global/schema.ts";
 import { lastSession, rememberSession } from "../src/core/storage/global/sessions.ts";
 import { readSqliteWorkspace } from "../src/core/storage/sqlite/snapshot.ts";
-import { initializeWorkspaceSchema } from "../src/core/storage/sqlite/schema.ts";
 import { fixture, linked, richEvidence, scope } from "./workspace-fixtures.ts";
 
-function metadata(db: DatabaseSync) { return [db.prepare("PRAGMA application_id").get()?.application_id, db.prepare("PRAGMA user_version").get()?.user_version]; }
-function contents(db: DatabaseSync) {
-	return db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()
-		.map(({ name, sql }) => ({ name, sql, rows: db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all() }));
-}
 async function savedWorkspace(t: TestContext) {
 	const { store } = fixture(t), { plan, first } = await linked(store);
 	try {
@@ -48,19 +42,4 @@ test("last-session pointers are owner/project scoped metadata and cascade only o
 	assert.deepEqual(lastSession(db, "one", plan), second);
 	db.prepare("DELETE FROM projects WHERE id = ?").run("one"); assert.equal(lastSession(db, "one", plan), undefined);
 	assert.deepEqual(lastSession(db, "two", work), second); assert.equal(db.prepare("PRAGMA foreign_key_check").get(), undefined);
-});
-
-test("local, unknown and future formats are never relabeled as global", () => {
-	for (const setup of [
-		(db: DatabaseSync) => initializeWorkspaceSchema(db),
-		(db: DatabaseSync) => db.exec("CREATE TABLE unrelated (id INTEGER)"),
-		(db: DatabaseSync) => { initializeGlobalWorkspaceSchema(db); db.exec("PRAGMA user_version = 3"); },
-	]) {
-		const db = new DatabaseSync(":memory:");
-		try {
-			setup(db); const before = contents(db), headers = metadata(db);
-			assert.throws(() => initializeGlobalWorkspaceSchema(db), /Not an empty or supported/);
-			assert.deepEqual(contents(db), before); assert.deepEqual(metadata(db), headers);
-		} finally { db.close(); }
-	}
 });

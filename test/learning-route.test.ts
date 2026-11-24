@@ -97,7 +97,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			assert.equal(h.result("path")?.isError, false, JSON.stringify(h.result("path"))); assert.equal(h.result("teach")?.isError, false, JSON.stringify(h.result("teach"))); assert.equal(h.result("no-source")?.isError, true); assert.equal(h.read("a.txt"), "before\n");
 			assert.equal(h.result("saved-task")?.isError, false, JSON.stringify(h.result("saved-task"))); assert.match(JSON.stringify(h.result("saved-task")), /Understand field boundaries/);
 			assert.match(h.state.contracts.at(-1)!, /Understand the representation/); assert.doesNotMatch(h.state.contracts.at(-1)!, /point them to Learn mode/);
-			assert.match(h.text(), /Header fields/); assert.match(h.text(), /Previous card/, "the first saved step opens on its cards");
+			assert.match(h.text(), /Header fields/); assert.match(h.text(), /Next card/, "the first saved step opens on its cards"); assert.doesNotMatch(h.text(), /Previous card/, "the first card has no previous-card control");
 			// Exercise direct Work-home teaching through the existing captured-input activation,
 			// without restoring a separate Task conversation control in Learning.
 			h.state.script = [[said("A field boundary separates adjacent representations.")]];

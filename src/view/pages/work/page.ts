@@ -233,6 +233,7 @@ function workStep(c: Ctx, nav: Nav): Step {
 	const decision = ["Reopen work", "View task plan", "Reopen task", "Start task", "Check my changes"].some(has);
 	// Ordinary conversation (including an idle/aborted turn) needs no repeated reminder to prompt again.
 	const chatNote = busy || !handover && !decision ? undefined : text;
-	return { title: "", lines: [], hideStatus: true, chatNote, labels, disabled: labels.filter((label) => !allowed.includes(label)),
-		keys: { "Start task": "s", "Complete task": "c", "Finish Work": "f", "Finish Work…": "f" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
+	const checkReason = actualShell(shell).editor.unavailable("buffer_state");
+	return { title: "", lines: [], hideStatus: true, chatNote, labels, reasons: { "Check my changes": checkReason }, disabled: labels.filter((label) => !allowed.includes(label) || label === "Check my changes" && !!checkReason),
+		keys: { "Check my changes": "c", "Start task": "s", "Complete task": "c", "Finish Work": "f", "Finish Work…": "f" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
 }

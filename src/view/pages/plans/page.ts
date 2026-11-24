@@ -183,7 +183,7 @@ function attachPlanPanels(c: Ctx, nav: Nav, sheet: Sheet, task?: Task): void {
 }
 const plural = (n: number) => `${n} question${n === 1 ? "" : "s"}`;
 /** Ids of this task's answers saved since Pair last saw them; they wait for Submit answers. */
-const unsentAnswers = (c: Ctx, task: Task) => ownsView(c) ? Object.keys(c.s.answered?.[`${c.shell.subject}:${task.id}`] ?? {}) : [];
+const unsentAnswers = (c: Ctx, task: Task) => Object.keys(c.s.answered?.[`${subjectOf(c)?.id}:${task.id}`] ?? {});
 const ownTaskQueue = (c: Ctx, task: Task) => c.shell.queue.items.filter((item) => ownsView(c) && item.task === task.id && item.home.subject === c.shell.subject).length;
 /** The next decision sits immediately under the task title, not in a detached bottom dock.
  * Bound its height so even a short screen leaves room to read the task text. */
@@ -254,7 +254,7 @@ export const taskPanels = (c: Pick<Ctx, "s" | "w">, talk = planTalk(c)) => works
 export function taskPage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w, shell } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet(), entry = subjectOf(c)!;
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); back(c, sheet, nav, [], () => {}); return sheet; }
-	const outlining = !initialOutlineReady(plan), own = ownsView(c), readOnly = readOnlyPlan(c) || outlining;
+	const outlining = !initialOutlineReady(plan), own = ownsView(c), readOnly = !!s.previewProject || !entry.open || outlining;
 	const cols = workspaceColumns(c, true, planTalk(c)), lw = cols.centre;
 	attachPlanPanels(c, nav, sheet, task);
 	const compact = (c.h ?? 30) <= 14, title = p.fg("pageHeading", safeText(task.name));

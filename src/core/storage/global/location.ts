@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { ProjectDirectory, ProjectUnavailable } from "../../projects/directory.ts";
 import { resolveProjectRoot, type ProjectRoot } from "../../projects/root.ts";
-import { openGlobalWorkspaceReader, prepareGlobalWorkspaceDatabase } from "./connection.ts";
+import { openGlobalWorkspaceReader } from "./connection.ts";
 import { listGlobalProjects } from "./catalog.ts";
 import { WorkspaceStore } from "../workspace-store.ts";
 
@@ -23,11 +23,9 @@ export function globalWorkspaceLocation(start: string, directory = getAgentDir()
 	return { agentDirectory, projectId, project };
 }
 
-/** Explicit Pair startup migrates known legacy storage, then resolves roots and imports local SQLite if needed. */
+/** Explicit Pair startup resolves roots and imports current project-local SQLite if needed. */
 export async function prepareGlobalWorkspace(start: string, directory = getAgentDir(), selected?: ProjectDirectory) {
 	const starting = selected ?? new ProjectDirectory(start);
-	starting.verify();
-	await prepareGlobalWorkspaceDatabase(directory, () => starting.verify());
 	starting.verify();
 	const location = globalWorkspaceLocation(start, directory);
 	const pin = selected ?? new ProjectDirectory(start, location.project.root);

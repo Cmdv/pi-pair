@@ -53,13 +53,32 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 	assert.deepEqual(e.record().evidence, {}); assert.deepEqual(e.work().cards, {});
 	assert.match(h.state.contracts.at(-1)!, /Guided walkthrough/); assert.match(h.state.contracts.at(-1)!, /evidence: \[\]/);
 	assert.ok(!h.state.tools.at(-1)!.includes("write")); assert.equal(h.read("a.txt"), "before\n");
-	e.go("Open step"); h.key(">"); assert.equal(e.path()!.position, 0, "card navigation is not a check or step completion");
+	e.go("Open step");
+	assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /1 │ before/);
+	assert.doesNotMatch(h.text(), /Do it myself|Previous card|╌╌ Next/);
+	const barRow = (width: number) => h.text(width).split("\n").findIndex((line) => line.includes("Next step"));
+	const rows = [64, 80, 130].map(barRow);
+	h.key("n"); assert.equal(e.path()!.position, 0, "Next step stays visible but unavailable before the last card");
+	h.key(">"); assert.equal(e.path()!.position, 0, "card navigation is not a check or step completion");
+	assert.match(h.text(), /Previous card/); assert.doesNotMatch(h.text(), /Do it myself|╌╌ Next/);
+	assert.deepEqual([64, 80, 130].map(barRow), rows, "changing cards does not move the action bar");
 	h.state.script = [[call("next-reading", "pair_lesson", { action: "teach", cards: [{ title: "Connection", body: "The parsed configuration supplies the connection details." }] })], []];
 	h.click("Next step", true); await until(() => e.path()?.position === 1 && !h.session.isStreaming); await h.turn();
 	assert.deepEqual(e.record().evidence, {}); assert.equal(e.record().completedTasks, undefined);
 	await open(h, e.id); assert.equal(e.path()!.position, 1); assert.equal(e.path()!.steps[0].cards!.length, 2);
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	assert.deepEqual(h.errors, []);
+});
+
+for (const editor of [false, true]) test(`Enter on a code-linked read card ${editor ? "opens its editor location" : "explains how to connect an editor"}`, async (t) => {
+	const e = await learning(t, { approach: "explain", editor }), { h } = e;
+	await e.save((w) => planPath(w, e.task, 0, "Trace the source", [], [read]));
+	await e.save((w) => teachStep(w, e.task, 1, e.step().id, [{ title: "Entry", body: "Look at this saved line.", at: { path: "a.txt", start_line: 1, end_line: 1 } }]));
+	e.go("Open step"); assert.match(h.text(), /1 │ before/);
+	h.key(KEY.enter); await h.turn();
+	if (editor) assert.deepEqual(h.state.views.find(([name]) => name === "open_location")?.[1], { path: "a.txt", start_line: 1, end_line: 1 });
+	else { assert.match(h.text(), /Connect an editor to open files/); assert.match(h.text().replace(/\s+/g, " "), /Start Pair from VS Code or Emacs/); }
+	assert.equal(e.path()!.position, 0); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("approach dropdown keeps saved help until an explicit selection", async (t) => {

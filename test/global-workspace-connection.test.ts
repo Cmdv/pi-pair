@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { openGlobalWorkspaceReader, openGlobalWorkspaceWriter } from "../src/core/storage/global/connection.ts";
 import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 import { importGlobalWorkspace } from "../src/core/storage/global/import.ts";
@@ -27,6 +28,20 @@ test("global connections leave absent data alone and recheck the writer guard", 
 	const reader = openGlobalWorkspaceReader(root)!;
 	assert.equal(reader.snapshot((db) => db.prepare("SELECT count(*) AS n FROM projects").get()?.n), 1);
 	reader.close();
+});
+
+test("global reader and writer reject unsupported or incomplete storage without changing its files", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pair-global-reject-")); t.after(() => rmSync(root, { recursive: true, force: true }));
+	for (const [index, sql] of ["PRAGMA user_version = 2", "DROP TABLE work_sessions"].entries()) {
+		const agent = join(root, String(index)), directory = join(agent, "pi-pair"), file = join(directory, "workspace.sqlite");
+		mkdirSync(directory, { recursive: true }); openGlobalWorkspaceWriter(agent, () => {}).close();
+		const db = new DatabaseSync(file); try { db.exec(sql); } finally { db.close(); }
+		const before = readFileSync(file), files = readdirSync(directory);
+		assert.throws(() => openGlobalWorkspaceReader(agent), /Not a supported Pair global workspace database/);
+		assert.deepEqual(readFileSync(file), before); assert.deepEqual(readdirSync(directory), files);
+		assert.throws(() => openGlobalWorkspaceWriter(agent, () => {}), /Not (?:an empty or|a) supported Pair global workspace database/);
+		assert.deepEqual(readFileSync(file), before); assert.deepEqual(readdirSync(directory), files);
+	}
 });
 
 test("guarded review writes affect only their owning project", async (t) => {

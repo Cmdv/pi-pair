@@ -25,6 +25,8 @@ export const speakerColors = (c: Ctx, item: Said) => {
 /** Keep the speaker header distinct, with only a subdued tint beneath it. */
 function messageBlock(c: Ctx, item: Said, lines: string[], width: number): string[] {
 	const { p } = c, colors = speakerColors(c, item), inner = Math.max(1, width - 2);
+	const compact = c.s.place === "work" || c.s.place === "learn";
+	if (compact && lines[1] === "") lines = [lines[0], ...lines.slice(2)];
 	// Give every message bottom padding, reusing Markdown's trailing blank row when present.
 	if (stripTerminalSequences(lines.at(-1) ?? "").trim()) lines = [...lines, ""];
 	return lines.map((line, index) => {
@@ -67,7 +69,7 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 }
 type PaintedMessage = {
 	text: string; who: Said["who"]; time: Said["time"]; severity: Said["severity"]; delivery: Said["delivery"]; question: Said["question"]; report: string | undefined;
-	width: number; active: boolean; colors: Ctx["t"]["colors"]; appearance: Ctx["t"]["appearance"]; mode: ReturnType<Ctx["t"]["getColorMode"]>;
+	width: number; active: boolean; compact: boolean; colors: Ctx["t"]["colors"]; appearance: Ctx["t"]["appearance"]; mode: ReturnType<Ctx["t"]["getColorMode"]>;
 	lines: string[]; copy: string[];
 };
 const painted = new WeakMap<State, Map<string, PaintedMessage>>();
@@ -76,11 +78,11 @@ export const invalidateConversation = (state: State) => { painted.delete(state);
 const copyLines = (lines: string[], width: number) => lines.map((line) => sliceByColumn(stripTerminalSequences(line), CHAT_TEXT_INSET, Math.max(0, width - CHAT_TEXT_INSET)).trimEnd());
 /** Shell.page recreates message objects; cache their material content, not object identity. */
 function paintedMessage(c: Ctx, item: Said, width: number, cache: Map<string, PaintedMessage>): PaintedMessage {
-	const report = item.report ? JSON.stringify([item.report, c.shell.settings(c.ctx.cwd).driver]) : undefined, mode = c.t.getColorMode(), prior = cache.get(item.id);
-	if (prior && prior.width === width && prior.active === c.p.active && prior.colors === c.t.colors && prior.appearance === c.t.appearance && prior.mode === mode &&
+	const report = item.report ? JSON.stringify([item.report, c.shell.settings(c.ctx.cwd).driver]) : undefined, mode = c.t.getColorMode(), prior = cache.get(item.id), compact = c.s.place === "work" || c.s.place === "learn";
+	if (prior && prior.width === width && prior.active === c.p.active && prior.compact === compact && prior.colors === c.t.colors && prior.appearance === c.t.appearance && prior.mode === mode &&
 		prior.text === item.text && prior.who === item.who && prior.time === item.time && prior.severity === item.severity && prior.delivery === item.delivery && prior.question === item.question && prior.report === report) return prior;
 	const lines = talkLines(c, item, width), next = { text: item.text, who: item.who, time: item.time, severity: item.severity, delivery: item.delivery, question: item.question, report,
-		width, active: c.p.active, colors: c.t.colors, appearance: c.t.appearance, mode, lines, copy: copyLines(lines, width) };
+		width, active: c.p.active, compact, colors: c.t.colors, appearance: c.t.appearance, mode, lines, copy: copyLines(lines, width) };
 	cache.set(item.id, next); return next;
 }
 /** Render actual write content / edit replacements using Pi's syntax palette, with separate diff markers. */

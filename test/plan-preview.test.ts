@@ -1,4 +1,4 @@
-/** Passive Plan browsing must retain questions; answering is the explicit session boundary. */
+/** Saved Plan questions are passive; submitting answers is the explicit prompt/session boundary. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { harness, KEY, until } from "./fixtures/shell.ts";
@@ -31,26 +31,35 @@ test("Plan preview shows saved questions, choices and Answer without claiming or
 	assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 });
 
-for (const trigger of ["button", "keyboard"] as const) test(`preview Answer via ${trigger} asks for a session, and Cancel is passive`, async (t) => {
+for (const trigger of ["button", "keyboard"] as const) test(`preview Answer via ${trigger} opens saved questions without a session choice`,  async (t) => {
 	const { h } = await preview(t), session = h.session, before = h.snapshot();
 	if (trigger === "button") await h.pick("Answer question"); else { h.key("?"); await h.turn(); }
-	assert.match(h.text(), /Which Pi session/); assert.equal(h.session, session); assert.equal(owner(h), h.workId);
-	assert.equal(h.state.contracts.length, 0); await h.pick("Cancel");
+	assert.doesNotMatch(h.text(), /Which Pi session/); assert.match(h.text(), /Which details should be emphasized/);
+	assert.equal(h.session, session); assert.equal(owner(h), h.workId);
+	assert.equal(h.state.contracts.length, 0); await h.pick("Cancel", true);
 	assert.match(h.text(), /Start discussing Plan task 1/); assert.match(h.text(), /Answer question/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-for (const choice of ["Keep current session", "Start new session"] as const) test(`preview Answer resumes the captured task after ${choice}`, async (t) => {
+for (const choice of ["Keep current session", "Start new session"] as const) test(`preview Submit answers resumes the captured task after ${choice}`,  async (t) => {
 	const { h, plan } = await preview(t), session = h.session, original = h.plan(), work = h.record();
-	await h.pick("Answer question"); await h.pick(choice);
-	await until(() => /○ Q\d/.test(h.text()), "answer dialog after explicit session choice");
-	assert.equal(h.session === session, choice === "Keep current session"); assert.equal(owner(h), plan.id);
+	await h.pick("Answer question");
+	assert.doesNotMatch(h.text(), /Which Pi session/);
+	await until(() => /○ Q\d/.test(h.text()), "saved question dialog");
+	assert.equal(h.session, session); assert.equal(owner(h), h.workId);
 	assert.match(h.text(), /Which details should be emphasized/); assert.equal(h.state.contracts.length, 0);
 	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, undefined);
 	await h.pick("A concise summary with optional details", true);
 	await until(() => h.text().includes("1 answer not submitted yet"), "saved, unsubmitted answer"); assert.equal(h.state.contracts.length, 0);
+	assert.equal(h.session, session); assert.equal(owner(h), h.workId);
+	const saved = h.snapshot();
 	await h.pick("Submit answers", true);
+	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0);
+	assert.deepEqual(h.snapshot(), saved); assert.equal(owner(h), h.workId);
+	await h.pick("Cancel"); assert.match(h.text(), /1 answer not submitted yet/);
+	await h.pick("Review answers"); await h.pick("Submit answers", true); await h.pick(choice);
 	await until(() => h.state.contracts.length === 1 && !h.session.isStreaming, "task answer followup"); await h.turn();
+	assert.equal(h.session === session, choice === "Keep current session"); assert.equal(owner(h), plan.id);
 	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, "A concise summary with optional details");
 	assert.match(h.state.contracts[0], /Answered 1 question/); assert.match(h.state.contracts[0], /task 1/i);
 	assert.deepEqual(h.snapshot().plans[plan.id].tasks[1], plan.tasks[1]);

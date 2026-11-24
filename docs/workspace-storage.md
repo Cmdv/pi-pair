@@ -13,14 +13,11 @@ by `PI_CODING_AGENT_DIR`):
 
 - `pi-pair/workspace.sqlite` is authoritative. Its SQLite application ID is
   `0x50504757` (`PPGW`), distinct from the project-local layout, and its schema
-  version is **2**. Foreign keys and application validation enforce ownership.
+  version is **1**. Foreign keys and application validation enforce ownership.
   SQLite may use journal sidecars beside the database.
 - `pi-pair/writer.lock` is a short-lived global maintenance/memory lease, never a
   session or project runtime lock. Dead local PID locks can be recovered;
   active, foreign-host and ambiguous maintenance locks are refused.
-  Restart **all** older Pair instances when upgrading: older versions still
-  assume project exclusivity. Do not delete their live locks. Current runtimes
-  neither create nor use legacy `pi-pair/projects/<project-id>/writer.lock` files.
 - `pi-pair/exports/projects/<project-id>/plans/<plan-uuid>.md` is generated, non-authoritative
   Markdown. Dirty exports are left alone with a committed warning.
 
@@ -32,24 +29,23 @@ loading Pair or inspecting an absent workspace creates no database or directorie
 The database is initialized on the first write. Pair does not import, convert,
 dual-write or delete development `state.json` or learning memory JSON files.
 
-On explicit Pair startup, **global `PPAI` version 2** and **`PPGW` version 1**
-databases are migrated in place to **`PPGW` version 2**, before resolving remembered
-project roots. The migration preserves all project IDs, Plans, Work, history and
-learning memory. It adds native-session pointer tables; `PPAI` also needs the
-learning-memory tables. It uses the global maintenance lease/queue and one
-SQLite transaction: table creation and both schema headers commit together only
-after final ownership/file checks. A failure rolls back; retry after resolving the
-cause. Read-only inspection never migrates, and already-current storage needs no
-migration lease. Active, foreign-host or ambiguous writer locks are not bypassed.
+The complete current global layout is **`PPGW` version 1**, including learning
+memory and native-session pointer tables from its first initialization. There are
+no schema upgrade paths or version negotiation. Both readers and writers reject
+other application IDs, unsupported versions and incomplete layouts; a version 1
+header alone does not make a database valid. Initialization and both schema
+headers commit in one SQLite transaction after final ownership/file checks.
+Read-only inspection never initializes or repairs storage.
 
-This targeted migration does not accept project-local `PPAI` version 1, unknown
-formats or future versions. Other incompatible development databases require
-explicit recovery after stopping Pair; they are never automatically deleted or
-relabeled. The supported global layout and targeted upgrade paths are defined in
-`src/core/storage/global/schema.ts`. Back up anything needed before manual recovery:
-the shared database includes Plans, Work history and learning memory.
-An existing project-local SQLite workspace can be copied into the global database
-on explicit Pair start; project identity scopes its owned rows.
+Incompatible development databases require explicit recovery after stopping all
+Pair instances; they are never automatically upgraded, deleted or relabeled. The
+sole supported global layout is defined in `src/core/storage/global/schema.ts`.
+Back up anything needed before manual recovery: the shared database includes
+Plans, Work history, session references and learning memory. Do not simply edit
+its version header to bypass validation.
+An existing current-format project-local SQLite workspace can be copied into the
+global database on explicit Pair start; project identity scopes its owned rows.
+This relocation does not convert historical schema versions.
 Unknown, malformed or inconsistent data must not be treated as an empty workspace.
 
 ## Ownership and reads

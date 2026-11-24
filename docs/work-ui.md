@@ -243,18 +243,25 @@ build task keeps its conversation in the centre and **Changes** on the right
 under either driver. Compact **Cards** groups stay below Changes with their own
 scrolling space; an empty Cards section disappears. Cards are also shown once per
 request in the conversation, with done/to-do marks and a control to open them.
-Activity stays at the centre's bottom. Narrow pages fold the side panel instead
+Work and Learning messages use quiet coloured speaker rails rather than filled
+message bodies. Activity stays at the centre's bottom. Narrow pages fold the side panel instead
 of replacing the centre. Cards and Activity use independent muted dashed rules;
 physical proportions still depend on terminal cells.
 
 `→` moves from the conversation into the panel and `←` back; Enter opens an
-item. Its cards have a named card list (`[` folds it), an open card in the centre
-with saved code, and Changes on the right. PgUp/PgDn scrolls the card; the editor
+item. Its cards have a compact one-row-per-card list (`[` folds it), an open
+card in the centre with immutable saved code in a filename-titled border, and
+Changes on the right. PgUp/PgDn scrolls the card; the editor
 can highlight its lines. ↑↓ and `<`/`>` browse cards, Enter edits its file and
 Back returns to the task conversation. Reading a current-context card marks it
 read. A prompt while a card is open keeps that card's captured context and its
 reply in task history; it never authorizes source changes.
-You write cards have **Check my changes** and **Mark done** (or Reopen).
+You write cards have **Check my changes** (`c`) and **Mark done** (or Reopen).
+Checking stays visible but unavailable when the editor cannot confirm unsaved
+buffers, with a configure, reconnect or update explanation beside the action.
+It re-enables with buffer-state support; reading saved files is not a fallback.
+On the first card, **Previous card** is hidden. Enter without a connected editor
+explains how to connect one instead of silently doing nothing.
 
 Cards are Work-owned. Cards, immutable snapshots,
 revisions, reports and semantic dialogue remain readable without the old native
@@ -290,11 +297,12 @@ collecting changes for the next handback. User-driven Work retains **View change
 before handback and **Review changes** afterwards because it uses the modal navigator.
 
 An amber left bar and warm row fill mark keyboard focus. Compact file rows pair
-an unambiguous filename with **Reviewed**, **Needs review** or **Unavailable** on
-the right. Up/Down visits handbacks, file rows and individual Cards in reading
-order; PgUp/PgDn scrolls the focused area. The selected row's full path, reason
-and warnings sit directly below it, so details remain reachable in long lists,
-without a separate details-focus mode. `/` filters paths/reasons and `u` shows only files with unreviewed comparisons.
+a project path with recorded added/removed line counts; review marks and
+missing/unavailable warnings remain visible. Up/Down visits handbacks, file rows
+and individual Cards in reading order; PgUp/PgDn scrolls the focused area. The
+selected full path appears below only when clipped. Expanding the handback
+also reveals the selected comparison's reason; snapshot warnings and comparison
+switching remain available without expanding it. `/` filters paths/reasons and `u` shows only files with unreviewed comparisons.
 
 Selecting a file does not open its diff. **Enter opens the selected recorded
 comparison**, keeping focus in Pair so Enter and `m` remain available. If another
@@ -317,7 +325,10 @@ retires only its owned editor preview, including late replies. The user-driven m
 retains selection previews, `[` / `]` comparison switching and Enter-to-focus,
 but also uses `m` to mark the selected comparison. The header reserves `r` for a waiting reply or question.
 
-The local viewer caches diff text and wrapped, coloured rows for the open snapshot,
+The local viewer shows the filename once, with old/new line-number gutters,
+addition/removal signs and wrapped source instead of raw `---`/`+++`/`@@` headers.
+**Mark reviewed** records only the comparison you reviewed, not task acceptance.
+The viewer caches diff text and wrapped, coloured rows for the open snapshot,
 width and theme. Large comparisons use a clearly labelled, exact full-file replacement
 rather than an expensive minimal-diff search; neither side is truncated. Sidebar
 paints reuse frozen review data and share one fresh workspace read per synchronous

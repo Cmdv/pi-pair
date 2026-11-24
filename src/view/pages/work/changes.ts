@@ -5,23 +5,15 @@ import { fitTo, rule, safeText, W, wrap, type Tone } from "../../theme/paint.ts"
 import { paletteFor } from "../../theme/palette.ts";
 import { bar, section, Sheet } from "../../components/sheet.ts";
 import { groupsOf } from "./cards.ts";
+import { diffCounts } from "../../components/review/text.ts";
 import { talkToggle } from "../../components/task-layout.ts";
 import { isOn, type Ctx, type Nav } from "../../shell/state.ts";
 
-/** Shortest unambiguous path suffix; the selected detail always retains the full path. */
-function fileLabel(path: string, paths: string[]) {
-	const parts = path.split("/");
-	for (let n = 1; n < parts.length; n++) {
-		const suffix = parts.slice(-n).join("/");
-		if (!paths.some((other) => other !== path && (other === suffix || other.endsWith(`/${suffix}`)))) return suffix;
-	}
-	return path;
-}
 const firstLine = (text: string) => safeText(text).split("\n").find((line) => line.trim())?.replace(/^[#>*\s]+/, "").trim() ?? "";
 
 export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): Sheet {
 	const { p, s, shell, ctx } = c, sheet = new Sheet(), toggle = talkToggle(c, nav, width, false, "Changes"), palette = paletteFor(c.t);
-	sheet.sticky = [toggle.line, ...((c.h ?? 30) >= 24 ? [fitTo(p.fg("muted", " Enter opens diff · Tab title"), width), ""] : [])];
+	sheet.sticky = [toggle.line, ...((c.h ?? 30) >= 24 ? [fitTo(p.fg("muted", " Enter diff · m Mark reviewed"), width), ""] : [])];
 	sheet.stickyRects = [toggle.rect]; sheet.area = "changes";
 	const groups = reviewGroups(shell.reviewBatches(ctx.cwd), historyFor(shell.work(ctx.cwd), "work", shell.selectedTask(ctx.cwd)?.id));
 	const open = s.changes, m = open?.model;
@@ -57,7 +49,6 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 	} else {
 		if (!groups.length) sheet.add(wrap(p.fg("muted", " No changes yet. Completed edits appear here as the model works."), width));
 		for (const group of selected ? [selected] : []) {
-			const paths = m?.files.map((row) => row.path) ?? [];
 			if (open?.group === group.id && m) {
 				sheet.add([""]);
 				if (m.typing || m.query) sheet.add([fitTo(` / ${safeText(m.query)}${m.typing ? "▏" : ""}`, width)]);
@@ -74,18 +65,22 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 					};
 					const tone = missing ? "warning" : done ? "success" : "muted";
 					const lead = `${bar(c, fileId)} ${p.fg(tone, missing ? "!" : done ? "✓" : marked ? "◐" : "○")} `;
-					const name = p.fg(focus ? "controlFocus" : "text", fileLabel(item.path, paths));
-					const warning = missing ? p.fg("warning", " Unavailable ") : m.missing.has(item.path) ? p.fg("warning", " Missing ") : "";
-					const row = `${lead}${fitTo(name, Math.max(1, width - W(lead) - W(warning)))}${warning}`;
-					sheet.add([tinted(row, focus)], fileId, () => { select(); m.open(); }, select);
+					const file = index === m.selected ? m.file()! : item.records.at(-1)!;
+					const count = diffCounts(file), name = p.fg(focus ? "controlFocus" : "text", safeText(item.path));
+					const suffix = missing ? p.fg("warning", " Unavailable") : m.missing.has(item.path) ? p.fg("warning", " Missing")
+						: ` ${p.fg("success", `+${count.added}`)} ${p.fg("warning", `−${count.removed}`)}`;
+					const room = Math.max(1, width - W(lead) - W(suffix));
+					sheet.add([tinted(`${lead}${fitTo(name, room)}${suffix}`, focus)], fileId, () => { select(); m.open(); }, select);
 					if (index !== m.selected) continue;
-					const file = m.file()!, records = item.records, at = records.indexOf(file);
-					// Details sit with the selected row, so they remain reachable even in a long file list.
-					sheet.add(["", ...detail(file.path, "accent"),
+					const records = item.records, at = records.indexOf(file);
+					// Quiet file rows by default; full paths, provenance and warnings remain reachable.
+					sheet.add([
+						...(W(safeText(item.path)) > room ? detail(file.path, "accent") : []),
 						...(records.length > 1 ? detail(`Diff ${at + 1} of ${records.length} · [ switches diff`, "dim") : []),
-						...(file.why ? detail(file.why, "muted", 2) : []),
+						...(s.changesDescription === group.id && file.why ? detail(file.why, "muted", 2) : []),
 						...(file.unavailable ? detail(file.unavailable, "warning") : m.missing.has(file.path) ? detail("Current file missing. The recorded diff is still available.", "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
-						...(!file.unavailable ? detail(m.showing && m.active === file ? m.mode === "loading" ? "Opening diff · Esc cancels" : "Esc closes diff · m Mark reviewed" : "Enter opens diff · m Mark reviewed", "dim", 2) : []), ""]);
+						...(m.showing && m.active === file && m.mode === "loading" ? detail("Opening diff · Esc cancels", "dim") : []),
+					]);
 				}
 				if (!indices.length && m.files.length) sheet.add(detail("No matching files."));
 				const total = m.files.reduce((n, file) => n + file.records.length, 0);

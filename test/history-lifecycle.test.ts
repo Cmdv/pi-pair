@@ -29,9 +29,9 @@ test("report persistence precedes completion; followups and empty native session
 	try {
 		await gate.entered; assert.match(h.text(), /Changes in progress/);
 		h.click("○ a.txt"); h.key("m"); assert.match(h.text(), /✓ a.txt/);
-		h.key("v"); assert.match(h.text(), /\+handoff snapshot/);
+		h.key("v"); assert.match(h.text(), /1 │ \+ handoff snapshot/);
 	} finally { gate.release(); await running; await h.turn(); }
-	assert.match(h.text(), /\+handoff snapshot/, "handback preserves the reader opened during execution");
+	assert.match(h.text(), /1 │ \+ handoff snapshot/, "handback preserves the reader opened during execution");
 	h.key(KEY.esc); assert.match(h.text(), /✓ a.txt/, "exact snapshot marks survive live-to-handback refresh");
 	h.key(KEY.left);
 	assert.equal(h.result("report").isError, false); assert.deepEqual(atCompletion?.at(-1)?.report, report); assert.deepEqual(h.work().history, atCompletion);

@@ -87,8 +87,11 @@ terminal. On failure, choose **Select executable…**, **Retry** or
 setting. No downloader or installer runs.
 
 Probe and launch use the same explicit environment. Shell startup files and
-`terminal.integrated.env.*` overrides are not used. Put Pi and its interpreter on
-VS Code's PATH; reload VS Code after environment changes if needed.
+`terminal.integrated.env.*` overrides are not used. The launcher sets
+`TERM_PROGRAM=vscode` and `COLORTERM=truecolor` so Pi detects the integrated
+terminal's colour support and renders smooth gradients. Explicit Pi capability
+overrides remain available. Put Pi and its interpreter on VS Code's PATH; reload
+VS Code after environment changes if needed.
 
 A separate warning appears after 15 seconds without a Pair handshake. Check that
 the backend is installed and enabled. **Retry** opens a fresh terminal after setup

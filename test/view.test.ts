@@ -11,6 +11,7 @@ import * as store from "../src/app/workspace.ts";
 import { findTask, writeTask } from "../src/core/plans/plan.ts";
 import { chooseQuestion, questionKey } from "../src/view/components/question-pane.ts";
 import type { Ask, Nav, State } from "../src/view/shell/state.ts";
+const owner = (h: Awaited<ReturnType<typeof harness>>) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
 
 test("the native prompt owns focus and destination cues, not the Pair footer", async (t) => {
 	const h = await harness(t, { seed: false }); h.key("π");
@@ -22,7 +23,7 @@ test("the native prompt owns focus and destination cues, not the Pair footer", a
 			assert.ok(!h.draw(width).join("\n").includes(cue), "Pair does not duplicate prompt hints");
 		}
 	}
-	h.key("h"); h.key("f"); assert.match(h.text(), /to filter/);
+	h.key("h"); h.key("f"); assert.match(h.text(), /Filter \(f\)/); assert.match(h.text(), /New plan.*Start work.*Leave Pair/);
 	h.key(KEY.esc); h.key("k"); assert.match(h.text(), /Everywhere/);
 	assert.deepEqual(h.errors, []);
 });
@@ -197,14 +198,15 @@ test("a fresh project's New plan form makes real indexed tasks; filters belong t
 	const save = t.mock.method(WorkspaceStore.prototype, "createPlan", async () => { throw new Error("Storage unavailable"); });
 	try {
 		h.click("Create plan"); await h.turn();
-		assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(store.entries(h.cwd).length, 0);
+		assert.match(h.text(), /Which Pi session/); assert.equal(store.entries(h.cwd).length, 0); await h.pick("Keep current session");
 		assert.match(h.text(), /Storage unavailable/); assert.match(h.text(), /New design/); assert.match(h.text(), /Preserve the current behaviour/);
 		assert.equal(store.entries(h.cwd).length, 0); assert.equal(h.state.editorText, "Unsent native draft");
 		h.key(KEY.enter); await h.turn(); // The keyboard path reaches the same guarded save boundary.
+		assert.match(h.text(), /Which Pi session/); await h.pick("Keep current session");
 		assert.match(h.text(), /Storage unavailable/); assert.deepEqual(h.errors, []);
 	} finally { save.mock.restore(); }
 	h.state.script = [[]]; await h.pick("Create plan");
-	assert.doesNotMatch(h.text(), /Which Pi session/);
+	assert.match(h.text(), /Which Pi session/); await h.pick("Keep current session");
 	await until(() => h.state.contracts.length === 1, "outline request"); await h.turn();
 	assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.equal(store.entries(h.cwd).length, 1);
 	assert.match(store.entries(h.cwd)[0].id, /^[a-f0-9-]{36}$/);
@@ -357,17 +359,17 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	assert.deepEqual(h.errors, []);
 });
 
-test("Home's finished collection keeps its own filter and wheel does not wrap", async (t) => {
+test("Home's inline Finished section filters and wheel does not wrap", async (t) => {
 	const h = await harness(t, { seed: false });
 	await h.edit(async (storage) => { for (let i = 0; i < 40; i++) { const work = (await storage.createWork({ title: `Extra ${String(i).padStart(2, "0")}` })).value; await storage.updateWork({ workId: work.id, revision: work.revision }, { status: "finished" }); } });
-	h.key("h"); assert.match(h.text(), /Works\s+40/); h.click("Works  40");
+	h.key("h"); assert.match(h.text(), /Finished/); assert.doesNotMatch(h.text(), /Works\s+40/);
 	h.resize(18); h.draw(); h.key(KEY.down); assert.match(h.text(), /▌[^\n]*Extra/);
 	h.mouse({ type: "wheel", x: 60, y: 9, wheelDelta: 1000 }); const bottom = h.text(); assert.match(bottom, /Extra 00/, "wheel reaches the oldest finished Work");
 	h.mouse({ type: "wheel", x: 60, y: 9, wheelDelta: 1000 }); assert.equal(h.text(), bottom);
-	h.key("f"); for (const ch of "extra 17 work") h.key(ch); h.key(KEY.enter);
-	assert.match(h.text(), /Extra 17/); assert.match(h.text(), /1 items/); assert.doesNotMatch(h.text(), /Extra 16|Extra 18/);
-	h.key(KEY.esc); assert.match(h.text(), /40 items/); h.key(KEY.esc); assert.match(h.text(), /\[Home\]/); assert.match(h.text(), /Works\s+40/);
-	h.click("Works  40"); assert.match(h.text(), /40 items/); assert.doesNotMatch(h.text(), /filter: extra 17/);
+	h.key("f"); for (const ch of "extra 17") h.key(ch); h.key(KEY.enter);
+	assert.match(h.text(), /Extra 17/); assert.doesNotMatch(h.text(), /Extra 16|Extra 18/);
+	h.key(KEY.esc); assert.match(h.text(), /\[Home\]/); assert.match(h.text(), /Finished/);
+	const home = h.text(); h.key(KEY.esc); assert.equal(h.text(), home);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -375,21 +377,22 @@ test("a different subject uses a fresh session only by choice; returning restore
 	const h = await harness(t); await h.say("Keep the original conversation"); const first = h.session.sessionFile!, saved = structuredClone(h.record());
 	const other = await store.createPlan(h.cwd, "Other", "Only the other plan.");
 	h.key("h"); h.click("Other"); assert.equal(h.session.sessionFile, first);
-	await h.pick("Edit plan"); await h.pick("Start new session");
+	await h.pick("Edit plan"); assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(h.session.sessionFile, first);
+	await h.say("Discuss the other plan"); assert.match(h.text(), /Which Pi session/); await h.pick("Start new session");
 	await until(() => h.session.sessionFile !== first && h.shown(), "explicitly chosen new subject session"); await h.turn();
-	h.key(KEY.focus); h.key("p"); assert.match(h.text(), /Only the other plan/); await h.say("Discuss the other plan");
+	h.key(KEY.focus); h.key("p"); assert.match(h.text(), /Only the other plan/);
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
 	assert.notEqual(h.session.sessionFile, first); assert.equal(h.session.messages.length, 0); assert.match(h.text(), /Keep the original conversation/);
 	assert.deepEqual(h.record(), saved); assert.equal(h.snapshot().plans[other.id].title, "Other"); assert.deepEqual(h.errors, []);
 });
 
-test("new Work activation asks about a conflict; cancellation leaves it saved and a later request can start separately", async (t) => {
+test("saving an empty Work stays passive; its first request asks and can start separately", async (t) => {
 	const h = await harness(t); await h.say("Previous subject"); const first = h.session.sessionFile, calls = h.state.contracts.length;
-	h.key("h"); h.click("New work"); for (const ch of "Work title") h.key(ch);
+	h.key("h"); h.click("Start work"); for (const ch of "Work title") h.key(ch);
 	h.click("Without a plan"); h.click("Continue to profile"); h.click("Continue to goal"); h.click("Continue to start"); await h.turn();
 	assert.equal(h.session.sessionFile, first); assert.equal(h.state.contracts.length, calls);
-	assert.match(h.text(), /New work · Start/); await h.pick("Start work"); assert.match(h.text(), /Which Pi session/); await h.pick("Cancel");
-	assert.equal(h.session.sessionFile, first); assert.doesNotMatch(h.text(), /Which Pi session/);
+	assert.match(h.text(), /New work · Start/); await h.pick("Start work");
+	assert.equal(h.session.sessionFile, first); assert.equal(owner(h), h.workId); assert.doesNotMatch(h.text(), /Which Pi session/);
 	const entry = store.entries(h.cwd).find((item) => item.kind === "work" && item.title === "Work title")!;
 	assert.ok(entry, h.text()); assert.equal(entry.title, "Work title"); assert.equal(entry.kind, "work");
 	assert.doesNotMatch(h.text(), /╌╌ Next/, "a blank no-Plan, no-Learning conversation needs no prompt reminder");

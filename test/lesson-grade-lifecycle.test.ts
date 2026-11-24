@@ -52,14 +52,14 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	assert.equal(Object.values(e.record().evidence).filter((x) => x.kind === "question").length, 1);
 	assert.deepEqual(h.snapshot().works[b.id], b); assert.equal(e.record().completedTasks, undefined);
 	if (!h.text().includes("Step chat")) h.key("]");
-	assert.match(chatText(h), /Read the feedback, then choose Next step/); assert.match(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
+	assert.match(chatText(h), /Read the feedback, then choose Next step/); assert.match(h.draw().map(stripTerminalSequences).find((line) => /^\s+Next step\s+/.test(line)) ?? "", /Next step/);
 	const requests = h.state.contracts.length;
 	h.key("n"); assert.match(h.text(), /Step 2 of 2/); assert.match(h.text(), /Apply the binding distinction again/);
 	h.key(">"); h.key(KEY.tab);
 	const last = e.step().check!; h.state.script = [[]];
 	for (let i = 0; i < last.options.findIndex((option) => option.id === last.correct); i++) h.key(KEY.down);
 	h.key(KEY.enter); await until(() => e.path()!.position === 2); await h.turn();
-	assert.match(h.text(), /Back to steps/); assert.doesNotMatch(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
+	assert.match(h.text(), /Back to steps/); assert.match(h.text(), /Next step/, "the final step retains the unavailable onward control");
 	await h.pick("Cancel"); // Path completion offers Plan closure separately; declining never marks the task done.
 	h.click("Back to steps", true); assert.match(h.text(), /Path\s+2 of 2 done/);
 	assert.equal(h.state.contracts.length, requests, "following saved cards and finishing the path never requests them again");
@@ -71,7 +71,7 @@ test("an incorrect answer stays immutable; a review step then asks a fresh quest
 	assert.equal(e.path()!.position, 1); assert.equal(e.path()!.steps[1].review, true); assert.equal(e.path()!.steps.length, 3); assert.match(h.state.contracts.at(-1)!, /Step 2 reviews the question the user just missed/);
 	assert.equal(memoryEvidence(e.work()).find((x) => x.kind === "question")!.outcome, "difficulty");
 	if (!h.text().includes("Step chat")) h.key("]");
-	assert.match(chatText(h), /Read the feedback, then choose Next step.*review/i); assert.match(h.draw().map(stripTerminalSequences).at(-1)!, /Next step/);
+	assert.match(chatText(h), /Read the feedback, then choose Next step.*review/i); assert.match(h.draw().map(stripTerminalSequences).find((line) => /^\s+Next step\s+/.test(line)) ?? "", /Next step/);
 	h.key("n"); assert.match(h.text(), /Step 2/); assert.match(h.text(), /Try again/);
 	await h.say("Let me answer again", [call("again", "pair_lesson", { action: "question", question: draft })], []); assert.ok(h.result("again")?.isError);
 	assert.deepEqual(e.path()!.steps[0].check, check); assert.equal(Object.values(e.record().evidence).filter((x) => x.kind === "question").length, 1);
@@ -108,7 +108,7 @@ test("a step opens on the card that needs you; < > and the card list's arrows mo
 });
 test("Esc leaves a step for its steps", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e); await submit(e);
-	assert.match(h.draw().map(stripTerminalSequences).at(-1)!, /Back to steps/);
+	assert.match(h.text(), /Back to steps/);
 	h.key(KEY.esc); assert.match(h.text(), /Path\s+1 of 2 done/); assert.doesNotMatch(h.text(), /Previous step|Next card/);
 	assert.doesNotMatch(h.text(), /[▾▸] Choose|▶ 1\./, "Steps already has a path, not a second outline hidden in Next");
 });

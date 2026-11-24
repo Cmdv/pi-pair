@@ -9,8 +9,8 @@ import { presentedRecord } from "../shell/presentation.ts";
 import { taskCompleted } from "../../core/work/status.ts";
 import { workspaceColumns, workspaceList, foldedPanel, type ListRow } from "./workspace-layout.ts";
 
-export type Step = { title: string; lines: string[]; nextSteps?: readonly string[]; chatNote?: string; hideStatus?: boolean; labels: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
-export type Actions = { labels: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
+export type Step = { title: string; lines: string[]; nextSteps?: readonly string[]; chatNote?: string; hideStatus?: boolean; labels: string[]; disabled?: string[]; reasons?: Record<string, string | undefined>; keys?: Record<string, string>; act: (label: string) => void };
+export type Actions = { labels: string[]; reserve?: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
 export type Mode = "work" | "learn";
 export const WIDE = 96;
 export type Thread = string | null | readonly string[];
@@ -57,7 +57,10 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	const title = content?.title ?? (task ? `Task ${task.id} · ${task.name}` : undefined);
 	sheet.head = [...(cols.compact ? [p.fg("key", "Tasks [   " + (mode === "learn" ? "Chat ]" : "Changes ]"))] : []), ...(title ? [` ${p.bold(p.fg("pageHeading", safeText(title)))}`] : []), ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : [])];
 	if (mode === "learn" || content) {
-		if (content) content.body({ ...c, w: cols.centre }, sheet);
+		if (content) {
+			content.body({ ...c, w: cols.centre }, sheet);
+			if (mode === "work" && !content.setup && step.lines.length) sheet.add(["", ...wrap(step.lines.join(" "), cols.centre - 2).map((line) => ` ${line}`)]);
+		}
 		else sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or send a prompt about this task."), cols.centre - 1).map((line) => ` ${line}`));
 	} else {
 		const chat = conversation(c, nav, homes, cols.centre, undefined, "Write your first prompt to begin this task.", true, chatNote);
@@ -76,8 +79,19 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	}
 	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => !["Choose task", "Learning"].includes(label)), "Goal & progress", "Options"])];
 	sheet.fixed = new Sheet();
+	const keys = { ...footer.keys, ...step.keys, "Goal & progress": "g", Options: "o", Back: "b", "Back to steps": "b" };
+	const reasons = Object.entries(step.reasons ?? {}).filter(([label, why]) => why && labels.includes(label)).flatMap(([, why]) => wrap(p.fg("muted", safeText(why!)), w - 2));
+	const allReasons = Object.values(step.reasons ?? {}).filter(Boolean).flatMap((why) => wrap(p.fg("muted", safeText(why!)), w - 2));
+	sheet.fixed.add([...reasons, ...Array(Math.max(0, (footer.reserve ? allReasons.length : 0) - reasons.length)).fill("")]);
 	chips({ ...c, w: w - 2 }, sheet.fixed, labels, (label) => label === "Options" ? nav.go("options") : label === "Goal & progress" ? nav.work(label) : step.labels.includes(label) ? step.act(label) : footer.act(label),
-		{ id: "foot", plain: true, keys: { ...footer.keys, ...step.keys, "Goal & progress": "g", Options: "o", Back: "b", "Back to steps": "b" }, disabled: [...step.disabled ?? [], ...footer.disabled ?? []] });
+		{ id: "foot", plain: true, keys, disabled: [...step.disabled ?? [], ...footer.disabled ?? []] });
+	// Hidden first-card controls must not move the page bar or the code beneath it.
+	if (footer.reserve) {
+		const reserve = new Sheet();
+		reserve.add(allReasons);
+		chips({ ...c, w: w - 2 }, reserve, [...new Set([...footer.reserve, "Goal & progress", "Options"])], () => {}, { id: "reserve", plain: true, keys });
+		while (sheet.fixed.lines.length < reserve.lines.length) sheet.fixed.add([""]);
+	}
 	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `card:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;
 	mountActivity(c, sheet, nav);
 	return sheet;

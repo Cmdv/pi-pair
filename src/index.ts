@@ -37,7 +37,7 @@ export default function (pi: ExtensionAPI) {
 	const inputs = new WeakMap<Run, Said>(); // Display reconciliation only, never request authority.
 	let inputAdmission: Promise<void> | undefined, activity = 0;
 	const sync = permissions.sync.bind(permissions);
-	const view = createView(pi, shell, sync, permissions, startPair, switchProject, () => activity);
+	const view = createView(pi, shell, sync, permissions, startPair, switchProject, () => activity, stopPair);
 	permissions.connect({ input: view.promptInput, preview: (_ctx, proposal, task, signal) => previewProposal(shell.editor, proposal, task, signal), maxHeight: view.dialogHeight });
 	registerCommand(pi, view, stopPair);
 	let otherPermissions = false;
@@ -117,6 +117,7 @@ export default function (pi: ExtensionAPI) {
 		shell.active = shell.on = false; shell.checking = false; shell.generation++; startingUser = undefined;
 		view.stop(); shell.editor.reset();
 		enableTools(false); sync(ctx); if (available && shell.projectReady(ctx.cwd)) shell.persist();
+		ctx.ui.notify("Pair stopped. Return with /pair:start.", "info");
 	}
 	pi.on("session_start", async (_event, ctx) => {
 		startingUser = undefined; permissions.reset();

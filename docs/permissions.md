@@ -89,6 +89,12 @@ read/shell allow rules. Native file diffs are reviewed by default even when a
 policy rule would otherwise allow the edit. Without an interactive UI, an ask
 blocks rather than silently approving.
 
+When **Show diffs → Before approving** applies, the permission prompt previews
+only in the editor. **Review the proposed diff in your editor** appears only
+after the editor confirms that preview. Otherwise the prompt says **Connect an
+editor to preview diffs**; it never embeds the patch in Pi. The **Allow?** prompt
+still owns the permission decision, and nothing is saved before approval.
+
 Files accept JSON with `//` and `/* ... */` comments, but not trailing commas.
 Every field is optional. Unknown top-level settings, malformed actions and
 unsupported API settings invalidate that whole layer. Show files and prompt details

@@ -12,6 +12,7 @@ import { LearningMemory } from "../src/core/memory/memory.ts";
 import { richEvidence, scope } from "./workspace-fixtures.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 type Harness = Awaited<ReturnType<typeof harness>>;
+const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
 async function options(h: Harness) { await h.command("/pair:options"); }
 async function current(h: Harness) { await options(h); }
 function reveal(h: Harness, label: string) { for (let i = 0; i < 70 && !h.text().includes(label); i++) h.key(KEY.tab); h.click(label); }
@@ -30,12 +31,13 @@ async function seed(h: Harness, unfinished = false) {
 	if (unfinished) { h.click("Open step", true); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
 }
 
-test("Learn creates the same Work draft with independent Model driving and optional checked learning", async (t) => {
+test("Start work creates a Work draft with independent Model driving and optional checked learning", async (t) => {
 	const h = await harness(t, { seed: false });
 	await h.edit((storage) => storage.updateDefaults(0, { ...defaultProfile(), learning: { enabled: false, approach: "checked" } }));
-	h.key("l"); assert.match(h.text(), /New work/); assert.doesNotMatch(h.text(), /New lesson|Create lesson/);
-	h.click("New work"); h.key("Practice an argument"); h.click("Without a plan"); h.click("Continue to profile");
+	h.key("h"); assert.match(h.text(), /Start work/); assert.doesNotMatch(h.text(), /New lesson|Create lesson/);
+	h.click("Start work"); h.key("Practice an argument"); h.click("Without a plan"); h.click("Continue to profile");
 	option(h, "Off", "On"); option(h, "Guided walkthrough", "Guided practice"); assert.match(h.text(), /Model pauses/); assert.match(h.text(), /Guided practice/); assert.match(h.text(), /Help/); await pick(h, "Continue to goal"); h.key("Explain a counterexample"); await pick(h, "Continue to start"); await pick(h, "Start work");
+	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0); await pick(h, "Keep current session");
 	const [work] = Object.values(h.snapshot().works); assert.equal(work.profile.driver, "model"); assert.deepEqual(work.profile.learning, { enabled: true, approach: "checked" });
 	assert.equal(work.intent, "Explain a counterexample"); assert.ok(work.history.every((entry) => entry.channel === "route" && work.contexts[entry.contextId].binding.kind === "work")); assert.deepEqual(work.evidence, {}); assert.deepEqual(work.learningGoals, []);
 	assert.equal(h.state.contracts.length, 1); assert.equal(work.history.filter((entry) => entry.who === "You" && entry.text === "Explain a counterexample").length, 1); assert.match(h.state.contracts[0], /Explicit Work intent: Explain a counterexample/);
@@ -70,7 +72,7 @@ test("current profile changes isolate Works and new setup starts with a fresh pr
 	const h = await harness(t), b = await h.edit(async (storage) => (await storage.createWork({ title: "Distinct B", profile: { ...defaultProfile(), driver: "user", help: "solution", run: "asked" } })).value);
 	await current(h); await setOption(h, "Off", "On"); await setOption(h, "Guided walkthrough", "Guided practice"); await setOption(h, "Hints", "Examples");
 	const a = structuredClone(h.record()); assert.equal(a.profile.driver, "model"); assert.equal(a.profile.help, "examples"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.snapshot().defaults.profile, defaultProfile());
-	assert.deepEqual(h.record(), a); assert.deepEqual(h.snapshot().works[b.id], b); h.key(KEY.esc); h.key("h"); h.click("New work"); h.key("Fresh profile"); h.click("Without a plan"); h.click("Continue to profile"); await pick(h, "Continue to goal"); await pick(h, "Continue to start"); await pick(h, "Start work"); await pick(h, "Cancel");
+	assert.deepEqual(h.record(), a); assert.deepEqual(h.snapshot().works[b.id], b); h.key(KEY.esc); h.key("h"); h.click("Start work"); h.key("Fresh profile"); h.click("Without a plan"); h.click("Continue to profile"); await pick(h, "Continue to goal"); await pick(h, "Continue to start"); await pick(h, "Start work"); assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(owner(h), a.id);
 	const c = Object.values(h.snapshot().works).find((work) => ![a.id, b.id].includes(work.id))!; assert.deepEqual(c.profile, defaultProfile()); assert.deepEqual(h.snapshot().works[a.id], a); assert.deepEqual(h.snapshot().works[b.id], b); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 

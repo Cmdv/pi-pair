@@ -12,7 +12,8 @@ import type { Scrollbar } from "./scrollbar.ts";
 export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; reading?: boolean; scroll?: string; dropdown?: boolean;
 	/** A reserved blank column where the frame can paint a focus cursor without covering content. */ focusGutter?: boolean;
 	/** The open row of a panel's list (the open task or card): moving into that panel lands here. */ current?: boolean;
-	/** Choices in one logical row, even when they wrap onto several lines. */ row?: string };
+	/** Choices in one logical row, even when they wrap onto several lines. */ row?: string;
+	/** A Home result's identity and optional parent; never an execution binding. */ tree?: { item: Entry; parent?: string; dim?: boolean } };
 /** A part of Pair's screen that Pi's native text selection keeps to: a drag, double or triple click there copies only
  * its own text. `lines` is the whole scrollable text (`count` rows; read only when a selection needs it), `top` the first
  * row shown, `inset` columns at its left that hold no text. */
@@ -22,7 +23,8 @@ export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[]
 	let made: string[] | undefined;
 	return { ...area, count: rows.length, get lines() { return made ??= rows.map(copy); } };
 }
-export type Filter = { query: string; typing: boolean };
+export type Filter = { query: string; typing: boolean; input?: Editor };
+export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | "Build" | "Finished", boolean>>;
 /** Plan task questions save each answer individually and stay editable; Submit answers tells Pair. Live choices are local until submission. */
 export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; input?: Editor; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
 	/** Saved Plan questions, including previously recorded answers. A review-only dialog never writes. */
@@ -45,6 +47,7 @@ export type State = {
 	routes?: { plan?: Extract<Route, { kind: "plan" }>; work?: Extract<Route, { kind: "work" }> };
 	/** Presentation scope only; absent means the current project. */
 	projectScope?: string;
+	homeView?: HomeView;
 	previewProject?: { projectId: string; entryId: string; kind: "plan" | "work"; taskId?: string };
 	place: Place; task?: string; workTask?: true; browseTask?: { workId: string; id: string }; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
 	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; scrollbars: Record<string, Scrollbar>; filters: Partial<Record<Place, Filter>>;
@@ -97,7 +100,8 @@ export type Ctx = { openDropdown?: string; controlFocus?: string; redraw(): void
 export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
-	pick(item: Entry, from?: Place): void; openItem(item: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
+	pick(item: Entry, from?: Place): void; openItem(item: Entry): void;
+	manage(item: Entry): void; startWork(plan?: Entry): void; leavePair(): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;

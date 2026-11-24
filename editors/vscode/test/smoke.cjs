@@ -64,6 +64,8 @@ exports.run = async () => {
 	Object.defineProperty(window, "createTerminal", { value(options) {
 		assert.deepEqual(options.location, { viewColumn: 2 });
 		assert.equal(options.strictEnv, true);
+		assert.equal(options.env.TERM_PROGRAM, "vscode");
+		assert.equal(options.env.COLORTERM, "truecolor");
 		assert.match(options.name, /Pi 0\.87\.1/);
 		assert.ok(options.shellPath);
 		const terminal = vscode.window.createTerminal(options);

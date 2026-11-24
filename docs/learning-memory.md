@@ -25,10 +25,10 @@ base for both workspace and memory storage. There is no separate memory location
   project ID to one local project ID/name. Links do not rewrite observations and
   are not project-owned rows. They use the same memory content revision.
 - JSON is only the explicit portable import/export format, not live persistence.
-  The global layout is **PPGW v2**. Explicit Pair startup upgrades `PPGW` v1 or
-  the previous global `PPAI` v2 database transactionally, preserving workspace
-  records and memory (adding memory tables for `PPAI`); see [Workspace storage](workspace-storage.md).
-  Old JSON records and other incompatible databases are not migrated or silently reset.
+  The complete global layout is **PPGW v1**, including memory and native-session
+  tables at initialization; see [Workspace storage](workspace-storage.md). There
+  are no schema upgrades. Old JSON records and incompatible databases are rejected,
+  not migrated, relabeled or silently reset.
 
 Merely inspecting absent storage creates no database or directories. The first
 write initializes it. New learning Work asks **Enable memory** or **Keep memory

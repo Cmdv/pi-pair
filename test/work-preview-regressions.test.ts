@@ -16,11 +16,9 @@ for (const existing of [false, true]) test(`a modal cannot turn an unowned Work 
 	const work = (await h.edit((storage) => storage.createWork({ title: "Modal destination", intent: "Save this Work's replies" }))).value;
 	await h.command(`/pair:start ${work.id}`); await h.command("/pair:options"); assert.match(h.text(), /Options/);
 	await h.say("A prompt from the displayed Work", [{ type: "text", text: "MODAL_BOUND_REPLY" }]);
-	if (existing) {
-		assert.match(h.text(), /Which Pi session/);
-		assert.equal(h.state.contracts.length, 0, "no ordinary Talk turn can escape the conflict prompt");
-		assert.equal(owner(h), h.workId); await h.pick("Keep current session");
-	} else { assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 1); }
+	assert.match(h.text(), /Which Pi session/);
+	assert.equal(h.state.contracts.length, 0, "no ordinary Talk turn can escape the session gate");
+	assert.equal(owner(h), existing ? h.workId : undefined); await h.pick("Keep current session");
 	assert.equal(owner(h), work.id);
 	assert.match(h.text(), /MODAL_BOUND_REPLY/);
 	assert.ok(h.snapshot().works[work.id].history.some((entry) => entry.text === "MODAL_BOUND_REPLY"));
@@ -55,7 +53,7 @@ for (const existing of [false, true]) test(`an unowned Work's Changes reads its 
 	await h.pick("< Older"); assert.doesNotMatch(h.text(), /The owning Work no longer exists/);
 	assert.match(h.text(), /< Older\s+1\/2/); assert.match(h.text(), /Historical handback 1/); assert.match(h.text(), /a.txt/);
 	await h.pick("Newer >"); assert.match(h.text(), /< Older\s+2\/2/); assert.match(h.text(), /Historical handback 2/);
-	h.click("○ a.txt"); h.key("v"); assert.match(h.text(), /-snapshot 1/); assert.match(h.text(), /\+snapshot 2/);
+	h.click("○ a.txt"); h.key("v"); assert.match(h.text(), /1\s+│ - snapshot 1/); assert.match(h.text(), /1 │ \+ snapshot 2/);
 	h.key(KEY.esc);
 	assert.equal(owner(h), expectedOwner); assert.equal(h.state.contracts.length, turns);
 	assert.deepEqual(h.snapshot(), before, "review browsing never mutates saved Work or snapshots");
@@ -72,7 +70,7 @@ test("a missing current file keeps its recorded comparison and never opens a fab
 	await h.changes(); h.click("○ a.txt"); assert.match(h.text(), /Current file missing/);
 	const previews = h.state.views.filter(([method]) => method === "diff").length;
 	h.key(KEY.enter); await h.turn(); assert.match(h.text(), /Current file missing/);
-	assert.match(h.text(), /-before/); assert.match(h.text(), /\+recorded result/);
+	assert.match(h.text(), /1\s+│ - before/); assert.match(h.text(), /1 │ \+ recorded result/);
 	assert.equal(h.state.views.filter(([method]) => method === "diff").length, previews, "missing current files use the saved local reader");
 	assert.deepEqual(h.snapshot().reviews![h.workId], saved); assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.errors, []);
 });

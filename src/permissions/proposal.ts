@@ -59,8 +59,8 @@ export async function propose(cwd: string, tool: "edit" | "write", input: Record
 
 let previewSequence = 0;
 /** Editor snapshots never decide or apply; even cancellation closes the matching preview only. */
-export async function previewProposal(editor: Editor, proposal: Proposal, task: string | null, signal: AbortSignal): Promise<() => Promise<void>> {
-  if (!editor.expected || proposal.before === proposal.after) return async () => {};
+export async function previewProposal(editor: Editor, proposal: Proposal, task: string | null, signal: AbortSignal): Promise<(() => Promise<void>) | undefined> {
+  if (!editor.expected || proposal.before === proposal.after) return undefined;
   const connection = await editor.require("diff"), id = randomUUID(), root = realpathSync.native(proposal.cwd);
   const name = relative(root, proposal.target).split(sep).join("/");
   const path = within(root, proposal.target) && isProjectPath(name) ? name : proposal.target;
@@ -69,7 +69,7 @@ export async function previewProposal(editor: Editor, proposal: Proposal, task: 
     await diff(connection.send, { phase: "proposal", id, request: ++previewSequence, task, partial: false,
       files: [{ path, before: proposal.before, after: proposal.after, why: "Proposed change — not saved; decide in Pi." }] }, AbortSignal.any([signal, connection.signal]));
   } catch (error) {
-    // The terminal has the same diff. Do not spend a second timeout waiting on failed-preview cleanup.
+    // A failed preview is not a shown diff. Do not wait on failed-preview cleanup.
     void close().catch(() => {});
     throw error;
   }

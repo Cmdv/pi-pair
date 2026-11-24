@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { assertGlobalWorkspaceSchema, initializeGlobalWorkspaceSchema } from "../src/core/storage/global/schema.ts";
+import { initializeWorkspaceSchema } from "../src/core/storage/sqlite/schema.ts";
 import { emptyWorkspace } from "../src/core/storage/model.ts";
 import { readSqliteWorkspace } from "../src/core/storage/sqlite/snapshot.ts";
 import { importGlobalWorkspace } from "../src/core/storage/global/import.ts";
@@ -14,6 +15,55 @@ import { catalogPage } from "../src/core/storage/sqlite/catalog.ts";
 import { publishGlobalWorkspace } from "../src/core/storage/global/publish.ts";
 import { captureGlobalBinding, checkGlobalBinding } from "../src/core/storage/global/authority.ts";
 import { historyPage, readCardsPage } from "../src/core/storage/sqlite/read.ts";
+
+function metadata(db: DatabaseSync) { return [db.prepare("PRAGMA application_id").get()?.application_id, db.prepare("PRAGMA user_version").get()?.user_version]; }
+function contents(db: DatabaseSync) {
+	return db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()
+		.map(({ name, sql }) => ({ name, sql, rows: db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all() }));
+}
+
+test("global v1 includes memory and session tables from initialization and reopens without changes", (t) => {
+	const db = new DatabaseSync(":memory:"); t.after(() => db.close()); initializeGlobalWorkspaceSchema(db);
+	assert.deepEqual(metadata(db), [0x50504757, 1]);
+	for (const table of ["learning_memory_settings", "learning_observations", "learning_project_links", "work_sessions", "plan_sessions"]) {
+		assert.equal(db.prepare("SELECT type FROM sqlite_schema WHERE name = ?").get(table)?.type, "table");
+	}
+	db.exec("INSERT INTO learning_memory_settings VALUES (1, 0, 'preferences', 'data', 7)");
+	const before = contents(db); let checked = false;
+	initializeGlobalWorkspaceSchema(db, () => { checked = true; });
+	assert.ok(checked); assertGlobalWorkspaceSchema(db);
+	assert.deepEqual(metadata(db), [0x50504757, 1]); assert.deepEqual(contents(db), before);
+});
+
+test("global v1 refuses other application IDs and unsupported versions without relabeling or changing data", () => {
+	for (const setup of [
+		(db: DatabaseSync) => initializeWorkspaceSchema(db),
+		(db: DatabaseSync) => db.exec("CREATE TABLE unrelated (id INTEGER)"),
+		...[0, 2, 99].map((version) => (db: DatabaseSync) => { initializeGlobalWorkspaceSchema(db); db.exec(`PRAGMA user_version = ${version}`); }),
+	]) {
+		const db = new DatabaseSync(":memory:");
+		try {
+			setup(db); const before = contents(db), headers = metadata(db);
+			assert.throws(() => assertGlobalWorkspaceSchema(db), /Not a supported Pair global workspace database/);
+			assert.throws(() => initializeGlobalWorkspaceSchema(db), /Not an empty or supported Pair global workspace database/);
+			assert.deepEqual(metadata(db), headers); assert.deepEqual(contents(db), before);
+		} finally { db.close(); }
+	}
+});
+
+test("a v1 header never makes incomplete or malformed storage valid, and initialization does not repair it", () => {
+	const memoryAndSessions = ["learning_memory_settings", "learning_observations", "learning_project_links", "work_sessions", "plan_sessions"];
+	for (const sql of [...memoryAndSessions.map((table) => `DROP TABLE ${table}`), "ALTER TABLE learning_observations RENAME COLUMN source_lesson TO wrong"]) {
+		const db = new DatabaseSync(":memory:");
+		try {
+			initializeGlobalWorkspaceSchema(db); db.exec(sql);
+			const before = contents(db), headers = metadata(db);
+			assert.throws(() => assertGlobalWorkspaceSchema(db), /Not a supported Pair global workspace database/);
+			assert.throws(() => initializeGlobalWorkspaceSchema(db), /Not a supported Pair global workspace database/);
+			assert.deepEqual(metadata(db), headers); assert.deepEqual(contents(db), before);
+		} finally { db.close(); }
+	}
+});
 
 test("global schema isolates identically named records by project", (t) => {
 	const db = new DatabaseSync(":memory:"); t.after(() => db.close()); initializeGlobalWorkspaceSchema(db); assertGlobalWorkspaceSchema(db);

@@ -1,4 +1,4 @@
-/** Only conflicting ownership gates input; resuming keeps native history and held input intact. */
+/** Fresh first prompts stay gated; resuming keeps native history and held input intact. */
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
@@ -20,8 +20,8 @@ for (const kind of ["work", "plan"] as const) test(`restart input stays gated an
 	await h.say("The original native conversation", [{ type: "text", text: "ORIGINAL_REPLY" }]);
 	const original = h.session.sessionManager.getSessionId(), saved = lastSession(h.cwd, { kind, id });
 	assert.equal(saved?.id, original); assert.equal(saved?.file, h.session.sessionManager.getSessionFile());
-	await conflict(h, id); const current = h.session.sessionManager.getSessionId();
-	assert.notEqual(current, original); const previousOwner = owner(h);
+	await h.runtime.newSession(); const current = h.session.sessionManager.getSessionId();
+	assert.notEqual(current, original); const previousOwner = owner(h); assert.equal(previousOwner, undefined);
 	await h.command(`/pair:start ${id}`); h.key(KEY.focus); h.key("o");
 	const turns = h.state.contracts.length, before = h.snapshot();
 	await h.say("Continue this saved item", [{ type: "text", text: "RESUMED_REPLY" }]);

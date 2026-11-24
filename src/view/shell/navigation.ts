@@ -52,6 +52,28 @@ export function move(s: State, dir: "up" | "down" | "left" | "right", linear = f
 	s.reveal = true;
 	const items = s.navRects.filter((r) => r.region === "page" && r.w > 0 && !r.mouseOnly), cur = items.find((r) => r.id === s.sel[s.place]) ?? items[0];
 	if (!cur) return;
+	if (s.place === "home") {
+		const roots = items.filter((rect) => rect.tree && !rect.tree.parent), bar = items.filter((rect) => rect.id.startsWith("a:"));
+		let next: Rect | undefined;
+		if (cur.tree) {
+			if (dir === "left" && cur.tree.parent) next = items.find((rect) => rect.id === cur.tree!.parent);
+			else if (dir === "right" && !cur.tree.parent) next = items.find((rect) => rect.tree?.parent === cur.id);
+			else if (dir === "up" || dir === "down") {
+				const rows = cur.tree.parent ? items.filter((rect) => rect.tree?.parent === cur.tree!.parent) : roots, by = dir === "up" ? -1 : 1, at = rows.indexOf(cur) + by;
+				next = cur.tree.parent ? rows[Math.max(0, Math.min(rows.length - 1, at))] : rows[at] ?? (at < 0 ? items.find((rect) => rect.id === "filter") : bar[0]);
+			}
+		} else if (cur.id === "filter" || cur.id === "home:view") {
+			if (dir === "down") next = roots[0] ?? bar[0];
+			else if (dir === "up") next = items.find((rect) => rect.id === "project-scope");
+			else if (dir === "left") next = items.find((rect) => rect.id === "filter");
+			else if (dir === "right") next = items.find((rect) => rect.id === "home:view");
+		} else if (bar.includes(cur)) {
+			if (dir === "up") next = roots.at(-1) ?? items.find((rect) => rect.id === "filter");
+			else if (dir === "left" || dir === "right") next = bar[Math.max(0, Math.min(bar.length - 1, bar.indexOf(cur) + (dir === "left" ? -1 : 1)))];
+		} else next = moveRows(items, cur.id, dir, (s.rowSel ??= {}).home ??= {}, false);
+		if (next) s.sel.home = next.id;
+		return;
+	}
 	if (/^(ptask:|work-task:|work-setup$)/.test(cur.id) && (dir === "up" || dir === "down")) {
 		const tasks = items.filter((r) => /^(ptask:|work-task:|work-setup$)/.test(r.id) && r.scroll === cur.scroll);
 		const next = tasks[Math.max(0, Math.min(tasks.length - 1, tasks.indexOf(cur) + (dir === "up" ? -1 : 1)))];
@@ -59,8 +81,7 @@ export function move(s: State, dir: "up" | "down" | "left" | "right", linear = f
 		return;
 	}
 	if (linear && items.some((r) => r.row)) {
-		// Home's arrows stay directional, including at the first and last row.
-		const next = moveRows(items, cur.id, dir, (s.rowSel ??= {})[s.place] ??= {}, s.place !== "home");
+		const next = moveRows(items, cur.id, dir, (s.rowSel ??= {})[s.place] ??= {});
 		if (next) s.sel[s.place] = next.id;
 		return;
 	}

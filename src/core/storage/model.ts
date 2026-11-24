@@ -57,7 +57,7 @@ export const contextSchema = Type.Object({ id: uuidSchema, binding: Type.Union([
 ]), participates: Type.Boolean(), progress: Type.Union([Type.Literal("idle"), Type.Literal("active"), Type.Literal("interrupted"), Type.Literal("handed-back"), Type.Literal("finished")]),
 	targets: Type.Array(text), focus: Type.Optional(focusSchema), path: Type.Optional(scopedJourneySchema),
 }, strict);
-export const planRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), title: text, goal: Type.String(), created: date,
+export const planRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), title: text, goal: Type.String(), created: date, changed: Type.Optional(date),
 	closed: Type.Boolean(), usedAt: Type.Optional(date), nextTaskId: integer(1), tasks: Type.Array(taskSchema),
 	/** Absent on pre-boundary Plans, which remain ready as before. */
 	initialOutline: Type.Optional(Type.Union([Type.Literal("drafting"), Type.Literal("ready")])),
@@ -65,7 +65,7 @@ export const planRecordSchema = Type.Object({ id: uuidSchema, revision: integer(
 const fileFactSchema = Type.Object({ mtimeMs: Type.Number({ minimum: 0 }), size: integer() }, strict);
 const sessionSchema = Type.Object({ sessionId: text, entryId: Type.Optional(text), contextId: uuidSchema }, strict);
 export const workRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), authorityEpoch: integer(), title: Type.String({ minLength: 1, maxLength: 40 }),
-	intent: Type.Optional(text), created: date, status: Type.Union([Type.Literal("open"), Type.Literal("finished")]),
+	intent: Type.Optional(text), created: date, changed: Type.Optional(date), status: Type.Union([Type.Literal("open"), Type.Literal("finished")]),
 	planId: Type.Optional(uuidSchema), profile: profileSchema, learningGoals: Type.Array(goalSchema), selectedContextId: uuidSchema,
 	/** User-completed task IDs in this Work only, independent of definitions and report outcomes. */
 	completedTasks: Type.Optional(Type.Array(taskId, { uniqueItems: true })),
@@ -205,7 +205,7 @@ export function checkWorkspace(value: unknown): Workspace {
 	const identities = new Set<string>([value.id]);
 	const unique = (id: string) => { requireValid(!identities.has(id), `duplicate record identity ${id}.`); identities.add(id); };
 	for (const plan of Object.values(value.plans)) {
-		unique(plan.id); checkDate(plan.created); if (plan.usedAt) checkDate(plan.usedAt);
+		unique(plan.id); checkDate(plan.created); if (plan.changed) checkDate(plan.changed); if (plan.usedAt) checkDate(plan.usedAt);
 		requireValid(plan.title.trim(), "Plan title is blank.");
 		requireValid(plan.initialOutline !== "drafting" || !plan.usedAt && plan.tasks.every((task) => !task.approved && task.questions.every((question) => question.answer === undefined)), "unfinished initial outline cannot enter Work or approval.");
 		requireValid(plan.initialOutline !== "ready" || plan.tasks.length > 0, "completed initial outline needs initial tasks.");
@@ -237,7 +237,7 @@ export function checkWorkspace(value: unknown): Workspace {
 		}
 	}
 	for (const work of Object.values(value.works)) {
-		unique(work.id); checkDate(work.created); mapped(work.contexts, "Context"); mapped(work.cards, "Card"); mapped(work.evidence, "Evidence");
+		unique(work.id); checkDate(work.created); if (work.changed) checkDate(work.changed); mapped(work.contexts, "Context"); mapped(work.cards, "Card"); mapped(work.evidence, "Evidence");
 		requireValid(work.title.trim() && (!work.intent || work.intent.trim()), "Work title/intent is blank.");
 		requireValid(work.contexts[work.selectedContextId], "missing selected context.");
 		requireValid(!work.planId || value.plans[work.planId]?.usedAt, "missing linked Plan or used latch.");

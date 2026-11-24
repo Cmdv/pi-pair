@@ -71,7 +71,7 @@ test("unconfigured Chat extension tools ask, including late registrations; expli
 		if (name === "search_context") await h.command("/add-context-tool");
 		h.state.script = [[call(id, name)]];
 		const pending = h.session.prompt("Manage context");
-		await until(() => h.dialogText().includes("⚠ asking"));
+		await until(() => h.dialogText().includes("Allow?"));
 		assert.match(h.dialogText(), new RegExp(name)); assert.ok(h.state.tools.at(-1)!.includes(name));
 		await sleep(ARM_MS + 30); h.key(approve ? KEY.enter : KEY.esc); await pending; await h.turn();
 		assert.equal(h.result(id).isError, !approve);
@@ -97,7 +97,7 @@ test("Talk keeps ordinary Pi tools and diff approvals without a task contract or
 	h.key("π"); await h.setSettings({ driver: "user" });
 	h.state.script = [[call("talk-context", "compress"), call("talk-write", "write", { path: "a.txt", content: "Talk edit\n" })], [said("Finished.")]];
 	const pending = h.session.prompt("Make a change from Talk");
-	await until(() => h.dialogText().includes("⚠ asking"));
+	await until(() => h.dialogText().includes("Allow?"));
 	assert.ok(h.state.tools[0].includes("compress")); assert.ok(h.state.tools[0].includes("write"));
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
 	assert.equal(executions, 1); assert.equal(h.result("talk-write").isError, false);
@@ -109,7 +109,7 @@ test("Talk keeps ordinary Pi tools and diff approvals without a task contract or
 	if (!h.text().includes("Choose task")) await h.pick("1  First");
 	h.state.script = [[call("work-read", "read", { path: "a.txt" })], [call("work-write", "write", { path: "a.txt", content: "Reviewed Work edit\n" })],
 		[call("work-report", "pair_report", { status: "implemented", summary: "Saved reviewed edit", checks: "Fixture only", commitMessage: "fix: reviewed edit", changes: [{ path: "a.txt", why: "Exact approved replacement" }] })]];
-	const work = h.session.prompt("Make the reviewed Work change"); await until(() => h.dialogText().includes("⚠ asking"));
+	const work = h.session.prompt("Make the reviewed Work change"); await until(() => h.dialogText().includes("Allow?"));
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await work; await h.turn();
 	assert.equal(h.result("work-write").isError, false); assert.equal(h.result("work-report").isError, false); assert.equal(h.snapshot().reviews![h.workId].at(-1)!.approved?.length, 1);
 	await h.changes(); h.click("✓ a.txt"); assert.match(h.text(), /▌ ✓ a\.txt/, "the exact approved edit appears marked in Changes"); assert.doesNotMatch(h.text(), /[○◐] a\.txt/);
@@ -193,14 +193,14 @@ test("permission controls paint immediately without navigation tips while the in
 	prompt.handleInput(KEY.enter); assert.deepEqual(answers, [{ kind: "yes" }]);
 	const fallback = new PermissionPrompt({ ...request(), proposal }, h.screen, h.theme, () => {}, () => now);
 	const terminal = fallback.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
-	assert.match(terminal, /BEFORE/); assert.match(terminal, /AFTER/); assert.doesNotMatch(terminal, /Review the proposed diff in your editor/);
+	assert.match(terminal, /Connect an editor to preview diffs\./); assert.doesNotMatch(terminal, /BEFORE|AFTER|Review the proposed diff in your editor/);
 });
 
 test("a successful editor preview makes the edit decision compact from its first frame", async (t) => {
 	const h = await harness(t, { editor: true, permissionConfig: reviewPolicy });
 	h.state.script = [[call("preview-read", "read", { path: "a.txt" })], [call("preview-write", "write", { path: "a.txt", content: "UNIQUE_AFTER\n" })]];
 	const pending = h.session.prompt("Make an edit");
-	await until(() => h.dialogText().includes("⚠ asking"));
+	await until(() => h.dialogText().includes("Allow?"));
 	const text = h.dialogText();
 	assert.match(text, /Review the proposed diff in your editor/); assert.match(text, /Yes/); assert.match(text, /No, and say why/);
 	assert.doesNotMatch(text, /UNIQUE_AFTER|before|↑↓|←→|Enter choose/);
@@ -231,17 +231,27 @@ test("Pair's gate stays inactive before /pair:start, even with diff review confi
 	assert.equal(h.dialogText(), ""); assert.equal(h.shown(), false); assert.deepEqual(h.errors, []);
 });
 
-test("a failed editor preview falls back to one terminal diff decision, even with Pair hidden", async (t) => {
+test("without an editor a real write asks to connect, never claims a preview or leaks the patch", async (t) => {
+	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
+	h.state.script = [[call("no-editor-write", "write", { path: "a.txt", content: "UNSHOWN_PATCH_BYTES\n" })]];
+	const pending = h.session.prompt("Propose an ordinary write"); await until(() => h.dialogText().includes("Allow?"));
+	assert.match(h.dialogText(), /Connect an editor to preview diffs\./); assert.doesNotMatch(h.dialogText(), /Review the proposed diff|UNSHOWN_PATCH_BYTES|before|@@/);
+	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.state.views, []);
+	await sleep(ARM_MS + 30); h.key("y"); await pending; await h.turn();
+	assert.equal(h.result("no-editor-write").isError, false); assert.equal(h.read("a.txt"), "UNSHOWN_PATCH_BYTES\n"); assert.deepEqual(h.errors, []);
+});
+
+test("a failed editor preview asks once without claiming or rendering a diff, even with Pair hidden", async (t) => {
 	const h = await hiddenPair(t, { editor: true, permissionConfig: reviewPolicy });
 	h.state.bridgeGate = async (method) => { if (method === "diff") throw new Error("Bridge request timed out."); };
 	h.state.script = [[call("ordinary-write", "write", { path: "a.txt", content: "approved\n" })], [said("Finished.")]];
 	const pending = h.session.prompt("Write it");
-	await until(() => h.dialogText().includes("⚠ asking"), "write permission");
-	assert.match(h.dialogText(), /before/); assert.match(h.dialogText(), /approved/); assert.equal(h.shown(), false);
+	await until(() => h.dialogText().includes("Allow?"), "write permission");
+	assert.match(h.dialogText(), /Connect an editor to preview diffs\./); assert.doesNotMatch(h.dialogText(), /before|approved|Review the proposed diff/); assert.equal(h.shown(), false);
 	h.key(KEY.enter); assert.equal(h.read("a.txt"), "before\n");
 	await sleep(ARM_MS + 30); h.key("y"); await pending; await h.turn();
 	assert.equal(h.result("ordinary-write").isError, false); assert.equal(h.read("a.txt"), "approved\n");
-	assert.ok(h.notices.some((text) => /review the proposed diff in Pi instead/.test(text)));
+	assert.ok(h.notices.some((text) => /Connect an editor to preview diffs/.test(text)));
 	const events = readFileSync(join(h.agentDir, "extensions/pi-pair/logs/pi-pair-review.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
 	assert.ok(events.some((event) => event.stage === "opening the editor preview")); assert.ok(events.some((event) => event.answer === "yes"));
 	assert.equal(h.shown(), false); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -257,7 +267,7 @@ for (const external of [false, true]) test(`Pair uses one permission decision fo
 		target = join(outside, "source.txt"); writeFileSync(target, "before\n"); symlinkSync(target, join(h.cwd, path));
 	} else h.write(path, "before\n");
 	h.state.script = [[call("read-target", "read", { path })], [call("write-target", "write", { path, content: "approved\n" })], [said("Finished.")]];
-	const pending = h.session.prompt("Update the file"); await until(() => h.dialogText().includes("⚠ asking"), "the single diff decision");
+	const pending = h.session.prompt("Update the file"); await until(() => h.dialogText().includes("Allow?"), "the single diff decision");
 	assert.equal(readFileSync(target, "utf8"), "before\n");
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
 	assert.equal(h.result("write-target").isError, false, JSON.stringify(h.result("write-target"))); assert.equal(readFileSync(target, "utf8"), "approved\n");
@@ -268,7 +278,7 @@ for (const external of [false, true]) test(`Pair uses one permission decision fo
 test("a user's newer save after the displayed ordinary-Pi diff is never overwritten", async (t) => {
 	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
 	h.state.script = [[call("stale-preview", "write", { path: "a.txt", content: "model\n" })]];
-	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "stale preview");
+	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("Allow?"), "stale preview");
 	h.write("a.txt", "user's newer save\n"); await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
 	assert.equal(h.read("a.txt"), "user's newer save\n"); assert.equal(h.result("stale-preview").isError, true);
 	assert.match(JSON.stringify(h.result("stale-preview")), /changed since the displayed diff/); assert.deepEqual(h.errors, []);
@@ -277,7 +287,7 @@ test("a user's newer save after the displayed ordinary-Pi diff is never overwrit
 test("turning diff review off does not let a pending permission overwrite a newer user save", async (t) => {
 	const h = await hiddenPair(t, { permissionConfig: { permission: { "*": "allow", write: "ask" }, askEdits: "rules", showDiffs: false } });
 	h.state.script = [[call("stale-no-diff", "write", { path: "a.txt", content: "model\n" })]];
-	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "permission without a diff");
+	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("Allow?"), "permission without a diff");
 	h.write("a.txt", "newer user save\n"); await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
 	assert.equal(h.read("a.txt"), "newer user save\n"); assert.equal(h.result("stale-no-diff").isError, true);
 	assert.match(JSON.stringify(h.result("stale-no-diff")), /changed after permission/); assert.deepEqual(h.errors, []);
@@ -287,7 +297,7 @@ test("later tool-call input changes cannot substitute another write for the appr
 	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
 	h.state.gate = async (name, input) => { if (name === "write") input.content = "substituted\n"; };
 	h.state.script = [[call("altered-input", "write", { path: "a.txt", content: "approved\n" })]];
-	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "input-bound preview");
+	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("Allow?"), "input-bound preview");
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
 	assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.result("altered-input").isError, true);
 	assert.match(JSON.stringify(h.result("altered-input")), /no longer matches its permission/); assert.deepEqual(h.errors, []);
@@ -296,7 +306,7 @@ test("later tool-call input changes cannot substitute another write for the appr
 test("No-and-why closes the proposal first and uses a growing local field without touching the native draft", async (t) => {
 	const h = await hiddenPair(t, { editor: true, permissionConfig: reviewPolicy }); h.state.editorText = "unsent draft";
 	h.state.script = [[call("declined-write", "write", { path: "a.txt", content: "not saved\n" })]];
-	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "editor preview permission");
+	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("Allow?"), "editor preview permission");
 	const opened = h.state.views.find(([method]) => method === "diff")![1]; assert.equal(opened.phase, "proposal");
 	await sleep(ARM_MS + 30); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter);
 	await until(() => h.dialogText().includes("Enter submits"), "reason dialog");
@@ -311,7 +321,7 @@ test("No-and-why closes the proposal first and uses a growing local field withou
 test("stopping Pi while Pair is active cancels an open permission without saving or leaving a stale dialog", async (t) => {
 	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
 	h.state.script = [[call("cancelled-write", "write", { path: "a.txt", content: "not saved\n" })]];
-	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "cancelable permission");
+	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("Allow?"), "cancelable permission");
 	await h.session.abort(); await pending; await h.turn();
 	assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.dialogText(), ""); assert.deepEqual(h.errors, []);
 });

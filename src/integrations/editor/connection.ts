@@ -45,12 +45,21 @@ export class Editor {
 		});
 	}
 
+	/** A display-only capability check. Actions still await and validate the actual connection. */
+	unavailable(capability: string): string | undefined {
+		if (this.capabilities.has(capability)) return undefined;
+		const action = capability === "buffer_state" ? "confirm unsaved files before checking changes" : "open files";
+		if (!this.expected) return `Connect an editor to ${action}. Start Pair from VS Code or Emacs with the Pair integration enabled.`;
+		if (!this.capabilities.size) return `Reconnect the editor to ${action}. Restart Pair from your editor if the connection was lost.`;
+		return `Update the editor integration and reconnect to ${action}. The connected editor does not support this action.`;
+	}
+
 	/** The connection if it supports CAPABILITY; otherwise an error saying what to update. */
 	async require(capability: string): Promise<Connected> {
 		const pending = this.connection;
 		const connected = await pending;
 		if (pending !== this.connection || !connected || connected.signal.aborted || !connected.capabilities.has(capability)) {
-			throw new Error(`The editor connection does not support ${capability}. Update or reconnect the editor integration.`);
+			throw new Error(this.unavailable(capability) ?? "The editor connection changed. Reconnect the editor before retrying.");
 		}
 		return connected;
 	}

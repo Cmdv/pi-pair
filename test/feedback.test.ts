@@ -3,11 +3,27 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { Editor } from "../src/integrations/editor/connection.ts";
 import { projectFiles } from "../src/core/files/project-files.ts";
 import { sha256 } from "../src/core/files/hash.ts";
 import { addCard, advanceBaselines, relevantFiles, removeCard, updateCard } from "../src/core/work/cards.ts";
 import { checkFeedback, shouldAdvance, warning, type FileAccess } from "../src/core/learning/precheck.ts";
 import { compareTracked, record, type Seen } from "../src/core/work/tracked.ts";
+
+test("editor check availability distinguishes configuration, connection and capability, then re-enables", async () => {
+	const editor = new Editor();
+	assert.match(editor.unavailable("buffer_state")!, /Connect an editor.*confirm unsaved files/);
+	assert.match(editor.unavailable("open_location")!, /Connect an editor to open files/);
+	await assert.rejects(editor.require("buffer_state"), /Connect an editor/);
+	editor.expected = true; assert.match(editor.unavailable("buffer_state")!, /Reconnect the editor/);
+	editor.capabilities.add("open_location"); assert.match(editor.unavailable("buffer_state")!, /Update the editor integration/);
+	editor.capabilities.add("buffer_state");
+	const signal = new AbortController(), connected = { capabilities: editor.capabilities, send: async () => ({ ok: true }), signal: signal.signal };
+	editor.connection = Promise.resolve(connected);
+	assert.equal(editor.unavailable("buffer_state"), undefined); assert.equal(await editor.require("buffer_state"), connected);
+	signal.abort(); await assert.rejects(editor.require("buffer_state"), /connection changed/);
+	editor.reset(); assert.match(editor.unavailable("buffer_state")!, /Reconnect the editor/);
+});
 
 /** Files in memory plus the editor's unsaved set; the call log shows whether anything was read. */
 function fake(files: Record<string, string | null>, unsaved: string[] = [], editor: "ok" | "down" | "silent" = "ok") {

@@ -6,11 +6,17 @@ completion. See [storage](workspace-storage.md), [runtime ownership](work-runtim
 
 ## Home and remembered tabs
 
-Home is the only Plan/Work collection page. Its open rows show stable identities,
-relationships, dates and **Current** independently of keyboard focus. Finished
-Works and closed Plans open in their named collections. Home's text filter searches
-current titles and relationships. Renaming never changes an identity. Refresh cannot
-activate a replacement row with the Enter intended for a deleted item.
+Home lists Plans with their Works nested, Works without a plan, and Finished.
+Each Work keeps its own name and done-task count; each Plan counts accepted tasks.
+View independently includes Plans, standalone Works, Learning, Build and Finished.
+A Plan sorts by its own latest change or its visible Works; hidden Works never move it.
+The editable filter searches names, goals and task names, retaining a dim Plan when
+only its Work matches. Right enters a Plan's Works and Left returns; Up/Down stay
+within that level. Rows show dates and **Current** independently of keyboard focus.
+Enter browses, m opens Manage, and s starts Work from a selected Plan. Renaming
+never changes an identity; refresh cannot activate a replacement for a deleted row.
+Home's bar has New plan, Start work and Leave Pair. Leaving stops Pair like
+`/pair:stop`, with confirmation only while Pi is working; `/pair:start` returns.
 
 Tabs read **Home · Plan · Work · π**, without item names or breadcrumbs. The chosen
 item's name and metadata appear below them. Plan and Work have a red first letter
@@ -97,13 +103,18 @@ controls. Text inputs retain editing keys. Navigation alone never changes a sett
 
 ## Explicit activation and lifecycle
 
-A free current conversation and ordinary continuation use Pi silently. Only a
-conflicting start opens **Which Pi session?**, naming the current and destination
-items. Every later conflicting restart asks again. Browsing and Options never ask.
+The first prompt to a Work/Plan in a fresh, unowned Pi session opens **Which Pi
+session?**, as does a prompt to a different item. Continuing the same active item
+does not ask again. This gate covers typed prompts and prompt-sending buttons,
+before request admission, adoption or renaming. Browsing, Options, saving answers
+and accepting a Plan task do not choose or switch the native session; submitting
+answers does, because it sends a prompt. Creating an empty Build Work is also passive.
 Current adopts in place; New starts a fresh conversation; Previous is offered only
-for a validated matching saved conversation. Cancel sends nothing, changes no owner
-and restores held text only if it would not overwrite a newer draft. Held text and
-images replay once into their captured destination after confirmation.
+for a validated matching saved conversation, including after a fresh restart.
+Cancel sends nothing, changes no owner and restores held text only if it would not
+overwrite a newer draft. Held text, images and button intent replay once into their
+captured destination after confirmation. Request admission rejects any unconfirmed
+destination; linked-Work additions to its Plan retain the Work's conversation.
 
 Foreign-project browsing is read-only. Typing or an explicit action offers a project
 switch and warns that Pair stops and restarts there. The prompt/action is not replayed

@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import { Key, matchesKey, type Editor, type TUI, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { painter, safeText, fitTo, wrap, spread } from "../view/theme/paint.ts";
 import { chipRow } from "../view/components/chip.ts";
-import { Sheet, diff } from "../view/components/sheet.ts";
+import { Sheet } from "../view/components/sheet.ts";
 import { contentViewport, modalBox, modalViewport, scrollViewport, viewportState } from "../view/components/modal-frame.ts";
 import { Scrollbar } from "../view/shell/scrollbar.ts";
 import { inputField, textEditor } from "../view/components/text-input.ts";
@@ -26,6 +26,7 @@ function dialogKeys(config: UnifiedPermissionConfig["permissionDialogKeys"]) {
 }
 
 export const ARM_MS = 500;
+const previewNote = (request: PermissionRequest) => request.editorPreview ? "Review the proposed diff in your editor." : "Connect an editor to preview diffs.";
 const scopeName = (scope: string) => scope === "global" ? "Everywhere" : scope === "project" ? "This project" : scope === "session" ? "Until Pi closes" : scope;
 export type PermissionRequest = {
   tool: string; what: string; home: string; task: boolean; why: string; input: Record<string, unknown>;
@@ -130,15 +131,13 @@ export class PermissionPrompt implements Component {
       return !this.expanded && safe.length > max ? `${safe.slice(0, max)}… [Tab/Ctrl+O for full value]` : safe;
     };
     const p = painter(this.theme, true), req = this.request, w = Math.max(1, width - 2);
-    const count = req.count(), title = ` ${p.fg("warning", p.bold("⚠ asking"))} · ${p.bold(p.fg("text", safeText(req.tool)))}`;
+    const count = req.count(), title = ` ${p.fg("warning", p.bold("Allow?"))} · ${p.bold(p.fg("text", safeText(req.tool)))}`;
     const head = [spread(title, p.fg("muted", `${safeText(req.home)}${count > 1 ? ` · 1 of ${count}` : ""} `), width)];
     const body = wrap(p.fg("text", field(req.what)), w).map((line) => ` ${line}`);
     for (const resolved of new Set(req.checks.map((check) => check.resolved).filter(Boolean))) body.push(...wrap(p.fg("muted", `Resolved path: ${field(resolved!)}`), w).map((line) => ` ${line}`));
     if (req.why) body.push(...wrap(p.fg("muted", `“${field(req.why)}”`), w).map((line) => ` ${line}`));
     if (req.parts.length > 1) body.push("", ...req.parts.flatMap((part) => wrap(p.fg(part.state === "allow" ? "dim" : part.state === "deny" ? "error" : "warning", `${part.state === "allow" ? "✓" : part.state === "deny" ? "×" : "?"} ${field(part.text)}`), w).map((line) => ` ${line}`)));
-    if (req.proposal) body.push("", ...(req.editorPreview
-      ? wrap(p.fg("muted", "Review the proposed diff in your editor."), w)
-      : diff({ p, w }, safeText(req.proposal.patch), w)).map((line) => ` ${line}`));
+    if (req.proposal) body.push("", ...wrap(p.fg("muted", previewNote(req)), w).map((line) => ` ${line}`));
     const issues = [...(req.issues ?? []), ...this.bindings.issues];
     if (issues.length) body.push(...wrap(p.fg("warning", "The permission config needs attention (Tab for details)."), w).map((line) => ` ${line}`));
     if (this.expanded) {
@@ -184,7 +183,7 @@ export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, req
     const deadline = new AbortController(); let expired = false;
     const timer = request.options?.promptTimeoutMs === undefined ? undefined : setTimeout(() => { expired = true; deadline.abort(); }, request.options.promptTimeoutMs);
     try {
-      const answer = await ctx.ui.select(`${request.tool} · ${request.what}\n${request.home}${request.proposal ? `\n${request.proposal.patch}` : ""}`, options, { signal: AbortSignal.any([deadline.signal, ...(signal ? [signal] : [])]) });
+      const answer = await ctx.ui.select(`${request.tool} · ${request.what}\n${request.home}${request.proposal ? `\n${previewNote(request)}` : ""}`, options, { signal: AbortSignal.any([deadline.signal, ...(signal ? [signal] : [])]) });
       return { kind: expired ? "timeout" : answer === "Yes" ? "yes" : answer === options[1] && !request.proposal ? "scope" : answer === "No, and say why" ? "reason" : "no" };
     } catch (error) { if (expired) return { kind: "timeout" }; throw error; }
     finally { clearTimeout(timer); }

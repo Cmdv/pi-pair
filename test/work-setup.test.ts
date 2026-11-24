@@ -10,13 +10,14 @@ import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import { privateMemory } from "./fixtures/learning.ts";
 async function setup(t: TestContext) { const env = privateMemory(t); return { h: await harness(t, { seed: false }), memory: env.memory }; }
 type Harness = Awaited<ReturnType<typeof harness>>;
+const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
 const type = (h: Harness, text: string) => { for (const ch of text) h.key(ch); };
 const intents = new WeakMap<Harness, string>();
 function reveal(h: Harness, label: string) { for (let i = 0; i < 70 && !h.text().includes(label); i++) h.key(KEY.tab); h.click(label); }
 async function pick(h: Harness, label: string) { reveal(h, label); await h.turn(); }
 function dropdown(h: Harness, current: string, choice: string) { reveal(h, current); h.draw(); reveal(h, `○ ${choice}`); h.draw(); }
 function details(h: Harness, title = "Concept practice", intent = "Compare deductive and inductive reasoning") {
-	intents.set(h, intent); h.click("New work"); type(h, title);
+	intents.set(h, intent); h.click("Start work"); type(h, title);
 }
 function preview(h: Harness, title?: string, intent?: string) { details(h, title, intent); h.click("Continue to profile"); }
 async function start(h: Harness, linked = false) {
@@ -50,6 +51,8 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		})], [{ type: "text", text: "Review this conceptual route." }]];
 		const session = h.session; await pick(h, "Start work");
 		const [created] = Object.values(h.snapshot().works);
+		assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0); assert.equal(owner(h), undefined);
+		await pick(h, "Keep current session");
 		await until(() => h.state.contracts.length > 0 && !h.session.isStreaming, "automatic start"); await h.turn();
 		const work = h.snapshot().works[created.id];
 		assert.equal(h.session, session); assert.doesNotMatch(h.text(), /Which Pi session/);
@@ -110,7 +113,7 @@ test("all profile preferences, multiline Goal and memory consent survive backtra
 	await pick(h, "Continue to start"); assert.match(h.text(), /Learning memory is off/);
 	await memory.setEnabled(memory.snapshot(), false); await pick(h, "Enable memory"); await pick(h, "Start work");
 	assert.match(h.text(), /Learning memory changed/); assert.equal(memory.snapshot().enabled, false); assert.equal(Object.keys(h.snapshot()?.works ?? {}).length, 0);
-	await pick(h, "Back to goal"); await pick(h, "Continue to start"); await pick(h, "Enable memory"); await pick(h, "Start work");
+	await pick(h, "Back to goal"); await pick(h, "Continue to start"); await pick(h, "Enable memory"); await pick(h, "Start work"); await pick(h, "Keep current session");
 	assert.equal(memory.snapshot().enabled, true); const [work] = Object.values(h.snapshot().works); assert.equal(work.intent, intent);
 	assert.deepEqual(work.profile, { ...defaultProfile(), driver: "user", learning: { enabled: true, approach: "explain" }, help: "examples", pauses: "task", create: "tdd" });
 	assert.deepEqual(work.learningGoals, []); assert.deepEqual(work.evidence, {}); assert.equal(h.state.contracts.length, 1); assert.match(h.state.contracts[0], /Reasoning line 1/);
@@ -122,6 +125,8 @@ test("all profile preferences, multiline Goal and memory consent survive backtra
 for (const learning of [false, true]) test(`empty Goal with Learning ${learning ? "on starts read-only clarification" : "off focuses the prompt without a model request"}`, async (t) => {
 	const { h, memory } = await setup(t); await memory.setEnabled(memory.snapshot(), true); preview(h, "Empty objectives", "");
 	if (learning) dropdown(h, "[ Off", "On"); await start(h); await pick(h, "Start work");
+	if (learning) { assert.match(h.text(), /Which Pi session/); await pick(h, "Keep current session"); }
+	else { assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(owner(h), undefined); }
 	const [work] = Object.values(h.snapshot().works); assert.equal(work.intent, undefined); assert.deepEqual(work.learningGoals, []);
 	assert.equal(h.state.contracts.length, learning ? 1 : 0); if (learning) assert.match(h.state.contracts[0], /Work out my learning route/);
 	assert.equal(h.key("x"), false); assert.deepEqual(h.errors, []);
@@ -133,11 +138,11 @@ for (const step of ["details", "memory"]) for (const cancel of ["escape", "butto
 	if (step === "memory") { h.click("Continue to profile"); dropdown(h, "[ Off", "On"); await start(h); await pick(h, "Enable memory"); }
 	if (cancel === "escape") h.key(KEY.esc); else reveal(h, "Cancel");
 	assert.equal(store.snapshot(h.cwd), undefined); assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "Keep my unsent intent"); assert.deepEqual(memory.snapshot(), before);
-	h.click("New work"); assert.doesNotMatch(h.text(), /Discarded name|Compare deductive/); h.key(KEY.esc); assert.deepEqual(h.errors, []);
+	h.click("Start work"); assert.doesNotMatch(h.text(), /Discarded name|Compare deductive/); h.key(KEY.esc); assert.deepEqual(h.errors, []);
 });
 
 test("empty name stays in place, typing on a choice reaches Name and unavailable Plan choice does not jump", async (t) => {
-	const { h } = await setup(t); h.click("New work"); const initial = h.draw();
+	const { h } = await setup(t); h.click("Start work"); const initial = h.draw();
 	h.key("k"); assert.match(h.text(), /Ctrl\+J adds a line/); h.key(KEY.esc); assert.deepEqual(h.draw(), initial);
 	const nameRow = initial.findIndex((line) => line.includes("Work name")); assert.ok(nameRow >= 0);
 	h.key(KEY.enter); assert.match(h.text(), /Give the work a name/); assert.doesNotMatch(h.text(), /New work · Profile/);

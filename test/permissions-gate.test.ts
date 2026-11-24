@@ -97,7 +97,7 @@ for (const mode of modes) for (const rule of ["allow", "ask"] as const) test(`pe
 	const pending = h.session.prompt("Exercise these permission preferences");
 	for (const [id, tool, asks] of [["mode-write", "write", mode.askEdits === "always" || mode.askEdits === "rules" && rule === "ask"], ["mode-bash", "bash", mode.askTools === "rules" && rule === "ask"]] as const) {
 		if (asks) {
-			await until(() => h.dialogText().includes("⚠ asking") && h.dialogText().includes(tool), `${tool} decision`);
+			await until(() => h.dialogText().includes("Allow?") && h.dialogText().includes(tool), `${tool} decision`);
 			if (tool === "write") { assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.state.views.some(([method, args]) => method === "diff" && args.phase === "proposal"), mode.showDiffs); }
 			await new Promise((resolve) => setTimeout(resolve, ARM_MS + 30)); h.key(KEY.enter);
 		}

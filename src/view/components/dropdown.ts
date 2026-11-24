@@ -19,9 +19,10 @@ export function dropdownControl(c: Ctx, id: string, label: string, options: read
 }
 export function dropdownCard(c: Ctx, menu: Menu, width: number): Sheet {
 	const { p } = c, body = new Sheet();
-	for (const [index, [label]] of menu.options.entries()) {
+	const labels = [...(menu.choices?.map((choice) => choice.label) ?? []), ...menu.options.map(([label]) => label)];
+	for (const [index, label] of labels.entries()) {
 		const focused = index === c.s.modalSel;
-		body.add(filledChip(p, { label, focused, selected: index === menu.selected }, width - 2));
+		body.add(filledChip(p, { label, focused, selected: menu.choices?.[index]?.selected ?? index === menu.selected, selection: menu.choices?.[index] ? "check" : undefined }, width - 2));
 		body.place(`opt:${index}`, index, 0, width - 2, 1);
 	}
 	return modalBox(p, body, width);

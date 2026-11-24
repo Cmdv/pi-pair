@@ -57,9 +57,14 @@ test("project maintenance does not reserve an active peer; its next write checks
 });
 
 test("Choose/Manage tabs share a project list; the standalone switch action is gone", async (t) => {
-	const h = await harness(t, { seed: false }); h.key("h");
-	assert.doesNotMatch(h.text(), /Switch project…/);
-	h.click("Choose project"); assert.match(h.text(), /All projects/);
+	const h = await harness(t, { seed: false });
+	assert.doesNotMatch(h.text(), /Choose project/);
+	const foreign = join(h.cwd, "another-project"); mkdirSync(foreign);
+	const other = new WorkspaceStore(foreign, { global: globalWorkspaceLocation(foreign, realpathSync(h.agentDir)) });
+	other.acquire(); try { await other.createWork({ title: "Other" }); } finally { await other.release(); }
+	await h.edit((storage) => storage.createWork({ title: "Here" }));
+	h.key("h"); assert.doesNotMatch(h.text(), /Switch project…/);
+	h.key(KEY.up); h.key(KEY.up); h.key(KEY.enter); assert.match(h.text(), /All projects/);
 	h.click("Manage"); assert.doesNotMatch(h.text(), /All projects/);
 	h.click("○ Choose"); assert.match(h.text(), /All projects/);
 	h.key(KEY.right); assert.match(h.text(), /Manage/); assert.doesNotMatch(h.text(), /All projects/);

@@ -5,6 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Value } from "typebox/value";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { painter } from "../src/view/theme/paint.ts";
+import { diffCounts, gutterDiff, reviewText } from "../src/view/components/review/text.ts";
 import { closeStaleDiffTabs, diffMethods } from "../editors/vscode/src/diff.ts";
 import { checkDiff, MAX_PAYLOAD_BYTES, type Diff } from "../protocol/diff.ts";
 import { diff, closeDiff } from "../src/integrations/editor/adapter.ts";
@@ -26,6 +31,28 @@ function fixture(t: TestContext) {
 	const owner = { id: randomUUID(), root, signal: controller.signal };
 	return { ...f, viewer, root, owner, controller };
 }
+
+test("Changes render numbered gutters without repeating file or unified headers, keeping the exact patch separately", () => {
+	initTheme("dark");
+	const p = painter(theme, true), c = { t: theme, p, w: 40 }, file = { path: "example.ts", before: "unchanged\nold value\n", after: "unchanged\nnew value\n" }, cache = reviewText();
+	const patch = cache.text(file); assert.match(patch, /---.*example\.ts/); assert.match(patch, /@@/);
+	assert.deepEqual(diffCounts(file), { added: 1, removed: 1 });
+	assert.deepEqual(diffCounts({ path: "new.ts", before: null, after: "one\ntwo\n" }), { added: 2, removed: 0 });
+	assert.deepEqual(diffCounts({ path: "header-like.ts", before: "---source\n", after: "+++source\n" }), { added: 1, removed: 1 });
+	assert.deepEqual(diffCounts({ path: "missing.ts", unavailable: "No saved snapshot." }), { added: 0, removed: 0 });
+	for (const width of [18, 40, 80]) {
+		const lines = cache.lines(file, c, width).map(stripTerminalSequences), text = lines.join("\n");
+		assert.match(text, /1\s+1 │/); assert.match(text, /2\s+│ - old/); assert.match(text, /2 │ \+ new/);
+		if (width >= 40) { assert.match(text, /unchanged/); assert.match(text, /old value/); assert.match(text, /new value/); }
+		assert.doesNotMatch(text, /example\.ts|@@|---|\+\+\+/); assert.ok(lines.every((line) => visibleWidth(line) <= width));
+		assert.equal(cache.text(file), patch, "layout never changes the editor snapshot");
+	}
+	const hunks = gutterDiff(p, "--- a\n+++ a\n@@ -2 +2 @@\n----source\n++++source\n\\ No newline at end of file\n@@ -9 +9 @@\n-old\n+new\n", 50).map(stripTerminalSequences).join("\n");
+	assert.match(hunks, /2\s+│ - ---source/); assert.match(hunks, /2 │ \+ \+\+\+source/); assert.match(hunks, /No newline at end of file/); assert.match(hunks, /…/); assert.match(hunks, /9 │ \+ new/);
+	const large = { path: "large.ts", before: "old\n".repeat(1001), after: "new\n".repeat(1001) };
+	assert.match(cache.lines(large, c, 80).map(stripTerminalSequences).join("\n"), /Large change: exact full-file replacement/);
+	assert.deepEqual(diffCounts(large), { added: 1001, removed: 1001 });
+});
 
 test("diff validation bounds serialized text and rejects misleading or malformed snapshots before transport", async () => {
 	const valid = payload();

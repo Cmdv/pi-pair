@@ -91,7 +91,7 @@ test("/pair:stop cancels pending diff approval, drops queued work and cannot rep
 	const h = await harness(t, { permissionConfig: reviewPolicy, extensions: [(api) => { pi = api; }] });
 	h.state.script = [[call("read", "read", { path: "a.txt" })], [call("cancelled", "write", { path: "a.txt", content: "must not save\n" })]];
 	const running = h.session.prompt("Make a change");
-	await until(() => h.dialogText().includes("⚠ asking"), "pending diff");
+	await until(() => h.dialogText().includes("Allow?"), "pending diff");
 	await h.session.prompt("Queued Pair follow-up", { streamingBehavior: "steer" });
 	assert.match(h.text(), /◌ Queued Queued Pair follow-up/);
 	await h.command("/pair:stop"); await running;
@@ -158,7 +158,7 @@ test("a previously approved call cannot fall through to native execution when Pa
 	h.state.gate = async (name) => { if (name === "write") await stop(); };
 	h.state.script = [[call("read-before-stop", "read", { path: "a.txt" })], [call("late-write", "write", { path: "a.txt", content: "must not fall through\n" })]];
 	const running = h.session.prompt("Make a change");
-	await until(() => h.dialogText().includes("⚠ asking"), "diff approval");
+	await until(() => h.dialogText().includes("Allow?"), "diff approval");
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await running; await h.turn();
 	assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.result("late-write").isError, true);
 	assert.equal(h.shown(), false); assert.deepEqual(h.errors, []);
@@ -185,7 +185,7 @@ test("/pair:stop restores the pre-permission draft when a denial reason is being
 	// Chat has no task read-before-write requirement; the permission decision still applies.
 	h.key("π");
 	const running = h.session.prompt("Propose a change");
-	await until(() => h.dialogText().includes("⚠ asking"), "proposal");
+	await until(() => h.dialogText().includes("Allow?"), "proposal");
 	await sleep(ARM_MS + 30); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter);
 	await until(() => h.dialogText().includes("Enter submits"), "denial reason input");
 	assert.equal(h.state.editorText, "original unsent draft"); h.key("unfinished reason");

@@ -7,7 +7,10 @@ const BRIDGE_ENV = new Set(["PI_PAIR_EDITOR", "PI_PAIR_BRIDGE_ENDPOINT", "PI_PAI
 
 /** Probe and terminal share an explicit environment, not two different shell startup environments. */
 export function launchEnvironment(): NodeJS.ProcessEnv {
-	return Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && !BRIDGE_ENV.has(key.toUpperCase())));
+	const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && !BRIDGE_ENV.has(key.toUpperCase())));
+	// strictEnv skips VS Code's normal terminal hints. Identify this terminal, not
+	// the extension host (or the outer terminal that launched the editor).
+	return { ...env, TERM_PROGRAM: "vscode", COLORTERM: "truecolor" };
 }
 
 export function findPi(env: NodeJS.ProcessEnv): string | undefined {

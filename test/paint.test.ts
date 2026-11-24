@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { backgroundAnsi, CURSOR_MARKER, foregroundAnsi, Input, rgbColor, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { painter } from "../src/view/theme/paint.ts";
+import { fitTo, painter } from "../src/view/theme/paint.ts";
 
 test("unread tabs and the return cue share violet, with a red R only on the shortcut", () => {
 	for (const appearance of ["dark", "light"]) {
@@ -13,6 +13,17 @@ test("unread tabs and the return cue share violet, with a red R only on the shor
 		const tab = p.notice("Work"), cue = p.notice("↩ Reply in Work", true);
 		assert.ok(tab.includes(violet) && cue.includes(violet)); assert.ok(tab.includes(white));
 		assert.ok(cue.includes(red + "R" + white)); assert.equal(stripTerminalSequences(cue), "↩ Reply in Work");
+	}
+});
+
+test("fitted text uses one-cell ellipses and keeps exact widths with Unicode and colour", () => {
+	initTheme("dark");
+	for (const text of ["Long display name", "界界界界", painter(theme, true).bold("Long display name")]) {
+		for (let width = 0; width < 30; width++) {
+			const fitted = fitTo(text, width);
+			assert.equal(visibleWidth(fitted), width); assert.doesNotMatch(stripTerminalSequences(fitted), /\.\.\./);
+			if (width > 0 && width < visibleWidth(text)) assert.match(stripTerminalSequences(fitted), /…/);
+		}
 	}
 });
 

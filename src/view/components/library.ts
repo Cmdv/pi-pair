@@ -4,7 +4,7 @@ import { activeProject, type Entry } from "../../app/workspace/queries.ts";
 import { fitTo, spread, wrap, safeText, W } from "../theme/paint.ts";
 import { Sheet, bar, listRow, listRule, section, type ListColumn } from "./sheet.ts";
 import { profileSummary } from "../pages/settings/profile.ts";
-import { filterOf, isOn, type Ctx, type Nav } from "../shell/state.ts";
+import { filterOf, isOn, type Ctx, type Nav, type HomeView } from "../shell/state.ts";
 import type { Place } from "../../app/requests/routing.ts";
 import { basename } from "node:path";
 
@@ -12,7 +12,7 @@ export const label = (item: Entry) => item.kind === "plan" ? "Plan" : "Work";
 export const learningBadge = (item: Entry) => item.kind !== "work" ? "" : item.learning ? "Learning" : item.hasPath ? "Learning off" : "";
 export const relationship = (item: Entry) => item.planId ? `Plan: ${item.planTitle}` : "No plan";
 export const matchesText = (text: string, query: string) => query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.toLowerCase().includes(word));
-export const matching = (items: Entry[], query: string) => items.filter((item) => matchesText([item.title, item.note, workStateWord(item.status ?? ""), item.project?.root ?? "", label(item), learningBadge(item), item.kind === "work" ? relationship(item) : "", ...(item.profile ? profileSummary(item.profile) : [])].join(" "), query));
+export const matching = (items: Entry[], query: string) => items.filter((item) => matchesText([item.title, item.goal ?? "", ...(item.taskNames ?? []), item.note, workStateWord(item.status ?? ""), item.project?.root ?? "", label(item), learningBadge(item), item.kind === "work" ? relationship(item) : "", ...(item.profile ? profileSummary(item.profile) : [])].join(" "), query));
 export const redKey = (c: Ctx, key: string) => c.p.active ? c.p.bold(c.p.fg("key", key)) : c.p.fg("dim", key);
 /** Home, collections and dialogs share aligned rows; their headings decide which labels are redundant. */
 export function itemRow(c: Ctx, item: Entry, w: number, indent = 0, options: { focused?: boolean; index?: number; showKind?: boolean; showProject?: boolean } = {}) {
@@ -58,37 +58,84 @@ export function addItem(c: Ctx, sheet: Sheet, nav: Nav, item: Entry, w: number, 
 		return;
 	}
 	sheet.add([...wrap(p.bold(p.fg(item.open ? "text" : "muted", safeText(item.title))), Math.max(1, w - 4)).map((line, i) => `${i ? "  " : bar(c, key)} ${line}`),
-		...lines([item.project ? basename(item.project.root) : "", item.kind === "plan" ? `${item.open ? "Open" : "Closed"} · ${item.note}` : [workStateWord(item.status ?? ""), learningBadge(item)].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")),
+		...lines([item.project ? basename(item.project.root) : "", item.kind === "plan" ? `${item.open ? "" : "Finished · "}${item.note}` : [workStateWord(item.status ?? ""), learningBadge(item)].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")),
 		...(item.kind === "work" ? lines(relationship(item)) : []),
 		...(current && item.id === c.shell.subject ? lines("Current", "accent").map((line) => p.bold(line)) : [])], key, () => nav.pick(item, from));
 	sheet.add([""]);
 }
 const activeProjectId = (c: Ctx) => activeProject(c.ctx.cwd)?.projectId;
-export type Group = [string, (item: Entry) => boolean];
-const HOME_GROUPS: Group[] = [["Plans", (item) => item.kind === "plan"], ["Works", (item) => item.kind === "work"]];
 const date = (iso: string) => { const days = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return days <= 0 ? "today" : days === 1 ? "yesterday" : new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
-/** One row per open identity; finished collections open independently filtered dialogs. */
-export function homeLibrary(c: Ctx, nav: Nav, all: Entry[], w: number): Sheet {
-	const { p, s } = c, sheet = new Sheet(), query = filterOf(s).query;
-	const open = matching(all.filter((item) => item.open), query);
-	for (const [name, which] of HOME_GROUPS) {
-		const items = open.filter(which).sort((a, b) => b.changed.localeCompare(a.changed) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
-		const total = all.filter((item) => item.open && which(item)).length;
-		sheet.add(["", section(c, name, query ? `${items.length} of ${total}` : String(total))]);
-		if (!items.length) sheet.add([`    ${p.fg("dim", query ? "No matches." : name === "Plans" ? "No open plans." : "No open work.")}`]);
-		for (const [index, item] of items.entries()) {
-			const key = item.project ? `${item.project.id}:${item.id}` : item.id;
-			sheet.add([itemRow(c, item, w, 2, { index, showKind: false, showProject: s.projectScope === "all" })], key, () => nav.pick(item));
-		}
+export const entryKey = (item: Entry) => item.project ? `${item.project.id}:${item.id}` : item.id;
+export const HOME_VIEWS = ["Plans", "Without a plan", "Learning", "Build", "Finished"] as const;
+export type HomeGroup = { item: Entry; children: Entry[]; changed: string; dim: boolean };
+/** Filtering is presentation-only. A hidden Work cannot affect its Plan's position or date. */
+export function homeGroups(all: Entry[], query: string, view: HomeView = {}) {
+	const groups: Record<"Plans" | "Works without a plan" | "Finished", HomeGroup[]> = { Plans: [], "Works without a plan": [], Finished: [] };
+	const visible = (item: Entry) => view[item.learning ? "Learning" : "Build"] !== false;
+	const matches = (item: Entry) => matchesText([item.title, item.goal ?? "", ...(item.taskNames ?? [])].join(" "), query);
+	const works = all.filter((item) => item.kind === "work");
+	if (view.Plans !== false) for (const plan of all.filter((item) => item.kind === "plan")) {
+		const linked = works.filter((work) => work.planId === plan.id && work.project?.id === plan.project?.id);
+		const finished = !plan.open && linked.every((work) => !work.open);
+		if (finished && view.Finished === false) continue;
+		const children = linked.filter((work) => visible(work) && (view.Finished !== false || work.open) && matches(work)).sort(newest);
+		if (!matches(plan) && !children.length) continue;
+		const changed = children.reduce((latest, work) => work.changed > latest ? work.changed : latest, plan.changed);
+		groups[finished ? "Finished" : "Plans"].push({ item: plan, children, changed, dim: !matches(plan) });
 	}
-	sheet.add(["", listRule(c, "Finished", w), ""]);
-	for (const [index, [name, which]] of [...HOME_GROUPS].reverse().entries()) {
-		const items = all.filter((item) => !item.open && which(item)).sort((a, b) => b.changed.localeCompare(a.changed) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
-		const id = `inactive:${name}`, title = `${p.fg("text", name)}  ${p.fg("muted", String(items.length))}`;
-		// Reserve the same inset and focus-marker gutter as a populated collection.
-		if (!items.length) { sheet.add([`    ${title}`]); continue; }
-		const show = () => nav.modal({ kind: "list", title: `Finished ${name.toLowerCase()}`, items, filter: { query: "", typing: false }, top: 0, rows: 10, from: "home" });
-		sheet.add([`  ${listRow(c, Math.max(1, w - 2), { title, right: p.fg("muted", "›"), focused: isOn(c, id), alternate: index % 2 === 1 })}`], id, show, show);
+	if (view["Without a plan"] !== false) for (const work of works.filter((work) => !work.planId && visible(work) && matches(work))) {
+		if (!work.open && view.Finished === false) continue;
+		groups[work.open ? "Works without a plan" : "Finished"].push({ item: work, children: [], changed: work.changed, dim: false });
+	}
+	for (const rows of Object.values(groups)) rows.sort((a, b) => b.changed.localeCompare(a.changed) || a.item.title.localeCompare(b.item.title) || entryKey(a.item).localeCompare(entryKey(b.item)));
+	return groups;
+}
+const newest = (a: Entry, b: Entry) => b.changed.localeCompare(a.changed) || a.title.localeCompare(b.title) || entryKey(a).localeCompare(entryKey(b));
+export function homeWhen(iso: string, now = new Date(), made = false): string {
+	const time = new Date(iso), minutes = Math.max(0, Math.floor((now.getTime() - time.getTime()) / 60000));
+	const clock = time.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+	if (!made && minutes < 60) return minutes < 1 ? "just now" : `${minutes} min ago`;
+	const day = new Date(now.getFullYear(), now.getMonth(), now.getDate()), yesterday = new Date(day); yesterday.setDate(day.getDate() - 1);
+	if (time >= day) return `today ${clock}`;
+	if (time >= yesterday) return `yesterday ${clock}`;
+	if (now.getTime() - time.getTime() < 7 * 86400000) return `${time.toLocaleDateString("en-GB", { weekday: "short" })} ${clock}`;
+	return time.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+export function homeProgress(item: Entry): string {
+	const total = item.taskTotal ?? 0, done = Math.min(total, item.kind === "plan" ? item.acceptedTotal ?? 0 : item.doneTotal ?? 0), word = item.kind === "plan" ? "accepted" : "done";
+	return !total ? "no tasks yet" : done === total ? `all ${total} ${word}` : `${done}/${total} ${word}`;
+}
+function homeRow(c: Ctx, group: HomeGroup, w: number, index: number, parent?: string): string {
+	const { item } = group, { p } = c, focused = isOn(c, entryKey(item)), inside = !parent && group.children.some((work) => entryKey(work) === c.s.sel.home);
+	const mode = item.kind === "plan" ? "Plan" : item.learning ? "Learning" : "Build";
+	const title = `${parent ? "  └ " : group.children.length ? "▾ " : ""}${c.s.projectScope === "all" ? `${basename(item.project?.root ?? c.ctx.cwd)} · ` : ""}${safeText(item.title)}`;
+	const name = p.fg(group.dim ? "dim" : "text", title), total = item.taskTotal ?? 0, count = item.kind === "plan" ? item.acceptedTotal ?? 0 : item.doneTotal ?? 0;
+	const progress = homeProgress(item), bar = total && count < total && w >= 100 ? `${"━".repeat(Math.floor(6 * count / total))}${"─".repeat(6 - Math.floor(6 * count / total))} ` : "";
+	const current = (!item.project || item.project.id === activeProjectId(c)) && c.shell.subject === item.id;
+	const right = inside ? `made ${homeWhen(item.created, new Date(), true)}` : homeWhen(group.changed);
+	const columns: ListColumn[] = [], widths = w >= 72 ? [8, w >= 100 ? 25 : 17, w >= 100 ? 8 : 0, w >= 100 ? 23 : 16] : w >= 48 ? [0, 16, 0, 13] : [0, 0, 0, 0];
+	const rest = widths.reduce((sum, width) => sum + (width ? width + 2 : 0), 0);
+	columns.push({ text: name, width: Math.max(0, w - 3 - rest) });
+	for (const [i, text] of [mode, bar + progress, current ? "Current" : !item.open ? "Finished" : "", right].entries()) if (widths[i]) columns.push({ text: p.fg(i === 2 && current ? "accent" : "muted", text), width: widths[i] });
+	return listRow(c, w, { title: name, columns, focused, alternate: index % 2 === 1 });
+}
+/** Plans retain their own progress; each nested Work reports only its own completed tasks. */
+export function homeLibrary(c: Ctx, nav: Nav, all: Entry[], w: number): Sheet {
+	const sheet = new Sheet(), groups = homeGroups(all, filterOf(c.s).query, c.s.homeView);
+	for (const [name, rows] of Object.entries(groups)) {
+		if (name === "Plans" && c.s.homeView?.Plans === false || name === "Works without a plan" && c.s.homeView?.["Without a plan"] === false || name === "Finished" && c.s.homeView?.Finished === false) continue;
+		sheet.add(["", section(c, name)]);
+		if (!rows.length) sheet.add([`   ${c.p.fg("dim", filterOf(c.s).query ? "No matches." : "Nothing here yet.")}`]);
+		let index = 0;
+		const add = (group: HomeGroup, parent?: string) => {
+			const key = entryKey(group.item);
+			sheet.add([homeRow(c, group, w, index++, parent)], key, () => nav.pick(group.item));
+			sheet.rects.at(-1)!.tree = { item: group.item, parent, dim: group.dim };
+		};
+		for (const group of rows) {
+			add(group);
+			for (const work of group.children) add({ item: work, children: [], changed: work.changed, dim: false }, entryKey(group.item));
+		}
 	}
 	return sheet;
 }
@@ -97,7 +144,7 @@ export function lifecycleList(c: Ctx, nav: Nav, all: Entry[], w: number, from: S
 	for (const open of states) {
 		const rows = items.filter((item) => item.open === open);
 		if (sheet.lines.length && sheet.lines.at(-1) !== "") sheet.add([""]);
-		const name = open ? "Open" : from === "work" ? "Finished" : "Closed";
+		const name = open ? from === "work" ? "Works" : "Plans" : "Finished";
 		sheet.add([listRule(c, `${name} ${rows.length}`, w), ""]);
 		if (!rows.length) sheet.add([`    ${c.p.fg("dim", filterOf(c.s).query ? "No matches." : "Nothing here yet.")}`]);
 		for (const [index, item] of rows.entries()) {

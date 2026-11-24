@@ -3,9 +3,8 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, typ
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { assertGlobalWorkspaceSchema, GlobalWorkspaceMigrationRequired, initializeGlobalWorkspaceSchema } from "./schema.ts";
+import { assertGlobalWorkspaceSchema, initializeGlobalWorkspaceSchema } from "./schema.ts";
 import { WorkspaceSqliteReader, WorkspaceSqliteWriter } from "../sqlite/connection.ts";
-import { WorkspaceLeaseError, WorkspaceWriterLease } from "../lease.ts";
 
 const require = createRequire(import.meta.url);
 // Independent sessions share SQLite; only their short transactions serialize.
@@ -60,34 +59,6 @@ export function openGlobalWorkspaceReader(agentDirectory: string): WorkspaceSqli
 		const reader = new WorkspaceSqliteReader(db, target.file, target.paths, target.identities, identity(opened));
 		reader.read(assertGlobalWorkspaceSchema); return reader;
 	} catch (error) { db?.close(); throw error; }
-}
-
-/** Explicit startup only: upgrade known legacy storage before the first catalog read. */
-export async function prepareGlobalWorkspaceDatabase(agentDirectory: string, verifyProject?: () => void): Promise<void> {
-	const target = locations(agentDirectory), opened = target && regular(target.file);
-	try { const reader = openGlobalWorkspaceReader(agentDirectory); reader?.close(); return; }
-	catch (error) { if (!(error instanceof GlobalWorkspaceMigrationRequired)) throw error; }
-	if (!target || !opened) throw new Error("Workspace database changed before migration; reopen it.");
-	const owner = new WorkspaceWriterLease(target.paths[1], () => {
-		const current = locations(agentDirectory), file = regular(target.file);
-		if (!current || current.paths.some((path, index) => path !== target.paths[index]) || current.identities.some((value, index) => value !== target.identities[index]) || !file || identity(file) !== identity(opened)) {
-			throw new WorkspaceLeaseError("Workspace storage target changed before migration; reopen it.");
-		}
-		return true;
-	});
-	verifyProject?.();
-	owner.acquire();
-	try {
-		const lease = owner.assert();
-		const pending = lease.queue.then(() => {
-			// The project may disappear in the queue. Guard publication, but still release the agent-directory lease.
-			const guard = () => { owner.assert(); verifyProject?.(); };
-			const writer = openGlobalWorkspaceWriter(agentDirectory, guard);
-			writer.close();
-		});
-		lease.queue = pending.then(() => undefined, () => undefined);
-		await pending;
-	} finally { await owner.release(); }
 }
 
 /** The caller must already have established its guard and created the private directory. */

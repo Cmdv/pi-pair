@@ -318,12 +318,17 @@ export class WorkspaceStore {
 					for (const [id, plan] of Object.entries(state.plans)) {
 						const old = before?.plans[id];
 						if (!old) plan.revision = 1;
-						else if (!isDeepStrictEqual(old, plan)) plan.revision = nextRevision(old.revision);
+						else if (!isDeepStrictEqual(old, plan)) {
+							// First-use bookkeeping belongs to the linked Work, not the Plan's activity date.
+							const contentChanged = !isDeepStrictEqual({ ...old, usedAt: undefined }, { ...plan, usedAt: undefined });
+							plan.revision = nextRevision(old.revision);
+							if (contentChanged) plan.changed = new Date().toISOString();
+						}
 					}
 					for (const [id, work] of Object.entries(state.works)) {
 						const old = before?.works[id];
 						if (!old) work.revision = 1;
-						else if (!isDeepStrictEqual(old, work)) work.revision = nextRevision(old.revision);
+						else if (!isDeepStrictEqual(old, work)) { work.revision = nextRevision(old.revision); work.changed = new Date().toISOString(); }
 					}
 					state.revision = nextRevision(before?.revision ?? 0); checkWorkspace(state); this.checkEffect(before, state);
 					this.options.fault?.("before-temp");

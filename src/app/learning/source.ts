@@ -46,6 +46,7 @@ export function createLearningSources(host: SourceHost) {
 	}
 	/** Judge guidance files plus files changed since the step was written. `since` requires a change since the last check. */
 	async function codeVerdict(cwd: string, step: Journey["steps"][number], card: Card, since = true) {
+		await host.editor.require("buffer_state");
 		const previous = step.code!.attempts.at(-1), start = step.code!.start, files = [...new Set([...relevantFiles(card), ...(start ? await changedSince(cwd, start) : [])])];
 		const baselines = !since ? {} : previous && ["failed", "passed"].includes(previous.state) && previous.guidance === guidanceVersion(card) ? Object.fromEntries(Object.entries(previous.snapshot).map(([path, source]) => [path, source.digest])) : card.baselines!;
 		return checkFeedback(files, baselines, { read: projectFiles(cwd).read, modified: (paths) => host.editor.modified(paths) });
@@ -60,6 +61,7 @@ export function createLearningSources(host: SourceHost) {
 		} catch (error) { return { why: error instanceof Error ? error.message : String(error) }; }
 	}
 	async function verifyLessonSource(cwd: string, snapshot: Snapshot, connection = host.editor.connection) {
+		await host.editor.require("buffer_state");
 		const verdict = await checkFeedback(Object.keys(snapshot), {}, { read: projectFiles(cwd).read, modified: (paths) => host.editor.modified(paths) }); if (!verdict.ok) throw new Error(warning(verdict));
 		const connected = await connection;
 		if (connection !== host.editor.connection || connected?.signal.aborted || Object.keys(snapshot).some((path) => verdict.snapshot[path]?.digest !== snapshot[path].digest)) throw new Error("Saved source or editor connection changed; check the code again.");

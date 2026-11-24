@@ -5,9 +5,11 @@ import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { Card, Chunk } from "../../../core/work/cards.ts";
 import { fitTo, safeText, wrap } from "../../theme/paint.ts";
 import { Sheet } from "../../components/sheet.ts";
+import { codePanel } from "../../components/code-panel.ts";
 import { markdown } from "../learning/cards.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { type Actions, type Content, type Step } from "../../components/task-layout.ts";
+import { actualShell } from "../../shell/presentation.ts";
 import { isOn, subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
 
 /** Where a card sits in the code. */
@@ -17,8 +19,8 @@ export const workCardsOf = (c: Pick<Ctx, "s" | "ctx" | "shell">) => c.shell.subj
 /** The code a card was left on, as it was saved. */
 export function savedCode(c: Ctx, code: Chunk, width: number): string[] {
 	const tone = (line: string) => c.p.active ? line : c.p.fg("dim", stripTerminalSequences(line));
-	return [c.p.fg("muted", `Saved code · ${cardAt(code)}`), ...(code.text === undefined ? wrap(c.p.fg("muted", `Unavailable: ${safeText(code.unavailable ?? "unknown")}`), width)
-		: highlightCode(safeText(code.text), getLanguageFromPath(code.path)).flatMap((line, i) => wrap(`${c.p.fg("dim", `${code.start_line + i} `)}${tone(line)}`, width)))];
+	return [c.p.fg("muted", "Saved code"), ...codePanel(c.p, code.path, width, (inner) => code.text === undefined ? wrap(c.p.fg("muted", `Unavailable: ${safeText(code.unavailable ?? "unknown")}`), inner)
+		: highlightCode(safeText(code.text), getLanguageFromPath(code.path)).flatMap((line, i) => wrap(`${c.p.fg("dim", `${code.start_line + i} `)}${tone(line)}`, inner)))];
 }
 
 export type WorkCardName = "Code" | "You write" | "Change";
@@ -86,14 +88,14 @@ export function cardColumn(c: Ctx, nav: Nav, sheet: Sheet, group: CardGroup, ope
 	for (const card of group.cards) {
 		const id = `wcard:${card.id}`, on = isOn(c, id), here = card.id === open;
 		const mark = on ? p.fg("controlFocus", "▌") : here ? p.fg("muted", "▌") : " ";
-		const glyph = card.done ? p.fg("success", "✓") : card.name === "You write" ? p.fg("accent", "▶") : p.fg("muted", "•");
+		const glyph = here ? p.fg("pageAccent", "◆") : card.done ? p.fg("success", "✓") : card.name === "You write" ? p.fg("accent", "▶") : p.fg("muted", "○");
 		const act = () => here ? void c.shell.editAt({ path: card.pinned.path, start_line: card.pinned.start_line, end_line: card.pinned.end_line }).catch(nav.error) : nav.cards(group.id, card.id);
 		if (folded) { sheet.add([`${mark}${glyph} ${card.n}`, ""], id, act); sheet.rects.at(-1)!.current = here; continue; }
-		const title = wrap(firstLine(card.pinned.text) || card.name, w - 7).slice(0, 2);
-		const lines = title.map((line, i) => `${mark}${i ? "    " : `${glyph} ${String(card.n).padEnd(2)}`}${here ? p.bold(line) : line}`);
-		lines.push(`${mark}    ${p.fg("dim", `${card.name} · ${cardAt(card.pinned)}`)}`);
-		sheet.add([...lines, ""], id, act); sheet.rects.at(-1)!.current = here;
+		const title = fitTo(safeText(firstLine(card.pinned.text) || card.name), Math.max(1, w - 6));
+		sheet.add([`${mark}${glyph} ${card.n} ${here ? p.bold(p.fg("text", title)) : p.fg("muted", title)}`], id, act); sheet.rects.at(-1)!.current = here;
 	}
+	const card = group.cards.find((item) => item.id === open);
+	if (!folded && card) sheet.add(["", ...wrap(p.fg("dim", `${card.name} · ${cardAt(card.pinned)}`), w - 2).map((line) => ` ${line}`)]);
 }
 /** The open card: where it is, its text and the code it was left on. */
 export function cardBody(c: Ctx, sheet: Sheet, card: WorkCard) {
@@ -118,12 +120,13 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 		: card.name === "Change" ? [[`Review the change, ask about it below, ${then}`], []]
 		: [[`Read it, ask about it below, ${then}`], []];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
-	const step: Step = { title: "Next", lines: lines.map((line) => p.fg("text", line)), labels, disabled: busy ? labels : [], keys: { "Check my changes": "c", "Mark done": "m" },
+	const checkReason = actualShell(c.shell).editor.unavailable("buffer_state");
+	const step: Step = { title: "Cards", lines: lines.map((line) => p.fg("text", line)), labels, reasons: { "Check my changes": checkReason }, disabled: labels.filter((label) => busy || label === "Check my changes" && !!checkReason), keys: { "Check my changes": "c", "Mark done": "m" },
 		act: (label) => nav.workCard(label === "Mark done" ? "Done" : label, card.id) };
 	const content: Content = { title: group.title, sub: meta(group), meter: dots, card: card.id,
 		list: (into, sheet, folded) => cardColumn(into, nav, sheet, group, card.id, folded),
 		body: (left, sheet) => { sheet.add([` ${p.bold(p.fg("pageHeading", safeText(`${card.n}  ${firstLine(card.pinned.text) || card.name}`)))}`, ""]); cardBody(left, sheet, card); } };
-	const footer: Actions = { labels: ["Previous card", "Next card", "Edit file", "Back"], disabled: [...(!before ? ["Previous card"] : []), ...(!after ? ["Next card"] : [])],
+	const footer: Actions = { labels: [...(before ? ["Previous card"] : []), "Next card", "Edit file", "Back"], reserve: [...(group.cards.some((item) => item.name === "You write") ? ["Check my changes", "Mark done", "Reopen"] : []), "Previous card", "Next card", "Edit file", "Back"], disabled: !after ? ["Next card"] : [],
 		keys: { Back: "b", "Previous card": "<", "Next card": ">", "Edit file": "enter" },
 		act: (label) => label === "Back" ? void nav.back() : label === "Previous card" ? nav.cards(group.id, before!.id) : label === "Next card" ? nav.cards(group.id, after!.id)
 			: void c.shell.editAt(range).catch(nav.error) };

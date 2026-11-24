@@ -7,6 +7,7 @@ import { guidanceVersion } from "../../../core/learning/code.ts";
 import type { Work } from "../../../core/work/work.ts";
 import { SPIN, W, fitTo, safeText, wrap } from "../../theme/paint.ts";
 import { Sheet, choiceCards } from "../../components/sheet.ts";
+import { locationCode } from "../../components/location-code.ts";
 import { isOn, type Ctx, type Nav } from "../../shell/state.ts";
 
 export type Range = { path: string; start_line: number; end_line: number };
@@ -17,9 +18,9 @@ const truncate = (text: string, width: number) => truncateToWidth(text, Math.max
 /** Plain-text clipping for labels that leave the screen (prompt label, session data): no terminal codes. */
 const clip = (text: string, length: number) => [...text].length > length ? `${[...text].slice(0, length - 1).join("").trimEnd()}…` : text;
 const firstLine = (text: string) => safeText(text.split("\n").find((line) => line.trim()) ?? "").replace(/^#+\s*/, "").trim();
-const where = (at: Range) => `${at.path}:${at.start_line}${at.end_line > at.start_line ? `–${at.end_line}` : ""}`;
-/** Where a card points, short: the file's name and lines. */
-export const spot = (at: Range) => `${at.path.split("/").at(-1)}:${at.start_line}${at.end_line > at.start_line ? `–${at.end_line}` : ""}`;
+/** Use the same project path and inclusive lines in the card list and body. */
+export const spot = (at: Range) => `${safeText(at.path)}:${at.start_line}${at.end_line > at.start_line ? `–${at.end_line}` : ""}`;
+const where = spot;
 /** What a card is, in the words Pair uses everywhere: Read (an explanation), Code (pinned on lines), Question (Explain it back when
  * the model drives), You write (the code you write), Change (what the model changed, in Work). */
 export type CardName = "Read" | "Code" | "Question" | "Explain it back" | "You write" | "Change";
@@ -69,39 +70,29 @@ export function cardRange(c: Pick<Ctx, "s" | "shell" | "ctx">, id: string): Rang
 
 const expects = (step: LessonStep, model: boolean) => step.review ? "Try again" : step.expectation === "answer" ? model ? "Explain it back" : "Question" : step.expectation === "code" ? "You write" : "Read";
 
-/** Wider than this a tile's title and its kind drift too far apart to read as one line. */
-const TILE = 100;
-/** A step or card as a small outlined tile: number and title on the left, what it is on the right, an optional second line.
- * Only keyboard selection is outlined (amber); what is still to do shows by its ▶ and Now says it. One click selects, a second opens. */
-function tile(c: Ctx, sheet: Sheet, rows: [string, string][], o: { id: string; indent?: number; act?: () => void }) {
-	const { p } = c, on = isOn(c, o.id), indent = o.indent ?? 0, width = Math.max(16, Math.min(TILE, c.w - 2) - indent), inner = width - 4;
-	const lines = rows.map(([left, right]) => { const room = Math.max(4, inner - (right ? W(right) + 2 : 0)); return ` ${fitTo(truncate(left, room), room)}${right ? `  ${right}` : ""} `; });
-	sheet.add(p.control(lines, width, false, on).map((line) => `${" ".repeat(1 + indent)}${line}`), o.id, on ? o.act : undefined);
-	sheet.add([""]);
-}
-
-/** The path as step tiles. Steps not written yet can't open. */
+/** The prototype's compact step list. Selection is a gutter, never a box around each row. */
 /** A step whose cards, and its question or code card, are all saved. */
 const ready = (step: LessonStep) => taught(step) && (step.expectation !== "answer" || !!step.check) && (step.expectation !== "code" || !!step.code);
 /** `writing`: Pair is writing the current step now, so it spins until its cards are saved. */
 export function stepList(c: Ctx, nav: Nav, sheet: Sheet, journey: Journey, work: Work, model: boolean, writing = false) {
 	const { p } = c;
-	// Progress as on a step's page: green ● done, ◆ the step you're on, ○ later.
-	const dots = journey.steps.map((_, i) => i < journey.position ? p.fg("success", "●") : i === journey.position ? p.fg("accent", "◆") : p.fg("dim", "○")).join(" ");
-	sheet.add([` ${p.bold(p.fg("pageHeading", "Path"))}  ${p.fg("muted", `${Math.min(journey.position, journey.steps.length)} of ${journey.steps.length} done`)}   ${dots}`, ""]);
+	sheet.add([` ${p.bold(p.fg("pageHeading", "Steps"))}  ${p.fg("muted", `${Math.min(journey.position, journey.steps.length)} of ${journey.steps.length} done`)}`, ""]);
 	for (const [i, step] of journey.steps.entries()) {
 		const past = i < journey.position, now = i === journey.position, cards = taught(step) ? cardsOf(work, step) : [];
 		const question = cards.find((card) => card.kind === "question"), write = cards.find((card) => card.kind === "write");
 		const reads = cards.filter((card) => card.kind === "read").length;
 		const spin = now && writing && !ready(step);
-		const glyph = past ? p.fg("success", "✓") : spin ? p.fg("warning", SPIN[c.s.frame % 10]) : now ? p.fg("accent", "▶") : p.fg("dim", "○"), name = `${i + 1}  ${safeText(step.title)}`;
+		const glyph = past ? p.fg("success", "✓") : spin ? p.fg("warning", SPIN[c.s.frame % 10]) : now ? p.fg("pageAccent", "◆") : p.fg("dim", "○"), name = `${i + 1}  ${safeText(step.title)}`;
 		// What the step holds, as its cards are named: `2 read · ✓ question`, `3 read · you write`. A source pointer is still a Read card.
 		const ask = question ? cardName(question, model).toLowerCase() : write ? "you write" : step.expectation === "read" ? "" : expects(step, model).toLowerCase();
 		const what = spin ? p.fg("warning", "writing…") : !ask ? "" : past && question ? question.state === "missed" ? p.fg("warning", `✗ ${ask}`) : p.fg("success", `✓ ${ask}`) : past && write ? p.fg("success", `✓ ${ask}`) : p.fg(now ? "text" : "muted", ask);
 		const held = reads ? `${reads} read` : "";
 		const right = [held && p.fg("muted", held), what || (!held ? p.fg(now ? "text" : "muted", expects(step, model).toLowerCase()) : "")].filter(Boolean).join(p.fg("muted", " · "));
-		tile(c, sheet, [[`${glyph} ${now ? p.bold(p.fg("accent", name)) : p.fg(past ? "text" : "muted", name)}`, right]], { id: `lstep:${step.id}`, act: past || now ? () => nav.lesson(step.id) : undefined });
+		const id = `lstep:${step.id}`, on = isOn(c, id), room = Math.max(4, c.w - 7 - (right ? W(right) + 2 : 0));
+		const title = truncate(name, room), left = `${on ? p.fg("controlFocus", "▌") : " "} ${glyph} ${on || now ? p.bold(p.fg("text", title)) : p.fg(past ? "text" : "dim", title)}`;
+		sheet.add([`${fitTo(left, c.w - 1 - (right ? W(right) + 2 : 0))}${right ? `  ${right}` : ""}`], id, on && (past || now) ? () => nav.lesson(step.id) : undefined);
 	}
+	sheet.add(["", ...wrap(p.fg("muted", "✓ done · ◆ current · ○ later"), c.w - 2).map((line) => ` ${line}`)]);
 }
 const STATE: Record<StepCard["state"], string> = { todo: "", read: "", done: "✓", missed: "✗", checking: "checking…", failed: "✗ not yet" };
 /** The card a step opens on: the first Read card not read yet or the question/code still to do, else the first card. */
@@ -120,22 +111,21 @@ export function cardColumn(c: Ctx, nav: Nav, sheet: Sheet, step: LessonStep, car
 	if (!cards.length) { if (!folded) sheet.add(wrap(p.fg("dim", "This step's cards appear here as soon as Pair writes them."), w - 2).map((line) => ` ${line}`)); return; }
 	for (const card of cards) {
 		const todo = card.kind !== "read" && (card.state === "todo" || card.state === "failed"), id = `card:${card.id}`, here = card.id === open, on = isOn(c, id);
-		const glyph = card.state === "done" ? p.fg("success", "✓") : card.state === "missed" || card.state === "failed" ? p.fg("warning", "✗") : todo ? p.fg("accent", "▶") : p.fg(finished || read.has(card.id) ? "success" : "muted", "•");
+		const glyph = here ? p.fg("pageAccent", "◆") : card.state === "done" ? p.fg("success", "✓") : card.state === "missed" || card.state === "failed" ? p.fg("warning", "✗") : todo ? p.fg("accent", "▶") : p.fg(finished || read.has(card.id) ? "success" : "muted", "○");
 		// The open card is marked blue; the keyboard's place amber, as everywhere.
 		const mark = on ? p.fg("controlFocus", "▌") : here ? p.fg("muted", "▌") : " ", number = p.fg(here ? "text" : "muted", String(card.n));
 		const act = () => here && card.at ? void c.shell.editAt(card.at).catch(nav.error)
 			: here && card.kind === "question" && card.state === "todo" && !finished ? nav.lessonChoice?.() : nav.lesson(step.id, card.id);
 		if (folded) { sheet.add([`${mark}${glyph} ${number}`], id, act); sheet.rects.at(-1)!.current = here; sheet.add([""]); continue; }
-		const indent = card.from ? 2 : 0, room = Math.max(4, w - 7 - indent), tone = here ? "text" : card.state === "done" || card.state === "missed" ? "muted" : "text";
-		const title = wrap(safeText(card.title), room).slice(0, 2), word = cardName(card, model);
-		const meta = [card.from ? "↳ " : "", word, STATE[card.state] ? ` ${STATE[card.state]}` : "", card.at ? ` · ${spot(card.at)}` : "", card.edited ? " · updated" : ""].join("");
-		const lead = `${" ".repeat(indent)}${glyph} ${number}${card.n < 10 ? " " : ""} `, hang = " ".repeat(W(lead));
-		sheet.add([
-			...title.map((line, i) => `${mark}${i ? hang : lead}${here ? p.bold(p.fg(tone, line)) : p.fg(tone, line)}`),
-			`${mark}${hang}${p.fg("dim", truncate(meta, room))}`,
-		], id, act);
+		const indent = card.from ? 2 : 0, room = Math.max(1, w - 6 - indent), title = truncate(safeText(card.title), room);
+		sheet.add([`${mark}${" ".repeat(indent)}${glyph} ${number} ${here ? p.bold(p.fg("text", title)) : p.fg("muted", title)}`], id, act);
 		sheet.rects.at(-1)!.current = here;
-		sheet.add([""]);
+	}
+	// A single selected-card caption keeps the list compact without hiding its full source location.
+	const card = cards.find((item) => item.id === open);
+	if (!folded && card) {
+		const meta = [cardName(card, model), STATE[card.state], card.at && spot(card.at), card.edited && "updated"].filter(Boolean).join(" · ");
+		sheet.add(["", ...wrap(p.fg("dim", meta), w - 2).map((line) => ` ${line}`)]);
 	}
 }
 /** An open card: its text, inline question or result, or the code you write and its checks. */
@@ -147,6 +137,7 @@ export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[]
 	const about = [card.kind !== "question" && cardName(card, model), card.at && where(card.at), from && `from your question on card ${from.n}`, card.edited && "updated"].filter(Boolean).join(" · ");
 	if (about) sheet.add([` ${p.fg("dim", about)}`, ""]);
 	if (card.lesson) text(sheet, card.lesson.body);
+	if (card.at) { gap(); sheet.add(locationCode(c, card.at, iw).map((line) => ` ${line}`)); }
 	if (card.kind === "question" && step.check) {
 		const check = step.check, attempt = check.attempt;
 		gap(); text(sheet, check.text, (line) => p.bold(line)); sheet.add([""]);

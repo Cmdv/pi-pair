@@ -58,7 +58,7 @@ function listCard(c: Ctx, m: Extract<Modal, { kind: "list" | "rules" | "projects
 	} else if (m.kind !== "rules") sheet.sticky = [""];
 	sheet.add(lines.length ? lines : [" Nothing matches."]); for (let i = 0; i < count; i++) sheet.place(`opt:${i}`, i, 1, width - 4, 1);
 	sheet.fixed = new Sheet(); if (m.kind === "projects") sheet.fixed.add([""]);
-	sheet.fixed.add([` ${p.fg("dim", m.kind === "projects" ? m.tab === "choose" ? "Enter scopes browsing only; typing in another Work asks before switching." : "Enter to edit the location or delete saved data. ←/→ changes tab." : count ? `${count} items` : "Nothing matches.")}`]);
+	sheet.fixed.add([` ${p.fg("dim", m.kind === "projects" ? m.tab === "choose" ? "Enter chooses a project. ←/→ changes tab." : "Enter to edit the location or delete saved data. ←/→ changes tab." : count ? `${count} items` : "Nothing matches.")}`]);
 	const framed = modalBox(p, sheet, width, { title: m.kind === "rules" ? title : truncateToWidth(title, Math.max(0, width - W(right) - 6), "…"), right });
 	if (m.kind !== "rules") framed.stickyRects.push({ id: "list-filter", x: width - W(right) - 2, y: 0, w: W(right), h: 1, region: "modal", mouseOnly: true });
 	return framed;

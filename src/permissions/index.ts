@@ -43,7 +43,7 @@ export class Permissions {
   private showing = false;
   private generation = 0;
   private input?: (ctx: ExtensionContext, label: string, signal: AbortSignal) => Promise<string | undefined>;
-  private preview?: (ctx: ExtensionContext, proposal: Proposal, task: string | null, signal: AbortSignal) => Promise<() => Promise<void>>;
+  private preview?: (ctx: ExtensionContext, proposal: Proposal, task: string | null, signal: AbortSignal) => Promise<(() => Promise<void>) | undefined>;
   private maxHeight?: () => number | undefined;
   private coexistenceSeen = false;
   private logWarning = false;
@@ -254,7 +254,7 @@ export class Permissions {
               catch (error) {
                 signal.throwIfAborted();
                 this.log(ctx, "review", { ...audit, stage, error: String(error) });
-                ctx.ui.notify(`Editor preview unavailable; review the proposed diff in Pi instead. ${String(error)}`, "warning");
+                ctx.ui.notify(`Editor preview unavailable. Connect an editor to preview diffs. ${String(error)}`, "warning");
               } finally { this.log(ctx, "review", { ...audit, phase: "preview:end", elapsedMs: Math.round(performance.now() - previewStarted), shown: !!request.editorPreview }); }
             }
             signal.throwIfAborted();

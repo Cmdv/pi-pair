@@ -109,15 +109,13 @@ When the first requested cards arrive, that task opens its current step if you
 have stayed there; explicit browsing or changing context takes precedence. This
 opens cards only, without advancing progress or sending another model request.
 
-Learning then has two pages, a step opened with Enter and left with Back (Esc).
-The breadcrumb's last part, where you are, is coloured:
+Learning has a compact Steps list; Enter opens a step and Back (Esc) leaves it.
 
-1. **The path** (`… › Tasks › Steps`): a `Path  5 of 6 done` line with
-   progress dots (green ● done, ◆ now, ○ later), then the task's steps as
-   outlined tiles (✓ done, ▶ now, ○ later; the right side says what each asks
-   and how its check went).
-2. **A step** (`… › Steps › Step 2 › Card 3`): three columns, the step's
-   cards, the open card, and that card's conversation. A step opens on the
+1. **The path**: a `Steps  5 of 6 done` line, then one row per step
+   (✓ done, ◆ current, ○ later). The right side says what each asks and how
+   its check went; a legend below the list explains the marks.
+2. **A step**: three columns, the step's cards, the open card, and the
+   step's shared conversation. A step opens on the
    first Read card you haven't read or the question or code still to do (on a
    finished step, its first card). The line under the step's title ends with
    the path's progress.
@@ -125,10 +123,10 @@ The breadcrumb's last part, where you are, is coloured:
      question or the code you write, then follow-up cards indented under the
      card they came from. ↑↓ (or a click) opens the card it reaches, and the
      editor highlights its code; `<` Previous card and `>` Next card in the
-     footer do the same. The open card is marked blue, the keyboard's place
-     amber. A Read card's • turns green once you have opened it (the Work remembers it),
-     and all of them do once the step is finished. `[` (red, at the top)
-     folds the list to a rail of card numbers and unfolds it.
+     footer do the same. Each card occupies one row; ◆ marks the open card,
+     and amber marks keyboard focus. Its kind, saved state and full project
+     location appear below the list. `[` at the top folds the list to a rail
+     of card numbers and unfolds it.
    - **The card**: its whole markdown text on the page, unframed: a Read card, a
      question with inline choices or its saved result, or the code you write
      with the last check's result. → or Tab from the card list reaches the
@@ -136,39 +134,38 @@ The breadcrumb's last part, where you are, is coloured:
      previous panel. **Choose answer** (`s`, or Enter on its open card in the
      Cards column) also focuses them. ↑↓ moves; Enter or a click answers once,
      just like the question modal. PgUp/PgDn read the card.
-   - **Its conversation**, on the right, starts folded to a thin rail that
-     marks where messages are (coloured by who wrote them, an amber ● when
-     Pair replied since you last looked). `]` (red, at the top) opens and
-     folds it; opening it folds the card list when all three don't fit, and
-     where the card and its conversation don't fit side by side the
-     conversation takes the card's place (each keeps where you were reading).
-     Typing asks about the open card and opens its conversation; so does
-     **Check my changes**. Pair answers there and improves the card in place
-     (`pair_lesson revise`), so later you only see its best version. A new
-     card ("from your question on card 3") appears only for a new code place
-     or idea. Moving to another card shows that card's own conversation.
+   - **The step's conversation**, on the right, is shared across its cards.
+     Messages use quiet coloured speaker rails, not filled message blocks.
+     `]` opens or folds it; the layout folds the card list when all three
+     panels don't fit. Typing asks about the open card and opens the
+     conversation; so does **Check my changes**. Pair answers there and can
+     improve the card in place (`pair_lesson revise`), so later you only see
+     its best version. A new card ("from your question on card 3") appears
+     only for a new code place or idea. Changing cards keeps the step's chat.
 
-The path starts with its conversation folded to the same rail as a step's
-(its tiles take the width); the red `]` at the top opens it beside the tiles:
-the task's own conversation (starting questions, the path being made, asking
-to change the path). Opening it never replaces the Steps path, even at narrow
-widths. Next stays as guidance, without a second, expandable copy of the steps.
-The path's `]` and the step page's are one setting: it
-holds on every Learning page until you leave Pair or `/reload`. While it is
-folded, live activity still appears in the main lane, alongside the pinned
-**Now** guidance; neither depends on the conversation being open.
+The path has its task conversation beside the compact Steps list: starting
+questions, making the path and asking to change it. `]` folds it to a named
+rail. Opening it never replaces the Steps path, even at narrow widths. Short guidance stays in the conversation; actions stay on the page bar,
+without a separate Next block. The path's `]` and the step page's are one setting:
+it holds on every Learning page until you leave Pair or `/reload`. While it is
+folded, live activity still appears in the main lane.
 A card reopens scrolled to where you left it, unless Pair's width changed
 since (the text wraps differently, so it starts at the top). Keyboard
-selections are outlined amber; what is still to do is marked ▶ and named by
-**Now**, not by another outline colour.
+focus is amber; ◆ marks the current step or card without another outline.
+The Steps list's legend is ✓ done, ◆ current, ○ later.
 
 - The model saves a step as 1–3 Read cards (`pair_lesson teach` with `cards`:
-  title, markdown body, optional `at` for real code). Moving through cards that
-  point at code highlights it in the editor in a temporary buffer/tab, released
-  when you move on (in Emacs a light read-only preview that starts no LSP);
-  Enter on the open card in the Cards column (the footer's **enter Edit file**)
-  opens the real file and leaves it open, the cursor at the start of the range
-  and the highlight gone. No card's text is framed. A question's choices are
+  title, markdown body, optional `at` for real code). Cards with a location show
+  its project path and numbered saved-file lines in a filename-titled border,
+  labelled **Saved file · current on disk**. The card's prose stays unframed.
+  Missing, oversized or non-text files have an explanation instead.
+  This display is not an assessment or proof of what the model read; Work cards'
+  original saved code remains immutable. Moving through code cards highlights
+  their lines in the editor in a temporary buffer/tab, released when you move on
+  (in Emacs a light read-only preview that starts no LSP). Enter on the open card
+  in the Cards column (the footer's **enter Edit file**) opens the real file and
+  leaves it open, the cursor at the start of the range and the highlight gone.
+  Without an editor, it explains how to connect one. No card's text is framed. A question's choices are
   the existing question modal's circular, bold controls embedded in the middle
   panel, not a separate modal or a different renderer. Clicking an answer or
   pressing Enter submits it once. The choices then stay as a read-only result
@@ -191,7 +188,10 @@ selections are outlined amber; what is still to do is marked ▶ and named by
   guidance or the last check; nothing is checked on save.
 - Button order is the same everywhere: what moves the step on first, then actions
   on this card, then navigation; inside a learning step, the footer ends with
-  **Back to steps** (Esc, or `b` while a request is running).
+  **Back to steps** (Esc, or `b` while a request is running). The bar reserves its
+  shape across cards. **Previous card** is hidden on the first card; **Next step**
+  (`n`) stays visible but unavailable until it applies. Read-only walkthroughs
+  do not offer **Do it myself**.
 
 ## Existing journey mechanics, owned results
 
@@ -223,6 +223,11 @@ right, the model judges it and can pass the step from the conversation; otherwis
 it answers using your code to say where you are. Asking never moves or rewrites
 the code card; the answer comes in the conversation.
 
+**Check my changes** stays visible but unavailable until the editor can confirm
+unsaved buffers. The explanation says whether to configure, reconnect or update
+the editor integration. It becomes available with buffer-state support; a check
+never substitutes saved-file reads for that confirmation.
+
 Help sets where answers start, not a ceiling on clarity. With Hints the model
 first points to where to look and what the code must do; when you are stuck or
 ask plainly what to write, it says so plainly, with a line or two of code for
@@ -245,12 +250,11 @@ or reuse a stale pass. External waits do not hold the workspace mutation queue.
 When a check passes, or you choose Next step after a reading step, Learning goes
 back to the task's steps: the finished step is ticked and the next one spins with
 "writing…" until Pair has saved its cards. A submitted answer stays on its card so
-you can read the feedback; Esc then returns to the steps. A finished step offers
-no Next step: Pair has already moved on, and Next step only remains to finish a
-reading step or a step whose result was saved but not yet moved past. While Pair
-works, Activity shows what it is doing ("Reading src/lib.rs", "Writing cards…",
-"Checking your saved code…"), as in Work and Plan. Now stays pinned in that region,
-and unavailable footer actions remain visible but grey until usable.
+you can read the feedback; Esc then returns to the steps. **Next step** remains
+on the bar: it opens the saved next step when there is one, and is unavailable
+when there is no onward action. While Pair works, Activity shows what it is doing
+("Reading src/lib.rs", "Writing cards…", "Checking your saved code…"), as in Work
+and Plan. Unavailable footer actions remain visible but grey until usable.
 
 Task acceptance, Work completion, path position and Plan closure remain separate.
 Learning can continue in open or finished Work after delivery acceptance and Plan

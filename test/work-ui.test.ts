@@ -51,7 +51,10 @@ test("model handback keeps acceptance available after a blocker but not during e
 	assert.doesNotMatch(h.text(), /Task implementation|Awaiting your acceptance/);
 	assert.doesNotMatch(h.text(), /Check progress/);
 	assert.match(h.text(), /▸ Finished the change\./);
-	assert.match(h.text(), /○ a.txt/, "files stay visible with the description collapsed to one line");
+	assert.match(h.text(), /○ a.txt\s+\+1 −1/, "compact file rows include their recorded line delta");
+	const changes = h.draw().map((line) => stripTerminalSequences(line).split("┆").at(-1)).join("\n");
+	assert.equal(changes.match(/\ba\.txt\b/g)?.length, 1, "the compact Changes list does not repeat the selected filename");
+	assert.doesNotMatch(changes, /The requested change|Enter opens diff/);
 	assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "passive presentation opens no editor preview");
 	const requests = h.state.contracts.length;
 	await h.pick("○ a.txt"); assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "selection leaves the diff hidden");
