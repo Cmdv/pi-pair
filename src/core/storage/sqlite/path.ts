@@ -1,10 +1,11 @@
 /** Transaction-bound validation of one selected learning path. */
 import type { DatabaseSync } from "node:sqlite";
 import type { Static } from "typebox";
-import { Value } from "typebox/value";
+import { valid } from "../check.ts";
 import { checkCard } from "../../work/cards.ts";
 import { checkEvidence, checkPath, InvalidWorkspace, parseUniqueJson, scopedCardSchema, scopedEvidenceSchema, scopedHistorySchema, type LocalContext, type ScopedCard, type ScopedEvidence, type ScopedHistory, type WorkRecord } from "../model.ts";
 import { sqliteWorkMetadataSchema } from "./snapshot.ts";
+import { scopeFor, type Scope } from "./scope.ts";
 
 type Metadata = Static<typeof sqliteWorkMetadataSchema>;
 function json(value: unknown): unknown {
@@ -13,31 +14,31 @@ function json(value: unknown): unknown {
 }
 
 /** Caller must keep one transaction open; validates only this path and its referenced rows. */
-export function checkSqlitePath(db: DatabaseSync, metadata: Metadata, context: LocalContext): string[] {
+export function checkSqlitePath(db: DatabaseSync, metadata: Metadata, context: LocalContext, scope: Scope = scopeFor()): string[] {
 	if (!db.isTransaction) throw new Error("SQLite path validation requires a transaction.");
 	const path = context.path; if (!path) return [];
 	const history: ScopedHistory[] = [], seen = new Set<string>(), cards: Record<string, ScopedCard> = {}, evidence: Record<string, ScopedEvidence> = {};
 	const historyRow = (row: Record<string, unknown>) => {
 		const entry = json(row.data_json);
-		if (!Value.Check(scopedHistorySchema, entry) || entry.id !== row.id || entry.workId !== metadata.id || entry.contextId !== context.id || entry.channel !== row.channel || typeof row.ordinal !== "number" || !Number.isSafeInteger(row.ordinal) || row.ordinal < 0) throw new InvalidWorkspace("invalid SQLite path history row.");
+		if (!valid(scopedHistorySchema, entry) || entry.id !== row.id || entry.workId !== metadata.id || entry.contextId !== context.id || entry.channel !== row.channel || typeof row.ordinal !== "number" || !Number.isSafeInteger(row.ordinal) || row.ordinal < 0) throw new InvalidWorkspace("invalid SQLite path history row.");
 		if (!seen.has(entry.id)) { seen.add(entry.id); history.push(entry); }
 	};
-	for (const row of db.prepare("SELECT id, ordinal, channel, data_json FROM history WHERE work_id = ? AND context_id = ? AND json_extract(data_json, '$.pathId') = ? ORDER BY ordinal").all(metadata.id, context.id, path.id)) historyRow(row);
+	for (const row of db.prepare(`SELECT id, ordinal, channel, data_json FROM history WHERE ${scope.clause}work_id = ? AND context_id = ? AND json_extract(data_json, '$.pathId') = ? ORDER BY ordinal`).all(...scope.bind(metadata.id, context.id, path.id))) historyRow(row);
 	for (const id of path.evidence) {
-		const row = db.prepare("SELECT id, context_id, history_id, data_json FROM evidence WHERE work_id = ? AND id = ?").get(metadata.id, id);
+		const row = db.prepare(`SELECT id, context_id, history_id, data_json FROM evidence WHERE ${scope.clause}work_id = ? AND id = ?`).get(...scope.bind(metadata.id, id));
 		if (!row) throw new InvalidWorkspace("missing SQLite path evidence.");
 		const item = json(row.data_json);
-		if (!Value.Check(scopedEvidenceSchema, item) || item.id !== row.id || item.workId !== metadata.id || item.contextId !== context.id || item.contextId !== row.context_id || item.historyId !== row.history_id) throw new InvalidWorkspace("invalid SQLite path evidence row.");
+		if (!valid(scopedEvidenceSchema, item) || item.id !== row.id || item.workId !== metadata.id || item.contextId !== context.id || item.contextId !== row.context_id || item.historyId !== row.history_id) throw new InvalidWorkspace("invalid SQLite path evidence row.");
 		evidence[item.id] = item;
-		const source = db.prepare("SELECT id, ordinal, channel, data_json FROM history WHERE work_id = ? AND context_id = ? AND id = ?").get(metadata.id, context.id, item.historyId);
+		const source = db.prepare(`SELECT id, ordinal, channel, data_json FROM history WHERE ${scope.clause}work_id = ? AND context_id = ? AND id = ?`).get(...scope.bind(metadata.id, context.id, item.historyId));
 		if (!source) throw new InvalidWorkspace("missing SQLite evidence history.");
 		historyRow(source);
 	}
 	for (const id of new Set(path.steps.flatMap((step) => step.code ? [step.code.card] : []))) {
-		const row = db.prepare("SELECT id, context_id, data_json FROM cards WHERE work_id = ? AND id = ?").get(metadata.id, id);
+		const row = db.prepare(`SELECT id, context_id, data_json FROM cards WHERE ${scope.clause}work_id = ? AND id = ?`).get(...scope.bind(metadata.id, id));
 		if (!row) continue; // Dismissed cards may leave historical assessments.
 		const card = json(row.data_json);
-		if (!Value.Check(scopedCardSchema, card) || card.id !== row.id || card.workId !== metadata.id || card.contextId !== row.context_id) throw new InvalidWorkspace("invalid SQLite path card row.");
+		if (!valid(scopedCardSchema, card) || card.id !== row.id || card.workId !== metadata.id || card.contextId !== row.context_id) throw new InvalidWorkspace("invalid SQLite path card row.");
 		try { checkCard(card); } catch (error) { throw new InvalidWorkspace((error as Error).message); }
 		cards[card.id] = card;
 	}

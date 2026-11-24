@@ -110,7 +110,7 @@ export default function (pi: ExtensionAPI) {
 		const available = shell.projectReady(ctx.cwd);
 		if (!ctx.isIdle()) ctx.abort();
 		permissions.reset();
-		const checking = shell.runs.serving;
+		await shell.caughtUp(); const checking = shell.runs.serving;
 		if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, true).catch(view.error);
 		await shell.settled(ctx, true); shell.runs.clear(); shell.queue.clear(); shell.nextInput = undefined;
 		await shell.dispose();
@@ -214,14 +214,21 @@ export default function (pi: ExtensionAPI) {
 			const input = inputs.get(run);
 			if (input) { input.delivery = "received"; input.text = contentText(message.content); input.time = message.timestamp; shell.changed(); }
 		}
-		shell.runs.serve(run); shell.conversation.scope = run?.scope; if (run) await shell.delivered(ctx, run); sync(ctx);
+		// Serving a new request closes the old one; its last messages must save first.
+		if (shell.runs.serving && shell.runs.serving !== run) await shell.caughtUp();
+		shell.runs.serve(run); shell.conversation.scope = run?.scope;
+		// Pi awaits this handler before it calls the model; delivery bookkeeping follows in order instead.
+		if (run) shell.behind(async () => { await shell.delivered(ctx, run); sync(ctx); });
+		sync(ctx);
 	});
 	pi.on("message_update", (event) => { if (shell.active) { shell.conversation.update(event.message); shell.changed(); } });
 	pi.on("message_end", async (event, ctx) => {
 		if (!shell.active || !shell.projectReady(ctx.cwd)) return;
 		const input = event.message.role === "user" && shell.runs.serving ? inputs.get(shell.runs.serving) : undefined;
 		shell.conversation.end(event.message, input?.id);
-		await shell.captureMessage(ctx.cwd, event.message);
+		// Pi awaits this handler before tools run; the saved copy follows in order (the live conversation already shows it).
+		const run = shell.runs.serving, message = event.message;
+		shell.behind(() => shell.captureMessage(ctx.cwd, message, run));
 		if (event.message.role === "assistant") {
 			for (const part of event.message.content) if (part.type === "toolCall") shell.runs.bind(part.id);
 		}
@@ -266,6 +273,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("agent_settled", async (event, ctx) => {
 		if (!shell.active || !shell.projectReady(ctx.cwd)) return;
 		const generation = shell.generation;
+		await shell.caughtUp();
 		shell.conversation.settle(); const checking = shell.runs.serving;
 		if (checking?.codeCheck) await shell.finishLessonCode(ctx, checking, event.aborted);
 		if (!shell.projectReady(ctx.cwd) || shell.generation !== generation) return;

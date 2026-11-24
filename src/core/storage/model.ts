@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
+import { valid } from "./check.ts";
 import { isProjectPath } from "../../../protocol/paths.ts";
 import { historyEntrySchema, validHistoryChange } from "../work/history.ts";
 import { sha256 } from "../files/hash.ts";
@@ -197,7 +198,7 @@ export function checkPath(work: WorkRecord, context: LocalContext) {
 	}
 }
 export function checkWorkspace(value: unknown): Workspace {
-	if (!Value.Check(workspaceSchema, value)) {
+	if (!valid(workspaceSchema, value)) {
 		const [error] = Value.Errors(workspaceSchema, value);
 		throw new InvalidWorkspace(`${error?.instancePath || "/"} ${error?.message ?? "invalid envelope"}.`);
 	}
@@ -347,14 +348,23 @@ function legacyWorkspaceFields(value: unknown): boolean {
 	}
 	return changed;
 }
-/** JSON.parse alone silently accepts duplicate map keys. Reject them before semantic validation. */
+/**
+ * JSON.parse alone silently accepts duplicate map keys. Reject them before semantic validation.
+ * Rows written by JSON.stringify re-serialize to the same text, and a text with a duplicate key
+ * cannot (the parsed object keeps one copy), so canonical rows skip the character scan.
+ */
 export function parseUniqueJson(text: string): unknown {
 	let value: unknown;
 	try {
 		value = JSON.parse(text);
+		if (JSON.stringify(value) === text) return value;
 		let position = 0;
-		const whitespace = () => { while (/\s/.test(text[position] ?? "") && position < text.length) position++; };
-		const string = () => { const start = position++; while (text[position] !== '"') { if (text[position] === "\\") position++; position++; } position++; return JSON.parse(text.slice(start, position)) as string; };
+		const whitespace = () => { while (position < text.length && /\s/.test(text[position])) position++; };
+		const string = () => {
+			const start = position++; let escaped = false;
+			while (text[position] !== '"') { if (text[position] === "\\") { escaped = true; position++; } position++; }
+			position++; return escaped ? JSON.parse(text.slice(start, position)) as string : text.slice(start + 1, position - 1);
+		};
 		const scan = (): void => {
 			whitespace();
 			if (text[position] === '"') { string(); return; }

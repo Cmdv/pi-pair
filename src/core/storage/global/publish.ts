@@ -14,10 +14,11 @@ function syncMap<T>(before: Record<string, T>, after: Record<string, T>, remove:
 function prefix<T>(before: T[], after: T[]): boolean { return before.length <= after.length && before.every((item, i) => isDeepStrictEqual(item, after[i])); }
 
 /** Full validation is a cold path. Unrelated review payloads can be preserved without loading them. */
-export function publishGlobalWorkspace(db: DatabaseSync, projectId: string, project: ProjectRoot, before: Workspace | undefined, state: Workspace, options: { preserveReviews?: boolean } = {}): void {
+export function publishGlobalWorkspace(db: DatabaseSync, projectId: string, project: ProjectRoot, before: Workspace | undefined, state: Workspace, options: { preserveReviews?: boolean; current?: boolean } = {}): void {
 	if (!db.isTransaction) throw new Error("Publishing a global workspace requires a transaction.");
-	if (!isDeepStrictEqual(readSqliteWorkspace(db, { projectId, omitReviews: options.preserveReviews }), before)) throw new StaleWorkspaceWrite("Authoritative project workspace changed before publication.");
-	checkWorkspace(state);
+	// `current`: the caller read `before` earlier in this same write transaction and has checked `state`.
+	if (!options.current && !isDeepStrictEqual(readSqliteWorkspace(db, { projectId, omitReviews: options.preserveReviews }), before)) throw new StaleWorkspaceWrite("Authoritative project workspace changed before publication.");
+	if (!options.current) checkWorkspace(state);
 	if (before && state.id !== before.id || state.revision !== nextRevision(before?.revision ?? 0)) throw new StaleWorkspaceWrite("Workspace identity or revision changed.");
 	if (!before) { importGlobalWorkspace(db, projectId, project, state); return; }
 	const root = db.prepare("SELECT root, kind FROM projects WHERE id = ?").get(projectId);
@@ -94,5 +95,5 @@ export function publishGlobalWorkspace(db: DatabaseSync, projectId: string, proj
 	}
 	for (const id of Object.keys(before.plans)) if (!state.plans[id]) db.prepare("DELETE FROM plans WHERE project_id = ? AND id = ?").run(projectId, id);
 	db.prepare("UPDATE workspace SET revision = ?, defaults_revision = ?, defaults_json = ? WHERE project_id = ?").run(state.revision, state.defaults.revision, JSON.stringify(state.defaults.profile), projectId);
-	if (!isDeepStrictEqual(readSqliteWorkspace(db, { projectId, omitReviews: options.preserveReviews }), state)) throw new Error("Global workspace publication did not preserve the validated state.");
+	if (!isDeepStrictEqual(readSqliteWorkspace(db, { projectId, omitReviews: options.preserveReviews, trusted: true }), state)) throw new Error("Global workspace publication did not preserve the validated state.");
 }

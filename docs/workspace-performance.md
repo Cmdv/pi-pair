@@ -20,6 +20,55 @@ pending row is therefore not a delivery guarantee; such a failure can leave it
 pending until stop/restore. Pair does not patch Pi's lifecycle or automatically
 retry requests.
 
+## Prompt, reply and tool latency
+
+Pi awaits extension handlers for `message_start` and `message_end` before it
+calls the model or runs tools. Pair therefore does not save inside them: delivery
+bookkeeping (session pointer, progress, session provenance) and captured messages
+run behind Pi on one ordered chain (`Shell.behind`), each bound to the request it
+belongs to. Settling, stopping and serving the next request wait for that chain
+(`Shell.caughtUp`), so they read what it wrote. A failed save is reported in
+Activity; the message itself is already in the live conversation.
+
+Request authority is checked with indexed SQL over the captured Work, context,
+Plan and task rows (`captureSqliteBinding`/`checkSqliteBinding`, scoped by project
+in the global database), once inside each write transaction, not by reading and
+validating the whole workspace. Request outcomes that touch only their own
+Work/context (unscoped messages and file changes, plain reasoning/self-report/
+delivery evidence, progress, tracked files, session provenance) are inserted and
+revised in one targeted transaction (`saveSqliteLocal`). Learning paths, cards and
+control changes still use the full write.
+
+After Pair's own commits, the cached presentation is advanced from the committed
+rows instead of re-read; another writer's change is still detected by file
+version and workspace revision. A full write reuses that cached state as its
+starting point when the database is unchanged, and validates the new state once.
+Saved JSON rows are parsed directly when they are canonical (no duplicate keys
+are possible); TypeBox schemas are compiled once.
+
+Measured on a copy of a real 58 MB global database (largest Work: about 840
+history rows, 13 contexts, 38 MB of reviews), Node v26.5.1, darwin/arm64, warm
+cache:
+
+| Operation | Before ms | After ms |
+| --- | ---: | ---: |
+| Capture request authority | 470 | 7 |
+| Check request authority | 235 | 3 |
+| Save a request message | 2900 | 5 |
+| Save session provenance / progress | 2800 | 5 |
+| Source effect guard (no-op command) | 1800 | 6 |
+| Presentation read after own save | 250 | 0.6 |
+| Full Work write (control change) | 315 | 115 |
+| Full read without reviews | 250 | 110 |
+| Full read with reviews | 920 | 650 |
+
+The database stays in rollback-journal mode. WAL would let readers overlap a
+writer, but hot writes now hold the lock for a few milliseconds, so readers rarely
+wait. WAL also leaves `-wal` and `-shm` files beside the database (they persist
+when a read-only connection closes last), which the file-identity, private
+permission and backup guidance would then have to cover for every existing
+database. That is a separate storage change, not needed for this latency.
+
 ## Reproducible SQLite growth check
 
 Run the opt-in benchmark separately from tests:
@@ -47,10 +96,10 @@ The operating-system cache is warm; “first” is not a cold-disk measurement. 
 presentation measurement can reuse a cached immutable snapshot. Review inserts
 increase the database before the Work update is timed. Full inspection loads and
 validates all review snapshots; the presentation view omits them and small Work
-updates preserve them without rehashing unrelated batches. Ordinary messages,
-review saves, Plan talk and read marks use targeted writes. Some other writes
-still reconstruct and validate **all non-review state** and publish a row diff;
-history growth can therefore still block the UI. All batches in the selected
+updates preserve them without rehashing unrelated batches. Request outcomes,
+review saves, Plan talk, session pointers and read marks use targeted writes.
+Control, card and path writes still validate **all non-review state** and publish
+a row diff; history growth can therefore still block the UI during those. All batches in the selected
 Work/context are currently restored together. `node:sqlite` is synchronous.
 
 These three-sample results are not end-to-end submission latency, a p95, a

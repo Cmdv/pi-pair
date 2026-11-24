@@ -18,7 +18,8 @@ import { publishSqliteWorkspace } from "./sqlite/publish.ts";
 import { markSqliteRead, rememberSqlitePlan, rememberSqliteSession } from "./sqlite/append.ts";
 import type { SessionOwner, SessionReference } from "./global/sessions.ts";
 import { saveSqliteReview } from "./sqlite/review.ts";
-import { appendSqliteMessages } from "./sqlite/history.ts";
+import { appendSqliteMessages, saveSqliteLocal, type LocalPublished } from "./sqlite/history.ts";
+import type { DatabaseSync } from "node:sqlite";
 import type { RequestBinding } from "../work/lifecycle.ts";
 import type { ProjectRoot } from "../projects/root.ts";
 import { ProjectDirectory } from "../projects/directory.ts";
@@ -36,6 +37,13 @@ function freezePresentation<T>(value: T): T {
 		Object.freeze(value);
 	}
 	return value;
+}
+/** The presentation after a targeted local write: only the written rows change. Matches a fresh read of the same rows. */
+function patchLocal(state: Workspace, change: LocalPublished): Workspace | undefined {
+	const old = state.works[change.work.id]; if (!old) return undefined;
+	const work: WorkRecord = { ...change.work, contexts: change.context ? { ...old.contexts, [change.context.id]: change.context } : old.contexts,
+		history: [...old.history, ...change.history], cards: old.cards, evidence: { ...old.evidence, ...Object.fromEntries(change.evidence.map((item) => [item.id, item])) } };
+	return { ...state, revision: change.to, works: { ...state.works, [work.id]: work } };
 }
 function presentationVersion(file: string): string {
 	return ["", "-wal", "-shm", "-journal"].map((suffix) => {
@@ -59,8 +67,10 @@ export type StoreOptions = {
 	coordination?: WorkspaceCoordination;
 	/** Reuse the session's original directory identity in every guarded transaction. */
 	directory?: ProjectDirectory;
-	/** Synchronous fail-closed admission/publication check; no model/editor waits inside the queue. */
+	/** Synchronous fail-closed admission/publication check; no model/editor waits inside the queue. Runs at every connection step, so keep it cheap. */
 	guard?: () => void;
+	/** Database-held authority, checked once inside each write transaction before its change. */
+	authority?: (db: DatabaseSync) => void;
 	/** Explicit global backend; callers must resolve and bind the canonical project identity. */
 	global?: { agentDirectory: string; projectId: string; project: ProjectRoot };
 	/** Fault injection only. Production callers must not perform effects or waits here. */
@@ -210,12 +220,41 @@ export class WorkspaceStore {
 			return reader.snapshot((db) => {
 				if (global) assertGlobalProject(db, global.projectId, global.project, true);
 				const row = global ? db.prepare("SELECT id, revision FROM workspace WHERE project_id = ?").get(global.projectId) : db.prepare("SELECT id, revision FROM workspace WHERE singleton = 1").get();
-				const version = `${presentationVersion(this.stateFile)}:${JSON.stringify(row ?? null)}`, cacheKey = `${this.dir}:${global?.projectId ?? this.root}`;
+				const version = `${presentationVersion(this.stateFile)}:${JSON.stringify(row ?? null)}`, cacheKey = this.presentationKey();
 				const cached = presentationCache.get(cacheKey); if (cached?.version === version) return cached.state;
 				const state = freezePresentation(readSqliteWorkspace(db, { omitReviews: true, projectId: global?.projectId }));
 				presentationCache.set(cacheKey, { version, state }); return state;
 			});
 		} finally { reader.close(); }
+	}
+	private presentationKey() { return `${this.dir}:${this.options.global?.projectId ?? this.root}`; }
+	/**
+	 * After this store's own commit from revision `from` to `to`, advance a presentation snapshot
+	 * that was current before it instead of re-reading every row. Each write revises the project
+	 * workspace, so a matching revision before and after means no other writer touched these rows.
+	 */
+	private advancePresentation(from: number, to: number, next: (state: Workspace) => Workspace | undefined) {
+		const key = this.presentationKey(), cached = presentationCache.get(key), global = this.options.global;
+		if (!cached?.state || cached.state.revision !== from) return;
+		try {
+			const version = presentationVersion(this.stateFile), reader = global ? openGlobalWorkspaceReader(global.agentDirectory) : openWorkspaceReader(this.root); if (!reader) return;
+			try {
+				reader.snapshot((db) => {
+					const row = global ? db.prepare("SELECT id, revision FROM workspace WHERE project_id = ?").get(global.projectId) : db.prepare("SELECT id, revision FROM workspace WHERE singleton = 1").get();
+					const state = row?.id === cached.state!.id && row.revision === to ? next(cached.state!) : undefined;
+					if (state) presentationCache.set(key, { version: `${version}:${JSON.stringify(row)}`, state: freezePresentation(state) });
+				});
+			} finally { reader.close(); }
+		} catch { /* The next inspection simply reads afresh. */ }
+	}
+	/**
+	 * Inside a transaction: the cached presentation if the database file is untouched since it was
+	 * read or advanced, which equals a fresh read without reviews. Frozen; clone before changing it.
+	 */
+	private unchangedPresentation(db: DatabaseSync): Workspace | undefined {
+		const global = this.options.global, cached = presentationCache.get(this.presentationKey()); if (!cached?.state) return undefined;
+		const row = global ? db.prepare("SELECT id, revision FROM workspace WHERE project_id = ?").get(global.projectId) : db.prepare("SELECT id, revision FROM workspace WHERE singleton = 1").get();
+		return cached.version === `${presentationVersion(this.stateFile)}:${JSON.stringify(row ?? null)}` ? cached.state : undefined;
 	}
 	/** Bind this store to the current storage directory without reserving the project. */
 	acquire(): void {
@@ -278,16 +317,21 @@ export class WorkspaceStore {
 		lease.queue = pending.then(() => undefined, () => undefined);
 		return pending;
 	}
-	/** Track this session's effect outside its queue. Other sessions can continue independently. */
-	async sourceEffect<T>(owner: EffectOwner, check: (state: Workspace | undefined) => void, execute: () => Promise<T>): Promise<T> {
+	/**
+	 * Track this session's effect outside its queue. Other sessions can continue independently.
+	 * `check` reads only the authority it needs; it runs in the queue and again just before `execute`.
+	 */
+	async sourceEffect<T>(owner: EffectOwner, check: () => void, execute: () => Promise<T>): Promise<T> {
 		const lease = this.assertActive(), id = randomUUID(); let drained!: () => void;
 		const done = new Promise<void>((resolve) => { drained = resolve; });
-		await this.coordinate((state) => {
-			check(state);
+		if (this.releasing) throw new WorkspaceLeaseError("This workspace store is closing.");
+		const registered = lease.queue.then(() => {
+			this.assertActive(); this.options.guard?.(); check();
 			if (lease.effect) throw new WorkspaceLeaseError("A guarded source mutation is executing. Stop and drain it, then make a fresh request.");
 			lease.effect = { ...owner, id, drained: done };
 		});
-		try { this.assertActive(); check(this.inspect()); return await execute(); }
+		lease.queue = registered.then(() => undefined, () => undefined); await registered;
+		try { this.assertActive(); check(); return await execute(); }
 		finally { if (lease.effect?.id === id) delete lease.effect; drained(); }
 	}
 	hasEffect(workId?: string, planId?: string): boolean { const effect = this.coordination.effect; return !!effect && (!workId || effect.workId === workId) && (!planId || effect.planId === planId); }
@@ -306,14 +350,14 @@ export class WorkspaceStore {
 			this.assertActive(); this.options.guard?.();
 			let before: Workspace | undefined, state: Workspace | undefined, value: T;
 			const guard = () => { this.assertActive(); this.options.guard?.(); if (state) this.checkEffect(before, state); }, global = this.options.global;
-			const writer = global ? openGlobalWorkspaceWriter(global.agentDirectory, guard, () => this.assertActive()) : openWorkspaceWriter(this.root, guard, () => this.assertActive());
+			const writer = global ? openGlobalWorkspaceWriter(global.agentDirectory, guard, () => this.assertActive(), this.options.authority) : openWorkspaceWriter(this.root, guard, () => this.assertActive(), this.options.authority);
 			let warnings: string[];
 			try {
 				const receipt = writer.write((db) => {
 					// Read and apply the delta under BEGIN IMMEDIATE. Unrelated writers must not
 					// cause whole-project stale failures; captured record tokens still must match.
 					if (global) assertGlobalProject(db, global.projectId, global.project, true);
-					before = readSqliteWorkspace(db, { omitReviews: true, projectId: global?.projectId });
+					before = this.unchangedPresentation(db) ?? readSqliteWorkspace(db, { omitReviews: true, projectId: global?.projectId });
 					state = clone(before ?? emptyWorkspace()); value = delta(state);
 					for (const [id, plan] of Object.entries(state.plans)) {
 						const old = before?.plans[id];
@@ -332,8 +376,9 @@ export class WorkspaceStore {
 					}
 					state.revision = nextRevision(before?.revision ?? 0); checkWorkspace(state); this.checkEffect(before, state);
 					this.options.fault?.("before-temp");
-					if (global) publishGlobalWorkspace(db, global.projectId, global.project, before, state, { preserveReviews: true });
-					else publishSqliteWorkspace(db, before, state, { preserveReviews: true });
+					// `before` was read in this same write transaction, so publication need not read it again.
+					if (global) publishGlobalWorkspace(db, global.projectId, global.project, before, state, { preserveReviews: true, current: true });
+					else publishSqliteWorkspace(db, before, state, { preserveReviews: true, current: true });
 					this.options.fault?.("after-temp"); this.options.fault?.("before-replace");
 				});
 				warnings = receipt.warnings;
@@ -345,7 +390,10 @@ export class WorkspaceStore {
 
 			try { this.options.fault?.("after-replace"); } catch (error) { warnings.push(`Committed; post-publication notification failed: ${(error as Error).message}`); }
 			try { this.options.fault?.("projection"); this.project(before, state!, warnings); } catch (error) { warnings.push(`Committed; generated Markdown not refreshed: ${(error as Error).message}`); }
-			return { committed: true as const, workspaceId: state!.id, revision: state!.revision, value: clone(value!), warnings };
+			const result = { committed: true as const, workspaceId: state!.id, revision: state!.revision, value: clone(value!), warnings };
+			// Publication verified that a fresh read equals `state`; nothing else holds it now.
+			if (before) this.advancePresentation(before.revision, state!.revision, () => state);
+			return result;
 		});
 		lease.queue = pending.then(() => undefined, () => undefined);
 		return pending;
@@ -596,20 +644,20 @@ export class WorkspaceStore {
 		});
 	}
 	/** Bounded mutations use the session's queue and a short SQLite transaction. */
-	private narrow<T>(change: (writer: WorkspaceSqliteWriter) => Commit<T>): Promise<Commit<T>> {
+	private narrow<T>(change: (writer: WorkspaceSqliteWriter) => Commit<T>, after?: (receipt: Commit<T>) => void): Promise<Commit<T>> {
 		if (this.releasing) return Promise.reject(new WorkspaceLeaseError("This workspace store is closing."));
 		let lease: WorkspaceCoordination; try { lease = this.assertActive(); } catch (error) { return Promise.reject(error); }
 		const pending = lease.queue.then(() => {
 			this.assertActive(); this.options.guard?.();
 			const guard = () => { this.assertActive(); this.options.guard?.(); }, global = this.options.global;
-			const writer = global ? openGlobalWorkspaceWriter(global.agentDirectory, guard, () => this.assertActive()) : openWorkspaceWriter(this.root, guard, () => this.assertActive());
+			const writer = global ? openGlobalWorkspaceWriter(global.agentDirectory, guard, () => this.assertActive(), this.options.authority) : openWorkspaceWriter(this.root, guard, () => this.assertActive(), this.options.authority);
 			let receipt: Commit<T>;
 			try { receipt = change(writer); } catch (error) {
 				try { writer.close(); } catch (close) { throw new AggregateError([error, close], "Workspace connection cleanup failed; inspect before retrying."); }
 				throw error;
 			}
 			try { writer.close(); } catch (error) { receipt.warnings.push(`Committed; database close failed: ${(error as Error).message}`); }
-			return receipt;
+			after?.(receipt); return receipt;
 		});
 		lease.queue = pending.then(() => undefined, () => undefined); return pending;
 	}
@@ -618,11 +666,19 @@ export class WorkspaceStore {
 		const captured = clone(binding), messages = clone(history), proof = clone(evidence);
 		return this.narrow((writer) => appendSqliteMessages(writer, captured, messages, proof, this.options.global?.projectId));
 	}
+	/** Request-owned messages, file changes, progress, tracked files and session provenance, without reading the rest of the workspace. */
+	saveTargeted(binding: RequestBinding, delta: LocalDelta): Promise<Commit<{ workId: string; revision: number }>> {
+		const captured = clone(binding), frozen = clone(delta); let published: LocalPublished | undefined;
+		return this.narrow((writer) => saveSqliteLocal(writer, captured, frozen, this.options.global?.projectId, (change) => { published = change; }),
+			() => { if (published) { const change = published; this.advancePresentation(change.to - 1, change.to, (state) => patchLocal(state, change)); } });
+	}
 	/** Machine-local resume metadata: no Work/Plan revision or executable owner is restored. */
 	rememberSession(owner: SessionOwner, session: SessionReference): Promise<Commit<SessionReference>> {
 		const global = this.options.global, captured = clone(owner), reference = clone(session);
 		if (!global) return Promise.reject(new Error("Pi session references require the global workspace."));
-		return this.narrow((writer) => rememberSqliteSession(writer, captured, reference, global.projectId, global.project));
+		// Session pointers are not part of the presentation; only the revision moves.
+		return this.narrow((writer) => rememberSqliteSession(writer, captured, reference, global.projectId, global.project),
+			(receipt) => this.advancePresentation(receipt.revision - 1, receipt.revision, (state) => ({ ...state, revision: receipt.revision })));
 	}
 	/** Saves Plan discussion without loading unrelated payloads. */
 	rememberPlan(planId: string, entries: PlanTalk[]): Promise<Commit<number>> {

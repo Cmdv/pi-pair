@@ -1,6 +1,6 @@
 /** Bounded presentation reads for an already-open workspace database. No read grants authority. */
 import type { DatabaseSync } from "node:sqlite";
-import { Value } from "typebox/value";
+import { valid } from "../check.ts";
 import { validHistoryChange } from "../../work/history.ts";
 import { checkReview, savedReviewSchema, type SavedReview } from "../../work/reviews.ts";
 import { InvalidWorkspace, parseUniqueJson, planTalkSchema, scopedHistorySchema, type PlanTalk, type ScopedHistory } from "../model.ts";
@@ -34,7 +34,7 @@ export function historyPage(db: DatabaseSync, owner: Owner, channel: ScopedHisto
 		WHERE ${options.projectId === undefined ? "" : "project_id = ? AND "}work_id = ? AND context_id = ? AND channel = ? AND ordinal > ? ORDER BY ordinal LIMIT ?`);
 	const rows = (options.projectId === undefined ? statement.all(owner.workId, owner.contextId, channel, after, limit + 1) : statement.all(options.projectId, owner.workId, owner.contextId, channel, after, limit + 1)).map((row) => {
 			const index = ordinal(row.ordinal), value = payload(row.data_json);
-			if (!Value.Check(scopedHistorySchema, value) || !validHistoryChange(value) || value.id !== row.id || value.workId !== owner.workId || value.contextId !== owner.contextId || value.channel !== channel) throw new InvalidWorkspace("SQLite history row does not match its owner or index.");
+			if (!valid(scopedHistorySchema, value) || !validHistoryChange(value) || value.id !== row.id || value.workId !== owner.workId || value.contextId !== owner.contextId || value.channel !== channel) throw new InvalidWorkspace("SQLite history row does not match its owner or index.");
 			return { ordinal: index, value };
 		});
 	return page(rows, limit);
@@ -47,7 +47,7 @@ export function reviewPage(db: DatabaseSync, owner: Owner, options: PageOptions)
 		WHERE ${options.projectId === undefined ? "" : "project_id = ? AND "}work_id = ? AND context_id = ? AND ordinal > ? ORDER BY ordinal LIMIT ?`);
 	const rows = (options.projectId === undefined ? statement.all(owner.workId, owner.contextId, after, limit + 1) : statement.all(options.projectId, owner.workId, owner.contextId, after, limit + 1)).map((row) => {
 			const index = ordinal(row.ordinal);
-			if (typeof row.id !== "string" || !Value.Check(savedReviewSchema.properties.id, row.id)) throw new InvalidWorkspace("invalid SQLite review identity.");
+			if (typeof row.id !== "string" || !valid(savedReviewSchema.properties.id, row.id)) throw new InvalidWorkspace("invalid SQLite review identity.");
 			return { ordinal: index, value: row.id };
 		});
 	return page(rows, limit);
@@ -60,7 +60,7 @@ export function planTalkPage(db: DatabaseSync, planId: string, task: string | un
 		WHERE ${options.projectId === undefined ? "" : "project_id = ? AND "}plan_id = ? AND task_id IS ? AND ordinal > ? ORDER BY ordinal LIMIT ?`);
 	const rows = (options.projectId === undefined ? statement.all(planId, task ?? null, after, limit + 1) : statement.all(options.projectId, planId, task ?? null, after, limit + 1)).map((row) => {
 			const index = ordinal(row.ordinal), value = payload(row.data_json);
-			if (!Value.Check(planTalkSchema, value) || value.id !== row.id || (value.task ?? null) !== row.task_id || value.task !== task) throw new InvalidWorkspace("SQLite discussion row does not match its owner or index.");
+			if (!valid(planTalkSchema, value) || value.id !== row.id || (value.task ?? null) !== row.task_id || value.task !== task) throw new InvalidWorkspace("SQLite discussion row does not match its owner or index.");
 			return { ordinal: index, value };
 		});
 	return page(rows, limit);
@@ -85,7 +85,7 @@ export function readReview(db: DatabaseSync, owner: Owner, id: string, projectId
 	const row = projectId === undefined ? statement.get(owner.workId, owner.contextId, id) : statement.get(projectId, owner.workId, owner.contextId, id);
 	if (!row) return undefined;
 	const value = payload(row.data_json);
-	if (!Value.Check(savedReviewSchema, value) || value.id !== id || value.contextId !== owner.contextId) throw new InvalidWorkspace("SQLite review row does not match its owner or index.");
+	if (!valid(savedReviewSchema, value) || value.id !== id || value.contextId !== owner.contextId) throw new InvalidWorkspace("SQLite review row does not match its owner or index.");
 	try { checkReview(value); } catch (error) { throw new InvalidWorkspace((error as Error).message); }
 	return value;
 }

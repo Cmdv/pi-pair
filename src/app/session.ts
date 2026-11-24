@@ -78,6 +78,14 @@ export class Shell {
 	/** A finished step's next one is being written: the view shows the task's steps (only if Learning is already on screen). */
 	showSteps?: (subject: string, task: string | undefined, step: string) => void;
 	changed = () => {}; problem = (_error: unknown) => {};
+	private bookkeeping: Promise<void> = Promise.resolve();
+	/**
+	 * Saves Pi need not wait for (delivery bookkeeping, captured messages) run one at a time, in
+	 * event order, so the model request and tools start at once. Failures go to Activity.
+	 */
+	behind(task: () => Promise<void>): void { this.bookkeeping = this.bookkeeping.then(task).catch((error: unknown) => this.problem(error)); }
+	/** Settlement and stopping read what those saves wrote. */
+	caughtUp(): Promise<void> { return this.bookkeeping; }
 	returned?: { subject: string; contextId: string; facts: string[]; seen: Record<string, Seen>; missing: string[] };
 	private sessionId = randomUUID(); private workspace?: WorkspaceRuntime;
 	readonly pi: ExtensionAPI;
@@ -232,8 +240,8 @@ export class Shell {
 			return appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel: step ? "learn" : channel, ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}), ...(step ? { step } : {}), ...(card && step ? { card } : {}) });
 		}, () => !this.refusal(cwd, run) && run.open, run);
 	}
-	async captureMessage(cwd: string, message: Message) {
-		const run = this.runs.serving; if (!run || !run.open || this.refusal(cwd, run)) return;
+	async captureMessage(cwd: string, message: Message, run = this.runs.serving) {
+		if (!run || !run.open || this.refusal(cwd, run)) return;
 		let text = "", who: HistoryEntry["who"] = "Model", id: string | undefined;
 		if (message.role === "user") { who = "You"; text = contentText(message.content); id = `${run.historyId}:request`; }
 		// Check my changes is already in the card's conversation as the check itself.
@@ -692,7 +700,7 @@ export class Shell {
 				try {
 					if (!run.binding) throw new Error("The review has no captured Work owner.");
 					const runtime = this.runtime(ctx.cwd), review = saveReview(ctx.cwd, batch, run.scope.contextId);
-					const receipt = await runtime.guard(() => runtime.validate(run.binding!, run.controller, true),
+					const receipt = await runtime.bound(run.binding, run.controller, true,
 						(store) => store.saveReview(run.scope.workId!, review, batch.receipt ? fingerprint(batch.receipt) : null));
 					batch.receipt = receipt.value;
 				} catch (error) { ctx.ui.notify(`Review snapshots remain available only in the current conversation: ${String(error)}`, "warning"); }

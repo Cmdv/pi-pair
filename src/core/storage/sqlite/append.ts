@@ -1,34 +1,27 @@
 /** Transaction-bound append operations. The caller supplies the live execution guard. */
 import type { DatabaseSync } from "node:sqlite";
-import { Value } from "typebox/value";
-import { InvalidWorkspace, loadPlanRecord, loadWorkRecord, nextRevision, parseUniqueJson, planRecordSchema, planTalkSchema, uuidSchema, type PlanTalk } from "../model.ts";
+import { valid } from "../check.ts";
+import { InvalidWorkspace, loadPlanRecord, loadWorkRecord, nextRevision, parseUniqueJson, planRecordSchema, planTalkSchema, type PlanTalk } from "../model.ts";
 import type { Commit } from "../workspace-store.ts";
 import { WorkspaceSqliteWriter } from "./connection.ts";
 import type { ProjectRoot } from "../../projects/root.ts";
 import { assertGlobalProject } from "../global/project.ts";
 import { sqliteWorkMetadataSchema } from "./snapshot.ts";
 import { rememberSession, type SessionOwner, type SessionReference } from "../global/sessions.ts";
-
-type Scope = { clause: string; bind: (...values: (string | number | null)[]) => (string | number | null)[]; projectId?: string; project?: ProjectRoot };
-function scopeFor(projectId?: string, project?: ProjectRoot): Scope { return { clause: projectId === undefined ? "" : "project_id = ? AND ", bind: (...values) => projectId === undefined ? values : [projectId, ...values], projectId, project }; }
-function workspace(db: DatabaseSync, scope: Scope): { workspaceId: string; revision: number } {
-	const row = scope.projectId === undefined ? db.prepare("SELECT id, revision FROM workspace WHERE singleton = 1").get() : db.prepare("SELECT id, revision FROM workspace WHERE project_id = ?").get(scope.projectId);
-	if (!row || !Value.Check(uuidSchema, row.id) || typeof row.revision !== "number") throw new InvalidWorkspace("missing or invalid SQLite workspace identity/revision.");
-	return { workspaceId: row.id, revision: nextRevision(row.revision) };
-}
+import { nextWorkspaceRevision as workspace, saveWorkspaceRevision, scopeFor, type Scope } from "./scope.ts";
 function verifyPlan(db: DatabaseSync, id: string, scope: Scope): void {
 	const row = db.prepare(`SELECT id, revision, data_json FROM plans WHERE ${scope.clause}id = ?`).get(...scope.bind(id));
 	if (!row) throw new Error("This Plan is no longer here.");
 	if (typeof row.data_json !== "string") throw new InvalidWorkspace("invalid SQLite Plan payload.");
 	const value = loadPlanRecord(parseUniqueJson(row.data_json));
-	if (!Value.Check(planRecordSchema, value) || value.id !== row.id || value.revision !== row.revision) throw new InvalidWorkspace("SQLite Plan row does not match its index.");
+	if (!valid(planRecordSchema, value) || value.id !== row.id || value.revision !== row.revision) throw new InvalidWorkspace("SQLite Plan row does not match its index.");
 }
 function verifyWork(db: DatabaseSync, id: string, scope: Scope): void {
 	const row = db.prepare(`SELECT id, revision, authority_epoch, plan_id, selected_context_id, data_json FROM works WHERE ${scope.clause}id = ?`).get(...scope.bind(id));
 	if (!row) throw new Error("This Work is no longer here.");
 	if (typeof row.data_json !== "string") throw new InvalidWorkspace("invalid SQLite Work payload.");
 	const value = loadWorkRecord(parseUniqueJson(row.data_json));
-	if (!Value.Check(sqliteWorkMetadataSchema, value) || value.id !== row.id || value.revision !== row.revision || value.authorityEpoch !== row.authority_epoch || (value.planId ?? null) !== row.plan_id || value.selectedContextId !== row.selected_context_id) throw new InvalidWorkspace("SQLite Work row does not match its index.");
+	if (!valid(sqliteWorkMetadataSchema, value) || value.id !== row.id || value.revision !== row.revision || value.authorityEpoch !== row.authority_epoch || (value.planId ?? null) !== row.plan_id || value.selectedContextId !== row.selected_context_id) throw new InvalidWorkspace("SQLite Work row does not match its index.");
 }
 /** Verify existing owner markers and contiguous ordering without loading existing payloads. */
 function collection(db: DatabaseSync, kind: "talk" | "read", owner: string, scope: Scope): number {
@@ -52,8 +45,7 @@ function committed<T>(writer: WorkspaceSqliteWriter, scope: Scope, change: (db: 
 	const receipt = writer.write((db) => {
 		if (scope.projectId !== undefined && scope.project) assertGlobalProject(db, scope.projectId, scope.project);
 		const result = change(db);
-		if (scope.projectId === undefined) db.prepare("UPDATE workspace SET revision = ? WHERE singleton = 1").run(result.revision);
-		else db.prepare("UPDATE workspace SET revision = ? WHERE project_id = ?").run(result.revision, scope.projectId);
+		saveWorkspaceRevision(db, scope, result.revision);
 		return result;
 	});
 	return { committed: true, ...receipt.value, warnings: receipt.warnings };
@@ -80,7 +72,7 @@ export function rememberSqlitePlan(writer: WorkspaceSqliteWriter, planId: string
 		for (const entry of frozen) {
 			if (!entry || typeof entry.id !== "string" || !entry.id.length) throw new InvalidWorkspace("invalid Plan discussion identity.");
 			if (exists.get(...scope.bind(planId, entry.id))) continue;
-			if (!Value.Check(planTalkSchema, entry)) throw new InvalidWorkspace("invalid Plan discussion entry.");
+			if (!valid(planTalkSchema, entry)) throw new InvalidWorkspace("invalid Plan discussion entry.");
 			insert.run(...scope.bind(planId, entry.id, entry.task ?? null, count, JSON.stringify(entry))); count = nextRevision(count);
 		}
 		return { ...state, value: count };

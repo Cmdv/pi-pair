@@ -17,10 +17,11 @@ function prefix<T>(before: T[], after: T[]): boolean { return before.length <= a
  * It checks a complete base and result; this intentionally expensive bridge is
  * unsuitable for interactive hot paths and must not be used to bypass guards.
  */
-export function publishSqliteWorkspace(db: DatabaseSync, before: Workspace | undefined, state: Workspace, options: { preserveReviews?: boolean } = {}): void {
+export function publishSqliteWorkspace(db: DatabaseSync, before: Workspace | undefined, state: Workspace, options: { preserveReviews?: boolean; current?: boolean } = {}): void {
 	if (!db.isTransaction) throw new Error("Publishing a workspace requires a SQLite transaction.");
-	if (!isDeepStrictEqual(readSqliteWorkspace(db, { omitReviews: options.preserveReviews }), before)) throw new StaleWorkspaceWrite("Authoritative workspace changed before publication.");
-	checkWorkspace(state);
+	// `current`: the caller read `before` earlier in this same write transaction and has checked `state`.
+	if (!options.current && !isDeepStrictEqual(readSqliteWorkspace(db, { omitReviews: options.preserveReviews }), before)) throw new StaleWorkspaceWrite("Authoritative workspace changed before publication.");
+	if (!options.current) checkWorkspace(state);
 	if (options.preserveReviews && before) {
 		// Untouched snapshots were validated on their own writes. Preserve every context
 		// and existing history entry for surviving Works, so their report links stay valid
@@ -104,5 +105,5 @@ export function publishSqliteWorkspace(db: DatabaseSync, before: Workspace | und
 	for (const id of Object.keys(before?.plans ?? {})) if (!state.plans[id]) db.prepare("DELETE FROM plans WHERE id = ?").run(id);
 	if (before) db.prepare("UPDATE workspace SET revision = ?, defaults_revision = ?, defaults_json = ? WHERE singleton = 1")
 		.run(state.revision, state.defaults.revision, JSON.stringify(state.defaults.profile));
-	if (!isDeepStrictEqual(readSqliteWorkspace(db, { omitReviews: options.preserveReviews }), state)) throw new Error("SQLite workspace publication did not preserve the validated state.");
+	if (!isDeepStrictEqual(readSqliteWorkspace(db, { omitReviews: options.preserveReviews, trusted: true }), state)) throw new Error("SQLite workspace publication did not preserve the validated state.");
 }

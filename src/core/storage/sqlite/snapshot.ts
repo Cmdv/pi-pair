@@ -1,7 +1,7 @@
 /** Full, validated inspection for diagnostics and cold paths, not a hot-path query. */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { Type } from "typebox";
-import { Value } from "typebox/value";
+import { valid as check } from "../check.ts";
 import { profileSchema } from "../../work/profile.ts";
 import { savedReviewSchema } from "../../work/reviews.ts";
 import {
@@ -15,8 +15,9 @@ import { WorkspaceSqliteReader } from "./connection.ts";
 export const sqliteWorkMetadataSchema = Type.Omit(workRecordSchema, ["contexts", "history", "cards", "evidence"]);
 type Row = Record<string, SQLOutputValue>;
 function requireRow(value: unknown, message: string): asserts value { if (!value) throw new InvalidWorkspace(message); }
-function id(value: unknown): string { requireRow(Value.Check(uuidSchema, value), "invalid SQLite owner identity."); return value; }
-function json(value: unknown): unknown { requireRow(typeof value === "string", "invalid SQLite row payload."); return parseUniqueJson(value); }
+function id(value: unknown): string { requireRow(check(uuidSchema, value), "invalid SQLite owner identity."); return value; }
+function checkedJson(value: unknown): unknown { requireRow(typeof value === "string", "invalid SQLite row payload."); return parseUniqueJson(value); }
+function plainJson(value: unknown): unknown { requireRow(typeof value === "string", "invalid SQLite row payload."); return JSON.parse(value); }
 function ordinal(value: unknown): void { requireRow(typeof value === "number" && Number.isSafeInteger(value) && value >= 0, "invalid SQLite row ordinal."); }
 function rows(db: DatabaseSync, table: string, order = "rowid", projectId?: string): Row[] {
 	return projectId === undefined ? db.prepare(`SELECT * FROM ${table} ORDER BY ${order}`).all() : db.prepare(`SELECT * FROM ${table} WHERE project_id = ? ORDER BY ${order}`).all(projectId);
@@ -31,9 +32,13 @@ export function inspectSqliteWorkspace(reader: WorkspaceSqliteReader): Workspace
 	return reader.snapshot(readSqliteWorkspace);
 }
 
-/** The caller must keep an existing transaction open for the entire read. */
-export function readSqliteWorkspace(db: DatabaseSync, options: { omitReviews?: boolean; projectId?: string } = {}): Workspace | undefined {
+/**
+ * The caller must keep an existing transaction open for the entire read.
+ * `trusted` skips payload validation; use it only to compare against a state already checked (after publication).
+ */
+export function readSqliteWorkspace(db: DatabaseSync, options: { omitReviews?: boolean; projectId?: string; trusted?: boolean } = {}): Workspace | undefined {
 		if (!db.isTransaction) throw new Error("A full workspace read requires a SQLite transaction.");
+		const valid = options.trusted ? (() => true) as unknown as typeof check : check, json = options.trusted ? plainJson : checkedJson;
 		requireRow(!db.prepare("PRAGMA foreign_key_check").get(), "SQLite foreign key violation.");
 		const { projectId } = options;
 		const root = projectId === undefined ? db.prepare("SELECT * FROM workspace WHERE singleton = 1").get() : db.prepare("SELECT * FROM workspace WHERE project_id = ?").get(projectId);
@@ -44,33 +49,33 @@ export function readSqliteWorkspace(db: DatabaseSync, options: { omitReviews?: b
 			return undefined;
 		}
 		const profile = json(root.defaults_json);
-		requireRow(Value.Check(profileSchema, profile), "invalid SQLite defaults.");
+		requireRow(valid(profileSchema, profile), "invalid SQLite defaults.");
 		const state: Workspace = { version: 1, id: id(root.id), revision: Number(root.revision), defaults: { revision: Number(root.defaults_revision), profile }, plans: {}, works: {} };
 		for (const row of rows(db, "plans", "rowid", projectId)) {
-			const value = loadPlanRecord(json(row.data_json)); requireRow(Value.Check(planRecordSchema, value) && value.id === row.id && value.revision === row.revision, "SQLite Plan row does not match its index.");
+			const value = loadPlanRecord(json(row.data_json)); requireRow(valid(planRecordSchema, value) && value.id === row.id && value.revision === row.revision, "SQLite Plan row does not match its index.");
 			state.plans[value.id] = value;
 		}
 		for (const row of rows(db, "works", "rowid", projectId)) {
 			const value = loadWorkRecord(json(row.data_json));
-			requireRow(Value.Check(sqliteWorkMetadataSchema, value) && value.id === row.id && value.revision === row.revision && value.authorityEpoch === row.authority_epoch && (value.planId ?? null) === row.plan_id && value.selectedContextId === row.selected_context_id, "SQLite Work row does not match its index.");
+			requireRow(valid(sqliteWorkMetadataSchema, value) && value.id === row.id && value.revision === row.revision && value.authorityEpoch === row.authority_epoch && (value.planId ?? null) === row.plan_id && value.selectedContextId === row.selected_context_id, "SQLite Work row does not match its index.");
 			state.works[value.id] = { ...value, contexts: {}, history: [], cards: {}, evidence: {} };
 		}
 		const owner = (row: Row): WorkRecord => { const work = state.works[id(row.work_id)]; requireRow(work, "SQLite row belongs to a missing Work."); return work; };
 		for (const row of rows(db, "contexts", "rowid", projectId)) {
-			const work = owner(row), value = json(row.data_json); requireRow(Value.Check(contextSchema, value) && value.id === row.id, "SQLite context row does not match its index.");
+			const work = owner(row), value = json(row.data_json); requireRow(valid(contextSchema, value) && value.id === row.id, "SQLite context row does not match its index.");
 			work.contexts[value.id] = value;
 		}
 		for (const row of rows(db, "history", "work_id, ordinal", projectId)) {
 			const work = owner(row), value = json(row.data_json); ordinal(row.ordinal);
-			requireRow(Value.Check(scopedHistorySchema, value) && value.id === row.id && value.workId === work.id && value.contextId === row.context_id && value.channel === row.channel && row.ordinal === work.history.length, "SQLite history row does not match its index."); work.history.push(value);
+			requireRow(valid(scopedHistorySchema, value) && value.id === row.id && value.workId === work.id && value.contextId === row.context_id && value.channel === row.channel && row.ordinal === work.history.length, "SQLite history row does not match its index."); work.history.push(value);
 		}
 		for (const row of rows(db, "cards", "rowid", projectId)) {
 			const work = owner(row), value = json(row.data_json);
-			requireRow(Value.Check(scopedCardSchema, value) && value.id === row.id && value.workId === work.id && value.contextId === row.context_id, "SQLite card row does not match its index."); work.cards[value.id] = value;
+			requireRow(valid(scopedCardSchema, value) && value.id === row.id && value.workId === work.id && value.contextId === row.context_id, "SQLite card row does not match its index."); work.cards[value.id] = value;
 		}
 		for (const row of rows(db, "evidence", "rowid", projectId)) {
 			const work = owner(row), value = json(row.data_json);
-			requireRow(Value.Check(scopedEvidenceSchema, value) && value.id === row.id && value.workId === work.id && value.contextId === row.context_id && value.historyId === row.history_id, "SQLite evidence row does not match its index."); work.evidence[value.id] = value;
+			requireRow(valid(scopedEvidenceSchema, value) && value.id === row.id && value.workId === work.id && value.contextId === row.context_id && value.historyId === row.history_id, "SQLite evidence row does not match its index."); work.evidence[value.id] = value;
 		}
 		for (const row of rows(db, "collection_sections", "rowid", projectId)) {
 			if (row.kind === "talk") state.talk = {};
@@ -87,7 +92,7 @@ export function readSqliteWorkspace(db: DatabaseSync, options: { omitReviews?: b
 		}
 		for (const row of rows(db, "plan_talk", "plan_id, ordinal", projectId)) {
 			const key = id(row.plan_id), value = json(row.data_json); ordinal(row.ordinal);
-			requireRow(state.talk?.[key] && Value.Check(planTalkSchema, value) && value.id === row.id && (value.task ?? null) === row.task_id && row.ordinal === state.talk[key].length, "SQLite discussion row does not match its owner or index."); state.talk[key].push(value);
+			requireRow(state.talk?.[key] && valid(planTalkSchema, value) && value.id === row.id && (value.task ?? null) === row.task_id && row.ordinal === state.talk[key].length, "SQLite discussion row does not match its owner or index."); state.talk[key].push(value);
 		}
 		for (const row of rows(db, "read_cards", "work_id, ordinal", projectId)) {
 			const key = id(row.work_id); ordinal(row.ordinal);
@@ -95,7 +100,7 @@ export function readSqliteWorkspace(db: DatabaseSync, options: { omitReviews?: b
 		}
 		for (const row of options.omitReviews ? [] : rows(db, "reviews", "work_id, ordinal", projectId)) {
 			const key = id(row.work_id), value = json(row.data_json); ordinal(row.ordinal);
-			requireRow(state.reviews?.[key] && Value.Check(savedReviewSchema, value) && value.id === row.id && value.contextId === row.context_id && row.ordinal === state.reviews[key].length, "SQLite review row does not match its owner or index."); state.reviews[key].push(value);
+			requireRow(state.reviews?.[key] && valid(savedReviewSchema, value) && value.id === row.id && value.contextId === row.context_id && row.ordinal === state.reviews[key].length, "SQLite review row does not match its owner or index."); state.reviews[key].push(value);
 		}
-		return checkWorkspace(state);
+		return options.trusted ? state : checkWorkspace(state);
 }

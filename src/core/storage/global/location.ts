@@ -31,9 +31,10 @@ export async function prepareGlobalWorkspace(start: string, directory = getAgent
 	const pin = selected ?? new ProjectDirectory(start, location.project.root);
 	if (pin.root !== location.project.root) throw new ProjectUnavailable();
 	const global = new WorkspaceStore(pin.root, { global: location, directory: pin });
-	if (global.inspect()) return { location, pin, warnings: [] as string[] };
+	// Existence only: the presentation read skips review snapshots and warms the first paint.
+	if (global.inspect({ presentation: true })) return { location, pin, warnings: [] as string[] };
 	const local = new WorkspaceStore(pin.root, { directory: pin });
-	if (!local.inspect()) return { location, pin, warnings: [] as string[] };
+	if (!local.inspect({ presentation: true })) return { location, pin, warnings: [] as string[] };
 	local.acquire();
 	try {
 		global.acquire();

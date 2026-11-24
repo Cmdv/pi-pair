@@ -1,6 +1,6 @@
 /** Bounded Work/Plan index for presentation only. It does not establish execution authority. */
 import type { DatabaseSync } from "node:sqlite";
-import { Value } from "typebox/value";
+import { valid } from "../check.ts";
 import { approved } from "../../plans/plan.ts";
 import { InvalidWorkspace, loadPlanRecord, loadWorkRecord, parseUniqueJson, planRecordSchema, uuidSchema } from "../model.ts";
 import type { Entry } from "../catalog.ts";
@@ -14,7 +14,7 @@ function payload(text: unknown): unknown {
 
 /** Pages are ordered by identity, not title. Use a reader snapshot to keep multiple pages consistent. */
 export function catalogPage(db: DatabaseSync, kind: "plan" | "work", options: { after?: string; limit: number; projectId?: string }): CatalogPage {
-	if ((kind !== "plan" && kind !== "work") || !Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 200 || (options.after !== undefined && !Value.Check(uuidSchema, options.after))) throw new RangeError("Invalid workspace catalog page cursor or limit (1–200).");
+	if ((kind !== "plan" && kind !== "work") || !Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 200 || (options.after !== undefined && !valid(uuidSchema, options.after))) throw new RangeError("Invalid workspace catalog page cursor or limit (1–200).");
 	const project = options.projectId;
 	const root = project === undefined ? db.prepare("SELECT id, revision FROM workspace WHERE singleton = 1").get() : db.prepare("SELECT id, revision FROM workspace WHERE project_id = ?").get(project);
 	if (!root) {
@@ -22,7 +22,7 @@ export function catalogPage(db: DatabaseSync, kind: "plan" | "work", options: { 
 		if (occupied) throw new InvalidWorkspace("SQLite records exist without a workspace.");
 		return { items: [] };
 	}
-	if (!Value.Check(uuidSchema, root.id) || typeof root.revision !== "number" || !Number.isSafeInteger(root.revision) || root.revision < 0) throw new InvalidWorkspace("invalid SQLite workspace identity/revision.");
+	if (!valid(uuidSchema, root.id) || typeof root.revision !== "number" || !Number.isSafeInteger(root.revision) || root.revision < 0) throw new InvalidWorkspace("invalid SQLite workspace identity/revision.");
 	const scoped = project !== undefined;
 	const query = kind === "plan" ? `SELECT p.id, p.revision, p.data_json,
 		(SELECT json_extract(t.data_json, '$.time') FROM plan_talk t WHERE t.plan_id = p.id ${scoped ? "AND t.project_id = p.project_id" : ""} ORDER BY t.ordinal DESC LIMIT 1) AS message_time,
@@ -38,16 +38,16 @@ export function catalogPage(db: DatabaseSync, kind: "plan" | "work", options: { 
 		const changed = (record: { created: string; changed?: string }) => new Date(Math.max(Date.parse(record.changed ?? record.created), typeof row.message_time === "number" ? row.message_time : 0)).toISOString();
 		if (kind === "plan") {
 			const plan = loadPlanRecord(payload(row.data_json));
-			if (!Value.Check(planRecordSchema, plan) || plan.id !== row.id || plan.revision !== row.revision || typeof row.linked_count !== "number" || !Number.isSafeInteger(row.linked_count) || row.linked_count < 0) throw new InvalidWorkspace("SQLite Plan catalog row does not match its index.");
+			if (!valid(planRecordSchema, plan) || plan.id !== row.id || plan.revision !== row.revision || typeof row.linked_count !== "number" || !Number.isSafeInteger(row.linked_count) || row.linked_count < 0) throw new InvalidWorkspace("SQLite Plan catalog row does not match its index.");
 			const acceptedTotal = plan.tasks.filter(approved).length, linkedCount = row.linked_count;
 			return { id: plan.id, kind: "plan", title: plan.title, goal: plan.goal, taskNames: plan.tasks.map((task) => task.name), created: plan.created, changed: changed(plan), open: !plan.closed, onPlan: true, planId: plan.id, used: !!plan.usedAt, sessions: [], taskTotal: plan.tasks.length, acceptedTotal, linkedCount, note: `${acceptedTotal}/${plan.tasks.length} accepted · ${linkedCount} linked work` };
 		}
 		const work = loadWorkRecord(payload(row.data_json));
-		if (!Value.Check(sqliteWorkMetadataSchema, work) || work.id !== row.id || work.revision !== row.revision || work.authorityEpoch !== row.authority_epoch || (work.planId ?? null) !== row.plan_id || work.selectedContextId !== row.selected_context_id || (row.has_path !== 0 && row.has_path !== 1)) throw new InvalidWorkspace("SQLite Work catalog row does not match its index.");
+		if (!valid(sqliteWorkMetadataSchema, work) || work.id !== row.id || work.revision !== row.revision || work.authorityEpoch !== row.authority_epoch || (work.planId ?? null) !== row.plan_id || work.selectedContextId !== row.selected_context_id || (row.has_path !== 0 && row.has_path !== 1)) throw new InvalidWorkspace("SQLite Work catalog row does not match its index.");
 		let planTitle: string | undefined, goal = [work.intent ?? "", ...work.learningGoals.map((goal) => goal.text)].filter(Boolean).join(" "), tasks = work.outline ?? [];
 		if (work.planId) {
 			const plan = loadPlanRecord(payload(row.plan_json));
-			if (!Value.Check(planRecordSchema, plan) || plan.id !== work.planId || plan.revision !== row.plan_revision || !plan.usedAt) throw new InvalidWorkspace("SQLite Work catalog link is invalid.");
+			if (!valid(planRecordSchema, plan) || plan.id !== work.planId || plan.revision !== row.plan_revision || !plan.usedAt) throw new InvalidWorkspace("SQLite Work catalog link is invalid.");
 			planTitle = plan.title; tasks = plan.tasks; goal ||= plan.goal;
 		}
 		return { id: work.id, kind: "work", title: work.title, goal, taskNames: tasks.map((task) => task.name), taskTotal: tasks.length, doneTotal: tasks.filter((task) => work.completedTasks?.includes(task.id)).length, created: work.created, changed: changed(work), open: work.status !== "finished", status: work.status, onPlan: !!work.planId, ...(work.planId ? { planId: work.planId, planTitle } : {}), sessions: [...new Set(work.sessionProvenance.map((entry) => entry.sessionId))], profile: structuredClone(work.profile), learning: work.profile.learning.enabled, hasPath: row.has_path === 1, note: `${work.status} · ${work.planId ? `Plan: ${planTitle}` : "No plan"}` };

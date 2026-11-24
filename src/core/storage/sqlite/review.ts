@@ -1,5 +1,5 @@
 /** A narrow, transaction-bound review write. It does not grant execution authority. */
-import { Value } from "typebox/value";
+import { valid } from "../check.ts";
 import { checkReview, savedReviewSchema, type SavedReview } from "../../work/reviews.ts";
 import { contextSchema, fingerprint, InvalidWorkspace, nextRevision, parseUniqueJson, scopedHistorySchema, uuidSchema } from "../model.ts";
 import { StaleWorkspaceWrite, type Commit } from "../workspace-store.ts";
@@ -22,14 +22,14 @@ export function saveSqliteReview(writer: WorkspaceSqliteWriter, workId: string, 
 	const scope = projectId === undefined ? "" : "project_id = ? AND ";
 	const bind = (...values: (string | number | null)[]) => projectId === undefined ? values : [projectId, ...values];
 	const frozen = structuredClone(review);
-	if (!Value.Check(savedReviewSchema, frozen)) throw new InvalidWorkspace("invalid review structure.");
+	if (!valid(savedReviewSchema, frozen)) throw new InvalidWorkspace("invalid review structure.");
 	try { checkReview(frozen); } catch (error) { throw new InvalidWorkspace((error as Error).message); }
 	const receipt = writer.write((db) => {
 		if (projectId !== undefined && project) assertGlobalProject(db, projectId, project);
 		const context = db.prepare(`SELECT data_json FROM contexts WHERE ${scope}work_id = ? AND id = ?`).get(...bind(workId, frozen.contextId));
 		if (!context) throw new Error("The review's owning Work/context no longer exists.");
 		const value = json(context.data_json);
-		if (!Value.Check(contextSchema, value) || value.id !== frozen.contextId) throw new InvalidWorkspace("SQLite context row does not match its owner or index.");
+		if (!valid(contextSchema, value) || value.id !== frozen.contextId) throw new InvalidWorkspace("SQLite context row does not match its owner or index.");
 		const row = db.prepare(`SELECT context_id FROM reviews WHERE ${scope}work_id = ? AND id = ?`).get(...bind(workId, frozen.id));
 		if (row && typeof row.context_id !== "string") throw new InvalidWorkspace("invalid SQLite review owner.");
 		const old = row ? readReview(db, { workId, contextId: row.context_id as string }, frozen.id, projectId) : undefined;
@@ -42,13 +42,13 @@ export function saveSqliteReview(writer: WorkspaceSqliteWriter, workId: string, 
 			let found = false;
 			for (const match of matches) {
 				const entry = json(match.data_json);
-				if (!Value.Check(scopedHistorySchema, entry) || entry.id !== match.id || entry.channel !== match.channel || entry.workId !== workId || entry.contextId !== frozen.contextId) throw new InvalidWorkspace("SQLite history row does not match its owner or index.");
+				if (!valid(scopedHistorySchema, entry) || entry.id !== match.id || entry.channel !== match.channel || entry.workId !== workId || entry.contextId !== frozen.contextId) throw new InvalidWorkspace("SQLite history row does not match its owner or index.");
 				if (entry.report) found = true;
 			}
 			if (!found) throw new InvalidWorkspace("Review handback belongs to another context or is missing.");
 		}
 		const state = projectId === undefined ? db.prepare("SELECT id, revision FROM workspace WHERE singleton = 1").get() : db.prepare("SELECT id, revision FROM workspace WHERE project_id = ?").get(projectId);
-		if (!state || !Value.Check(uuidSchema, state.id) || typeof state.revision !== "number") throw new InvalidWorkspace("missing or invalid SQLite workspace identity/revision.");
+		if (!state || !valid(uuidSchema, state.id) || typeof state.revision !== "number") throw new InvalidWorkspace("missing or invalid SQLite workspace identity/revision.");
 		const revision = nextRevision(state.revision);
 		if (old) {
 			if (!db.prepare(`SELECT 1 FROM collection_owners WHERE ${scope}kind = 'reviews' AND owner_id = ?`).get(...bind(workId))) throw new InvalidWorkspace("missing SQLite review collection owner.");

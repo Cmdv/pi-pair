@@ -1,5 +1,6 @@
 /** Live authority over the fresh workspace. Nothing in this module is restored from conversation/history. */
 import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import { checkBinding, eligibility, type Operation, type RequestBinding } from "../core/work/lifecycle.ts";
 import { fingerprint, type PlanTalk, type Workspace, type WorkRecord } from "../core/storage/model.ts";
 import { WorkspaceStore, type Commit, type LocalDelta, type LocalToken, type PlanToken, type WorkToken } from "../core/storage/workspace-store.ts";
@@ -8,7 +9,9 @@ import { openGlobalWorkspaceReader } from "../core/storage/global/connection.ts"
 import { captureGlobalBinding, checkGlobalBinding } from "../core/storage/global/authority.ts";
 import type { GlobalWorkspaceLocation } from "../core/storage/global/location.ts";
 import type { ProjectDirectory } from "../core/projects/directory.ts";
-import { captureSqliteBinding, checkSqliteBinding } from "../core/storage/sqlite/authority.ts";
+import { captureSqliteBinding, checkSqliteBinding, linkedWorkSummaries } from "../core/storage/sqlite/authority.ts";
+import { targetedLocal } from "../core/storage/sqlite/history.ts";
+import { scopeFor } from "../core/storage/sqlite/scope.ts";
 
 type Live = { binding: RequestBinding; controller: AbortController; open: () => boolean };
 export class WorkspaceRuntime {
@@ -22,7 +25,8 @@ export class WorkspaceRuntime {
 	constructor(root: string, sessionId: string = randomUUID(), active = () => true, generation = () => 0, global?: GlobalWorkspaceLocation, directory?: ProjectDirectory) {
 		this.store = new WorkspaceStore(root, { global, directory }); this.sessionId = sessionId; this.active = active; this.generation = generation; this.global = global;
 	}
-	inspect(): Workspace | undefined { return this.store.inspect(); }
+	/** The cached, frozen workspace without review snapshots; never mutate it. */
+	inspect(): Workspace | undefined { return this.store.inspect({ presentation: true }); }
 	acquire() { this.store.acquire(); this.acquired = true; }
 	capture(input: { owner: RequestBinding["owner"]; contextId?: string; operation: Operation; taskId?: string; cardIds?: string[]; requestId?: string }): RequestBinding {
 		this.acquire();
@@ -35,27 +39,41 @@ export class WorkspaceRuntime {
 	}
 	register(binding: RequestBinding, controller: AbortController, open: () => boolean) { const request = { binding, controller, open }; this.live.add(request); return () => this.live.delete(request); }
 	validate(binding: RequestBinding, controller?: AbortController, settlement = false, state?: Workspace) {
-		this.store.directory.verify();
-		if (binding.canonicalRoot !== this.store.root || binding.sessionId !== this.sessionId || binding.generation !== this.generation()) throw new Error("The owning item changed; make a fresh request.");
-		if (!settlement && (!this.active() || controller?.signal.aborted)) throw new Error("This request is stopped or cancelled; make a fresh request.");
+		this.current(binding, controller, settlement);
 		if (state) checkBinding(state, binding);
 		else {
 			const reader = this.global ? openGlobalWorkspaceReader(this.global.agentDirectory) : openWorkspaceReader(this.store.root); if (!reader) throw new Error("The owning workspace no longer exists.");
-			try { reader.snapshot((db) => this.global ? checkGlobalBinding(db, this.global.projectId, binding) : checkSqliteBinding(db, binding)); } finally { reader.close(); }
+			try { reader.snapshot((db) => this.authorize(db, binding)); } finally { reader.close(); }
 		}
 	}
-	async guard<T>(check: () => void, edit: (store: WorkspaceStore) => Promise<T>): Promise<T> {
-		this.acquire(); const store = new WorkspaceStore(this.store.root, { guard: check, coordination: this.store.coordination, directory: this.store.directory, ...(this.global ? { global: this.global } : {}) }); store.acquire();
+	/** Session, generation and cancellation, plus the project directory identity; no database read. */
+	private current(binding: RequestBinding, controller?: AbortController, settlement = false) {
+		this.store.directory.verify();
+		if (binding.canonicalRoot !== this.store.root || binding.sessionId !== this.sessionId || binding.generation !== this.generation()) throw new Error("The owning item changed; make a fresh request.");
+		if (!settlement && (!this.active() || controller?.signal.aborted)) throw new Error("This request is stopped or cancelled; make a fresh request.");
+	}
+	/** The binding's database-held authority, read from only the rows it names in the caller's transaction. */
+	private authorize(db: DatabaseSync, binding: RequestBinding) {
+		if (this.global) checkGlobalBinding(db, this.global.projectId, binding); else checkSqliteBinding(db, binding);
+	}
+	/**
+	 * `check` runs at every connection step of each write, so it must stay cheap (no database reads);
+	 * `authority` runs once inside each write transaction, where it still holds at commit.
+	 */
+	async guard<T>(check: () => void, edit: (store: WorkspaceStore) => Promise<T>, authority?: (db: DatabaseSync) => void): Promise<T> {
+		this.acquire(); const store = new WorkspaceStore(this.store.root, { guard: check, ...(authority ? { authority } : {}), coordination: this.store.coordination, directory: this.store.directory, ...(this.global ? { global: this.global } : {}) }); store.acquire();
 		try { return await edit(store); } finally { await store.release(); }
+	}
+	/** A store bound to one request: its live checks at every step, its database authority inside each write. */
+	bound<T>(binding: RequestBinding, controller: AbortController | undefined, settlement: boolean, edit: (store: WorkspaceStore) => Promise<T>, publicationGuard?: () => void): Promise<T> {
+		return this.guard(() => { this.current(binding, controller, settlement); publicationGuard?.(); }, edit, (db) => this.authorize(db, binding));
 	}
 	async local(binding: RequestBinding, delta: LocalDelta, controller?: AbortController, settlement = false, publicationGuard?: () => void): Promise<Commit<WorkRecord> | Commit<{ workId: string; revision: number }>> {
 		if (binding.owner.kind !== "work") throw new Error("Local outcomes require an explicit Work owner.");
-		const ordinary = Object.keys(delta).every((key) => key === "history" || key === "evidence") && !!delta.history?.length
-			&& delta.history.every((entry) => entry.kind === "message" && !entry.workCard && !entry.card && !entry.pathId && !entry.step && !entry.check)
-			&& (delta.evidence ?? []).every((item) => !item.pathId && !item.step && !item.check && ["reasoning", "self-report", "delivery"].includes(item.kind));
-		if (ordinary) return this.guard(() => { this.validate(binding, controller, settlement); publicationGuard?.(); }, (store) => store.appendMessages(binding, delta.history!, delta.evidence));
+		// The targeted write checks the binding inside its own transaction.
+		if (targetedLocal(delta)) return this.guard(() => { this.current(binding, controller, settlement); publicationGuard?.(); }, (store) => store.saveTargeted(binding, delta));
 		const token: LocalToken = { workId: binding.owner.workId, contextId: binding.contextId!, authorityEpoch: binding.workEpoch!, ...(binding.planSnapshot ? { plan: binding.planSnapshot } : {}), ...(binding.pathSnapshot ? { path: { id: binding.pathSnapshot.pathId, revision: binding.pathSnapshot.revision } } : {}) };
-		const receipt = await this.guard(() => { this.validate(binding, controller, settlement); publicationGuard?.(); }, (store) => store.saveLocal(token, delta));
+		const receipt = await this.bound(binding, controller, settlement, (store) => store.saveLocal(token, delta), publicationGuard);
 		// Acknowledge only this exact commit, never inspect/adopt an unrelated newer path or Plan revision.
 		if (delta.path) { const path = receipt.value.contexts[binding.contextId!].path!; binding.pathSnapshot = { pathId: path.id, revision: path.revision, stepId: path.steps[path.position]?.id }; }
 		for (const { value } of delta.cards ?? []) if (binding.cards?.[value.id]) binding.cards[value.id] = fingerprint(receipt.value.cards[value.id]);
@@ -70,7 +88,7 @@ export class WorkspaceRuntime {
 		const planId = binding.owner.kind === "plan" ? binding.owner.planId : binding.planSnapshot?.planId;
 		const effect = { workId: binding.owner.kind === "work" ? binding.owner.workId : `plan:${binding.owner.planId}`, contextId: binding.contextId,
 			cardIds: Object.keys(binding.cards ?? {}), ...(planId ? { planId } : {}) };
-		return this.store.sourceEffect(effect, (state) => this.validate(binding, controller, false, state), async () => { this.validate(binding, controller); return execute(); });
+		return this.store.sourceEffect(effect, () => this.validate(binding, controller), execute);
 	}
 	cancel(workId?: string, planId?: string) {
 		for (const request of this.live) if (request.binding.canonicalRoot === this.store.root && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : planId ? request.binding.planSnapshot?.planId === planId : request.binding.sessionId === this.sessionId)) request.controller.abort();
@@ -82,16 +100,18 @@ export class WorkspaceRuntime {
 	private idle(workId?: string, planId?: string) {
 		return ![...this.live].some((request) => request.binding.canonicalRoot === this.store.root && request.open() && !request.controller.signal.aborted && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : request.binding.planSnapshot?.planId === planId && request.binding.operation === "implement"));
 	}
+	/** The confirmed linked-Work disclosure, read inside the write transaction. */
+	private impactHolds(expectedImpact: string | undefined, planId: string) {
+		return (db: DatabaseSync) => { if (expectedImpact !== undefined && expectedImpact !== impactOf(linkedWorkSummaries(db, planId, scopeFor(this.global?.projectId)))) throw new Error("Linked Work changed during confirmation; review a fresh close choice."); };
+	}
 	async closePlan(token: PlanToken, closed: boolean, expectedImpact?: string) {
-		const receipt = await this.guard(() => { if (expectedImpact && expectedImpact !== planImpact(this.inspect()!, token.planId)) throw new Error("Linked Work changed during confirmation; review a fresh close choice."); }, (store) => store.setPlanClosed(token, closed));
+		const receipt = await this.guard(() => {}, (store) => store.setPlanClosed(token, closed), this.impactHolds(expectedImpact || undefined, token.planId));
 		if (receipt.value.revision !== token.revision) this.cancelLinkedWork(token.planId);
 		return receipt;
 	}
 	/** All selected closures publish together; stale Plan/Work snapshots or changed disclosure save nothing. */
 	async closeLinked(token: PlanToken, selected: readonly WorkToken[], closePlan: boolean, expectedImpact: string) {
-		const receipt = await this.guard(() => {
-			if (expectedImpact !== planImpact(this.inspect()!, token.planId)) throw new Error("Linked Work changed during confirmation; review a fresh close choice.");
-		}, (store) => store.closeLinked(token, selected, closePlan));
+		const receipt = await this.guard(() => {}, (store) => store.closeLinked(token, selected, closePlan), this.impactHolds(expectedImpact, token.planId));
 		for (const work of selected) this.cancel(work.workId);
 		if (receipt.value.revision !== token.revision) this.cancelLinkedWork(token.planId);
 		return receipt;
@@ -109,7 +129,7 @@ export class WorkspaceRuntime {
 	/** Saved by the route request itself, so it stays bound to that request's captured authority. */
 	async draftRoute(binding: RequestBinding, controller: AbortController, draft: Parameters<WorkspaceStore["draftRoute"]>[1]) {
 		if (binding.owner.kind !== "work") throw new Error("A learning route belongs to a Work.");
-		const workId = binding.owner.workId; return this.guard(() => this.validate(binding, controller), (store) => store.draftRoute(workId, draft));
+		const workId = binding.owner.workId; return this.bound(binding, controller, false, (store) => store.draftRoute(workId, draft));
 	}
 	async settleRoute(token: WorkToken, decision: Parameters<WorkspaceStore["settleRoute"]>[1]) {
 		const receipt = await this.guard(() => { if (!this.idle(token.workId)) throw new Error("Finish or stop the model before changing the learning route."); }, (store) => store.settleRoute(token, decision));
@@ -129,5 +149,6 @@ export class WorkspaceRuntime {
 	}
 }
 export function workspaceRuntime(root: string, sessionId: string, active: () => boolean, generation: () => number, global?: GlobalWorkspaceLocation, directory?: ProjectDirectory) { return new WorkspaceRuntime(root, sessionId, active, generation, global, directory); }
-export const planImpact = (state: Workspace, planId: string) => JSON.stringify(Object.values(state.works).filter((work) => work.planId === planId).map(({ id, title, status }) => ({ id, title, status })).sort((a, b) => a.id.localeCompare(b.id)));
+const impactOf = (works: readonly Pick<WorkRecord, "id" | "title" | "status">[]) => JSON.stringify(works.map(({ id, title, status }) => ({ id, title, status })).sort((a, b) => a.id.localeCompare(b.id)));
+export const planImpact = (state: Workspace, planId: string) => impactOf(Object.values(state.works).filter((work) => work.planId === planId));
 export { eligibility };

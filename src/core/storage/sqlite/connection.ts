@@ -106,8 +106,14 @@ export class WorkspaceCommitUnknown extends Error {
 export class WorkspaceSqliteWriter extends WorkspaceSqliteReader {
 	private readonly guard: () => void;
 	private readonly afterCommit?: () => void;
-	constructor(db: DatabaseSync, file: string, paths: string[], identities: string[], fileIdentity: string, guard: () => void, afterCommit?: () => void) {
-		super(db, file, paths, identities, fileIdentity); this.guard = guard; this.afterCommit = afterCommit;
+	private readonly authority?: (db: DatabaseSync) => void;
+	/**
+	 * `guard` is the caller's cheap live check (session, cancellation, storage), run at every step.
+	 * `authority` checks database-held authority once per write, inside `BEGIN IMMEDIATE`:
+	 * no other connection can commit until this one does, so it still holds at `COMMIT`.
+	 */
+	constructor(db: DatabaseSync, file: string, paths: string[], identities: string[], fileIdentity: string, guard: () => void, afterCommit?: () => void, authority?: (db: DatabaseSync) => void) {
+		super(db, file, paths, identities, fileIdentity); this.guard = guard; this.afterCommit = afterCommit; this.authority = authority;
 	}
 	read<T>(query: (db: DatabaseSync) => T): T {
 		this.guard(); this.db.exec("PRAGMA query_only = ON");
@@ -118,6 +124,7 @@ export class WorkspaceSqliteWriter extends WorkspaceSqliteReader {
 		this.guard(); this.check(); this.db.exec("BEGIN IMMEDIATE");
 		let value: T;
 		try {
+			this.authority?.(this.db);
 			value = change(this.db);
 			if (value && typeof (value as { then?: unknown }).then === "function") throw new Error("A workspace transaction callback must be synchronous.");
 			if (!this.db.isTransaction) throw new WorkspaceCommitUnknown(new Error("The transaction callback ended the transaction."));
@@ -164,7 +171,7 @@ export function openWorkspaceReader(root: string): WorkspaceSqliteReader | undef
 }
 
 /** Open or create only after the caller has bound its store and created the private directories. */
-export function openWorkspaceWriter(root: string, guard: () => void, afterCommit?: () => void): WorkspaceSqliteWriter {
+export function openWorkspaceWriter(root: string, guard: () => void, afterCommit?: () => void, authority?: (db: DatabaseSync) => void): WorkspaceSqliteWriter {
 	guard();
 	const canonical = realpathSync(root), paths = [canonical, join(canonical, ".pi"), join(canonical, ".pi", "pi-pair")];
 	const identities = directories(paths); if (!identities) throw new Error("Workspace storage directory is missing; acquire the workspace store first.");
@@ -186,7 +193,7 @@ export function openWorkspaceWriter(root: string, guard: () => void, afterCommit
 	try {
 		guard(); sidecars(file);
 		db = new Database(file, { timeout: BUSY_TIMEOUT_MS });
-		const writer = new WorkspaceSqliteWriter(db, file, paths, identities, identity(opened), guard, afterCommit);
+		const writer = new WorkspaceSqliteWriter(db, file, paths, identities, identity(opened), guard, afterCommit, authority);
 		writer.read(() => undefined);
 		guard(); initializeWorkspaceSchema(db, () => { guard(); writer.assertCurrent(); });
 		writer.read(assertWorkspaceSchema);

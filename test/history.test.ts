@@ -82,6 +82,20 @@ test("captured Work stores delivered dialogue, not operational output or reasoni
 	assert.doesNotMatch(JSON.stringify(history), /PRIVATE REASONING|RAW OUTPUT/);
 });
 
+test("messages saved behind Pi's loop keep event order, their own request and report failures", async (t) => {
+	const { cwd, shell, run, subject, storage } = await fixture(t), problems: unknown[] = [];
+	shell.problem = (error) => problems.push(error);
+	const reply = (text: string, timestamp: number): Message => ({ role: "assistant", content: [{ type: "text", text }], api: "openai-completions", provider: "fixture", model: "fixture", stopReason: "stop", timestamp, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
+	shell.behind(() => shell.captureMessage(cwd, { role: "user", content: "First", timestamp: 1 }, run));
+	shell.runs.serving = undefined; // Pi moved on before the save ran; the captured request still owns the message.
+	shell.behind(async () => { throw new Error("save failed"); });
+	shell.behind(() => shell.captureMessage(cwd, reply("Second", 2), run));
+	assert.equal(storage.inspect()!.works[subject.id].history.length, 0, "Pi's handler returns before the save");
+	await shell.caughtUp();
+	assert.deepEqual(storage.inspect()!.works[subject.id].history.map((item) => item.text), ["First", "Second"]);
+	assert.match(String(problems[0]), /save failed/);
+});
+
 for (const invalidate of ["stop", "session", "delete"] as const) test(`pending history cannot survive ${invalidate}`, async (t) => {
 	const { cwd, shell, run, subject, storage } = await fixture(t);
 	const saved = shell.remember(cwd, run, { id: "late", kind: "message", who: "Model", text: "Must not be saved" });

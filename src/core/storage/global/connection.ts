@@ -62,7 +62,7 @@ export function openGlobalWorkspaceReader(agentDirectory: string): WorkspaceSqli
 }
 
 /** The caller must already have established its guard and created the private directory. */
-export function openGlobalWorkspaceWriter(agentDirectory: string, guard: () => void, afterCommit?: () => void): WorkspaceSqliteWriter {
+export function openGlobalWorkspaceWriter(agentDirectory: string, guard: () => void, afterCommit?: () => void, authority?: (db: DatabaseSync) => void): WorkspaceSqliteWriter {
 	guard();
 	const target = locations(agentDirectory); if (!target) throw new Error("Global workspace directory is missing; initialize the workspace store first.");
 	const Database = driver(); let opened = regular(target.file);
@@ -81,7 +81,7 @@ export function openGlobalWorkspaceWriter(agentDirectory: string, guard: () => v
 	let db: DatabaseSync | undefined;
 	try {
 		guard(); sidecars(target.file); db = new Database(target.file, { timeout: BUSY_TIMEOUT_MS });
-		const writer = new WorkspaceSqliteWriter(db, target.file, target.paths, target.identities, identity(opened), guard, afterCommit);
+		const writer = new WorkspaceSqliteWriter(db, target.file, target.paths, target.identities, identity(opened), guard, afterCommit, authority);
 		writer.read(() => undefined);
 		initializeGlobalWorkspaceSchema(db, () => { guard(); writer.assertCurrent(); });
 		writer.read(assertGlobalWorkspaceSchema); return writer;
