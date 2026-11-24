@@ -56,20 +56,19 @@ test("initial outline needs an explicit persisted boundary before approval or an
 	assert.equal(reload().tasks[0].questions[0].answer, "A", "saved task answers unlock after the ready boundary");
 });
 
-test("a scoped task updates its static readiness after a successful save while shared activity owns loading", async (t) => {
+test("a scoped task stays Drafting until settlement, then shows its saved review state", async (t) => {
 	const shell = new Shell({} as ExtensionAPI); t.after(() => shell.dispose()); const f = fixture(t); f.store.acquire();
 	const plan = (await f.store.createPlan({ title: "Flow", goal: "Build it", tasks: outline().tasks })).value;
 	shell.subject = plan.id; shell.active = shell.on = true;
 	const run = await shell.newRun(f.root, "Refine it", { key: "task:1", label: "First", place: "task" }, "plan", { subject: plan.id, task: "1", step: "discuss" });
 	shell.runs.serve(shell.runs.deliver({ id: run.id, text: run.text }));
-	const c = { shell, ctx: { cwd: f.root }, s: { place: "task", frame: 0, unread: new Set<string>() } } as unknown as Ctx;
-	const task = writeTask(outline(), "1", { text: "A saved task" }).tasks[0];
-	assert.equal(taskStatus(c, task).glyph, "○"); assert.equal(taskStatus(c, task).word, "working");
-	run.planWritten.add("1"); assert.match(taskStatus(c, task).word, /ready to discuss/);
-	assert.ok(!WAVE.includes(taskStatus(c, task).glyph));
-	run.planWritten.delete("1"); assert.equal(taskStatus(c, task).word, "working", "another write updates status without another loader");
-	run.close(); assert.match(taskStatus(c, task).word, /ready to discuss/);
-	assert.equal(taskStatus(c, outline().tasks[1]).word, "waiting for draft", "interruption cannot leave an endless loader");
+	const c = { shell, ctx: { cwd: f.root }, s: { place: "task", task: "1", frame: 0, unread: new Set<string>() } } as unknown as Ctx;
+	const task = writeTask(outline(), "1", { text: "A saved task", brief: "Check the outcome." }).tasks[0];
+	assert.equal(taskStatus(c, task).word, "Drafting…");
+	run.planWritten.add("1"); assert.equal(taskStatus(c, task).word, "Drafting…", "a successful save does not claim the request is finished");
+	run.planWritten.delete("1"); assert.equal(taskStatus(c, task).word, "Drafting…");
+	run.close(); assert.equal(taskStatus(c, task).word, "Ready to accept");
+	assert.equal(taskStatus(c, outline().tasks[1]).word, "Not drafted", "settlement cannot leave an endless loader");
 });
 
 test("partial outline cards are browse-only across an interruption, and explicit completion restores drafting controls", async (t) => {

@@ -115,6 +115,43 @@ test("used Plan task revisions preserve shared identities, answers, accepted his
 	assert.deepEqual(store.inspect()!.works, works); assert.deepEqual(store.inspect()!.works[first.id].completedTasks, ["2"]);
 });
 
+test("editing and submitting shared Plan answers preserves each Work's own completion", async (t) => {
+	const { store } = fixture(t); store.acquire(); const { plan, first } = await linked(store);
+	await store.setWorkTaskDone(workToken(first), "1", true);
+	const works = structuredClone(store.inspect()!.works);
+	const changed = (await store.answerPlanQuestions(planToken(store.inspect()!.plans[plan.id]), "1", { Q1: "changed decision" })).value;
+	assert.equal(approved(changed.tasks[0]), false); assert.deepEqual(changed.tasks[0].pendingAnswers, { Q1: "saved" });
+	assert.deepEqual(store.inspect()!.works, works);
+	const submitted = (await store.submitPlanAnswers(planToken(changed), "1", { Q1: "changed decision" })).value;
+	assert.equal(submitted.tasks[0].pendingAnswers, undefined); assert.equal(approved(submitted.tasks[0]), false);
+	assert.deepEqual(store.inspect()!.works, works); assert.deepEqual(works[first.id].completedTasks, ["1"]);
+});
+
+test("pending Plan answers round-trip and definition edits cannot discard or invent submission state", async (t) => {
+	const { root, store } = fixture(t); store.acquire();
+	let plan = (await store.createPlan({ title: "Answers", goal: "Keep the user's picks", tasks: [task(), task("2")] })).value;
+	const sibling = structuredClone(plan.tasks[1]);
+	plan = (await store.answerPlanQuestions(planToken(plan), "1", { Q1: "changed" })).value;
+	assert.deepEqual(new WorkspaceStore(root).inspect()!.plans[plan.id].tasks[0].pendingAnswers, { Q1: "saved" });
+	assert.equal(approved(plan.tasks[0]), false); assert.deepEqual(plan.tasks[1], sibling);
+	const without = structuredClone(plan.tasks); delete without[0].pendingAnswers;
+	await assert.rejects(store.editPlan(planToken(plan), { tasks: without }), /submission state/);
+	await assert.rejects(store.editPlan(planToken(plan), { tasks: [...plan.tasks, { ...task("3"), pendingAnswers: { Q1: null } }] }), /submission state/);
+	await assert.rejects(store.editPlan(planToken(plan), { tasks: [{ ...plan.tasks[0], approved: taskHash(plan.tasks[0]) }, plan.tasks[1]] }), /submission state/);
+	const captured = planToken(plan);
+	plan = (await store.answerPlanQuestions(captured, "1", { Q1: "newer" })).value;
+	await assert.rejects(store.submitPlanAnswers(captured, "1", { Q1: "changed" }), StaleWorkspaceWrite);
+	assert.deepEqual(store.inspect()!.plans[plan.id].tasks[0].pendingAnswers, { Q1: "saved" });
+	plan = (await store.submitPlanAnswers(planToken(plan), "1", { Q1: "newer" })).value;
+	assert.equal(plan.tasks[0].pendingAnswers, undefined); assert.equal(approved(plan.tasks[0]), false);
+	assert.deepEqual(plan.tasks[1], sibling);
+	const invalid: Record<string, string | null>[] = [{ Q9: null }, { Q1: "newer" }];
+	for (const pendingAnswers of invalid) {
+		const bad = structuredClone(store.inspect()!); bad.plans[plan.id].tasks[0].pendingAnswers = pendingAnswers;
+		assert.throws(() => checkWorkspace(bad), /submission state/);
+	}
+});
+
 test("reordering first, middle and last tasks changes only saved sequence in unused and shared Plans", async (t) => {
 	const { store } = fixture(t); store.acquire();
 	let plan = (await store.createPlan({ title: "Sequence", goal: "Keep identity", tasks: [task("1"), task("2"), task("3")] })).value;

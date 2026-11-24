@@ -17,62 +17,74 @@ async function preview(t: TestContext) {
 	return { h, plan };
 }
 
-test("Plan preview shows saved questions, choices and Answer without claiming or changing anything", async (t) => {
+test("Plan preview shows inline questions and choices without claiming or changing anything", async (t) => {
 	const { h } = await preview(t), session = h.session, overlay = h.pair, before = h.snapshot();
 	h.state.editorText = "Unsent draft";
 	for (const width of [90, 130, 200]) {
-		assert.match(h.text(width), /Start discussing Plan task 1/); assert.match(h.text(width), /Question Q1/);
-		assert.match(h.text(width), /Which details should be emphasized/);
-		assert.doesNotMatch(h.text(width), /Not answered|All metadata visible by default|Questions & answers/);
-		assert.match(h.text(width), /Answer question/);
+		assert.match(h.text(width), /Send to Plan/); assert.match(h.text(width), /Questions/);
+		assert.match(h.text(width), /Which details/);
+		assert.match(h.text(width), /All metadata/);
+		assert.match(h.text(width), /0 of 1 answered/);
 	}
 	assert.equal(h.session, session); assert.equal(h.pair, overlay); assert.equal(owner(h), h.workId);
 	assert.equal(h.state.editorText, "Unsent draft"); assert.equal(h.state.contracts.length, 0);
 	assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 });
 
-for (const trigger of ["button", "keyboard"] as const) test(`preview Answer via ${trigger} opens saved questions without a session choice`,  async (t) => {
+for (const trigger of ["button", "keyboard"] as const) test(`preview Questions via ${trigger} stays inline without a session choice`, async (t) => {
 	const { h } = await preview(t), session = h.session, before = h.snapshot();
-	if (trigger === "button") await h.pick("Answer question"); else { h.key("?"); await h.turn(); }
+	if (trigger === "button") await h.pick("Questions"); else { h.key("?"); await h.turn(); }
 	assert.doesNotMatch(h.text(), /Which Pi session/); assert.match(h.text(), /Which details should be emphasized/);
 	assert.equal(h.session, session); assert.equal(owner(h), h.workId);
-	assert.equal(h.state.contracts.length, 0); await h.pick("Cancel", true);
-	assert.match(h.text(), /Start discussing Plan task 1/); assert.match(h.text(), /Answer question/);
-	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+	assert.equal(h.state.contracts.length, 0);
+	assert.match(h.text(), /Send to Plan/); assert.match(h.text(), /0 of 1 answered/);
+	assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 });
 
 for (const choice of ["Keep current session", "Start new session"] as const) test(`preview Submit answers resumes the captured task after ${choice}`,  async (t) => {
 	const { h, plan } = await preview(t), session = h.session, original = h.plan(), work = h.record();
-	await h.pick("Answer question");
 	assert.doesNotMatch(h.text(), /Which Pi session/);
-	await until(() => /○ Q\d/.test(h.text()), "saved question dialog");
+	await until(() => /○ Q\d/.test(h.text()), "inline saved questions");
 	assert.equal(h.session, session); assert.equal(owner(h), h.workId);
 	assert.match(h.text(), /Which details should be emphasized/); assert.equal(h.state.contracts.length, 0);
 	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, undefined);
-	await h.pick("A concise summary with optional details", true);
+	await h.pick("A concise summary", true);
 	await until(() => h.text().includes("1 answer not submitted yet"), "saved, unsubmitted answer"); assert.equal(h.state.contracts.length, 0);
 	assert.equal(h.session, session); assert.equal(owner(h), h.workId);
 	const saved = h.snapshot();
 	await h.pick("Submit answers", true);
 	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0);
 	assert.deepEqual(h.snapshot(), saved); assert.equal(owner(h), h.workId);
+	assert.deepEqual(h.snapshot().plans[plan.id].tasks[0].pendingAnswers, { Q1: null });
 	await h.pick("Cancel"); assert.match(h.text(), /1 answer not submitted yet/);
-	await h.pick("Review answers"); await h.pick("Submit answers", true); await h.pick(choice);
+	await h.pick("Submit answers", true); await h.pick(choice);
 	await until(() => h.state.contracts.length === 1 && !h.session.isStreaming, "task answer followup"); await h.turn();
 	assert.equal(h.session === session, choice === "Keep current session"); assert.equal(owner(h), plan.id);
 	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, "A concise summary with optional details");
+	assert.equal(h.snapshot().plans[plan.id].tasks[0].pendingAnswers, undefined);
 	assert.match(h.state.contracts[0], /Answered 1 question/); assert.match(h.state.contracts[0], /task 1/i);
 	assert.deepEqual(h.snapshot().plans[plan.id].tasks[1], plan.tasks[1]);
 	assert.deepEqual(h.plan(), original); assert.deepEqual(h.record(), work); assert.deepEqual(h.errors, []);
 });
 
-test("closed Plan preview still shows choices but cannot open Answer through its button or hotkey", async (t) => {
+test("a saved answer changed during the session choice refuses the stale Submit without losing pending state", async (t) => {
+	const { h, plan } = await preview(t);
+	await h.pick("A concise summary", true);
+	await h.pick("Submit answers", true); assert.match(h.text(), /Which Pi session/);
+	await h.edit((storage) => storage.answerPlanQuestions(planToken(storage.inspect()!.plans[plan.id]), "1", { Q1: "All metadata visible by default" }));
+	await h.pick("Keep current session");
+	assert.equal(h.state.contracts.length, 0); assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, "All metadata visible by default");
+	assert.deepEqual(h.snapshot().plans[plan.id].tasks[0].pendingAnswers, { Q1: null }); assert.deepEqual(h.errors, []);
+});
+
+test("finished Plan preview keeps questions read-only without a session choice", async (t) => {
 	const { h, plan } = await preview(t);
 	await h.edit((storage) => storage.setPlanClosed({ planId: plan.id, revision: plan.revision }, true));
-	assert.match(h.text(), /Pi \(closed Plan\)/);
-	assert.match(h.text(), /Question Q1/); assert.match(h.text(), /Which details should be emphasized/);
-	assert.doesNotMatch(h.text(), /Answer question/); h.key("?"); await h.turn();
-	assert.doesNotMatch(h.text(), /Which Pi session|Question 1 of/);
+	assert.match(h.text(), /Pi \(finished Plan\)/);
+	assert.match(h.text(), /Questions/); assert.match(h.text(), /Which details should be emphasized/);
+	h.key("?"); await h.turn();
+	assert.doesNotMatch(h.text(), /Which Pi session|Submit answers/);
+	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, undefined);
 	assert.equal(owner(h), h.workId); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -87,15 +99,15 @@ test("saved unused Plan overview opens its own file and closes, reopens and dele
 	const { h, plan } = await readyPreview(t, true), session = h.session, original = h.plan(), work = h.record();
 	h.state.editorText = "Unsent Work draft";
 	assert.match(rightChat(h), /Preview · current item unchanged/); assert.match(h.text(), /Saved passive Plan/);
-	assert.match(h.nativeDock(), /Start discussing Plan/);
+	assert.match(h.nativeDock(), /Send to Plan · Saved passive Plan/);
 	await h.pick("View plan file");
 	assert.match(h.text(), /Plan file · Saved passive Plan/);
 	assert.match(h.text(), new RegExp(`${plan.id}\\.md`));
 	assert.match(h.text(), /Only displayed actions target this Plan/); h.key(KEY.esc);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(h.state.editorText, "Unsent Work draft");
 	h.key("m"); assert.match(h.text(), /▏ Finish\s+Delete…\s+Cancel/); h.key(KEY.enter); await h.turn();
-	assert.equal(h.snapshot().plans[plan.id].closed, true); assert.match(h.text(), /Preview/); assert.match(h.text(), /Plan closed/);
-	assert.match(h.nativeDock(), /Start discussing Pi \(closed Plan\)/);
+	assert.equal(h.snapshot().plans[plan.id].closed, true); assert.match(h.text(), /Preview/); assert.match(h.text(), /Plan finished/);
+	assert.match(h.nativeDock(), /Send to Pi \(finished Plan\)/);
 	assert.doesNotMatch(h.text(), /Pair can add and reword tasks/);
 	h.key("m"); await h.pick("▏ Reopen"); assert.equal(h.snapshot().plans[plan.id].closed, false);
 	h.key("m"); await h.pick("Delete…"); assert.match(h.text(), /Delete Saved passive Plan/);
@@ -124,14 +136,14 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	await h.command(`/pair:start ${h.planId}`);
 	assert.match(rightChat(h), /Preview · current item unchanged/); assert.match(rightChat(h), /Plan in use/);
 	assert.match(rightChat(h), /Task revisions and draft additions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
-	assert.match(h.nativeDock(), /Start discussing Plan/);
+	assert.match(h.nativeDock(), /Send to Plan/);
 	assert.match(h.text(), /Start work/);
 	h.key("m"); await h.pick("Delete…");
 	assert.match(h.text(), /Works are linked/); assert.match(h.text(), /Delivery A/); assert.doesNotMatch(h.text(), /Detach|canonical/); h.key(KEY.esc);
 	assert.ok(h.snapshot().plans[h.planId]); assert.equal(owner(h), h.workId);
 	h.key("m"); h.key(KEY.enter); await h.turn();
-	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(h.text(), /Plan closed/);
-	assert.match(rightChat(h), /Plan in use/); assert.match(h.nativeDock(), /Start discussing Pi \(closed Plan\)/);
+	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(h.text(), /Plan finished/);
+	assert.match(rightChat(h), /Plan in use/); assert.match(h.nativeDock(), /Send to Pi \(finished Plan\)/);
 	h.key("m"); await h.pick("▏ Reopen"); assert.equal(h.snapshot().plans[h.planId].closed, false);
 	const sending = h.session.prompt("Discuss the linked Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit used-Plan session choice");
@@ -142,7 +154,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("Plan Finish names linked Works without internal status or ids, and deletion refuses remaining links", async (t) => {
+test("Plan Manage shares lifecycle controls, preserves linked Works and refuses their deletion", async (t) => {
 	const h = await harness(t), session = h.session, original = h.record(), contracts = h.state.contracts.length;
 	const [other, finished] = await h.edit(async (storage) => {
 		const a = (await storage.createWork({ title: "Other open sibling", plan: planToken(storage.inspect()!.plans[h.planId]) })).value;
@@ -154,10 +166,8 @@ test("Plan Finish names linked Works without internal status or ids, and deletio
 	h.key("m");
 	const dialogText = () => h.text(180).split("\n").map((line) => line.split("│")[1]?.trim()).filter(Boolean).join(" ");
 	const impact = dialogText();
-	for (const [id, name] of [[h.workId, "Delivery A"], [other, "Other open sibling"], [finished, "Finished sibling"]]) {
-		assert.match(impact, new RegExp(name)); assert.ok(!impact.includes(id));
-	}
-	assert.match(impact, /Finish the Plan/); assert.match(impact, /keeps its completed tasks and learning evidence and can carry on/);
+	assert.match(impact, /Flow/); assert.match(impact, /Finish/); assert.match(impact, /Delete…/);
+	for (const id of [h.workId, other, finished]) assert.ok(!impact.includes(id));
 	assert.doesNotMatch(impact, /canonical|open · active|captured|Tasks needing|Close Plan/);
 	h.key(KEY.enter); await h.turn();
 	assert.equal(h.plan().closed, true); assert.deepEqual(h.record(), original); assert.equal(owner(h), h.workId);
@@ -198,7 +208,7 @@ test("an active used Plan invites shared revision, while a closed Plan does not 
 	assert.match(rightChat(h), /Task revisions and draft additions are shared immediately/); assert.match(rightChat(h), /new tasks need Accept/); assert.match(rightChat(h), /Plan-level reorder keeps task IDs/);
 	const plan = h.snapshot().plans[h.planId];
 	await h.edit((storage) => storage.setPlanClosed(planToken(plan), true));
-	assert.match(h.text(), /Plan closed/); assert.match(rightChat(h), /Plan in use/);
+	assert.match(h.text(), /Plan finished/); assert.match(rightChat(h), /Plan in use/);
 	assert.match(rightChat(h), /Prompts open Pi, not Plan drafting/); assert.match(rightChat(h), /before editing; New task can reopen only this Plan/);
 	assert.doesNotMatch(h.text(), /Edit plan/);
 	assert.equal(owner(h), h.planId); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -208,7 +218,7 @@ for (const closed of [false, true]) test(`preview prompt on ${closed ? "closed" 
 	const { h, plan } = await readyPreview(t), session = h.session;
 	if (closed) await h.edit((storage) => storage.setPlanClosed({ planId: plan.id, revision: plan.revision }, true));
 	const current = h.snapshot();
-	assert.match(h.text(), /Preview/); assert.match(h.nativeDock(), closed ? /Start discussing Pi \(closed Plan\)/ : /Start discussing Plan/);
+	assert.match(h.text(), /Preview/); assert.match(h.nativeDock(), closed ? /Send to Pi \(finished Plan\)/ : /Send to Plan/);
 	const sending = h.session.prompt("Discuss the displayed Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit preview session choice");
 	assert.match(h.text(), /Start Saved passive Plan here/);

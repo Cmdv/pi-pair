@@ -36,7 +36,7 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 }
 /** The chosen item's identity is separate from the stable, nameless tabs. */
 function itemTitle(c: Ctx): string {
-	const item = subjectOf(c); if (!item || !showsItem(c)) return c.s.place === "talk" ? "π" : "";
+	const item = subjectOf(c); if (!item || !showsItem(c)) return c.s.place === "talk" ? "Pi chat" : "";
 	const detail = item.kind === "plan" ? `Plan · ${item.acceptedTotal ?? 0} of ${item.taskTotal ?? 0} tasks accepted · ${item.linkedCount ?? 0} Works · made ${item.created.slice(0, 10)}`
 		: `${item.learning ? "Learning" : "Build"} Work · ${item.planTitle ? `from Plan ${item.planTitle}` : "no plan"} · updated ${item.changed.slice(0, 16).replace("T", " ")}`;
 	return `${safeText(item.title)}  ${safeText(detail)}`;
@@ -112,7 +112,9 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const contextW = Math.max(1, available);
 	// The last part is where you are, so it stands out.
 	const context = p.bold(p.fg("pageHeading", s.note ?? itemTitle(pc)));
-	const third = `  ${fitTo(context, contextW)}  `;
+	const details = s.place === "talk" ? `${s.piDetails ? "Hide" : "Show"} details (s)` : "";
+	if (details) rects.push({ id: "pi-details", x: w - W(details) - 2, y: 2, w: W(details), h: 1, region: "place", key: "s", act: () => nav.toggle("pi-details") });
+	const third = details ? spread(`  ${p.bold(p.fg("pageHeading", "Pi chat"))} · Esc back · Ctrl+Alt+/ Pi`, `${p.fg("key", details)}  `, w) : `  ${fitTo(context, contextW)}  `;
 	const head = [p.band(spread(`  ${p.grad(LOGO[0], "accent", "success")}`, `${tabs}  `, w), w, "customMessageBg", "selectedBg"),
 		p.band(spread(logo, `${cue ? `${p.notice(cue, true)}  ` : ""}${tools}  `, w), w, "customMessageBg", "selectedBg")];
 	// Work's card panel beside its conversation takes the arrows while the user is in it.
@@ -266,8 +268,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	let out = [...head, ...(showBreadcrumb ? [fitTo(third, w)] : []), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => p.band(` ${fitTo(line, fixedW)} `, w, "customMessageBg", "selectedBg"))];
 	if (native && s.place === "talk") out = height(native.slice(0, h - footerH), h - footerH);
 	const filter = filterOf(s), keys: [string, string][] = s.modal?.kind === "review" ? [["↑↓", "file / scroll"], ["[ ]", "comparison"], ["enter", "open diff"], ["m", "Mark reviewed"], ...(s.modal.handbacks ? [["←→", "older / newer"], ["h", "handbacks"]] as [string, string][] : []), ["tab", "details"], ["esc", "back"]] : s.modal?.kind === "options" ? [["↑↓", "row"], ["tab", "next control"], ["enter / space", "open or choose"], ["1–4", "section"], ["esc", "close"]] : s.modal?.kind === "work-setup" ? [["↑↓", "row / text edge"], ["←→", "choice / edit"], ["⇥", "next control"], ["⇧⏎", "new line"], ["⏎", "select"], ["esc", "cancel setup"]] : s.modal?.kind === "form" ? [["↑↓", "move at text edges"], ["⇥", "next field"], ["⏎", "next, or create"], ["⇧⏎", "new line"], ["esc", "cancel"]]
-		: dropdown ? [["↑↓", "option"], ["⏎ / space", "select"], ["tab", "next field"], ["esc", "cancel"]] : isListModal(s.modal) ? [["↑↓", "row"], ["PgUp / PgDn", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal?.kind === "choice" && s.modal.reading ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["←→", "action"], ["⏎", "select"], ["esc", "close"]] : s.modal ? [["↑↓", "row"], ["←→", "choice"], ["PgUp / PgDn", "page"], ["⏎", "select"], ["esc", "close"]]
-		: filter.typing ? [["type", "to filter"], ["⏎", "keep it"], ["esc", "clear"]] : s.place === "talk" && s.nativeChat ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["Ctrl+O", "tools"], ["wheel", "native scroll"], ["esc", "back"]] : chatPage(pc) || s.chatFocus ? [["↑↓", "message"], ["PgUp / PgDn", "page"], ["wheel", "scroll chat"], ...(s.chatFocus === "side" ? [["←", "back to controls"] as [string, string]] : []), ["click", "open/expand"], ["esc", "back"], ["?", "waiting questions"]] : [["←↑↓→", "move"], ["⏎", "open"], ["⇥", "expand"], ["esc", "back"], ...(listy(pc) ? [["f", "filter"] as [string, string]] : []), ["?", "waiting questions"]];
+		: s.modal?.kind === "plan-brief" ? [["←→", "Brief / Research"], ["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["⏎ / esc", "close"]] : dropdown ? [["↑↓", "option"], ["⏎ / space", "select"], ["tab", "next field"], ["esc", "cancel"]] : isListModal(s.modal) ? [["↑↓", "row"], ["PgUp / PgDn", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal?.kind === "choice" && s.modal.reading ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["←→", "action"], ["⏎", "select"], ["esc", "close"]] : s.modal ? [["↑↓", "row"], ["←→", "choice"], ["PgUp / PgDn", "page"], ["⏎", "select"], ["esc", "close"]]
+		: filter.typing ? [["type", "to filter"], ["⏎", "keep it"], ["esc", "clear"]] : s.place === "talk" && s.nativeChat ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["s", s.piDetails ? "Hide details" : "Show details"], ["wheel", "native scroll"], ["esc", "back"]] : chatPage(pc) || s.chatFocus ? [["↑↓", "message"], ["PgUp / PgDn", "page"], ["wheel", "scroll chat"], ...(s.chatFocus === "side" ? [["←", "back to controls"] as [string, string]] : []), ["click", "open/expand"], ["esc", "back"], ["?", "waiting questions"]] : [["←↑↓→", "move"], ["⏎", "open"], ["⇥", "expand"], ["esc", "back"], ...(listy(pc) ? [["f", "filter"] as [string, string]] : []), ["?", "waiting questions"]];
 	if (!s.modal && !filter.typing && listy(pc) && navRects.some((r) => r.row)) keys.splice(0, 3, ["↑↓", "row"], ["←→", "choice"], ["⏎", "select / open"]);
 	if (!s.modal && !filter.typing && !s.chatFocus && navRects.some((r) => r.id === s.sel[s.place] && r.reading)) keys.splice(0, 3, ["↑↓", "scroll description"], ["←→", "move"], ["⇥", "next control"]);
 	const activityError = !s.modal && navRects.some((rect) => rect.id === "activity:error");
@@ -276,7 +278,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	if (!s.modal && s.place === "task") {
 		if (navRects.some((r) => r.id === "activity:details")) keys.push(["d", "Details"]);
 		if (navRects.some((r) => r.id === "activity:retry")) keys.push(["t", "Try again"]);
-		if (navRects.some((r) => r.id === "reference:Implementation brief" && r.key)) keys.push(["e", "Implementation brief"]);
+		if (navRects.some((r) => r.id === "task-brief:View brief")) keys.push(["v", "View brief"]);
+		keys.push(["a", "Accept or explain why unavailable"]);
 	}
 	if (s.modal?.kind !== "keys") s.legend = keys;
 	if (s.modal) {
@@ -295,12 +298,12 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const bounds = anchor && dropdown && dropdownBounds(anchor, [...(dropdown.choices?.map((choice) => choice.label) ?? []), ...dropdown.options.map(([label]) => label)], w, h, headerH, footerH);
 		const modalH = bounds ? bounds.h : bodyH; // Header and footer stay outside every menu/dialog.
 		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "options" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
-		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" ? s.modal.tab : undefined;
+		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" || s.modal.kind === "plan-brief" ? s.modal.tab : undefined;
 		const state = { top: s.scroll.modal ?? 0, end: 0, rows: 0, choice: s.scroll.modalChoice, tab: s.scroll.modalTab };
 		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab,
 			target: s.modal.kind === "form" && selected < 2 ? `field:${selected}` : `opt:${s.modal.kind === "form" ? selected - 2 : s.modalSel}`,
 			reveal: s.reveal, caret: s.reveal && (s.modal.kind === "form" || s.modal.kind === "work-setup" || s.modal.kind === "ask" && !!s.modal.input),
-			bar: scrollbar(c, actual.error ? "error" : "modal"), redraw: c.redraw, activity: s.userScroll });
+			bar: scrollbar(c, actual.error ? "error" : "modal"), redraw: c.redraw, activity: s.userScroll, progress: s.modal.kind === "plan-brief" });
 		s.scroll.modal = state.top; s.scroll["modal:end"] = state.end; s.scroll["modal:rows"] = state.rows;
 		s.scroll.modalChoice = selected;
 		if (tab === undefined) delete s.scroll.modalTab; else s.scroll.modalTab = tab;

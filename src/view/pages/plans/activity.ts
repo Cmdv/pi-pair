@@ -10,14 +10,14 @@ import { fitTo, safeText, SPIN, W } from "../../theme/paint.ts";
 export function taskActivityStrip(c: Ctx, nav: Nav, sheet: Sheet, task: Task) {
 	const { p, shell, ctx, s } = c, plan = planOf(c), owner = subjectOf(c)!, generation = shell.generation;
 	const a = planActivity(c), failed = !!a.error, drafted = !!task.text.trim(), running = a.running;
-	const canRetry = failed && owner.open && initialOutlineReady(plan) && ctx.isIdle() && !shell.runs.serving?.open && !shell.runs.pending.some((run) => run.open);
+	const canRetry = failed && owner.open && ctx.isIdle() && !shell.runs.serving?.open && !shell.runs.pending.some((run) => run.open);
 	const retry = () => {
 		if (shell.generation !== generation || subjectOf(c)?.id !== owner.id || s.task !== task.id || planOf(c).revision !== plan.revision || !canRetry) throw new Error("The task changed. Review its current Activity before trying again.");
 		shell.requireIdle(ctx);
-		nav.retryPlanTask(task.id, plan.revision);
+		if (!initialOutlineReady(plan)) nav.retryOutline?.(); else nav.retryPlanTask(task.id, plan.revision);
 	};
 	const line = a.interrupted ? `! Interrupted · ${a.label}` : failed ? `! failed · ${a.label}` : running ? `${SPIN[s.frame % SPIN.length]} running` : drafted ? "✓ done" : "○ not drafted";
-	const detail = failed ? a.error! : running ?? a.steps.at(-1)?.text ?? (drafted ? "Task draft saved." : "No draft saved yet.");
+	const detail = failed ? "Saved drafts and recorded answers are kept." : running ?? a.steps.at(-1)?.text ?? (drafted ? "Task draft saved." : "No draft saved yet.");
 	const answers = task.questions.filter((q) => q.answer !== undefined).length;
 	const saved = `Saved: task name${drafted ? " and draft text" : ""}; ${answers} recorded answer${answers === 1 ? "" : "s"}.`;
 	const details = () => nav.modal({ kind: "choice", title: `Activity · Task ${task.id}`, reading: true,

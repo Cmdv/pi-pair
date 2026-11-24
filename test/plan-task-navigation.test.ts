@@ -19,12 +19,12 @@ for (const count of [1, 2]) test(`editable Plan with ${count} tasks uses native 
 	const h = await harness(t, { place: "plan", approved: [], seed: count === 2 }), id = count === 1 ? await oneTaskPlan(h) : h.planId;
 	if (count === 1) { await h.command(`/pair:start ${id}`); await h.pick("Edit plan"); assert.doesNotMatch(h.text(), /Which Pi session/); }
 	const before = structuredClone(loadPlan(h.cwd, id)); h.state.editorText = "Unsent native draft";
-	h.click("1  First"); footer(h); assert.match(h.nativeDock(), count === 1 ? /Start discussing Plan/ : /Send to First/);
+	h.click("1  First"); footer(h); assert.match(h.nativeDock(), /Send to Plan · Flow/);
 	h.key("i"); h.key(KEY.esc); assert.equal(h.state.editorText, "Unsent native draft");
 	assert.match(h.text(), /Flow\s+Plan/); assert.doesNotMatch(h.text(), / › /);
 	if (count === 2) {
-		h.click("2  Second"); footer(h); assert.match(h.nativeDock(), /Send to Second/);
-		h.key("["); h.key(KEY.up); footer(h); assert.match(h.nativeDock(), /Send to First/);
+		h.click("2  Second"); footer(h); assert.match(h.nativeDock(), /Send to Plan · Flow/);
+		h.key("["); h.key(KEY.up); footer(h); assert.match(h.nativeDock(), /Send to Plan · Flow/);
 	}
 	assert.deepEqual(loadPlan(h.cwd, id), before); assert.deepEqual(h.snapshot().works, {}); assert.equal(h.state.contracts.length, 0);
 	h.click("Back"); for (let i = 0; i < 2 && !/\[Home\]/.test(h.text().split("\n")[0]); i++) h.key(KEY.esc);

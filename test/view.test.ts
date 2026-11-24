@@ -143,9 +143,9 @@ test("focus reports follow composing, filters, modals and hidden Chat; sending n
 		h.key("i"); await navigation(false);
 	}
 	h.key(KEY.focus); await navigation(true);
-	h.key("b"); h.key("f"); await navigation(false); h.key("i");
+	h.key("h"); h.key("f"); await navigation(false); h.key("i");
 	assert.doesNotMatch(h.text(), /Esc Back/, "i remains literal filter input");
-	h.key(KEY.esc); await navigation(true);
+	h.key(KEY.esc); await navigation(true); h.key("p");
 	h.key("k"); await navigation(false); h.key(KEY.esc); await navigation(true);
 	h.key(KEY.toggle); await navigation(false); h.key(KEY.toggle); await navigation(true);
 	h.key(KEY.focus); await navigation(true);
@@ -434,14 +434,14 @@ test("one Answer walks a task's questions: each pick is kept at once and stays e
 	const h = await harness(t, { place: "plan", approved: [] });
 	const plan = h.plan(), asked = (q: string) => findTask(h.plan(), "1")!.questions.find((item) => item.q === q)!.answer;
 	await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { questions: [...plan.tasks[0].questions, { q: "Which colour?", options: ["Red", "Blue"] }, { q: "Which size?", options: ["Small", "Large"] }] }), plan.revision);
-	h.click("1  First"); assert.match(h.text(), /Question Q\d · 2 to answer/);
-	assert.match(h.text(), /Which colour\?/); assert.match(h.text(), /Review saved answers/);
+	h.click("1  First"); assert.match(h.text(), /2 to answer/);
+	assert.match(h.text(), /Which colour\?/); assert.match(h.text(), /1 of 3 answered/);
 	assert.doesNotMatch(h.text(), /Questions & answers|Not answered/);
 	h.key("?"); assert.match(h.text(), /1 of 3 answered/); assert.match(h.text(), /✓ Q1/); assert.match(h.text(), /▏○ Q2/);
 	h.key(KEY.up); assert.match(h.text(), /● saved/, "an earlier answer stays chosen while navigating");
 	h.key(KEY.down); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "first answer saved");
 	assert.match(h.text(), /Which size\?/);
-	h.key(KEY.esc); assert.match(h.text(), /Question Q\d/); assert.match(h.text(), /Which size\?/); assert.match(h.text(), /Answer question/);
+	h.key(KEY.esc); assert.match(h.text(), /Questions/); assert.match(h.text(), /Which size\?/); assert.match(h.text(), /not submitted yet/);
 	assert.equal(h.state.contracts.length, 0, "nothing goes to Pair while a question is open");
 	h.key("?"); assert.match(h.text(), /Which size\?/);
 	h.key(KEY.up); assert.match(h.text(), /● Blue/);
@@ -451,12 +451,12 @@ test("one Answer walks a task's questions: each pick is kept at once and stays e
 	assert.equal(h.state.contracts.length, 0, "the last answer waits for Submit answers");
 	h.state.script = [[]]; h.click("Submit answers", true); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
 	assert.match(h.state.contracts[0], /Answered 2 questions\n\nQ\d Which colour\?\n→ Red\n\nQ\d Which size\?\n→ Large/);
-	assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /Review outline and brief, then Accept/);
+	assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /View brief\s+Accept/);
 	assert.doesNotMatch(h.text(), /Question Q\d|Answer question|Questions & answers|not sent/);
-	h.click("Review saved answers"); assert.match(h.text(), /All submitted/);
+	h.click("Show answers"); assert.match(h.text(), /All submitted/);
 	h.click("✓ Q2"); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "sent answer changed");
 	assert.match(h.text(), /1 answer not submitted yet/); h.key(KEY.esc);
-	assert.match(h.text(), /1 answer not submitted yet/); assert.doesNotMatch(h.text(200), /then Accept/, "no Accept while an answer is unsent");
+	assert.match(h.text(), /1 answer not submitted yet/); assert.match(h.text(200), /once you submit 1 answer/, "Accept explains why the unsent answer prevents it");
 	h.state.script = [[]]; h.key("?"); h.click("Submit answers", true); await until(() => h.state.contracts.length === 2, "change request"); await h.turn();
 	assert.match(h.state.contracts[1], /Changed 1 answer\n\nQ\d Which colour\?\n→ Blue \(was: Red\)/);
 	assert.match(h.state.contracts[1], /A changed answer replaces the earlier one/);

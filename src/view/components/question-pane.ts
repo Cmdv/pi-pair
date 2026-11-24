@@ -10,7 +10,7 @@ import { fieldKey, inputField } from "./text-input.ts";
 const saving = (m: Ask, i: number) => !!m.saved && !!m.answers[i] && m.recorded?.[i]?.answer !== m.answers[i]?.answer;
 const choices = (m: Ask) => m.reviewOnly ? [] : [...m.questions[m.tab].options, ...(m.questions[m.tab].closed ? [] : ["Other…"])];
 const submitReady = (m: Ask) => !m.reviewOnly && m.answers.every((answer, i) => answer && !saving(m, i)) && (!m.saved || !!m.unsent?.().length);
-const foot = (m: Ask) => m.reviewOnly ? ["Close"] : ["Submit answers", "Cancel"];
+const foot = (m: Ask) => m.inline ? m.reviewOnly || !m.unsent?.().length && m.answers.every(Boolean) ? [] : ["Submit answers"] : m.reviewOnly ? ["Close"] : ["Submit answers", "Cancel"];
 const footerAt = (m: Ask) => m.questions.length + choices(m).length;
 export function openQuestionsPane(s: State, m: Ask, review = false) {
 	m.tab = Math.max(0, Math.min(m.tab, m.questions.length - 1));
@@ -54,7 +54,7 @@ export function questionKey(s: State, nav: Nav, m: Ask, key: string) {
 		fieldKey(m.input, key); s.reveal = true; return;
 	}
 	const n = m.questions.length, end = footerAt(m), last = end + foot(m).length - 1, i = s.modalSel;
-	const firstAction = end + (!m.reviewOnly && !submitReady(m) ? 1 : 0);
+	const firstAction = end + (!m.inline && !m.reviewOnly && !submitReady(m) ? 1 : 0);
 	if (matchesKey(key, Key.escape)) { nav.close(); return m.cancel?.(); }
 	if (matchesKey(key, Key.enter)) return chooseQuestion(s, nav, m, i);
 	if (matchesKey(key, Key.tab) || matchesKey(key, "shift+tab")) {
@@ -78,9 +78,9 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav): Sheet {
 	sheet.sticky = [` ${p.fg("muted", `${m.answers.filter(Boolean).length} of ${n} answered`)}`, ""];
 	m.questions.forEach((question, i) => {
 		const answer = m.answers[i], pending = m.saved && (unsent.has(question.label) || saving(m, i));
-		const mark = p.fg(answer ? pending ? "controlFocus" : "success" : "dim", answer ? "✓" : "○");
+		const mark = p.fg(answer ? pending ? "warning" : "success" : "dim", answer ? "✓" : "○");
 		const cursor = p.fg("controlFocus", s.modalSel === i ? "▏" : " ");
-		const lines = [`${cursor}${mark} ${p.fg(i === m.tab ? "controlText" : "muted", safeText(question.label))}`, ...(answer ? wrap(p.fg("muted", safeText(answer.answer)), listW - 3).map((line) => `   ${line}`) : []), ...(pending ? [`   ${p.fg("warning", "not submitted")}`] : [])];
+		const lines = [`${cursor}${mark} ${p.fg(i === m.tab ? "controlText" : "muted", safeText(question.label))}`, ...(answer ? wrap(p.fg("muted", safeText(answer.answer)), listW - 3).map((line) => `   ${line}`) : []), ...(pending ? wrap(p.fg("warning", "not submitted"), listW - 3).map((line) => `   ${line}`) : [])];
 		list.add(lines, `opt:${i}`, () => { m.input = undefined; focus(s, m, i); });
 	});
 	const text = (value: string, bold = false) => detail.add(safeText(value).split("\n").flatMap((line) => wrap(bold ? p.bold(p.fg("text", line)) : p.fg("muted", line), inner)));
@@ -101,7 +101,7 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav): Sheet {
 		if (i === own && m.input) detail.add(inputField(c.t, m.input, inner, true, "Your answer"));
 	});
 	if (saving(m, m.tab)) text("Saving this answer to the Plan…");
-	if (m.saved && !m.reviewOnly && m.answers.every(Boolean) && !m.answers.some((_, i) => saving(m, i)))
+	if (m.saved && !m.reviewOnly && (!m.inline || !unsent.size) && m.answers.every(Boolean) && !m.answers.some((_, i) => saving(m, i)))
 		text(unsent.size ? `${unsent.size} ${unsent.size === 1 ? "answer" : "answers"} not submitted yet` : "All submitted. Change an answer to submit it again.");
 	const x = listW + 3;
 	for (let row = 0; row < Math.max(list.lines.length, detail.lines.length); row++) sheet.add([` ${fitTo(list.lines[row] ?? "", listW)}${p.fg("dim", "│")} ${detail.lines[row] ?? ""}`]);

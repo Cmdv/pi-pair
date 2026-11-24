@@ -11,7 +11,7 @@ import { foreignWork, ownsView, subjectOf } from "../../shell/state.ts";
 import { presentWork } from "../../shell/presentation.ts";
 import type { PageActionHost } from "../../shell/action-host.ts";
 import { beginLearning } from "../learning/page.ts";
-import { nextUp, openTaskWarning, taskStates, workBusy } from "./page.ts";
+import { nextUp, openTaskWarning, routeState, taskStates, workBusy } from "./page.ts";
 import type { createReviewActions } from "./review-actions.ts";
 
 export const learningSetupPrompt = "Work out my learning route from the saved Work goal and any earlier answers. Ask questions where needed to clarify the outcome, scope and relevant reasoning. Reuse Plan tasks, or without a Plan propose a small Work-local outline. Then use the shared Learn/Build learning setup review; do not start implementation.";
@@ -86,13 +86,16 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (["Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action) && workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
 		if (action === "Leave") return leaveWork(entry.id);
 		if (action === "Choose task") return workOverview();
-		if (["Set up learning", "Ask again", "Edit learning"].includes(action)) {
+		if (["Set up learning", "Ask again", "Try again", "Edit learning"].includes(action)) {
 			if (action === "Edit learning" && !adjustment?.trim()) throw new Error("Say what you want to change before sending the request.");
 			host.state.routeFocus = undefined;
 			const text = action === "Edit learning"
 				? `Adjust my learning setup. Here is what I want to change:\n\n${adjustment!.trim()}\n\nKeep existing task definitions, progress, paths and evidence. Clarify where needed, then propose revised learning goals and Learn/Build choices for review. Do not start implementation or teaching; nothing changes until I accept the setup.`
-				: learningSetupPrompt;
-			return shell.dispatch(host.ctx, text, { key: "route", place: "work", label: "Learning setup" }, "guide", { subject: entry.id, route: true }, action === "Set up learning" ? "Working out your learning setup…" : action, action === "Set up learning");
+				: action === "Try again" ? `Continue my learning setup from the saved goal and setup chat, keeping my earlier answers. ${learningSetupPrompt}` : learningSetupPrompt;
+			const failure = action === "Try again" ? routeState(view)?.failure : undefined;
+			const sent = shell.dispatch(host.ctx, text, { key: "route", place: "work", label: "Learning setup" }, "guide", { subject: entry.id, route: true }, action === "Set up learning" ? "Working out your learning setup…" : action, action === "Set up learning");
+			if (sent && failure) shell.conversation.inspectFailure(failure.id, failure.scope, host.ctx.cwd)?.dismiss();
+			return;
 		}
 		if (action === "Accept setup" || action === "Skip setup") {
 			const record = store.workRecord(host.ctx.cwd, entry!.id);

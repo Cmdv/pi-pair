@@ -149,7 +149,7 @@ test("typed planning guards other tasks and stale writes; Accept saves the revie
 	await h.say("Refine the draft brief", [call("brief", "pair_plan_write", { kind: "task", id: "1", brief: "Done when: the goal holds.\nStart from: a.txt.\nChecks: npm test." })]);
 	assert.equal(h.result("brief").isError, false);
 	assert.ok(!findTask(h.plan(), "1")!.approved);
-	assert.match(h.text(), /Done when: the goal holds/);
+	h.key("v"); assert.match(h.text(), /Done when: the goal holds/); h.key(KEY.esc);
 	const count = h.state.contracts.length; h.key("a");
 	await until(() => !!findTask(h.plan(), "1")!.approved, "synchronous acceptance");
 	assert.equal(h.state.contracts.length, count, "Accept neither sends nor queues a model request");
@@ -162,13 +162,13 @@ test("typed planning guards other tasks and stale writes; Accept saves the revie
 test("Accept is unavailable without a brief or with a required question left open", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	await savePlan(h, (plan) => writeTask(plan, "1", { brief: "" }));
-	assert.match(h.text(), /Draft outline and brief before Accept/); h.key("a"); assert.ok(!approved(findTask(h.plan(), "1")!));
+	assert.match(h.text(), /once the brief is written/); h.key("a"); assert.ok(!approved(findTask(h.plan(), "1")!));
 	await savePlan(h, (plan) => writeTask(plan, "1", { brief: "Done when: the new decision is handled.", questions: [{ q: "New decision?", options: ["Yes", "No"] }] }));
-	assert.match(h.text(), /New decision\?/); assert.match(h.text(), /Answer question/);
+	assert.match(h.text(), /New decision\?/); assert.match(h.text(), /1 of 2 answered/);
 	h.key("a"); assert.ok(!approved(findTask(h.plan(), "1")!), "a required answer still blocks Accept");
 	const task = findTask(h.plan(), "1")!, question = task.questions.find((q) => q.q === "New decision?")!;
 	await savePlan(h, (plan) => answerQuestions(plan, "1", { [question.id]: "Yes" }));
-	assert.match(h.text(), /┆\s+Accept\s+v Review saved answers/); const count = h.state.contracts.length;
+	assert.match(h.text(), /View brief\s+Accept/); const count = h.state.contracts.length;
 	h.key("a"); await until(() => approved(findTask(h.plan(), "1")!), "answered draft accepted");
 	assert.equal(h.state.contracts.length, count); assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);
 });
@@ -215,7 +215,7 @@ test("an owned shared Plan revises one task for every linked Work without revisi
 	assert.match(textOf(h.result("shared-revision")), /Stale Work requests have been stopped/);
 	assert.equal(h.plan().tasks[0].approved, original.tasks[0].approved); assert.equal(approved(h.plan().tasks[0]), false);
 	assert.deepEqual(findTask(h.plan(), "2"), sibling); assert.deepEqual(h.snapshot().works, works);
-	assert.match(h.text(), /Accept again/); assert.match(h.text(), /A refined first outcome/);
+	assert.match(h.text(), /View brief\s+Accept/); assert.match(h.text(), /A refined first outcome/);
 	const calls = h.state.contracts.length; h.key("a");
 	await until(() => approved(h.plan().tasks[0]), "revised shared task accepted");
 	assert.equal(h.state.contracts.length, calls); assert.deepEqual(h.snapshot().works, works);
@@ -358,12 +358,13 @@ test("a draft still in progress cannot be accepted before it settles, even when 
 	h.state.script = [block.step, [said("Revised the draft.")]];
 	const running = h.session.prompt("Revise this task"); await block.entered;
 	assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*running/);
-	assert.doesNotMatch(h.text(), /┆\s+Accept\s+v Review saved answers/, "no Accept action exists while drafting");
+	assert.match(h.text(), /View brief\s+Accept/, "unavailable Accept stays visible while drafting");
+	assert.match(h.text(), /once the brief is written/); h.key("a"); assert.equal(findTask(h.plan(), "1")!.approved, undefined);
 	assert.equal(h.state.contracts.length, 1);
 	block.release(); await running; await h.turn();
 	assert.equal(h.result("revised").isError, false);
 	assert.equal(findTask(h.plan(), "1")!.approved, undefined);
-	assert.match(h.text(), /┆\s+Accept\s+v Review saved answers/, h.text()); h.key("a");
+	assert.match(h.text(), /View brief\s+Accept/, h.text()); h.key("a");
 	await until(() => !!findTask(h.plan(), "1")!.approved, "reviewed draft accepted");
 	assert.equal(h.state.contracts.length, 2, "no approval turn followed the draft");
 	assert.deepEqual(h.errors, []);
@@ -379,7 +380,7 @@ test("Accept changes one task's approval only; a revised sibling must be accepte
 	await savePlan(h, (plan) => writeTask(plan, "2", { brief: "A changed brief for task two." }));
 	assert.equal(approved(findTask(h.plan(), "2")!), false, "a changed brief invalidates the current hash");
 	assert.deepEqual(findTask(h.plan(), "1"), first, "the untouched sibling retains its accepted content");
-	assert.match(h.text(), /Accept again/); h.key("a");
+	assert.match(h.text(), /View brief\s+Accept/); h.key("a");
 	await until(() => approved(findTask(h.plan(), "2")!) && findTask(h.plan(), "2")!.approved !== previousHash, "changed task accepted again");
 	assert.equal(h.state.contracts.length, count, "neither acceptance sends a model request");
 	assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);

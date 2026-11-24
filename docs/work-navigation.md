@@ -60,10 +60,33 @@ approval and execution guards. Reading a card in Pi's unchanged current context
 may save its read marker; it does not complete a task or start implementation.
 
 A Plan has tasks on the left, the selected task in the centre, and Plan chat on the
-right. The centre orders task text, questions, the brief/inline approval controls,
-then **Works doing this task**. Each Work row shows that Work's own task status;
-model progress is not user delivery acceptance. Activity stays at the centre's
-bottom. Plan-level initial outlining remains visible while browsing arriving tasks.
+right. The centre orders task text, questions, the brief block, then **Works doing
+this task**. Each Work row shows that Work's own task status; model progress is not
+user delivery acceptance. Activity stays at the centre's bottom. Plan-level initial
+outlining remains visible while browsing arriving tasks.
+
+The brief block summarizes the saved brief and research, with **View brief** (`v`)
+and **Accept** (`a`) together, not on the page bar. Unavailable Accept stays visible
+with its reason and is skipped by focus; `a` explains that reason without sending
+anything or changing the Plan. Accepted tasks show **✓ Accepted**. View brief opens
+a read-only Markdown reader with **Brief / Research** tabs (`←→`), arrow/page
+scrolling, more cues and a percentage. Close, Enter or Esc returns to the task.
+The reader reflects saved updates while the model writes and keeps a still-writing
+note visible. Opening it never adopts a session or starts a model request. Saved
+answers expand in place with `?` (or Enter on the Questions header), without
+folding either side panel. Unanswered or unsubmitted questions stay open; once all
+answers are submitted, the section folds. Submitted ticks are green; pending ticks
+are amber, with **Submit answers** below the pane and a closing rule before the brief.
+New task paragraphs use a thin green gutter rather than a filled block. The task
+list and fixed title share the same drafting, interrupted, question and review states.
+
+Saved question picks are separate from **Submit answers**: they persist with the
+Plan, including their unsubmitted state, across Pi restarts. Cancelled session
+choices and queued submissions keep that state until the continuation is delivered.
+Answers remain editable after Accept. An edit removes that task's acceptance; it
+must be submitted and explicitly accepted again. Other tasks and each Work's
+completion stay independent. Previously saved answers without submission metadata
+are treated as already submitted.
 
 `[` folds the task/card list to a named rail; `]` folds the side panel to a named
 **Chat** or **Changes** rail. Below 96 columns the task list starts folded. The
@@ -79,6 +102,17 @@ only goal and profile. `/pair:start --tasks` opens the separate **Task-list chan
 discussion page with chat and the native prompt. Opening it sends nothing; its
 requests discuss progress rather than authorize source implementation. Existing
 explicit Plan addition and definition-edit guards still apply.
+
+Failed Plan outlines, task drafts and learning setup offer **Try again** (`t`).
+It sends a fresh continuation from the saved goal, drafts and answers/chat; it
+never replays a failed tool call or retries on browsing. The notice says what is
+kept; **Details** holds the model-facing error. Setup continuations stay read-only.
+Plan prompts read **Send to Plan · name**.
+
+The **π** tab is **Pi chat**, using Pi's original transcript and prompt. Pair
+request briefs collapse to one dim line and Pair tool traffic is hidden by default;
+**Show details** (`s`) restores those details. Ordinary Pi messages and tools stay
+visible. Esc returns to Pair; Ctrl+Alt+/ opens Pi's native chat and shows the way back.
 
 ## Focus, Back and the native prompt
 

@@ -5,7 +5,7 @@ import { WorkspaceLeaseError } from "./lease.ts";
 export { WorkspaceLeaseError } from "./lease.ts";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { answerQuestions, approved, markdown, taskHash, type Plan, type Task } from "../plans/plan.ts";
+import { recordAnswers, submitAnswers, approved, markdown, taskHash, type Plan, type Task } from "../plans/plan.ts";
 import { allocatedAdditions, checkAppend, validateAdditions, type AppendBatch } from "../plans/append.ts";
 import type { Profile } from "../work/profile.ts";
 import { codeChunk } from "../work/cards.ts";
@@ -475,7 +475,16 @@ export class WorkspaceStore {
 			const plan = planAt(state, captured);
 			if (plan.closed) throw new Error("Reopen the Plan before answering its questions.");
 			if (plan.initialOutline === "drafting") throw new Error("Initial tasks cannot be approved or answered before the set is ready.");
-			plan.tasks = answerQuestions(plan, taskId, frozen).tasks; return plan;
+			plan.tasks = recordAnswers(plan, taskId, frozen).tasks; return plan;
+		});
+	}
+	/** Acknowledge a delivered answer request, never merely opening or cancelling the session chooser. */
+	submitPlanAnswers(token: PlanToken, taskId: string, answers: Readonly<Record<string, string>>): Promise<Commit<PlanRecord>> {
+		const captured = clone(token), frozen = clone(answers);
+		return this.mutate((state) => {
+			const plan = planAt(state, captured);
+			if (plan.closed) throw new Error("Reopen the Plan before submitting its answers.");
+			plan.tasks = submitAnswers(plan, taskId, frozen).tasks; return plan;
 		});
 	}
 	/** A bounded order-only delta keeps task objects, IDs, answers and approvals intact. */
@@ -514,9 +523,13 @@ export class WorkspaceStore {
 			if (frozen.tasks) {
 				for (const old of plan.tasks) {
 					const task = frozen.tasks.find((task) => task.id === old.id);
+					if (!isDeepStrictEqual(task?.pendingAnswers, old.pendingAnswers)) throw new Error("Answer submission state cannot be overwritten by a definition edit.");
 					for (const question of old.questions.filter((question) => question.answer !== undefined)) if (!task?.questions.some((next) => isDeepStrictEqual(next, question))) throw new Error("Recorded user answers cannot be overwritten.");
 				}
-				for (const task of frozen.tasks) if (!plan.tasks.some((old) => old.id === task.id) && Number(task.id) < plan.nextTaskId) throw new Error("Task IDs are never reused.");
+				for (const task of frozen.tasks) if (!plan.tasks.some((old) => old.id === task.id)) {
+					if (task.pendingAnswers) throw new Error("New draft tasks cannot introduce answer submission state.");
+					if (Number(task.id) < plan.nextTaskId) throw new Error("Task IDs are never reused.");
+				}
 				plan.nextTaskId = Math.max(plan.nextTaskId, nextRevision(Math.max(0, ...frozen.tasks.map((task) => Number(task.id)))));
 			}
 			Object.assign(plan, frozen); return plan;

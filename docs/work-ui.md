@@ -7,10 +7,13 @@ walkthroughs, not a promise of native editor acceptance.
 
 ## Home, panels and ownership
 
-Home is the only Plan/Work collection page. Its open rows and named finished/closed
-collections show stable identities, relationships, dates and **Current**, independently
-of keyboard focus. Text search follows current titles and relationships. Refresh
-cannot activate a replacement with the Enter intended for a deleted row.
+Home is the only Plan/Work collection page: Plans with nested Works, Works without
+a plan, and Finished. Each Work has its own name and done count; each Plan counts
+accepted tasks. View filters both kinds of Work, and only visible children affect
+a Plan's sort time. Search matches names, goals and task names; matching children
+keep a dimmed parent. Current is independent of keyboard focus. Refresh cannot
+activate a replacement with the Enter intended for a deleted row. Leave Pair is
+on Home's bar and asks only while Pi is working.
 
 Tabs read **Home · Plan · Work · π**, without names or breadcrumbs. Unavailable Plan
 and Work tabs are dim. Each remembers its chosen item, task/step/card, panel folds,
@@ -158,16 +161,21 @@ following the current theme. Output stays literal rather than being reflowed as
 Markdown, preserving stack traces, line breaks and indentation; terminal controls
 are stripped. Wrapped, coloured rows are cached until the output, width or theme changes.
 
-The newest unacknowledged warning stays outside the scrolling feed. Finishing a
-turn, opening π or browsing a sibling does not dismiss it. **Dismiss** clears that
-warning only; **Close** leaves it available. The native transcript retains the
-output; Pair doesn't copy it into saved Work history or use it to replay a call.
+Only the latest error for each destination stays outside the scrolling feed. A
+new error replaces that warning; there is no queue of older warnings. Finishing a
+turn, opening π or browsing a sibling does not dismiss it. **Dismiss** clears it
+without revealing an older error; **Close** leaves it available. The native
+transcript retains every error's output; Pair doesn't copy it into saved Work
+history or use it to replay a call.
 
 A Plan task has three fixed Activity rows: **d Details**, the operation's state,
 and one detail line. After a failure, Details lists the steps and **What the model
 was told**. In that reader, **Close** dismisses the warning and Esc keeps it.
-**t Try again** on the strip or **Try again** in the reader starts a fresh
-continuation for the displayed task from its saved draft. Nothing retries on browse.
+**t Try again** on the strip starts a fresh continuation for the displayed task or
+unfinished initial outline from its saved draft and recorded answers. Learning
+setup offers the same action for its saved goal/chat, under read-only setup authority.
+The page notice explains what is kept; Details holds the full error. Nothing retries
+on browse, and cancelling a session choice keeps the warning.
 
 Actions live in the fixed, wrapping page bar: step advance/check, task/Work
 completion, learning/card tools, Goal & progress, Manage and Back. Unavailable
@@ -177,9 +185,10 @@ New task, Change order, Start work, Manage Plan and Back; Accept and View brief
 remain in the centre's brief block.
 
 The live feed opens/closes with the prompt's 100 ms row animation and disappears
-when idle without a warning, leaving no empty rules. It reserves at most two feed
-rows; a warning borrows a feed row and persists after activity ends. Messages wrap
-to at most two rows, and older public events fade as new ones arrive. Working, generic Thinking, concise public replies
+when idle without a warning, leaving no empty rules. It reserves up to six feed
+rows, constrained by terminal height; a warning borrows a feed row and persists
+after activity ends. Messages wrap to at most two rows, and older public events
+fade as new ones arrive. Working, generic Thinking, concise public replies
 and concrete tool labels join one chronological feed, rather than replacing a
 single status row. Tool names and available arguments use Pi-style wording, such as
 `read src/app/session.ts:1-24`, `bash npm test`, and
@@ -187,7 +196,9 @@ single status row. Tool names and available arguments use Pi-style wording, such
 Generated arguments and execution update the same entry. Streamed text updates its
 entry instead of appending every token. Bursts enter the bounded display queue one
 at a time (140 ms apart); execution, permission checks and result delivery are never
-delayed. Stopping discards any unshown display backlog. Wrapped continuation rows
+delayed. Fully scrolled-out messages are discarded, not replayed after answering
+a question, resizing or returning to the same request. Stopping discards any
+unshown display backlog. Wrapped continuation rows
 are indented by two extra columns and share the message's colour and fading, rather
 than dimming independently. Read labels shorten paths inside the project and
 include requested line ranges; outside-project absolute paths stay absolute.

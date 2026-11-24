@@ -50,7 +50,7 @@ export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: s
 	return sheet;
 }
 export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: number, state: ViewportState,
-	opts: { choice?: number; target?: string; tab?: number; reveal?: boolean; caret?: boolean; bar?: Scrollbar; redraw?: () => void; activity?: boolean } = {}) {
+	opts: { choice?: number; target?: string; tab?: number; reveal?: boolean; caret?: boolean; bar?: Scrollbar; redraw?: () => void; activity?: boolean; progress?: boolean } = {}) {
 	const available = Math.max(0, Math.floor(maxHeight));
 	// At tiny heights retain the outer edges first, then at least one content row.
 	const bottomCount = Math.min(card.fixed?.lines.length ?? 0, Math.max(0, available - 2));
@@ -66,6 +66,12 @@ export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: n
 	const body = contentViewport(p, card.lines.map((line) => sliceByColumn(line, 1, Math.max(0, width - 2), true)), width - 2, rows, state,
 		{ focus, reveal, caret: opts.caret, bar: opts.bar, redraw: opts.redraw, activity: opts.activity });
 	state.choice = opts.choice; state.tab = opts.tab;
+	// Readers reserve a footer row before the bottom edge; position is based on this exact viewport, including after resize.
+	if (opts.progress && fixed.length >= 2) {
+		const position = `${state.end ? Math.round((state.top + state.rows) / Math.max(1, card.lines.length) * 100) : 100}%`;
+		const status = [state.top ? "↑ more" : "", state.top < state.end ? "↓ more" : "", position].filter(Boolean).join(" · ");
+		fixed[fixed.length - 2] = p.fg("pageBorder", "│") + fitTo(` ${p.fg("dim", status)}`, width - 2) + p.fg("pageBorder", "│");
+	}
 	const lines = [...head, ...body.map((line) => p.fg("pageBorder", "│") + line + p.fg("pageBorder", "│")), ...fixed].map((line) => p.modal(line, width));
 	const rects: Rect[] = [...card.stickyRects.filter((r) => r.y + r.h <= head.length)];
 	for (const r of card.rects) if (r.y + r.h > state.top && r.y < state.top + rows) rects.push({ ...r,

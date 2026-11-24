@@ -108,7 +108,8 @@ export function routeState(c: Pick<Ctx, "shell" | "ctx">) {
 	const record = presentedRecord(c.shell, c.ctx.cwd, entry.id); if (!record.profile.learning.enabled) return undefined;
 	const plan = record.planId ? presentedPlan(c.shell, c.ctx.cwd, record.planId) : undefined, route = record.route;
 	const working = [c.shell.runs.serving, ...c.shell.runs.pending].some((run) => run?.open && run.scope.route && run.scope.workId === record.id);
-	return { record, route, plan, working, stale: route?.status === "accepted" && !!plan && route.planRevision !== plan.revision };
+	const failure = actualShell(c.shell).conversation.failure(["route"], { subject: record.id, workId: record.id, contextId: record.selectedContextId, planId: record.planId, task: contextTask(record.contexts[record.selectedContextId]) }, c.ctx.cwd);
+	return { record, route, plan, working, failure: !working && route?.status !== "accepted" ? failure : undefined, stale: route?.status === "accepted" && !!plan && route.planRevision !== plan.revision };
 }
 /** Route targets read as a list: models end each piece with a full stop, which joins badly. */
 const piece = (target: string) => target.trim().replace(/[.;,]+$/, "");
@@ -120,8 +121,8 @@ function setupPage(c: Ctx, nav: Nav): Sheet {
 	if (state) routePanel(c, body, nav, state);
 	const chat = conversation(c, nav, "route", c.w, undefined, "Discuss what you want to learn in the prompt.");
 	const y = body.lines.length; body.add(["", ...chat.lines]); body.take(chat, 0, y + 1, c.w);
-	const labels = !entry.open || state?.working ? [] : state?.route?.status === "draft" ? ["Accept setup", "Ask again", "Skip setup"] : ["Set up learning", ...(state?.plan || state?.record.outline?.length ? ["Skip setup"] : [])];
-	const step: Step = { title: "Learning setup", lines: [], labels, disabled: busy ? labels : [], keys: { "Accept setup": "a", "Set up learning": "s", "Ask again": "r", "Skip setup": "t" }, act: (label) => nav.work(label) };
+	const labels = !entry.open || state?.working ? [] : state?.route?.status === "draft" ? ["Accept setup", "Try again", "Skip setup"] : [state?.failure ? "Try again" : "Set up learning", ...(state?.plan || state?.record.outline?.length ? ["Skip setup"] : [])];
+	const step: Step = { title: "Learning setup", lines: [], labels, disabled: busy ? labels : [], keys: { "Accept setup": "a", "Set up learning": "s", "Try again": "t", "Skip setup": "" }, act: (label) => nav.work(label) };
 	return taskView(frame, nav, "work", step, taskFooter(c, nav, "work"), { title: "Learning setup", body: (_left, into) => { into.add(body.lines); into.take(body, 0, 0, c.w); }, setup: true });
 }
 export function goalProgress(c: Ctx): { title: string; text: string; reading: true } {
@@ -135,6 +136,11 @@ export function goalProgress(c: Ctx): { title: string; text: string; reading: tr
 function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnType<typeof routeState>>) {
 	const { p, s, shell, ctx } = c, inner = { ...c, w: c.w - 4 }, card = new Sheet(), say = (text: string, tone: "text" | "muted" | "dim" = "muted") => card.add(wrap(p.fg(tone, safeText(text)), inner.w - 2).map((line) => ` ${line}`));
 	const draft = state.route?.status === "draft" ? state.route : undefined, busy = workBusy(c);
+	if (state.failure) {
+		card.add(wrap(p.fg("error", "Learning setup didn't finish. Your saved goal and setup chat are kept. Try again continues from them."), inner.w - 2));
+		chips(inner, card, ["Details"], () => { const detail = actualShell(shell).conversation.inspectFailure(state.failure!.id, state.failure!.scope, ctx.cwd); if (detail) nav.modal({ kind: "choice", title: "Learning setup · Details", text: detail.text, reading: true, options: [["Close", () => {}]] }); }, { keys: { Details: "d" } });
+		card.add([""]);
+	}
 	if (state.working) {
 		say(`${SPIN[s.frame % 10]} Working out your learning setup…`, "text");
 		const last = shell.page(ctx.cwd, "route").filter((item) => item.kind === "said" && item.who === "Model").at(-1);

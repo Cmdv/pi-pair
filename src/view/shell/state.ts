@@ -28,11 +28,12 @@ export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | 
 /** Plan task questions save each answer individually and stay editable; Submit answers tells Pair. Live choices are local until submission. */
 export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; input?: Editor; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
 	/** Saved Plan questions, including previously recorded answers. A review-only dialog never writes. */
-	saved?: true; recorded?: Answers; reviewOnly?: true; save?: (index: number, answer: NonNullable<Answers[number]>) => void;
+	saved?: true; inline?: true; recorded?: Answers; reviewOnly?: true; save?: (index: number, answer: NonNullable<Answers[number]>) => void;
 	/** Saved Plan questions: ids answered or changed since Pair last saw them; Submit answers is offered only for these. */ unsent?: () => readonly string[] };
 export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number; rowSel?: Record<string, string> };
 export type Modal = (Ask
 	| OptionsModal
+	| { kind: "plan-brief"; planId: string; taskId: string; tab: 0 | 1 }
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
 	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; toolError?: string; disabled?: string[]; choices?: { label: string; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown][]; close?: () => void; anchor?: string; selected?: number }
@@ -48,6 +49,9 @@ export type State = {
 	/** Presentation scope only; absent means the current project. */
 	projectScope?: string;
 	homeView?: HomeView;
+	piDetails?: boolean;
+	/** Disposable inline question controller, not saved answers or request authority. */
+	planQuestions?: { key: string; stamp: string; ask: Ask; expanded: boolean; index: number; pending: boolean };
 	previewProject?: { projectId: string; entryId: string; kind: "plan" | "work"; taskId?: string };
 	place: Place; task?: string; workTask?: true; browseTask?: { workId: string; id: string }; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
 	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; scrollbars: Record<string, Scrollbar>; filters: Partial<Record<Place, Filter>>;
@@ -65,7 +69,6 @@ export type State = {
 	/** Selected handback, separate from its disposable preview controller. */ changesSelected?: string;
 	/** Present a new handback once without moving keyboard focus. */ changesSeen?: string;
 	/** The handback whose description is expanded; its files stay visible either way. */ changesDescription?: string;
-	/** Plan task answers saved since Pair last folded answers into the task (`plan:task` → question id → the answer Pair last saw, null when new). Submit answers lists them all. */ answered?: Record<string, Record<string, string | null>>;
 	/** A Plan's and its tasks' conversation opened or folded with ] (until chosen, open once something was said), until Pair is left or reloaded. */ planChat?: boolean;
 	/** Each panel's last place (`place|lane|scroll` → rect id): arrows moving back into a panel return there. */ panelSel?: Record<string, string>;
 	/** Each index page's last choice within a logical filter row. */ rowSel?: Partial<Record<Place, Record<string, string>>>;
@@ -98,11 +101,11 @@ export type State = {
 };
 export type Ctx = { openDropdown?: string; controlFocus?: string; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type Nav = {
-	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
+	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void;
 	manage(item: Entry): void; startWork(plan?: Entry): void; leavePair(): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
-	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
+	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;
 	/** Opens the cards one Work request left, on one card or the first still to do. */ cards(group: string, card?: string): void;

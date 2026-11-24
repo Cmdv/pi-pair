@@ -118,12 +118,53 @@ test("activity is owned by the original home and exact request scope; settle/res
 	log.toolStart(start("unfinished", "pair_ask"), route, routeScope); log.settle();
 	assert.equal(log.failure(["route"], routeScope)?.id, "another", "settlement clears the live feed, not the error");
 	inspection.dismiss(); inspection.dismiss();
-	assert.equal(log.failure(["route"], routeScope)?.id, "fresh-failure", "a snapshot dismisses only its own failure");
-	log.inspectFailure("fresh-failure", routeScope)!.dismiss();
+	assert.equal(log.failure(["route"], routeScope), undefined, "dismissing the latest failure never reveals an older error");
+	assert.equal(log.inspectFailure("fresh-failure", routeScope), undefined, "a newer error replaces the previous warning, not a hidden queue");
 	log.toolEnd(end("another", true)); log.toolEnd(end("unfinished", true));
 	assert.equal(log.failure(["route"], routeScope), undefined, "late results after stopping cannot restore warnings");
 	log.toolStart(start("restored", "pair_ask"), route, routeScope); log.toolEnd(end("restored", true)); log.restore([]);
 	assert.equal(log.failure(["route"], routeScope), undefined, "restoration never revives an execution warning");
+});
+
+test("the latest-only error row is scoped, without deleting errors from the ordinary feed", () => {
+	const log = new Conversation(), first: Scope = { subject: "flow", task: "1" }, sibling: Scope = { subject: "flow", task: "2" };
+	const fail = (id: string, scope: Scope) => { log.scope = scope; log.toolStart(start(id, "read", { path: `${id}.txt` }), work, scope); log.toolEnd(end(id, true)); };
+	fail("older", first); const previous = log.inspectFailure("older", first)!;
+	fail("sibling", sibling); fail("latest", first);
+	assert.equal(log.failure(["work"], first)?.id, "latest");
+	assert.equal(log.failure(["work"], sibling)?.id, "sibling", "another task retains its own warning");
+	assert.equal(log.inspectFailure("older", first), undefined, "the superseded error is not queued");
+	assert.deepEqual(log.activities(work, first).filter((item) => item.state === "error").map((item) => item.id), ["older", "latest"], "both errors still flow through Activity normally");
+	previous.dismiss(); assert.equal(log.failure(["work"], first)?.id, "latest", "an already-open older reader cannot dismiss the newer error");
+	log.inspectFailure("latest", first)!.dismiss();
+	assert.equal(log.failure(["work"], first), undefined, "dismissing never uncovers an older warning");
+	assert.equal(log.failure(["work"], sibling)?.id, "sibling");
+});
+
+test("scrolled-out activity cannot return after a question, resize or late update", () => {
+	const region = new ActivityRegion(), p = painter(theme, true);
+	const items = Array.from({ length: 12 }, (_, i) => ({ id: `event-${i}`, text: `Activity event ${i}`, state: "success" as const }));
+	const show = (now: number, active = true, maxRows = 8, next = items) => region.render({ theme, p, width: 64, maxRows, active, items: next, now }).map(stripTerminalSequences).join("\n");
+	show(0);
+	for (let i = 1; i <= items.length; i++) show(i * 140);
+	const tail = show(2200);
+	assert.equal(tail.split("\n").length, 8, "six feed rows plus borders");
+	assert.match(tail, /Activity event 6[\s\S]*Activity event 11/);
+	assert.doesNotMatch(tail, /Activity event [0-5](?:\s|$)/);
+	show(2300, false, 8, []); show(2420, false, 8, []);
+	for (const now of [2500, 2640, 2780, 3000]) {
+		const resumed = show(now);
+		assert.doesNotMatch(resumed, /Activity event [0-5](?:\s|$)/, "resuming consumes no previously shown events again");
+		if (now > 2500) assert.match(resumed, /Activity event 11/);
+	}
+	show(3100, true, 3); show(3500, true, 3);
+	const updated = items.map((item, i) => i === 0 ? { ...item, text: "Retired event updated" } : item);
+	for (const now of [3600, 4000, 5000]) {
+		const resized = show(now, true, 12, updated);
+		assert.doesNotMatch(resized, /Retired event|Activity event (?:[0-9]|10)(?:\s|$)/, "extra room never resurrects discarded feed messages");
+		assert.match(resized, /Activity event 11/);
+	}
+	assert.equal(region.animating(6000), false, "retired events leave no replay queue");
 });
 
 function fixture() {
@@ -141,7 +182,7 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 	const region = new ActivityRegion(), p = painter(theme, true), items = [{ id: "unsafe", text: "Running echo\n\u001b[31mhello\u001b[0m\tthere\nnot a third row" }];
 	const render = (now: number, active = true, next = items, width = 32, maxRows = 8) => region.render({ theme, p, width, maxRows, active, items: next, now });
 	assert.equal(render(0).length, 1); assert.equal(region.animating(50), true);
-	const open = render(120).map(stripTerminalSequences); assert.equal(open.length, 4);
+	const open = render(120).map(stripTerminalSequences); assert.equal(open.length, 8);
 	assert.match(open.join("\n"), /Running echo[\s\S]*\n   hello  there/); assert.doesNotMatch(open.join("\n"), /third row|[\t\x1b]|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
 	// A wrapped activity is one visual message, including while the oldest message fades.
 	for (const state of ["running", "success", "cancelled", "error"] as const) {
@@ -162,12 +203,12 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 		}
 	}
 	const many = Array.from({ length: 20 }, (_, i) => ({ id: String(i), text: `Reading file-${i}.ts\nsecond row\nclipped row` }));
-	assert.equal(render(1000, true, many).length, 4); assert.equal(region.animating(1100), true);
+	assert.equal(render(1000, true, many).length, 8); assert.equal(region.animating(1100), true);
 	assert.doesNotMatch(render(1100, true, many).map(stripTerminalSequences).join("\n"), /file-1.ts|file-19.ts/, "a burst does not replace the whole feed in one frame");
 	for (let i = 1; i < many.length; i++) render(1000 + i * 140, true, many);
 	const tail = render(4000, true, many).map(stripTerminalSequences).join("\n");
 	assert.match(tail, /file-19.ts/); assert.doesNotMatch(tail, /clipped row|file-0.ts/);
-	assert.equal(render(4100, false).length, 4); assert.deepEqual(render(4220, false), []);
+	assert.equal(render(4100, false).length, 8); assert.deepEqual(render(4220, false), []);
 	const fading = new ActivityRegion(), failed = [{ id: "timed", text: "read timed.txt", state: "error" as const }];
 	const fade = (now: number) => fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: failed, warning: "d Details · read timed.txt failed", now });
 	const feedRow = (rows: string[]) => rows.find((row) => stripTerminalSequences(row).trim() === "read timed.txt · failed");
@@ -199,7 +240,7 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 	const withStatus = (now: number, active: boolean) => pinned.render({ theme, p, width: 38, maxRows: 8, active, items: many, status, now }).map(stripTerminalSequences);
 	assert.equal(withStatus(0, false).length, 3); assert.match(withStatus(0, false).join("\n"), /Next[\s\S]*Send a prompt\.[\s\S]*╌/);
 	assert.match(withStatus(100, true).join("\n"), /Activity[\s\S]*Send a prompt\./, "live Activity retains its heading and never clips pinned guidance");
-	assert.equal(withStatus(220, true).length, 5, "two feed rows plus the pinned status and heading");
+	assert.equal(withStatus(220, true).length, 8, "five feed rows fit beside the pinned status and borders");
 	assert.match(withStatus(240, false).join("\n"), /Send a prompt\./);
 	const closed = withStatus(360, false); assert.equal(closed.length, 3); assert.match(closed.join("\n"), /Next[\s\S]*Send a prompt\./); assert.doesNotMatch(closed.join("\n"), /Reading/);
 	for (const width of [1, 12, 38, 130]) for (const maxRows of [0, 1, 2, 3, 8]) {
@@ -244,14 +285,19 @@ test("Plan and task share live drafting activity, not other tasks or stale scope
 	c.s.task = "2"; assert.equal(liveActivity(c), undefined);
 });
 
-test("real Pi retains pinned Plan failures alongside the native prompt loader", async (t) => {
-	const h = await harness(t, { place: "plan" });
+test("real Pi retains whole-Plan failures alongside the native prompt loader before any task is drafted", async (t) => {
+	const h = await harness(t, { seed: false });
+	const plan = (await h.edit((store) => store.createPlan({ title: "Flow", goal: "Read context before drafting.", initialOutline: "drafting", tasks: [] }))).value;
+	await h.command(`/pair:start ${plan.id}`); h.key("i");
 	const gate = waiting(), finish = h.block("release", [{ type: "text", text: "Context checked." }]);
+	let reading = false;
 	const errorCommand = `node -e 'console.error("**literal error**"); for (let i = 0; i < 180; i++) console.error("ERROR line " + i); process.exit(1)'`;
-	h.state.gate = async (name, input) => { if (name === "read" && input.path === "a.txt") await gate.gate(); };
+	h.state.gate = async (name, input) => { if (name === "read" && input.path === "a.txt") { reading = true; await gate.gate(); } };
 	const running = h.say("Read the context", [call("missing", "read", { path: "missing.txt" })], [call("context", "read", { path: "a.txt" })],
 		[call("missing-again", "read", { path: "missing-again.txt" })], [call("long-error", "bash", { command: errorCommand })], finish.step);
 	try {
+		await until(() => reading || h.text().includes("Which Pi session"), "explicit outline request");
+		if (h.text().includes("Which Pi session")) h.click("Keep current session");
 		await gate.ready; await until(() => h.text().includes("read a.txt"), "activity opening"); assert.equal(h.state.workingMessage, undefined);
 		assert.equal(h.text().split("read a.txt").length - 1, 1);
 		for (let fold = 0; fold < 2; fold++) {
@@ -270,15 +316,15 @@ test("real Pi retains pinned Plan failures alongside the native prompt loader", 
 		h.key("h"); assert.doesNotMatch(h.text(), /read a.txt/, "Home never borrows the activity");
 		h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
 		await until(() => h.text().includes("read a.txt"), "activity after navigation");
-		assert.match(h.text(), /d Details · read missing.txt failed/, "ordinary navigation preserves the warning");
+		assert.match(h.text(), /d Details · Outline hit a problem/, "ordinary navigation preserves the readable warning without claiming the running outline ended");
 		const requests = h.state.contracts.length;
 		h.key("π"); h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
 		h.key(KEY.toggle); assert.equal(h.shown(), false); h.key(KEY.toggle);
-		assert.match(h.text(), /d Details · read missing.txt failed/, "neither Pi nor Pair Off acknowledges warnings");
+		assert.match(h.text(), /d Details · Outline hit a problem/, "neither Pi nor Pair Off acknowledges warnings");
 		await until(() => h.text().includes("read a.txt"), "activity after acknowledging the warning");
 		assert.equal(h.state.contracts.length, requests, "acknowledging a warning does not stop or restart the request");
 		gate.release(); await finish.entered;
-		assert.match(h.text(), /d Details · bash node/, "a later failure can warn again");
+		assert.match(h.text(), /d Details · Outline hit a problem/, "a later failure keeps a readable warning");
 		h.state.editorText = "Keep this unsent draft";
 		h.key("d"); assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/);
 		assert.match(h.text(), /\*\*literal error\*\*/, "Pi-style tool output keeps Markdown markers literal");
@@ -293,8 +339,8 @@ test("real Pi retains pinned Plan failures alongside the native prompt loader", 
 		h.key("\x1b[F"); assert.match(h.text(), /ERROR line 179/); assert.match(h.text(), /Close/);
 		h.mouse({ type: "wheel", x: 60, y: 12, wheelDelta: -15 }); assert.doesNotMatch(h.text(), /ERROR line 179/);
 		h.key("\x1b[H"); assert.match(h.text(), /ERROR line 0/);
-		h.key(KEY.esc); assert.match(h.text(), /d Details · bash node/);
-		await until(() => h.draw().map(stripTerminalSequences).filter((line) => line.includes("bash node")).length >= 2, "the paced failed row and pinned warning are both visible");
+		h.key(KEY.esc); assert.match(h.text(), /d Details · Outline hit a problem/);
+		await until(() => h.draw().map(stripTerminalSequences).some((line) => line.includes("bash node")), "the paced failed row is visible beside the readable pinned warning");
 		h.click("bash node"); assert.doesNotMatch(h.text(), /Tool error/, "failed feed rows do not open the warning's modal");
 		h.click("d Details");
 		assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/, "the visible details action opens on click as well as d");
@@ -302,10 +348,8 @@ test("real Pi retains pinned Plan failures alongside the native prompt loader", 
 		assert.equal(h.state.editorText, "Keep this unsent draft"); assert.equal(h.state.contracts.length, requests + 3, "reading details creates no model request");
 	} finally { gate.release(); finish.release(); await running; }
 	assert.equal(h.state.workingMessage, undefined); await until(() => !h.text().includes("read a.txt"), "activity closing");
-	for (const label of [/bash node/, /missing-again\.txt/, /missing\.txt/]) {
-		assert.match(h.text(), /d Details ·/); h.key("d"); assert.match(h.text(), label); h.click("Dismiss", true);
-	}
-	assert.doesNotMatch(h.text(), /d Details ·/, "only explicit dismissals remove the warnings");
+	assert.match(h.text(), /d Details ·/); h.key("d"); assert.match(h.text(), /bash node/); h.click("Dismiss", true);
+	assert.doesNotMatch(h.text(), /d Details ·/, "dismissing the latest error cannot reveal earlier errors");
 	await until(() => !h.draw().map(stripTerminalSequences).join("\n").includes("╌"), "idle Activity borders fully disappear");
 	assert.equal(Object.keys(h.snapshot().works).length, 0, "Plan-only activity creates no Work or semantic history");
 	if (!h.text().includes("Context checked")) h.key("]"); // Pair Off resets the conversation fold.
@@ -470,6 +514,36 @@ test("live Changes survives an external write, resize and Escape, and still revi
 	assert.doesNotMatch(h.notices.join("\n"), /snapshots remain available only in this session/); assert.deepEqual(h.errors, []);
 });
 
+test("answering a live question and revisiting Work never replay consumed activity", async (t) => {
+	const h = await harness(t), question = h.block("release", [call("activity-question", "pair_ask", {
+		questions: [{ label: "Choice", question: "Which direction?", options: ["Left", "Right"] }],
+	})]), finish = h.block("release", [{ type: "text", text: "Question answered." }]);
+	for (let i = 0; i < 8; i++) h.write(`replay-${i}.txt`, "Context\n");
+	const running = h.say("Check the context, then ask", Array.from({ length: 8 }, (_, i) => call(`replay-${i}`, "read", { path: `replay-${i}.txt` })), question.step, finish.step);
+	const retired = /read replay-[0-2]\.txt/;
+	try {
+		await question.entered;
+		for (let i = 0; i < 20; i++) { h.draw(); await new Promise((resolve) => setTimeout(resolve, 145)); }
+		assert.doesNotMatch(h.text(), retired, "the earlier reads have left the feed");
+		question.release(); await until(() => h.text().includes("Which direction?"), "live question");
+		h.click("Left"); h.click("Submit answers"); await finish.entered;
+		for (const [width, rows] of [[120, 40], [80, 30], [120, 40]]) {
+			h.resize(rows);
+			for (let i = 0; i < 4; i++) {
+				assert.doesNotMatch(h.text(width), retired, "answering or resizing cannot requeue old reads");
+				await new Promise((resolve) => setTimeout(resolve, 145));
+			}
+		}
+		h.key("h"); h.key("w");
+		for (let i = 0; i < 4; i++) {
+			assert.doesNotMatch(h.text(), retired, "the same request keeps its consumed cursor across navigation");
+			await new Promise((resolve) => setTimeout(resolve, 145));
+		}
+		assert.equal(h.result("activity-question").isError, false);
+	} finally { question.release(); finish.release(); await running; }
+	assert.deepEqual(h.errors, []);
+});
+
 test("Learning describes what Pair is doing, like Work, and the native status stays generic", async (t) => {
 	const h = await harness(t); await h.setSettings({ learning: "explain" });
 	h.click("1  First");
@@ -478,7 +552,7 @@ test("Learning describes what Pair is doing, like Work, and the native status st
 	try {
 		await gate.ready; await until(() => /read \/a\.txt:1/.test(h.text()), "Learning activity fully opening");
 		const rows = h.draw().map(stripTerminalSequences).join("\n"), feed = rows.slice(rows.lastIndexOf("╌╌ Activity"));
-		assert.match(feed, /read \/a\.txt:1/); assert.ok(feed.split("\n").filter((row) => /Thinking…|I will inspect|read \/a\.txt:1/.test(row)).length <= 2, "compact Activity shows only the latest two feed rows");
+		assert.match(feed, /read \/a\.txt:1/); assert.ok(feed.split("\n").filter((row) => /Thinking…|I will inspect|read \/a\.txt:1/.test(row)).length <= 6, "Learning uses the shared six-row feed");
 		assert.doesNotMatch(rows, /╌╌ Next|Pair is working|Private analysis|How learning works here|Choose task/);
 		assert.doesNotMatch(feed, /Task conversation/, "Activity describes the actual operation, not a generic task label");
 		assert.equal(h.state.workingMessage, undefined); assert.doesNotMatch(h.nativeDock(), /read \/a.txt/);

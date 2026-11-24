@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addTasks, appendTasks, answerQuestions, approved, approveTask, checkPlan, findTask, markdown, modelText, newPlan, openQuestions, stateOf, taskHash, taskText, workable, writeTask } from "../src/core/plans/plan.ts";
+import { addTasks, appendTasks, answerQuestions, approved, approveTask, checkPlan, findTask, markdown, modelText, newPlan, openQuestions, recordAnswers, stateOf, submitAnswers, taskHash, taskText, workable, writeTask } from "../src/core/plans/plan.ts";
 
 const outline = () => addTasks(newPlan("Flow", "Do the flow"), ["First", "Second"]);
 const drafted = () => writeTask(outline(), "1", { text: "One outcome.\n\nOne constraint.", questions: [{ q: "Which way?", options: ["a", "b"] }, { q: "Which size?", options: ["small", "large"] }] });
@@ -64,6 +64,31 @@ test("approval covers definitions and decisions; Plan task states are drafting, 
 	const second = approveTask(writeTask(plan, "2", { text: "Second", brief: "Its brief" }), "2");
 	assert.equal(approved(findTask(second, "1")!), true, "accepting the sibling leaves the first task accepted");
 	assert.equal(second.closed, undefined); assert.equal(workable(second), true);
+});
+
+test("answer picks persist submission baselines, preserve siblings and need explicit re-acceptance", () => {
+	const plan = ready(), before = structuredClone(plan), first = plan.tasks[0];
+	assert.deepEqual(recordAnswers(plan, "1", { Q1: "a" }), plan, "an unchanged choice is not a new edit");
+	let changed = recordAnswers(plan, "1", { Q1: "b", Q2: "large" });
+	assert.deepEqual(changed.tasks[0].pendingAnswers, { Q1: "a", Q2: "small" });
+	assert.equal(changed.tasks[0].approved, undefined); assert.equal(approved(changed.tasks[0]), false);
+	assert.throws(() => approveTask(changed, "1"), /not submitted/);
+	assert.equal(taskHash(changed.tasks[0]), taskHash({ ...changed.tasks[0], pendingAnswers: undefined }), "submission is not task content");
+	assert.deepEqual(writeTask(changed, "1", { text: "Refined" }).tasks[0].pendingAnswers, changed.tasks[0].pendingAnswers);
+	changed = submitAnswers(changed, "1", { Q1: "b" });
+	assert.deepEqual(changed.tasks[0].pendingAnswers, { Q2: "small" }, "only the captured batch is acknowledged");
+	changed = submitAnswers(changed, "1", { Q2: "large" });
+	assert.equal(changed.tasks[0].pendingAnswers, undefined); assert.equal(approved(changed.tasks[0]), false);
+	assert.equal(approved(approveTask(changed, "1").tasks[0]), true);
+	const reverted = recordAnswers(recordAnswers(plan, "1", { Q1: "b" }), "1", { Q1: "a" });
+	assert.equal(reverted.tasks[0].pendingAnswers, undefined, "changing back needs no redundant submission");
+	assert.equal(approved(reverted.tasks[0]), false, "but an answer edit never silently restores Accept");
+	const newer = recordAnswers(recordAnswers(plan, "1", { Q1: "b" }), "1", { Q1: "newer" });
+	assert.deepEqual(submitAnswers(newer, "1", { Q1: "b" }).tasks[0].pendingAnswers, { Q1: "b" }, "a later pick stays pending against what was actually submitted");
+	const firstPick = recordAnswers(drafted(), "1", { Q1: "b" }); assert.deepEqual(firstPick.tasks[0].pendingAnswers, { Q1: null });
+	assert.throws(() => submitAnswers(firstPick, "1", { Q9: "x" }), /no saved answer/);
+	for (const pendingAnswers of [{ Q9: null }, { Q1: "b" }, { Q2: null }]) assert.throws(() => checkPlan({ ...firstPick, tasks: [{ ...firstPick.tasks[0], pendingAnswers }] }), /submission state/);
+	assert.deepEqual(plan, before); assert.deepEqual(changed.tasks[1], plan.tasks[1]); assert.equal(approved(first), true);
 });
 
 test("appending draft tasks preserves existing approvals and answers and is atomic", () => {

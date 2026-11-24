@@ -14,6 +14,7 @@ import { optionsCard, ruleLabel } from "../pages/settings/options.ts";
 import { chooseSetup, setupCard } from "../pages/work/setup.ts";
 import { fieldKey, inputField } from "./text-input.ts";
 import { reviewCard } from "./review/navigator.ts";
+import { briefCard } from "../pages/plans/brief.ts";
 
 type Choice = Extract<Modal, { kind: "choice" }>;
 const readers = new WeakMap<Choice, { theme: Ctx["t"]; text: string; body: Markdown }>();
@@ -40,7 +41,7 @@ function readingCard(c: Ctx, m: Choice, width: number, maxH: number): Sheet {
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
 const matchingProjects = (m: Extract<Modal, { kind: "projects" }>) => m.items.filter((project) => matchesText(`${basename(project.root)} ${project.root}`, m.filter.query));
 const projectChoices = (m: Extract<Modal, { kind: "projects" }>) => [...(m.tab === "choose" && !m.filter.query ? [{ id: "all", root: "All projects" }] : []), ...matchingProjects(m)];
-export const modalOptions = (m: Modal): string[] => m.kind === "review" ? m.visible().map((index) => m.files[index].path) : m.kind === "options" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? [...m.choices?.map((choice) => choice.label) ?? [], ...m.options.map(([label]) => label)] : m.kind === "keys" ? ["Close"] : m.kind === "form" ? ["Create plan", "Cancel"]
+export const modalOptions = (m: Modal): string[] => m.kind === "review" ? m.visible().map((index) => m.files[index].path) : m.kind === "options" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? [...m.choices?.map((choice) => choice.label) ?? [], ...m.options.map(([label]) => label)] : m.kind === "keys" || m.kind === "plan-brief" ? ["Close"] : m.kind === "form" ? ["Create plan", "Cancel"]
 	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel) : m.kind === "projects" ? projectChoices(m).map((project) => project.root)
 	: m.kind === "grade" ? [...m.options.map((option) => option.text), ...(m.selected ? ["Submit answer"] : [])] : [];
 function listCard(c: Ctx, m: Extract<Modal, { kind: "list" | "rules" | "projects" }>, width: number): Sheet {
@@ -71,6 +72,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	}
 	if (m.kind === "choice" && m.anchor) return dropdownCard(c, m, width);
 	if (m.kind === "review") return reviewCard(c, m, width, maxH);
+	if (m.kind === "plan-brief") return briefCard(c, m, width);
 	if (m.kind === "options") return optionsCard(c, nav, width);
 	if (m.kind === "work-setup") return setupCard(c, width, nav);
 	if (isListModal(m)) return listCard(c, m, width);
@@ -120,7 +122,7 @@ export function choose(s: State, nav: Nav, i: number) {
 		const option = m.options[i]; if (option) { m.selected = option.id; s.modalSel = m.options.length; return; }
 		if (i === m.options.length && m.selected) { nav.close(); return m.submit(m.selected); } return;
 	}
-	if (m.kind === "keys") return nav.close();
+	if (m.kind === "keys" || m.kind === "plan-brief") return nav.close();
 	if (m.kind === "list") { const item = matching(m.items, m.filter.query)[i]; if (item) { nav.close(); return nav.pick(item, m.from); } return; }
 	if (m.kind === "rules") { const rule = matchingRules(m)[i]; if (rule) { nav.close(); return m.done(rule); } return; }
 	if (m.kind === "projects") { const project = projectChoices(m)[i]; if (project) { nav.close(); return m.tab === "manage" ? m.manage(project as import("../../core/storage/global/catalog.ts").GlobalProject) : m.done(project.id); } return; }

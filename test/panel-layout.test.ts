@@ -123,12 +123,12 @@ test("a Plan task's inline Accept stays in the centre, outside the page bar", as
 	await h.command("/pair:start --start"); await h.pick("1  First");
 	for (const [width, height] of [[200, 36], [90, 22], [130, 32]]) {
 		h.resize(height); const rows = draw(h, width), view = rows.join("\n"); bounded(rows, width, height);
-		const y = rows.findIndex((row) => /Accept\s+v Review saved answers/.test(row)); assert.ok(y >= 0, view);
+		const y = rows.findIndex((row) => /View brief\s+Accept/.test(row)); assert.ok(y >= 0, view);
 		const borders = edges(rows[y]); assert.equal(borders.length, 2, view);
 		assert.ok(rows[y].indexOf("Accept") > borders[0] && rows[y].indexOf("Accept") < borders[1], view);
 		assert.doesNotMatch(rows.at(-1)!, /┆|Accept|Activity/);
 	}
-	const rows = draw(h, 130), y = rows.findIndex((row) => /Accept\s+v Review saved answers/.test(row)), x = rows[y].indexOf("Accept");
+	const rows = draw(h, 130), y = rows.findIndex((row) => /View brief\s+Accept/.test(row)), x = rows[y].indexOf("Accept");
 	h.mouse({ type: "click", button: "left", x: x + 3, y });
 	await until(() => !!h.plan().tasks[0].approved, "Plan acceptance through the inline action");
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);

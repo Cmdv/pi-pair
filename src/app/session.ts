@@ -23,7 +23,7 @@ import { memoryEvidence } from "../core/memory/evidence.ts";
 import { beginCode, codeGuidance, finishCode, guidanceVersion, nextCode } from "../core/learning/code.ts";
 import type { Snapshot } from "../core/learning/precheck.ts";
 import { advanceBaselines, openGuidance, relevantFiles, setDone } from "../core/work/cards.ts";
-import { findTask, stateOf, taskHash, taskText, type Plan } from "../core/plans/plan.ts";
+import { findTask, initialOutlineReady, stateOf, taskHash, taskText, type Plan } from "../core/plans/plan.ts";
 import { checkFeedback, shouldAdvance, warning } from "../core/learning/precheck.ts";
 import { taskLabel } from "./requests/task-status.ts";
 import { classifyEnd, settle, start, type End } from "../core/work/status.ts";
@@ -472,6 +472,11 @@ export class Shell {
 			if (home.key !== "talk" && (!scope.subject || !this.ownsDestination(cwd, scope.subject, scope.step) || home.subject && home.subject !== scope.subject || home.contextId && home.contextId !== scope.contextId)) {
 				throw new Error("This conversation is not bound to the selected Work or Plan. Activate it and send the prompt again.");
 			}
+			if (scope.submittedAnswers) {
+				const task = scope.subject && this.entry(cwd)?.kind === "plan" && scope.task && findTask(this.load(cwd, scope.subject), scope.task);
+				if (purpose !== "plan" || !task || Object.entries(scope.submittedAnswers).some(([id, answer]) => !task.questions.some((q) => q.id === id && q.answer === answer)))
+					throw new Error("These answers changed before submission. Review the saved answers and submit them again.");
+			}
 			if (home.key === "route" && this.entry(cwd)?.kind === "work") { purpose = "guide"; scope = { ...scope, route: true }; }
 			if (!captured && home.place !== "tasks" && home.key === "work" && !home.card && !scope.task && this.entry(cwd)?.kind === "work" && this.settings(cwd).learning !== "off") {
 				const record = store.workRecord(cwd, this.subject!);
@@ -541,6 +546,16 @@ export class Shell {
 		snapshot.revision = plan.revision; run.revision = plan.revision;
 	}
 	private send(run: Run, label: string, systemNote = false) { const late = run.queued ? this.catchUp(run) : undefined; run.queued = false; const why = late ?? (run.binding ? this.refusal(run.binding.canonicalRoot, run) : undefined); if (why) { run.close(); throw new Error(why); } run.custom = true; this.route(run.home, run.scope); this.pi.sendMessage({ customType: ENTRY, content: run.text, display: true, details: { run: run.id, home: run.home, label, ...(systemNote ? { systemNote: true } : {}) } }, { triggerTurn: true }); this.changed(); }
+	/** Continue the saved outline after an explicit retry, with a new run and fresh guards. */
+	async retryPlanOutline(ctx: ExtensionContext, revision: number) {
+		this.requireIdle(ctx);
+		const entry = this.entry(ctx.cwd), plan = entry?.kind === "plan" && this.load(ctx.cwd, entry.id);
+		if (!entry?.open || !plan || plan.revision !== revision || initialOutlineReady(plan)) throw new Error("The Plan outline changed. Review its saved drafts before trying again.");
+		const home: Home = { key: "plan", place: "plan", label: `Plan · ${plan.title}`, subject: entry.id };
+		const run = await this.newRun(ctx.cwd, `Continue the unfinished Plan outline from its saved goal, task drafts, research and recorded answers. Preserve those answers and existing task IDs. Finish drafting the initial task set; do not start Work or implementation.\n\nGoal: ${plan.goal}`, home, "plan", { subject: entry.id, planId: entry.id, step: "outline" });
+		try { this.send(run, "Try again · Plan outline"); this.changed(); }
+		catch (error) { run.close(); throw error; }
+	}
 	/** Try again is a fresh, idle Plan discussion. Never replay a failed call or its authority. */
 	async retryPlanTask(ctx: ExtensionContext, id: string, revision: number) {
 		this.requireIdle(ctx);
@@ -581,6 +596,19 @@ export class Shell {
 	queueInput(text: string, run: Run, images?: import("@earendil-works/pi-ai").ImageContent[]) {
 		run.queued = true;
 		this.queue.push({ label: text, home: run.home, task: run.scope.task, run: () => { const why = this.catchUp(run) ?? (run.binding ? this.refusal(run.binding.canonicalRoot, run) : undefined); if (why) { run.close(); this.problem(why); return; } this.nextInput = run; this.pi.sendUserMessage(images?.length ? [{ type: "text", text }, ...images] : text, { expandPromptTemplates: true }); } }); this.changed();
+	}
+	/** Delivered Submit only: publish its acknowledgement before the model can write, and advance just this run's own revision. */
+	async receivePlanAnswers(ctx: ExtensionContext, run: Run) {
+		const answers = run.scope.submittedAnswers, binding = run.binding, task = run.scope.task;
+		if (!answers || !task || binding?.owner.kind !== "plan" || !binding.planSnapshot) return;
+		const guard = () => {
+			const why = this.refusal(ctx.cwd, run);
+			if (!this.active || !run.open || run.controller.signal.aborted || run.generation !== this.generation || why) throw new Error(why ?? "This answer request has stopped. Submit the saved answers again.");
+		};
+		guard();
+		const saved = await store.submitPlanAnswers(ctx.cwd, binding.owner.planId, task, answers, binding.planSnapshot.revision, guard);
+		run.revision = saved.receipt.value.revision; binding.planSnapshot.revision = saved.receipt.value.revision;
+		if (saved.warning) this.problem(saved.warning); this.changed();
 	}
 	async delivered(ctx: ExtensionContext, run: Run) {
 		const why = this.refusal(ctx.cwd, run); if (why) { run.close(); this.problem(why); return; }
@@ -678,11 +706,11 @@ export class Shell {
 		const plan = store.snapshot(cwd)?.plans[planId], old = this.planningRecovery.get(cwd, planId, task);
 		if (!plan) { this.planningRecovery.dismiss(cwd, planId, task); return; }
 		const outline = step === "outline", unfinished = plan.initialOutline === "drafting" || plan.initialOutline === undefined && !plan.tasks.length;
-		if (!aborted && !run.planningToolError && (!outline || !unfinished)) return;
+		if (!aborted && !run.planningToolError && (!outline || !unfinished)) { this.planningRecovery.dismiss(cwd, planId, task); return; }
 		if (!aborted && !run.planningToolError && old) return; // Still unfinished: keep the original reason and its detail.
 		const reason = aborted ? "stopped" : run.planningToolError ? "failed" : "unfinished";
-		this.planningRecovery.record(cwd, planId, { kind: outline ? "outline" : "draft", task, reason,
-			detail: aborted ? "The planning request was stopped before it finished. Saved edits remain; local, unsubmitted answers were not saved."
+		this.planningRecovery.record(cwd, planId, { kind: outline ? "outline" : "draft", task, reason, scope: run.scope,
+			detail: aborted ? "The planning request stopped before it finished. Saved drafts and recorded answers are kept, including answers not submitted yet."
 				: run.planningToolError ?? "The initial task set was not marked ready before the request ended. Saved drafts remain." });
 	}
 	async settled(ctx: ExtensionContext, aborted: boolean): Promise<{ run: Run; end: End } | undefined> {

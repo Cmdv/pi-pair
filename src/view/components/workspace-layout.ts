@@ -16,8 +16,8 @@ export function workspaceColumns(c: Pick<Ctx, "w" | "s">, wantSide = true, sideO
 /** A folded panel always names itself; the label is also its click target. */
 export function foldedPanel(c: Ctx, nav: Nav, title: string): Sheet {
 	const sheet = new Sheet(); sheet.area = "talkrail";
-	sheet.sticky = [c.p.fg("muted", title), ` ${c.p.bold(c.p.fg("key", "]"))}`];
-	sheet.stickyRects = [{ id: "fold:talk", x: 0, y: 0, w: 8, h: 2, region: "page", mouseOnly: true, act: () => nav.fold("talk") }];
+	sheet.sticky = [`${c.p.fg("muted", title)} ${c.p.bold(c.p.fg("key", "]"))}`];
+	sheet.stickyRects = [{ id: "fold:talk", x: 0, y: 0, w: 8, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") }];
 	return sheet;
 }
 export type ListRow = { id: string; name: string; glyph: string; status: string; current?: boolean; act(): void };

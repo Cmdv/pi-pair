@@ -23,6 +23,8 @@ export const taskSchema = Type.Object({
 	/** Marks saved before first drafts went unmarked. Never shown; the task's next write or approval drops them. */
 	added: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
 	questions: Type.Array(question),
+	/** User-only submission bookkeeping: question id → last submitted answer (null for a new answer). */
+	pendingAnswers: Type.Optional(Type.Record(Type.String({ pattern: "^Q[0-9]+$" }), Type.Union([Type.String({ minLength: 1 }), Type.Null()]))),
 	/** Findings worth reusing, saved while drafting rather than rediscovered at implementation. */
 	research: Type.Optional(Type.String()),
 	/** What the model needs to do the task (Done when, Start from, Checks), drafted alongside its text. */
@@ -50,6 +52,7 @@ export function checkPlan(value: unknown): Plan {
 		throw new Error(`Plan ${first?.instancePath || "/"} ${first?.message ?? "is invalid"}.`);
 	}
 	if (new Set(value.tasks.map((task) => task.id)).size !== value.tasks.length) throw new Error("Plan has two tasks with the same id.");
+	if (value.tasks.some((task) => !validPendingAnswers(task))) throw new Error("Plan has invalid answer submission state.");
 	return value;
 }
 export const newPlan = (title: string, goal: string, created = new Date().toISOString()): Plan =>
@@ -68,7 +71,8 @@ export function finishInitialOutline(plan: Plan): Plan {
 	return { ...plan, initialOutline: "ready" };
 }
 export const openQuestions = (task: Task) => task.questions.filter((q) => q.answer === undefined);
-export const approved = (task: Task) => !!task.approved && task.approved === hashOf(task);
+export const validPendingAnswers = (task: Task) => (!task.approved || !Object.keys(task.pendingAnswers ?? {}).length) && Object.entries(task.pendingAnswers ?? {}).every(([id, baseline]) => task.questions.some((q) => q.id === id && q.answer !== undefined && q.answer !== baseline));
+export const approved = (task: Task) => !!task.approved && task.approved === hashOf(task) && !Object.keys(task.pendingAnswers ?? {}).length;
 /** Approved once, but its text, answers, research or brief differ now: it needs approving again before work. */
 export const changedSinceApproval = (task: Task) => !!task.approved && task.approved !== hashOf(task);
 /** A saved draft is ready to discuss, not approved for implementation. Derive it from persisted text, not a live model turn. */
@@ -150,12 +154,52 @@ export function answerQuestions<P extends Pick<Plan, "tasks">>(plan: P, id: stri
 	const unknown = Object.keys(answers).filter((qid) => !task.questions.some((q) => q.id === qid));
 	if (unknown.length) throw new Error(`Task ${id} has no question ${unknown.join(", ")}.`);
 	if (Object.values(answers).some((answer) => !answer.trim())) throw new Error("An answer cannot be blank.");
-	return withTask(plan, id, (t) => ({ ...t, questions: t.questions.map((q) => answers[q.id] === undefined ? q : { ...q, answer: answers[q.id].replace(/\s+/g, " ").trim() }) }));
+	return withTask(plan, id, (t) => {
+		const next = { ...t, questions: t.questions.map((q) => answers[q.id] === undefined ? q : { ...q, answer: answers[q.id].replace(/\s+/g, " ").trim() }) };
+		// A deliberate answer edit needs a deliberate Accept again, even if later changed back.
+		if (next.questions.some((q, i) => q.answer !== t.questions[i].answer)) delete next.approved;
+		return next;
+	});
+}
+
+/** Save the user's pick and its submission baseline together; no session-local map can lose the pending cue. */
+export function recordAnswers<P extends Pick<Plan, "tasks">>(plan: P, id: string, answers: Readonly<Record<string, string>>): P {
+	const before = taskOf(plan, id), next = answerQuestions(plan, id, answers);
+	return withTask(next, id, (task) => {
+		const pending = { ...before.pendingAnswers };
+		for (const q of task.questions) {
+			if (q.answer === before.questions.find((old) => old.id === q.id)?.answer) continue;
+			if (!(q.id in pending)) pending[q.id] = before.questions.find((old) => old.id === q.id)?.answer ?? null;
+			if (pending[q.id] === q.answer) delete pending[q.id];
+		}
+		const result = { ...task }; delete result.pendingAnswers;
+		if (Object.keys(pending).length) result.pendingAnswers = pending;
+		return result;
+	});
+}
+
+/** A delivered Submit acknowledges only its captured answers. A newer pick stays pending against that submission. */
+export function submitAnswers<P extends Pick<Plan, "tasks">>(plan: P, id: string, answers: Readonly<Record<string, string>>): P {
+	const task = taskOf(plan, id);
+	for (const [qid, answer] of Object.entries(answers)) {
+		if (!task.questions.some((q) => q.id === qid && q.answer !== undefined) || !answer.trim()) throw new Error(`Task ${id} has no saved answer for ${qid}.`);
+	}
+	return withTask(plan, id, (task) => {
+		const pending = { ...task.pendingAnswers };
+		for (const [qid, answer] of Object.entries(answers)) {
+			if (task.questions.find((q) => q.id === qid)!.answer === answer) delete pending[qid];
+			else pending[qid] = answer;
+		}
+		const result = { ...task }; delete result.pendingAnswers;
+		if (Object.keys(pending).length) result.pendingAnswers = pending;
+		return result;
+	});
 }
 
 export function approveTask(plan: Plan, id: string): Plan {
 	const task = taskOf(plan, id);
 	if (openQuestions(task).length) throw new Error(`Task ${id} still has open questions: answer them before accepting it.`);
+	if (Object.keys(task.pendingAnswers ?? {}).length) throw new Error(`Task ${id} has answers not submitted yet. Submit answers before accepting it.`);
 	if (!task.text.trim()) throw new Error(`Task ${id} has no outline yet: draft it before accepting the task.`);
 	if (!task.brief?.trim()) throw new Error(`Task ${id} has no implementation brief yet: draft it before accepting the task.`);
 	// Approved text has been read and agreed: nothing in it is new any more.

@@ -1,5 +1,6 @@
 /** Scoped activity adapters: shared main-lane regions and the legacy trailing row; never durable history. */
 import { safeText } from "../theme/paint.ts";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { pageKey } from "../../app/requests/routing.ts";
 import { initialOutlineReady } from "../../core/plans/plan.ts";
 import { sameActivityDestination } from "../../app/conversation.ts";
@@ -46,8 +47,8 @@ export function planActivity(c: Ctx) {
 	const scope = destination(c), convo = c.shell.conversation, failure = visibleFailure(c);
 	const error = failure && convo.inspectFailure(failure.id, failure.scope, c.ctx.cwd);
 	const recorded = scope?.planId ? c.shell.planningRecovery.get(c.ctx.cwd, scope.planId, scope.task) : undefined;
-	// A newer, unrelated tool error must not acknowledge an earlier interruption.
-	const notice = !error || recorded?.detail === error.text ? recorded : undefined;
+	// Pair the settlement with its own failed call, without acknowledging another request's interruption.
+	const notice = !error || recorded?.detail === error.text || recorded?.scope && recorded.scope === failure?.scope ? recorded : undefined;
 	const dismiss = () => {
 		error?.dismiss();
 		if (notice && scope?.planId && c.shell.planningRecovery.get(c.ctx.cwd, scope.planId, scope.task) === notice) c.shell.planningRecovery.dismiss(c.ctx.cwd, scope.planId, scope.task);
@@ -81,20 +82,25 @@ export function usesActivityRegion(c: Ctx): boolean {
 }
 export type ActivityOutline = { key: string; steps: readonly { id: string; title: string; current: boolean; done: boolean; available: boolean }[]; open: (id: string) => unknown };
 const regions = new WeakMap<State, { key: string; region: ActivityRegion }>();
+/** A captured request keeps its consumed-feed cursor across questions and page detours. */
+const feeds = new WeakMap<Scope, ActivityRegion>();
 export const activityAnimating = (s: State) => regions.get(s)?.region.animating() ?? false;
 export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityStatus, outline?: ActivityOutline): void {
 	if (!usesActivityRegion(c)) return;
 	const key = JSON.stringify([c.ctx.cwd, c.shell.subject, c.s.place, c.s.task, c.shell.selection]);
-	let saved = regions.get(c.s);
-	if (saved?.key !== key) { saved = { key, region: new ActivityRegion() }; regions.set(c.s, saved); }
-	const region = saved.region, run = c.s.ask ? undefined : visibleRun(c);
+	const owner = visibleRun(c), saved = regions.get(c.s);
+	const region = owner ? feeds.get(owner.scope) ?? new ActivityRegion() : saved?.key === key ? saved.region : new ActivityRegion();
+	if (owner) feeds.set(owner.scope, region);
+	regions.set(c.s, { key, region });
+	const run = c.s.ask ? undefined : owner;
 	// Next clears as soon as a prompt is sent, including pending/queued requests, not when its reply arrives.
 	const idle = c.ctx.isIdle() && !c.shell.runs.serving?.open && !c.shell.runs.pending.some((pending) => pending.open) && !c.shell.queue.length;
 	if (!idle) { status = undefined; outline = undefined; }
 	const items: ActivityMessage[] = run ? actualShell(c.shell).conversation.activities(run.home, run.scope, c.ctx.cwd).map(({ id, text, state }) => ({ id, text, state })) : [];
 	if (run && !items.length) items.push({ id: `phase:${run.id}`, text: fallback(run) });
 	const plan = wholePlan(c) ? planActivity(c) : undefined, label = plan?.label ?? visibleFailure(c)?.text;
-	const warning = label ? `⚠ d Details · ${plan?.summary ?? `${label.replace(/…$/, "")} failed`}${plan?.saved ? ` · ${plan.saved}` : ""}` : undefined;
+	const retry = !!plan?.error && idle && !!subjectOf(c)?.open;
+	const warning = label ? plan?.error ? `⚠ ${retry ? "t Try again · " : ""}d Details · ${idle ? "Outline didn't finish" : "Outline hit a problem"}; drafts and answers are kept.` : `⚠ d Details · ${label.replace(/…$/, "")} failed` : undefined;
 	sheet.activityMinRows = status?.text.trim() ? Math.min(6, 3 + (status.nextSteps?.length ?? 0)) : warning ? 1 : 0;
 	sheet.activity = (width, maxRows) => {
 		if (outline && c.s.nowSteps?.key !== outline.key) c.s.nowSteps = { key: outline.key, open: false, page: 0 };
@@ -110,7 +116,9 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 			status: status && outline ? { ...status, expanded: state?.open, focused: c.s.sel[c.s.place] === id && !c.s.prompt && !c.s.chatFocus,
 				details: controls.map((control) => ({ text: control.text, disabled: control.disabled, focused: c.s.sel[c.s.place] === control.id && !c.s.prompt && !c.s.chatFocus })) } : status });
 		sheet.activityRects = [];
-		if (warning && region.warningRow >= 0) sheet.activityRects.push({ id: "activity:error", x: 0, y: region.warningRow, w: width, h: 1, region: "page", key: "d", act: () => openActivityError(c, nav) });
+		const warningLine = stripTerminalSequences(lines[region.warningRow] ?? ""), retryAt = warningLine.indexOf("t Try again"), detailsAt = warningLine.indexOf("d Details");
+		if (warning && region.warningRow >= 0) sheet.activityRects.push({ id: "activity:error", x: Math.max(0, detailsAt), y: region.warningRow, w: detailsAt >= 0 ? 9 : width, h: 1, region: "page", key: "d", act: () => openActivityError(c, nav) });
+		if (retry && region.warningRow >= 0 && retryAt >= 0) sheet.activityRects.push({ id: "activity:retry", x: retryAt, y: region.warningRow, w: Math.min(11, width - retryAt), h: 1, region: "page", key: "t", act: () => nav.retryOutline?.() });
 		if (outline && region.layout.status >= 0) sheet.activityRects.push({ id, x: 0, y: region.layout.status, w: width, h: 1, region: "page", act: toggle, expand: toggle, dropdown: true });
 		controls.slice(0, region.layout.detailRows).forEach((control, i) => { if (!control.disabled) sheet.activityRects!.push({ id: control.id, x: 0, y: region.layout.details + i, w: width, h: 1, region: "page", act: control.act }); });
 		return lines;

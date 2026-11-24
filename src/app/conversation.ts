@@ -87,7 +87,7 @@ export class Conversation {
 	private trail: ActivityRecord[] = [];
 	private activitySerial = 0;
 	private stream?: { id: number; seen: Set<string> };
-	/** Unacknowledged failures in this Pi session. Only an explicit dismissal removes one. */
+	/** Only the latest unacknowledged failure per destination; older errors remain in the native transcript. */
 	private failures: ActivityRecord[] = [];
 	/** Tool-end and message-end can report the same call; dismissed warnings must not reappear. */
 	private reportedFailures = new WeakSet<Said>();
@@ -222,6 +222,7 @@ export class Conversation {
 		if (state === "error" && call && call.scope === this.scope && !this.reportedFailures.has(call)) {
 			this.reportedFailures.add(call);
 			const failure: ActivityRecord = { id, text: liveTool(call.toolName!, call.input ?? {}), kind: "tool", home: call.home, scope: call.scope, time: Date.now(), state };
+			this.failures = this.failures.filter((previous) => !sameActivityDestination(previous.scope, call.scope));
 			this.failures.push(failure);
 		}
 	}

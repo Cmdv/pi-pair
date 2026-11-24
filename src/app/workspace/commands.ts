@@ -41,6 +41,11 @@ export async function answerPlan(cwd: string, id: string, taskId: string, answer
 		return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") };
 	} finally { await store.release(); }
 }
+/** Submission bookkeeping is not a definition edit and does not cancel linked Work. */
+export async function submitPlanAnswers(cwd: string, id: string, taskId: string, answers: Record<string, string>, revision: number, guard = () => {}) {
+	const receipt = await write(cwd, (store) => store.submitPlanAnswers({ planId: id, revision }, taskId, answers), guard);
+	return { plan: loadPlan(cwd, id), receipt, warning: receipt.warnings.join(" ") };
+}
 export async function savePlan(cwd: string, id: string, plan: Plan, revision: number, guard = () => {}) {
 	const record = planRecord(cwd, id); if (record.revision !== revision) throw new Error("The captured Plan revision changed; request again.");
 	const store = repository(cwd, guard); store.acquire();

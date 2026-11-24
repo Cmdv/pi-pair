@@ -2,6 +2,7 @@
 import type { Component, TUI, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { CURSOR_MARKER, ScrollView, VStack, stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { TextArea } from "../../view/shell/state.ts";
+import { presentChat, type ChatDetails } from "./chat.ts";
 
 const nativeRows = new WeakMap<TUI, string[]>();
 export const nativeChatRows = (tui: TUI) => nativeRows.get(tui);
@@ -47,7 +48,7 @@ function coveredChat(view: Component, covered: () => boolean): (() => void) | un
 }
 
 /** Keep Pi's actual viewport in the layout: never render a second copy of its components. */
-export function boundChat(tui: TUI, header: Component, covered?: () => boolean): (() => void) | undefined {
+export function boundChat(tui: TUI, header: Component, covered?: () => boolean, details?: ChatDetails): (() => void) | undefined {
 	type Entry = { component: Component };
 	type Node = Component & { entries?: Entry[]; children?: Component[] };
 	const target = tui as unknown as { mode?: string; getMountedRoots?: () => readonly Component[]; getPrimaryScrollView?: () => Component };
@@ -62,6 +63,8 @@ export function boundChat(tui: TUI, header: Component, covered?: () => boolean):
 		const found = find(root);
 		if (!found) continue;
 		const { node, entry } = found, original = entry.component;
+		const child = original instanceof ScrollView ? (original as unknown as { child?: Component }).child : undefined;
+		const unpresent = child && details ? presentChat(child, details) : undefined;
 		const uncover = covered ? coveredChat(original, () => target.mode === "fullscreen" && covered()) : undefined;
 		const wrapped = new VStack([
 			{ component: header, shrink: 0 },
@@ -71,7 +74,7 @@ export function boundChat(tui: TUI, header: Component, covered?: () => boolean):
 		const index = node.children?.indexOf(original) ?? -1;
 		if (index >= 0) node.children![index] = wrapped;
 		return () => {
-			uncover?.();
+			uncover?.(); unpresent?.();
 			if (entry.component === wrapped) entry.component = original;
 			if (index >= 0 && node.children?.[index] === wrapped) node.children[index] = original;
 		};

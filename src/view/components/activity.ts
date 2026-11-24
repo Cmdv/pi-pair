@@ -19,7 +19,6 @@ export class ActivityRegion {
 	private queue: ActivityMessage[] = [];
 	private seen = new Set<string>();
 	private revealAt = 0;
-	private active = false;
 	private rows(now: number) {
 		const { from, to, started } = this.transition;
 		return Math.round(from + (to - from) * ease((now - started) / 100));
@@ -51,23 +50,21 @@ export class ActivityRegion {
 		}) : [];
 		const details = (status?.details ?? []).slice(0, Math.max(0, maxRows - warningRows.length - statusRows.length - 2)).map((row) => ` ${p.fg(row.disabled ? "dim" : row.focused ? "controlFocus" : "muted", truncateToWidth(safeText(stripTerminalSequences(row.text)), room, "…"))}`);
 		const pinned = warningRows.length + statusRows.length + details.length;
-		const budget = Math.max(0, Math.min(2 - warningRows.length, items.length || this.items.length ? 2 : 0, maxRows - 2 - pinned));
+		const budget = Math.max(0, Math.min(6 - statusRows.length - warningRows.length, items.length || this.items.length ? 6 : 0, maxRows - 2 - pinned));
 		const guidanceRows = statusRows.length + details.length;
 		// Animate the whole live block, not its feed alone: warnings borrow a feed row without moving the top border.
 		const target = active && (budget || warningRows.length) ? budget + warningRows.length + (guidanceRows ? 0 : 1) : 0;
 		if (target !== this.transition.to) this.transition = { from: this.rows(now), to: target, started: now };
 		// Pace presentation only: execution, permission checks and results are never buffered here.
 		if (active) {
-			if (!this.active) { this.items = []; this.queue = []; this.seen.clear(); this.revealAt = now; this.tail.key = ""; }
+			// A question temporarily hides the feed; resuming must not replay already consumed events.
 			const latest = new Map(items.slice(-24).map((item) => [item.id, item]));
 			const refresh = (item: ActivityMessage): ActivityMessage => latest.get(item.id) ?? item;
 			this.items = this.items.map(refresh); this.queue = this.queue.map(refresh);
 			for (const item of latest.values()) if (!this.seen.has(item.id)) { this.seen.add(item.id); this.queue.push(refresh(item)); }
 			this.queue = this.queue.slice(-24);
 			if (this.queue.length && now >= this.revealAt) { this.items.push(this.queue.shift()!); this.items = this.items.slice(-24); this.revealAt = now + 140; }
-			this.seen = new Set([...latest.keys(), ...this.items.map((item) => item.id), ...this.queue.map((item) => item.id)]);
 		} else this.queue = [];
-		this.active = active;
 		if (!maxRows) return [];
 		const all = this.items.flatMap((item) => {
 			// Cap each message at two terminal rows, including wrapped/multiline commands. Never render controls.
@@ -87,6 +84,14 @@ export class ActivityRegion {
 		const position = this.tail.from + (this.tail.to - this.tail.from) * ease((now - this.tail.started) / 280);
 		const start = Math.floor(position), fraction = position - start;
 		const visibleRows = all.slice(start, start + budget), messageIds = [...new Set(visibleRows.map((line) => line.id))];
+		// Delete fully scrolled-out messages, retaining only their ids so a resize or later update cannot replay them.
+		const remainingIds = new Set(all.slice(start).map((line) => line.id));
+		const removed = all.findIndex((line) => remainingIds.has(line.id));
+		if (removed > 0) {
+			this.items = this.items.filter((item) => remainingIds.has(item.id));
+			this.tail = { ...this.tail, from: this.tail.from - removed, to: this.tail.to - removed,
+				key: JSON.stringify([width, budget, end - removed, this.items.map((item) => item.id)]) };
+		}
 		const visible = visibleRows.map((line) => {
 			// Colour and age belong to the message, not its individual wrapped rows.
 			const index = messageIds.indexOf(line.id);

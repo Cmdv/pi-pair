@@ -9,7 +9,7 @@ import { sha256 } from "../files/hash.ts";
 import { cardIds, checkJourney, feedbackFor, journeySchema } from "../learning/lesson.ts";
 import { codeFeedback } from "../learning/code.ts";
 import { checkCard, cardSchema } from "../work/cards.ts";
-import { approved, taskSchema } from "../plans/plan.ts";
+import { approved, taskSchema, validPendingAnswers } from "../plans/plan.ts";
 import { defaultProfile, profileSchema } from "../work/profile.ts";
 import { checkReview, savedReviewSchema } from "../work/reviews.ts";
 
@@ -215,6 +215,7 @@ export function checkWorkspace(value: unknown): Workspace {
 			const id = Number(task.id);
 			requireValid(/^[1-9][0-9]*$/.test(task.id) && Number.isSafeInteger(id) && id < plan.nextTaskId && !ids.has(task.id), "invalid/duplicate task id or cursor."); ids.add(task.id);
 			requireValid(new Set(task.questions.map((question) => question.id)).size === task.questions.length, "duplicate task question id.");
+			requireValid(validPendingAnswers(task), "invalid answer submission state.");
 			requireValid(!task.approved || /^[a-f0-9]{64}$/.test(task.approved), "invalid task approval hash.");
 			requireValid(!approved(task) || task.text.trim() && task.brief?.trim() && task.questions.every((question) => question.answer?.trim()), "approved task needs its outline, brief and recorded answers.");
 		}

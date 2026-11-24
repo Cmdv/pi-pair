@@ -106,6 +106,7 @@ export default function (pi: ExtensionAPI) {
 	}
 	async function stopPair(ctx: ExtensionContext) {
 		if (starting) await starting;
+		ctx.ui.setStatus("pair-return", undefined);
 		if (!shell.active) return;
 		const available = shell.projectReady(ctx.cwd);
 		if (!ctx.isIdle()) ctx.abort();
@@ -217,6 +218,12 @@ export default function (pi: ExtensionAPI) {
 		// Serving a new request closes the old one; its last messages must save first.
 		if (shell.runs.serving && shell.runs.serving !== run) await shell.caughtUp();
 		shell.runs.serve(run); shell.conversation.scope = run?.scope;
+		// Submission is durable only after native delivery. Cancelled/queued/stale requests keep their pending answers.
+		if (run?.scope.submittedAnswers) {
+			await shell.caughtUp();
+			try { await shell.receivePlanAnswers(ctx, run); }
+			catch (error) { run.close(); view.error(error); }
+		}
 		// Pi awaits this handler before it calls the model; delivery bookkeeping follows in order instead.
 		if (run) shell.behind(async () => { await shell.delivered(ctx, run); sync(ctx); });
 		sync(ctx);

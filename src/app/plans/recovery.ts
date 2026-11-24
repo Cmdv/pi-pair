@@ -1,5 +1,6 @@
 /** Presentation-only interruption feedback. A notice is never a Run, a saved answer, or authority to retry. */
-export type PlanningNotice = { kind: "outline" | "draft"; task?: string; reason: "stopped" | "failed" | "unfinished"; detail: string };
+import type { Scope } from "../requests/run.ts";
+export type PlanningNotice = { kind: "outline" | "draft"; task?: string; reason: "stopped" | "failed" | "unfinished"; detail: string; scope?: Scope };
 
 export class PlanningRecovery {
 	private readonly notices = new Map<string, PlanningNotice>();

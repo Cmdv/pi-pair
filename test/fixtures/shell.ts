@@ -59,7 +59,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	manager.appendCustomEntry("pi-pair", { ...(seed ? { subject: workId || planId, selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
 	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], seen: [] as number[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
-	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>();
+	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>(), statuses = new Map<string, string>();
 	const ok = { ok: true };
 	let ready = () => {};
 	const editorReady = editor ? new Promise<void>((resolve) => { ready = resolve; }) : Promise.resolve();
@@ -138,7 +138,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 		await session.bindExtensions({ mode, onError: (error) => errors.push(error),
 			commandContextActions: { waitForIdle: () => session.waitForIdle(), newSession: (options) => runtime.newSession(options), switchSession: (path, options) => runtime.switchSession(path, options), fork: (id, options) => runtime.fork(id, options), navigateTree: (id, options) => session.navigateTree(id, options), reload: () => session.reload() },
 			uiContext: {
-				get theme() { return theme; }, setTheme(value: typeof theme) { setThemeInstance(value); return { success: true }; }, setStatus() {}, notify(message: string) { notices.push(message); },
+				get theme() { return theme; }, setTheme(value: typeof theme) { setThemeInstance(value); return { success: true }; }, setStatus(key: string, text: string | undefined) { if (text === undefined) statuses.delete(key); else statuses.set(key, text); }, notify(message: string) { notices.push(message); },
 				setWidget(key: string, factory: any) { if (key !== "pair-host") { if (factory === undefined) widgets.delete(key); else widgets.set(key, factory); return; } host?.dispose?.(); host = typeof factory === "function" ? factory(screen, theme) : undefined; },
 				onTerminalInput(listener: any) { listeners.add(listener); return () => listeners.delete(listener); },
 				getEditorText: () => state.editorText, setEditorText(text: string) { state.editorText = text; },
@@ -183,7 +183,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const draw = (width = 130) => rendered(width).slice(0, chatHeight);
 	const text = (width = 130) => rendered(width).map(stripTerminalSequences).join("\n");
 	const h = {
-		cwd, planId, workId, edit, snapshot: () => fresh.repository(cwd).inspect()!, record: () => fresh.workRecord(cwd, workId), agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripTerminalSequences).join("\n"), get session() { return session; }, runtime, state, notices, errors, key, screen: screen as any,
+		cwd, planId, workId, edit, snapshot: () => fresh.repository(cwd).inspect()!, record: () => fresh.workRecord(cwd, workId), agentDir, theme, widgets, dialogText: (width = 100) => (dialog?.render(width) ?? []).map(stripTerminalSequences).join("\n"), get session() { return session; }, runtime, state, notices, errors, statuses, key, screen: screen as any,
 		draw, text, get pair() { return comp; }, nativeDock: (width = 130) => editorDock.render(width).map(stripTerminalSequences).join("\n"), shown: () => !hidden, mouse: (event: Pick<TuiMouseEvent, "type" | "x" | "y"> & Partial<TuiMouseEvent>) => comp?.handleMouse?.({ button: "none", screenX: event.x, screenY: event.y, width: 130, height: viewport, shift: false, alt: false, ctrl: false, ...event }),
 		read: (path: string) => readFileSync(join(cwd, path), "utf8"), write: (path: string, content: string) => writeFileSync(join(cwd, path), content),
 		plan: () => fresh.loadPlan(cwd, planId), work: () => fresh.loadWork(cwd, workId),
