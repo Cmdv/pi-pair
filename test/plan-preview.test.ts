@@ -100,9 +100,9 @@ test("saved unused Plan overview opens its own file and closes, reopens and dele
 test("an eligible displayed Plan creates linked Work only after explicit setup", async (t) => {
 	const { h, plan } = await readyPreview(t), original = h.plan(), previous = h.record(), session = h.session;
 	h.state.editorText = "Keep this draft";
-	h.click("Start work"); assert.match(h.text(), /New work · Profile/);
+	h.click("Start work"); assert.match(h.text(), /New work/); assert.match(h.text(), /Work name/);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(Object.keys(h.snapshot().works).length, 1);
-	await h.pick("Continue to start"); await h.pick("Create Work"); await h.turn();
+	await h.pick("Continue to profile"); await h.pick("Continue to start"); await h.pick("Start work"); assert.match(h.text(), /Which Pi session/); await h.pick("Cancel"); await h.turn();
 	const linked = Object.values(h.snapshot().works).filter((work) => work.planId === plan.id);
 	assert.equal(linked.length, 1); assert.equal(owner(h), h.workId); assert.equal(h.session, session);
 	assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0);
@@ -176,7 +176,7 @@ test("a used Plan browsed from unrelated Work does not offer additions without a
 	assert.match(rightChat(h), /Plan in use/); assert.match(rightChat(h), /Task revisions/); assert.match(rightChat(h), /shared immediately with linked Works/);
 	assert.doesNotMatch(h.text(), /\bAdd task\b/);
 	h.state.editorText = "Unsent unrelated draft";
-	h.click("Start work"); assert.match(h.text(), /New work · Profile/);
+	h.click("Start work"); assert.match(h.text(), /New work/); assert.match(h.text(), /Name this Work/);
 	assert.equal(owner(h), h.workId); h.key(KEY.esc);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session);
 	assert.equal(h.state.editorText, "Unsent unrelated draft"); assert.deepEqual(h.record(), original);

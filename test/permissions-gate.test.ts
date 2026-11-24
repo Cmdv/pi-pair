@@ -17,6 +17,8 @@ import { propose, verifyProposal } from "../src/permissions/proposal.ts";
 import { checkDiff, type Diff } from "../protocol/diff.ts";
 import { diffSchema } from "../src/integrations/editor/protocol.ts";
 import type { UnifiedPermissionConfig } from "../src/permissions/config/config-schema.ts";
+import { harness, call, KEY, until } from "./fixtures/shell.ts";
+import { ARM_MS } from "../src/permissions/prompt.ts";
 
 function setup(t: TestContext, global?: UnifiedPermissionConfig, project?: UnifiedPermissionConfig, trusted = true) {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-policy-"))), cwd = join(root, "project"), agent = join(root, "agent");
@@ -27,18 +29,18 @@ function setup(t: TestContext, global?: UnifiedPermissionConfig, project?: Unifi
 	return { root, cwd, agent, config: new PermissionConfig(agent, cwd, trusted) };
 }
 
-test("trusted directory and session policy compose; untrusted files cannot enable Yolo or override a deny", async (t) => {
-	const h = setup(t, { permission: { "*": "allow", bash: { "*": "allow", "rm *": "deny" } }, reviewEdits: true }, { permission: { bash: { "rm *": "allow" } }, yoloMode: true });
-	assert.equal(h.config.options.yolo, "on");
+test("trusted project and temporary policy compose; untrusted files cannot silence asks or override a deny", async (t) => {
+	const h = setup(t, { permission: { "*": "allow", bash: { "*": "allow", "rm *": "deny" } }, askEdits: "always" }, { permission: { bash: { "rm *": "allow" } }, askEdits: "never", askTools: "never" });
+	assert.equal(h.config.options.askEdits, "never");
 	assert.equal((await analyze(h.config, "bash", { command: "rm missing" })).checks[0].result.state, "allow");
 	const untrusted = new PermissionConfig(h.agent, h.cwd, false);
-	assert.equal(untrusted.options.yolo, "off");
+	assert.equal(untrusted.options.askEdits, "always");
 	assert.equal((await analyze(untrusted, "bash", { command: "rm missing" })).checks[0].result.state, "deny");
-	assert.throws(() => untrusted.setOptions("project", { yolo: "on" }), /Trust this directory/);
-	h.config.setOptions("session", { yolo: "off", reviewEdits: false });
-	assert.equal(h.config.options.yolo, "off"); assert.equal(h.config.optionsFor("project").yolo, "on");
-	assert.equal(h.config.options.reviewEdits, false);
-	assert.equal(new PermissionConfig(h.agent, h.cwd, true).options.yolo, "on");
+	assert.throws(() => untrusted.setOptions("project", { askEdits: "never" }), /Trust this directory/);
+	h.config.setOptions("session", { askEdits: "rules", showDiffs: false });
+	assert.equal(h.config.options.askEdits, "rules"); assert.equal(h.config.optionsFor("project").askEdits, "never");
+	assert.equal(h.config.options.showDiffs, false);
+	assert.equal(new PermissionConfig(h.agent, h.cwd, true).options.askEdits, "never");
 });
 
 test("context tools use ordinary per-tool policy, trusted project overrides and session rules", async (t) => {
@@ -64,7 +66,7 @@ test("invalid or unreadable policy fails closed; a valid higher scope cannot sil
 	assert.ok(h.config.issues.length); assert.equal((await analyze(h.config, "read", { path: "a" })).checks[0].result.state, "ask");
 });
 
-test("saved rules retain order and scope; import takes policy, never Yolo or an authorizer chain", async (t) => {
+test("saved rules retain order and scope; import takes policy, never ask preferences or an authorizer chain", async (t) => {
 	const h = setup(t, { permission: { "*": "ask", bash: { "*": "allow", "rm *": "deny" } } });
 	h.config.saveRule("global", "bash", "*", "ask");
 	assert.deepEqual(h.config.rules("global").filter((r) => r.surface === "bash").map((r) => r.pattern), ["rm *", "*"]);
@@ -72,11 +74,40 @@ test("saved rules retain order and scope; import takes policy, never Yolo or an 
 	assert.equal((await analyze(h.config, "read", { path: "a" })).checks[0].result.state, "allow");
 	h.config.removeRule(h.config.rules("session")[0]); assert.equal(h.config.rules("session").length, 0);
 	const source = join(h.agent, "extensions/pi-permission-system"); mkdirSync(source, { recursive: true });
-	writeFileSync(join(source, "config.json"), JSON.stringify({ permission: { read: "allow" }, yoloMode: true, authorizerChain: ["pi-pair"], commandEffects: { reader: { effects: "read" } } }));
+	writeFileSync(join(source, "config.json"), JSON.stringify({ permission: { read: "allow" }, askEdits: "never", askTools: "never", authorizerChain: ["pi-pair"], commandEffects: { reader: { effects: "read" } } }));
 	assert.equal(h.config.importRules("global"), true);
 	const saved = JSON.parse(readFileSync(h.config.path("global"), "utf8"));
-	assert.equal(saved.permission.read, "allow"); assert.equal(saved.yoloMode, undefined); assert.equal(saved.authorizerChain, undefined);
+	assert.equal(saved.permission.read, "allow"); assert.equal(saved.askEdits, undefined); assert.equal(saved.askTools, undefined); assert.equal(saved.authorizerChain, undefined);
 	assert.equal(h.config.declarations.reader.scope, "global");
+});
+
+const modes = [
+	{ name: "default", askEdits: "always", askTools: "rules", showDiffs: true },
+	{ name: "follow rules", askEdits: "rules", askTools: "rules", showDiffs: false },
+	{ name: "edits with diffs, other tools never", askEdits: "always", askTools: "never", showDiffs: true },
+	{ name: "never ask", askEdits: "never", askTools: "never", showDiffs: false },
+	{ name: "rules for edits, other tools never", askEdits: "rules", askTools: "never", showDiffs: true },
+	{ name: "edits never, rules for other tools", askEdits: "never", askTools: "rules", showDiffs: false },
+	{ name: "always ask edits without diffs", askEdits: "always", askTools: "rules", showDiffs: false },
+] as const;
+for (const mode of modes) for (const rule of ["allow", "ask"] as const) test(`permission gate: ${mode.name}, ${rule} rules; explicit denies always win`, async (t) => {
+	const preferences = { askEdits: mode.askEdits, askTools: mode.askTools, showDiffs: mode.showDiffs };
+	const h = await harness(t, { editor: true, permissionConfig: { ...preferences, permission: { "*": "allow", write: rule, bash: rule } } });
+	h.key("π"); h.state.script = [[call("mode-write", "write", { path: "a.txt", content: "mode-approved\n" })], [call("mode-bash", "bash", { command: "printf mode-approved" })]];
+	const pending = h.session.prompt("Exercise these permission preferences");
+	for (const [id, tool, asks] of [["mode-write", "write", mode.askEdits === "always" || mode.askEdits === "rules" && rule === "ask"], ["mode-bash", "bash", mode.askTools === "rules" && rule === "ask"]] as const) {
+		if (asks) {
+			await until(() => h.dialogText().includes("⚠ asking") && h.dialogText().includes(tool), `${tool} decision`);
+			if (tool === "write") { assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.state.views.some(([method, args]) => method === "diff" && args.phase === "proposal"), mode.showDiffs); }
+			await new Promise((resolve) => setTimeout(resolve, ARM_MS + 30)); h.key(KEY.enter);
+		}
+		await until(() => !!h.result(id), `${tool} execution`); assert.equal(h.result(id).isError, false, JSON.stringify(h.result(id)));
+	}
+	await pending; await h.turn(); assert.equal(h.read("a.txt"), "mode-approved\n");
+	writeFileSync(join(h.agentDir, "extensions/pi-pair/config.json"), JSON.stringify({ ...preferences, permission: { "*": "allow", write: "deny", bash: "deny" } }));
+	await h.say("Explicit denies cannot be bypassed", [call("denied-write", "write", { path: "a.txt", content: "must not run\n" }), call("denied-bash", "bash", { command: "printf must-not-run" })]);
+	for (const id of ["denied-write", "denied-bash"]) { assert.equal(h.result(id).isError, true); assert.match(JSON.stringify(h.result(id)), /Permission denied/); }
+	assert.equal(h.read("a.txt"), "mode-approved\n"); assert.equal(h.dialogText(), ""); assert.deepEqual(h.errors, []);
 });
 
 test("command effects merge by command without dropping unrelated declarations", () => {

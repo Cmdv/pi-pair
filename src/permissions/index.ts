@@ -219,13 +219,13 @@ export class Permissions {
       signal.throwIfAborted();
       this.log(ctx, "debug", { ...audit, checks: analysis.checks.map(({ surface, result }) => ({ surface, state: result.state, origin: result.origin, pattern: result.matchedPattern })) });
       const options = config.options, file = event.toolName === "edit" || event.toolName === "write";
-      const review = file && (options.yolo === "diffs" || options.yolo === "off" && options.reviewEdits);
       const denied = analysis.checks.find((check) => check.result.state === "deny");
-      // Diff-first review is an explicit, one-call user decision, not a standing rule grant.
-      if (denied && !review) return blocked(`Permission denied: ${denied.surface} · ${denied.result.reason ?? denied.result.matchedPattern ?? "configured rule"}.`);
+      if (denied) return blocked(`Permission denied: ${denied.surface} · ${denied.result.reason ?? denied.result.matchedPattern ?? "configured rule"}.`);
+      const byRules = analysis.checks.some((check) => check.result.state === "ask");
+      const needsAsk = file ? options.askEdits === "always" || options.askEdits === "rules" && byRules : options.askTools === "rules" && byRules;
+      const review = file && needsAsk && options.showDiffs;
       if (run && !nativeChat(run) && event.toolName === "write" && analysis.target) requireReadVersion(run, analysis.target, String(input.path));
       const version = file && !review ? fileVersion(ctx.cwd, String(input.path)) : undefined;
-      const needsAsk = review || options.yolo === "off" && analysis.checks.some((check) => check.result.state === "ask");
       let proposal: Proposal | undefined;
       if (needsAsk) {
         if (!ctx.hasUI) return blocked("Permission requires an interactive decision; no interactive UI is available.");
@@ -288,7 +288,7 @@ export class Permissions {
             const check = analysis.checks.find((check) => check.result.state === "ask");
             if (!check) throw new Error("No permission rule is waiting to be saved.");
             config.saveRule(answer.scope, check.surface, answer.pattern, "allow");
-            this.record(request, `always · ${answer.scope === "project" ? "this directory" : "global"} · ${answer.pattern}`);
+            this.record(request, `always · ${answer.scope === "project" ? "This project" : "Everywhere"} · ${answer.pattern}`);
           } else this.record(request, "yes");
           return answer;
         });
@@ -299,10 +299,8 @@ export class Permissions {
         if (!this.shell.projectReady(ctx.cwd)) throw new ProjectUnavailable();
         if (proposal) verifyProposal(proposal);
         config.refresh();
-        if (!review) {
-          const latest = await analyze(config, event.toolName, input, this.rules(ctx, run));
-          if (latest.checks.some((check) => check.result.state === "deny")) return blocked("The permission policy changed while waiting and now denies this operation.");
-        }
+        const latest = await analyze(config, event.toolName, input, this.rules(ctx, run));
+        if (latest.checks.some((check) => check.result.state === "deny")) return blocked("The permission policy changed while waiting and now denies this operation.");
       }
       signal.throwIfAborted();
       if (generation !== this.generation || callDigest(event.toolName, event.input) !== hash) throw new Error("The request changed while waiting for permission. Ask again.");
@@ -343,9 +341,9 @@ export class Permissions {
     if (this.coexistenceSeen || !ctx.hasUI) return;
     this.coexistenceSeen = true;
     const signal = this.lifetime.signal;
-    const answer = await ctx.ui.select("Pair and pi-permission-system are both loaded, so both can ask. Remove pi-permission-system when using Pair's gate. Take over its rules (not its yolo/authorizer settings)?", ["Keep separate", "Take over global rules", ...(ctx.isProjectTrusted() ? ["Take over this directory's rules"] : [])], { signal });
+    const answer = await ctx.ui.select("Pair and pi-permission-system are both loaded, so both can ask. Remove pi-permission-system when using Pair's gate. Take over its rules only, without its ask preferences or authorizers?", ["Keep separate", "Take over rules · Everywhere", ...(ctx.isProjectTrusted() ? ["Take over rules · This project"] : [])], { signal });
     if (signal.aborted || !this.shell.active) return;
-    if (answer?.startsWith("Take over")) this.config(ctx).importRules(answer.includes("global") ? "global" : "project");
+    if (answer === "Take over rules · Everywhere" || answer === "Take over rules · This project") this.config(ctx).importRules(answer === "Take over rules · Everywhere" ? "global" : "project");
     this.changed();
   }
 }

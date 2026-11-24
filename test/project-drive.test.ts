@@ -60,7 +60,7 @@ test("a write waiting on the editor and a queued follow-up do not resume when th
 });
 
 test("losing the project dismisses an unanswered write permission without granting it on return", async (t) => {
-	const h = await harness(t, { separateHome: true, permissionConfig: { permission: { "*": "allow", write: "ask" }, yoloMode: false, reviewEdits: false } });
+	const h = await harness(t, { separateHome: true, permissionConfig: { permission: { "*": "allow", write: "ask" }, askEdits: "rules", showDiffs: false } });
 	const request = (id: string) => { h.state.script = [[call(id, "write", { path: "consent.txt", content: "needs consent" })]]; return h.session.prompt("Write consent.txt"); };
 	const pending = request("before-loss");
 	try {

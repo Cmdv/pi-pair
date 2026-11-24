@@ -235,16 +235,16 @@ test("foreign extension dialogs receive keys and restore the view's focus withou
 
 test("profile options show the current Work, preserve the native draft and never send a request", async (t) => {
 	const h = await harness(t); h.state.editorText = "keep these words"; const original = structuredClone(h.record());
-	await h.command("/pair:options"); assert.match(h.text(), /Selected Work|Current Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults/);
+	await h.command("/pair:options"); assert.match(h.text(), /This Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults/);
 	const firstScope = h.draw(); h.key(KEY.tab); const nextScope = h.draw(); h.key("\x1b[Z");
 	assert.deepEqual(h.draw(), firstScope); h.key(KEY.right); h.key(KEY.left); assert.deepEqual(h.draw(), firstScope, "closed dropdowns ignore horizontal arrows");
 	h.key(KEY.down); assert.deepEqual(h.draw(), nextScope); assert.match(h.text(), /Learning\s+▌ \[/);
 	h.key(KEY.up); assert.deepEqual(h.draw(), firstScope); h.key(KEY.enter); assert.match(h.text(), /Driving\s+▌ \[ .*▴/);
 	h.key(KEY.up); assert.match(h.text(), /▏ ○ You drive/); h.key(KEY.esc); assert.deepEqual(h.draw(), firstScope); h.key(KEY.esc);
 	assert.equal(h.state.editorText, "keep these words"); assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
-	await h.command("/pair:options"); h.key("2"); h.key(KEY.enter); await h.pick("Before implementation (TDD)");
-	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by TDD/);
-	h.key(KEY.down); h.key(KEY.enter); await h.pick("Only when asked", true); assert.equal(h.record().profile.run, "handback"); h.key("2"); h.key(KEY.enter); await h.pick("With changes");
+	await h.command("/pair:options"); h.key("2"); h.key(KEY.enter); await h.pick("Tests first (TDD)");
+	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by Tests first/);
+	h.key(KEY.down); h.key(KEY.enter); assert.match(h.text(), /Fixed by Tests first/); await h.pick("Close"); assert.equal(h.record().profile.run, "handback"); h.key("2"); h.key(KEY.enter); await h.pick("With changes");
 	assert.equal(h.record().profile.run, "handback"); assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "keep these words");
 	h.key(KEY.esc); await h.say("An explicit conceptual request"); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });
@@ -383,12 +383,12 @@ test("a different subject uses a fresh session only by choice; returning restore
 	assert.deepEqual(h.record(), saved); assert.equal(h.snapshot().plans[other.id].title, "Other"); assert.deepEqual(h.errors, []);
 });
 
-test("a new Work stays passive until its first request asks about a conflicting owner, without sending its name", async (t) => {
+test("new Work activation asks about a conflict; cancellation leaves it saved and a later request can start separately", async (t) => {
 	const h = await harness(t); await h.say("Previous subject"); const first = h.session.sessionFile, calls = h.state.contracts.length;
 	h.key("h"); h.click("New work"); for (const ch of "Work title") h.key(ch);
 	h.click("Without a plan"); h.click("Continue to profile"); h.click("Continue to goal"); h.click("Continue to start"); await h.turn();
 	assert.equal(h.session.sessionFile, first); assert.equal(h.state.contracts.length, calls);
-	assert.match(h.text(), /New work · Start/); await h.pick("Create Work", true);
+	assert.match(h.text(), /New work · Start/); await h.pick("Start work"); assert.match(h.text(), /Which Pi session/); await h.pick("Cancel");
 	assert.equal(h.session.sessionFile, first); assert.doesNotMatch(h.text(), /Which Pi session/);
 	const entry = store.entries(h.cwd).find((item) => item.kind === "work" && item.title === "Work title")!;
 	assert.ok(entry, h.text()); assert.equal(entry.title, "Work title"); assert.equal(entry.kind, "work");

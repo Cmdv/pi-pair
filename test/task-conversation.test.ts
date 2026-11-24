@@ -72,7 +72,7 @@ test("Work and Learning task prompts name their destination and save input/repli
 });
 
 test("an unanswered permission prompt leaves a neutral question in its Work task; an ordinary failed command does not", async (t) => {
-	const h = await harness(t, { permissionConfig: { permission: { "*": "allow", bash: "ask" }, yoloMode: false, reviewEdits: false, promptTimeoutMs: 300 } });
+	const h = await harness(t, { permissionConfig: { permission: { "*": "allow", bash: "ask" }, askEdits: "rules", showDiffs: false, promptTimeoutMs: 300 } });
 	await h.say("Inspect this task", [call("unanswered", "bash", { command: "printf hello" })], []);
 	assert.equal(h.result("unanswered").isError, true);
 	for (const width of [38, 130]) { const text = h.text(width).split("\n").map((row) => row.includes("┆") ? row.split("┆")[1] : row).join(" ").replace(/▐/g, "").replace(/\s+/g, " "); assert.match(text, /stopped/); assert.match(text, /prompt to continue/); }

@@ -100,17 +100,19 @@ keep completed tasks done in their Work; incomplete tasks see the revised defini
 and need its new **Accept**. Saved Plan task done flags are dropped on load, not
 copied into any Work. A
 Work's title need not match its Plan's title. **Plan: <title>** / **No plan** makes
-the relationship visible; open, fully accepted Plan details offer **Create new work**
-for the first or any additional independent linked Work. This opens setup, not implementation.
+the relationship visible; open, fully accepted Plans offer **Start work**.
 
-Setup asks for a name and Plan choice, then a profile. Only without a Plan,
-a large goal editor asks what you want to work on or learn. Goal suggestions
-are drafts, not a hidden model call, diagnosis or knowledge claim.
-New Work ends with **Create Work**. With Learning On, read-only learning setup
-starts automatically, with or without a Plan; you review and accept its proposal
-before starting a task. Learning Off opens the saved Work for browsing and waits
-for your first prompt/action, leaving any other current item in place.
-Cancelling setup saves nothing. Opening a task, viewing a Plan or browsing
+Setup asks for a name and Plan choice, then the same dropdown profile as Options.
+Without an accepted Plan, **Without a plan** is selected and **With a plan** shows
+why it is unavailable. Only the first linked Work is prefilled with its Plan's
+name; later Works need a name not already used by another Work from that Plan.
+Without a Plan, the optional **Goal** is multi-line: Enter advances; Shift+Enter,
+Alt+Enter or Ctrl+J adds a line. **Start work** sends that Goal automatically.
+With Learning On, the request is read-only learning setup; you accept its proposal
+before starting a task. With Learning Off, linked Work begins the first eligible
+task; standalone Work without a Goal simply focuses the native prompt. A failed
+start keeps the saved Work and offers **Reopen Work**, without making a duplicate.
+Cancelling setup before saving saves nothing. Opening a task, viewing a Plan or browsing
 another item starts nothing and keeps Pi's conversation and draft, even while busy.
 
 Starting silently uses the current conversation when it is free or already belongs
@@ -142,15 +144,17 @@ Choose these independently:
 
 - **Driving:** Model drives / You drive. Teaching never grants implementation.
 - **Learning:** Off / On. On offers **Guided walkthrough** or **Guided practice**,
-  under either driver. Focus either option to preview its description without
-  changing the selection. Off preserves saved paths, answers and evidence.
+  under either driver. Moving dropdown focus does not change the selection.
+  Off preserves saved paths, answers and evidence.
 - **Help:** Hints / Examples / Solution; **Model pauses:** small change / task.
-- **Create tests:** asked / with changes / TDD; **Run tests:** asked / handback /
-  each change. TDD effectively runs each change while retaining your prior choice.
+- **Test style:** Only when asked / With changes / Tests first (TDD).
+- **Run tests:** Only when asked / Before task hand-back / After each change.
+  TDD effectively runs each change while retaining your prior choice.
 
 Fresh defaults are Model, Learning Off, saved Guided walkthrough approach, hints, small
-pauses, tests only when asked, and running before handback. Options explicitly
-chooses **This Work** or **Future Work defaults**. Hidden choices are retained;
+pauses, tests only when asked, and running before handback. The **Options** chip
+or `o` names the viewed Work and edits **This Work**, without adopting it. Every
+profile row remains visible; inapplicable choices are retained;
 default changes do not alter existing Works or requests. Changing an affected
 Work profile invalidates old grants rather than refreshing them.
 

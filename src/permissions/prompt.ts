@@ -26,6 +26,7 @@ function dialogKeys(config: UnifiedPermissionConfig["permissionDialogKeys"]) {
 }
 
 export const ARM_MS = 500;
+const scopeName = (scope: string) => scope === "global" ? "Everywhere" : scope === "project" ? "This project" : scope === "session" ? "Until Pi closes" : scope;
 export type PermissionRequest = {
   tool: string; what: string; home: string; task: boolean; why: string; input: Record<string, unknown>;
   checks: Check[]; parts: Analysis["parts"]; proposal?: Proposal; editorPreview?: boolean; trusted: boolean; count: () => number;
@@ -77,7 +78,7 @@ export class PermissionPrompt implements Component {
     if (this.request.proposal) return [["Yes", "yes"], ["No", "no"], ["No, and say why", "reason"]];
     const scoped = this.request.task ? "Yes for this task" : "Yes until Pi closes", choices: [string, Choice][] = [["Yes", "yes"], [scoped, "scope"]];
     if (this.request.checks.some((check) => check.result.state === "ask" && surfaceFamilyMembers(surfaceFamilyOf(check.surface)))) choices.push([`${scoped} · read + write`, "both"]);
-    return [...choices, [`Always · ${this.destination === "project" ? "this directory" : "global"} · ${safeText(this.pattern.getExpandedText())}`, "always"], ["No", "no"], ["No, and say why", "reason"]];
+    return [...choices, [`Always · ${scopeName(this.destination)} · ${safeText(this.pattern.getExpandedText())}`, "always"], ["No", "no"], ["No, and say why", "reason"]];
   }
   private shortcut(kind: Choice) { return kind === "always" ? undefined : this.bindings.keys[decisionKey[kind]]; }
   private choose(kind: Choice) {
@@ -142,14 +143,13 @@ export class PermissionPrompt implements Component {
     if (issues.length) body.push(...wrap(p.fg("warning", "The permission config needs attention (Tab for details)."), w).map((line) => ` ${line}`));
     if (this.expanded) {
       body.push(...issues.flatMap((issue) => wrap(p.fg("warning", safeText(issue)), w)));
-      body.push("", ...req.checks.flatMap((check) => wrap(p.fg("dim", `${check.surface} · ${check.result.state} · ${check.result.origin === "session" ? "temporary" : check.result.origin} · ${safeText(check.result.matchedPattern ?? "default")}${check.result.floor ? ` · ${check.result.floor}` : ""}`), w).map((line) => ` ${line}`)), "",
+      body.push("", ...req.checks.flatMap((check) => wrap(p.fg("dim", `${check.surface} · ${check.result.state} · ${scopeName(check.result.origin)} · ${safeText(check.result.matchedPattern ?? "default")}${check.result.floor ? ` · ${check.result.floor}` : ""}`), w).map((line) => ` ${line}`)), "",
         ...wrap(p.fg("dim", safeText(JSON.stringify(req.input, null, 2))), w).map((line) => ` ${line}`));
     }
     if (this.editing) {
       const surface = req.checks.find((check) => check.result.state === "ask")?.surface ?? req.tool;
       const prefix = [...head, ...wrap(p.fg("muted", `Always saves ${safeText(surface)}; other boundaries still apply.`), w),
-        ...wrap(p.fg("dim", safeText(req.destinations?.[this.destination] ?? this.destination)), w),
-        ` ${p.fg("accent", `Save in: ${this.destination === "project" ? "this directory" : "global"}`)}`];
+        ` ${p.fg("accent", `Save in: ${scopeName(this.destination)}`)}`];
       const hint = wrap(p.fg("dim", "Tab destination · arrows edit · Shift+Enter new line · Enter save"), w);
       const fieldRows = height - prefix.length - hint.length - 1;
       this.reviewable = fieldRows >= 3;

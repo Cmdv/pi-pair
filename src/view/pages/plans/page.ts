@@ -139,10 +139,10 @@ function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
 		...(canAdd ? ["New task"] : []),
 		...(canReorder ? ["Change order"] : []),
 		...(!busy && !plan.closed && workable(plan) ? [create] : []),
-		"Manage Plan", "Back",
+		"Manage Plan", "Options", "Back",
 	];
-	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? (nav.go("plan", true, true), nav.openItem(entry)) : label === "Back" ? nav.back() : label === "Manage Plan" ? manage() : label === "New task" ? addTask() : label === "Change order" ? changeOrder(c, nav, plan) : nav.work(label),
-		{ keys: { [create]: "s", "Edit plan": "e", "New task": "n", "Change order": "c", Back: "b", "Manage Plan": "m" }, plain: true });
+	chips(left, sheet.fixed, labels, (label) => label === "Options" ? nav.go("options") : label === "Edit plan" ? (nav.go("plan", true, true), nav.openItem(entry)) : label === "Back" ? nav.back() : label === "Manage Plan" ? manage() : label === "New task" ? addTask() : label === "Change order" ? changeOrder(c, nav, plan) : nav.work(label),
+		{ keys: { [create]: "s", "Edit plan": "e", "New task": "n", "Change order": "c", Back: "b", "Manage Plan": "m", Options: "o" }, plain: true });
 }
 export const planTalk = (c: Pick<Ctx, "s">) => c.s.planChat ?? true;
 /** Project saved Plan discussion into a read-only conversation; this never changes the Pi session owner. */

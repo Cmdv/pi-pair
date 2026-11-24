@@ -11,10 +11,11 @@ const report = { status: "implemented", summary: "Delivery is implemented, not a
 test("linked Learning Work creation retains canonical Plan identity and starts only route setup", async (t) => {
 	const h = await harness(t, { place: "plan" }), original = h.plan();
 	h.state.editorText = "Keep this unsent draft"; h.click("Start work");
-	assert.match(h.text(), /New work · Profile/); assert.match(h.text(), /Driving/); assert.match(h.text(), /Learning/); assert.match(h.text(), /Test style/);
-	assert.doesNotMatch(h.text(), /Work name|Continue to profile|Back to name|Suggested|Model pauses|Run tests/);
-	h.click("You drive"); h.click("On"); h.click("With changes"); await h.pick("Continue to start");
-	const gate = h.block("release", [{ type: "text", text: "Setup reviewed." }]); h.state.script = [gate.step]; h.click("Create Work");
+	assert.match(h.text(), /New work/); assert.match(h.text(), /Work name/); await h.pick("Continue to profile");
+	for (const label of ["Driving", "Learning", "Help", "Model pauses", "Test style", "Run tests"]) assert.match(h.text(), new RegExp(label));
+	for (const [current, next] of [["Model drives", "You drive"], ["Off", "On"], ["Only when asked", "With changes"]]) { h.click(`[ ${current}`); h.click(`○ ${next}`); }
+	await h.pick("Continue to start");
+	const gate = h.block("release", [{ type: "text", text: "Setup reviewed." }]); h.state.script = [gate.step]; h.click("Start work");
 	await until(() => h.text().includes("Which Pi session"), "conflicting route setup"); h.click("Keep current session");
 	try { await gate.entered; assert.match(h.text(), /Working out your learning setup/); assert.doesNotMatch(h.text(), /Set up learning|0 of 0 tasks/); }
 	finally { gate.release(); await h.turn(); }

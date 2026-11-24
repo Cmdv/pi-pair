@@ -9,7 +9,7 @@ import { type PathFlavor, posixPathFlavor } from "../path/path-flavor.ts";
 import { type FlatPermissionConfig, type PermissionCheckResult, type PermissionState, type ScopeConfig, isPermissionState } from "../types.ts";
 import { normalizeFlatConfig, relocateMcpToolKeyRules } from "./normalize.ts";
 import type { Rule, RuleOrigin, Ruleset } from "./rule.ts";
-import { evaluate, evaluateAnyValue, floorAllowsToAsk, isSurfaceFullyDenied, rewriteAsksToYolo } from "./rule.ts";
+import { evaluate, evaluateAnyValue, floorAllowsToAsk, isSurfaceFullyDenied } from "./rule.ts";
 import { type MergedScopes, mergeScopesWithOrigins } from "./scope-merge.ts";
 import { composeRuleset, synthesizeBaseline, synthesizeDefaults } from "./synthesize.ts";
 
@@ -20,20 +20,17 @@ export interface PermissionManagerOptions {
   project?: ScopeConfig;
   flavor?: PathFlavor;
   mcpServerNames?: readonly string[];
-  isYoloEnabled?: () => boolean;
 }
 
 /** A snapshot of global and trusted-directory policy; no agents, forwarding or service registry. */
 export class PermissionManager {
   private readonly flavor: PathFlavor;
   private readonly mcpServerNames: readonly string[];
-  private readonly isYoloEnabled: () => boolean;
   readonly rules: Ruleset;
 
   constructor(options: PermissionManagerOptions = {}) {
     this.flavor = options.flavor ?? posixPathFlavor;
     this.mcpServerNames = options.mcpServerNames ?? [];
-    this.isYoloEnabled = options.isYoloEnabled ?? (() => false);
     const global = options.global?.invalid ? {} : options.global ?? {};
     const project = options.project?.invalid ? {} : options.project ?? {};
     const { mergedPermission, origins } = mergeScopesWithOrigins([["global", global], ["project", project]]);
@@ -93,12 +90,7 @@ check(
     const composedWithSession: Ruleset = sessionRules?.length
       ? [...composedRules, ...sessionRules]
       : composedRules;
-    // Apply the yolo rewrite post-cache so the resolved-permissions cache and
-    // the display surfaces (getComposedConfigRules / getToolPermission) stay
-    // yolo-free — only the resolution path sees the ask→allow rewrite (#526).
-    const fullRules: Ruleset = this.isYoloEnabled()
-      ? rewriteAsksToYolo(composedWithSession)
-      : composedWithSession;
+    const fullRules = composedWithSession;
 
     if (intent.kind === "path-values") {
       const lookupValues =

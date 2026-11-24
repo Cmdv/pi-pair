@@ -74,10 +74,10 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 			? openTalk(c, nav, homes, cols.sideW, content?.thread ?? content?.card ?? null, content?.thread ? "Step chat" : "Task chat", "Ask about this task or step in the prompt.", [chatNote, step.lines.join(" "), ...step.nextSteps ?? []].filter(Boolean).join(" "))
 			: changesPanel(c, nav, cols.sideW);
 	}
-	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => !["Choose task", "Learning"].includes(label)), "Goal & progress"])];
+	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => !["Choose task", "Learning"].includes(label)), "Goal & progress", "Options"])];
 	sheet.fixed = new Sheet();
-	chips({ ...c, w: w - 2 }, sheet.fixed, labels, (label) => label === "Goal & progress" ? nav.work(label) : step.labels.includes(label) ? step.act(label) : footer.act(label),
-		{ id: "foot", plain: true, keys: { ...footer.keys, ...step.keys, "Goal & progress": "g", Back: "b", "Back to steps": "b" }, disabled: [...step.disabled ?? [], ...footer.disabled ?? []] });
+	chips({ ...c, w: w - 2 }, sheet.fixed, labels, (label) => label === "Options" ? nav.go("options") : label === "Goal & progress" ? nav.work(label) : step.labels.includes(label) ? step.act(label) : footer.act(label),
+		{ id: "foot", plain: true, keys: { ...footer.keys, ...step.keys, "Goal & progress": "g", Options: "o", Back: "b", "Back to steps": "b" }, disabled: [...step.disabled ?? [], ...footer.disabled ?? []] });
 	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `card:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;
 	mountActivity(c, sheet, nav);
 	return sheet;

@@ -66,13 +66,13 @@ function listCard(c: Ctx, m: Extract<Modal, { kind: "list" | "rules" | "projects
 export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet {
 	const { p, s } = c, m = s.modal!, sheet = new Sheet(), tw = Math.max(1, width - 4);
 	if (m.help) {
-		sheet.add([" Here", ...(m.kind === "ask" ? [" ↑↓ question or choice", " → enter choices · ← return to questions", " Enter choose · Tab actions"] : [" ←→ move between actions · Tab next control", " Enter choose"]), " Esc cancel", "", " k or Esc returns to the dialog"]);
+		sheet.add([" Here", ...(m.kind === "work-setup" ? [" Tab next field or action · ↑↓ move", " Enter next field or choose", " Shift+Enter, Alt+Enter or Ctrl+J adds a line", " Typing goes to Name or Goal"] : m.kind === "ask" ? [" ↑↓ question or choice", " → enter choices · ← return to questions", " Enter choose · Tab actions"] : [" ←→ move between actions · Tab next control", " Enter choose"]), " Esc cancel", "", " k or Esc returns to the dialog"]);
 		return modalBox(p, sheet, width, { title: " Keys " });
 	}
 	if (m.kind === "choice" && m.anchor) return dropdownCard(c, m, width);
 	if (m.kind === "review") return reviewCard(c, m, width, maxH);
 	if (m.kind === "options") return optionsCard(c, nav, width);
-	if (m.kind === "work-setup") return setupCard(c, width);
+	if (m.kind === "work-setup") return setupCard(c, width, nav);
 	if (isListModal(m)) return listCard(c, m, width);
 	if (m.kind === "choice" && m.reading) return readingCard(c, m, width, maxH);
 	const title = ` ${p.bold(p.fg("pageHeading", safeText(m.kind === "form" ? "New plan" : m.kind === "keys" ? "Keys" : m.title)))} `;

@@ -11,8 +11,8 @@ import { harness, call, KEY, until } from "./fixtures/shell.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const said = (text: string) => ({ type: "text", text });
-const reviewPolicy = { permission: { "*": "allow" as const }, yoloMode: false, reviewEdits: true };
-const commandPolicy = { permission: { "*": "allow" as const, bash: "ask" as const }, yoloMode: false, reviewEdits: false };
+const reviewPolicy = { permission: { "*": "allow" as const }, askEdits: "always" as const, showDiffs: true };
+const commandPolicy = { permission: { "*": "allow" as const, bash: "ask" as const }, askEdits: "rules" as const, showDiffs: false };
 async function hiddenPair(t: Parameters<typeof harness>[0], options: Parameters<typeof harness>[1] = {}) {
 	const h = await harness(t, { ...options, pairOn: false });
 	await h.command("/pair:start"); h.key(KEY.toggle);
@@ -24,7 +24,7 @@ const request = (): PermissionRequest => ({ tool: "bash", what: "printf hello", 
 test("active Work refuses unclassified extensions; ordinary Chat still applies JSON policy regardless of provenance", async (t) => {
 	for (const action of ["allow", "deny"] as const) await t.test(action, async (t) => {
 		const executions: string[] = [];
-		const h = await harness(t, { permissionConfig: { permission: { "*": "allow", compress: action }, yoloMode: true }, extensions: [(pi) => {
+		const h = await harness(t, { permissionConfig: { permission: { "*": "allow", compress: action }, askEdits: "never", askTools: "never" }, extensions: [(pi) => {
 			const register = (name: string) => pi.registerTool({ name, label: name, description: "ACP fixture", parameters: Type.Object({ toFile: Type.Optional(Type.String()) }),
 				execute: async () => { executions.push(name); return { content: [{ type: "text", text: "Context managed." }], details: undefined }; } });
 			for (const name of ["compress", "decompress", "acp_status", "acp_delegate", "unclassified_tool"]) register(name);
@@ -57,7 +57,7 @@ test("active Work refuses unclassified extensions; ordinary Chat still applies J
 test("unconfigured Chat extension tools ask, including late registrations; explicit denies and Pair stop still apply", async (t) => {
 	let executions = 0;
 	const notifications: string[] = [];
-	const h = await harness(t, { pairOn: false, permissionConfig: { reviewEdits: false, promptNotifications: ["bell", "osc9", "osc777"] }, extensions: [(pi) => {
+	const h = await harness(t, { pairOn: false, permissionConfig: { askEdits: "rules", showDiffs: false, promptNotifications: ["bell", "osc9", "osc777"] }, extensions: [(pi) => {
 		const register = (name: string) => pi.registerTool({ name, label: name, description: "An external context tool", parameters: Type.Object({}),
 			execute: async () => { executions++; return { content: [{ type: "text", text: "Context managed." }], details: undefined }; } });
 		register("compress"); register("acp_status");
@@ -144,20 +144,20 @@ test("permission keys decide once after the arm delay; Esc is an unadvertised No
 	const temporary = new PermissionPrompt(req, h.screen, h.theme, () => {}, () => now);
 	temporary.renderContent(100, 24); now = ARM_MS; temporary.handleInput(KEY.tab);
 	const details = temporary.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
-	assert.match(details, /Yes until Pi closes/); assert.match(details, /ask · temporary/);
+	assert.match(details, /Yes until Pi closes/); assert.match(details, /ask · Until Pi closes/);
 	assert.doesNotMatch(details, /\bsession\b/i);
 });
 
 test("opt-in double press and editable Always retain their input guards", async (t) => {
 	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
-	const prompt = new PermissionPrompt({ ...request(), options: { doublePressToConfirm: true } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
+	const prompt = new PermissionPrompt({ ...request(), destinations: { global: "/private/global/config.json", project: "/project/.pi/config.json" }, options: { doublePressToConfirm: true } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	prompt.renderContent(100, 24); prompt.handleInput(KEY.enter); now = ARM_MS - 1; prompt.handleInput(KEY.esc); assert.equal(answers.length, 0);
 	now = ARM_MS; prompt.handleInput("y"); assert.equal(answers.length, 0);
 	prompt.handleInput(KEY.down); prompt.handleInput(KEY.down); prompt.handleInput(KEY.enter);
-	let lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in: this directory/);
+	let lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in: This project/); assert.doesNotMatch(lines, /config\.json|this directory|\bglobal\b/);
 	prompt.handleInput(KEY.enter); assert.equal(answers.length, 0);
 	now += ARM_MS; prompt.handleInput(KEY.tab); prompt.handleInput("\x01"); prompt.handleInput("\x0b"); prompt.handleInput("printf *");
-	lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in: global/); assert.match(lines, /printf \*/);
+	lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in: Everywhere/); assert.match(lines, /printf \*/); assert.doesNotMatch(lines, /config\.json|\bglobal\b/);
 	const pattern = ["printf *", ...Array.from({ length: 12 }, (_, i) => `part ${i + 1}`)].join("\n");
 	for (const line of pattern.split("\n").slice(1)) { prompt.handleInput("\x1b[13;2u"); prompt.handleInput(line); }
 	const growing = prompt.renderContent(42, 12); assert.ok(growing.length <= 12); assert.ok(growing.every((line) => visibleWidth(line) <= 42));
@@ -275,7 +275,7 @@ test("a user's newer save after the displayed ordinary-Pi diff is never overwrit
 });
 
 test("turning diff review off does not let a pending permission overwrite a newer user save", async (t) => {
-	const h = await hiddenPair(t, { permissionConfig: { permission: { "*": "allow", write: "ask" }, reviewEdits: false } });
+	const h = await hiddenPair(t, { permissionConfig: { permission: { "*": "allow", write: "ask" }, askEdits: "rules", showDiffs: false } });
 	h.state.script = [[call("stale-no-diff", "write", { path: "a.txt", content: "model\n" })]];
 	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("⚠ asking"), "permission without a diff");
 	h.write("a.txt", "newer user save\n"); await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
@@ -335,9 +335,31 @@ test("queued asks get their own arm and timeout; input stops the timer, and expi
 	assert.match(events, /Nobody answered the permission prompt before it timed out/); assert.deepEqual(h.errors, []);
 });
 
+test("Options chip names and edits the viewed Work without adoption; scopes and permission rows are plain and files opt-in", async (t) => {
+	const h = await harness(t), owner = h.workId, before = structuredClone(h.record()), session = h.session;
+	h.state.editorText = "Keep this unsent draft"; h.key("i");
+	const rows = h.draw().map(stripVTControlCharacters), y = rows.findLastIndex((line) => line.includes("Options"));
+	assert.ok(y >= 0); h.mouse({ type: "click", button: "left", x: rows[y].indexOf("Options") + 1, y });
+	assert.ok(h.text().includes(`Options · ${before.title}`), h.text()); assert.equal(h.state.editorText, "Keep this unsent draft");
+	h.key(KEY.esc); assert.equal(h.key("x"), false, "closing Options restores the native prompt"); h.key(KEY.esc);
+	const other = (await h.edit(async (storage) => await storage.createWork({ title: "Viewed Work B" }))).value;
+	h.key("h"); await h.pick("Viewed Work B"); await h.pick("Options");
+	assert.match(h.text(), /Options · Viewed Work B/); assert.match(h.text(), /This Work/);
+	h.key("2"); h.draw(); h.click("[ Only when asked"); h.click("○ With changes"); await h.turn();
+	assert.equal(h.snapshot().works[other.id].profile.create, "with"); assert.deepEqual(h.record(), before);
+	h.key("3"); h.draw(); assert.match(h.text(), /Ask before edits/); assert.match(h.text(), /Ask before other tools/); assert.match(h.text(), /Show diffs/);
+	assert.doesNotMatch(h.text(), /Yolo|User-wide|Selected Work|Current Work|Global|config\.json|docs\/permissions/);
+	h.key(KEY.enter); h.draw(); for (const scope of ["Until Pi closes", "This project", "Everywhere"]) assert.match(h.text(), new RegExp(scope));
+	h.click("○ Everywhere"); h.draw(); h.click("[ Never"); h.click("○ Use my rules"); await h.turn();
+	const policyPath = join(h.agentDir, "extensions/pi-pair/config.json"); assert.equal(JSON.parse(readFileSync(policyPath, "utf8")).askEdits, "rules");
+	h.click("Show files"); assert.match(h.text(), /config\.json/); assert.match(h.text(), /docs\/permissions\.md/); h.key(KEY.esc);
+	assert.equal(h.session, session); const binding = h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined; assert.equal(binding?.data?.subject, owner);
+	assert.deepEqual(h.record(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
 test("Options edits real session policy; sequential rule inputs preserve the draft, and filtered rules can be removed", async (t) => {
 	const h = await harness(t); await h.command("/pair:options"); h.key("3"); h.text();
-	h.key(KEY.enter); h.click("Until Pi closes", true); h.key(KEY.down); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter); h.click("Off", true); h.draw();
+	h.key(KEY.enter); h.click("Until Pi closes", true); h.draw();
 	h.state.editorText = "keep my draft"; h.click("Add rule");
 	await until(() => h.dialogText().includes("tool/surface")); h.key("bash"); h.key(KEY.enter);
 	await until(() => h.dialogText().includes("pattern (*")); h.key("printf *"); h.key(KEY.enter); await h.turn();
@@ -345,6 +367,6 @@ test("Options edits real session policy; sequential rule inputs preserve the dra
 	assert.match(h.text(), /bash · printf \* · allow/); assert.equal(h.state.editorText, "keep my draft");
 	h.key("f"); for (const key of "missing") h.key(key); assert.match(h.text(), /Nothing matches/);
 	h.key(KEY.esc); h.key(KEY.enter); h.key(KEY.enter); assert.match(h.text(), /0 saved rules/);
-	assert.equal(JSON.parse(readFileSync(join(h.agentDir, "extensions/pi-pair/config.json"), "utf8")).yoloMode, true);
+	assert.equal(JSON.parse(readFileSync(join(h.agentDir, "extensions/pi-pair/config.json"), "utf8")).askTools, "never");
 	assert.deepEqual(h.errors, []);
 });

@@ -8,7 +8,7 @@ import { normalizeFlatConfig, expandDirectionalSugar } from "../policy/normalize
 import type { Rule } from "../policy/rule.ts";
 
 export type ConfigScope = "global" | "project" | "session";
-export type PermissionOptions = { askPlacement: "overlay" | "prompt"; reviewEdits: boolean; yolo: "off" | "on" | "diffs" };
+export type PermissionOptions = { askPlacement: "overlay" | "prompt"; askEdits: "always" | "rules" | "never"; askTools: "rules" | "never"; showDiffs: boolean };
 export type PermissionRule = { scope: ConfigScope; surface: string; pattern: string; action: PatternValue; grant?: string };
 
 /** No hidden grants: missing files, surfaces and patterns ask unless an explicit rule says otherwise. */
@@ -76,7 +76,7 @@ export class PermissionConfig {
   optionsFor(scope: ConfigScope): PermissionOptions {
     const config = scope === "global" ? this.global : scope === "project" ? mergeUnifiedConfigs(this.global, this.project) : this.merged;
     const invalid = this.invalidGlobal || scope !== "global" && this.invalidProject;
-    return { askPlacement: config.askPlacement ?? "overlay", reviewEdits: config.reviewEdits !== false, yolo: !invalid && config.yoloMode ? config.yoloWithDiffs ? "diffs" : "on" : "off" };
+    return { askPlacement: config.askPlacement ?? "overlay", askEdits: invalid ? "always" : config.askEdits ?? "always", askTools: invalid ? "rules" : config.askTools ?? "rules", showDiffs: invalid || config.showDiffs !== false };
   }
   get declarations() {
     return foldDeclaredCommandEffects(foldDeclaredCommandEffects(NO_DECLARED_COMMAND_EFFECTS, this.global.commandEffects, "global"), this.project.commandEffects, "project");
@@ -99,8 +99,9 @@ export class PermissionConfig {
   setOptions(scope: ConfigScope, options: Partial<PermissionOptions>) {
     this.update(scope, (config) => ({ ...config,
       ...(options.askPlacement === undefined ? {} : { askPlacement: options.askPlacement }),
-      ...(options.reviewEdits === undefined ? {} : { reviewEdits: options.reviewEdits }),
-      ...(options.yolo === undefined ? {} : { yoloMode: options.yolo !== "off", yoloWithDiffs: options.yolo === "diffs" }),
+      ...(options.askEdits === undefined ? {} : { askEdits: options.askEdits }),
+      ...(options.askTools === undefined ? {} : { askTools: options.askTools }),
+      ...(options.showDiffs === undefined ? {} : { showDiffs: options.showDiffs }),
     }));
   }
   saveRule(scope: ConfigScope, surface: string, pattern: string, action: PatternValue) {
@@ -125,7 +126,7 @@ export class PermissionConfig {
       return { ...config, permission };
     });
   }
-  /** Only the explicitly selected rule/effect settings are taken over; no yolo, chain, notifications or forwarding. */
+  /** Only rule/effect settings are taken over, never ask preferences, chains or notifications. */
   importRules(scope: "global" | "project") {
     if (scope === "project" && !this.trusted) throw new Error("Trust this directory in Pi before importing its rules.");
     const path = scope === "global" ? join(this.agentDir, "extensions", "pi-permission-system", "config.json") : join(this.cwd, ".pi", "extensions", "pi-permission-system", "config.json");

@@ -435,15 +435,9 @@ export const unifiedConfigSchema = z
       default: true,
     }),
     askPlacement: z.enum(["overlay", "prompt"]).optional(),
-    reviewEdits: z.boolean().optional(),
-    yoloWithDiffs: z.boolean().optional(),
-    yoloMode: z.boolean().optional().meta({
-      description:
-        "Auto-approve ask-state policy checks. Pair request authority and final file-safety checks still apply.",
-      markdownDescription:
-        "Auto-approve `ask`-state policy checks. Explicit denies still apply, except that `yoloWithDiffs` keeps Pair's explicit one-call file-diff decisions. Pair request authority and final file-safety checks still apply.",
-      default: false,
-    }),
+    askEdits: z.enum(["always", "rules", "never"]).optional().meta({ description: "Ask before edits and writes: always, according to rules, or never. Explicit denies still apply." }),
+    askTools: z.enum(["rules", "never"]).optional().meta({ description: "Ask before other tools according to rules, or never. Explicit denies still apply." }),
+    showDiffs: z.boolean().optional().meta({ description: "Include a diff review when asking about an edit or write." }),
     doublePressToConfirm: z.boolean().optional().meta({
       description:
         "Require a confirming second press of a decision hotkey in the inline permission dialog. Applies to TUI sessions only.",

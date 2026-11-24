@@ -67,11 +67,11 @@ See [Learning memory](learning-memory.md) for relevance and privacy limits.
 
 | Scope | Location |
 | --- | --- |
-| Global | `~/.pi/agent/extensions/pi-pair/config.json` |
-| Trusted project | `<cwd>/.pi/extensions/pi-pair/config.json` |
+| Everywhere | `~/.pi/agent/extensions/pi-pair/config.json` |
+| This project (trusted only) | `<cwd>/.pi/extensions/pi-pair/config.json` |
 | Until Pi closes | In memory; edited through Options or prompt grants, not a file |
 
-`PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Options → Permissions shows the
+`PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Options → Permissions → **Show files** shows the
 actual paths. More settings live in these files rather than extra Options controls.
 
 The first explicit Pair start creates the global file **only if missing**:
@@ -91,8 +91,9 @@ blocks rather than silently approving.
 
 Files accept JSON with `//` and `/* ... */` comments, but not trailing commas.
 Every field is optional. Unknown top-level settings, malformed actions and
-unsupported API settings invalidate that whole layer. Options/prompt details
-show issues; automatic Yolo approval is disabled while a layer is invalid.
+unsupported API settings invalidate that whole layer. Show files and prompt details
+show issues; invalid layers fall back to Always asking before edits, rules for
+other tools and diff review.
 Invalid files are never silently replaced. Fix them before saving through Options.
 
 Policy is refreshed before tool checks; restart is not normally needed for
@@ -264,9 +265,9 @@ indirection-wrapper floor. Unknown directions consult both path directions.
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `askPlacement` | `"overlay"` | `"overlay"` or `"prompt"`; prompt placement is also used while Pair is hidden |
-| `reviewEdits` | `true` | Exact native edit/write diff decision (“Review first”); `false` follows policy rules |
-| `yoloMode` | `false` | Auto-approve ask-state policy checks; not explicit denies or native safety failures |
-| `yoloWithDiffs` | `false` | With Yolo enabled, keep native file diff decisions; alone it does not enable Yolo |
+| `askEdits` | `"always"` | Ask before edits: `"always"`, `"rules"` or `"never"` |
+| `askTools` | `"rules"` | Ask before other tools: `"rules"` or `"never"` |
+| `showDiffs` | `true` | Include exact diff review when an edit/write actually asks; unavailable in Options while edits never ask |
 | `doublePressToConfirm` | `false` | One hotkey press decides. Set `true` to require two matching presses; Enter and mouse remain single-select |
 | `permissionDialogKeys` | See below | Remap TUI decision hotkeys |
 | `promptNotifications` | `[]` | TUI channels: `"bell"`, `"osc9"`, `"osc777"` |
@@ -278,11 +279,18 @@ indirection-wrapper floor. Unknown directions consult both path directions.
 | `reviewLogFieldMaxWidth` | `1000` | Maximum string length in review/debug events |
 | `piInfrastructureReadPaths` | `[]` | Narrow explicit roots/globs relieving only the default external-read ask |
 
-**File-diff exception:** Review first (and Yolo with diffs) presents each exact
-native file proposal for a one-call decision even if a file rule denies it.
-“Yes” permits only that displayed proposal; it does not change the deny rule.
-No prompt or Yolo choice bypasses native request/driver, saved-buffer, target,
-input, saved-byte or final execution checks.
+**Explicit denies always apply**, independently of all three preferences. Native
+edit/write and other-tool asks are decided separately after every policy surface
+has been checked. Show diffs controls review only when an edit actually asks;
+it does not create an ask or override a deny. The preferences never bypass
+native request/driver, saved-buffer, target, input, saved-byte or final execution
+checks. Policy is rechecked after a prompt or editor wait.
+
+The default is Always / Use my rules / Before approving. Use my rules for both
+surfaces with Not needed follows policy without mandatory diff review. Always /
+Never / Before approving reviews edits while allowing non-denied other tools.
+Never / Never suppresses asks but not explicit denies. Other combinations are
+supported independently, including rule-based edits with other tools on Never.
 
 ### Dialog keys and layout
 
@@ -385,7 +393,7 @@ saves, changed inputs and changed targets still win over an earlier approval.
 Pair and pi-permission-system read **different files**. Pair can explicitly
 import `permission`, `shellTools`, `commandEffects`, and
 `piInfrastructureReadPaths` from the other extension's matching scope; it never
-imports Yolo, authorizers, notifications or forwarding settings automatically.
+imports ask preferences, authorizers, notifications or forwarding settings automatically.
 Avoid running two permission owners if you do not want two sets of prompts.
 
 Do not copy `forwardingTimeoutMs` or a nonempty `authorizerChain` into Pair:

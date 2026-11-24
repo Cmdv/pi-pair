@@ -550,6 +550,15 @@ export class Shell {
 			if (!ctx.isIdle() || this.runs.pending.filter((pending) => pending.open).length > 1 || this.queue.length) { run.queued = true; this.queue.push({ label, home, task: run.scope.task, run: send }); } else send(); this.changed();
 		}).catch(this.problem);
 	}
+	/** Creation is an explicit idle start: surface admission errors to the saved-Work recovery dialog. */
+	async dispatchStart(ctx: ExtensionContext, text: string, home: Home, purpose?: Purpose, scope?: Scope, label = text, systemNote = false) {
+		this.requireIdle(ctx);
+		const run = await this.newRun(ctx.cwd, text, home, purpose, scope);
+		try {
+			if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((pending) => pending.open && pending !== run) || this.queue.length || this.checking) throw new Error("Finish or stop the model and queued requests before starting this Work.");
+			this.send(run, label, systemNote); this.changed();
+		} catch (error) { run.close(); throw error; }
+	}
 	nextInput?: Run;
 	queueInput(text: string, run: Run, images?: import("@earendil-works/pi-ai").ImageContent[]) {
 		run.queued = true;

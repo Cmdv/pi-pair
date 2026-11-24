@@ -8,7 +8,7 @@ import { modalBox } from "./modal-frame.ts";
 
 type Menu = Extract<Modal, { kind: "choice" }>;
 export function dropdownControl(c: Ctx, id: string, label: string, options: readonly string[], selected: number): string {
-	const open = c.openDropdown === id || c.s.modal?.kind === "choice" && c.s.modal.anchor === id, focused = open || isOn(c, id);
+	const open = c.openDropdown === id || c.s.modal?.kind === "choice" && c.s.modal.anchor === id, focused = open || c.controlFocus === id || isOn(c, id);
 	const p = open ? painter(c.t, true) : c.p, palette = paletteFor(c.t);
 	const prefix = label ? `${safeText(label)}: ` : "";
 	const width = Math.max(0, ...options.map((option) => W(safeText(option))));

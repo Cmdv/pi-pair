@@ -20,7 +20,7 @@ import { expandHomePath } from "../src/permissions/path/expand-home.ts";
 import { mergeFlatPermissions } from "../src/permissions/policy/permission-merge.ts";
 import { mergeScopesWithOrigins } from "../src/permissions/policy/scope-merge.ts";
 import { normalizeFlatConfig } from "../src/permissions/policy/normalize.ts";
-import { evaluateAnyValue, floorAllowsToAsk, rewriteAsksToYolo } from "../src/permissions/policy/rule.ts";
+import { evaluateAnyValue, floorAllowsToAsk } from "../src/permissions/policy/rule.ts";
 import { wildcardMatch } from "../src/permissions/policy/wildcard-matcher.ts";
 
 const flavor = pathFlavorForPlatform(process.platform);
@@ -112,7 +112,7 @@ test("JSON comments, ask-by-default initialization, logging and conservative inv
 	assert.equal((await analyze(config, "unknown_extension", {})).checks[0].result.state, "ask");
 	config.initialize(); const initial = readFileSync(config.path("global"), "utf8"); config.initialize();
 	assert.equal(readFileSync(config.path("global"), "utf8"), initial); assert.deepEqual(JSON.parse(initial), { permission: { "*": "ask" } });
-	config.update("global", () => ({ permission: { "*": "allow" }, yoloMode: true, reviewLogFieldMaxWidth: 4 }));
+	config.update("global", () => ({ permission: { "*": "allow" }, askEdits: "never", askTools: "never", reviewLogFieldMaxWidth: 4 }));
 	config.log("debug", { tool: "abc" }); assert.equal(existsSync(join(root, "agent/extensions/pi-pair/logs/pi-pair-debug.jsonl")), false);
 	config.log("review", { tool: "abc", note: "abcdefgh" });
 	const log = join(root, "agent/extensions/pi-pair/logs/pi-pair-review.jsonl"); assert.equal(JSON.parse(readFileSync(log, "utf8")).note, "abcd…");
@@ -122,20 +122,18 @@ test("JSON comments, ask-by-default initialization, logging and conservative inv
 	mkdirSync(join(cwd, ".pi/extensions/pi-pair"), { recursive: true });
 	for (const unsupported of [{ authorizerChain: ["judge"] }, { forwardingTimeoutMs: 1000 }, { unknownOption: true }]) {
 		writeFileSync(config.path("project"), JSON.stringify(unsupported)); config.refresh();
-		assert.ok(config.issues.length); assert.equal(config.options.yolo, "off");
+		assert.ok(config.issues.length); assert.equal(config.options.askEdits, "always"); assert.equal(config.options.askTools, "rules"); assert.equal(config.options.showDiffs, true);
 		assert.equal((await analyze(config, "unknown_extension", {})).checks[0].result.state, "ask");
-		assert.throws(() => config.setOptions("project", { yolo: "on" }), /invalid/);
+		assert.throws(() => config.setOptions("project", { askEdits: "never" }), /invalid/);
 	}
 	const invalid = readFileSync(config.path("project"), "utf8"); config.initialize(); assert.equal(readFileSync(config.path("project"), "utf8"), invalid);
 });
 
-test("fail-closed floors, Yolo and path-bearing MCP tools preserve deny rules", async (t) => {
+test("fail-closed floors and path-bearing MCP tools preserve deny rules", async (t) => {
 	const rules = normalizeFlatConfig({ bash: { "*": "allow", "rm *": "deny" } });
 	const floored = floorAllowsToAsk(rules);
 	assert.equal(evaluateAnyValue("bash", ["ls"], floored, flavor).rule.action, "ask");
-	const yolo = rewriteAsksToYolo(floored);
-	assert.equal(evaluateAnyValue("bash", ["ls"], yolo, flavor).rule.action, "allow");
-	assert.equal(evaluateAnyValue("bash", ["rm x"], yolo, flavor).rule.action, "deny");
+	assert.equal(evaluateAnyValue("bash", ["rm x"], floored, flavor).rule.action, "deny");
 	const cwd = directory(t), config = new PermissionConfig(join(cwd, "agent"), cwd, true);
 	config.update("global", () => ({ permission: { "*": "allow", mcp: "deny" } }));
 	const mcp = await analyze(config, "mcp__docs__read", { path: "a.txt" });

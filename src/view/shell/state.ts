@@ -39,7 +39,7 @@ export type Modal = (Ask
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
 	| { kind: "projects"; title: string; items: import("../../core/storage/global/catalog.ts").GlobalProject[]; current?: string; tab: "choose" | "manage"; filter: Filter; top: number; rows: number; done: (id: string) => unknown; manage: (project: import("../../core/storage/global/catalog.ts").GlobalProject) => unknown }
 	| { kind: "form"; name: Editor; goal: Editor; field: 0 | 1 | 2 | 3; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }
-	| { kind: "keys"; here: [string, string][] }) & { help?: boolean; returnOptions?: OptionsModal; rowSel?: Record<string, string>; controlsRect?: Rect[] };
+	| { kind: "keys"; here: [string, string][] }) & { help?: boolean; returnOptions?: OptionsModal; returnSetup?: { draft: import("../pages/work/setup.ts").WorkSetup; selected: number; top: number }; rowSel?: Record<string, string>; controlsRect?: Rect[] };
 export type State = {
 	/** Browsed identities never replace Shell.subject or its captured requests. */
 	routes?: { plan?: Extract<Route, { kind: "plan" }>; work?: Extract<Route, { kind: "work" }> };
@@ -93,7 +93,7 @@ export type State = {
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
 };
-export type Ctx = { openDropdown?: string; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
+export type Ctx = { openDropdown?: string; controlFocus?: string; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;

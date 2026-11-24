@@ -385,6 +385,7 @@ export class WorkspaceStore {
 		const frozen = clone(input);
 		return this.mutate((state) => {
 			const plan = frozen.plan ? planAt(state, frozen.plan) : undefined; if (plan) linkable(plan);
+			if (plan && Object.values(state.works).some((work) => work.planId === plan.id && work.title.trim().toLowerCase() === frozen.title.trim().toLowerCase())) throw new Error("A Work from this Plan already uses that name.");
 			const id = randomUUID(), contextId = randomUUID();
 			const work: WorkRecord = { id, revision: 0, authorityEpoch: 0, title: frozen.title, ...(frozen.intent !== undefined ? { intent: frozen.intent } : {}), created: new Date().toISOString(), status: "open",
 				...(plan ? { planId: plan.id } : {}), profile: frozen.profile ?? clone(state.defaults.profile), learningGoals: frozen.learningGoals ?? [], selectedContextId: contextId,

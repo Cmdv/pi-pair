@@ -67,14 +67,14 @@ test("approach dropdown keeps saved help until an explicit selection", async (t)
 	await h.command("/pair:options"); h.draw(200);
 	h.click("Guided walkthrough"); await h.turn(); h.key(KEY.esc);
 	const description = () => h.text(200).replace(/[│┆]/g, " ").replace(/\s+/g, " ");
-	assert.match(description(), /No quizzes or required exercises/); assert.doesNotMatch(h.text(), /you explain it back|Watching someone/i);
+	assert.match(description(), /\[ Guided walkthrough/); assert.doesNotMatch(h.text(), /you explain it back|Watching someone/i);
 	const before = structuredClone(e.record());
 	h.key(KEY.enter); h.key(KEY.down); assert.match(h.text(), /Guided practice/);
 	assert.deepEqual(e.record(), before, "moving through dropdown options does not persist a profile change");
-	h.key(KEY.esc); assert.match(description(), /No quizzes or required exercises/);
+	h.key(KEY.esc); assert.match(description(), /\[ Guided walkthrough/);
 	assert.deepEqual(e.record(), before);
 	h.key(KEY.enter); h.key(KEY.down); h.key(KEY.enter); await h.turn(); h.key(KEY.tab);
-	assert.equal(e.record().profile.learning.approach, "checked"); assert.match(description(), /check your understanding and get feedback/);
+	assert.equal(e.record().profile.learning.approach, "checked"); assert.match(description(), /\[ Guided practice/); assert.equal(e.record().profile.help, before.profile.help);
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

@@ -8,7 +8,7 @@ import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import { reorderPlan, savePlan } from "../src/app/workspace/commands.ts";
 import { approveTask, writeTask } from "../src/core/plans/plan.ts";
 
-const reviewPolicy = { permission: { "*": "allow" as const }, reviewEdits: true };
+const reviewPolicy = { permission: { "*": "allow" as const }, askEdits: "always" as const, showDiffs: true };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function assertStopped(pi: ExtensionAPI) {
@@ -42,7 +42,7 @@ test("the slash menu advertises /pair:start, /pair:options and /pair:stop, wheth
 
 test("Pair is fully opt-in: no policy, editor connection, prompt replacement or tools before start", async (t) => {
 	let pi!: ExtensionAPI;
-	const h = await harness(t, { pairOn: false, editor: true, permissionConfig: { permission: { "*": "deny" }, reviewEdits: true }, extensions: [(api) => { pi = api; }] });
+	const h = await harness(t, { pairOn: false, editor: true, permissionConfig: { permission: { "*": "deny" }, askEdits: "always", showDiffs: true }, extensions: [(api) => { pi = api; }] });
 	h.state.dirty = true;
 	assertStopped(pi); assert.equal(h.state.connections, 0);
 	assert.equal(h.session.extensionRunner!.getUIContext().getEditorComponent(), undefined);

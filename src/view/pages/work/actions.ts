@@ -14,6 +14,8 @@ import { beginLearning } from "../learning/page.ts";
 import { nextUp, openTaskWarning, taskStates, workBusy } from "./page.ts";
 import type { createReviewActions } from "./review-actions.ts";
 
+export const learningSetupPrompt = "Work out my learning route from the saved Work goal and any earlier answers. Ask questions where needed to clarify the outcome, scope and relevant reasoning. Reuse Plan tasks, or without a Plan propose a small Work-local outline. Then use the shared Learn/Build learning setup review; do not start implementation.";
+
 type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
 	pick(item: store.Entry): void;
 	setupWork(entry?: store.Entry, linkedPlan?: store.Entry): void;
@@ -89,7 +91,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			host.state.routeFocus = undefined;
 			const text = action === "Edit learning"
 				? `Adjust my learning setup. Here is what I want to change:\n\n${adjustment!.trim()}\n\nKeep existing task definitions, progress, paths and evidence. Clarify where needed, then propose revised learning goals and Learn/Build choices for review. Do not start implementation or teaching; nothing changes until I accept the setup.`
-				: "Work out my learning route from the saved Work goal and any earlier answers. Ask questions where needed to clarify the outcome, scope and relevant reasoning. Reuse Plan tasks, or without a Plan propose a small Work-local outline. Then use the shared Learn/Build learning setup review; do not start implementation.";
+				: learningSetupPrompt;
 			return shell.dispatch(host.ctx, text, { key: "route", place: "work", label: "Learning setup" }, "guide", { subject: entry.id, route: true }, action === "Set up learning" ? "Working out your learning setup…" : action, action === "Set up learning");
 		}
 		if (action === "Accept setup" || action === "Skip setup") {

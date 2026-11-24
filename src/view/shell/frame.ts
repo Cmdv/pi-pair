@@ -280,16 +280,16 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	if (s.modal?.kind !== "keys") s.legend = keys;
 	if (s.modal) {
-		// An Options dropdown floats over its owning form, not the page behind Options.
-		if (dropdown?.returnOptions) {
-			const form = dropdown.returnOptions, width = Math.max(20, Math.min(110, w - 6));
-			const parent = { ...pc, openDropdown: dropdown.anchor, p: painter(t, true, "options"), s: { ...s, modal: form } };
-			const card = modalCard(parent, width, bodyH, nav), state = { top: form.top, end: 0, rows: 0 };
+		// A dropdown floats over its owning form, retaining that form's draft and cursor.
+		if (dropdown?.returnOptions || dropdown?.returnSetup) {
+			const setup = dropdown.returnSetup, form = setup?.draft ?? dropdown.returnOptions!, width = Math.max(20, Math.min(setup ? 76 : 110, w - 6));
+			const parent = { ...pc, openDropdown: dropdown.anchor, p: painter(t, true, "options"), s: { ...s, modal: form, modalSel: setup?.selected ?? s.modalSel } };
+			const card = modalCard(parent, width, bodyH, nav), state = { top: setup?.top ?? dropdown.returnOptions!.top, end: 0, rows: 0 };
 			const shown = modalViewport(parent.p, card, width, bodyH, state, { target: `opt:${parent.s.modalSel}`, reveal: true });
 			const x = Math.floor((w - width) / 2), y = headerH + Math.floor((bodyH - shown.lines.length) / 2);
 			out = out.map((line, i) => i >= y && i < y + shown.lines.length ? compositeTuiLine(line, shown.lines[i - y], x, width, w) : line);
 			rects.length = 0;
-			for (const r of shown.rects) if (r.dropdown) rects.push({ ...r, id: form.controls[Number(r.id.slice(4))].id, x: r.x + x, y: r.y + y, region: "page" });
+			for (const r of shown.rects) if (r.dropdown) rects.push({ ...r, id: setup ? r.id : dropdown.returnOptions!.controls[Number(r.id.slice(4))].id, x: r.x + x, y: r.y + y, region: "page" });
 		}
 		const anchor = dropdown && rects.find((rect) => rect.id === dropdown.anchor && (rect.region === "page" || rect.region === "place"));
 		const bounds = anchor && dropdown && dropdownBounds(anchor, dropdown.options.map(([label]) => label), w, h, headerH, footerH);

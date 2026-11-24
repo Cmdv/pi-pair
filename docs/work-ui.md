@@ -54,25 +54,28 @@ Esc on Home does nothing, and Pair navigation never interrupts a running model.
 
 ## Setup and current-Work Options
 
-Title, intent and optional Plan lead to one editable Work profile and up to three
-learning goals. Bounded local suggestions are editable drafts, not assessment or
-a hidden model request. **Continue to start** leads to **Create Work** (after
-memory consent when needed), not another destination chooser. With Learning On,
-creation starts read-only learning setup through the shared conflict-only chooser,
-with or without a Plan; setup acceptance and task starts stay explicit.
-Learning Off opens for browsing and waits for a prompt/action, preserving another
-current item's ownership. Opening/restoring existing Work stays
-passive. Choice dialogs show their
+Name and Plan choice lead to the same seven dropdown profile rows as Options.
+Without an accepted Plan, Without a plan is selected and With a plan shows its
+unavailable reason. Only the first linked Work is prefilled with its Plan's name;
+later linked Works need distinct names. Standalone Goal is multi-line with a dim
+tip; Enter advances and Shift+Enter, Alt+Enter or Ctrl+J inserts a line.
+**Start work** follows memory consent when needed and starts immediately through
+the shared conflict-only chooser. Learning On sends the Goal or a read-only setup
+request. Learning Off sends a standalone Goal, begins the first eligible linked
+task, or focuses the native prompt when there is no Goal. Failed activation keeps
+one saved Work with a passive Reopen Work action. Cancel before saving discards
+the draft. Opening/restoring existing Work remains passive. Choice dialogs show their
 title only in the frame. A newly linked Plan must be open, nonempty and fully
 accepted. Plan tasks are drafting, ready or accepted; their progress counts valid
 acceptances, never Work completion.
 
-Options shows the current Work's saved profile directly, for inspection or
-mid-Work changes. There is no future-profile-defaults editor; new Work setup
-always asks for its profile and ignores legacy saved defaults. Without current
-Work, only permissions and memory are editable. Driving, Learning On/Off, the
+The Options chip or `o` opens the viewed Work's saved profile for inspection or
+mid-Work changes without switching conversations. The title names that Work;
+profile and Tests use This Work. New Work always starts with a fresh profile.
+Without a Work, only permissions and memory are editable. Driving, Learning On/Off, the
 two approaches, help, model pauses and testing preferences remain independent.
-Hidden choices survive switching. TDD effectively runs tests after each change
+All profile rows remain visible; inapplicable choices survive switching. Tests
+first (TDD) effectively runs tests after each change
 without overwriting the prior run preference. Work profile changes invalidate affected old requests,
 including across awaited dialogs/editor checks. A one-text-row yellow gutter marks
 the focused Options setting; buttons use only a yellow focus border, without an

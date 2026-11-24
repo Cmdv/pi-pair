@@ -44,6 +44,6 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	panel(c, sheet, "Plans & Work", table);
 
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["New plan", "New work"], (label) => label === "New plan" ? nav.newPlan() : nav.newWork(), { plain: true });
+	chips(c, sheet.fixed, ["New plan", "New work", "Options"], (label) => label === "Options" ? nav.go("options") : label === "New plan" ? nav.newPlan() : nav.newWork(), { keys: { Options: "o" }, plain: true });
 	return sheet;
 }

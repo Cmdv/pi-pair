@@ -119,9 +119,7 @@ export function mergeUnifiedConfigs(
   for (const key of [
     "debugLog",
     "permissionReviewLog",
-    "yoloMode",
-    "reviewEdits",
-    "yoloWithDiffs",
+    "showDiffs",
     "doublePressToConfirm",
   ] as const) {
     const value = override[key] ?? base[key];
@@ -132,6 +130,9 @@ export function mergeUnifiedConfigs(
 
   const askPlacement = override.askPlacement ?? base.askPlacement;
   if (askPlacement !== undefined) merged.askPlacement = askPlacement;
+  const askEdits = override.askEdits ?? base.askEdits, askTools = override.askTools ?? base.askTools;
+  if (askEdits !== undefined) merged.askEdits = askEdits;
+  if (askTools !== undefined) merged.askTools = askTools;
 
   // Number scalars: override replaces base when defined
   for (const key of [

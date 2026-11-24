@@ -38,7 +38,7 @@ test("Options exposes default-on memory without creating user data or running th
 });
 test("memory uses the shared database and inspection shows project provenance", async (t) => {
 	const { h, memory } = await setup(t); await seed(memory); h.state.editorText = "Unsent prompt draft";
-	await open(h); assert.match(h.text(), /workspace.sqlite/); assert.doesNotMatch(h.text(), /Change location|Use default location/);
+	await open(h); assert.doesNotMatch(h.text(), /workspace.sqlite/); pick(h, "Show files"); assert.match(h.text(), /workspace.sqlite/); pick(h, "Close"); assert.doesNotMatch(h.text(), /Change location|Use default location/);
 	pick(h, "Inspect observations"); pick(h, "Closures"); assert.match(h.text(), /Example project/);
 	assert.equal(h.state.editorText, "Unsent prompt draft"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
