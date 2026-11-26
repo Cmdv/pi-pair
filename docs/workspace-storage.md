@@ -98,7 +98,11 @@ available for complete validation and loads all review contents. Some control an
 local operations still reconstruct and validate all non-review state before
 publishing a transactional row diff, so growing history can still block the UI.
 
-Review snapshots are exact, read-only before/after evidence. A handback has an
+Review snapshots are exact, read-only before/after evidence. Each saved review is
+one Build interval of a Work's goal or task: besides its file snapshots it lists, by
+ID in creation order, the new Work cards made while it was open, saved as each card
+is made. Reviews saved before that list existed omit it; their cards are never
+matched by time, path or order and stay with their task or Work. A handback has an
 8 MiB snapshot-text budget; sealed handbacks cannot be replaced. `saveReview()`
 checks the captured fingerprint, owner/context and report relation. Approved
 hashes bind reviewed writes to exact saved comparisons. Restoring a review or

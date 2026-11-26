@@ -375,6 +375,8 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			}
 			await shell.saveWork(ctx.cwd, next, run.scope.subject, run);
 			run.cardsUpdated.add(card.id);
+			// Only a new card joins a Build interval; a revision stays where it was first made.
+			if (!params.id) await shell.recordCard(ctx.cwd, run, card.id);
 			return text(`Recorded card ${card.id} in ${run.home.key === "learn" ? "Learning" : "Work"}'s Cards.`, { details: { card, ...(params.id ? { code } : {}) } });
 			})();
 		},

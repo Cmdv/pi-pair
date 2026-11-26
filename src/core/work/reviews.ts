@@ -5,6 +5,8 @@ import { checkDiff, type DiffFile } from "../../../protocol/diff.ts";
 import { isProjectPath } from "../../../protocol/paths.ts";
 
 export const MAX_REVIEW_BYTES = 8 * 1024 * 1024;
+/** New Work cards one interval can list; a card past this stays reachable from its task or Work. */
+export const MAX_INTERVAL_CARDS = 1024;
 const strict = { additionalProperties: false } as const;
 const uuid = Type.String({ pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" });
 const request = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
@@ -18,6 +20,9 @@ export const savedReviewSchema = Type.Object({ id: uuid, contextId: uuid, reques
 	// Disclose incomplete coverage without storing external names or snapshots.
 	omittedFiles: Type.Optional(Type.Boolean()),
 	approved: Type.Optional(Type.Array(Type.String({ pattern: "^[0-9a-f]{64}$" }), { uniqueItems: true })),
+	/** The new Work cards made while this interval was open, by ID in creation order. Revisions never add or move one.
+	 * Absent on intervals saved before membership was recorded: their cards are not guessed from times, paths or order. */
+	cards: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 256 }), { uniqueItems: true, maxItems: MAX_INTERVAL_CARDS })),
 }, strict);
 export type SavedReview = Static<typeof savedReviewSchema>;
 /** Identity of one exact recorded comparison; never a source-write grant. */

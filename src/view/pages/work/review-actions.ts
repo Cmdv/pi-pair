@@ -1,7 +1,7 @@
 /** Work handback/review lifetime. Live getters keep post-await and modal guards tied to the current view. */
 import { historyFor } from "../../../core/work/history.ts";
 import { userMessage } from "../../../core/messages.ts";
-import { reviewGroups, reviewInventory, type ReviewGroup } from "../../../app/reviews.ts";
+import { changeGroups, reviewInventory, type ReviewGroup } from "../../../app/reviews.ts";
 import { painting } from "../../../app/workspace/queries.ts";
 import { reviewNavigator, type Review } from "../../components/review/navigator.ts";
 import { workPanel } from "../../components/task-layout.ts";
@@ -19,7 +19,7 @@ export function createReviewActions(host: PageActionHost) {
 		const view = display();
 		if (subjectOf(view)?.kind !== "work") return [];
 		const task = view.shell.selectedTask(host.ctx.cwd);
-		return reviewGroups(view.shell.reviewBatches(host.ctx.cwd), historyFor(view.shell.work(host.ctx.cwd), "work", task?.id));
+		return changeGroups(view.shell.reviewBatches(host.ctx.cwd), historyFor(view.shell.work(host.ctx.cwd), "work", task?.id));
 	}
 	function closeChanges() { const open = host.state.changes; host.state.changes = undefined; open?.model.close(); }
 	function navigation(id: string, groups: ReviewGroup[], current: () => boolean) {

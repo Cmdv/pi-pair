@@ -418,7 +418,12 @@ A later blocked report warns again. There is no **Mark blocker resolved** action
 Coverage is the **recorded Work/context evidence**, not all Git changes. At request
 settlement, Pair saves exact before/after snapshots alongside the Work in the private
 workspace file. Handbacks and unfinished batches remain reviewable after reload or
-reopening the Work in another session. Continuous model versions within one handback
+reopening the Work in another session. Each goal or task works in intervals: the first
+edit or new Work card opens one, and the next implemented or blocked handback closes it,
+even when nothing changed. A new card's place in its interval is saved as the card is
+made, so an interval holding only cards survives a restart; Changes lists an interval
+once it has file changes or its handback. Chat alone opens nothing, and revising a card
+leaves it in the interval where it was made. Continuous model versions within one handback
 may combine; versions separated by your own edits or a handback boundary stay separate.
 Changed-since warnings compare the current file without replacing the recorded text.
 If the current file is missing, Pair says so and opens the recorded comparison

@@ -34,7 +34,7 @@ import type { RequestBinding } from "../core/work/lifecycle.ts";
 import { lessonDepth } from "../core/work/profile.ts";
 import { compareTracked, factsOf, record, type Seen } from "../core/work/tracked.ts";
 import { fingerprint } from "../core/storage/model.ts";
-import { keepReview, restoreReviews, saveReview, type ReviewBatch } from "./reviews.ts";
+import { keepCard, keepReview, restoreReviews, saveReview, type ReviewBatch } from "./reviews.ts";
 import { Editor } from "../integrations/editor/connection.ts";
 import { Runs, type Purpose, type Run, type Scope } from "./requests/run.ts";
 import { PlanningRecovery } from "./plans/recovery.ts";
@@ -194,6 +194,21 @@ export class Shell {
 			keepReview(this.reviewBatches(cwd, run.scope.workId, run.scope.contextId), run, true);
 			this.changed();
 		} catch (error) { this.problem(error); } // Presentation failure must not report an already-saved edit as failed.
+	}
+	/** A new Build card belongs to the interval it was made in. Save its membership now, under the request's captured Work/context,
+	 * so it survives even if the request ends before any edit or handback. Learning guidance and lesson requests keep their own place. */
+	async recordCard(cwd: string, run: Run, card: string) {
+		const { workId, contextId } = run.scope;
+		if (!workId || !contextId || run.home.key !== "work" || run.lesson || run.scope.workCard || run.feedback) return;
+		try {
+			const batch = keepCard(this.reviewBatches(cwd, workId, contextId), run, card); if (!batch) return;
+			this.changed();
+			if (!run.binding) throw new Error("The interval has no captured Work owner.");
+			const review = saveReview(cwd, batch, contextId);
+			const receipt = await this.runtime(cwd).bound(run.binding, run.controller, false,
+				(store) => store.saveReview(workId, review, batch.receipt ? fingerprint(batch.receipt) : null));
+			batch.receipt = receipt.value;
+		} catch (error) { this.problem(`Card saved; its place in this Build interval could not be saved: ${(error as Error).message}`); }
 	}
 	/** The source effect has already succeeded. Append only its bounded comparison, under the original Work/context binding. */
 	async rememberFileChange(cwd: string, run: Run, call: string, tool: ChatChange["tool"], path: string, before: string | null, after: string) {

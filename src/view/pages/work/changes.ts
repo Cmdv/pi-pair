@@ -1,6 +1,6 @@
 /** Model-driven Work's bounded Changes list, above independently scrolling Cards. */
 import { historyFor } from "../../../core/work/history.ts";
-import { reviewGroups } from "../../../app/reviews.ts";
+import { changeGroups } from "../../../app/reviews.ts";
 import { fitTo, rule, safeText, W, wrap, type Tone } from "../../theme/paint.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { bar, chips, section, Sheet } from "../../components/sheet.ts";
@@ -15,7 +15,7 @@ export function changesPanel(c: Ctx, nav: Nav, width: number, stacked = false): 
 	const { p, s, shell, ctx } = c, sheet = new Sheet(), toggle = talkToggle(c, nav, width, false, "Changes"), palette = paletteFor(c.t);
 	sheet.sticky = [toggle.line];
 	sheet.stickyRects = [toggle.rect]; sheet.area = "changes";
-	const groups = reviewGroups(shell.reviewBatches(ctx.cwd), historyFor(shell.work(ctx.cwd), "work", shell.selectedTask(ctx.cwd)?.id));
+	const groups = changeGroups(shell.reviewBatches(ctx.cwd), historyFor(shell.work(ctx.cwd), "work", shell.selectedTask(ctx.cwd)?.id));
 	const open = s.changes, m = open?.model;
 	if (m?.files.length) {
 		const controls = new Sheet();

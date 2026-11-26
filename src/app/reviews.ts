@@ -1,9 +1,10 @@
-/** Work-owned review evidence. Reports close a batch; pauses keep collecting snapshots.
+/** Work-owned review evidence, one batch per Build interval of a Work's goal or task.
+ * The first edit or new Work card opens an interval; an implemented or blocked report closes it, even when empty; pauses keep collecting.
  * Session-local marks describe exact comparisons, never acceptance or permission to write. */
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { MAX_WHY, type DiffFile } from "../../protocol/diff.ts";
-import { boundedReviewFiles, comparisonKey, type SavedReview } from "../core/work/reviews.ts";
+import { boundedReviewFiles, comparisonKey, MAX_INTERVAL_CARDS, type SavedReview } from "../core/work/reviews.ts";
 export { comparisonKey } from "../core/work/reviews.ts";
 import { landing } from "../permissions/path/target.ts";
 import type { HistoryEntry } from "../core/work/history.ts";
@@ -19,13 +20,16 @@ export type ReviewBatch = {
 	/** Restored presentation data only: never reconstructed into an executable Slice. */
 	saved?: Pick<SavedReview, "files" | "recorded" | "approved" | "omittedFiles">;
 	receipt?: SavedReview;
+	/** The new Work cards made while this interval was open, in creation order.
+	 * Undefined for an interval saved before membership was recorded: it stays unknown rather than partly listed. */
+	cards?: string[];
 };
 export type ReviewGroup = { id: string; label: string; batch?: ReviewBatch; report?: Report };
 export function keepReview(batches: ReviewBatch[], run: Pick<Run, "id" | "historyId" | "slice" | "report">, partial: boolean) {
 	if (!run.slice?.after.size && !run.report) return;
 	let batch = batches.at(-1);
 	if (!batch || batch.report || batch.reportId) {
-		batch = { id: run.historyId, request: run.id, partial, slices: [], why: new Map(), reviewed: new Set() };
+		batch = { id: run.historyId, request: run.id, partial, slices: [], why: new Map(), reviewed: new Set(), cards: [] };
 		batches.push(batch);
 	}
 	batch.request = run.id; batch.partial = partial;
@@ -40,11 +44,25 @@ export function keepReview(batches: ReviewBatch[], run: Pick<Run, "id" | "histor
 		for (const { path, why } of run.report.changes) batch.why.set(path, why);
 	}
 }
+/** A new Work card joins the open interval, or opens one. Returns the interval to save, or nothing when it was already listed
+ * or the open interval predates recorded membership (the card then stays reachable from its task or Work, never half-listed). */
+export function keepCard(batches: ReviewBatch[], run: Pick<Run, "id" | "historyId">, card: string): ReviewBatch | undefined {
+	let batch = batches.at(-1);
+	if (!batch || batch.report || batch.reportId) {
+		batch = { id: run.historyId, request: run.id, partial: true, slices: [], why: new Map(), reviewed: new Set(), cards: [] };
+		batches.push(batch);
+	}
+	if (!batch.cards || batch.cards.includes(card) || batch.cards.length >= MAX_INTERVAL_CARDS) return;
+	batch.cards.push(card); batch.request = run.id;
+	batch.revision = (batch.revision ?? 0) + 1;
+	return batch;
+}
 export function restoreReviews(saved: SavedReview[], history: HistoryEntry[]): ReviewBatch[] {
 	return saved.map((review) => {
 		const report = review.reportId ? history.find((entry) => entry.id.startsWith(`${review.reportId}:`) && entry.report)?.report : undefined;
 		return { id: review.id, request: review.request, partial: review.partial, slices: [], saved: review, receipt: review,
-			why: new Map(report?.changes.map(({ path, why }) => [path, why])), reviewed: new Set(), report, reportId: review.reportId };
+			why: new Map(report?.changes.map(({ path, why }) => [path, why])), reviewed: new Set(), report, reportId: review.reportId,
+			...(review.cards ? { cards: review.cards.slice() } : {}) };
 	});
 }
 export function saveReview(root: string, batch: ReviewBatch, contextId: string): SavedReview {
@@ -52,6 +70,7 @@ export function saveReview(root: string, batch: ReviewBatch, contextId: string):
 	return { id: batch.id, contextId, request: batch.request, partial: batch.partial, ...(batch.reportId ? { reportId: batch.reportId } : {}),
 		files, approved: files.filter((file) => !file.unavailable && inventory.approved.has(comparisonKey(file))).map(comparisonKey),
 		recorded: [...inventory.recorded], ...(inventory.omittedFiles ? { omittedFiles: true } : {}),
+		...(batch.cards ? { cards: batch.cards.slice() } : {}),
 	};
 }
 /** Include known net-zero project writes, without putting outside paths in a receipt. */
@@ -74,6 +93,9 @@ export function reviewGroups(batches: ReviewBatch[], history: HistoryEntry[]): R
 	});
 	return groups;
 }
+/** The intervals with file changes or a handback: an open one holding only new cards has no changes to review yet. */
+export const changeGroups = (batches: ReviewBatch[], history: HistoryEntry[]): ReviewGroup[] => reviewGroups(batches, history).filter(({ batch, report }) =>
+	!!report || !!batch && (!!batch.reportId || batch.slices.length > 0 || !!batch.saved?.files.length || !!batch.saved?.recorded.length));
 export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" | "report">) {
 	root = realpathSync.native(root);
 	const files: DiffFile[] = (group.batch?.saved?.files ?? []).map((file) => ({ ...file, requests: file.requests?.slice() }));
@@ -114,7 +136,8 @@ export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" |
 	const available = new Set(files.filter((file) => !file.unavailable).map(comparisonKey));
 	for (const key of approved) if (!available.has(key)) approved.delete(key);
 	const reviewed = new Set([...approved, ...group.batch?.reviewed ?? []]);
-	return { files, recorded, omittedFiles, approved, reviewed, missing, unavailable: !!group.report && !group.batch,
+	// One selected interval's own new Work cards, by ID; undefined when its membership was never recorded.
+	return { files, cards: group.batch?.cards?.slice(), recorded, omittedFiles, approved, reviewed, missing, unavailable: !!group.report && !group.batch,
 		notice: omittedFiles ? "Some changes aren't shown. Diffs are limited to project files."
 			: group.report && !group.batch ? "No snapshots were saved for this handback. Older reports cannot reconstruct their before/after text. Review coverage is unknown."
 			: files.length ? undefined : "No file changes were recorded for this handback.",
