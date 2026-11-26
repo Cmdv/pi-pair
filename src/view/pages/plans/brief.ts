@@ -29,15 +29,17 @@ function sections(text: string): number {
 }
 export function briefBlock(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, task: Task): void {
 	const { p, w } = c, state = planReview(c, plan, task), accepted = approved(task);
-	const summary = state.writing ? `Brief · being written ${SPIN[c.s.frame % SPIN.length]}` : state.busy ? "Brief · queued for drafting"
-		: state.brief ? `Brief · ${sections(task.brief!)} sections   Research · ${paragraphs(task.research ?? "").length} notes`
-		: state.failed ? "Brief · not saved. Try again (t) writes it again." : "Brief · not written yet; the model writes it when drafting";
-	sheet.add(["", ...wrap(p.fg(state.failed ? "error" : "muted", summary), Math.max(1, w - 2)).map((line) => ` ${line}`)]);
+	const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`, label = (text: string) => p.bold(p.fg("muted", text));
+	const research = `   ${label("Research")}${p.fg("dim", ` · ${count(paragraphs(task.research ?? "").length, "note")}`)}`;
+	const summary = `${label("Brief")}${state.writing ? `${p.fg("dim", ` · being written ${SPIN[c.s.frame % SPIN.length]}`)}${research}` : state.busy ? p.fg("dim", " · queued for drafting")
+		: state.brief ? `${p.fg("dim", ` · ${count(sections(task.brief!), "section")}`)}${research}`
+		: state.failed ? p.fg("error", " · not saved. Try again (t) writes it again.") : p.fg("dim", " · not written yet; the model writes it when drafting")}`;
+	sheet.add(wrap(summary, Math.max(1, w - 2)).map((line) => ` ${line}`));
 	const controls = new Sheet();
 	chips(c, controls, ["View brief", ...(accepted ? [] : ["Accept"])], (label) => label === "Accept" ? nav.approve()
 		: nav.modal({ kind: "plan-brief", planId: subjectOf(c)!.id, taskId: task.id, tab: 0 }),
 		{ id: "task-brief", keys: { "View brief": "v", Accept: "a" }, disabled: [...(!state.canView ? ["View brief"] : []), ...(state.reason ? ["Accept"] : [])], focusable: true });
-	const note = accepted ? p.fg("success", "✓ Accepted") : state.reason ? p.fg("dim", state.reason) : "";
+	const note = accepted ? `${p.bold(p.fg("success", "✓"))} ${p.fg("muted", "Accepted")}` : state.reason ? p.italic(p.fg("dim", state.reason)) : "";
 	if (note) {
 		const last = controls.lines.length - 1, line = controls.lines[last] ?? " ", room = w - W(line) - 2;
 		if (W(note) <= room) controls.lines[last] = `${line}  ${note}`;

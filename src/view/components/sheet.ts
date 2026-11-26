@@ -29,7 +29,7 @@ export function copyText(line: string, _row?: number): string {
 export class Sheet {
 	lines: string[] = []; rects: Rect[] = []; side?: Sheet; fixed?: Sheet; split = 0; bottom = false; chat = false;
 	/** Work's message geometry and on-demand rows; never flatten into `lines` during paint. */
-	virtual?: import("../conversation/window.ts").ConversationWindow;
+	virtual?: Pick<import("../conversation/window.ts").ConversationWindow, "length" | "slice" | "align" | "warm" | "copyLines">;
 	/** Maximum height for a separately scrolling lower side section, including its sticky heading. */
 	fixedRows?: number;
 	/** Pinned content inside the main lane above the action footer; the rail and side lane continue beside it. */
@@ -48,6 +48,8 @@ export class Sheet {
 	rail?: Sheet; railW = 0;
 	/** The scroll memory this lane uses when it is not the page's usual main or side lane. */
 	area?: string;
+	/** Share another lane's scroll memory: a folded conversation's rail reads and keeps the open panel's position. */
+	scrollAs?: string;
 	/** A framed modal's edge colour, redrawn around every scrolled row. */
 	edge?: "pageBorder" | "controlFocus";
 	/** A short dim key hint at the right of the shell's trail row, left out when it doesn't fit (Home only). */
@@ -62,7 +64,7 @@ export class Sheet {
 	place(id: string, y: number, x: number, w: number, h: number, act?: () => void, expand?: () => void) { this.rects.push({ id, x, y, w, h, region: "page", act, expand }); }
 	/** Another sheet's lines and places, drawn at (x, y) of this one and w wide. */
 	take(other: Sheet, x: number, y: number, w: number) {
-		for (const r of other.rects) this.rects.push({ ...r, x: r.x + x, y: r.y + y, w: Math.min(r.w, w - r.x) });
+		for (const r of other.rects) this.rects.push({ ...r, x: r.x + x, y: r.y + y, w: Math.min(r.w, w - r.x), ...(r.revealFrom === undefined ? {} : { revealFrom: r.revealFrom + y }) });
 		for (const [row, text] of other.copy) this.copy.set(row + y, " ".repeat(x) + text);
 	}
 }

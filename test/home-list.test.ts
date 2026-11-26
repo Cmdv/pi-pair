@@ -35,8 +35,8 @@ for (const [width, height] of SIZES) {
 	test(`the trail row keeps Home's keys wherever focus is, and drops them when they don't fit (${width}×${height})`, async (t) => {
 		const { h } = await home(t, height), before = h.snapshot();
 		const hint = () => { const row = plain(h, width)[2]; assert.match(row, /^  Home {2,}/); assert.ok(row.endsWith(HOME_HINT), `${row} ends with ${HOME_HINT}`); };
-		// The list, a Plan's Works, Filter (typing and not), View (closed and open), the page bar and Keys.
-		hint(); for (const key of [KEY.down, KEY.right, "f", KEY.esc, KEY.right, KEY.enter]) { h.key(key); hint(); }
+		// The list, a Plan's Works, Filter, View (closed and open), the page bar and Keys.
+		hint(); for (const key of [KEY.down, KEY.right, "f", KEY.tab, KEY.enter]) { h.key(key); hint(); }
 		h.key(KEY.esc); for (let i = 0; i < 7; i++) h.key(KEY.down);
 		hint(); h.key("k"); hint(); h.key(KEY.esc);
 		assert.equal(plain(h, 50)[2], "  Home", "a hint that doesn't fit is left out");
@@ -125,6 +125,19 @@ for (const [width, height] of SIZES) {
 	});
 }
 
+test("reaching Filter by arrows or Tab puts the cursor in it, as f does", async (t) => {
+	const { h } = await home(t, 40), before = h.snapshot(), toolbar = () => plain(h, 120)[4];
+	h.key(KEY.up); assert.match(toolbar(), /^  Filter \[/); assert.doesNotMatch(toolbar(), /▌/, "the field's own focus shows; no ▌ beside it");
+	h.key("s"); h.key("k"); assert.match(toolbar(), /Filter \[ sk\s+\] {2}3 shown/, "letters are typed, not Start work or Keys");
+	// Esc clears and keeps the cursor; Esc in an empty filter returns to the list.
+	h.key(KEY.esc); assert.match(toolbar(), /Filter \[ name, goal or task/); h.key("x"); assert.match(toolbar(), /Filter \[ x\s+\]/);
+	h.key(KEY.esc); h.key(KEY.esc); assert.match(plain(h, 120).find((row) => row.includes("▌")) ?? "", /Unused plan/);
+	// Tab round from the list, and ← from View, land in the field the same way.
+	h.key(KEY.tab); h.key(KEY.tab); h.key("z"); assert.match(toolbar(), /Filter \[ z\s+\]/);
+	h.key(KEY.tab); h.key(KEY.left); h.key("q"); assert.match(toolbar(), /Filter \[ zq\s+\]/);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
+});
+
 test("Home's tree keys and Enter open the chosen item without sending anything", async (t) => {
 	const { h } = await home(t, 40), before = h.snapshot(), file = h.session.sessionFile;
 	h.key(KEY.down); h.key(KEY.right); h.key(KEY.down); h.key(KEY.enter); await h.turn();
@@ -163,10 +176,13 @@ for (const appearance of ["dark", "light"] as const) test(`Home rows use the rul
 		for (const name of ["Open plan", "Waiting work", "Empty plan"]) assert.doesNotMatch(stripTerminalSequences(row(name)), /[█░]/);
 		// Plan states.
 		assert.equal(colourAt(row("Todo plan"), "2 to accept"), pi("warning")); assert.equal(colourAt(row("Empty plan"), "No Work yet"), pi("dim"));
-		assert.equal(colourAt(row("Open plan"), "1 Work open"), pi("muted")); assert.equal(colourAt(row("Closed plan"), "✓ Finished"), pi("dim"));
+		assert.equal(colourAt(row("Open plan"), "1 Work open"), pi("muted"));
+		// Finished keeps a quiet word beside a green tick.
+		for (const name of ["Closed plan", "Done work"]) { assert.equal(colourAt(row(name), "✓"), pi("success"), name); assert.equal(colourAt(row(name), "Finished"), pi("dim"), name); }
 		// Pi's own Work shows its live state, in the task rows' words and colours, beside [Current]; other open Works are paused.
 		assert.equal(colourAt(row("Live work"), "Running"), fg(palette.pages.work)); assert.equal(colourAt(row("Live work"), "[Current]"), pi("accent"));
-		assert.equal(colourAt(row("Waiting work"), "● Paused"), pi("text")); assert.equal(colourAt(row("Done work"), "✓ Finished"), pi("dim"));
+		assert.equal(colourAt(row("Waiting work"), "● Paused"), fg(palette.paused), "Paused is a dim yellow, apart from white names and amber states");
+		assert.notEqual(fg(palette.paused), fg(palette.control.focus));
 		assert.doesNotMatch(stripTerminalSequences(sheet.lines.join("\n")), /Current[^\n]*\n[^\n]*Current/, "only Pi's own Work is Current");
 		const review = homeLibrary(context(120, appearance, "Ready for review"), {} as Nav, [item("current", { title: "Live work" })], 120).lines.find((line) => line.includes("Live work"))!;
 		assert.equal(colourAt(review, "◆ Ready for review"), fg(palette.control.focus), "Ready for review is amber, apart from [Current]");

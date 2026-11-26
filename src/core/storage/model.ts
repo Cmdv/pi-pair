@@ -79,7 +79,12 @@ export const workRecordSchema = Type.Object({ id: uuidSchema, revision: integer(
 /** One saved message of a Plan's discussion: the whole Plan's (no task) or one task's. Kept beside the
  * Plan, not in it, so talking never changes the Plan's revision. */
 export const planTalkSchema = Type.Object({ id: text, time: Type.Number({ minimum: 0 }), task: Type.Optional(taskId),
-	who: Type.Union([Type.Literal("You"), Type.Literal("Model")]), text: Type.String(), action: Type.Optional(Type.Literal(true)) }, strict);
+	who: Type.Union([Type.Literal("You"), Type.Literal("Model")]), text: Type.String(), action: Type.Optional(Type.Literal(true)),
+	/** Not discussion: the latest outcome of drafting this task (or the outline) when it didn't finish, so Activity can still say so
+	 * after a restart. A later "cleared" entry withdraws it. Display only: never a Run, a queue item or authority to retry. */
+	notice: Type.Optional(Type.Object({ kind: Type.Union([Type.Literal("outline"), Type.Literal("draft")]),
+		reason: Type.Union([Type.Literal("stopped"), Type.Literal("failed"), Type.Literal("unfinished"), Type.Literal("cleared")]),
+		detail: Type.Optional(Type.String({ maxLength: 4000 })) }, strict)) }, strict);
 export const workspaceSchema = Type.Object({ version: Type.Literal(1), id: uuidSchema, revision: integer(),
 	defaults: Type.Object({ revision: integer(), profile: profileSchema }, strict), plans: Type.Record(uuidSchema, planRecordSchema), works: Type.Record(uuidSchema, workRecordSchema),
 	talk: Type.Optional(Type.Record(uuidSchema, Type.Array(planTalkSchema))),

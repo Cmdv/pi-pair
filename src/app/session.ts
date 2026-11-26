@@ -69,7 +69,22 @@ export class Shell {
 	private retargeting = false; private preparing = 0;
 	private nextTimer?: ReturnType<typeof setTimeout>;
 	readonly runs = new Runs(); readonly queue = new Queue(); readonly conversation = new Conversation(); readonly editor = new Editor();
-	readonly planningRecovery = new PlanningRecovery();
+	/** The latest unfinished drafting outcome per task or outline, kept beside its Plan so a restart still explains it. Saving never
+	 * changes the Plan's revision; a read that can't reach the workspace shows nothing rather than failing the page. */
+	readonly planningRecovery = new PlanningRecovery({
+		load: (cwd, planId, task) => {
+			try { const saved = store.planNotice(cwd, planId, task); return saved && saved.reason !== "cleared" ? { kind: saved.kind, ...(task ? { task } : {}), reason: saved.reason, detail: saved.detail ?? "" } : undefined; }
+			catch { return undefined; }
+		},
+		save: async (cwd, planId, task, notice) => {
+			try {
+				const reason = notice ? notice.reason === "unfinished" ? "incomplete" : notice.reason : "cleared";
+				await this.runtime(cwd).rememberPlan(planId, [{ id: `notice:${randomUUID()}`, time: Date.now(), ...(task ? { task } : {}), who: "Model",
+					text: `${task ? `Task ${task} drafting` : "Initial outlining"} ${reason}`, notice: notice ? { kind: notice.kind, reason: notice.reason, detail: notice.detail.slice(0, 4000) } : { kind: task ? "draft" : "outline", reason: "cleared" } }]);
+				this.changed();
+			} catch (error) { this.problem(error); }
+		},
+	});
 	private readonly learningSources = createLearningSources(this);
 	readonly ledger = new Map<string, ReviewBatch[]>();
 	/** Hold plain user intent before admission; the view may choose/switch the native session and replay it. */
@@ -700,17 +715,19 @@ export class Shell {
 		if (!this.subject || this.entry(cwd)?.kind !== "work") return;
 		return taskLabel(store.workRecord(cwd, this.subject), task, this.runs, next);
 	}
-	/** Capture only the result of a delivered Plan request. Display feedback cannot resume its Run or approve a task. */
+	/** Capture only the result of a delivered Plan request. Display feedback cannot resume its Run or approve a task.
+	 * Returns the save of the notice (or its withdrawal) beside the Plan, if any. */
 	private settlePlanning(cwd: string, run: Run, aborted: boolean) {
 		const { planId, task, step } = run.scope;
 		if (run.purpose !== "plan" || !planId || !["outline", "discuss"].includes(step ?? "")) return;
-		const plan = store.snapshot(cwd)?.plans[planId], old = this.planningRecovery.get(cwd, planId, task);
-		if (!plan) { this.planningRecovery.dismiss(cwd, planId, task); return; }
+		const plan = store.snapshot(cwd)?.plans[planId];
+		if (!plan) return;
+		const old = this.planningRecovery.get(cwd, planId, task);
 		const outline = step === "outline", unfinished = plan.initialOutline === "drafting" || plan.initialOutline === undefined && !plan.tasks.length;
-		if (!aborted && !run.planningToolError && (!outline || !unfinished)) { this.planningRecovery.dismiss(cwd, planId, task); return; }
+		if (!aborted && !run.planningToolError && (!outline || !unfinished)) return this.planningRecovery.dismiss(cwd, planId, task);
 		if (!aborted && !run.planningToolError && old) return; // Still unfinished: keep the original reason and its detail.
 		const reason = aborted ? "stopped" : run.planningToolError ? "failed" : "unfinished";
-		this.planningRecovery.record(cwd, planId, { kind: outline ? "outline" : "draft", task, reason, scope: run.scope,
+		return this.planningRecovery.record(cwd, planId, { kind: outline ? "outline" : "draft", task, reason, scope: run.scope,
 			detail: aborted ? "The planning request stopped before it finished. Saved drafts and recorded answers are kept, including answers not submitted yet."
 				: run.planningToolError ?? "The initial task set was not marked ready before the request ended. Saved drafts remain." });
 	}
@@ -734,8 +751,12 @@ export class Shell {
 					batch.receipt = receipt.value;
 				} catch (error) { ctx.ui.notify(`Review snapshots remain available only in the current conversation: ${String(error)}`, "warning"); }
 			}
-		} finally { try { this.settlePlanning(ctx.cwd, run, aborted); } catch (error) { this.problem(error); }
-			this.runs.settle(false); run.unregister?.(); this.changed(); }
+		} finally {
+			let saving: Promise<unknown> | undefined;
+			try { saving = this.settlePlanning(ctx.cwd, run, aborted); } catch (error) { this.problem(error); }
+			this.runs.settle(false); run.unregister?.(); this.changed();
+			await saving;
+		}
 		return { run, end };
 	}
 	next(ctx: ExtensionContext) {

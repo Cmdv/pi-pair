@@ -103,7 +103,8 @@ test("Home tree arrows leave a Plan's Works at either end, and its real filter e
 	h.key(KEY.up); selected(h.text(), "Shimmer plugin");
 	h.key("f"); for (const ch of "Sketch bet") h.key(ch); h.key(KEY.left); h.key("a"); h.key(KEY.enter);
 	assert.match(h.text(), /Nothing matches “Sketch beat”\./);
-	h.key("f"); h.key(KEY.esc); h.key("f"); for (const ch of "Sketch bet") h.key(ch); h.key("a"); h.key(KEY.enter); selected(h.text(), "Sketch beta");
+	// Esc clears the filter and keeps the cursor there for a new search.
+	h.key("f"); h.key(KEY.esc); assert.match(h.text(), /Filter \[ name, goal or task/); for (const ch of "Sketch bet") h.key(ch); h.key("a"); h.key(KEY.enter); selected(h.text(), "Sketch beta");
 	h.key("v"); assert.match(h.text(), /● Plans/); assert.match(h.text(), /● Without a plan/); h.key(KEY.enter); assert.match(h.text(), /○ Plans/, "a multi-select menu toggles in place"); h.key(KEY.esc);
 	assert.doesNotMatch(h.text(), /Shimmer plugin|└[^\n]*Sketch beta/);
 	h.key(KEY.left); h.key(KEY.enter); h.key(KEY.esc); assert.match(h.text(), /Filter \[ name, goal or task/);
@@ -173,7 +174,7 @@ test("a held reply keeps its owner and draft while focus, folds, sizes, tabs and
 		assert.equal(h.record().selectedContextId, owner, where); assert.equal(h.state.contracts.length, 1, where);
 	};
 	// The Plan task keeps its reading position: below its paragraphs, at its questions.
-	const planPlace = (width = 130) => { const text = h.text(width); assert.match(text, /Plan → Task/); assert.match(text, /Questions ·/); assert.doesNotMatch(text, /First paragraph\./); assert.match(text, /Chat \]/); assert.doesNotMatch(text, /Plan chat/); };
+	const planPlace = (width = 130) => { const text = h.text(width); assert.match(text, /Plan → Task/); assert.match(text, /[─━]{2} Questions [─━]/); assert.doesNotMatch(text, /First paragraph\./); assert.match(text, /Chat \]/); assert.doesNotMatch(text, /Plan chat/); };
 	const workPlace = (width = 130) => { const text = h.text(width); assert.match(text, /Work → Task/); assert.match(text, /Second [─━]+ /); assert.match(text, /Changes \]/); assert.doesNotMatch(text, /No changes yet/); };
 	try {
 		h.state.editorText = "Unsent draft 界";
@@ -205,7 +206,7 @@ for (const count of [0, 1, 2]) test(`w with ${count} linked Works keeps the chos
 	const h = await harness(t, { place: "plan" });
 	for (let i = 1; i <= count; i++) await h.edit((s) => s.createWork({ title: `Linked ${i}`, plan: { planId: h.planId, revision: h.plan().revision } }));
 	await h.pick("2  Second"); const before = h.snapshot(), file = h.session.sessionFile, dock = h.nativeDock();
-	assert.match(dock, /Send to Plan · Flow/);
+	assert.match(dock, /Send to Task 2 · Second/);
 	h.key("w"); const text = h.text(), top = text.split("\n");
 	if (!count) { assert.match(top[0], /\[Plan\]/); assert.match(top[4], /Start work in the chosen Plan to make a Work\./); }
 	else if (count === 1) { assert.match(top[0], /\[Work\]/); assert.equal(top[2].trim(), "Work → Task"); assert.match(top[4], /^  Linked 1  Build Work · from Plan Flow/); }

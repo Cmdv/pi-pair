@@ -35,11 +35,27 @@ export function centreHeading(c: Pick<Ctx, "p">, title: string, width: number, f
 	const room = Math.max(1, width - (status ? W(status) + 1 : 0));
 	return `${laneHeading(c, title, room, focused, "", " ", "pageHeading")}${status ? ` ${status}` : ""}`;
 }
-/** A folded panel always names itself; the label is also its click target. */
-export function foldedPanel(c: Ctx, nav: Nav, title: string): Sheet {
-	const sheet = new Sheet(); sheet.area = "talkrail";
+/** A section heading within a page: a short rule, the title in the page colour, then the rule to the edge or to RIGHT (dim).
+ * Heavy and bright while the section has the keys; thin and muted otherwise. */
+export function ruledHeading(c: Pick<Ctx, "p">, title: string, width: number, right = "", active = false): string {
+	const { p } = c, stroke = active ? "━" : "─", ink = (text: string) => p.fg(active ? "border" : "borderMuted", text);
+	const head = `${ink(stroke.repeat(2))} ${p.bold(p.fg("pageHeading", safeText(title)))} `, tail = right && W(head) + W(right) + 3 <= width ? ` ${p.fg("dim", safeText(right))} ` : "";
+	return fitTo(`${head}${ink(stroke.repeat(Math.max(1, width - W(head) - W(tail))))}${tail}`, width);
+}
+const BACKGROUND = /\x1b\[48;(?:2;\d+;\d+;\d+|5;\d+)m/;
+/** A folded panel always names itself; the label is also its click target. Given the OPEN conversation it folds, the rail keeps
+ * that transcript's vertical layout: each row keeps its message's colour, wrapped height, padding and gaps, without its text. */
+export function foldedPanel(c: Ctx, nav: Nav, title: string, open?: Sheet): Sheet {
+	const sheet = new Sheet(), width = W(title) + 2; sheet.area = "talkrail";
 	sheet.sticky = [`${c.p.fg("muted", title)} ${c.p.bold(c.p.fg("key", "]"))}`];
-	sheet.stickyRects = [{ id: "fold:talk", x: 0, y: 0, w: W(title) + 2, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") }];
+	sheet.stickyRects = [{ id: "fold:talk", x: 0, y: 0, w: width, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") }];
+	if (!open) return sheet;
+	const strip = (line: string) => { const bg = BACKGROUND.exec(line)?.[0]; return bg ? `${bg}${" ".repeat(width)}\x1b[49m` : ""; };
+	sheet.sticky.push(...open.sticky.slice(1).map(() => ""));
+	const rows = open.virtual;
+	if (rows) sheet.virtual = { get length() { return rows.length; }, slice: (start, end) => rows.slice(start, end).map(strip), align: (top, following) => rows.align(top, following), warm: (top, count) => rows.warm(top, count), copyLines: () => Array.from({ length: rows.length }, () => "") };
+	else sheet.lines = open.lines.map(strip);
+	sheet.bottom = open.bottom; sheet.scrollAs = open.area ?? "side";
 	return sheet;
 }
 /** TONE colours the row's glyph and status word, from the rulebook's state table. */

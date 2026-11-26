@@ -11,7 +11,8 @@ Each Work keeps its own name and done-task count; each Plan counts accepted task
 View independently includes Plans, standalone Works, Learning, Build and Finished.
 A Plan sorts by its own latest change or its visible Works; hidden Works never move it.
 The editable filter searches names, goals and task names, retaining a dim Plan when
-only its Work matches. Right enters a Plan's Works and Left returns; Up/Down move
+only its Work matches. Reaching it by arrows or Tab puts the cursor in it, as `f`
+does; Esc clears it, and Esc in an empty filter returns to the list. Right enters a Plan's Works and Left returns; Up/Down move
 between Plans and Works, and within a Plan's Works Up above the first returns to
 the Plan while Down below the last moves on to the next item. Rows show dates and
 **[Current]** independently of keyboard focus.
@@ -123,8 +124,10 @@ explicit Plan addition and definition-edit guards still apply.
 Failed Plan outlines, task drafts and learning setup offer **Try again** (`t`).
 It sends a fresh continuation from the saved goal, drafts and answers/chat; it
 never replays a failed tool call or retries on browsing. The notice says what is
-kept; **Details** holds the model-facing error. Setup continuations stay read-only.
-Plan prompts read **Send to Plan · name**.
+kept; Activity's details (click it or `d`) hold the model-facing error. Setup
+continuations stay read-only. A Plan task's latest failure is saved beside the Plan,
+so it is still there after a restart. Prompts from a Plan task's page read **Send to
+Task N · name**; elsewhere on a Plan they read **Send to Plan · name**.
 
 The **π** tab is **Pi chat**, using Pi's original transcript and prompt. Pair
 request briefs collapse to one dim line and Pair tool traffic is hidden by default;

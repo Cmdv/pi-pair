@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, backgroundAnsi, mixColors, rgbColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { paletteFor, type PageColour } from "./palette.ts";
-export type Tone = "workTeal" | "pageHeading" | "pageBorder" | "pageAccent" | "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "danger" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription";
+export type Tone = "workTeal" | "pageHeading" | "pageBorder" | "pageAccent" | "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "danger" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription" | "paused";
 export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 /** Short dashed rules: terminal cells are taller than wide, so use more vertical segments. */
@@ -78,6 +78,7 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		if (!active) return theme.fg("dim", text);
 		if (tone === "pageHeading" || tone === "pageBorder" || tone === "pageAccent") return page ? theme.style(text, { fg: palette.pages[page] }) : theme.fg("accent", text);
 		if (tone === "notice") return theme.style(text, { fg: palette.notice });
+		if (tone === "paused") return theme.style(text, { fg: palette.paused });
 		if (tone === "workTeal") return theme.style(text, { fg: palette.pages.work });
 		if (tone === "focus") return theme.style(text, { fg: palette.edge });
 		if (tone === "key") return theme.style(text, { fg: palette.key });
@@ -108,7 +109,8 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		page: (colour: PageColour, text: string) => active ? theme.style(text, { fg: palette.pages[colour] }) : theme.fg("dim", text),
 		notice: (text: string, shortcut = false) => foregroundAnsi(WHITE, mode) + backgroundAnsi(palette.notice, mode) + theme.bold(shortcut ? text.replace("R", foregroundAnsi(palette.key, mode) + "R" + foregroundAnsi(WHITE, mode)) : text) + "\x1b[39;49m",
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,
-		chipFill: (text: string, width: number, focused: boolean, selected: boolean) => surface(text, width, selected ? palette.control.selected : focused && active ? palette.chipFocus : palette.chip),
+		/** ALT is the quieter fill a list of choices alternates with, so neighbouring options stay distinct. */
+		chipFill: (text: string, width: number, focused: boolean, selected: boolean, alt = false) => surface(text, width, selected ? palette.control.selected : focused && active ? palette.chipFocus : alt ? palette.chipAlt : palette.chip),
 		/** The fill behind text fields and dropdown values. */
 		controlFill: (text: string, width: number) => surface(text, width, palette.control.bg),
 		/** An open dropdown's highlighted row: reversed control text, bold. Highlighting never chooses. */

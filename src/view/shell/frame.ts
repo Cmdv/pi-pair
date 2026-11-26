@@ -184,7 +184,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const navRects: Rect[] = returnRect ? [returnRect] : [];
 	const lane = (part: Sheet, name: "main" | "side", left: number, width: number, rows = bodyH, top = headerH, area: string = name) => {
 		// A chat, and a folded conversation's rail, run to the screen's edge without the lane's gutter.
-		const key = scrollKey(pc, area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
+		const key = scrollKey(pc, part.scrollAs ?? area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
 		const limit = Math.max(0, rows - 1);
 		// Small terminals lose heading spacing before content, and retain the final status row.
 		let heading = part.sticky.map((line, y) => ({ line, y }));
@@ -226,6 +226,9 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			} else {
 				if (chosen.y < first || chosen.y >= first + rows) first = chosen.y;
 				if (chosen.y + chosen.h > first + rows) first = chosen.y + chosen.h - rows;
+				// Keep the section's heading in view with the control when both fit.
+				const from = chosen.revealFrom ?? chosen.y;
+				if (from < first && chosen.y + chosen.h - from <= rows) first = from;
 			}
 		}
 		s.scroll[key] = first = Math.max(0, Math.min(first, last)); s.scroll[`${key}:end`] = last; s.scroll[`${key}:left`] = left; s.scroll[`${key}:rows`] = rows; s.scroll[`${key}:width`] = width;

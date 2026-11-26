@@ -1,12 +1,12 @@
 /** A draft addition batch and its exact shared impact. No consent is persisted or reusable. */
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { appendTasks, newPlan, type AddedTask } from "./plan.ts";
+import { appendTasks, newPlan, questionInput, type AddedTask } from "./plan.ts";
 import { fingerprint, nextRevision, type Workspace } from "../storage/model.ts";
 
 export const appendSchema = Type.Object({ tasks: Type.Array(Type.Object({
 	name: Type.String({ minLength: 1 }), text: Type.Optional(Type.String()), brief: Type.Optional(Type.String()), research: Type.Optional(Type.String()),
-	questions: Type.Optional(Type.Array(Type.Object({ q: Type.String({ minLength: 1 }), options: Type.Optional(Type.Array(Type.String({ minLength: 1 }))) }, { additionalProperties: false }))),
+	questions: Type.Optional(Type.Array(questionInput)),
 }, { additionalProperties: false }), { minItems: 1, maxItems: 20 }), before: Type.Optional(Type.String({ minLength: 1 })) }, { additionalProperties: false });
 export type AppendBatch = Readonly<{ planId: string; revision: number; tasks: readonly Readonly<AddedTask>[]; before?: string; digest: string; linked: readonly string[]; reopen: boolean }>;
 export const linkedWorkIds = (state: Workspace, planId: string) => Object.values(state.works).filter((work) => work.planId === planId).map((work) => work.id).sort();

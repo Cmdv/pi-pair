@@ -2,7 +2,7 @@
 import { workStateWord } from "../../core/work/status.ts";
 import { activeProject, type Entry } from "../../app/workspace/queries.ts";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import { fitTo, spread, wrap, safeText, W, type Paint, type Status } from "../theme/paint.ts";
+import { fitTo, spread, wrap, safeText, W, type Paint } from "../theme/paint.ts";
 import { Sheet, bar, listRow, listRule, sectionRule, statusText, type ListColumn } from "./sheet.ts";
 import { isLabel, stateMark } from "./status.ts";
 import { paletteFor } from "../theme/palette.ts";
@@ -136,20 +136,22 @@ function matchReason(c: Ctx, item: Entry, query: string): string | undefined {
 	if (text === undefined) return;
 	return `${p.fg("dim", task !== undefined ? "task " : "goal ")}${marked(p, truncateToWidth(safeText(text).replace(/\s+/g, " "), 30, "…"), query, (part) => p.fg("muted", part))}`;
 }
+/** A finished Plan or Work: a green tick beside a quiet word. */
+const finished = (c: Ctx) => `${c.p.fg("success", "✓")} ${c.p.fg("dim", "Finished")}`;
 /** A Plan's status: tasks left to accept, then how its Works stand. */
-function planStatus(item: Entry, works: Entry[]): Status {
-	if (!item.open) return { glyph: "✓", word: "Finished", tone: "dim" };
+function planState(c: Ctx, item: Entry, works: Entry[]): string {
+	if (!item.open) return finished(c);
 	const total = item.taskTotal ?? 0, accepted = Math.min(total, item.acceptedTotal ?? 0), open = works.filter((work) => work.open).length;
-	if (accepted < total) return { glyph: "", word: `${total - accepted} to accept`, tone: "warning" };
-	return !works.length ? { glyph: "", word: "No Work yet", tone: "dim" } : { glyph: "", word: open ? `${open} ${open === 1 ? "Work" : "Works"} open` : "All Work finished", tone: "muted" };
+	if (accepted < total) return c.p.fg("warning", `${total - accepted} to accept`);
+	return !works.length ? c.p.fg("dim", "No Work yet") : c.p.fg("muted", open ? `${open} ${open === 1 ? "Work" : "Works"} open` : "All Work finished");
 }
 /** A Work's state, in the task rows' words and colours. Only the Work Pi has loaded knows whether it is running, queued,
- * interrupted or ready for review; any other open Work is paused until you return to it or finish it. */
+ * interrupted or ready for review; any other open Work is paused, in a dim yellow, until you return to it or finish it. */
 const ACTIVE = new Set(["Running", "Queued", "Interrupted", "Ready for review"]);
-function workStatus(c: Ctx, item: Entry, current: boolean): Status {
-	if (!item.open) return { glyph: "✓", word: "Finished", tone: "dim" };
+function workState(c: Ctx, item: Entry, current: boolean): string {
+	if (!item.open) return finished(c);
 	const live = current ? c.shell.label?.(c.ctx.cwd) : undefined;
-	return live && isLabel(live) && ACTIVE.has(live) ? stateMark(live, c.s.frame) : { glyph: "●", word: "Paused", tone: "text" };
+	return live && isLabel(live) && ACTIVE.has(live) ? statusText(c, stateMark(live, c.s.frame)) : c.p.fg("paused", "● Paused");
 }
 /** Below 100%: an 8-cell bar in the item's colour and a muted count. Otherwise the words say it. */
 function progressCell(c: Ctx, item: Entry): string {
@@ -169,7 +171,7 @@ function homeRow(c: Ctx, group: HomeGroup, w: number, all: Entry[], query: strin
 	let row = `${child ? `   ${mark}${p.fg("borderMuted", child.last ? "└" : "├")}` : ` ${mark}${p.fg("dim", group.children.length ? "▾" : " ")}`} ${name}${" ".repeat(Math.max(0, nameW - W(title)))}  `;
 	if (cols.full) row += `${fitTo(item.kind === "plan" ? p.page("plans", "Plan") : item.learning ? p.page("learning", "Learning") : p.fg("muted", "Build"), 8)}  ${fitTo(progressCell(c, item), 15)} `;
 	const linked = item.kind === "plan" ? all.filter((work) => work.kind === "work" && work.planId === item.id && work.project?.id === item.project?.id) : [];
-	const status = (!group.dim && matchReason(c, item, query)) || statusText(c, item.kind === "plan" ? planStatus(item, linked) : workStatus(c, item, current));
+	const status = (!group.dim && matchReason(c, item, query)) || (item.kind === "plan" ? planState(c, item, linked) : workState(c, item, current));
 	const badge = current ? p.bold(p.fg("accent", "[Current]")) : "", time = p.fg("dim", inside ? `made ${homeWhen(item.created, new Date(), true)}` : homeWhen(child ? item.changed : group.changed));
 	// The time goes before the status gets too short; the status text shortens before [Current] does.
 	let room = w - W(row) - W(time) - 2;

@@ -1,17 +1,24 @@
 /** One question pane for a transient ask or saved Plan questions. Only the host decides where answers go. */
-import { Key, matchesKey } from "@earendil-works/pi-tui";
+import { Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import type { Ask, Ctx, Nav, State } from "../shell/state.ts";
-import { safeText, fitTo, wrap, W } from "../theme/paint.ts";
-import { filledChip } from "./chip.ts";
+import { safeText, fitTo, spread, wrap, W } from "../theme/paint.ts";
+import { paletteFor } from "../theme/palette.ts";
+import { chipRow, filledChip } from "./chip.ts";
 import { dialogRow } from "./dialog.ts";
 import { Sheet } from "./sheet.ts";
 import { fieldKey, inputField } from "./text-input.ts";
 
 const saving = (m: Ask, i: number) => !!m.saved && !!m.answers[i] && m.recorded?.[i]?.answer !== m.answers[i]?.answer;
 const choices = (m: Ask) => m.reviewOnly ? [] : [...m.questions[m.tab].options, ...(m.questions[m.tab].closed ? [] : ["Other…"])];
-const submitReady = (m: Ask) => !m.reviewOnly && m.answers.every((answer, i) => answer && !saving(m, i)) && (!m.saved || !!m.unsent?.().length);
+/** Every question answered and saved, something new to send, and (for saved Plan questions) Pi idle: rechecked when pressed. */
+export const submitReady = (m: Ask) => !m.reviewOnly && !m.blocked?.() && m.answers.every((answer, i) => answer && !saving(m, i)) && (!m.saved || !!m.unsent?.().length);
 const foot = (m: Ask) => m.inline ? m.reviewOnly || !m.unsent?.().length && m.answers.every(Boolean) ? [] : ["Submit answers"] : m.reviewOnly ? ["Close"] : ["Submit answers", "Cancel"];
-const footerAt = (m: Ask) => m.questions.length + choices(m).length;
+export const footerAt = (m: Ask) => m.questions.length + choices(m).length;
+/** The index title column: a word or two, at most 16 columns. */
+const TITLE_W = 16;
+const OTHER_TIP = "Write your own answer, as long as it needs to be. Shift+Enter starts a new line; Enter saves; Esc keeps the earlier answer.";
+/** Roughly 28:72: a compact question index, then the question and its choices beside a divider. */
+export const questionSplit = (width: number) => { const list = Math.max(12, Math.min(28, Math.round(width * .28))); return { list, detail: Math.max(1, width - list - 3) }; };
 export function openQuestionsPane(s: State, m: Ask, review = false) {
 	m.tab = Math.max(0, Math.min(m.tab, m.questions.length - 1));
 	s.modalSel = review && submitReady(m) ? footerAt(m) : m.tab;
@@ -54,58 +61,96 @@ export function questionKey(s: State, nav: Nav, m: Ask, key: string) {
 		fieldKey(m.input, key); s.reveal = true; return;
 	}
 	const n = m.questions.length, end = footerAt(m), last = end + foot(m).length - 1, i = s.modalSel;
-	const firstAction = end + (!m.inline && !m.reviewOnly && !submitReady(m) ? 1 : 0);
+	// An unavailable Submit is not a focus stop; with no action left, the keys stay with the questions.
+	const firstAction = end + (!m.reviewOnly && !submitReady(m) && foot(m)[0] === "Submit answers" ? 1 : 0), action = firstAction <= last ? firstAction : undefined;
 	if (matchesKey(key, Key.escape)) { nav.close(); return m.cancel?.(); }
 	if (matchesKey(key, Key.enter)) return chooseQuestion(s, nav, m, i);
 	if (matchesKey(key, Key.tab) || matchesKey(key, "shift+tab")) {
 		const back = matchesKey(key, "shift+tab");
-		if (i < n) { if (back || !choices(m).length) focus(s, m, back ? last : firstAction); else enterChoices(s, m); }
-		else if (i < end) focus(s, m, back ? m.tab : firstAction);
+		if (i < n) { if (back || !choices(m).length) focus(s, m, back ? action === undefined ? m.tab : last : action ?? m.tab); else enterChoices(s, m); }
+		else if (i < end) focus(s, m, back ? m.tab : action ?? m.tab);
 		else if (back && i === firstAction && choices(m).length) enterChoices(s, m);
 		else focus(s, m, back && i > firstAction ? i - 1 : !back && i < last ? i + 1 : m.tab);
 		return;
 	}
 	const up = matchesKey(key, Key.up), down = matchesKey(key, Key.down), left = matchesKey(key, Key.left), right = matchesKey(key, Key.right);
-	if (i < n) { if (right) enterChoices(s, m); else if (down || up) focus(s, m, down && i === n - 1 ? firstAction : Math.max(0, i + (up ? -1 : 1))); }
-	else if (i < end) { if (left) focus(s, m, m.tab); else if (up || down) focus(s, m, down && i === end - 1 ? firstAction : Math.max(n, i + (up ? -1 : 1))); }
+	if (i < n) { if (right) enterChoices(s, m); else if (down || up) focus(s, m, down && i === n - 1 ? action ?? i : Math.max(0, i + (up ? -1 : 1))); }
+	else if (i < end) { if (left) focus(s, m, m.tab); else if (up || down) focus(s, m, down && i === end - 1 ? action ?? i : Math.max(n, i + (up ? -1 : 1))); }
 	else if (up || left && i <= firstAction) focus(s, m, m.tab);
 	else if (right || left) focus(s, m, Math.max(firstAction, Math.min(last, i + (left ? -1 : 1))));
 }
-/** Unframed content: usable in a dialog today or an inline panel. The action row stays outside the scrolling body. */
-export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav): Sheet {
+/** Whether arrows past the pane's last control should leave it (saved Plan questions sit inside a page). */
+export const paneEnd = (m: Ask, i: number) => !m.input && (i >= footerAt(m) || (i === m.questions.length - 1 || i === footerAt(m) - 1) && !(foot(m)[0] === "Submit answers" && submitReady(m)));
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** Unframed content: usable in a dialog or inline in a page. The index keeps one row per question, the current one filled and
+ * marked with an amber ▌ while the index has the keys; beside it, the question's title and position, any background, the question
+ * in bold and its ○/● choices. The action row stays outside the scrolling body. FOCUSED: whether the pane has the keys at all. */
+export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = true): Sheet {
 	const { p, s } = c, sheet = new Sheet(), list = new Sheet(), detail = new Sheet(), n = m.questions.length, q = m.questions[m.tab], previous = m.answers[m.tab];
-	const listW = Math.max(10, Math.min(26, Math.floor(width / 3))), inner = Math.max(1, width - listW - 4), unsent = new Set(m.unsent?.() ?? []);
+	const { list: listW, detail: inner } = questionSplit(width), unsent = new Set(m.unsent?.() ?? []), fill = paletteFor(c.t).focus;
 	sheet.sticky = [` ${p.fg("muted", `${m.answers.filter(Boolean).length} of ${n} answered`)}`, ""];
+	const labelW = Math.min(TITLE_W, listW - 2), room = listW - labelW - 3;
 	m.questions.forEach((question, i) => {
-		const answer = m.answers[i], pending = m.saved && (unsent.has(question.label) || saving(m, i));
-		const mark = p.fg(answer ? pending ? "warning" : "success" : "dim", answer ? "✓" : "○");
-		const cursor = p.fg("controlFocus", s.modalSel === i ? "▏" : " ");
-		const lines = [`${cursor}${mark} ${p.fg(i === m.tab ? "controlText" : "muted", safeText(question.label))}`, ...(answer ? wrap(p.fg("muted", safeText(answer.answer)), listW - 3).map((line) => `   ${line}`) : []), ...(pending ? wrap(p.fg("warning", "not submitted"), listW - 3).map((line) => `   ${line}`) : [])];
-		list.add(lines, `opt:${i}`, () => { m.input = undefined; focus(s, m, i); });
+		const answer = m.answers[i], pending = !!answer && !!m.saved && (unsent.has(question.id ?? question.label) || saving(m, i)), current = i === m.tab;
+		const mark = p.bold(p.fg(answer ? pending ? "warning" : "success" : "dim", answer ? "✓" : "○")), title = fitTo(safeText(question.label).replace(/\s+/g, " "), labelW);
+		// Whatever room is left previews the answer, never crossing the divider.
+		const preview = room < 1 ? "" : ` ${p.fg(pending ? "warning" : "muted", fitTo(pending ? room >= 13 ? "not submitted" : "unsent" : safeText(answer?.answer ?? "").replace(/\s+/g, " "), room))}`;
+		const line = `${mark} ${current ? p.bold(p.fg("text", title)) : p.fg("text", title)}${preview}`;
+		list.add([current && p.active ? p.surface(fitTo(line, listW), listW, fill) : line], `opt:${i}`, () => { m.input = undefined; focus(s, m, i); });
 	});
-	const text = (value: string, bold = false) => detail.add(safeText(value).split("\n").flatMap((line) => wrap(bold ? p.bold(p.fg("text", line)) : p.fg("muted", line), inner)));
-	text(q.question, true); if (q.context) { detail.add([""]); text(q.context); } detail.add([""]);
-	const own = q.options.length;
+	const text = (value: string, tone: "text" | "muted" = "muted", style = (line: string) => line) => detail.add(safeText(value).split("\n").flatMap((line) => wrap(style(p.fg(tone, line)), inner)));
+	// Title and position on the left; ★ recommended (just ★ when tight) on the right.
+	const count = `${m.tab + 1}/${n}`, star = q.recommended === undefined ? "" : inner >= 13 + W(count) + 3 ? "★ recommended" : "★";
+	const titleW = Math.max(1, inner - (star ? W(star) + 1 : 0)), label = truncateToWidth(safeText(q.label).replace(/\s+/g, " "), Math.max(0, Math.min(TITLE_W, titleW - W(count) - 1)), "…");
+	detail.add([spread(p.bold(p.fg("pageHeading", fitTo(label ? `${label} ${count}` : count, titleW).trimEnd())), star ? p.fg("muted", star) : "", inner)]);
+	// Short background leads into the question; a long one (a proposed change, say) follows it, so the decision stays in view.
+	const long = !!q.context && safeText(q.context).split("\n").flatMap((line) => wrap(line, inner)).length > 3;
+	if (q.context && !long) text(q.context, "muted", p.italic);
+	text(q.question, "text", p.bold);
+	if (q.context && long) { detail.add([""]); text(q.context, "muted", p.italic); }
+	detail.add([""]);
+	const own = q.options.length, chipW = Math.max(1, inner - 2);
 	if (m.reviewOnly) text(previous ? `“${previous.answer}”` : "Not answered");
 	else choices(m).forEach((label, i) => {
 		const typed = i === own && !!previous?.typed, chosen = typed || !!previous && !previous.typed && previous.answer === q.options[i];
-		const lines = filledChip(p, { label: typed ? "Your own answer" : label, selected: chosen, disabled: saving(m, m.tab), focused: !m.input && s.modalSel === n + i }, inner, 2);
-		const y = detail.lines.length, w = W(lines[0]), h = lines.length;
-		if (i === q.recommended) {
-			const tag = p.fg("dim", "recommended");
-			if (w + 2 + W(tag) <= inner) lines[0] += `  ${tag}`; else lines.push(tag);
+		// Equal-width chips with alternating fills; ★ has its own gutter, apart from focus and the choice.
+		const lines = filledChip(p, { label: typed ? "Your own answer" : label, selected: chosen, disabled: saving(m, m.tab), focused: focused && !m.input && s.modalSel === n + i, width: chipW, alt: i % 2 === 1 }, chipW, 2);
+		const y = detail.lines.length;
+		detail.add(lines.map((line, j) => `${!j && i === q.recommended ? p.bold(p.fg("muted", "★")) : " "} ${line}`));
+		if (!saving(m, m.tab)) detail.place(`opt:${n + i}`, y, 0, inner, lines.length, () => { m.input = undefined; return chooseQuestion(s, nav, m, n + i); });
+		if (i === own && m.input) detail.add(inputField(c.t, m.input, chipW, true, OTHER_TIP, { box: true }).map((line) => `  ${line}`));
+		// Your own answer, quoted beneath its chip: up to four lines.
+		else if (typed) {
+			const quoted = wrap(safeText(`“${previous.answer}”`).replace(/\s+/g, " "), Math.max(1, chipW - 3));
+			detail.add((quoted.length > 4 ? [...quoted.slice(0, 3), truncateToWidth(quoted.slice(3).join(" "), Math.max(1, chipW - 3), "…")] : quoted).map((line) => `   ${p.fg("selection", "│")} ${p.fg("muted", line)}`));
 		}
-		detail.add(lines);
-		if (!saving(m, m.tab)) detail.place(`opt:${n + i}`, y, 0, w, h, () => { m.input = undefined; return chooseQuestion(s, nav, m, n + i); });
-		if (typed) text(`“${previous.answer}”`);
-		if (i === own && m.input) detail.add(inputField(c.t, m.input, inner, true, "Your answer", { box: true }));
 	});
+	// A pick waiting to be submitted keeps the answer Pi last received beside it, until Submit replaces that.
+	const key = q.id ?? q.label, before = m.saved && previous && unsent.has(key) ? m.sent?.(key) : undefined;
+	if (before !== undefined && !saving(m, m.tab)) { detail.add([""]); text(before === null ? "Not submitted yet: Pi hasn't had an answer to this." : `Last submitted: “${before.replace(/\s+/g, " ")}”`, "muted", p.italic); }
 	if (saving(m, m.tab)) text("Saving this answer to the Plan…");
-	if (m.saved && !m.reviewOnly && (!m.inline || !unsent.size) && m.answers.every(Boolean) && !m.answers.some((_, i) => saving(m, i)))
-		text(unsent.size ? `${unsent.size} ${unsent.size === 1 ? "answer" : "answers"} not submitted yet` : "All submitted. Change an answer to submit it again.");
-	const x = listW + 3;
-	for (let row = 0; row < Math.max(list.lines.length, detail.lines.length); row++) sheet.add([` ${fitTo(list.lines[row] ?? "", listW)}${p.fg("dim", "│")} ${detail.lines[row] ?? ""}`]);
+	if (!m.inline && m.saved && !m.reviewOnly && m.answers.every(Boolean) && !m.answers.some((_, i) => saving(m, i)))
+		text(unsent.size ? `${plural(unsent.size, "answer")} not submitted yet` : "All submitted. Change an answer to submit it again.");
+	const x = listW + 3, listFocused = focused && !m.input && s.modalSel < n;
+	for (let row = 0; row < Math.max(list.lines.length, detail.lines.length); row++)
+		sheet.add([`${listFocused && row === m.tab ? p.fg("controlFocus", "▌") : " "}${fitTo(list.lines[row] ?? "", listW)}${p.fg("borderMuted", "│")} ${detail.lines[row] ?? ""}`]);
 	sheet.take(list, 1, 0, listW); sheet.take(detail, x, 0, inner);
-	sheet.fixed = dialogRow(c, foot(m), s.modalSel, width, submitReady(m) ? [] : ["Submit answers"], footerAt(m));
+	sheet.fixed = m.inline ? submitRow(c, m, width, focused) : dialogRow(c, foot(m), s.modalSel, width, submitReady(m) ? [] : ["Submit answers"], footerAt(m));
+	return sheet;
+}
+/** Under saved Plan questions: Submit answers and how many are waiting, or, once every answer is submitted, how to change one. */
+function submitRow(c: Ctx, m: Ask, width: number, focused: boolean): Sheet {
+	const { p, s } = c, sheet = new Sheet(), labels = foot(m), unsent = m.unsent?.().length ?? 0, left = m.answers.filter((answer) => !answer).length;
+	// Read-only while the task is being drafted (or the Plan isn't open): say what is waiting, not how to change it.
+	if (!labels.length) {
+		const status = !m.reviewOnly ? "All submitted. Change an answer to submit it again." : [unsent ? `${plural(unsent, "answer")} not submitted yet` : left ? `${left} still to answer` : "All submitted.", m.blocked?.()].filter(Boolean).join(" · ");
+		sheet.add(wrap(p.fg("dim", status), Math.max(1, width - 2)).map((line) => ` ${line}`)); return sheet;
+	}
+	const ready = submitReady(m), row = chipRow(p, [{ label: labels[0], focused: focused && s.modalSel === footerAt(m), disabled: !ready }], width);
+	const why = !left ? m.blocked?.() : undefined;
+	const note = [unsent ? `${p.bold(p.fg("warning", "●"))} ${p.fg("muted", `${plural(unsent, "answer")} not submitted yet`)}` : left ? p.fg("dim", `${left} still to answer`) : "", why ? p.italic(p.fg("dim", why)) : ""].filter(Boolean).join(p.fg("dim", " · "));
+	const line = row.lines[0] ?? " ", fits = W(line) + 2 + W(note) <= width;
+	sheet.add([note && fits ? `${line}  ${note}` : line, ...(note && !fits ? wrap(note, Math.max(1, width - 2)).map((text) => ` ${text}`) : [])]);
+	if (ready) { const at = row.places[0]; sheet.place(`opt:${footerAt(m)}`, at.y, at.x, at.w, at.h); sheet.rects.at(-1)!.row = "actions"; }
 	return sheet;
 }

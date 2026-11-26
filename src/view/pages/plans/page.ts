@@ -2,7 +2,9 @@
 import { approved, findTask, initialOutlineReady, openQuestions, paragraphs, workable, type Plan, type Task } from "../../../core/plans/plan.ts";
 import { entries, projectEntries, planTalk as savedPlanTalk } from "../../../app/workspace/queries.ts";
 import type { Said } from "../../../app/conversation.ts";
-import { W, fitTo, wrap, safeText, type Status } from "../../theme/paint.ts";
+import { SPIN, W, fitTo, wrap, safeText, type Status } from "../../theme/paint.ts";
+import { paletteFor } from "../../theme/palette.ts";
+import { taskLabel } from "../../../app/requests/task-status.ts";
 import { Sheet, cards, chips, section, statusText } from "../../components/sheet.ts";
 import { isOn, ownsView, planOf, subjectOf, showsItem, viewSnapshot, type Ctx, type Nav } from "../../shell/state.ts";
 import { truncateToWidth } from "@earendil-works/pi-tui";
@@ -13,8 +15,8 @@ import { taskActivityStrip } from "./activity.ts";
 import { briefBlock } from "./brief.ts";
 import { planQuestionBlock } from "./questions.ts";
 import { planActivity } from "../../conversation/activity.ts";
-import { workspaceColumns, workspaceList, foldedPanel, centreHeading, centreFocused } from "../../components/workspace-layout.ts";
-import { stateMark } from "../../components/status.ts";
+import { workspaceColumns, workspaceList, foldedPanel, centreHeading, centreFocused, ruledHeading, sideWidth } from "../../components/workspace-layout.ts";
+import { isLabel, stateMark } from "../../components/status.ts";
 
 function planNotice(c: Ctx): string {
 	const item = subjectOf(c)!, preview = !ownsView(c);
@@ -45,16 +47,18 @@ function planClarification(c: Ctx, nav: Nav, sheet: Sheet, width: number): void 
 	sheet.add(wrap(c.p.fg("dim", "Submit answers sends your choices to Pair."), width - 4).map((line) => `  ${line}`));
 }
 
+/** The task list and title share these labels. A version you accepted stays Accepted even if a later update failed; that failure
+ * and its retry stay in Activity. */
 export function taskStatus(c: Ctx, task: Task, outlining = false): Status {
 	const subject = subjectOf(c)?.id;
 	const live = [c.shell.runs.serving, ...c.shell.runs.pending].some((run) => run?.open && run.scope.subject === subject && (run.scope.task === task.id || outlining && run.scope.step === "outline"));
-	if (live) return { glyph: "⠸", word: "Drafting…", tone: "workTeal" };
+	if (live) return { glyph: SPIN[c.s.frame % SPIN.length], word: "Drafting…", tone: "workTeal" };
+	if (approved(task)) return { glyph: "✓", word: "Accepted", tone: "success" };
 	const activity = planActivity({ ...c, s: { ...c.s, place: "task", task: task.id } });
 	if (activity.error) return { glyph: "!", word: "Interrupted", tone: "error" };
 	const open = openQuestions(task).length, pending = Object.keys(task.pendingAnswers ?? {}).length;
 	if (open) return { glyph: "●", word: `${open} to answer`, tone: "warning" };
 	if (pending) return { glyph: "●", word: `${pending} not submitted`, tone: "warning" };
-	if (approved(task)) return { glyph: "✓", word: "Accepted", tone: "success" };
 	return !task.text.trim() || !task.brief?.trim() ? { glyph: "○", word: "Not drafted", tone: "muted" } : { glyph: "◆", word: "Ready to accept", tone: "accent" };
 }
 function canChangeOrder(c: Ctx, plan: Plan) {
@@ -161,7 +165,9 @@ function attachPlanPanels(c: Ctx, nav: Nav, sheet: Sheet, task?: Task): void {
 	if (cols.sideW) {
 		sheet.split = cols.split;
 		const view = ownsView(c) ? c : savedPlanConversation(c, entry.id);
-		sheet.side = cols.side ? openTalk(view, nav, ["plan", ...(task ? [`task:${task.id}`] : [])], cols.sideW, null, "Plan chat", EMPTY(entry, task), planNotice(c)) : foldedPanel(c, nav, "Chat");
+		const talk = (width: number) => openTalk(view, nav, ["plan", ...(task ? [`task:${task.id}`] : [])], width, null, "Plan chat", EMPTY(entry, task), planNotice(c));
+		// Folding changes the width, not the transcript's vertical layout: the rail mirrors the open panel's rows without their text.
+		sheet.side = cols.side ? talk(cols.sideW) : foldedPanel(c, nav, "Chat", talk(sideWidth(c.w)));
 	}
 }
 /** Opens another of the Plan's tasks on the task page, from its top. */
@@ -181,29 +187,39 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	// The task's name, its rule and its state share one heading row; a narrow centre moves the state beneath it.
 	sheet.sticky = W(status) + 12 <= lw ? [centreHeading(c, task.name, lw, focused, status)]
 		: [centreHeading(c, task.name, lw, focused), ...(status && !compact ? [` ${truncateToWidth(status, Math.max(1, lw - 2), "…")}`] : [])];
-	// Fresh paragraphs get a thin green edge, never a competing message/background fill.
+	// Fresh paragraphs get a thin green edge and one dim line after the text, never a competing message/background fill.
 	const bar = p.fg("controlFocus", "▌"), edge = p.fg("success", "▐");
-	if (!approved(task) && task.fresh?.length) sheet.add([` ${p.fg("dim", "new since you last looked")}`]);
 	if (!task.text) sheet.add([`    ${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""]);
 	for (const [i, para] of paragraphs(task.text).entries()) {
 		const id = `para:${task.id}:${i}`, mark = isOn(c, id) ? bar : " ", fresh = !approved(task) && task.fresh?.includes(i);
 		sheet.add(wrap(p.fg("text", safeText(para)), Math.max(1, lw - 6)).map((line) => fresh ? ` ${mark}${edge} ${line}` : ` ${mark}  ${line}`), id);
 		sheet.add([""]);
 	}
+	if (!approved(task) && task.fresh?.length) sheet.add([`  ${edge} ${p.italic(p.fg("dim", "new since you last looked"))}`, ""]);
 	planQuestionBlock({ ...c, w: lw }, nav, sheet, task);
 	if (outlining) planClarification(c, nav, sheet, lw);
 	taskActivityStrip(c, nav, sheet, task);
 	briefBlock({ ...c, w: lw }, nav, sheet, plan, task);
-	const records = viewSnapshot(c)?.works ?? {}, linked = (entry.project ? projectEntries(c.ctx.cwd, entry.project.id) : entries(c.ctx.cwd)).filter((work) => work.kind === "work" && work.planId === entry.id);
-	if (linked.length) {
-		sheet.add(["", section({ ...c, w: lw }, "Works doing this task")]);
-		for (const work of linked) {
-			const record = records[work.id], context = record && Object.values(record.contexts).find((context) => context.binding.kind !== "work" && context.binding.taskId === task.id);
-			const live = c.shell.runs.serving, running = live?.open && live.scope.workId === work.id && live.scope.task === task.id;
-			const status = stateMark(record?.completedTasks?.includes(task.id) ? "Done" : running ? "Running" : context?.progress === "handed-back" || context?.progress === "finished" ? "Ready for review" : context?.progress === "interrupted" ? "Interrupted" : context?.progress === "active" ? "Waiting for you" : "Not started");
-			sheet.add(wrap(`${c.p.fg("text", safeText(`${work.title} · ${work.learning ? "Learning" : "Build"} · `))}${statusText(c, status)}`, lw - 3).map((line) => ` ${line}`), `linked-work:${work.id}`, () => nav.pick(work));
-		}
-	}
+	linkedWorks(c, nav, sheet, plan, task, lw);
 	planFooter(c, nav, sheet);
 	return sheet;
+}
+/** Each linked Work's own state for this task, from the same inputs as that Work's task list; never the Plan's Accepted flag.
+ * Opening one is presentation only: the Plan, its approval and any running request stay as they are. */
+function linkedWorks(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, task: Task, width: number): void {
+	const { p, s } = c, entry = subjectOf(c)!, records = viewSnapshot(c)?.works ?? {}, fill = paletteFor(c.t).focus;
+	const linked = (entry.project ? projectEntries(c.ctx.cwd, entry.project.id) : entries(c.ctx.cwd)).filter((work) => work.kind === "work" && work.planId === entry.id);
+	sheet.add(["", ` ${ruledHeading(c, "Works doing this task", Math.max(1, width - 1))}`]);
+	if (!linked.length) {
+		const text = plan.closed ? "None." : workable(plan) ? "None yet: s starts a Work from this Plan." : "None yet. A Work can start from this Plan once every task is accepted.";
+		sheet.add(wrap(p.fg("dim", text), Math.max(1, width - 2)).map((line) => ` ${line}`));
+		return;
+	}
+	for (const work of linked) {
+		const record = records[work.id], label = record ? taskLabel(record, task, c.shell.runs) : "Not started", mark = stateMark(isLabel(label) ? label : "Not started", s.frame);
+		const id = `linked-work:${work.id}`, on = isOn(c, id), suffix = ` · ${work.learning ? "Learning" : "Build"} · `;
+		const name = truncateToWidth(safeText(work.title), Math.max(1, width - 5 - W(suffix) - W(mark.word)), "…");
+		const line = `${p.fg("controlFocus", on ? "▌" : " ")}${p.bold(p.fg(mark.tone, mark.glyph))} ${p.bold(p.fg("text", name))}${p.fg("muted", suffix)}${p.fg(mark.tone, mark.word)}`;
+		sheet.add([on && p.active ? p.surface(fitTo(line, width), width, fill) : line], id, () => nav.pick(work));
+	}
 }

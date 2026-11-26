@@ -8,14 +8,20 @@ import { savePlan } from "./fixtures/records.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 const visible = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
+/** Let queued work run without waiting for Pi to go idle (h.turn and h.pick do), which a held request never does. */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-test("? opens and folds the default Plan task's submitted answers without adopting it", async (t) => {
+const heading = (focused: boolean, n: string) => new RegExp(`${focused ? "━━" : "──"} Questions ${focused ? "━" : "─"}+ ${n} answered`);
+
+test("? focuses the default Plan task's questions, which stay open after Submit and Accept, without adopting it", async (t) => {
 	const h = await harness(t, { place: "plan" });
-	assert.match(h.text(), /Questions · 1 answered · all submitted/);
+	assert.match(h.text(), heading(false, "1 of 1")); assert.match(h.text(), /All submitted\. Change an answer to submit it again\./);
+	assert.match(h.text(), /✓ Which source\?/, "a submitted answer stays in the index");
 	const before = structuredClone(h.snapshot()), requests = h.state.contracts.length;
-	h.key("?"); assert.match(h.text(), /Questions · 1 of 1 answered/); assert.match(h.text(), /All submitted\./);
+	h.key("?"); assert.match(h.text(), heading(true, "1 of 1")); assert.match(h.text(), /▌✓ Which source\?/); assert.match(h.text(), /All submitted\./);
 	assert.match(h.text(), /Plan chat/); assert.match(h.text(), /Tasks/);
-	h.key("?"); assert.match(h.text(), /Questions · 1 answered · all submitted/);
+	h.key("?"); assert.match(h.text(), heading(true, "1 of 1"), "? focuses; it never folds the questions");
+	h.click("Questions"); assert.match(h.text(), heading(true, "1 of 1")); assert.match(h.text(), /Plan chat/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.errors, []);
 });
 
@@ -32,16 +38,15 @@ test("saved questions follow the scrolling task text and answer in place without
 		assert.ok(lines.length <= height && lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
 	}
 	h.resize(30); h.draw(130);
-	const reveal = () => { for (let i = 0; i < 240 && !h.text().includes("Questions ·"); i++) h.mouse({ type: "wheel", x: 50, y: 7, wheelDelta: 1 }); };
-	reveal(); assert.match(h.text(), /Questions · 1 of 3 answered/);
-	assert.match(h.text(), /Answer questions/); assert.doesNotMatch(h.text(), /Hide answers/, "required answers cannot offer an ineffective fold");
-	h.click("Answer questions"); assert.match(h.text(), /What output\?/);
+	const reveal = () => { for (let i = 0; i < 240 && !h.text().includes("── Questions ─"); i++) h.mouse({ type: "wheel", x: 50, y: 7, wheelDelta: 1 }); };
+	reveal(); assert.match(h.text(), heading(false, "1 of 3"));
+	assert.doesNotMatch(h.text(), /Hide answers|Show answers/, "saved questions have no fold");
+	h.click("Questions"); assert.match(h.text(), /What output\?/); assert.match(h.text(), heading(true, "1 of 3"));
 	assert.doesNotMatch(h.text(), /Question 1 of|Cancel/, "saved answers are not a modal");
 	h.key(KEY.right); h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[1].answer === "A", "first saved answer"); await h.turn();
 	assert.match(h.text(), /Where next\?/); assert.equal(h.plan().tasks[0].questions[1].answer, "A");
 	h.key(KEY.right); h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[2].answer === "Here", "second saved answer"); await h.turn();
-	assert.match(h.text(), /Submit answers/); assert.match(h.text(), /2 answers not submitted yet/);
-	assert.match(h.text(), /Review answers/); assert.doesNotMatch(h.text(), /Hide answers/);
+	assert.match(h.text(), /Submit answers/); assert.match(h.text(), /● 2 answers not submitted yet/);
 	assert.match(h.text(), /Chat \]/); assert.doesNotMatch(h.text(), /Plan chat/, "the folded chat stays folded");
 	assert.deepEqual(h.errors, []);
 });
@@ -52,8 +57,9 @@ test("long inline questions wrap and remain readable by scrolling at compact wid
 	await savePlan(h, (plan) => writeTask(plan, "1", { text: "Keep the task text readable.", questions: [{ q: question, options: ["Brief", "Full"] }] }));
 	h.click("1  First"); h.resize(16);
 	const lines = h.draw(38), text = visible(lines);
-	assert.match(text, /Questions · 1 of 2 answered/);
-	assert.match(text, /Keep the task text/); assert.match(text, /readable/);
+	assert.match(text, /Keep the task text/); assert.match(text, /readable/); assert.match(text, /╌╌ Activity/, "a short terminal keeps Activity's rules");
+	for (let i = 0; i < 12 && !visible(h.draw(38)).includes("Questions"); i++) h.mouse({ type: "wheel", x: 20, y: 6, wheelDelta: 1 });
+	assert.match(visible(h.draw(38)), /Questions[─ ]+1 of 2 answered/);
 	h.key("?");
 	for (let i = 0; i < 12 && !visible(h.draw(38)).includes("How should"); i++) h.mouse({ type: "wheel", x: 20, y: 6, wheelDelta: -1 });
 	assert.match(visible(h.draw(38)), /How should/, "scrolling reveals the beginning of a wrapped question above its selected list row");
@@ -95,23 +101,22 @@ test("the live list advances to the next unanswered question; Esc discards even 
 	assert.deepEqual(h.errors, []);
 });
 
-test("a fully answered task has review without a false pending cue", async (t) => {
+test("a fully answered task keeps its answers in view without a false pending cue", async (t) => {
 	const h = await harness(t, { place: "plan" }); h.click("1  First");
-	assert.match(h.text(), /▸ Questions · 1 answered · all submitted/);
+	assert.match(h.text(), heading(false, "1 of 1")); assert.match(h.text(), /All submitted\. Change an answer/);
 	assert.doesNotMatch(h.text(), /Submit answers|not submitted yet/);
-	h.click("Show answers"); assert.match(h.text(), /All submitted\. Change an answer/);
-	h.key("?"); assert.match(h.text(), /▸ Questions/);
+	h.key("?"); assert.match(h.text(), /All submitted\. Change an answer/); assert.match(h.text(), /● saved/, "the saved choice stays chosen");
 	assert.deepEqual(h.errors, []);
 });
 
-test("a busy saved draft keeps the existing question pane and fixed Activity strip",  async (t) => {
+test("a busy saved draft keeps the existing question pane and fixed Activity panel",  async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	await savePlan(h, (plan) => writeTask(plan, "1", { questions: [{ q: "Which source should we use?", options: ["Local", "Remote"] }] }));
 	h.click("1  First");
 	const block = h.block("release"); h.state.script = [block.step]; const running = h.session.prompt("Continue drafting the task");
 	try {
 		await block.entered;
-		assert.match(h.text(), /Questions · 1 of 2 answered/); assert.match(h.text(), /Which source should we use\?/); assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*running/);
+		assert.match(h.text(), /Questions[─ ]+1 of 2 answered/); assert.match(h.text(), /Which source should we use\?/); assert.match(h.text(), /╌╌ Activity ╌+[\s\S]*steps? so far/);
 		assert.match(h.text(), /Other…/);
 		block.release(); await running; await h.turn();
 		assert.match(h.text(), /Other…/);
@@ -122,7 +127,7 @@ test("a busy saved draft keeps the existing question pane and fixed Activity str
 test("an accepted answer stays editable, submits once and requires a fresh Accept even after the model refines its brief", async (t) => {
 	const h = await harness(t, { place: "plan" }), sibling = structuredClone(h.plan().tasks[1]);
 	h.click("1  First"); assert.equal(approved(h.plan().tasks[0]), true);
-	h.click("Show answers"); h.click("Other…"); h.key("A changed decision"); h.key(KEY.enter);
+	h.click("Other…"); h.key("A changed decision"); h.key(KEY.enter);
 	await until(() => h.plan().tasks[0].questions[0].answer === "A changed decision", "accepted answer edited");
 	assert.deepEqual(h.plan().tasks[0].pendingAnswers, { Q1: "saved" }); assert.equal(approved(h.plan().tasks[0]), false);
 	h.key(KEY.esc); assert.match(h.text(), /1 answer not submitted yet/); h.key("a"); await h.turn();
@@ -140,7 +145,7 @@ test("an accepted answer stays editable, submits once and requires a fresh Accep
 
 test("unsubmitted answers and their original baseline survive a native session restart and a cancelled submission", async (t) => {
 	const h = await harness(t, { place: "plan" }); h.click("1  First");
-	h.click("Show answers"); h.click("Other…"); h.key("Kept across restart"); h.key(KEY.enter);
+	h.click("Other…"); h.key("Kept across restart"); h.key(KEY.enter);
 	await until(() => !!h.plan().tasks[0].pendingAnswers, "saved pending answer"); h.key(KEY.esc);
 	const native = h.session; await h.runtime.newSession(); assert.notEqual(h.session, native);
 	await h.command(`/pair:start ${h.planId}`); await h.pick("1  First");
@@ -156,22 +161,74 @@ test("unsubmitted answers and their original baseline survive a native session r
 	assert.deepEqual(h.errors, []);
 });
 
-test("a queued Submit keeps answers pending until its own continuation is delivered", async (t) => {
+for (const entry of ["Plan", "linked Work"] as const) test(`from the ${entry}, an edited accepted answer survives a cold restart against what Pi last received, then is delivered once and accepted again`, async (t) => {
+	// The Plan straight from Home, or p from the Work, which opens its linked Plan: both lead to the same task review.
+	const review = async (x: Awaited<ReturnType<typeof harness>>) => {
+		x.key("h"); if (entry === "Plan") await x.pick("Flow"); else { await x.pick("Delivery A"); assert.match(x.text(), /Delivery A/); x.key("p"); await x.turn(); }
+		await x.pick("1  First"); assert.match(x.text(), /Plan → Task/);
+	};
+	const h = await harness(t), sibling = structuredClone(h.plan().tasks[1]), work = structuredClone(h.record());
+	await review(h); assert.equal(approved(h.plan().tasks[0]), true); assert.match(h.text(), /✓ Accepted/);
+	h.click("Other…"); h.key("A changed decision"); h.key(KEY.enter);
+	await until(() => h.plan().tasks[0].questions[0].answer === "A changed decision", "accepted answer edited"); h.key(KEY.esc);
+	assert.deepEqual(h.plan().tasks[0].pendingAnswers, { Q1: "saved" }); assert.equal(approved(h.plan().tasks[0]), false);
+	await h.close();
+	const x = await harness(t, { reopen: { cwd: h.cwd, planId: h.planId, workId: h.workId } }); await review(x);
+	assert.match(x.text(), /● 1 not submitted/); assert.match(x.text(), /1 answer not submitted yet/);
+	x.key("?"); assert.match(x.text(), /A changed decision/); assert.match(x.text(), /Last submitted: “saved”/, "the pick sits beside the answer Pi has");
+	await x.pick("Submit answers", true); assert.match(x.text(), /Which Pi session/);
+	await x.pick("Cancel"); assert.deepEqual(x.plan().tasks[0].pendingAnswers, { Q1: "saved" }); assert.equal(x.state.contracts.length, 0, "a cancelled chooser sends nothing");
+	x.state.script = [[]]; await x.pick("Submit answers", true); await x.pick("Keep current session");
+	await until(() => x.state.contracts.length === 1 && !x.session.isStreaming, "one delivery"); await x.turn();
+	assert.match(x.state.contracts[0], /Changed 1 answer[\s\S]*A changed decision \(was: saved\)/);
+	assert.equal(x.plan().tasks[0].pendingAnswers, undefined); assert.equal(approved(x.plan().tasks[0]), false, "delivery never accepts");
+	assert.doesNotMatch(x.text(), /Last submitted|not submitted yet/); assert.match(x.text(), /◆ Ready to accept/);
+	x.key("a"); await x.turn(); assert.equal(approved(x.plan().tasks[0]), true); assert.match(x.text(), /✓ Accepted/);
+	assert.equal(x.state.contracts.length, 1, "Accept sends nothing");
+	assert.deepEqual(x.plan().tasks[1], sibling); assert.deepEqual(x.record(), work, "the linked Work keeps its own state");
+	assert.deepEqual([...h.errors, ...x.errors], []);
+});
+
+test("while Pi is busy a new Submit is unavailable: clicks and keys send and queue nothing, and picks still save", async (t) => {
 	const h = await harness(t, { place: "plan" }); h.click("1  First");
-	h.click("Show answers"); h.click("Other…"); h.key("Wait for delivery"); h.key(KEY.enter);
+	h.click("Other…"); h.key("Wait for idle"); h.key(KEY.enter);
 	await until(() => !!h.plan().tasks[0].pendingAnswers, "pending pick saved"); h.draw();
 	const block = h.block("release"); h.state.script = [block.step, []];
 	const running = h.session.prompt("An earlier Plan request");
 	try {
-		await block.entered; h.click("Submit answers", true);
-		await until(() => /queued/.test(h.nativeDock()), "answer request queued");
+		await block.entered; assert.match(h.text(), /Submit once Pi is idle/);
+		h.click("Submit answers", true); await pause();
+		h.key("?"); h.key(KEY.down); assert.doesNotMatch(h.text(), /▏Submit answers/, "the keys pass over an unavailable Submit"); assert.match(h.text(), /▏View brief/);
+		h.key(KEY.esc); await pause();
+		assert.doesNotMatch(h.nativeDock(), /queued/); assert.equal(h.state.contracts.length, 1, "no answer request was sent or queued");
 		assert.deepEqual(h.plan().tasks[0].pendingAnswers, { Q1: "saved" });
-		assert.equal(h.state.contracts.length, 1, "the queued answer request has not reached the model");
 		block.release(); await running; await h.turn();
-		await until(() => h.state.contracts.length === 2 && !h.session.isStreaming, "queued submission delivered"); await h.turn();
-		assert.equal(h.plan().tasks[0].pendingAnswers, undefined);
-		assert.match(h.state.contracts[1], /Wait for delivery \(was: saved\)/);
+		assert.equal(h.state.contracts.length, 1, "nothing was waiting to follow the earlier request");
+		assert.doesNotMatch(h.text(), /Submit once Pi is idle/);
+		await h.pick("Submit answers", true); await until(() => h.state.contracts.length === 2 && !h.session.isStreaming, "idle submission delivered"); await h.turn();
+		assert.equal(h.plan().tasks[0].pendingAnswers, undefined); assert.match(h.state.contracts[1], /Wait for idle \(was: saved\)/);
 	} finally { block.release(); await h.session.abort(); await running; }
+	assert.deepEqual(h.errors, []);
+});
+
+test("a delivered Submit acknowledges only what it carried; a pick changed while the model works stays pending against it", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	await savePlan(h, (plan) => writeTask(plan, "1", { questions: [{ title: "Direction", q: "Which way first?", options: ["Left", "Right"] }] }));
+	h.click("1  First"); h.key("?"); h.key(KEY.right); h.key(KEY.enter);
+	await until(() => findTask(h.plan(), "1")!.questions[1]?.answer === "Left", "first pick saved"); await h.turn();
+	const block = h.block("release"); h.state.script = [block.step, []];
+	h.click("Submit answers", true);
+	try {
+		await block.entered; assert.equal(findTask(h.plan(), "1")!.pendingAnswers, undefined, "delivery acknowledged Left");
+		// The task's own request is running, so this pane is read-only; the newer pick arrives through the user's answer path.
+		await h.edit((s) => s.answerPlanQuestions(planToken(s.inspect()!.plans[h.planId]), "1", { Q2: "Right" }));
+		assert.deepEqual(findTask(h.plan(), "1")!.pendingAnswers, { Q2: "Left" }, "pending against the value actually delivered");
+		assert.match(h.text(), /Submit once Pi is idle/); assert.equal(h.state.contracts.length, 1);
+		block.release(); await h.turn(); await until(() => !h.session.isStreaming, "first submission settles"); await h.turn();
+		assert.deepEqual(findTask(h.plan(), "1")!.pendingAnswers, { Q2: "Left" }); assert.equal(approved(findTask(h.plan(), "1")!), false);
+		await h.pick("Submit answers", true); await until(() => h.state.contracts.length === 2 && !h.session.isStreaming, "second submission"); await h.turn();
+		assert.match(h.state.contracts[1], /Changed 1 answer[\s\S]*Right \(was: Left\)/); assert.equal(findTask(h.plan(), "1")!.pendingAnswers, undefined);
+	} finally { block.release(); await h.session.abort(); await h.turn(); }
 	assert.deepEqual(h.errors, []);
 });
 

@@ -23,7 +23,7 @@ test("linked Plan browsing is passive and cancelling its first interaction sends
 	const conversation = h.session.sessionFile;
 	h.key("p"); assert.match(h.text(), /Flow  Plan/); assert.match(h.text(), /Manage Plan/);
 	assert.equal(h.session.sessionFile, conversation); assert.match(h.text(), /New task/); assert.match(h.text(), /Send to Plan/);
-	h.click(`1  ${before.tasks[0].name}`); assert.match(h.text(), /Show answers/);
+	h.click(`1  ${before.tasks[0].name}`); assert.match(h.text(), /Questions[─ ]+1 of 1 answered/);
 	assert.doesNotMatch(h.text(), /Send to Task|Approve task|Answer questions/);
 	const delivered = h.state.contracts.length;
 	await h.say("A normal Chat question", [{ type: "text", text: "A normal Chat answer" }]);

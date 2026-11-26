@@ -30,9 +30,13 @@ export const headerRows = (lines: string[]) => { const trail = (lines[2] ?? "").
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 
-export async function harness(t: TestContext, { editor = false, editorName = "fixture", bufferState = true, separateHome = false, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { askEdits: "never", askTools: "never", showDiffs: false } as UnifiedPermissionConfig } = {}) {
-	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
-	const home = separateHome ? mkdtempSync(join(tmpdir(), "pair-home-")) : cwd;
+export async function harness(t: TestContext, { editor = false, editorName = "fixture", bufferState = true, separateHome = false, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { askEdits: "never", askTools: "never", showDiffs: false } as UnifiedPermissionConfig,
+	/** A cold restart: a new Pi process on a closed harness's project, with a fresh runtime, session file and store. It seeds nothing and opens on Home. */
+	reopen = undefined as { cwd: string; planId?: string; workId?: string } | undefined } = {}) {
+	const cwd = reopen?.cwd ?? mkdtempSync(join(tmpdir(), "pair-shell-"));
+	const home = separateHome && !reopen ? mkdtempSync(join(tmpdir(), "pair-home-")) : cwd;
+	// The harness that removes the directory: a closed one hands it to the harness that reopens it.
+	let owns = true;
 	const env = ["PI_PAIR_BRIDGE_ENDPOINT", "PI_PAIR_BRIDGE_TOKEN", "PI_PAIR_EDITOR", "PI_CODING_AGENT_DIR"];
 	let disposeRuntime: (() => Promise<void>) | undefined;
 	const previous = env.map((key) => process.env[key]);
@@ -40,14 +44,15 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 	t.after(async () => {
 		try { await disposeRuntime?.(); }
 		finally {
-			env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; });
-			rmSync(cwd, { recursive: true, force: true });
-			if (separateHome) rmSync(home, { recursive: true, force: true });
+			// The closed harness's earlier hook already restored the environment from before both.
+			if (!reopen) env.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; });
+			if (owns) rmSync(cwd, { recursive: true, force: true });
+			if (owns && separateHome && !reopen) rmSync(home, { recursive: true, force: true });
 		}
 	});
-	let planId = "", workId = "";
+	let planId = reopen?.planId ?? "", workId = reopen?.workId ?? "";
 	const edit = async <T>(fn: (storage: WorkspaceStore) => Promise<T>) => { const storage = fresh.repository(cwd); storage.acquire(); try { return await fn(storage); } finally { await storage.release(); } };
-	if (seed) {
+	if (seed && !reopen) {
 		await edit(async (storage) => {
 			const tasks = ["1", "2"].map((id) => { const value = { ...canonicalTask(id), name: id === "1" ? "First" : "Second" }; delete value.approved; return approved.includes(id) ? approveTask({ version: 1, title: "Flow", goal: "Do the flow.", created: new Date().toISOString(), revision: 0, tasks: [value] }, id).tasks[0] : value; });
 			const plan = (await storage.createPlan({ title: "Flow", goal: "Do the flow.", tasks })).value; planId = plan.id;
@@ -58,7 +63,7 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 		});
 	}
 	const manager = SessionManager.create(cwd, join(home, "sessions"));
-	manager.appendCustomEntry("pi-pair", { ...(seed ? { subject: workId || planId, selection } : {}) });
+	manager.appendCustomEntry("pi-pair", { ...(seed && !reopen ? { subject: workId || planId, selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
 	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], seen: [] as number[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
 	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>(), statuses = new Map<string, string>();
@@ -216,11 +221,13 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 			return { step, entered: waiting, release: () => release() };
 		},
 		disconnect: () => bridge?.dispose(),
+		/** Quit this Pi process, as a restart does; the project directory then belongs to a harness made with reopen. */
+		async close() { const dispose = disposeRuntime; disposeRuntime = undefined; owns = false; await dispose?.(); },
 		finishDialog: () => { finishDialog?.(); finishDialog = undefined; },
 	};
 	if (pairOn && mode === "tui") {
 		await h.command("/pair:start"); await editorReady; key(KEY.focus);
-		if (seed) {
+		if (seed && !reopen) {
 			if (place === "plan") h.click(h.plan().title); else key("w");
 			if (place !== "plan" && !overview) {
 				// Opening is passive. The real explicit request path starts participation later.

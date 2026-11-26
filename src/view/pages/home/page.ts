@@ -15,17 +15,17 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	projectChooser(c, sheet, nav);
 	filter.input ??= nav.newInput();
 	if (filter.input.getText() !== filter.query) filter.input.setText(filter.query);
-	// One row below the trail, flush with it: `▌Filter [ name, goal or task ]  N shown` … `▌View [ Everything ▾ ]`. View drops
-	// below it when narrow. The ▌ focus marks sit just left of their labels.
+	// One row below the trail, flush with it: `Filter [ name, goal or task ]  N shown` … `▌View [ Everything ▾ ]`. View drops
+	// below it when narrow. The filter's amber brackets and cursor show its focus; View's ▌ sits just left of its label.
 	const top = sheet.lines.length, typing = !!filter.typing, onFilter = typing || isOn(c, "filter"), view = dropdownState(c, "home:view");
-	const label = (word: string, focused: boolean) => `${focusMark(p, focused)}${focused ? p.bold(hot(c, word, 0, "text")) : hot(c, word, 0, "muted")}`;
+	const word = (text: string, focused: boolean) => focused ? p.bold(hot(c, text, 0, "text")) : hot(c, text, 0, "muted");
 	const fieldW = Math.max(12, Math.min(32, Math.floor((w - 30) / 2))), groups = homeGroups(all, filter.query, s.homeView);
-	let row = `${label("Filter", onFilter)} ${inputField(c.t, filter.input, fieldW, onFilter, "name, goal or task", { cursor: typing })[0]}`;
+	let row = ` ${word("Filter", onFilter)} ${inputField(c.t, filter.input, fieldW, onFilter, "name, goal or task", { cursor: typing })[0]}`;
 	if (filter.query) row += `  ${p.fg("dim", `${homeCount(groups)} shown`)}`;
 	const shown = HOME_VIEWS.filter((name) => s.homeView?.[name] !== false), summary = shown.length === HOME_VIEWS.length ? "Everything" : shown.length ? shown.join(" · ") : "Nothing";
 	// View's ▌ column; its field follows the label at +6. "N shown" always has room between the two.
 	const markX = Math.max(22 + fieldW, w - 42), stacked = w - markX - 12 < 10, viewX = stacked ? 0 : markX, valueW = Math.max(4, Math.min(30, w - viewX - 12));
-	const control = `${label("View", view.focused)} ${dropdownField(p, summary, valueW, view.focused)}`;
+	const control = `${focusMark(p, view.focused)}${word("View", view.focused)} ${dropdownField(p, summary, valueW, view.focused)}`;
 	sheet.add(stacked ? [row, control] : [`${fitTo(row, markX)}${control}`]);
 	sheet.place("filter", top, 0, 8 + fieldW, 1, () => nav.filter());
 	Object.assign(sheet.rects.at(-1)!, { row: "home:controls", key: "f", label: "Filter" });

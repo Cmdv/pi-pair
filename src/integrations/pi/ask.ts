@@ -41,7 +41,8 @@ export const askParameters = Type.Object({
 	),
 }, { additionalProperties: false });
 
-export type Question = Static<typeof askParameters>["questions"][number] & { closed?: boolean };
+/** ID names a saved Plan question; its LABEL is only what the index shows. */
+export type Question = Static<typeof askParameters>["questions"][number] & { closed?: boolean; id?: string };
 export type Answer = { answer: string; typed: boolean };
 /** One entry per question, in order: null when the developer skipped it. */
 export type Answers = (Answer | null)[];

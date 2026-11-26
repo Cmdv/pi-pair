@@ -13,6 +13,7 @@ export type Rect = { id: string; x: number; y: number; w: number; h: number; reg
 	/** A reserved blank column where the frame can paint a focus cursor without covering content. */ focusGutter?: boolean;
 	/** The open row of a panel's list (the open task or card): moving into that panel lands here. */ current?: boolean;
 	/** Choices in one logical row, even when they wrap onto several lines. */ row?: string;
+	/** The first row of this control's section, shown with it when it is revealed and both fit (a heading above a pane). */ revealFrom?: number;
 	/** A Home result's identity and optional parent; never an execution binding. */ tree?: { item: Entry; parent?: string; dim?: boolean } };
 /** A part of Pair's screen that Pi's native text selection keeps to: a drag, double or triple click there copies only
  * its own text. `lines` is the whole scrollable text (`count` rows; read only when a selection needs it), `top` the first
@@ -29,7 +30,9 @@ export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | 
 export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; input?: Editor; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
 	/** Saved Plan questions, including previously recorded answers. A review-only dialog never writes. */
 	saved?: true; inline?: true; recorded?: Answers; reviewOnly?: true; save?: (index: number, answer: NonNullable<Answers[number]>) => void;
-	/** Saved Plan questions: ids answered or changed since Pair last saw them; Submit answers is offered only for these. */ unsent?: () => readonly string[] };
+	/** Saved Plan questions: ids answered or changed since Pair last saw them; Submit answers is offered only for these. */ unsent?: () => readonly string[];
+	/** The answer Pi last received for a question waiting to be submitted: null when it has none yet. */ sent?: (id: string) => string | null | undefined;
+	/** Why a new Submit can't go now (Pi is busy), rechecked when it is pressed; picks still save. */ blocked?: () => string | undefined };
 export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number; rowSel?: Record<string, string> };
 export type Modal = (Ask
 	| OptionsModal
@@ -53,7 +56,7 @@ export type State = {
 	homeTree?: { id: string; parent?: string }[];
 	piDetails?: boolean;
 	/** Disposable inline question controller, not saved answers or request authority. */
-	planQuestions?: { key: string; stamp: string; ask: Ask; expanded: boolean; index: number; pending: boolean };
+	planQuestions?: { key: string; stamp: string; ask: Ask; index: number };
 	previewProject?: { projectId: string; entryId: string; kind: "plan" | "work"; taskId?: string };
 	place: Place; task?: string; workTask?: true; browseTask?: { workId: string; id: string }; visited: Partial<Record<Place, Place>>; sel: Partial<Record<Place, string>>; open: Set<string>; prompt: boolean; frame: number;
 	rects: Rect[]; navRects: Rect[]; scroll: Record<string, number>; scrollbars: Record<string, Scrollbar>; filters: Partial<Record<Place, Filter>>;

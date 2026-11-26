@@ -27,8 +27,9 @@ export async function navigation(t: TestContext) {
 		return { beta: beta.id, solo: solo.id, study: study.id, finished: finished.id, otherPlan: otherPlan.id };
 	});
 	const list = (_place: "plan" | "work") => { h.key(KEY.esc); h.key("h"); };
+	// Esc clears a filter you're typing in; Esc in an empty filter returns to the list.
 	const search = (text: string) => {
-		h.key("f"); h.key(KEY.esc); h.key("f"); for (const ch of text) h.key(ch); h.key(KEY.enter); h.text();
+		h.key("f"); h.key(KEY.esc); h.key(KEY.esc); h.key("f"); for (const ch of text) h.key(ch); h.key(KEY.enter); h.text();
 	};
 	const entry = (id: string) => entries(h.cwd).find((item) => item.id === id)!;
 	return { h, ...records, list, search, entry };

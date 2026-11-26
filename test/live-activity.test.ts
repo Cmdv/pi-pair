@@ -356,19 +356,31 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 	assert.match(h.text(), /Context checked/); assert.deepEqual(h.errors, []);
 });
 
-test("Plan task Activity is a fixed three-row strip; failed writes survive success prose and retry only on request", async (t) => {
+test("Plan task Activity is a fixed six-row panel; the whole panel opens Details, failed writes survive success prose and retry only on request", async (t) => {
 	const h = await harness(t, { place: "plan" }); h.click("1  First");
 	const gate = h.block("release", [call("wrong-task", "pair_plan_write", { kind: "task", id: "2", text: "Not this task." })]);
 	const before = h.plan(), running = h.say("Refine task one", [call("inspect", "read", { path: "a.txt" })], gate.step, [{ type: "text", text: "All done." }]);
-	const row = () => h.draw().findIndex((line) => /Activity ─+ d Details/.test(stripTerminalSequences(line)));
-	try { await gate.entered; assert.match(h.text(), /running/); const y = row(); assert.ok(y > 0); h.key("\x1b[6~"); assert.equal(row(), y); h.key("d"); assert.match(h.text(), /Activity · Task 1[\s\S]*read a.txt/); h.key(KEY.esc); }
-	finally { gate.release(); await running; }
+	const panel = () => { const lines = h.draw().map(stripTerminalSequences); return { lines, top: lines.findIndex((line) => /╌╌ Activity ╌+/.test(line)) }; };
+	try {
+		await gate.entered; const { lines, top } = panel(); assert.ok(top > 0);
+		assert.match(lines[top + 5], /╌{20}/, "its bottom rule closes six rows"); assert.doesNotMatch(lines[top], /Details/, "no visible Details label");
+		assert.match(lines.slice(top, top + 6).join("\n"), /steps? so far/);
+		h.key("\x1b[6~"); assert.equal(panel().top, top, "paging scrolls the task, never Activity");
+		h.key("d"); assert.match(h.text(), /Activity · Task 1[\s\S]*read a.txt/); h.key(KEY.esc);
+	} finally { gate.release(); await running; }
 	assert.ok(h.result("wrong-task").isError); assert.deepEqual(h.plan().tasks, before.tasks);
-	const lines = h.draw().map(stripTerminalSequences), y = row(); assert.match(lines[y + 1], /! failed/); assert.match(lines[y + 2], /t Try again/);
-	const requests = h.state.contracts.length; h.key("d"); assert.match(h.text(), /read a\.txt[\s\S]*What the model was told/);
-	assert.match(h.text(), /Try again\s+Close/); h.key(KEY.esc); assert.equal(h.state.contracts.length, requests);
-	h.key("t"); await h.turn(); assert.equal(h.state.contracts.length, requests + 1); assert.match(h.state.contracts.at(-1)!, /Continue drafting task 1 from its current saved text/);
-	assert.doesNotMatch(h.text(), /! failed|t Try again/); assert.deepEqual(h.errors, []);
+	const { lines, top } = panel(), body = lines.slice(top, top + 6).join("\n"), column = lines[top].indexOf("╌╌ Activity");
+	assert.match(body, /! [^\n]*failed/); assert.match(body, /Try again/); assert.doesNotMatch(body, /\bt Try again|d Details/);
+	// A click anywhere in the panel (here its top rule and a supporting row) inspects; it sends nothing.
+	const requests = h.state.contracts.length;
+	for (const y of [top, top + 2]) {
+		h.mouse({ type: "click", button: "left", x: column + 4, y }); assert.match(h.text(), /read a\.txt[\s\S]*What the model was told/);
+		assert.match(h.text(), /Try again\s+Close/); h.key(KEY.esc); assert.equal(h.state.contracts.length, requests);
+	}
+	h.key("d"); h.key(KEY.esc); assert.match(panel().lines.slice(panel().top, panel().top + 6).join("\n"), /failed/, "Esc closes Details without acknowledging the failure");
+	assert.equal(h.state.contracts.length, requests);
+	h.click("Try again", true); await h.turn(); assert.equal(h.state.contracts.length, requests + 1); assert.match(h.state.contracts.at(-1)!, /Continue drafting task 1 from its current saved text/);
+	const after = panel(); assert.doesNotMatch(after.lines.slice(after.top, after.top + 6).join("\n"), /! [^\n]*failed|Try again/, "the retry's success clears the failure"); assert.deepEqual(h.errors, []);
 });
 
 test("Work clears/restores its live row on navigation and native-chat detours; abort retains unacknowledged failures", async (t) => {

@@ -21,12 +21,12 @@ export function projectPreview(c: Ctx, nav: Nav): Sheet {
 		const task = preview.taskId && plan.tasks.find((item) => item.id === preview.taskId);
 		if (task) {
 			sheet.add([section(c, `Task ${task.id} · ${task.name}`), ...text(task.text), ""]);
-			for (const message of data.talk?.[plan.id]?.filter((entry) => entry.task === task.id) ?? []) sheet.add([` ${p.bold(p.fg("accent", message.who))}`, ...text(message.text), ""]);
+			for (const message of data.talk?.[plan.id]?.filter((entry) => entry.task === task.id && !entry.notice) ?? []) sheet.add([` ${p.bold(p.fg("accent", message.who))}`, ...text(message.text), ""]);
 		} else {
 			if (plan.goal) sheet.add([section(c, "Goal"), ...text(plan.goal), ""]);
 			sheet.add([section(c, "Tasks")]);
 			for (const task of plan.tasks) sheet.add([`  ${approved(task) ? "✓" : "○"} ${safeText(task.id)} · ${safeText(task.name)}`], `preview-task:${task.id}`, () => { preview.taskId = task.id; s.sel[s.place] = undefined; delete s.scroll[`${s.place}:main`]; });
-			for (const message of data.talk?.[plan.id]?.filter((entry) => !entry.task) ?? []) sheet.add(["", ` ${p.bold(p.fg("accent", message.who))}`, ...text(message.text)]);
+			for (const message of data.talk?.[plan.id]?.filter((entry) => !entry.task && !entry.notice) ?? []) sheet.add(["", ` ${p.bold(p.fg("accent", message.who))}`, ...text(message.text)]);
 		}
 	} else {
 		const work = data.works[preview.entryId];

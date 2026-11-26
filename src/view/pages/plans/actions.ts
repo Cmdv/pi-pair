@@ -15,7 +15,8 @@ export function createPlanActions(host: PageActionHost) {
 		if (!initialOutlineReady(plan) && !inline) return;
 		const readOnly = !item.open || !initialOutlineReady(plan) || [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open && run.scope.subject === subject && (!run.scope.task || run.scope.task === task.id));
 		const questions = task.questions.filter((q) => q.answer !== undefined || !ids || ids.includes(q.id));
-		const unsent = () => Object.keys(findTask(shell.load(host.ctx.cwd, subject), task.id)?.pendingAnswers ?? {});
+		const pending = () => findTask(shell.load(host.ctx.cwd, subject), task.id)?.pendingAnswers ?? {};
+		const unsent = () => Object.keys(pending()), sent = (id: string) => pending()[id];
 		const open = questions.findIndex((q) => q.answer === undefined);
 		if (!questions.length || open < 0 && !at && !unsent().length) return;
 		let saving: Promise<unknown> = Promise.resolve();
@@ -31,9 +32,15 @@ export function createPlanActions(host: PageActionHost) {
 				.then(() => { recorded[i] = value; redraw(); })
 				.catch((error) => { if (ask.answers[i] === value) ask.answers[i] = recorded[i]; failed(error); });
 		};
-		const ask: Ask = { kind: "ask", saved: true, ...(inline ? { inline: true } : {}), ...(readOnly ? { reviewOnly: true } : {}), title: "the model asks", home: home(), questions: questions.map((q) => ({ label: q.id, question: q.q, options: q.options })),
-			tab: at === "review" || open < 0 ? questions.length : open, answers: [...recorded], recorded, save, unsent, done: async () => {
+		// A new Submit waits until Pi is idle; it never queues behind another request. Picks still save meanwhile.
+		const blocked = () => !host.ctx.isIdle() || !!shell.runs.serving?.open || shell.runs.pending.some((run) => run.open) || shell.queue.length > 0 || shell.checking ? "Submit once Pi is idle" : undefined;
+		// The index shows a question's short title; an older question without one shows its wording, clipped.
+		const ask: Ask = { kind: "ask", saved: true, ...(inline ? { inline: true } : {}), ...(readOnly ? { reviewOnly: true } : {}), title: "the model asks", home: home(), blocked,
+			questions: questions.map((q) => ({ id: q.id, label: q.title ?? q.q, question: q.q, options: q.options, ...(q.context ? { context: q.context } : {}), ...(q.recommended !== undefined && q.recommended < q.options.length ? { recommended: q.recommended } : {}) })),
+			tab: at === "review" || open < 0 ? questions.length : open, answers: [...recorded], recorded, save, unsent, sent, done: async () => {
 				await saving;
+				// Rechecked when pressed, after any save settles: a busy Pi gets no request and no queued Submit.
+				if (blocked()) { host.state.note = "Submit answers once Pi is idle; your answers are saved."; redraw(); return; }
 				const current = findTask(shell.load(host.ctx.cwd, subject), task.id)!;
 				if (openQuestions(current).length) return;
 				const sent = current.pendingAnswers ?? {};

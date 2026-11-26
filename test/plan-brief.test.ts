@@ -35,7 +35,7 @@ test("v opens a live Markdown brief reader from an offscreen control, with bound
 
 test("the brief block has no raw brief, keeps v and a separate from saved answers, and shows Accepted", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
-	assert.match(h.text(), /Brief · 1 sections\s+Research · 1 notes/); assert.match(h.text(), /View brief\s+Accept/);
+	assert.match(h.text(), /Brief · 1 section\s+Research · 1 note\b/); assert.match(h.text(), /View brief\s+Accept/);
 	assert.doesNotMatch(h.text(), /Implementation brief|Done when: the task is complete/);
 	h.key("?"); assert.match(h.text(), /All submitted/); h.key(KEY.esc);
 	h.key("a"); await until(() => approved(h.plan().tasks[0]), "explicit acceptance"); assert.match(h.text(), /✓ Accepted/);

@@ -145,7 +145,8 @@ test("focus reports follow composing, filters, modals and hidden Chat; sending n
 	h.key(KEY.focus); await navigation(true);
 	h.key("h"); h.key("f"); await navigation(false); h.key("i");
 	assert.doesNotMatch(h.text(), /Esc Back/, "i remains literal filter input");
-	h.key(KEY.esc); await navigation(true); h.key("p");
+	// Esc clears the filter and keeps typing; Esc in the empty filter returns to the list.
+	h.key(KEY.esc); await navigation(false); h.key(KEY.esc); await navigation(true); h.key("p");
 	h.key("k"); await navigation(false); h.key(KEY.esc); await navigation(true);
 	h.key(KEY.toggle); await navigation(false); h.key(KEY.toggle); await navigation(true);
 	h.key(KEY.focus); await navigation(true);
@@ -438,7 +439,7 @@ test("one Answer walks a task's questions: each pick is kept at once and stays e
 	h.click("1  First"); assert.match(h.text(), /2 to answer/);
 	assert.match(h.text(), /Which colour\?/); assert.match(h.text(), /1 of 3 answered/);
 	assert.doesNotMatch(h.text(), /Questions & answers|Not answered/);
-	h.key("?"); assert.match(h.text(), /1 of 3 answered/); assert.match(h.text(), /✓ Q1/); assert.match(h.text(), /▏○ Q2/);
+	h.key("?"); assert.match(h.text(), /1 of 3 answered/); assert.match(h.text(), /✓ Which source\?/); assert.match(h.text(), /▌○ Which colour\?/);
 	h.key(KEY.up); assert.match(h.text(), /● saved/, "an earlier answer stays chosen while navigating");
 	h.key(KEY.down); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "first answer saved");
 	assert.match(h.text(), /Which size\?/);
@@ -448,14 +449,14 @@ test("one Answer walks a task's questions: each pick is kept at once and stays e
 	h.key(KEY.up); assert.match(h.text(), /● Blue/);
 	h.click("Red"); await until(() => asked("Which colour?") === "Red", "changed answer saved");
 	h.click("Large"); await until(() => asked("Which size?") === "Large", "last answer saved");
-	assert.match(h.text(), /Red[\s\S]*Large/); assert.match(h.text(), /2 answers not submitted yet/);
+	assert.match(h.text(), /● Large/); assert.equal(asked("Which colour?"), "Red"); assert.match(h.text(), /2 answers not submitted yet/);
 	assert.equal(h.state.contracts.length, 0, "the last answer waits for Submit answers");
 	h.state.script = [[]]; h.click("Submit answers", true); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
 	assert.match(h.state.contracts[0], /Answered 2 questions\n\nQ\d Which colour\?\n→ Red\n\nQ\d Which size\?\n→ Large/);
 	assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /View brief\s+Accept/);
 	assert.doesNotMatch(h.text(), /Question Q\d|Answer question|Questions & answers|not sent/);
-	h.click("Show answers"); assert.match(h.text(), /All submitted/);
-	h.click("✓ Q2"); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "sent answer changed");
+	assert.match(h.text(), /All submitted\. Change an answer to submit it again\./, "submitted answers stay open");
+	h.click("✓ Which colour?"); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "sent answer changed");
 	assert.match(h.text(), /1 answer not submitted yet/); h.key(KEY.esc);
 	assert.match(h.text(), /1 answer not submitted yet/); assert.match(h.text(200), /once you submit 1 answer/, "Accept explains why the unsent answer prevents it");
 	h.state.script = [[]]; h.key("?"); h.click("Submit answers", true); await until(() => h.state.contracts.length === 2, "change request"); await h.turn();

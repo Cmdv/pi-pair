@@ -70,7 +70,7 @@ test("Plan and task meters count valid acceptances, never delivery completion", 
 	assert.match(h.text(), /1 of 4 tasks accepted/); assert.doesNotMatch(h.text(), /canonical tasks|ready to work|\d+ completed|\d+ drafted/);
 	h.click("1  First"); assert.match(rows(h)[2], /^  Plan → Task\s*$/); assert.match(rows(h)[4], /Flow  Plan/); assert.doesNotMatch(h.text(), /›/);
 	assert.equal((h.text().match(/1 of 4 tasks accepted/g) ?? []).length, 1, "acceptance totals appear once in the item title");
-	assert.match(h.text(), /✓ Accepted/); assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*✓ done/, "done in Activity describes the draft, not delivery");
+	assert.match(h.text(), /✓ Accepted/); assert.match(h.text(), /╌╌ Activity ╌+[\s\S]*✓ Task draft saved/, "done in Activity describes the draft, not delivery");
 	plan = await savePlan(h, (current) => approveTask(current, "2"));
 	assert.match(h.text(), /2 of 4 tasks accepted/);
 	plan = await savePlan(h, (current) => writeTask(current, "2", { text: "Changed since approval." }));

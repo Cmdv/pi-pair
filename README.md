@@ -93,7 +93,8 @@ no separate Plan or Work list pages, and no Learn tab. The tabs are **Home**,
 
 - **New plan** (`n`), **Start work** (`s`).
 - **Filter** (`f`) searches names, goals and task text; a row matched by a goal or
-  task says so. **View** (`v`) chooses which groups are visible. **Manage** (`m`)
+  task says so. Arrows and Tab reach it ready to type; Esc clears it, and Esc in
+  an empty filter returns to the list. **View** (`v`) chooses which groups are visible. **Manage** (`m`)
   acts on the selected Plan or Work.
 - Up/Down selects a row; Right enters a Plan's Works and Left returns to the Plan.
   Down below a Plan's last Work moves on to the next item.
@@ -133,21 +134,30 @@ A selected task shows its actual state: **Not drafted**, **Drafting**,
 **Accepted**. **View brief** (`v`) opens a read-only **Brief / Research** reader.
 It updates if Pair saves more while you read.
 
-Questions are inline, beside the task's brief and conversation. **Questions** (`?`)
-opens or reviews them without folding the other panels. Answers are saved as you
-choose them; **Submit answers** tells Pair about new or changed choices. A green
-submitted answer is different from an amber saved-but-not-submitted answer. Pending
-answers survive leaving and restarting. Once submitted, the answer section can
-fold in place and remain editable.
+Questions are inline, between the task text and its brief, one index row per
+question. **Questions** (`?`) focuses them without folding any panel; they stay
+open and editable after Submit and Accept. Answers are saved as you choose them. A
+green tick marks an answer Pi has received; an amber one is saved but not submitted
+yet, and shows the answer Pi last received beside it. Pending answers survive
+leaving and restarting. **Submit answers** sends only new or changed answers, once
+every question has one and Pi is idle; while Pi works it waits, and picks still save.
 
 **Accept** (`a`) accepts the saved definition only after its brief is ready and all
 answers are submitted. If unavailable, `a` explains what is needed. Changing an
 accepted definition or answer requires Accept again, even if you change it back.
 Research, drafting and model reports never accept a task for you.
 
-Failures keep saved drafts and answers. **Details** (`d`) opens the error;
-**Try again** (`t`) makes a fresh attempt from what is saved, not a replay of the
-failed tools. The task's Activity strip stays three rows tall.
+Below the brief, **Works doing this task** shows each linked Work's own status for
+the task. The line above the prompt names where it goes: **Send to Task 2 · name**
+on a task, **Send to Plan · name** for the whole Plan.
+
+Failures keep saved drafts and answers. The task's Activity is a fixed six-row panel
+at the bottom of the centre, the same from Home or a linked Work. Click it or press
+`d` to see what happened; **Try again** (`t`) makes a fresh attempt from what is
+saved, not a replay of the failed tools. The latest failure is kept beside the Plan,
+so it still explains itself after a restart. Accepting an otherwise ready saved
+version makes the task **Accepted** while Activity keeps the failure. Nothing
+retries on its own.
 
 **Start work** waits for every Plan task to be accepted. Shared edits and additions
 explain their impact on linked Works before saving when needed. Existing task

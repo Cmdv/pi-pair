@@ -190,7 +190,10 @@ test("a Plan task's inline Accept stays in the centre, outside the page bar", as
 	const h = await harness(t, { place: "plan", approved: [] });
 	await h.command("/pair:start --start"); await h.pick("1  First");
 	for (const [width, height] of [[200, 36], [90, 22], [130, 32]]) {
-		h.resize(height); const rows = draw(h, width), view = rows.join("\n"); bounded(rows, width, height);
+		h.resize(height); let rows = draw(h, width);
+		// A short terminal scrolls the task to it, above the fixed six-row Activity.
+		for (let i = 0; i < 40 && !rows.some((row) => /View brief\s+Accept/.test(row)); i++) { h.mouse({ type: "wheel", x: 30, y: 8, wheelDelta: 1, width }); rows = draw(h, width); }
+		const view = rows.join("\n"); bounded(rows, width, height);
 		const y = rows.findIndex((row) => /View brief\s+Accept/.test(row)); assert.ok(y >= 0, view);
 		const borders = edges(rows[y]); assert.equal(borders.length, 2, view);
 		assert.ok(rows[y].indexOf("Accept") > borders[0] && rows[y].indexOf("Accept") < borders[1], view);

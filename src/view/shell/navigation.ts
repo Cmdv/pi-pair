@@ -1,6 +1,6 @@
 /** Reading-order control traversal, spatial panel movement and scrolling. Offscreen targets stay in navigation, not mouse hit-testing. */
 import { compositeTuiLine, sliceByColumn } from "@earendil-works/pi-tui";
-import { listy, ownsView, routeOf, type Ctx, type Rect, type State } from "./state.ts";
+import { filterOf, listy, ownsView, routeOf, type Ctx, type Rect, type State } from "./state.ts";
 import { height, fitTo } from "../theme/paint.ts";
 import { Scrollbar } from "./scrollbar.ts";
 export const scrollbar = (c: Pick<Ctx, "s">, key: string) => c.s.scrollbars[key] ??= new Scrollbar();
@@ -75,6 +75,8 @@ export function move(s: State, dir: "up" | "down" | "left" | "right", linear = f
 			else if (dir === "left" || dir === "right") next = bar[Math.max(0, Math.min(bar.length - 1, bar.indexOf(cur) + (dir === "left" ? -1 : 1)))].id;
 		} else next = moveRows(items, cur.id, dir, (s.rowSel ??= {}).home ??= {}, false)?.id;
 		if (next) s.sel.home = next;
+		// Arriving at Filter puts the cursor in it, as f does.
+		if (next === "filter") filterOf(s).typing = true;
 		return;
 	}
 	if (/^(ptask:|work-task:|work-setup$)/.test(cur.id) && (dir === "up" || dir === "down")) {

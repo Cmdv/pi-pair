@@ -6,12 +6,25 @@ import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { sha256 } from "../files/hash.ts";
 
+/** Display only, never part of what you accept: a question's short index title, the background shown above it, and the option the
+ * model recommends (only when it names one; never inferred from the order). Older questions have none of them. */
+const display = {
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 16, description: "A one-line title for the question list: a word or two, at most 16 characters." })),
+	context: Type.Optional(Type.String({ minLength: 1, description: "Background needed to decide, shown above the question." })),
+	recommended: Type.Optional(Type.Integer({ minimum: 0, description: "Index of the option you recommend, only when you recommend one." })),
+};
 const question = Type.Object({
 	id: Type.String({ pattern: "^Q[0-9]+$" }),
+	title: display.title,
+	context: display.context,
 	q: Type.String({ minLength: 1 }),
 	options: Type.Array(Type.String({ minLength: 1 })),
+	recommended: display.recommended,
 	answer: Type.Optional(Type.String({ minLength: 1 })),
 }, { additionalProperties: false });
+/** An open question as the model writes it. */
+export const questionInput = Type.Object({ title: display.title, context: display.context, q: Type.String({ minLength: 1 }), options: Type.Optional(Type.Array(Type.String({ minLength: 1 }))), recommended: display.recommended }, { additionalProperties: false });
+export type QuestionInput = { title?: string; context?: string; q: string; options?: string[]; recommended?: number };
 export const taskSchema = Type.Object({
 	id: Type.String({ pattern: "^[0-9]+$" }),
 	name: Type.String({ minLength: 1 }),
@@ -98,7 +111,7 @@ export function addTasks(plan: Plan, names: string[], goal?: string): Plan {
 }
 
 /** Save explicit additions as drafts, regardless of linked Work; only the user's later Accept approves them. */
-export type AddedTask = { name: string; text?: string; brief?: string; research?: string; questions?: { q: string; options?: string[] }[] };
+export type AddedTask = { name: string; text?: string; brief?: string; research?: string; questions?: QuestionInput[] };
 export function appendTasks(plan: Plan, tasks: AddedTask[]): Plan {
 	if (!tasks.length) throw new Error("Add at least one task.");
 	if (tasks.some((task) => !task.name.trim())) throw new Error("Each added task needs a name.");
@@ -111,7 +124,7 @@ export function appendTasks(plan: Plan, tasks: AddedTask[]): Plan {
 	return setClosed(next, false);
 }
 
-export type TaskWrite = { name?: string; text?: string; questions?: { q: string; options?: string[] }[]; research?: string; brief?: string };
+export type TaskWrite = { name?: string; text?: string; questions?: QuestionInput[]; research?: string; brief?: string };
 /** A model write to one task. QUESTIONS are the ones still open, as the model sees them now: an open question it no longer lists is
  * withdrawn, one it repeats keeps its id, one that restates an answer is dropped. Answered questions are never touched. READ is the
  * text the user last had in front of them (by default the saved text): paragraphs new since then are marked, and nothing when it
@@ -135,8 +148,11 @@ export function writeTask(plan: Plan, id: string, input: TaskWrite, read?: strin
 		const open: Question[] = [];
 		for (const item of input.questions) {
 			if (!item.q?.trim() || answered.some((q) => same(q.q, item.q)) || open.some((q) => same(q.q, item.q))) continue;
-			const kept = task.questions.find((q) => q.answer === undefined && same(q.q, item.q));
-			open.push({ id: kept?.id ?? `Q${++last}`, q: clean(item.q), options: (item.options ?? []).map(clean).filter(Boolean) });
+			const kept = task.questions.find((q) => q.answer === undefined && same(q.q, item.q)), options = (item.options ?? []).map(clean).filter(Boolean);
+			if (item.recommended !== undefined && (!Number.isInteger(item.recommended) || item.recommended < 0 || item.recommended >= options.length)) throw new Error("A recommendation must name one of the question's options.");
+			const title = clean(item.title ?? "").replace(/\s+/g, " "), context = clean(item.context ?? "");
+			if (title.length > 16) throw new Error(`A question title is at most 16 characters: "${title}".`);
+			open.push({ id: kept?.id ?? `Q${++last}`, ...(title ? { title } : {}), ...(context ? { context } : {}), q: clean(item.q), options, ...(item.recommended !== undefined ? { recommended: item.recommended } : {}) });
 		}
 		next.questions = [...answered, ...open];
 	}

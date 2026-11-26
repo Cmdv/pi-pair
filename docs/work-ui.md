@@ -13,7 +13,8 @@ accepted tasks. View filters both kinds of Work, and only visible children affec
 a Plan's sort time. Search matches names, goals and task names; matching children
 keep a dimmed parent, and a row matched only by a goal or task name says which.
 [Current] is independent of keyboard focus and stays beside the state word when
-the row narrows; other open Works show ● Paused in the normal text colour. Rows
+the row narrows; other open Works show ● Paused in a dim yellow, and finished items a
+green ✓ beside a quiet Finished. Rows
 are the rulebook's scene 5: ▌ and a bold name for focus, no stripes, kind in its
 page colour, an 8-cell bar below 100%. Ready for review is amber everywhere, so it
 stands apart from blue selection and [Current]. Refresh cannot
@@ -186,20 +187,35 @@ without revealing an older error; **Close** leaves it available. The native
 transcript retains every error's output; Pair doesn't copy it into saved Work
 history or use it to replay a call.
 
-A Plan task has three fixed Activity rows: **d Details**, the operation's state,
-and one detail line. After a failure, Details lists the steps and **What the model
-was told**. In that reader, **Close** dismisses the warning and Esc keeps it.
-**t Try again** on the strip starts a fresh continuation for the displayed task or
-unfinished initial outline from its saved draft and recorded answers. Learning
-setup offers the same action for its saved goal/chat, under read-only setup authority.
-The page notice explains what is kept; Details holds the full error. Nothing retries
-on browse, and cancelling a session choice keeps the warning.
+A Plan task has a fixed six-row Activity panel at the bottom of the centre, ruled
+above and below, whether you reach the task from its Plan or a linked Work: the
+operation's state, one detail line and, after a failure, **Try again**. It has no
+Details label: click anywhere on it or press **d** to read the steps and **What the
+model was told**. In that reader, **Close** dismisses the warning and Esc keeps it.
+A very short terminal keeps the panel's rules and first line so three task rows
+stay in view. **Try again** (or **t**) starts a fresh continuation for the displayed
+task or unfinished initial outline from its saved draft and recorded answers,
+checking the current saved state when pressed. Learning setup offers the same action
+for its saved goal/chat, under read-only setup authority. The latest failure for
+each task and for the outline is saved beside the Plan (not as discussion, and
+without changing the Plan's revision), so after a restart Activity still explains
+it; a restart never resumes a request. Accepting an otherwise ready saved version
+shows **Accepted** in the list and title while Activity keeps the failure. Nothing
+retries on browse, and cancelling a session choice keeps the warning.
+
+Saved Plan questions stay open in the centre after Submit and Accept: an index row
+per question (green tick submitted, amber tick saved but not submitted, with a short
+preview), and the current question's title and position, any background, the
+question and its filled ○/● choices, ★ on a recommendation. A pick waiting to
+be submitted shows the answer Pi last received under it. **Submit answers** stays
+unavailable until every question has an answer and Pi is idle; it never queues
+behind another request, and a delivered Submit acknowledges only what it carried.
 
 Actions live in the fixed, wrapping page bar: step advance/check, task/Work
 completion, learning/card tools and Manage. Plan, Options and Back are keys. Unavailable
 actions are dim and have no mouse target or active shortcut. Previous/Next card
 remain visible and dim at collection boundaries. Plan's bar offers Edit plan,
-New task, Change order, Start work, Manage Plan and Back; Accept and View brief
+New task, Change order, Start work and Manage Plan; Accept and View brief
 remain in the centre's brief block.
 
 The live feed opens/closes with the prompt's 100 ms row animation and disappears

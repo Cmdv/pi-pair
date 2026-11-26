@@ -44,7 +44,7 @@ for (const trigger of ["button", "keyboard"] as const) test(`preview Questions v
 for (const choice of ["Keep current session", "Start new session"] as const) test(`preview Submit answers resumes the captured task after ${choice}`,  async (t) => {
 	const { h, plan } = await preview(t), session = h.session, original = h.plan(), work = h.record();
 	assert.doesNotMatch(h.text(), /Which Pi session/);
-	await until(() => /○ Q\d/.test(h.text()), "inline saved questions");
+	await until(() => /○ Which details/.test(h.text()), "inline saved questions");
 	assert.equal(h.session, session); assert.equal(owner(h), h.workId);
 	assert.match(h.text(), /Which details should be emphasized/); assert.equal(h.state.contracts.length, 0);
 	assert.equal(h.snapshot().plans[plan.id].tasks[0].questions[0].answer, undefined);

@@ -237,8 +237,8 @@ test("a shared Plan cross-task proposal discloses affected Works and needs a new
 		h.state.script = [[call(id, "pair_plan_write", change)]];
 		const running = h.session.prompt("Propose the sibling revision");
 		await until(() => h.text().includes("Change another task?"), "shared impact decision");
-		assert.match(h.text(), /Affected linked Works/); assert.match(h.text(), /Active delivery/); assert.match(h.text(), /Finished delivery/);
 		const detail = h.text().split("\n").map((line) => line.split("│")[2]?.trim()).filter(Boolean).join(" ");
+		assert.match(h.text(), /Affected linked Works/); assert.match(detail, /Active delivery/); assert.match(detail, /Finished delivery/);
 		assert.match(detail, /running and queued Work requests/); assert.deepEqual(h.plan(), before);
 		submitDecision(h, accept); await running; await h.turn();
 	};
@@ -308,7 +308,7 @@ test("the model's questions wait at their home; Other uses a local field and the
 	assert.equal(h.state.contracts.length, 1, "the model has not continued while the decisions are unanswered");
 	assert.equal(h.result("ask"), undefined);
 	h.state.editorText = "Unsent native draft"; h.click("Other…");
-	assert.match(h.text(), /Your answer/); assert.equal(h.dialogText(), "");
+	assert.match(h.text(), /Write your own answer/); assert.equal(h.dialogText(), "");
 	h.key("Purple"); h.key(KEY.enter); assert.match(h.text(), /2 of 2 answered/); assert.match(h.text(), /● Your own answer/); assert.match(h.text(), /“Purple”/);
 	assert.equal(h.state.editorText, "Unsent native draft");
 	assert.equal(h.result("ask"), undefined);
@@ -357,7 +357,7 @@ test("a draft still in progress cannot be accepted before it settles, even when 
 	const block = h.block("release", [call("revised", "pair_plan_write", { kind: "task", id: "1", text: "The changed task text.", brief: "A brief for the changed text." })]);
 	h.state.script = [block.step, [said("Revised the draft.")]];
 	const running = h.session.prompt("Revise this task"); await block.entered;
-	assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*running/);
+	assert.match(h.text(), /╌╌ Activity ╌+[\s\S]*steps? so far/);
 	assert.match(h.text(), /View brief\s+Accept/, "unavailable Accept stays visible while drafting");
 	assert.match(h.text(), /once the brief is written/); h.key("a"); assert.equal(findTask(h.plan(), "1")!.approved, undefined);
 	assert.equal(h.state.contracts.length, 1);
@@ -491,7 +491,7 @@ test("stopping a question while Other is being typed preserves the draft and can
 	h.state.script = [[call("stopped-ask", "pair_ask", { questions: [{ label: "Direction", question: "Which way?", options: ["Left", "Right"] }] })]];
 	const running = h.session.prompt("Ask me"); await until(() => h.text().includes("? questions"), "waiting question");
 	h.state.editorText = "My unsent draft"; h.key("?"); h.click("Other…");
-	assert.match(h.text(), /Your answer/); h.key("Unfinished answer");
+	assert.match(h.text(), /Write your own answer/); h.key("Unfinished answer");
 	await h.session.abort(); await running; await h.turn();
 	assert.equal(h.state.editorText, "My unsent draft");
 	await h.say("A new instruction", [said("The new answer")]);

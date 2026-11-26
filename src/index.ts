@@ -247,9 +247,9 @@ export default function (pi: ExtensionAPI) {
 	pi.on("tool_execution_update", (event) => { if (shell.active) { shell.conversation.toolUpdate(event); shell.changed(); } });
 	pi.on("tool_execution_end", (event) => {
 		const run = shell.runs.ownerOf(event.toolCallId);
-		if (run?.purpose === "plan" && run.scope.planId && event.toolName === "pair_plan_write") {
-			if (event.isError) run.planningToolError = contentText(event.result?.content ?? []) || "The planning tool did not complete.";
-		}
+		// A failed step fails the planning request, as its Activity shows; the latest one is kept to explain it after a restart.
+		if (run?.purpose === "plan" && run.scope.planId && event.isError)
+			run.planningToolError = contentText(event.result?.content ?? []) || (event.toolName === "pair_plan_write" ? "The planning tool did not complete." : `${event.toolName} did not complete.`);
 		if (event.toolName === "pair_add_tasks" && run?.append) { run.append.phase = "ended"; run.close(); }
 		permissions.release(event.toolCallId);
 		if (shell.active) { shell.conversation.toolEnd(event); shell.runs.done(event.toolCallId); shell.changed(); }

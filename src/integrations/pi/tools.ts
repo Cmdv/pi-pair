@@ -21,7 +21,7 @@ import { memoryProposalSchema } from "../../core/memory/evidence.ts";
 import { recallLearningMemory, reviewLearningMemory } from "../../app/learning/memory.ts";
 import { memoryQuerySchema } from "../../core/memory/recall.ts";
 import { addCard, codeChunk, nextGroup, promptLabel, updateCard, type Card } from "../../core/work/cards.ts";
-import { addTasks, approved, findTask, finishInitialOutline, taskHash, taskText, writeTask } from "../../core/plans/plan.ts";
+import { addTasks, approved, findTask, finishInitialOutline, questionInput, taskHash, taskText, writeTask } from "../../core/plans/plan.ts";
 import * as store from "../../app/workspace.ts";
 import { within } from "../../app/source-effects.ts";
 import { landing } from "../../permissions/path/target.ts";
@@ -74,8 +74,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		},
 	});
 
+	// Bash, edit and write share one source lock per workspace, which refuses a call while another holds it.
+	// Pi runs a model message's tool calls together by default; these run one at a time instead.
 	const bash = createBashToolDefinition as unknown as Build;
-	pi.registerTool({ ...bash(process.cwd()), async execute(id, params, signal, update, ctx) {
+	pi.registerTool({ ...bash(process.cwd()), executionMode: "sequential", async execute(id, params, signal, update, ctx) {
 		if (!permissions.guards(id)) return bash(ctx.cwd).execute(id, params, signal, update, ctx);
 		const approved = permissions.assertCall(id, "bash", params);
 		// Some tool adapters supply null for an omitted optional timeout; Pi's Bash expects it absent.
@@ -89,6 +91,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		const build = define as unknown as Build;
 		pi.registerTool({
 			...build(process.cwd()),
+			executionMode: "sequential",
 			async execute(id, params, signal, update, ctx) {
 				if (!permissions.guards(id)) return build(ctx.cwd).execute(id, params, signal, update, ctx);
 				permissions.assertCall(id, name, params);
@@ -459,7 +462,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			id: Type.Optional(Type.String({ pattern: "^[0-9]+$" })),
 			name: Type.Optional(Type.String({ minLength: 1 })),
 			text: Type.Optional(Type.String()),
-			questions: Type.Optional(Type.Array(Type.Object({ q: Type.String({ minLength: 1 }), options: Type.Optional(Type.Array(Type.String({ minLength: 1 }))) }, { additionalProperties: false }))),
+			questions: Type.Optional(Type.Array(questionInput)),
 			research: Type.Optional(Type.String()),
 			brief: Type.Optional(Type.String()),
 			impact: Type.Optional(Type.String({ description: "For a change to another task or an existing draft from a Plan-wide request: why it is needed and how it affects that task. Pair asks for a decision before saving." })),

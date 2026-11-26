@@ -109,8 +109,14 @@ export const entryOf = (cwd: string, id: string) => entries(cwd).find((entry) =>
 export const displayTitle = (entry: Entry) => entry.title;
 export const readIndex = (cwd: string) => ({ entries: entries(cwd) });
 export const planIdOf = (cwd: string, id: string): string => { const state = snapshot(cwd), planId = state?.plans[id] ? id : state?.works[id]?.planId; if (!planId) throw new Error("This Work has no live Plan link."); return planId; };
-/** A Plan's saved discussion; `task` picks one task's, undefined the whole Plan's. */
-export const planTalk = (cwd: string, planId: string, task?: string): PlanTalk[] => pages(cwd, (db, after) => planTalkPage(db, planId, task, { after, limit: 200, projectId: activeProject(cwd)?.projectId }));
+const savedTalk = (cwd: string, planId: string, task?: string): PlanTalk[] => pages(cwd, (db, after) => planTalkPage(db, planId, task, { after, limit: 200, projectId: activeProject(cwd)?.projectId }));
+/** A Plan's saved discussion; `task` picks one task's, undefined the whole Plan's. Drafting notices beside it are not discussion. */
+export const planTalk = (cwd: string, planId: string, task?: string): PlanTalk[] => savedTalk(cwd, planId, task).filter((entry) => !entry.notice);
+/** The latest drafting outcome recorded for a task (or, without one, the outline) when it didn't finish; none once withdrawn. */
+export function planNotice(cwd: string, planId: string, task?: string): (NonNullable<PlanTalk["notice"]> & { time: number }) | undefined {
+	const latest = savedTalk(cwd, planId, task).findLast((entry) => entry.notice);
+	return latest?.notice && latest.notice.reason !== "cleared" ? { ...latest.notice, time: latest.time } : undefined;
+}
 /** Load only the selected Work/context's review snapshots, never as execution authority. */
 export function reviewsFor(cwd: string, workId: string, contextId: string, projectId = activeProject(cwd)?.projectId) {
 	const reader = readerFor(cwd); if (!reader) return [];

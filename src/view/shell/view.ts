@@ -19,7 +19,7 @@ import { planImpact } from "../../app/workspace-runtime.ts";
 import { reviewKey } from "../components/review/navigator.ts";
 import { createPlanActions } from "../pages/plans/actions.ts";
 import { briefKey } from "../pages/plans/brief.ts";
-import { planQuestionKey } from "../pages/plans/questions.ts";
+import { focusQuestions, planQuestionKey } from "../pages/plans/questions.ts";
 import { createWorkActions, learningSetupPrompt } from "../pages/work/actions.ts";
 import { createReviewActions } from "../pages/work/review-actions.ts";
 import type { PageActionHost } from "./action-host.ts";
@@ -265,7 +265,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const busy = !!shell.runs.serving?.open || shell.runs.pending.length > 0 || !ctx!.isIdle(), text = ctx!.ui.getEditorText();
 		const at = atPage({ s, ctx: ctx!, shell }), target = homeOf(at), displayed = at.subject;
 		const lesson = s.place === "learn" && displayed?.kind === "work" ? lessonOf(presentWork(c())) : undefined;
-		const destination = lesson?.step ? `step ${lesson.stepIndex + 1}` : displayed?.kind === "plan" ? displayed.open ? `Plan · ${displayed.title}` : "Pi (finished Plan)"
+		// A task's page sends to that task's discussion, the Plan page to the whole Plan's: name the one it is.
+		const destination = lesson?.step ? `step ${lesson.stepIndex + 1}` : displayed?.kind === "plan" ? !displayed.open ? "Pi (finished Plan)" : target.key.startsWith("task:") ? target.label : `Plan · ${displayed.title}`
 			: target.key === "route" ? "Learning setup" : s.place === "tasks" ? "Task list" : at.task ? at.task.name : target.place === "learn" ? "Learning" : target.place === "talk" ? "Pi" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
 		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : `${busy || shell.queue.length ? "Queue" : "Send"} to`;
 		const state = permissions.count || s.ask || busy ? undefined : workStatus(c()), mark = state && isLabel(state) ? stateMark(state) : undefined;
@@ -818,16 +819,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const ask = answer(undefined, "review", true); if (!ask) return;
 		const sameQuestions = old?.key === key && JSON.stringify(old.ask.questions) === JSON.stringify(ask.questions);
 		if (sameQuestions) ask.tab = Math.min(old.ask.tab, ask.questions.length - 1);
-		s.planQuestions = { key, stamp, ask, expanded: old?.key === key && old.expanded, index: sameQuestions ? old.index : ask.tab, pending: old?.key === key && old.pending };
+		s.planQuestions = { key, stamp, ask, index: sameQuestions ? old.index : ask.tab };
 		return ask;
 	}
 	function requestAnswer(ids?: string[], at?: "review") {
-		if (!ids && (s.place === "task" || s.place === "plan") && inlineQuestions()) {
-			const state = s.planQuestions!, task = findTask(store.loadPlan(ctx!.cwd, subjectOf(c())!.id), s.task!)!;
-			state.expanded = at === "review" || !state.expanded;
-			const forced = task.questions.some((q) => q.answer === undefined) || !!Object.keys(task.pendingAnswers ?? {}).length;
-			s.sel[s.place] = forced || state.expanded ? `plan-q:opt:${state.index}` : "plan-questions"; s.reveal = true; return;
-		}
+		// Saved questions are always open in the page: ? only gives them the keys, on the question already selected.
+		if (!ids && (s.place === "task" || s.place === "plan") && inlineQuestions()) { focusQuestions(c()); return; }
 		const item = subjectOf(c());
 		if (s.previewProject || !item || item.kind !== "plan" || !item.open || store.planRecord(ctx!.cwd, item.id).initialOutline === "drafting") return;
 		const task = findTask(store.loadPlan(ctx!.cwd, item.id), s.task ?? "");
@@ -1383,6 +1380,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const id = chosen?.tree ? first : chosen?.id.startsWith("a:") ? "a:New plan" : chosen?.id;
 			const at = Math.max(0, areas.indexOf(id ?? "")), by = matchesKey(data, "shift+tab") ? -1 : 1;
 			s.sel.home = areas[(at + by + areas.length) % areas.length]; s.reveal = true;
+			// Tabbing onto Filter puts the cursor in it, as f does.
+			if (s.sel.home === "filter") filterOf(s).typing = true;
 		}
 		else if (matchesKey(data, Key.tab) && !s.chatFocus && s.sel[s.place] === "now:steps") run(() => activate(s.rects.find((rect) => rect.id === "now:steps"), true));
 		else if ((matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) && taskZones().length) cycleZone(matchesKey(data, "shift+tab") ? -1 : 1);
@@ -1459,13 +1458,19 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		return false;
 	}
 	function filterKey(filter: import("./state.ts").Filter, data: string) {
-		if (matchesKey(data, Key.escape)) { filter.query = ""; filter.typing = false; filter.input?.setText(""); return; }
-		if (s.place === "home" && !s.modal && filter.input) {
-			if (matchesKey(data, Key.enter) || arrow(data) === "down" || arrow(data) === "up" || matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
+		// Home's filter types whenever it has focus: Esc clears it, and Esc in an empty filter returns to the list.
+		const home = s.place === "home" && !s.modal && !!filter.input, scope = s.navRects.some((rect) => rect.id === "project-scope");
+		const list = () => s.navRects.find((rect) => rect.tree && !rect.tree.dim)?.id ?? "a:New plan";
+		if (matchesKey(data, Key.escape)) {
+			if (home && !filter.query) { filter.typing = false; s.sel.home = list(); s.reveal = true; return; }
+			filter.query = ""; filter.input?.setText(""); if (!home) filter.typing = false; return;
+		}
+		if (home) {
+			if (arrow(data) === "up") { if (scope) { filter.typing = false; s.sel.home = "project-scope"; s.reveal = true; } }
+			else if (matchesKey(data, Key.enter) || arrow(data) === "down" || matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
 				filter.typing = false;
-				const first = s.navRects.find((rect) => rect.tree && !rect.tree.dim), previous = s.navRects.some((rect) => rect.id === "project-scope") ? "project-scope" : "a:New plan";
-				s.sel.home = matchesKey(data, Key.tab) ? "home:view" : matchesKey(data, "shift+tab") ? previous : first?.id ?? "filter"; s.reveal = true;
-			} else { filter.input.handleInput(data); filter.query = filter.input.getText().replace(/\n/g, " "); }
+				s.sel.home = matchesKey(data, Key.tab) ? "home:view" : matchesKey(data, "shift+tab") ? scope ? "project-scope" : "a:New plan" : list(); s.reveal = true;
+			} else { filter.input!.handleInput(data); filter.query = filter.input!.getText().replace(/\n/g, " "); }
 			return;
 		}
 		if (matchesKey(data, Key.enter) || arrow(data) === "down" || arrow(data) === "up") {

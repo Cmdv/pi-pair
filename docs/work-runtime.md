@@ -58,7 +58,10 @@ explicitly activated again.
 
 Source writes and shell execution register one **session-local** source-effect
 slot on the session's queue, shared with its own control commits. Execution
-happens **outside** the queue. Abort is not drainage: the registration remains
+happens **outside** the queue. Pi normally runs a model message's tool calls
+together; Pair's Bash, edit and write run one at a time instead, including calls
+made from another tool, so a sibling call waits its turn rather than finding the
+slot busy. Abort is not drainage: the registration remains
 until execution settles. Affected Plan/epoch/path/guidance changes in that session
 refuse while it executes; stop/drain and make a fresh action. Unrelated changes
 and compatible history can continue. Native Chat uses the same local slot without

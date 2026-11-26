@@ -338,10 +338,13 @@ test("stopping Pi while Pair is active cancels an open permission without saving
 });
 
 test("queued asks get their own arm and timeout; input stops the timer, and expiry is not a user denial", async (t) => {
-	const h = await hiddenPair(t, { permissionConfig: { ...commandPolicy, promptTimeoutMs: ARM_MS + 300 }, extensions: [(pi) => {
+	// Bash, edit and write run one at a time, so three calls of an ordinary tool make the asks that wait together.
+	const h = await hiddenPair(t, { permissionConfig: { ...commandPolicy, permission: { ...commandPolicy.permission, probe: "ask" as const }, promptTimeoutMs: ARM_MS + 300 }, extensions: [(pi) => {
+		pi.registerTool({ name: "probe", label: "Probe", description: "Report one check", parameters: Type.Object({ command: Type.String() }),
+			execute: async (_id, params) => ({ content: [{ type: "text", text: params.command }], details: {} }) });
 		pi.registerTool({ name: "parallel_checks", label: "Parallel checks", description: "Exercise independent permission requests", parameters: Type.Object({}),
 			execute: async (_id, _params, signal, _update, ctx) => {
-				const results = await Promise.allSettled([ctx.executeTool("bash", { command: "printf first" }, { signal }), ctx.executeTool("bash", { command: "printf second" }, { signal }), ctx.executeTool("bash", { command: "printf third" }, { signal })]);
+				const results = await Promise.allSettled(["first", "second", "third"].map((name) => ctx.executeTool("probe", { command: `printf ${name}` }, { signal })));
 				return { content: [{ type: "text", text: "Both checks finished." }], details: results.map((r) => r.status === "fulfilled" ? { error: r.value.isError } : { error: true }) };
 			} });
 	}] });
