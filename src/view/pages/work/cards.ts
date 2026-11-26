@@ -126,9 +126,9 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 	const content: Content = { title: group.title, sub: meta(group), meter: dots, card: card.id,
 		list: (into, sheet, folded) => cardColumn(into, nav, sheet, group, card.id, folded),
 		body: (left, sheet) => { sheet.add([` ${p.bold(p.fg("pageHeading", safeText(`${card.n}  ${firstLine(card.pinned.text) || card.name}`)))}`, ""]); cardBody(left, sheet, card); } };
-	const footer: Actions = { labels: [...(before ? ["Previous card"] : []), "Next card", "Edit file", "Back"], reserve: [...(group.cards.some((item) => item.name === "You write") ? ["Check my changes", "Mark done", "Reopen"] : []), "Previous card", "Next card", "Edit file", "Back"], disabled: !after ? ["Next card"] : [],
-		keys: { Back: "b", "Previous card": "<", "Next card": ">", "Edit file": "enter" },
-		act: (label) => label === "Back" ? void nav.back() : label === "Previous card" ? nav.cards(group.id, before!.id) : label === "Next card" ? nav.cards(group.id, after!.id)
+	const footer: Actions = { labels: [...(before ? ["Previous card"] : []), "Next card", "Edit file"], reserve: [...(group.cards.some((item) => item.name === "You write") ? ["Check my changes", "Mark done", "Reopen"] : []), "Previous card", "Next card", "Edit file"], disabled: !after ? ["Next card"] : [],
+		keys: { "Previous card": "<", "Next card": ">", "Edit file": "enter" },
+		act: (label) => label === "Previous card" ? nav.cards(group.id, before!.id) : label === "Next card" ? nav.cards(group.id, after!.id)
 			: void c.shell.editAt(range).catch(nav.error) };
 	return { step, content, footer };
 }

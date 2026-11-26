@@ -50,8 +50,6 @@ Loading the extension or restoring a conversation does not enable it.
 - **`pi --pair`** opts in when starting Pi; companion launchers use it.
 - **`/pair:stop`** stops live and queued requests, cancels questions, disconnects
   the editor and restores native Pi tools/UI. Saved Plans and Works remain.
-- **Leave Pair** (`l`) on Home does the same. If Pi is working, Pair asks before
-  stopping it; Cancel keeps it running.
 - **Ctrl+Alt+/** hides or shows Pair. Hiding does **not** stop its permission policy.
 
 These are the two registered slash commands; there is no bare `/pair` alias.
@@ -93,10 +91,17 @@ then **Without a plan**. Finished items are available through **View**. There ar
 no separate Plan or Work list pages, and no Learn tab. The tabs are **Home**,
 **Plan**, **Work** and **π Pi chat**; an unavailable Plan or Work is not offered.
 
-- **New plan** (`n`), **Start work** (`s`), **Leave Pair** (`l`).
-- **Filter** (`f`) searches names, goals and task text. **View** (`v`) chooses which
-  groups are visible. **Manage** (`m`) acts on the selected Plan or Work.
-- Up/Down selects a row; Right opens a Plan's children and Left folds them.
+- **New plan** (`n`), **Start work** (`s`).
+- **Filter** (`f`) searches names, goals and task text; a row matched by a goal or
+  task says so. **View** (`v`) chooses which groups are visible. **Manage** (`m`)
+  acts on the selected Plan or Work.
+- Up/Down selects a row; Right enters a Plan's Works and Left returns to the Plan.
+  Down below a Plan's last Work moves on to the next item.
+- Each section shows a count and keeps its heading in view; a long section scrolls
+  on its own. Rows show kind, an 8-cell progress bar below 100%, state and date;
+  the Work Pi has loaded is marked [Current] and other open Works show Paused. The
+  focused row's goal, tasks and steps sit above the page bar, and the trail row's
+  right names Home's keys.
 - A project chooser appears when there is more than one project to choose from.
 
 Opening an item, browsing another project, viewing a brief or changing Options
@@ -176,12 +181,13 @@ With Learning Off, linked Work starts its first eligible task. A standalone Work
 with a Goal sends it; without a Goal it focuses Pi's prompt. A failed start keeps
 the saved Work and offers **Reopen Work**, rather than creating a duplicate.
 
-The Work overview and task chat share a task rail. **Tasks** (`t`) focuses it;
-**Learning** (`l`) opens the selected task's learning steps. **Goal & progress**
-(`g`) and **Manage Work** (`m`) are local to this Work. Depending on its state,
-Keys also shows **Start task** (`s`), **Edit learning** (`e`), **Display Plan** (`d`),
-**Consult task Plan** (`c`), **Verify code** (`v`) or **See changes** (`s`). Only the
-applicable actions appear; the same key is not assigned twice on one screen.
+The Work overview and task chat share a task rail; ← moves into it.
+**Learning** (`l`) opens the selected task's learning steps and **Manage Work**
+(`m`) is local to this Work. Depending on its state, Keys also shows **Start task**
+(`s`), **Edit learning** (`e`), **Consult task Plan** (`c`), **Verify code** (`v`) or
+**See changes** (`s`). Only the applicable actions appear; the same key is not
+assigned twice on one screen. The bar holds only the page's own actions: **Plan**
+(`p`), **Options** (`o`) and **Back** (Esc or `b`) are keys, not buttons.
 
 Model reports appear in the task's chat with a summary, checks, a Changes pointer
 and a proposed commit message. A report creates no commit and completes no task.
@@ -211,7 +217,7 @@ The task's **Steps** open its current or visited steps. **Show step** (`s`) read
 saved cards; **Teach step** (`t`) asks Pair to write a missing step. An open step
 uses **Next step** (`n`), **Do it myself** (`d`) where offered, **Choose answer**
 (`c`) or **Check my changes** (`c`), as applicable. Cards use **Previous card** (`<`),
-**Next card** (`>`), **Edit file** (Enter) and **Back to steps** (`b`). Work guidance
+**Next card** (`>`) and **Edit file** (Enter); Esc or `b` goes back to the steps. Work guidance
 cards also offer **Done writing** (`d`) or **Continue writing** (`c`).
 
 Reading, discussion and agreement do not demonstrate understanding. Reading needs

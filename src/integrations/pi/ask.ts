@@ -4,6 +4,7 @@ import type { ExtensionUIContext, KeybindingsManager, Theme } from "@earendil-wo
 import { Key, matchesKey, type Editor, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 
 import { inputField, textEditor } from "../../view/components/text-input.ts";
+import { filledChip } from "../../view/components/chip.ts";
 import { painter, safeText, wrap } from "../../view/theme/paint.ts";
 import { Sheet } from "../../view/components/sheet.ts";
 import { modalBox, modalViewport, viewportKey, viewportState, scrollViewport } from "../../view/components/modal-frame.ts";
@@ -140,11 +141,13 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 				body.add([p.bold(safeText(question?.question ?? "Check user answers")), "",
 					...(question?.context ? [...safeText(question.context).split("\n").map((line) => p.fg("muted", line)), ""] : []),
 					...review].flatMap((line) => wrap(line, inner)).map((line) => ` ${line}`));
-				if (typing) body.add([p.fg("muted", "Your answer"), ...inputField(theme, typing, inner, focused)].map((line) => ` ${line}`));
+				if (typing) body.add([p.fg("muted", "Your answer"), ...inputField(theme, typing, inner, focused, "", { box: true })].map((line) => ` ${line}`));
 				else for (const [i, text] of rows().entries()) {
-					const typed = current?.typed && question && i === question.options.length ? ` ${current.answer}` : "";
-					const lines = wrap(p.fg("controlText", `${i + 1}. ${safeText(text + typed)}`), Math.max(1, inner - 4));
-					body.add(p.control(lines, inner, false, i === row).map((line) => ` ${line}`), `opt:${i}`);
+					const own = !!question && i === question.options.length, typed = current?.typed && own ? ` ${current.answer}` : "";
+					const picked = question ? !!current && (current.typed ? own : current.answer === question.options[i]) : undefined;
+					// The rulebook's filled answer chips: ○/●, focus on the amber ▏, a long answer wrapping onto a second row.
+					if (i) body.add([""]);
+					body.add(filledChip(p, { label: `${i + 1}. ${safeText(text + typed)}`, selected: picked, focused: i === row }, inner, 2).map((line) => ` ${line}`), `opt:${i}`);
 				}
 				const hint = typing ? "Enter to answer · Shift+Enter new line · Esc to go back" : `↑↓ row · Enter select · ${tabbed ? "Tab/←→ question · " : ""}Esc cancel`;
 				body.fixed = new Sheet(); body.fixed.add(wrap(p.fg("dim", hint), inner).map((line) => ` ${line}`));

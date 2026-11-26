@@ -19,7 +19,7 @@ async function detached(cwd: string, check: () => Promise<void>) {
 
 test("a missing or replaced project is a recoverable page and native dock, not a new workspace", async (t) => {
 	const h = await harness(t, { separateHome: true }), original = h.snapshot();
-	h.key("m"); assert.match(h.text(), /▏ Leave/);
+	h.key("m"); assert.match(h.text(), /▏Leave/);
 	await detached(h.cwd, async () => {
 		assert.match(h.nativeDock(70), /Project drive unavailable/); // Native editor measurement precedes the Pair frame.
 		h.resize(23); assert.match(h.text(80), /Reconnect the original project/);
@@ -34,7 +34,7 @@ test("a missing or replaced project is a recoverable page and native dock, not a
 		h.key(KEY.toggle); assert.match(h.text(), /Project drive unavailable/);
 		assert.deepEqual(readdirSync(h.cwd), [], "no settings, source or fallback SQLite written to the replacement");
 	});
-	assert.match(h.text(), /\[Home\]/); assert.doesNotMatch(h.text(), /Project drive unavailable|▏ Leave|Pair error/);
+	assert.match(h.text(), /\[Home\]/); assert.doesNotMatch(h.text(), /Project drive unavailable|▏Leave|Pair error/);
 	assert.deepEqual(h.snapshot(), original); assert.deepEqual(h.errors, []);
 });
 

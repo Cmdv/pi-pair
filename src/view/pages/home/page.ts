@@ -1,33 +1,49 @@
-/** Home's project-scoped tree, editable search field and explicit exit. Browsing never adopts a session. */
-import { W } from "../../theme/paint.ts";
+/** Home: one toolbar row, Plans and Works in sections, the focused row's details and the page bar. Browsing never adopts a session. */
+import { fitTo } from "../../theme/paint.ts";
 import { Sheet, chips, hot } from "../../components/sheet.ts";
-import { filterOf, type Ctx, type Nav } from "../../shell/state.ts";
-import { homeLibrary, HOME_VIEWS } from "../../components/library.ts";
-import { dropdownControl } from "../../components/dropdown.ts";
+import { filterOf, isOn, type Ctx, type Nav } from "../../shell/state.ts";
+import { homeCount, homeDetails, homeGroups, homeList, moreCue, HOME_VIEWS } from "../../components/library.ts";
+import { dropdownField, dropdownState, focusMark } from "../../components/dropdown.ts";
 import { inputField } from "../../components/text-input.ts";
 import { projectChooser, scopedEntries } from "../projects/selector.ts";
 
+/** Home's keys, at the right of the trail row wherever focus is; Keys lists every control. */
+export const HOME_HINT = "↑↓ Plans and Works · → a Plan's Works · Enter open · m manage";
+
 export function homePage(c: Ctx, nav: Nav): Sheet {
-	const { p, s, w } = c, sheet = new Sheet(), filter = filterOf(s);
-	sheet.add([` ${p.bold(p.fg("pageHeading", "Home"))}`, ""]);
+	const { p, s, w } = c, sheet = new Sheet(), filter = filterOf(s), all = scopedEntries(c);
 	projectChooser(c, sheet, nav);
 	filter.input ??= nav.newInput();
 	if (filter.input.getText() !== filter.query) filter.input.setText(filter.query);
-	const fieldWidth = Math.max(8, w - 19), top = sheet.lines.length;
-	sheet.add([` ${p.fg("muted", `${hot(c, "Filter", 0)} · names, goals and tasks`)}`]);
-	sheet.add(inputField(c.t, filter.input, fieldWidth, filter.typing, "Search…", 3).map((line) => ` ${line}`));
-	sheet.place("filter", top + 1, 1, fieldWidth, 3, () => nav.filter());
+	// One row below the trail, flush with it: `▌Filter [ name, goal or task ]  N shown` … `▌View [ Everything ▾ ]`. View drops
+	// below it when narrow. The ▌ focus marks sit just left of their labels.
+	const top = sheet.lines.length, typing = !!filter.typing, onFilter = typing || isOn(c, "filter"), view = dropdownState(c, "home:view");
+	const label = (word: string, focused: boolean) => `${focusMark(p, focused)}${focused ? p.bold(hot(c, word, 0, "text")) : hot(c, word, 0, "muted")}`;
+	const fieldW = Math.max(12, Math.min(32, Math.floor((w - 30) / 2))), groups = homeGroups(all, filter.query, s.homeView);
+	let row = `${label("Filter", onFilter)} ${inputField(c.t, filter.input, fieldW, onFilter, "name, goal or task", { cursor: typing })[0]}`;
+	if (filter.query) row += `  ${p.fg("dim", `${homeCount(groups)} shown`)}`;
+	const shown = HOME_VIEWS.filter((name) => s.homeView?.[name] !== false), summary = shown.length === HOME_VIEWS.length ? "Everything" : shown.length ? shown.join(" · ") : "Nothing";
+	// View's ▌ column; its field follows the label at +6. "N shown" always has room between the two.
+	const markX = Math.max(22 + fieldW, w - 42), stacked = w - markX - 12 < 10, viewX = stacked ? 0 : markX, valueW = Math.max(4, Math.min(30, w - viewX - 12));
+	const control = `${label("View", view.focused)} ${dropdownField(p, summary, valueW, view.focused)}`;
+	sheet.add(stacked ? [row, control] : [`${fitTo(row, markX)}${control}`]);
+	sheet.place("filter", top, 0, 8 + fieldW, 1, () => nav.filter());
 	Object.assign(sheet.rects.at(-1)!, { row: "home:controls", key: "f", label: "Filter" });
-	const view = dropdownControl(c, "home:view", "", ["View"], 0), viewX = fieldWidth + 3;
-	sheet.lines[top + 2] += " ".repeat(Math.max(1, viewX - W(sheet.lines[top + 2]))) + view;
-	sheet.place("home:view", top + 2, viewX, W(view), 1, () => nav.modal({ kind: "choice", title: "View", text: "", anchor: "home:view", options: [],
-		choices: HOME_VIEWS.map((label) => ({ label, selected: s.homeView?.[label] !== false, set(value) { (s.homeView ??= {})[label] = value; } })) }));
+	sheet.place("home:view", top + (stacked ? 1 : 0), viewX + 6, valueW + 6, 1, () => nav.modal({ kind: "choice", title: "View", text: "", anchor: "home:view", options: [],
+		choices: HOME_VIEWS.map((name) => ({ label: name, selected: s.homeView?.[name] !== false, set(value) { (s.homeView ??= {})[name] = value; } })) }));
 	Object.assign(sheet.rects.at(-1)!, { row: "home:controls", dropdown: true, key: "v", label: "View" });
-	sheet.sticky = sheet.lines; sheet.lines = []; sheet.stickyRects = sheet.rects; sheet.rects = [];
-	const library = homeLibrary(c, nav, scopedEntries(c), w);
-	sheet.take(library, 0, 0, w); sheet.add(library.lines);
+	sheet.add([""]); sheet.sticky = sheet.lines; sheet.lines = []; sheet.stickyRects = sheet.rects; sheet.rects = [];
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["New plan", "Start work", "Leave Pair"], (label) => label === "New plan" ? nav.newPlan() : label === "Start work" ? nav.startWork() : nav.leavePair(),
-		{ keys: { "New plan": "n", "Start work": "s", "Leave Pair": "l" } });
+	chips(c, sheet.fixed, ["New plan", "Start work"], (label) => label === "New plan" ? nav.newPlan() : nav.startWork(),
+		{ keys: { "New plan": "n", "Start work": "s" } });
+	// The sections share what the toolbar, the details (with a blank row either side) and the page bar leave.
+	const listed = homeCount(groups) > 0, details = listed ? 3 : 0;
+	const room = c.h === undefined ? Infinity : c.h - Math.max(0, sheet.fixed.lines.length - 1) - details - sheet.sticky.length;
+	const { sheet: list, below } = homeList(c, nav, all, w, room);
+	sheet.take(list, 0, 0, w); sheet.add(list.lines);
+	// The focused row's details stay just above the page bar, so a long list never scrolls them away.
+	const focused = list.rects.find((rect) => rect.id === s.sel.home)?.tree;
+	if (listed) { sheet.aboveFooter = new Sheet(); sheet.aboveFooter.add([below ? `${" ".repeat(Math.max(0, w - 8))}${moreCue(c, false)}` : "", focused ? homeDetails(c, focused.item, w) : "", ""]); }
+	sheet.more = true; sheet.hint = HOME_HINT;
 	return sheet;
 }

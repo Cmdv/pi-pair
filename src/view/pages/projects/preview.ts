@@ -3,7 +3,7 @@ import { approved } from "../../../core/plans/plan.ts";
 import { workStateWord } from "../../../core/work/status.ts";
 import { globalProjects, projectPresentation } from "../../../app/workspace/queries.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
-import { Sheet, chips, section } from "../../components/sheet.ts";
+import { Sheet, section } from "../../components/sheet.ts";
 import type { Ctx, Nav } from "../../shell/state.ts";
 import { projectSummary } from "./selector.ts";
 
@@ -34,7 +34,5 @@ export function projectPreview(c: Ctx, nav: Nav): Sheet {
 		for (const message of work.history) sheet.add(["", ` ${p.bold(p.fg(message.who === "You" ? "accent" : "text", message.who))}`, ...text(message.text)]);
 		if (!work.history.length) sheet.add([`  ${p.fg("dim", "No saved conversation.")}`]);
 	}
-	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["Back"], () => nav.back(), { plain: true });
 	return sheet;
 }

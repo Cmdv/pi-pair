@@ -49,6 +49,8 @@ export type State = {
 	/** Presentation scope only; absent means the current project. */
 	projectScope?: string;
 	homeView?: HomeView;
+	/** Home's rows in display order, including rows a section has scrolled out of view; arrows move through this. */
+	homeTree?: { id: string; parent?: string }[];
 	piDetails?: boolean;
 	/** Disposable inline question controller, not saved answers or request authority. */
 	planQuestions?: { key: string; stamp: string; ask: Ask; expanded: boolean; index: number; pending: boolean };
@@ -104,7 +106,7 @@ export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void;
-	manage(item: Entry): void; startWork(plan?: Entry): void; leavePair(): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
+	manage(item: Entry): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;

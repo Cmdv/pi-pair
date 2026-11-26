@@ -469,7 +469,7 @@ test("Talk opens from Home with ordinary Pi tools and makes no Library subject",
 	assert.equal(h.result("inspect").isError, false); assert.match(textOf(h.result("inspect")), /inspected/);
 	assert.equal(h.result("not-work").isError, false); assert.equal(h.read("a.txt"), "ordinary Pi");
 	assert.deepEqual(h.state.contracts, []);
-	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /Plans[\s\S]*Works without a plan/);
+	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /\[Home\][\s\S]*Nothing here yet\./);
 	assert.deepEqual(store.entries(h.cwd), []); assert.deepEqual(h.errors, []);
 });
 

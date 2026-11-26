@@ -13,12 +13,12 @@ for (const appearance of ["dark", "light"] as const) test(`dropdown draws only t
 	const c = { t: theme, p: painter(theme, true), s: { place: "work", sel: { work: "work-status" } } } as unknown as Ctx;
 	const options = ["All", "Open", "Finished"], rendered = options.map((_, selected) => dropdownControl(c, "work-status", "Status", options, selected));
 	assert.equal(new Set(rendered.map(visibleWidth)).size, 1);
-	for (const [i, row] of rendered.entries()) assert.match(stripTerminalSequences(row), new RegExp(`^Status: ▌ \\[ ${options[i]}\\s+▾ \\]$`));
+	for (const [i, row] of rendered.entries()) assert.match(stripTerminalSequences(row), new RegExp(`^▌Status \\[ ${options[i]}\\s+▾ \\]$`));
 });
 
 test("dropdown bounds follow the field, flip above the lower edge, and clamp to narrow terminals", () => {
 	const options = ["All", "Open", "Finished"], anchor = { x: 4, y: 6, w: 24, h: 1 };
-	assert.deepEqual(dropdownBounds(anchor, options, 130, 40, 3), { x: 6, y: 7, w: 22, h: 5 });
+	assert.deepEqual(dropdownBounds(anchor, options, 130, 40, 3), { x: 4, y: 7, w: 26, h: 5 });
 	const above = dropdownBounds({ ...anchor, y: 37 }, options, 130, 40, 3); assert.equal(above.y + above.h, 37);
 	for (const width of [38, 80, 130]) {
 		const bounded = dropdownBounds({ x: width - 12, y: 9, w: 21, h: 1 }, options, width, 12, 3);

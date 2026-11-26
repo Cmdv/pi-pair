@@ -1,7 +1,7 @@
 /** Dialog text stays local: shared prompt-style fields, never Pi's unsent chat draft. */
 import { getSelectListTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
-import { CURSOR_MARKER, Editor, Key, matchesKey, truncateToWidth, sliceByColumn, type TUI } from "@earendil-works/pi-tui";
-import { painter, safeText, W, wrap } from "../theme/paint.ts";
+import { CURSOR_MARKER, Editor, Key, matchesKey, renderFakeCursor, stripTerminalSequences, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
+import { fitTo, painter, safeText, W, wrap } from "../theme/paint.ts";
 import { Sheet } from "./sheet.ts";
 import { chipRow } from "./chip.ts";
 import { modalBox, modalViewport, viewportKey, viewportState, scrollViewport } from "./modal-frame.ts";
@@ -17,21 +17,37 @@ export function fieldKey(input: Editor, data: string): "up" | "down" | undefined
 	const after = input.getCursor();
 	if (!completing && before.line === after.line && before.col === after.col && text === input.getText()) return dir;
 }
-/** Fields grow with wrapped text, then use the native editor's cursor-following viewport. */
-export function inputField(theme: Pick<Theme, "fg">, input: Editor, width: number, focused: boolean, placeholder = "", maxRows = Infinity): string[] {
-	width = Math.max(1, width); input.focused = focused;
-	const edge = (text: string) => theme.fg(focused ? "accent" : "borderMuted", text), rule = edge("─".repeat(width));
-	input.borderColor = edge;
-	const text = input.getExpandedText(), lines = focused ? input.render(width) : [rule, ...wrap(theme.fg(text ? "text" : "dim", safeText(text || placeholder)), width), rule];
-	if (focused && !text && placeholder && lines.length >= 3) {
-		// Keep Pi's actual cursor cell/marker, not a second fake cursor in the tip.
-		lines[1] = sliceByColumn(lines[1], 0, 1, true) + theme.fg("dim", truncateToWidth(safeText(placeholder), width - 1, "…"));
+const FAKE_CURSOR = /\x1b_pi:\/?fc\x07/g;
+const hiddenRows = (border: string | undefined) => { const shown = stripTerminalSequences(border ?? ""); return Number(/[↑↓] (\d+) more/.exec(shown)?.[1] ?? (/[↑↓]/.test(shown) ? 1 : 0)); };
+/** A one-line field is `[ text ]`; a boxed field is a rounded box. Both sit on the control fill and turn amber while focused.
+ * MINROWS/MAXROWS bound a box's text rows; it grows with wrapped text in between, then follows the cursor. CURSOR (default: FOCUSED)
+ * says whether the field is taking typed text; a field can look focused while its keys still move between controls. */
+export type FieldOptions = { box?: boolean; minRows?: number; maxRows?: number; cursor?: boolean };
+/** The rulebook's text field. Pi's editor still owns typing, the cursor, wrapping and multi-line keys; this only frames its
+ * rows. The tip stays dim and italic while the field is empty, even in focus, where the cursor waits just before it. */
+export function inputField(theme: Theme, input: Editor, width: number, focused: boolean, tip = "", opts: FieldOptions = {}): string[] {
+	const p = painter(theme, true), box = !!opts.box, textW = Math.max(1, width - 4), caret = opts.cursor ?? focused;
+	width = textW + 4; input.focused = caret; input.borderColor = (text) => text;
+	// Always lay out at the shown width, so the editor's own cursor movement wraps the way the field does.
+	const rendered = input.render(textW), text = input.getExpandedText();
+	const lines = rendered.slice(1, rendered.length - 1), cursor = Math.max(0, lines.findIndex((line) => line.includes("\x1b_pi:fc\x07")));
+	const ink = (line: string) => p.fg("controlText", caret ? line : line.replace(FAKE_CURSOR, ""));
+	const tips = tip ? wrap(safeText(tip), textW) : [""], tipRows = (rows: number) => tips.slice(0, rows).map((line) => line && p.italic(p.fg("dim", line)));
+	// Before anything is typed, the cursor waits in the padding cell so the tip keeps its place.
+	const lead = (first: boolean) => first && caret && !text ? `${CURSOR_MARKER}${renderFakeCursor(" ")}` : " ";
+	if (!box) {
+		const row = text ? caret ? ink(lines[cursor] ?? "") : p.fg("controlText", truncateToWidth(safeText(text).replace(/\s+/g, " "), textW, "…")) : tipRows(1)[0] ?? "";
+		const edge = (mark: string) => focused ? p.bold(p.fg("controlFocus", mark)) : p.fg("controlBorder", mark);
+		return [`${edge("[")}${p.controlFill(`${lead(true)}${fitTo(row, textW)} `, width - 2)}${edge("]")}`];
 	}
-	if (lines.length <= maxRows) return lines;
-	const rows = Math.max(1, maxRows - 2), cursor = lines.findIndex((line) => line.includes(CURSOR_MARKER));
-	const top = Math.max(1, Math.min(cursor - rows + 1, lines.length - 1 - rows));
-	return [top > 1 ? edge(`↑${"─".repeat(width - 1)}`) : lines[0], ...lines.slice(top, top + rows),
-		top + rows < lines.length - 1 ? edge(`↓${"─".repeat(width - 1)}`) : lines.at(-1)!];
+	const min = Math.max(1, opts.minRows ?? 1), max = Math.max(min, opts.maxRows ?? Infinity);
+	const content = text ? lines.map(ink) : tipRows(Math.min(max, tips.length));
+	const rows = Math.max(min, Math.min(max, content.length)), top = text ? Math.max(0, Math.min(cursor - rows + 1, content.length - rows)) : 0;
+	const above = hiddenRows(rendered[0]) + top, below = hiddenRows(rendered.at(-1)) + Math.max(0, content.length - top - rows);
+	const edge = (mark: string) => p.fg(focused ? "controlFocus" : "controlBorder", mark), fill = (line: string) => p.controlFill(line, width);
+	const rule = (corners: string, arrow: string, hidden: number) => fill(edge(`${corners[0]}${hidden ? `${arrow}${"─".repeat(width - 3)}` : "─".repeat(width - 2)}${corners[1]}`));
+	const body = Array.from({ length: rows }, (_, i) => fill(`${edge("│")}${lead(i === 0)}${fitTo(content[top + i] ?? "", textW)} ${edge("│")}`));
+	return [rule("╭╮", "↑", above), ...body, rule("╰╯", "↓", below)];
 }
 
 /** Native custom dialogs own their keys and lifetime; initial text stays in the local TUI editor. */
@@ -73,11 +89,11 @@ export function textDialog(ctx: ExtensionContext, label: string, signal: AbortSi
 				const p = painter(theme, true), inner = Math.max(1, width - 4), body = new Sheet();
 				const prompt = safeText(label), showPrompt = label !== title || W(prompt) + 2 > inner;
 				if (help) for (const [key, description] of [["tab", "Next field or action"], ["enter", "Submit or choose"], ["Shift+Enter", "Add a line"], ["esc", "Cancel"], ["k", "Keys, while an action is focused"]]) body.add(wrap(` ${p.fg("key", key)}  ${description}`, inner));
-				else body.add([...(showPrompt ? [...wrap(p.bold(p.fg("text", prompt)), inner), ""] : []), ...inputField(theme, editor, inner, focused && control < 0)].map((line) => ` ${line}`));
+				else body.add([...(showPrompt ? [...wrap(p.bold(p.fg("text", prompt)), inner), ""] : []), ...inputField(theme, editor, inner, focused && control < 0, "", { box: true })].map((line) => ` ${line}`));
 				body.fixed = new Sheet();
 				const labels = help ? ["Back"] : ["Submit", "Cancel"], buttons = chipRow(p, labels.map((label, i) => ({ label, focused: help || control === i })), inner);
 				body.fixed.add(buttons.lines); buttons.places.forEach((r, i) => body.fixed!.place(help ? "text:back" : i ? "text:cancel" : "text:submit", r.y, r.x, r.w, r.h));
-				const shown = modalViewport(p, modalBox(p, body, width, { title: ` ${safeText(help ? "Keys" : title)} `, right: ` ${p.fg("dim", "k keys · esc cancels")} ` }), width,
+				const shown = modalViewport(p, modalBox(p, body, width, { title: safeText(help ? "Keys" : title), right: ` ${p.fg("dim", "k keys · esc cancels")} ` }), width,
 					Math.min(maxHeight?.() ?? Infinity, Math.floor(tui.terminal.rows * .8)), view, { caret: reveal, bar, redraw: () => tui.requestRender() });
 				rects = shown.rects; reveal = false; return shown.lines;
 			},

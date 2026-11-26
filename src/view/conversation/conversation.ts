@@ -22,19 +22,18 @@ export const speakerColors = (c: Ctx, item: Said) => {
 	if (item.who === "Model") return palette.model;
 	return item.severity === "error" ? palette.failure : palette.warning;
 };
-/** Keep the speaker header distinct, with only a subdued tint beneath it. */
+/** A message fills the lane: a stronger title strip, a quiet body tint, one column of padding each side and a padding row. */
 function messageBlock(c: Ctx, item: Said, lines: string[], width: number): string[] {
-	const { p } = c, colors = speakerColors(c, item), inner = Math.max(1, width - 2);
+	const { p } = c, colors = speakerColors(c, item), inner = Math.max(1, width - 1);
 	const compact = c.s.place === "work" || c.s.place === "learn";
 	if (compact && lines[1] === "") lines = [lines[0], ...lines.slice(2)];
 	// Give every message bottom padding, reusing Markdown's trailing blank row when present.
 	if (stripTerminalSequences(lines.at(-1) ?? "").trim()) lines = [...lines, ""];
 	return lines.map((line, index) => {
 		const background = index === 0 ? colors.bg : colors.body;
-		const edge = p.active ? c.t.style("▐", { fg: background }) : p.fg("dim", "│");
 		const text = fitTo(p.active ? line : stripTerminalSequences(line), inner);
 		const content = index === 0 ? c.t.style(text, { fg: colors.fg }) : p.fg("text", text);
-		return ` ${edge}${p.active ? p.surface(content, inner, background) : p.fg("dim", text)}`;
+		return p.active ? p.surface(content, width, background) : p.fg("dim", text);
 	});
 }
 export function talkLines(c: Ctx, item: Said, w: number): string[] {
@@ -112,16 +111,15 @@ function changeLines(c: Ctx, item: Said, w: number): string[] {
 	}
 	return lines.length ? lines : [`   ${c.p.fg("dim", "Waiting for file change details…")}`];
 }
+/** A tool step is a quiet one-line note: its glyph in the state's colour, the step in muted text, and a dim fold arrow. */
 function activityLine(c: Ctx, item: Said, w: number): string {
-	const colors = paletteFor(c.t), running = item.toolState === "running";
-	const bg = item.toolState === "error" ? colors.failure.body : running ? colors.button : colors.card;
-	const fg = item.toolState === "error" ? colors.failure.edge : item.toolState === "cancelled" ? colors.warning.edge : running ? colors.focusBorder : colors.you.fg;
+	const { p } = c, running = item.toolState === "running";
+	const tone = item.toolState === "error" ? "error" : item.toolState === "cancelled" ? "warning" : running ? "workTeal" : "success";
 	const icon = running ? SPIN[c.s.frame % 10] : item.toolState === "error" ? "✗" : item.toolState === "cancelled" ? "–" : "✓";
 	const detail = item.progress && !["read", "edit", "write", "pair_card"].includes(item.toolName ?? "") ? ` · ${item.progress}` : "";
 	const label = safeText(`${item.text}${item.toolState === "cancelled" ? " · stopped" : detail}`).replace(/\s+/g, " ");
-	const arrow = c.s.open.has(`talk:${item.id}`) ? "▾" : "▸";
-	const line = ` ${c.t.style(icon, { fg })} ${arrow} ${c.p.fg("text", label)}`;
-	return ` ${c.p.surface(fitTo(line, w - 1), w - 1, bg)}`;
+	const arrow = c.s.open.has(`talk:${item.id}`) ? "▾" : "▸", room = Math.max(1, w - 4);
+	return `${p.bold(p.fg(tone, icon))} ${p.fg("muted", fitTo(label, room))} ${p.fg("dim", arrow)}`;
 }
 /** The stop an empty conversation's message cursor rests on: it is not a message, so it never counts as something said. */
 export const EMPTY = "talk:empty";
@@ -174,13 +172,12 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 			add(`card-call:${item.id}`, [title, ...group.cards.flatMap((card) => [card.id, card.done, card.name, cardAt(card.pinned)])], () => {
 				const tone = groupTone(c, group), grey = paletteFor(c.t).card;
 				const label = ` ${p.bold(c.t.style(title, { fg: tone.edge }))} ${p.fg("dim", "⏎ opens")}`;
-				const edge = p.active ? c.t.style("▐", { fg: grey }) : p.fg("borderMuted", "│");
 				const rows = group.cards.slice(0, 4).map((card) => ` ${card.done ? p.fg("success", "✓") : p.fg("warning", "•")} ${p.fg("text", `${card.name} · ${cardAt(card.pinned)}`)}`);
-				const lines = ["", label, ...rows, ...(group.cards.length > 4 ? [p.fg("muted", ` … ${group.cards.length - 4} more`)] : []), ""].map((line) => {
-					const text = fitTo(line, w - 2);
-					return ` ${edge}${p.active ? p.surface(text, w - 2, grey) : text}`;
+				const lines = [label, ...rows, ...(group.cards.length > 4 ? [p.fg("muted", ` … ${group.cards.length - 4} more`)] : []), ""].map((line) => {
+					const text = fitTo(line, w - 1);
+					return p.active ? p.surface(text, w, grey) : text;
 				});
-				const copy = copyLines(lines, w); copy[1] = title;
+				const copy = copyLines(lines, w); copy[0] = title;
 				return { lines, copy };
 			}, () => nav.cards(group.id));
 			continue;
@@ -198,7 +195,7 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 			add(id, version, () => {
 				const lines = [activityLine(c, item, w), ...(open ? changeLines(c, item, w) : [])], copy = copyLines(lines, w);
 				// Keep the filename, not the status/fold controls, at its painted column.
-				copy[0] = "   " + sliceByColumn(stripTerminalSequences(lines[0]), 6, Math.max(0, w - 6)).trimEnd();
+				copy[0] = " " + sliceByColumn(stripTerminalSequences(lines[0]), 2, Math.max(0, w - 2)).replace(/\s*[▸▾]\s*$/, "").trimEnd();
 				return { lines, copy };
 			}, toggle, toggle);
 		}

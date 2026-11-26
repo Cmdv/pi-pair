@@ -105,11 +105,11 @@ test("saved unused Plan overview opens its own file and closes, reopens and dele
 	assert.match(h.text(), new RegExp(`${plan.id}\\.md`));
 	assert.match(h.text(), /Saved passive Plan/); h.key(KEY.esc);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(h.state.editorText, "Unsent Work draft");
-	h.key("m"); assert.match(h.text(), /▏ Finish\s+Delete…\s+Cancel/); h.key(KEY.enter); await h.turn();
+	h.key("m"); assert.match(h.text(), /▏Finish\s+Delete…\s+Cancel/); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[plan.id].closed, true); assert.match(h.text(), /Preview/); assert.match(h.text(), /Plan finished/);
 	assert.match(h.nativeDock(), /Send to Pi \(finished Plan\)/);
 	assert.doesNotMatch(h.text(), /Pair can add and reword tasks/);
-	h.key("m"); await h.pick("▏ Reopen"); assert.equal(h.snapshot().plans[plan.id].closed, false);
+	h.key("m"); await h.pick("▏Reopen"); assert.equal(h.snapshot().plans[plan.id].closed, false);
 	h.key("m"); await h.pick("Delete…"); assert.match(h.text(), /Delete Saved passive Plan/);
 	h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[plan.id], undefined);
@@ -144,7 +144,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	h.key("m"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(h.text(), /Plan finished/);
 	assert.match(rightChat(h), /Plan in use/); assert.match(h.nativeDock(), /Send to Pi \(finished Plan\)/);
-	h.key("m"); await h.pick("▏ Reopen"); assert.equal(h.snapshot().plans[h.planId].closed, false);
+	h.key("m"); await h.pick("▏Reopen"); assert.equal(h.snapshot().plans[h.planId].closed, false);
 	const sending = h.session.prompt("Discuss the linked Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit used-Plan session choice");
 	assert.match(h.text(), /Start Flow here/); assert.match(h.text(), /leaves Delivery A saved/);
@@ -171,7 +171,7 @@ test("Plan Manage shares lifecycle controls, preserves linked Works and refuses 
 	assert.doesNotMatch(impact, /canonical|open · active|captured|Tasks needing|Close Plan/);
 	h.key(KEY.enter); await h.turn();
 	assert.equal(h.plan().closed, true); assert.deepEqual(h.record(), original); assert.equal(owner(h), h.workId);
-	h.key("m"); await h.pick("▏ Reopen");
+	h.key("m"); await h.pick("▏Reopen");
 	assert.equal(!!h.plan().closed, false); assert.deepEqual(h.record(), original); assert.equal(h.session, session); assert.equal(h.state.contracts.length, contracts);
 	h.key("m"); await h.pick("Delete…");
 	const denied = dialogText();

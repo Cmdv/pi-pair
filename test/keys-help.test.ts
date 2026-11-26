@@ -91,7 +91,7 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	c.shell.conversation.toolStart({ type: "tool_execution_start", toolCallId: "failure", toolName: "read", args: { path: "missing.txt" } }, { subject: h.workId, key: "work", place: "work", label: "First" }, scope);
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	const normal = verify((draw(), s.navRects), "user Work with code and a failure");
-	assert.equal(normal.get("v"), "Verify code", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Complete task"); assert.equal(normal.get("a"), "Activity details");
+	assert.equal(normal.get("v"), "Verify code", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Complete task"); assert.equal(normal.get("d"), "Details");
 	const card = Object.values(h.work().cards)[0]; s.workCards = { group: String(card.group), card: card.id };
 	for (const width of [120, 80]) { draw(width); const keys = verify(s.navRects, `Work card ${width}`); assert.equal(keys.get("c"), "Check my changes"); assert.equal(keys.get("d"), "Done writing"); }
 	s.workCards = undefined;
@@ -101,7 +101,7 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	draw(); assert.equal(verify(s.navRects, "finished Work").get("c"), "Continue Work"); assert.deepEqual(h.errors, []);
 });
 
-test("failed learning setup keeps Continue setup and Tasks available with distinct keys", async (t) => {
+test("failed learning setup keeps Continue setup and its failure details on distinct keys", async (t) => {
 	const h = await harness(t);
 	await h.edit((storage) => { const work = h.record(); return storage.updateWork({ workId: h.workId, revision: work.revision }, { profile: { ...work.profile, learning: { ...work.profile.learning, enabled: true } } }); });
 	const { c, s, draw } = context(t, h), scope = { subject: h.workId, workId: h.workId, planId: h.planId, contextId: h.record().selectedContextId, task: "1", route: true as const };
@@ -110,7 +110,7 @@ test("failed learning setup keeps Continue setup and Tasks available with distin
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "setup-failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	for (const width of [120, 80]) {
 		draw(width); const keys = verify(s.navRects, `failed setup ${width}`);
-		assert.equal(keys.get("c"), "Continue setup"); assert.equal(keys.get("t"), "Tasks"); assert.equal(keys.get("d"), "Display Plan");
+		assert.equal(keys.get("c"), "Continue setup"); assert.equal(keys.get("d"), "Details"); assert.equal(keys.get("t"), undefined);
 	}
 });
 

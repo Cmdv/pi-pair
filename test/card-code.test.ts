@@ -79,10 +79,10 @@ test("a queued question about a card keeps its task when the user browses elsewh
 	try {
 		await block.entered; openCards(h);
 		assert.match(h.text(), /Task one[\s\S]*Saved code/);
-		h.click("Back"); assert.doesNotMatch(h.text(), /Saved code/, "leaving a card while busy never aborts Pi");
+		h.key(KEY.esc); assert.doesNotMatch(h.text(), /Saved code/, "leaving a card while busy never aborts Pi");
 		assert.match(h.text(), /Tasks/);
 		openCards(h); await h.session.prompt("Reply to the original", { streamingBehavior: "steer" });
-		h.click("Back"); h.click("Back"); h.key("p"); h.click("2  Second");
+		h.key(KEY.esc); h.key(KEY.esc); h.key("p"); h.click("2  Second");
 	} finally { block.release(); await running; await h.turn(); }
 	assert.equal(h.result("reply").isError, false); assert.equal(h.work().cards[note.id].task, "1");
 	assert.equal(h.work().selection, "1", "a canonical Plan task preview never selects a different Work context");

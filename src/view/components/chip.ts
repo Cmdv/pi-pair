@@ -2,20 +2,25 @@
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { fitTo, safeText, W, wrap, type Paint } from "../theme/paint.ts";
 
-export type Chip = { label: string; focused?: boolean; selected?: boolean; selection?: "check"; disabled?: boolean; danger?: boolean; keyAt?: number; prefixKey?: string };
+export type Chip = { label: string; focused?: boolean; selected?: boolean; disabled?: boolean; danger?: boolean; keyAt?: number; prefixKey?: string };
+/** The rulebook's filled chip: a focus cell (an amber ▏ while focused), the label and one more cell of fill.
+ * Unfocused labels use the quieter button text; focus adds the lighter fill and bold control text. Chosen is the blue
+ * fill with blue bold text, unavailable keeps the fill with dim text and no key, and destructive text is red.
+ * Setting `selected` (true or false) adds the ●/○ choice mark. A wrapped label hangs under its first line's text. */
 export function filledChip(p: Paint, item: Chip, maxWidth: number, maxLines = 1): string[] {
-	const focused = p.active && !!item.focused && !item.disabled, selected = item.selected === true;
-	const tone = item.disabled ? "dim" : item.danger ? "danger" : selected ? "selection" : "controlText";
+	const focused = p.active && !!item.focused && !item.disabled, selected = item.selected === true, chosen = selected && !item.disabled;
+	const tone = item.disabled ? "dim" : item.danger ? "danger" : selected ? "selection" : focused ? "controlText" : "buttonText";
+	const ink = (text: string) => text ? p.fg(tone, focused || chosen ? p.bold(text) : text) : "";
 	const label = safeText(item.label).replace(/\s+/g, " "), at = item.disabled ? undefined : item.keyAt;
 	const key = (text: string) => p.bold(p.fg("key", text));
-	const word = at !== undefined && at >= 0 && at < label.length && p.active ? p.fg(tone, label.slice(0, at)) + key(label[at]) + p.fg(tone, label.slice(at + 1)) : p.fg(tone, label);
-	const prefix = (item.selected !== undefined ? p.fg(tone, item.selection === "check" ? selected ? "✓ " : "  " : selected ? "● " : "○ ") : "") + (item.prefixKey && !item.disabled ? `${key(item.prefixKey)} ` : "");
-	const content = prefix + word;
-	const width = Math.max(1, Math.min(maxWidth, W(content) + 3)), room = Math.max(1, width - 3);
-	const lines = maxLines > 1 ? wrap(content, room) : [content];
-	return lines.slice(0, maxLines).map((line, i) => {
-		const text = truncateToWidth(i === maxLines - 1 && lines.length > maxLines ? lines.slice(i).join(" ") : line, room, "…");
-		return p.chipFill(`${focused && !i ? p.fg("controlFocus", "▏") : " "} ${fitTo(focused ? p.bold(text) : text, room)} `, width, focused, selected && !item.disabled);
+	const word = at !== undefined && at >= 0 && at < label.length && p.active ? ink(label.slice(0, at)) + key(label[at]) + ink(label.slice(at + 1)) : ink(label);
+	const prefix = (item.selected !== undefined ? ink(selected ? "● " : "○ ") : "") + (item.prefixKey && !item.disabled ? `${key(item.prefixKey)} ` : "");
+	const width = Math.max(1, Math.min(maxWidth, W(prefix) + W(word) + 2)), room = Math.max(1, width - 2), hang = W(prefix) < room / 2 ? W(prefix) : 0;
+	const parts = maxLines > 1 && W(prefix) + W(word) > room ? wrap(word, Math.max(1, room - W(prefix))) : [word];
+	const lines = parts.length > maxLines ? [...parts.slice(0, maxLines - 1), parts.slice(maxLines - 1).join(" ")] : parts;
+	return lines.map((line, i) => {
+		const text = truncateToWidth(`${i ? " ".repeat(hang) : prefix}${line}`, room, "…");
+		return p.chipFill(`${focused && !i ? p.bold(p.fg("controlFocus", "▏")) : " "}${fitTo(text, room)} `, width, focused, chosen);
 	});
 }
 /** Wrap the button row as a unit and return its actual cell bounds for navigation and mouse hit tests. */

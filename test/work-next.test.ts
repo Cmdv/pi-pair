@@ -32,7 +32,7 @@ test("Start learning sends exactly one guide request for the selected task", asy
 });
 test("tasks needing Plan acceptance are not complete and cannot start delivery", async (t) => {
 	const h = await harness(t, { overview: true }); await savePlan(h, (p) => writeTask(writeTask(p, "1", { text: "Changed first." }), "2", { text: "Changed second." }));
-	h.key("g"); assert.match(h.text(), /0 of 2 tasks/); h.key(KEY.esc); h.click("1  First");
+	assert.doesNotMatch(h.text(), /\bDone\b/, "no task is complete"); h.click("1  First");
 	assert.match(h.text().replace(/\s+/g, " "), /Accept its outline and brief/); assert.doesNotMatch(h.text(), /All tasks are complete|Start task/);
 });
 test("build task browsing is passive and Start task sends one request", async (t) => {

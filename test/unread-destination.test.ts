@@ -84,7 +84,7 @@ test("another Work cannot consume the owner's unread reply; the chosen task conv
 	// Ask dispatches an action home without IDs, unlike typed input. The reply must still be clearable.
 	await p.pick("1  First"); const askGate = p.block("release", [{ type: "text", text: "PLAN_TASK_ACTION_REPLY" }]); p.state.script = [askGate.step];
 	const taskReply = p.session.prompt("Explain this task"); await askGate.entered;
-	p.click("Back"); p.key("h"); askGate.release(); await taskReply; await p.turn(); assert.ok(planNotice(false));
+	p.key(KEY.esc); p.key("h"); askGate.release(); await taskReply; await p.turn(); assert.ok(planNotice(false));
 	p.key("p"); assert.match(p.text(), /PLAN_TASK_ACTION_REPLY/, "the remembered selected task is included in the right Plan chat"); assert.equal(planNotice(true), false);
 	assert.deepEqual(p.errors, []);
 });

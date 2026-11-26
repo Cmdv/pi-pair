@@ -21,7 +21,7 @@ for (const driver of ["model", "user"] as const) test(`${driver} footer uses the
 test("linked Plan browsing is passive and cancelling its first interaction sends no request", async (t) => {
 	const h = await harness(t), before = structuredClone(h.plan()), history = h.work().history;
 	const conversation = h.session.sessionFile;
-	h.click("Display Plan"); assert.match(h.text(), /Flow  Plan/); assert.match(h.text(), /Back/);
+	h.key("p"); assert.match(h.text(), /Flow  Plan/); assert.match(h.text(), /Manage Plan/);
 	assert.equal(h.session.sessionFile, conversation); assert.match(h.text(), /New task/); assert.match(h.text(), /Send to Plan/);
 	h.click(`1  ${before.tasks[0].name}`); assert.match(h.text(), /Show answers/);
 	assert.doesNotMatch(h.text(), /Send to Task|Approve task|Answer questions/);
@@ -38,7 +38,7 @@ test("model handback keeps acceptance available after a blocker but not during e
 	h.state.script = [[call("read", "read", { path: "a.txt" })], gate.step, [call("ready", "pair_report", { status: "implemented", summary: "Finished the change.", checks: "No checks needed", commitMessage: "feat: finish the change", changes: [{ path: "a.txt", why: "The requested change" }] })]];
 	const running = h.session.prompt("Make a change");
 	try {
-		await gate.entered; assert.match(h.text(), /1  First/); assert.match(h.text(), /Display Plan/);
+		await gate.entered; assert.match(h.text(), /1 First/); assert.match(h.text(), /Manage Work/); assert.doesNotMatch(h.text(), /Complete task/);
 		const requests = h.state.contracts.length; h.key("c"); h.key("n");
 		assert.ok(!h.record().completedTasks?.includes("1")); assert.equal(h.state.contracts.length, requests, "busy shortcuts cannot complete or continue the task");
 	}
@@ -169,11 +169,11 @@ test("two Works complete independently; revised Plan definitions do not undo com
 	await h.say("Deliver task one", [call("local-ready", "pair_report", { status: "implemented", summary: "Ready", checks: "Fixture", commitMessage: "fix: local delivery" })]);
 	await h.pick("Complete task", true);
 	assert.deepEqual(h.record().completedTasks, ["1"]); assert.deepEqual(h.plan(), plan); assert.deepEqual(h.snapshot().works[sibling.id], other);
-	h.key("g"); assert.match(h.text(), /1 of 2 tasks/); h.key(KEY.esc); assert.match(h.draw().map((line) => stripTerminalSequences(line).split("┆")[0]).join("\n"), /First\s+Done/);
+	assert.match(h.draw().map((line) => stripTerminalSequences(line).split("┆")[0]).join("\n"), /First\s+Done/);
 	await h.edit((s) => s.editPlan({ planId: h.planId, revision: h.plan().revision }, { tasks: h.plan().tasks.map((task) => task.id === "1" ? { ...task, text: "Revised definition" } : task) }));
 	assert.deepEqual(h.record().completedTasks, ["1"]); assert.match(h.draw().map((line) => stripTerminalSequences(line).split("┆")[0]).join("\n"), /First\s+Done/);
 	await h.command(`/pair:start --session ${JSON.stringify({ id: sibling.id })}`); h.key("w");
-	h.key("g"); assert.match(h.text(), /0 of 2 tasks/); h.key(KEY.esc); await h.pick("1  First"); assert.match(h.text(180), /Accept its outline and brief/);
+	assert.doesNotMatch(h.draw().map((line) => stripTerminalSequences(line).split("┆")[0]).join("\n"), /Done/, "the sibling's own tasks stay open"); await h.pick("1  First"); assert.match(h.text(180), /Accept its outline and brief/);
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key("w"); await h.pick("1  First");
 	await h.edit((s) => s.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true)); const closed = structuredClone(h.plan());
 	assert.match(h.text(), /Continue task/); await h.pick("Continue task", true);

@@ -23,7 +23,7 @@ test("the native prompt owns focus and destination cues, not the Pair footer", a
 			assert.ok(!h.draw(width).join("\n").includes(cue), "Pair does not duplicate prompt hints");
 		}
 	}
-	h.key("h"); h.key("f"); assert.match(h.text(), /Filter/); assert.match(h.text(), /New plan.*Start work.*Leave Pair/);
+	h.key("h"); h.key("f"); assert.match(h.text(), /Filter/); assert.match(h.text(), /New plan.*Start work/);
 	h.key(KEY.esc); h.key("k"); assert.match(h.text(), /Everywhere/);
 	assert.deepEqual(h.errors, []);
 });
@@ -61,9 +61,9 @@ test("Pi's π key takes priority on the page; Manage has a primary-first row and
 	const h = await harness(t, { place: "plan" });
 	h.key("π"); assert.match(h.text(), /\[π\]/); assert.notEqual(h.plan().closed, true);
 	h.key("p"); h.key("\x1bp"); assert.match(h.text(), /\[π\]/, "Alt+P, and ⌥P where it is Alt, opens the π tab too");
-	h.key("p"); h.key("m"); assert.match(h.text(), /▏ Leave\s+Finish\s+Delete…\s+Cancel/); assert.match(h.text(), /k keys · esc cancels/);
-	h.key("e"); h.key("d"); assert.match(h.text(), /▏ Leave/); assert.notEqual(h.plan().closed, true);
-	h.key("k"); assert.match(h.text(), /Move between choices and actions/); h.key(KEY.esc); h.key(KEY.right); assert.match(h.text(), /▏ Finish/); h.key(KEY.enter); await h.turn(); assert.equal(h.plan().closed, true);
+	h.key("p"); h.key("m"); assert.match(h.text(), /▏Leave\s+Finish\s+Delete…\s+Cancel/); assert.match(h.text(), /k keys · esc cancels/);
+	h.key("e"); h.key("d"); assert.match(h.text(), /▏Leave/); assert.notEqual(h.plan().closed, true);
+	h.key("k"); assert.match(h.text(), /Move between choices and actions/); h.key(KEY.esc); h.key(KEY.right); assert.match(h.text(), /▏Finish/); h.key(KEY.enter); await h.turn(); assert.equal(h.plan().closed, true);
 });
 
 test("clicking π from another Work's task keeps the native prompt and breadcrumb independent of the saved preview", async (t) => {
@@ -217,7 +217,7 @@ test("a fresh project's New plan form makes real indexed tasks; filters belong t
 	h.click("1  Real task"); assert.match(h.text(), /Use the actual data/); assert.match(h.text(), /Keep a question/);
 	h.key(KEY.esc); h.key(KEY.esc); h.key("f");
 	for (const ch of "missing") h.key(ch);
-	assert.match(h.text(), /No matches/);
+	assert.match(h.text(), /Nothing matches “missing”/);
 	h.key(KEY.esc); assert.match(h.text(), /New design/);
 	h.key("h"); assert.doesNotMatch(h.text(), /filter: missing/);
 	assert.deepEqual(h.errors, []);
@@ -240,9 +240,10 @@ test("profile options show the current Work, preserve the native draft and never
 	await h.command("/pair:options"); assert.match(h.text(), /This Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults/);
 	const firstScope = h.draw(); h.key(KEY.tab); const nextScope = h.draw(); h.key("\x1b[Z");
 	assert.deepEqual(h.draw(), firstScope); h.key(KEY.right); h.key(KEY.left); assert.deepEqual(h.draw(), firstScope, "closed dropdowns ignore horizontal arrows");
-	h.key(KEY.down); assert.deepEqual(h.draw(), nextScope); assert.match(h.text(), /Learning\s+▌ \[/);
-	h.key(KEY.up); assert.deepEqual(h.draw(), firstScope); h.key(KEY.enter); assert.match(h.text(), /Driving\s+▌ \[ .*▴/);
-	h.key(KEY.up); assert.match(h.text(), /▏ ○ You drive/); h.key(KEY.esc); assert.deepEqual(h.draw(), firstScope); h.key(KEY.esc);
+	h.key(KEY.down); assert.deepEqual(h.draw(), nextScope); assert.match(h.text(), /▌Learning\s+\[/);
+	h.key(KEY.up); assert.deepEqual(h.draw(), firstScope); h.key(KEY.enter); assert.match(h.text(), /▌Driving\s+\[ .*▾ \]/);
+	const highlight = backgroundAnsi(paletteFor(h.theme).control.text, h.theme.getColorMode());
+	h.key(KEY.up); assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("○ You drive") && line.includes(highlight)), "Up highlights an option without choosing it"); h.key(KEY.esc); assert.deepEqual(h.draw(), firstScope); h.key(KEY.esc);
 	assert.equal(h.state.editorText, "keep these words"); assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
 	await h.command("/pair:options"); h.key("2"); h.key(KEY.enter); await h.pick("Tests first (TDD)");
 	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by Tests first/);
@@ -347,14 +348,14 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	for (let i = 0; i < 3; i++) { const n = inspect.mock.callCount(); h.pair!.render(130); assert.equal(inspect.mock.callCount() - n, 1, "one fresh workspace read per render, not one per guard"); }
 	inspect.mock.restore();
 	h.key("\x1b[6~"); const paged = h.text(); assert.notEqual(paged, page);
-	h.mouse({ type: "wheel", x: 110, y: 7, wheelDelta: 4 }); const scrolled = h.text();
+	h.mouse({ type: "wheel", x: 110, y: 9, wheelDelta: 4 }); const scrolled = h.text();
 	assert.notEqual(scrolled, paged); assert.equal(h.text(), scrolled, "repainting retains the selected comparison's scroll");
 	h.key("\x1b[F"); assert.match(h.text(), /AFTER 2499/);
 	assert.doesNotMatch(h.text(), /Notes and guidance on your code/, "an empty Cards section reserves no rows beside the local reader");
 	h.key("n"); assert.match(h.text(), /▌ ✓ a.txt/); assert.doesNotMatch(h.text(), /AFTER 2499/, "Mark reviewed closes without a second keypress");
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.some(([method]) => method === "diff_close"), false);
 	h.key("k"); assert.match(h.text(), /Here/);
-	h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /\bHere\b/); assert.match(h.text(), /▏ Close/, "Close stays pinned while paging");
+	h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /\bHere\b/); assert.match(h.text(), /▏Close/, "Close stays pinned while paging");
 	h.key("\x1b[5~"); assert.match(h.text(), /\bHere\b/);
 	assert.deepEqual(h.errors, []);
 });

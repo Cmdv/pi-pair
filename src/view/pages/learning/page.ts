@@ -11,7 +11,7 @@ import { safeText, wrap } from "../../theme/paint.ts";
 import { cardBody, cardColumn, cardName, lessonOf, stepList } from "./cards.ts";
 import { taskView, type Actions, type Content, type Mode, type Step } from "../../components/task-layout.ts";
 import { canStartElsewhere, learningControls, manage } from "../work/page.ts";
-import { ownsView, showsItem, subjectOf, hasTaskWorkflow, type Ctx, type Nav } from "../../shell/state.ts";
+import { ownsView, showsItem, subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
 export function learnPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) throw new Error("Choose a Work on Home first.");
 	if (!ownsView(c)) c = presentWork(c);
@@ -156,12 +156,12 @@ export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 	// the task's Steps page keeps Work mode, where the model implements.
 	const edit = lesson?.card?.at;
 	const labels = mode === "learn"
-		? inside ? [...(before ? ["Previous card"] : []), "Next card", "Edit file", "Back to steps"] : [...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"]
-		: [...(learning ? ["Learning"] : []), ...(hasTaskWorkflow(c) ? ["Choose task"] : []), ...(entry.onPlan ? ["View plan"] : []), ...learningControls(c), "Manage Work", "Back"];
+		? inside ? [...(before ? ["Previous card"] : []), "Next card", "Edit file"] : [...learningControls(c), "Manage Work"]
+		: [...(learning ? ["Learning"] : []), ...learningControls(c), "Manage Work"];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
 	const disabled = [...(inside && !edit ? ["Edit file"] : []), ...(inside && !after ? ["Next card"] : []), ...(busy ? ["Edit learning"] : [])];
-	return { labels, disabled, ...(inside ? { reserve: ["Next step", ...(lesson!.step!.expectation === "answer" ? ["Choose answer", ...(entry.profile?.driver === "model" ? [WRITE] : [])] : lesson!.step!.expectation === "code" ? ["Check my changes"] : []), "Previous card", "Next card", "Edit file", "Back to steps"] } : {}), keys: { "Edit learning": "e", Back: "b", "Back to steps": "b", "Previous card": "<", "Next card": ">", "Edit file": "enter", "Choose task": "t", "Manage Work": "m" },
-		act: (label) => label === "Back" || label === "Back to steps" ? nav.back() : label === "Previous card" ? nav.lesson(lesson!.step!.id, before!.id) : label === "Next card" ? nav.lesson(lesson!.step!.id, after!.id)
+	return { labels, disabled, ...(inside ? { reserve: ["Next step", ...(lesson!.step!.expectation === "answer" ? ["Choose answer", ...(entry.profile?.driver === "model" ? [WRITE] : [])] : lesson!.step!.expectation === "code" ? ["Check my changes"] : []), "Previous card", "Next card", "Edit file"] } : {}), keys: { "Edit learning": "e", "Previous card": "<", "Next card": ">", "Edit file": "enter", "Manage Work": "m" },
+		act: (label) => label === "Previous card" ? nav.lesson(lesson!.step!.id, before!.id) : label === "Next card" ? nav.lesson(lesson!.step!.id, after!.id)
 			: label === "Edit file" ? void (edit && c.shell.editAt(edit).catch(nav.error))
 			: label === "Learning" ? nav.go("learn") : label === "Manage Work" ? manage(c, nav)
 			: nav.work(label) };

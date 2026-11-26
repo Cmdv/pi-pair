@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { harness, KEY } from "./fixtures/shell.ts";
 
-const open = /Plan chat\s+\]/;
+const open = /Plan chat [─━]+\]/;
 const left = (text: string) => text.split("\n").slice(3).map((row) => row.split("┆")[0]).join("\n");
 test("Plan chat starts open, folds to a named rail and stays folded when returning through Home", async (t) => {
 	const h = await harness(t, { place: "plan" }), before = h.snapshot();
@@ -23,9 +23,9 @@ test("arrows do not unfold chat; an explicit fold key makes the Plan conversatio
 });
 test("the Plan task list folds to numbers and bounded arrows browse without changing the Plan", async (t) => {
 	const h = await harness(t, { place: "plan" }), before = h.snapshot(); h.click("1  First");
-	assert.match(left(h.text()), /1  First/); h.click("2  Second"); assert.match(h.nativeDock(), /Send to Plan · Flow/); assert.match(h.text(), /▌✓ 2\s+Second/);
-	h.key(KEY.up); assert.match(h.text(), /▌✓ 1\s+First/); h.key("["); assert.doesNotMatch(left(h.text()), /1  First/);
-	h.key(KEY.down); assert.match(h.text(), /▌✓ 2/); h.key("["); assert.match(left(h.text()), /1  First/);
+	assert.match(left(h.text()), /1 First/); h.click("2  Second"); assert.match(h.nativeDock(), /Send to Plan · Flow/); assert.match(h.text(), /▌✓ 2\s+Second/);
+	h.key(KEY.up); assert.match(h.text(), /▌✓ 1\s+First/); h.key("["); assert.doesNotMatch(left(h.text()), /1 First/);
+	h.key(KEY.down); assert.match(h.text(), /▌✓ 2/); h.key("["); assert.match(left(h.text()), /1 First/);
 	assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 });
 test("arrows move list to centre to chat without wrapping, and Back remains usable", async (t) => {
@@ -36,5 +36,6 @@ test("arrows move list to centre to chat without wrapping, and Back remains usab
 	h.key(KEY.right); assert.match(h.text(), /▌\s+Talk about task 1/);
 	h.key(KEY.left); assert.match(h.text(), /▌\s+First paragraph/);
 	h.key("]"); h.key(KEY.right); assert.match(h.text(), /▌\s+First paragraph/);
-	h.click("Back"); h.click("Back"); assert.match(h.text().split("\n")[0], /\[Home\]/); assert.deepEqual(h.errors, []);
+	for (let i = 0; i < 3 && !/\[Home\]/.test(h.text().split("\n")[0]); i++) h.key(KEY.esc);
+	assert.match(h.text().split("\n")[0], /\[Home\]/); assert.deepEqual(h.errors, []);
 });

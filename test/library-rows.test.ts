@@ -121,10 +121,10 @@ test("Home dates and responsive tree rows fit without hiding their own identity"
 	for (let width = 1; width <= 180; width++) {
 		const sheet = homeLibrary(c, {} as Nav, all, width);
 		for (const rect of sheet.rects) assert.equal(visibleWidth(sheet.lines[rect.y]), width);
-		if (width >= 72) assert.match(stripTerminalSequences(sheet.lines.join("\n")), /Own Work 界.*Learning.*1\/2 done/);
+		if (width >= 72) assert.match(stripTerminalSequences(sheet.lines.join("\n")), /Own Work 界.*Learning.*█{4}░{4} 1\/2/);
 		if (width >= 100) {
 			const plan = sheet.lines[sheet.rects.find((rect) => rect.id === "Plan")!.y];
-			assert.match(stripTerminalSequences(plan), /all 2 accepted/); assert.doesNotMatch(stripTerminalSequences(plan), /[━─]/, "100% has no progress bar");
+			assert.match(stripTerminalSequences(plan), /all 2 accepted/); assert.doesNotMatch(stripTerminalSequences(plan), /[█░]/, "100% has no progress bar");
 		}
 	}
 });

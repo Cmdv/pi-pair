@@ -25,6 +25,8 @@ initTheme("dark");
 export const call = (id: string, name: string, args: object = {}) => ({ type: "toolCall", id, name, arguments: args });
 export const textOf = (message: any) => typeof message.content === "string" ? message.content : (message.content ?? []).map((part: any) => part.text ?? "").join("\n");
 export const KEY = { up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[C", enter: "\r", tab: "\t", focus: "\x1b[27;2u", toggle: "\x1b[47;7u", esc: "\x1b" };
+/** Pair's header: two bands, the trail, an optional spacing row and (except on Home and π) the item's title. Clicks never target it. */
+export const headerRows = (lines: string[]) => { const trail = (lines[2] ?? "").trim(); return /^Home(\s|$)/.test(trail) || trail.startsWith("Pi chat") ? 3 : (lines[3] ?? "").trim() ? 4 : 5; };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 
@@ -192,7 +194,10 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 		turn: async () => { for (let i = 0; i < 4; i++) { await tick(); await session.waitForIdle(); } },
 		async say(message: string, ...script: Step[]) { state.script = script; await session.prompt(message); await h.turn(); },
 		click(label: string, last = false) {
-			const lines = draw().map(stripTerminalSequences), hits = lines.flatMap((line, y) => y >= 3 && line.includes(label) ? [{ y, x: line.indexOf(label) + Math.max(0, Math.min(2, label.length - 1)) }] : []), at = last ? hits.at(-1) : hits[0];
+			const lines = draw().map(stripTerminalSequences), top = headerRows(lines), find = (text: string) => lines.flatMap((line, y) => y >= top && line.includes(text) ? [{ y, x: line.indexOf(text) + Math.max(0, Math.min(2, text.length - 1)) }] : []);
+			// Task rows read "1 First"; older tests still name them with the previous two-space gap.
+			let hits = find(label); if (!hits.length) hits = find(label.replace(/\b(\d+) {2}(?=\S)/g, "$1 "));
+			const at = last ? hits.at(-1) : hits[0];
 			if (!at) throw new Error(`No visible ${label}:\n${lines.join("\n")}`);
 			comp?.handleMouse?.({ type: "click", button: "left", ...at } as TuiMouseEvent);
 		},
@@ -219,7 +224,7 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 			if (place === "plan") h.click(h.plan().title); else key("w");
 			if (place !== "plan" && !overview) {
 				// Opening is passive. The real explicit request path starts participation later.
-				h.click(`${selection}  ${h.plan().tasks.find((task) => task.id === selection)!.name}`); await h.turn();
+				h.click(`${selection} ${h.plan().tasks.find((task) => task.id === selection)!.name}`); await h.turn();
 			}
 		}
 	}

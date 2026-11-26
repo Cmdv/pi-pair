@@ -11,15 +11,28 @@ Each Work keeps its own name and done-task count; each Plan counts accepted task
 View independently includes Plans, standalone Works, Learning, Build and Finished.
 A Plan sorts by its own latest change or its visible Works; hidden Works never move it.
 The editable filter searches names, goals and task names, retaining a dim Plan when
-only its Work matches. Right enters a Plan's Works and Left returns; Up/Down stay
-within that level. Rows show dates and **Current** independently of keyboard focus.
+only its Work matches. Right enters a Plan's Works and Left returns; Up/Down move
+between Plans and Works, and within a Plan's Works Up above the first returns to
+the Plan while Down below the last moves on to the next item. Rows show dates and
+**[Current]** independently of keyboard focus.
+Filter and View share one row below the trail; each section shows a count and a
+rule, and empty ones are left out. Every heading stays in view: when the list is
+too long each section gets a share of the height (in proportion to its length, at
+least three rows) and scrolls on its own, with ↑ more and ↓ more. Works hang off
+├/└ lines; progress is an 8-cell bar with n/m below 100%, words otherwise. Plans
+say what is left to accept or how their Works stand. The Work Pi has loaded shows
+its live state; other open Works show ● Paused. A dim hint at the trail row's
+right always names Home's keys, and the focused row's details sit above the page
+bar with a blank row either side. With one project there is no Project line.
 Enter browses, m opens Manage, and s starts Work from a selected Plan. Renaming
 never changes an identity; refresh cannot activate a replacement for a deleted row.
-Home's bar has New plan, Start work and Leave Pair. Leaving stops Pair like
-`/pair:stop`, with confirmation only while Pi is working; `/pair:start` returns.
+Home's bar has New plan and Start work. `/pair:stop` leaves Pair, with
+confirmation only while Pi is working; `/pair:start` returns.
 
-Tabs read **Home · Plan · Work · π**, without item names or breadcrumbs. The chosen
-item's name and metadata appear below them. Plan and Work have a red first letter
+Tabs read **Home · Plan · Work · π**, without item names. Below the two Pair bands a
+trail names only the levels that apply (**Home**; **Plan → Task**; **Work → Task →
+Step** or **Cards**), then a spacing row and the chosen item's name with dim
+metadata. Short terminals drop the spacing row first. Plan and Work have a red first letter
 only when they have a destination; otherwise they are dim and explain why nothing
 opened. Opening another Plan does not replace the chosen Work.
 
@@ -41,7 +54,8 @@ its native conversation and unsent draft.
 ## Three-panel pages
 
 A Work has tasks on the left, the selected task in the centre, and a task-dependent
-side panel on the right:
+side panel on the right. A goal-only Build Work has no task list, rail, `[` control
+or focus stop: its conversation is the centre and Back returns Home. Otherwise:
 
 - A build task has its conversation in the centre and **Changes** on the right,
   including guidance cards for either driver. Successful edits appear live.
@@ -89,16 +103,19 @@ completion stay independent. Previously saved answers without submission metadat
 are treated as already submitted.
 
 `[` folds the task/card list to a named rail; `]` folds the side panel to a named
-**Chat** or **Changes** rail. Below 96 columns the task list starts folded. The
-side panel is 30–44 columns and folds when the centre would be under 34 columns.
+**Chat** or **Changes** rail. The open list is 26 columns and starts folded below 96
+columns. The side panel is about 28% of the width (26–38 columns) and folds when the
+centre would be under 34 columns. The focused panel's heading has a heavy rule; the
+selected task row stays filled across the list, including its status, wherever the
+keyboard is.
 Very narrow pages expose Tasks/Cards and chat through bounded readers/choices;
 they never replace the centre with an unlabelled control. Below 38 columns or 12
 rows, the existing small-terminal fallback applies.
 
 There is no overview or idle Next block. Actions live on the wrapping page bar;
-short guidance belongs in the chat. `g` opens **Goal & progress**, showing the goal,
-Plan, Work-local completion, profile and selected task's brief. Taskless Work shows
-only goal and profile. `/pair:start --tasks` opens the separate **Task-list changes**
+short guidance belongs in the chat. The bar holds only the page's own actions;
+Plan (`p`), Options (`o`) and Back (Esc or `b`) are keys, not buttons. The title
+line and the task list show the Work's progress. `/pair:start --tasks` opens the separate **Task-list changes**
 discussion page with chat and the native prompt. Opening it sends nothing; its
 requests discuss progress rather than authorize source implementation. Existing
 explicit Plan addition and definition-edit guards still apply.

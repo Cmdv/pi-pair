@@ -117,9 +117,7 @@ test("all profile preferences, multiline Goal and memory consent survive backtra
 	assert.equal(memory.snapshot().enabled, true); const [work] = Object.values(h.snapshot().works); assert.equal(work.intent, intent);
 	assert.deepEqual(work.profile, { ...defaultProfile(), driver: "user", learning: { enabled: true, approach: "explain" }, help: "examples", pauses: "task", create: "tdd" });
 	assert.deepEqual(work.learningGoals, []); assert.deepEqual(work.evidence, {}); assert.equal(h.state.contracts.length, 1); assert.match(h.state.contracts[0], /Reasoning line 1/);
-	h.key(KEY.esc); h.resize(80); h.key("g"); assert.match(h.text(80), /Goal & progress/);
-	for (let i = 0; i < 30 && !/Reasoning line 24\b/.test(h.text(80)); i++) h.key(KEY.down);
-	assert.match(h.text(80), /Reasoning line 24\b/); h.key(KEY.esc); assert.deepEqual(h.errors, []);
+	assert.deepEqual(h.errors, []);
 });
 
 for (const learning of [false, true]) test(`empty Goal with Learning ${learning ? "on starts read-only clarification" : "off focuses the prompt without a model request"}`, async (t) => {

@@ -98,7 +98,7 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav): Sheet {
 		detail.add(lines);
 		if (!saving(m, m.tab)) detail.place(`opt:${n + i}`, y, 0, w, h, () => { m.input = undefined; return chooseQuestion(s, nav, m, n + i); });
 		if (typed) text(`“${previous.answer}”`);
-		if (i === own && m.input) detail.add(inputField(c.t, m.input, inner, true, "Your answer"));
+		if (i === own && m.input) detail.add(inputField(c.t, m.input, inner, true, "Your answer", { box: true }));
 	});
 	if (saving(m, m.tab)) text("Saving this answer to the Plan…");
 	if (m.saved && !m.reviewOnly && (!m.inline || !unsent.size) && m.answers.every(Boolean) && !m.answers.some((_, i) => saving(m, i)))

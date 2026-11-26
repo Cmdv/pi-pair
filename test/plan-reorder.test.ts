@@ -75,7 +75,7 @@ test("Work follows moved order, warns before deliberate skip-ahead, and never co
 	const before = h.snapshot(), prior = h.plan();
 	await h.edit((storage) => storage.reorderPlan(planToken(storage.inspect()!.plans[h.planId]), ["2", "1"]));
 	assert.deepEqual(ids(h), ["2", "1"]); assert.deepEqual(h.snapshot().works, before.works);
-	const page = h.text(); assert.ok(page.indexOf("2  Second") < page.indexOf("1  First"), page);
+	const page = h.text(); assert.ok(page.indexOf("2 Second") < page.indexOf("1 First"), page);
 	await h.pick("1  First");
 	const calls = h.state.contracts.length; await h.pick("Start task", true);
 	assert.match(h.text(), /Start task 1 out of order/); assert.match(h.text(), /2 · Second/);

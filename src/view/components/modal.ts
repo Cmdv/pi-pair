@@ -14,6 +14,7 @@ import { isListModal, type Ctx, type Modal, type Nav, type State } from "../shel
 import { optionsCard, ruleLabel } from "../pages/settings/options.ts";
 import { chooseSetup, setupCard } from "../pages/work/setup.ts";
 import { fieldKey, inputField } from "./text-input.ts";
+import { formColumn, formRow } from "./form.ts";
 import { reviewCard } from "./review/navigator.ts";
 import { briefCard } from "../pages/plans/brief.ts";
 import { globalKeys, modalKeys, type KeyRow } from "../shell/keys.ts";
@@ -51,7 +52,7 @@ function listCard(c: Ctx, m: Extract<Modal, { kind: "list" | "rules" | "projects
 	s.modalSel = Math.max(0, Math.min(s.modalSel, count - 1));
 	const items = m.kind === "list" ? matching(m.items, m.filter.query) : [], mixed = items.some((item) => item.kind !== items[0]?.kind);
 	const lines = m.kind === "list" ? items.map((item, i) => itemRow(c, item, width - 3, 1, { focused: i === s.modalSel, index: i, showKind: mixed }))
-		: m.kind === "rules" ? matchingRules(m).map((rule, i) => ` ${p.fg(i === s.modalSel ? "focus" : "muted", `${i === s.modalSel ? "▸" : " "} ${safeText(ruleLabel(rule))}`)}`)
+		: m.kind === "rules" ? matchingRules(m).map((rule, i) => ` ${i === s.modalSel ? `${p.fg("controlFocus", "▌")}${p.fg("text", safeText(ruleLabel(rule)))}` : ` ${p.fg("muted", safeText(ruleLabel(rule)))}`}`)
 		: projectChoices(m).map((project, i) => ` ${listRow(c, width - 4, { title: p.bold(p.fg("text", project.id === "all" ? "All projects" : safeText(basename(project.root)))), detail: p.fg("muted", project.id === "all" ? "Plans and work across projects" : safeText(project.root)), right: project.id === "all" ? "" : p.fg(project.id === m.current ? "accent" : "muted", project.id === m.current ? "Current project" : "Other project"), focused: i === s.modalSel, alternate: i % 2 === 1 })}`);
 	const title = ` ${p.bold(p.fg("pageHeading", safeText(m.title)))} ${dialogHint(c)} `, right = ` ${filterText(c, m.filter, Math.max(6, width - W(title) - 8))} `;
 	if (m.kind === "projects") {
@@ -85,9 +86,13 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	const title = ` ${p.bold(p.fg("pageHeading", safeText(m.kind === "form" ? m.purpose === "task" ? "New task" : "New plan" : m.title)))} `;
 	if (m.kind === "ask") return modalBox(p, questionPane(c, m, width - 2, nav), width, { title, right: dialogHint(c) });
 	if (m.kind === "form") {
-		const field = (label: string, i: 0 | 1, tip: string) => { sheet.add([` ${p.bold(p.fg(m.field === i ? "accent" : "muted", label))}`]); const lines = inputField(c.t, i ? m.goal : m.name, tw, m.field === i, tip); sheet.place(`field:${i}`, sheet.lines.length, 1, tw, lines.length); sheet.add([...lines.map((line) => ` ${line}`), ""]); };
+		const labels = ["Name", m.purpose === "task" ? "Description" : "What do you want to work on?"] as const, column = formColumn(tw, labels);
+		const field = (i: 0 | 1, tip: string) => {
+			const fw = Math.max(5, tw + 1 - (column || 1)), lines = inputField(c.t, i ? m.goal : m.name, fw, m.field === i, tip, i ? { box: true, minRows: 4, maxRows: 8 } : {});
+			const at = formRow(c, sheet, labels[i], m.field === i, lines, column); sheet.place(`field:${i}`, at.y, at.x, fw, lines.length); sheet.add([""]);
+		};
 		if (m.context) sheet.add([...wrap(p.fg("muted", safeText(m.context)), tw).map((line) => ` ${line}`), ""]);
-		field("Name", 0, "a short name"); field(m.purpose === "task" ? "Description" : "What do you want to work on?", 1, m.purpose === "task" ? "what this task should do" : "what the plan is for");
+		field(0, "a short name"); field(1, m.purpose === "task" ? "what this task should do" : "what the plan is for");
 		if (m.error) sheet.add(wrap(p.fg("warning", safeText(m.error)), tw));
 		sheet.fixed = dialogRow(c, modalOptions(m), m.field - 2, width - 2);
 	} else if (m.kind === "grade") {

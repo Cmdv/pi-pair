@@ -25,6 +25,7 @@ import { createReviewActions } from "../pages/work/review-actions.ts";
 import type { PageActionHost } from "./action-host.ts";
 import { ENTRY, type PromptRequest, type Shell } from "../../app/session.ts";
 import { painter, safeText } from "../theme/paint.ts";
+import { isLabel, stateMark } from "../components/status.ts";
 import { pageColour } from "../theme/pages.ts";
 import { frame, atPage } from "./frame.ts";
 import { homeOf, pageKey, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
@@ -41,7 +42,7 @@ import { pairTheme } from "../theme/native.ts";
 import { pairPrompt, type PromptDock } from "../../integrations/pi/prompt.ts";
 import { invalidateConversation } from "../conversation/conversation.ts";
 import { activityAnimating, planActivity } from "../conversation/activity.ts";
-import { canStartElsewhere, focusOf, nextUp, openTaskWarning, routeState, workActions, workBusy, workStatus, goalProgress } from "../pages/work/page.ts";
+import { canStartElsewhere, focusOf, nextUp, openTaskWarning, routeState, workActions, workBusy, workStatus } from "../pages/work/page.ts";
 import { cardRange, cardsOf, lessonOf, startCard } from "../pages/learning/cards.ts";
 import { currentStep, journeyFor } from "../../core/learning/lesson.ts";
 import { workspaceColumns } from "../components/workspace-layout.ts";
@@ -70,7 +71,7 @@ class SavedWorkActivationError extends Error {
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
 const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, unread: new Set(), replyHomes: new Map(), legend: [] });
-export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../../permissions/index.ts").Permissions, start: (ctx: ExtensionContext) => Promise<void>, switchProject: (ctx: ExtensionContext, project: GlobalProject, mark: { activity: number; generation: number }) => Promise<void>, activity: () => number, stop: (ctx: ExtensionContext) => Promise<void>) {
+export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../../permissions/index.ts").Permissions, start: (ctx: ExtensionContext) => Promise<void>, switchProject: (ctx: ExtensionContext, project: GlobalProject, mark: { activity: number; generation: number }) => Promise<void>, activity: () => number) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
 	let followed: string | undefined, promptBeforeDialog = false, prompt: ReturnType<typeof pairPrompt> | undefined;
@@ -186,6 +187,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (place === "task" && !s.task) return;
 		if (s.previewProject?.kind !== (PARENT[place] ?? place)) s.previewProject = undefined;
 		keepCard(); close(false); hideScrollbars(s); s.chatFocus = undefined;
+		// Home has no task list: a list focus left from a Work would swallow the tree's first →.
+		if (place === "home") s.listFocus = false;
 		// New chat visits start at the latest message; bookmarks and cards preserve their reading position.
 		const chatLanes = place === "talk" || place === "tasks" ? ["main"] : place === "work" || place === "learn" ? ["main", "side"] : place === "plan" || place === "task" ? ["side"] : [];
 		if (!preserveScroll) for (const lane of chatLanes) { const key = pageScroll(place, lane); delete s.scroll[key]; delete s.scroll[`${key}:end`]; delete s.chatMessage?.[key]; }
@@ -265,8 +268,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const destination = lesson?.step ? `step ${lesson.stepIndex + 1}` : displayed?.kind === "plan" ? displayed.open ? `Plan · ${displayed.title}` : "Pi (finished Plan)"
 			: target.key === "route" ? "Learning setup" : s.place === "tasks" ? "Task list" : at.task ? at.task.name : target.place === "learn" ? "Learning" : target.place === "talk" ? "Pi" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
 		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : `${busy || shell.queue.length ? "Queue" : "Send"} to`;
-		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : workStatus(c());
-		return { label, destination: command ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, hint: s.prompt || !s.modal && !filterOf(s).typing };
+		const state = permissions.count || s.ask || busy ? undefined : workStatus(c()), mark = state && isLabel(state) ? stateMark(state) : undefined;
+		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : mark ? `${mark.glyph} ${mark.word}` : state;
+		return { label, destination: command ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, tone: mark?.tone, hint: s.prompt || !s.modal && !filterOf(s).typing };
 	}
 	/** Typing on a narrow Learning page shows the conversation it was sent to; Show cards goes back. */
 	function sent(target: Home, typed = false) {
@@ -925,7 +929,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	/** Folding never replaces the centre or moves either chat's reading position. */
 	function fold(side: "cards" | "talk", show = false) {
 		const plan = s.place === "plan" || s.place === "task", cards = !!(s.lesson?.step && s.place === "learn" || s.workCards && s.place === "work");
+		// A goal-led Build Work has no list: [ is inert there rather than offering an empty task picker.
+		const listed = plan || cards || hasTaskWorkflow(c());
 		if (side === "cards") {
+			if (!listed) return;
 			if (last.w < 52) {
 				const view = plan ? c() : ownsView(c()) ? c() : presentWork(c());
 				if (cards) return askModal({ kind: "choice", title: "Cards", text: "", options: s.place === "learn" ? cardsOf(view.shell.work(ctx!.cwd), lessonOf(view).step!).map((card) => [`${card.n} · ${card.title}`, () => openLesson(s.lesson?.step, card.id)]) : groupsOf(view).find((group) => group.id === s.workCards?.group)!.cards.map((card) => [`Card ${card.n} · ${card.name}`, () => openCards(s.workCards!.group, card.id)]) });
@@ -933,8 +940,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 			const key = cards ? "foldCards" : "foldTasks"; s[key] = !(s[key] ?? last.w < 96);
 		} else {
-			const key = plan ? "planChat" : s.place === "learn" ? "learnChat" : "workPanel", cols = workspaceColumns(c(), true, s[key] ?? true, cards ? s.foldCards : s.foldTasks);
-			if (!cols.side && !workspaceColumns(c(), true, true, cards ? s.foldCards : s.foldTasks).side) {
+			const key = plan ? "planChat" : s.place === "learn" ? "learnChat" : "workPanel", cols = workspaceColumns(c(), true, s[key] ?? true, cards ? s.foldCards : s.foldTasks, listed);
+			if (!cols.side && !workspaceColumns(c(), true, true, cards ? s.foldCards : s.foldTasks, listed).side) {
 				if (!plan && s.place === "work") return nav.work("View changes");
 				const view = plan ? ownsView(c()) ? c() : savedPlanConversation(c(), subjectOf(c())!.id) : ownsView(c()) ? c() : presentWork(c());
 				const keys = plan ? ["plan", ...(s.task ? [`task:${s.task}`] : [])] : ["learn", "work"], step = !plan && s.lesson?.step ? lessonOf(view).step : undefined;
@@ -1025,10 +1032,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (plan?.project && plan.project.id !== store.activeProject(ctx!.cwd)?.projectId) throw new Error("Open this project before starting Work from its Plan.");
 			return plan ? setupWork(undefined, plan) : newWork();
 		}); },
-		leavePair() { run(async () => {
-			if (ctx!.isIdle()) return stop(ctx!);
-			askModal({ kind: "choice", title: "Leave Pair?", text: "Pi is still working. Leave Pair and stop it?", options: [["Leave", () => stop(ctx!)], ["Cancel", () => {}]] });
-		}); },
 		toggle(id) { if (id === "pi-details") s.piDetails = !s.piDetails; else if (!s.open.delete(id)) s.open.add(id); }, modal: askModal, close, pick, openItem, newPlan, newWork,
 		editWork() { run(() => {
 			const entry = ["work", "learn", "tasks"].includes(s.place) && showsItem(c()) ? subjectOf(c()) : shell.entry(ctx!.cwd);
@@ -1039,7 +1042,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		planQuestions: inlineQuestions,
 		answer(ids, at) { run(() => requestAnswer(ids, at)); }, approve() { run(approve); },
 		work(action) { run(async () => {
-			if (action === "Goal & progress") return askModal({ kind: "choice", ...goalProgress(c()), options: [["Back", () => {}]] });
 			if (action === "Learning setup") { s.workTask = undefined; s.browseTask = undefined; s.lesson = undefined; s.workCards = undefined; s.listFocus = false; return go("work"); }
 			if (action === "Edit learning") {
 				const item = subjectOf(c());
@@ -1055,16 +1057,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (ownsView(c())) return work(action, text);
 				return openItem(item, { action: { kind: "work", label: action, text, revision: record.revision } });
 			}
-			if (foreignWork(c()) && ["View plan", "View task plan"].includes(action)) {
+			if (foreignWork(c()) && action === "View task plan") {
 				const preview = s.previewProject!, record = viewSnapshot(c())?.works[preview.entryId];
 				const plan = record?.planId && store.projectEntries(ctx!.cwd, preview.projectId).find((entry) => entry.kind === "plan" && entry.id === record.planId);
 				if (!plan) throw new Error("This Work's Plan is no longer available.");
-				const task = action === "View task plan" ? presentWork(c()).shell.selectedTask(ctx!.cwd)?.id : undefined;
+				const task = presentWork(c()).shell.selectedTask(ctx!.cwd)?.id;
 				pick(plan); if (task && s.previewProject?.kind === "plan") s.previewProject.taskId = task;
 				return;
 			}
-			if (ownsView(c()) || ["View plan", "View task plan"].includes(action) || s.place === "plan" && showsItem(c()) && subjectOf(c())?.kind === "plan") return work(action);
-			if (action === "Choose task") return workOverview();
+			if (ownsView(c()) || action === "View task plan" || s.place === "plan" && showsItem(c()) && subjectOf(c())?.kind === "plan") return work(action);
 			if (action === "Write first prompt") return toPrompt(true);
 			const item = subjectOf(c());
 			if (item?.kind !== "work") throw new Error("Choose a Work first.");

@@ -1,7 +1,8 @@
 /** Current workspace columns, folded rails and pinned actions share their hit geometry. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { paletteFor } from "../src/view/theme/palette.ts";
 import { learning, prepare, call, KEY } from "./fixtures/learning.ts";
 import { harness, until } from "./fixtures/shell.ts";
 
@@ -67,11 +68,78 @@ for (const width of [80, 130]) test(`footer focuses embedded modal choices; clic
 	assert.equal(e.path()!.steps.find((item) => item.id === step)!.check!.attempt!.correct, true); assert.match(h.text(), /KEY_RIGHT/); assert.deepEqual(h.errors, []);
 });
 
+/** Lane widths from a body row's dividers: the list ends just before the first, the right panel starts just after the last. */
+const lanes = (rows: string[], width: number) => {
+	const row = rows.find((line) => edges(line).length === 2) ?? rows.find((line) => edges(line).length === 1)!, at = edges(row);
+	return at.length === 2 ? { list: at[0] - 1, side: width - at[1] - 1 } : { divider: at[0] };
+};
+
+test("Plan and Work share one geometry: a 26-column list folds below 96 and the right panel yields to a 34-column centre", async (t) => {
+	const h = await harness(t), before = h.snapshot(), owner = h.record().selectedContextId;
+	for (const [width, list, side] of [[130, 26, 36], [96, 26, 27], [95, 5, 27], [80, 5, 26]] as const) for (const tab of ["w", "p"]) {
+		h.key(tab); const rows = draw(h, width);
+		assert.deepEqual(lanes(rows, width), { list, side }, `${tab} at ${width}:\n${rows.join("\n")}`);
+	}
+	for (const [tab, panel] of [["w", "Changes"], ["p", "Chat"]]) {
+		h.key(tab);
+		// At 64 columns an open right panel would leave the centre 28 columns wide, so it folds to its labelled rail.
+		let rows = draw(h, 64); assert.deepEqual(lanes(rows, 64), { divider: 6 }, rows.join("\n")); assert.ok(rows.some((row) => row.trimEnd().endsWith(`${panel} ]`)), rows.join("\n"));
+		// Opening the list at 80 columns also folds the right panel rather than squeezing the centre.
+		rows = draw(h, 80); h.key("["); rows = draw(h, 80); assert.deepEqual(lanes(rows, 80), { divider: 27 }, rows.join("\n")); assert.ok(rows.some((row) => row.trimEnd().endsWith(`${panel} ]`)));
+		h.key("["); rows = draw(h, 50); assert.ok(rows.every((row) => !edges(row).length)); assert.match(rows.join("\n"), new RegExp(`Tasks \\[   ${panel} \\]`));
+	}
+	assert.deepEqual(h.snapshot(), before); assert.equal(h.record().selectedContextId, owner); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+test("a goal-led Build Work goes straight to its conversation, with no Tasks list, stub, control or focus stop", async (t) => {
+	const h = await harness(t, { seed: false });
+	await h.edit((s) => s.createWork({ title: "Solo build" })); h.click("Solo build"); await h.turn();
+	const before = h.snapshot(), session = h.session.sessionFile;
+	for (const [width, height, side] of [[130, 40, 36], [96, 30, 27], [95, 30, 27], [50, 20, 0]] as const) {
+		h.resize(height); const rows = draw(h, width), view = rows.join("\n"); bounded(rows, width, height);
+		assert.match(rows[2], /^  Work\s*$/); assert.match(view, /Solo build  Build Work · no plan/); assert.match(view, /Write your first prompt to begin\./);
+		assert.doesNotMatch(view, /Tasks|begin this task|Choose task/, view);
+		if (side) assert.deepEqual(lanes(rows, width), { divider: width - side - 1 }, view); else assert.match(view, /^Changes \]\s*$/m);
+		h.key("["); h.key(KEY.left); assert.equal(draw(h, width).join("\n"), view, `[ and ← find no list at ${width} columns`);
+		assert.equal(h.state.contracts.length, 0);
+	}
+	h.key(KEY.esc); assert.match(h.text().split("\n")[0], /\[Home\]/, "Back from the conversation returns Home in one step");
+	assert.ok(h.text().split("\n").some((line) => line.includes("▌") && line.includes("Solo build")), "Home selects the Work you came from");
+	assert.equal(h.session.sessionFile, session); assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+test("the selected task row is filled across the list, apart from the keyboard cursor and the focused lane", async (t) => {
+	const h = await harness(t), before = h.snapshot(), owner = h.record().selectedContextId, fill = backgroundAnsi(paletteFor(h.theme).focus, h.theme.getColorMode());
+	const rowOf = (id: string) => { const raw = h.draw(130), plain = raw.map(stripTerminalSequences), y = plain.findIndex((line) => new RegExp(`^[▌ ][○✓●◆▸!◌⠸] ${id} `).test(line)); return { name: raw[y], status: raw[y + 1], plain: plain[y], heading: plain.find((line) => line.startsWith("Tasks "))!.split("┆")[0] }; };
+	const filled = (id: string) => { const row = rowOf(id); return row.name.includes(fill) && row.status.includes(fill); };
+	// The list has the keys: its heading is heavy and the cursor marks the selected task.
+	assert.ok(filled("1")); assert.ok(!filled("2")); assert.match(rowOf("1").heading, /━/); assert.match(rowOf("1").plain, /^▌/);
+	// Moving focus to the centre leaves the selection filled; only the heading's weight changes.
+	h.key(KEY.right); assert.ok(filled("1")); assert.ok(!filled("2")); assert.match(rowOf("1").heading, /─/); assert.doesNotMatch(rowOf("1").heading, /━/);
+	// A click anywhere on a row, including its status line, browses that task; arrows in the list do the same.
+	const plain = h.draw(130).map(stripTerminalSequences), y = plain.findIndex((line) => line.includes("2 Second")) + 1;
+	h.mouse({ type: "click", button: "left", x: 3, y }); assert.ok(filled("2")); assert.ok(!filled("1")); assert.match(h.text(), /┆ Second [─━]+ Not started/, "the centre heading names the task beside its state");
+	h.key(KEY.left); h.key(KEY.up); assert.ok(filled("1")); assert.match(h.text(), /┆ First [─━]+ /);
+	assert.deepEqual(h.snapshot(), before, "browsing tasks changes nothing saved"); assert.equal(h.record().selectedContextId, owner);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+test("the header shows the generic trail, a spacing row and the chosen item's title", async (t) => {
+	const h = await harness(t), rows = (width = 130) => draw(h, width).map((line) => line.trimEnd());
+	assert.deepEqual(rows().slice(2, 5), ["  Work → Task", "", rows()[4]]); assert.match(rows()[4], /^  Delivery A  Build Work · from Plan Flow · updated /);
+	h.key("p"); assert.deepEqual(rows().slice(2, 4), ["  Plan → Task", ""]); assert.match(rows()[4], /^  Flow  Plan · 2 of 2 tasks accepted/);
+	// Home has no title row: with one project its toolbar follows the blank row, and the trail row ends with a key hint.
+	h.key("h"); assert.match(rows()[2], /^  Home {2,}↑↓ .* · Enter open · m manage$/); assert.equal(rows()[3], ""); assert.match(rows()[4], /^ [ ▌]Filter \[ name, goal or task/);
+	// Short terminals drop the spacing row before any content.
+	h.resize(14); h.key("w"); assert.equal(rows()[2], "  Work → Task"); assert.match(rows()[3], /^  Delivery A  Build Work/);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
 test("both build drivers keep Changes on the right, without an empty Cards section", async (t) => {
 	const h = await harness(t);
 	for (const driver of ["model", "user"] as const) {
 		await h.setSettings({ driver }); const before = h.snapshot(), rows = draw(h, 130), view = rows.join("\n");
-		assert.match(view, /Task 1 · First/); assert.match(view, /Changes/); assert.match(view, /No changes yet/);
+		assert.match(view, /┆ First [─━]+ /); assert.match(view, /Changes/); assert.match(view, /No changes yet/);
 		assert.doesNotMatch(view, /Cards Pair leaves|Notes and guidance/); assert.deepEqual(h.snapshot(), before);
 	}
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);

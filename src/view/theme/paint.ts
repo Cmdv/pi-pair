@@ -103,10 +103,16 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		return [top, ...height(lines, Math.max(0, rows - 2)).map((line) => edge(v) + fitTo(line, inner) + edge(v)), bottom];
 	};
 	return {
-		active, fg, bold: (text: string) => theme.bold(text),
+		active, fg, bold: (text: string) => theme.bold(text), italic: (text: string) => theme.italic(text), underline: (text: string) => theme.underline(text),
+		/** Text in another page's colour, as when Home names a Plan or a Learning Work. */
+		page: (colour: PageColour, text: string) => active ? theme.style(text, { fg: palette.pages[colour] }) : theme.fg("dim", text),
 		notice: (text: string, shortcut = false) => foregroundAnsi(WHITE, mode) + backgroundAnsi(palette.notice, mode) + theme.bold(shortcut ? text.replace("R", foregroundAnsi(palette.key, mode) + "R" + foregroundAnsi(WHITE, mode)) : text) + "\x1b[39;49m",
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,
 		chipFill: (text: string, width: number, focused: boolean, selected: boolean) => surface(text, width, selected ? palette.control.selected : focused && active ? palette.chipFocus : palette.chip),
+		/** The fill behind text fields and dropdown values. */
+		controlFill: (text: string, width: number) => surface(text, width, palette.control.bg),
+		/** An open dropdown's highlighted row: reversed control text, bold. Highlighting never chooses. */
+		highlight: (text: string, width: number) => active ? surface(theme.bold(theme.style(text, { fg: palette.surface })), width, palette.control.text) : theme.fg("dim", fitTo(text, width)),
 		/** btop's trick: the key that goes there is the word's first letter, in its own colour. */
 		hot: (word: string, base: Tone = "text") => active ? theme.bold(fg("key", word[0])) + fg(base, word.slice(1)) : theme.fg("dim", word),
 		/** A word whose letters run from one colour to another. */
@@ -127,8 +133,5 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 			return [...Array(width)].map((_, i) => i < full ? foregroundAnsi(mix("success", "accent", i / Math.max(1, width - 1)), mode) + "█" : theme.fg("borderMuted", "░")).join("") + "\x1b[39m";
 		},
 		box,
-		/** Buttons, answers and choice cards: a rounded outline with no fill. Chosen is blue; keyboard focus is amber. */
-		control: (lines: string[], width: number, selected = false, focused = false) => box(lines, width, lines.length + 2,
-			{ tone: focused ? "controlFocus" : selected ? "selection" : "controlBorder" }),
 	};
 }

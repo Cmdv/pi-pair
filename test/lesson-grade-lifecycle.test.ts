@@ -18,7 +18,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	const focus = painter(h.theme, true).fg("controlFocus", "▏").split("▏")[0];
 	for (const width of [80, 130, 200]) {
 		h.draw(width); h.key(KEY.left); h.key(KEY.right);
-		const focused = () => h.draw(width).some((line) => stripTerminalSequences(line).includes(check.options[0].text) && stripTerminalSequences(line).includes("▏ ○ ") && line.includes(focus));
+		const focused = () => h.draw(width).some((line) => stripTerminalSequences(line).includes(check.options[0].text) && stripTerminalSequences(line).includes("▏○ ") && line.includes(focus));
 		assert.ok(focused(), `Right reaches the answers with conversation folded at ${width} columns`);
 		h.key(KEY.left); h.key(KEY.tab); assert.ok(focused(), "Tab reaches the middle panel without activating a card");
 		h.key(KEY.tab); assert.doesNotMatch(h.text(width), /[▾▸] Choose|▶ 1\./, "Tab never expands a second step list in Next");
@@ -59,9 +59,9 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	const last = e.step().check!; h.state.script = [[]];
 	for (let i = 0; i < last.options.findIndex((option) => option.id === last.correct); i++) h.key(KEY.down);
 	h.key(KEY.enter); await until(() => e.path()!.position === 2); await h.turn();
-	assert.match(h.text(), /Back to steps/); assert.match(h.text(), /Next step/, "the final step retains the unavailable onward control");
+	assert.match(h.text(), /Edit file/); assert.match(h.text(), /Next step/, "the final step retains the unavailable onward control");
 	await h.pick("Cancel"); // Path completion offers Plan closure separately; declining never marks the task done.
-	h.click("Back to steps", true); assert.match(h.text(), /Steps\s+2 of 2 done/);
+	h.key(KEY.esc); assert.match(h.text(), /Steps\s+2 of 2 done/);
 	assert.equal(h.state.contracts.length, requests, "following saved cards and finishing the path never requests them again");
 	assert.deepEqual(e.path()!.steps[0].check, saved); assert.deepEqual(h.errors, []);
 });
@@ -108,7 +108,7 @@ test("a step opens on the card that needs you; < > and the card list's arrows mo
 });
 test("Esc leaves a step for its steps", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e); await submit(e);
-	assert.match(h.text(), /Back to steps/);
+	assert.match(h.text(), /Edit file/);
 	h.key(KEY.esc); assert.match(h.text(), /Steps\s+1 of 2 done/); assert.doesNotMatch(h.text(), /Previous step|Next card/);
 	assert.doesNotMatch(h.text(), /[▾▸] Choose|▶ 1\./, "Steps already has a path, not a second outline hidden in Next");
 });

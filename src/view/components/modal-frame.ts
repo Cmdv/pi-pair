@@ -36,12 +36,16 @@ export function contentViewport(p: Paint, lines: string[], width: number, rows: 
 	return state.end ? scrolling(lines, state.top, state.rows, width, (text) => p.fg("accent", text), (text) => p.fg("borderMuted", text), opts.bar?.visible, true)
 		: height(lines, state.rows).map((line) => fitTo(line, width));
 }
-/** Callers supply unframed content and optional pinned rows, never their own outer scroll logic. */
-export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: string; right?: string } = {}): Sheet {
-	const sheet = new Sheet(), room = Math.max(0, width - 6), title = opts.title ? truncateToWidth(opts.title, room, "…") : undefined;
+/** A dialog's frame is page-coloured with a bold title on the left and a dim hint on the right; an open menu's frame is amber. */
+export type FrameTone = "pageBorder" | "controlFocus";
+/** Callers supply unframed content and optional pinned rows, never their own outer scroll logic. A plain title is styled here. */
+export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: string; right?: string; tone?: FrameTone } = {}): Sheet {
+	const tone = opts.tone ?? "pageBorder", styled = opts.title && !opts.title.includes("\x1b") ? ` ${p.bold(p.fg("pageHeading", opts.title.trim()))} ` : opts.title;
+	const sheet = new Sheet(), room = Math.max(0, width - 6), title = styled ? truncateToWidth(styled, room, "…") : undefined;
 	const right = W(title ?? "") + W(opts.right ?? "") + 6 <= width ? opts.right : undefined;
-	const [top, bottom] = p.box([], width, 2, { title, right, tone: "pageBorder" });
-	const line = (text: string) => p.fg("pageBorder", "│") + fitTo(text, width - 2) + p.fg("pageBorder", "│");
+	const [top, bottom] = p.box([], width, 2, { title, right, tone });
+	const line = (text: string) => p.fg(tone, "│") + fitTo(text, width - 2) + p.fg(tone, "│");
+	sheet.edge = tone;
 	sheet.sticky = [top, ...body.sticky.map(line)];
 	sheet.stickyRects = body.stickyRects.map((r) => ({ ...r, x: r.x + 1, y: r.y + 1 }));
 	sheet.lines = body.lines.map(line); sheet.take(body, 1, 0, width - 2);
@@ -51,7 +55,7 @@ export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: s
 }
 export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: number, state: ViewportState,
 	opts: { choice?: number; target?: string; tab?: number; reveal?: boolean; caret?: boolean; bar?: Scrollbar; redraw?: () => void; activity?: boolean; progress?: boolean } = {}) {
-	const available = Math.max(0, Math.floor(maxHeight));
+	const available = Math.max(0, Math.floor(maxHeight)), edge = card.edge ?? "pageBorder";
 	// At tiny heights retain the outer edges first, then at least one content row.
 	const bottomCount = Math.min(card.fixed?.lines.length ?? 0, Math.max(0, available - 2));
 	const fixedCut = (card.fixed?.lines.length ?? 0) - bottomCount;
@@ -70,9 +74,9 @@ export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: n
 	if (opts.progress && fixed.length >= 2) {
 		const position = `${state.end ? Math.round((state.top + state.rows) / Math.max(1, card.lines.length) * 100) : 100}%`;
 		const status = [state.top ? "↑ more" : "", state.top < state.end ? "↓ more" : "", position].filter(Boolean).join(" · ");
-		fixed[fixed.length - 2] = p.fg("pageBorder", "│") + fitTo(` ${p.fg("dim", status)}`, width - 2) + p.fg("pageBorder", "│");
+		fixed[fixed.length - 2] = p.fg(edge, "│") + fitTo(` ${p.fg("dim", status)}`, width - 2) + p.fg(edge, "│");
 	}
-	const lines = [...head, ...body.map((line) => p.fg("pageBorder", "│") + line + p.fg("pageBorder", "│")), ...fixed].map((line) => p.modal(line, width));
+	const lines = [...head, ...body.map((line) => p.fg(edge, "│") + line + p.fg(edge, "│")), ...fixed].map((line) => p.modal(line, width));
 	const rects: Rect[] = [...card.stickyRects.filter((r) => r.y + r.h <= head.length)];
 	for (const r of card.rects) if (r.y + r.h > state.top && r.y < state.top + rows) rects.push({ ...r,
 		y: Math.max(r.y, state.top) - state.top + head.length, h: Math.min(r.y + r.h, state.top + rows) - Math.max(r.y, state.top) });

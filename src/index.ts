@@ -39,7 +39,7 @@ export default function (pi: ExtensionAPI) {
 	const inputs = new WeakMap<Run, Said>(); // Display reconciliation only, never request authority.
 	let inputAdmission: Promise<void> | undefined, activity = 0;
 	const sync = permissions.sync.bind(permissions);
-	const view = createView(pi, shell, sync, permissions, startPair, switchProject, () => activity, stopPair);
+	const view = createView(pi, shell, sync, permissions, startPair, switchProject, () => activity);
 	permissions.connect({ input: view.promptInput, preview: (_ctx, proposal, task, signal) => previewProposal(shell.editor, proposal, task, signal), maxHeight: view.dialogHeight });
 	registerCommand(pi, view, stopPair);
 	let otherPermissions = false;

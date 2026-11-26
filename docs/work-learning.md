@@ -89,7 +89,7 @@ when the current preference changes to Guided walkthrough.
   advance/check first, completion next, then mode/card tools, navigation and Back.
   Unavailable actions stay grey and inert. Learning keeps the task conversation
   and Cards workspace visible before the first path, without an onboarding article
-  or Task conversation/Choose task footer controls. Back returns to Tasks. A Work
+  or Task conversation footer controls. Back (Esc or `b`) returns to Tasks. A Work
   prompt can create its shared learning path/cards directly, including under
   Model drives; there is no `l` onboarding detour. Work and Learning dialogue
   remain stored separately, while sharing the saved path and card infrastructure.
@@ -176,7 +176,7 @@ The Steps list's legend is ✓ done, ◆ current, ○ later.
   After an answer, **Next step** opens the next step's cards without submitting
   again or requesting teaching again; it also works while those cards are being
   written. A missed answer points to the inserted review. After the last answer,
-  **Back to steps** returns to the completed path. Feedback stays visible until
+  Esc or `b` returns to the completed path. Feedback stays visible until
   you choose where to go.
 - A missed question is not retried. The next step is a review step inserted by
   Pair: one card repairing the misconception and a fresh question on the same
@@ -187,8 +187,8 @@ The Steps list's legend is ✓ done, ◆ current, ○ later.
 - Once a code step's guidance exists, its card lists files you changed since the
   guidance or the last check; nothing is checked on save.
 - Button order is the same everywhere: what moves the step on first, then actions
-  on this card, then navigation; inside a learning step, the footer ends with
-  **Back to steps** (Esc, or `b` while a request is running). The bar reserves its
+  on this card, then navigation; inside a learning step, Esc (or `b` while a
+  request is running) goes back to the steps. The bar reserves its
   shape across cards. **Previous card** is hidden on the first card; **Next step**
   (`n`) stays visible but unavailable until it applies. Read-only walkthroughs
   do not offer **Do it myself**.

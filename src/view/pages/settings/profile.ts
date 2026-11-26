@@ -2,10 +2,10 @@
 import { effectiveRun, type Profile } from "../../../core/work/profile.ts";
 import { approachLabel } from "../../../core/learning/approach.ts";
 import { isOn, type Ctx, type Nav } from "../../shell/state.ts";
-import { fitTo, safeText, W, wrap } from "../../theme/paint.ts";
+import { fitTo, painter, safeText, W, wrap } from "../../theme/paint.ts";
 import { Sheet } from "../../components/sheet.ts";
 import { chipRow } from "../../components/chip.ts";
-import { dropdownControl } from "../../components/dropdown.ts";
+import { dropdownField, dropdownState, focusMark } from "../../components/dropdown.ts";
 export type ProfileTarget = { kind: "work"; workId: string; revision: number };
 export { approachLabel };
 export function profileSections(c: Ctx, profile: Profile, update: (change: Partial<Profile>) => void, nav: Nav): { pairing: Sheet; tests: Sheet } {
@@ -23,8 +23,9 @@ export function profileSections(c: Ctx, profile: Profile, update: (change: Parti
 }
 const LABEL = 23;
 const labelColumn = (c: Pick<Ctx, "w">) => c.w >= 60 ? LABEL + 1 : 2;
-function lead(c: Ctx, sheet: Sheet, label: string, at: number) {
-	const title = ` ${c.p.bold(c.p.fg("text", safeText(label)))}`;
+/** The label column: the amber ▌ marks the focused row, left of its bold label. */
+function lead(c: Ctx, sheet: Sheet, label: string, at: number, focused = false) {
+	const title = `${focusMark(c.p, focused)}${c.p.bold(c.p.fg("text", safeText(label)))}`;
 	if (at >= LABEL) return fitTo(title, at);
 	sheet.add([title]); return " ".repeat(at);
 }
@@ -33,7 +34,8 @@ function noteBelow(c: Ctx, sheet: Sheet, at: number, note?: string) {
 	sheet.add([""]);
 }
 export function dropdownSetting(c: Ctx, nav: Nav, sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string | readonly string[], unavailable?: string) {
-	const at = labelColumn(c), prefix = lead(c, sheet, label, at), field = dropdownControl(c, id, "", values, chosen);
+	const at = labelColumn(c), { open, focused } = dropdownState(c, id), prefix = lead(c, sheet, label, at, focused);
+	const field = dropdownField(open ? painter(c.t, true) : c.p, values[chosen] ?? "", Math.max(0, ...values.map((value) => W(safeText(value)))), focused);
 	sheet.place(id, sheet.lines.length, at, W(field), 1, () => {
 		if (unavailable) return nav.modal({ kind: "choice", title: label, text: unavailable, options: [["Close", () => {}]] });
 		nav.modal({ kind: "choice", title: label, text: "", anchor: id, selected: chosen, options: values.map((value, i) => [value, () => set(i)]) });
@@ -42,8 +44,8 @@ export function dropdownSetting(c: Ctx, nav: Nav, sheet: Sheet, label: string, i
 }
 /** Route review's direct choices share the labels but do not save a Work profile. */
 export function pickSetting(c: Ctx, sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, note?: string | readonly string[], focused?: number, at = labelColumn(c)) {
-	const prefix = lead(c, sheet, label, at), y = sheet.lines.length;
 	const items = values.map((value, i) => ({ label: value, selected: chosen === i, focused: focused === undefined ? isOn(c, `${id}:${i}`) : focused === i }));
+	const prefix = lead(c, sheet, label, at, items.some((item) => item.focused)), y = sheet.lines.length;
 	const row = chipRow(c.p, items, c.w, prefix);
 	sheet.add(row.lines); row.places.forEach((r, i) => { sheet.place(`${id}:${i}`, y + r.y, r.x, r.w, r.h, () => set(i)); sheet.rects.at(-1)!.row = id; });
 	const preview = items.findIndex((item) => item.focused); noteBelow(c, sheet, at, typeof note === "string" ? note : note?.[preview < 0 ? chosen : preview]);

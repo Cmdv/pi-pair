@@ -10,7 +10,7 @@ import { harness, KEY } from "./fixtures/shell.ts";
 const pageUp = "\x1b[5~", pageDown = "\x1b[6~";
 type Harness = Awaited<ReturnType<typeof harness>>;
 const rows = (h: Harness) => h.draw().map(stripTerminalSequences);
-const footerAt = (h: Harness) => rows(h).findIndex((line) => line.includes("Back"));
+const footerAt = (h: Harness) => rows(h).findIndex((line) => line.includes("Manage Plan"));
 const withoutBars = (text: string) => text.replace(/[┃│]/g, " ");
 test("Brief and Research share a read-only reader while task text stays inline", async (t) => {
 	const h = await harness(t, { place: "plan" });
@@ -35,7 +35,7 @@ test("Brief and Research share a read-only reader while task text stays inline",
 	h.resize(48); h.draw(); const pairFooter = footerAt(h); h.key("v"); h.key(KEY.right);
 	const top = rows(h).findIndex((line) => line.includes("╭") && line.includes("Task 1"));
 	const bottom = rows(h).findIndex((line, i) => i > top && line.includes("╰"));
-	assert.equal(top, 3); assert.equal(bottom, pairFooter - 1, "the modal fills only the space between Pair's header and footer");
+	assert.equal(top, 5); assert.equal(bottom, pairFooter - 1, "the modal fills only the space between Pair's header and footer");
 	const title = rows(h)[top], close = rows(h)[bottom - 2], firstBody = withoutBars(rows(h)[top + 2]); assert.match(close, /Close/);
 	h.mouse({ type: "wheel", x: 65, y: top + 3, wheelDelta: 1000 });
 	assert.match(h.text(), /Last research paragraph/); assert.equal(rows(h)[top], title); assert.equal(rows(h)[bottom - 2], close);
@@ -52,7 +52,7 @@ test("Brief and Research share a read-only reader while task text stays inline",
 		for (let i = 0; i < 6 && !text.includes("Task paragraph"); i++) { h.mouse({ type: "wheel", x: Math.max(32, Math.floor(width / 2)), y: 5, wheelDelta: 1 }); lines = h.draw(width); text = lines.map(stripTerminalSequences).join("\n"); }
 		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
 		assert.match(text, /Task paragraph/, `task text remains visible at ${width}×${height}:\n${text}`);
-		assert.match(text, /Back/); assert.doesNotMatch(rows(h)[footerAt(h)], /Research|Implementation brief|Activity|Next task|\bAsk\b|Accept/, "only Back is pinned");
+		assert.match(text, /Manage Plan/); assert.doesNotMatch(rows(h)[footerAt(h)], /Research|Implementation brief|Activity|Next task|\bAsk\b|Accept/, "only Plan actions are pinned");
 		h.key("v"); h.key(KEY.right); const modal = h.draw(width), modalRows = modal.map(stripTerminalSequences); assert.match(modalRows.join("\n"), /Saved finding/);
 		assert.deepEqual(modalRows.slice(0, 3), lines.slice(0, 3).map(stripTerminalSequences), `Pair header remains visible at ${width}×${height}`);
 		assert.equal(modalRows.at(-1), lines.map(stripTerminalSequences).at(-1), `Pair footer remains visible at ${width}×${height}`);
@@ -68,7 +68,7 @@ test("Plan and task meters count valid acceptances, never delivery completion", 
 	for (const id of ["3", "4"]) plan = writeTask(plan, id, { text: `Draft ${id}.`, brief: `Brief ${id}.` });
 	plan = await savePlan(h, () => plan);
 	assert.match(h.text(), /1 of 4 tasks accepted/); assert.doesNotMatch(h.text(), /canonical tasks|ready to work|\d+ completed|\d+ drafted/);
-	h.click("1  First"); assert.match(rows(h)[2], /Flow  Plan/); assert.doesNotMatch(h.text(), /›/);
+	h.click("1  First"); assert.match(rows(h)[2], /^  Plan → Task\s*$/); assert.match(rows(h)[4], /Flow  Plan/); assert.doesNotMatch(h.text(), /›/);
 	assert.equal((h.text().match(/1 of 4 tasks accepted/g) ?? []).length, 1, "acceptance totals appear once in the item title");
 	assert.match(h.text(), /✓ Accepted/); assert.match(h.text(), /Activity[^\n]*d Details[\s\S]*✓ done/, "done in Activity describes the draft, not delivery");
 	plan = await savePlan(h, (current) => approveTask(current, "2"));

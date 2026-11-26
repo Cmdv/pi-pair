@@ -46,11 +46,11 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 	async function work(action: string, adjustment?: string) {
 		const visible = subjectOf(c());
 		if (!visible) throw new Error("This item is no longer here.");
-		if (["View plan", "View task plan"].includes(action)) {
+		if (action === "View task plan") {
 			if (!visible.planId) throw new Error("This Work has no live Plan link.");
 			const view = ownsView(c()) ? c() : presentWork(c()), task = view.shell.selectedTask(host.ctx.cwd);
 			const plan = store.entryOf(host.ctx.cwd, visible.planId); if (!plan) throw new Error("This Plan is no longer here.");
-			pick(plan); if (action === "View task plan") { host.state.task = task?.id; go("task"); } return;
+			pick(plan); host.state.task = task?.id; go("task"); return;
 		}
 		if (visible.kind === "plan") {
 			const plan = store.planRecord(host.ctx.cwd, visible.id);
@@ -77,7 +77,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (foreignWork(c())) throw new Error("Switch to this Work's project first.");
 		if (action === "Delete work") return deleteItem(visible);
 		const owned = ownsView(c());
-		if (!owned && !["Write first prompt", "Back", "Choose task", "Accept setup", "Skip setup", "Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action)) throw new Error("Start this Work before sending a request.");
+		if (!owned && !["Write first prompt", "Back", "Accept setup", "Skip setup", "Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action)) throw new Error("Start this Work before sending a request.");
 		const view = owned ? c() : presentWork(c());
 		const entry = view.shell.entry(host.ctx.cwd);
 		const task = entry?.kind === "work" ? view.shell.selectedTask(host.ctx.cwd) : undefined;
@@ -86,7 +86,6 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (!entry) throw new Error("Choose a plan or start a work first.");
 		if (["Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action) && workBusy(c())) throw new Error(busyMessage());
 		if (action === "Leave") return leaveWork(entry.id);
-		if (action === "Choose task") return workOverview();
 		if (["Set up learning", "Ask again", "Try again", "Edit learning"].includes(action)) {
 			if (action === "Edit learning" && !adjustment?.trim()) throw new Error("Say what you want to change before sending the request.");
 			host.state.routeFocus = undefined;

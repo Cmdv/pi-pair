@@ -112,7 +112,7 @@ for (const side of [0, 26]) test(`native mouse selection copies clean text and s
 	assert.deepEqual(h.tui.getScreenLines().slice(3 + h.source.h), before.slice(3 + h.source.h), "footer and prompt are never highlighted");
 	for (const line of h.tui.getScreenLines()) {
 		const marker = line.indexOf("\x1b[7m");
-		if (marker >= 0) assert.ok(visibleWidth(line.slice(0, marker)) >= side + 3, "selection excludes rails and Plan controls");
+		if (marker >= 0) assert.ok(visibleWidth(line.slice(0, marker)) >= side + CHAT_TEXT_INSET, "selection excludes rails and Plan controls");
 	}
 	await until(() => h.top >= 4);
 	h.mouse(0, h.tty.columns - 1, h.tty.rows - 1, true);
@@ -123,25 +123,27 @@ for (const side of [0, 26]) test(`native mouse selection copies clean text and s
 
 	h.tui.resetTextSelection(); h.top = 15; h.render();
 	const anchor = h.source.lines[h.top + 2];
-	h.mouse(0, h.tty.columns - 1, 5); h.mouse(32, side + 3, 0);
+	h.mouse(0, h.tty.columns - 1, 5); h.mouse(32, side + CHAT_TEXT_INSET, 0);
 	await until(() => h.top <= 11);
 	const first = h.source.lines[h.top];
-	h.mouse(0, side + 3, 0, true);
+	h.mouse(0, side + CHAT_TEXT_INSET, 0, true);
 	assert.ok(h.copied.at(-1)!.includes(first)); assert.ok(h.copied.at(-1)!.includes(anchor));
 	assert.doesNotMatch(h.copied.at(-1)!, /▐|HEADER|PROMPT|PLAN CONTROLS/);
 });
 
 test("native word/line selection, manual copy, Unicode and copy-on-select preference are retained", async (t) => {
 	const h = fixture(t, { copyOnSelect: false }), y = h.row("Line 000");
-	for (let i = 0; i < 2; i++) { h.mouse(0, 5, y); h.mouse(0, 5, y, true); }
+	const at = CHAT_TEXT_INSET + 2; // inside "Line"
+	for (let i = 0; i < 2; i++) { h.mouse(0, at, y); h.mouse(0, at, y, true); }
 	assert.equal(h.copied.length, 0);
 	assert.equal(await h.tui.copyActiveSelectionToClipboard(), true);
 	assert.equal(h.copied.at(-1), "Line");
-	h.mouse(0, 5, y); h.mouse(0, 5, y, true);
+	h.mouse(0, at, y); h.mouse(0, at, y, true);
 	assert.equal(await h.tui.copyActiveSelectionToClipboard(), true);
 	assert.equal(h.copied.at(-1), "Line 000 | literal pipe 界");
 	h.tui.resetTextSelection();
-	h.mouse(0, 27, y); h.mouse(32, 28, y); h.mouse(0, 28, y, true);
+	const wide = CHAT_TEXT_INSET + 24; // the second cell of 界
+	h.mouse(0, wide, y); h.mouse(32, wide + 1, y); h.mouse(0, wide + 1, y, true);
 	assert.equal(await h.tui.copyActiveSelectionToClipboard(), true);
 	assert.equal(h.copied.at(-1), "界", "wide graphemes are not split");
 });

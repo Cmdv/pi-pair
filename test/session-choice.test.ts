@@ -25,7 +25,7 @@ test("same-project Plan/Work browsing retains the overlay, native session, owner
 test("another Work shows its saved tasks and conversation without starting anything", async (t) => {
 	const e = await navigation(t), { h } = e, before = h.snapshot().works[e.beta];
 	await h.command(`/pair:start ${e.beta}`);
-	assert.doesNotMatch(h.text(), /Browsing only|Read only|Open work/); assert.match(h.text(), /1  First/);
+	assert.doesNotMatch(h.text(), /Browsing only|Read only|Open work/); assert.match(h.text(), /1 First/);
 	await h.pick("1  First");
 	assert.match(h.text().split("\n").map((row) => row.split("┆").at(-1)).join(" ").replace(/▐/g, "").replace(/\s+/g, " "), /Beta's independently saved draft discussion/);
 	assert.equal(owner(h), h.workId); assert.deepEqual(h.snapshot().works[e.beta], before);

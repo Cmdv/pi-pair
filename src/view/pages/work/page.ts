@@ -1,12 +1,12 @@
 /** A task list, task workspace and task-specific side panel. */
-import { taskCompleted, type Label } from "../../../core/work/status.ts";
+import { taskCompleted } from "../../../core/work/status.ts";
 import { approved } from "../../../core/plans/plan.ts";
 import type { PlanRecord, WorkRecord } from "../../../core/storage/model.ts";
 import { currentOutcome, historyFor, nextStepsAfter } from "../../../core/work/history.ts";
 import { WORK_TASK, contextTask } from "../../../app/workspace/queries.ts";
 import { eligibility } from "../../../core/work/lifecycle.ts";
-import { SPIN, W, fitTo, wrap, safeText, type Status } from "../../theme/paint.ts";
-import { Sheet, chips } from "../../components/sheet.ts";
+import { SPIN, W, fitTo, wrap, safeText } from "../../theme/paint.ts";
+import { Sheet } from "../../components/sheet.ts";
 import { foreignWork, ownsView, showsItem, subjectOf, workDetail, type Ctx, type Nav } from "../../shell/state.ts";
 import { actualShell, isPresentation, presentWork, presentedPlan, presentedRecord } from "../../shell/presentation.ts";
 import { taskView, type Step } from "../../components/task-layout.ts";
@@ -22,28 +22,27 @@ export const workBusy = ({ ctx, shell }: Ctx) => !ctx.isIdle() || [shell.runs.se
 export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	const { shell, ctx } = c, entry = subjectOf(c), task = shell.selectedTask(ctx.cwd);
 	if (!entry || !ownsView(c) && !isPresentation(shell)) return [];
-	const record = presentedRecord(shell, ctx.cwd, entry.id), hasTasks = entry.onPlan || !!record.outline?.length;
-	const navigation = [...(hasTasks ? ["Choose task"] : []), ...(entry.onPlan ? ["View plan"] : [])];
+	const record = presentedRecord(shell, ctx.cwd, entry.id);
 	const work = shell.work(ctx.cwd), progress = work.progress[task?.id ?? WORK_TASK], model = shell.settings(ctx.cwd).driver === "model";
 	const reports = historyFor(work, "work", task?.id).filter((item) => item.kind === "message" && item.who === "Model" && !item.workCard && item.report);
 	// Model-driven Work has Changes beside the conversation, not a duplicate action/shortcut.
 	const changes = !model && shell.reviewBatches(ctx.cwd).some((batch) => batch.slices.length || batch.saved?.files.length);
 	const review = model ? [] : reports.length ? ["Review changes"] : changes ? ["View changes"] : [];
-	if (busy && !canStartElsewhere(c)) return [...(changes ? ["View changes"] : []), ...navigation];
-	if (busy) return [...(task && !taskCompleted(record, task.id) && !progress?.started && entry.open && (!entry.onPlan || approved(task)) ? ["Start task"] : []), ...navigation];
-	if (record.status === "finished") return ["Reopen work", ...review, ...navigation];
-	if (taskCompleted(record, task?.id)) return [...review, "Reopen task", ...(!openTaskWarning(record, entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined) ? ["Finish Work"] : []), ...navigation];
-	if (entry.onPlan && task && !approved(task)) return ["View task plan", ...navigation];
+	if (busy && !canStartElsewhere(c)) return changes ? ["View changes"] : [];
+	if (busy) return task && !taskCompleted(record, task.id) && !progress?.started && entry.open && (!entry.onPlan || approved(task)) ? ["Start task"] : [];
+	if (record.status === "finished") return ["Reopen work", ...review];
+	if (taskCompleted(record, task?.id)) return [...review, "Reopen task", ...(!openTaskWarning(record, entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined) ? ["Finish Work"] : [])];
+	if (entry.onPlan && task && !approved(task)) return ["View task plan"];
 	const context = record.contexts[record.selectedContextId], plan = entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined;
 	const unavailable = eligibility(record, { ...context, participates: true }, plan, model ? "implement" : "guide");
 	// An earlier task handback keeps acceptance available; it never grants model/tool authority.
 	const handedBack = progress?.outcome === "ready" || reports.some((item) => item.report?.status === "implemented");
 	const finish = task ? ["Complete task"] : [openTaskWarning(record, plan) ? "Finish Work…" : "Finish Work"];
-	if (unavailable) return [...review, ...(handedBack && task ? finish : []), ...navigation];
-	if (!progress?.started && !handedBack) return [...(task ? ["Start task"] : []), ...navigation];
-	if (handedBack) return [...(!model ? ["Review changes"] : []), ...finish, ...navigation];
-	if (model) return navigation;
-	return [...(workCardsOf(c).some((card) => card.kind === "guidance" && !card.done) ? ["Check my changes"] : []), ...review, ...finish, ...navigation];
+	if (unavailable) return [...review, ...(handedBack && task ? finish : [])];
+	if (!progress?.started && !handedBack) return task ? ["Start task"] : [];
+	if (handedBack) return [...(!model ? ["Review changes"] : []), ...finish];
+	if (model) return [];
+	return [...(workCardsOf(c).some((card) => card.kind === "guidance" && !card.done) ? ["Check my changes"] : []), ...review, ...finish];
 }
 /** Activity owns this status; it must not scroll away with the conversation. */
 export function workStatus(c: Ctx): string | undefined {
@@ -54,14 +53,6 @@ export function workStatus(c: Ctx): string | undefined {
 export function canStartElsewhere(c: Ctx) {
 	const shell = actualShell(c.shell), run = shell.runs.serving, target = c.s.browseTask;
 	return !!target && !foreignWork(c) && !!run?.open && shell.subject === target.workId && run.scope.workId === target.workId && target.id !== run.scope.task && !shell.queue.length && !shell.runs.pending.some((item) => item.open);
-}
-const stateMarks: Record<Label, [string, Status["tone"]]> = {
-	"Not started": ["○", "dim"], Next: ["▸", "accent"], Queued: ["◌", "muted"], Running: ["⠸", "workTeal"],
-	"Waiting for you": ["●", "controlFocus"], Interrupted: ["!", "error"], "Ready for review": ["◆", "selection"], Done: ["✓", "success"],
-};
-export function taskMark(label: Label, frame: number, reason = ""): Status {
-	const [glyph, tone] = stateMarks[label];
-	return { word: label + reason, tone, glyph: label === "Running" ? SPIN[frame % SPIN.length] : glyph };
 }
 export type TaskState = "done" | "current" | "open" | "locked";
 /** Use the same completion state for the overview, Finish button and confirmation. */
@@ -125,13 +116,6 @@ function setupPage(c: Ctx, nav: Nav): Sheet {
 	const step: Step = { title: "Learning setup", lines: [], labels, disabled: busy ? labels : [], keys: { "Accept setup": "a", "Set up learning": "s", "Try again": "t", "Skip setup": "" }, act: (label) => nav.work(label) };
 	return taskView(frame, nav, "work", step, taskFooter(c, nav, "work"), { title: "Learning setup", body: (_left, into) => { into.add(body.lines); into.take(body, 0, 0, c.w); }, setup: true });
 }
-export function goalProgress(c: Ctx): { title: string; text: string; reading: true } {
-	if (!ownsView(c)) c = presentWork(c);
-	const record = presentedRecord(c.shell, c.ctx.cwd, subjectOf(c)!.id), plan = c.shell.load(c.ctx.cwd), selected = c.s.workTask ? c.shell.selectedTask(c.ctx.cwd) : undefined;
-	const profile = record.profile, lines = [record.intent?.trim() || plan.goal, "", "Profile", `${profile.driver === "model" ? "Model drives" : "You drive"} · Learning ${profile.learning.enabled ? "On" : "Off"}`];
-	if (plan.tasks.length) lines.push("", record.planId ? `Plan: ${plan.title}` : "No plan", `${plan.tasks.filter((task) => taskCompleted(record, task.id)).length} of ${plan.tasks.length} tasks done`, ...(selected ? ["", `Task ${selected.id} · ${selected.name}`, selected.text, ...(selected.brief ? ["", "Brief", selected.brief] : [])] : []));
-	return { title: "Goal & progress", text: lines.join("\n"), reading: true };
-}
 /** Before the first task: ask for a route, show it being worked out, or review the proposal. */
 function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnType<typeof routeState>>) {
 	const { p, s, shell, ctx } = c, inner = { ...c, w: c.w - 4 }, card = new Sheet(), say = (text: string, tone: "text" | "muted" | "dim" = "muted") => card.add(wrap(p.fg(tone, safeText(text)), inner.w - 2).map((line) => ` ${line}`));
@@ -188,8 +172,7 @@ export function taskListPage(c: Ctx, nav: Nav): Sheet {
 	const sheet = conversation(c, nav, ["work", "learn"], c.w, null, "Discuss changes to the task list in the prompt.", true,
 		"This is task-list discussion, not task delivery. New Plan tasks still require an explicit addition request; existing Plan changes belong in its Plan discussion.");
 	sheet.head = [` ${c.p.bold(c.p.fg("pageHeading", "Task-list changes"))}`];
-	sheet.chat = true; sheet.bottom = true; sheet.fixed = new Sheet();
-	chips({ ...c, w: c.w - 2 }, sheet.fixed, ["Goal & progress", "Back"], (label) => label === "Back" ? nav.back() : nav.work(label), { id: "foot", plain: true, keys: { "Goal & progress": "g", Back: "b" } });
+	sheet.chat = true; sheet.bottom = true;
 	return sheet;
 }
 /** Lifecycle actions live behind one shared menu. */
@@ -215,13 +198,13 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 		else if (!workBusy(c)) step.chatNote = [step.chatNote, ...suggestions ?? []].filter(Boolean).join(" ");
 	}
 	const footer = cards?.footer ?? taskFooter(c, nav, "work");
-	if (!cards) footer.keys = { ...footer.keys, "Edit learning": "e", "Manage Work": "m", Back: "b" };
+	if (!cards) footer.keys = { ...footer.keys, "Edit learning": "e", "Manage Work": "m" };
 	return taskView(c, nav, "work", step, footer, cards?.content);
 }
 /** Task actions stay on the page bar; brief guidance belongs to the chat, never a Next block. */
 function workStep(c: Ctx, nav: Nav): Step {
 	const { shell, ctx } = c, task = shell.selectedTask(ctx.cwd);
-	const allowed = workActions(c), actions = workActions(c, false).filter((label) => label !== "Choose task" && label !== "View plan");
+	const allowed = workActions(c), actions = workActions(c, false);
 	const review = (label: string) => label === "Review changes" || label === "View changes";
 	const labels = [...actions.filter((label) => !review(label)), ...actions.filter(review)];
 	const waiting = workStatus(c) === "Not started", busy = workBusy(c), has = (label: string) => allowed.includes(label);

@@ -1,11 +1,10 @@
 /** Presentation names; saved actions and their guards keep their existing identity. */
 const names: Record<string, string> = {
-	"Choose task": "Tasks",
 	"Write this step": "Teach step",
 	"Open step": "Show step",
 	"Review changes": "See changes",
 	"View changes": "See changes",
-	"View plan": "Display Plan", "View task plan": "Consult task Plan",
+	"View task plan": "Consult task Plan",
 	"Reopen work": "Continue Work",
 	"Reopen task": "Continue task",
 	"Reopen": "Continue writing",

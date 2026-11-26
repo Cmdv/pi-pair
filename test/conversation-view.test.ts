@@ -44,7 +44,7 @@ test("Work keeps scoped words and file changes, not reads, commands or thinking"
 	assert.match(text, /Work request/); assert.match(text, /Work reply/); assert.match(text, /Edit/); assert.match(text, /Write/);
 	for (const id of ["user", "reply"]) {
 		const rect = sheet.rects.find((rect) => rect.id === `talk:${id}`)!;
-		const rows = sheet.lines.slice(rect.y, rect.y + rect.h).map((line) => stripTerminalSequences(line).slice(2).trim());
+		const rows = sheet.lines.slice(rect.y, rect.y + rect.h).map((line) => stripTerminalSequences(line).slice(CHAT_TEXT_INSET).trim());
 		assert.notEqual(rows[1], "", "compact Work messages put their body directly below the speaker");
 		assert.equal(rows.at(-1), "", "messages have bottom padding inside their background");
 		assert.notEqual(rows.at(-2), "", "existing Markdown padding is not doubled");

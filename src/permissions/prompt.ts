@@ -176,7 +176,7 @@ export class PermissionPrompt implements Component {
       const fieldRows = height - prefix.length - 1;
       this.reviewable = fieldRows >= 3;
       if (!this.reviewable) return [...head, p.fg("dim", "Resize to review")].slice(0, height).map((line) => fitTo(line, width));
-      return [...prefix, ...inputField(this.theme, this.pattern, w, this.focused, "", fieldRows).map((line) => ` ${line}`), ""].map((line) => fitTo(line, width));
+      return [...prefix, ...inputField(this.theme, this.pattern, w, this.focused, "", { box: true, maxRows: fieldRows - 2 }).map((line) => ` ${line}`), ""].map((line) => fitTo(line, width));
     }
     const choices = this.choices();
     // Paint controls immediately. Arming guards INPUT only; it must not make the

@@ -16,10 +16,13 @@ export function projectChooser(c: Ctx, sheet: Sheet, nav: Nav) {
 	const selected = s.projectScope && s.projectScope !== "all" ? globalProjects(ctx.cwd).find((item) => item.id === s.projectScope) : undefined;
 	const scope = s.projectScope === "all" ? "All projects" : basename(selected?.root ?? currentRoot);
 	const foreign = !!s.projectScope && s.projectScope !== "all" && s.projectScope !== active?.projectId;
+	// With only one project there is nothing to choose, so the page starts with its own content.
+	const several = !globalProjects(ctx.cwd).every((project) => project.root === currentRoot);
+	if (!several && !foreign && s.projectScope !== "all") return;
 	sheet.add([fitTo(` ${p.fg("muted", "Project:")} ${p.bold(p.fg("pageAccent", safeText(scope)))}`, w)]);
 	const session = foreign || s.projectScope === "all" ? p.fg("muted", `Current project: ${safeText(basename(currentRoot))}`) : "";
 	if (session) sheet.add([` ${session}`]);
-	if (globalProjects(ctx.cwd).every((project) => project.root === currentRoot)) { sheet.add([""]); return; }
+	if (!several) { sheet.add([""]); return; }
 	const chooser = `${bar(c, "project-scope")} ${p.fg(isOn(c, "project-scope") ? "controlFocus" : "accent", "Choose project")} ${p.fg("muted", "▾")}`;
 	sheet.place("project-scope", sheet.lines.length, 1, W(chooser), 1, () => nav.chooseProject());
 	sheet.rects.at(-1)!.row = "project-scope";

@@ -42,7 +42,7 @@ test("Start work creates a Work draft with independent Model driving and optiona
 	assert.equal(work.intent, "Explain a counterexample"); assert.ok(work.history.every((entry) => entry.channel === "route" && work.contexts[entry.contextId].binding.kind === "work")); assert.deepEqual(work.evidence, {}); assert.deepEqual(work.learningGoals, []);
 	assert.equal(h.state.contracts.length, 1); assert.equal(work.history.filter((entry) => entry.who === "You" && entry.text === "Explain a counterexample").length, 1); assert.match(h.state.contracts[0], /Explicit Work intent: Explain a counterexample/);
 	assert.doesNotMatch(h.text(), /Browsing only|Open work|Which Pi session/);
-	h.key(KEY.esc); h.key("w"); h.key("g"); assert.match(h.text(), /Model drives/); h.key(KEY.esc); assert.match(h.text(), /Learning setup/); assert.doesNotMatch(h.text(), /\bDeep\b|Saved Lesson|New lesson|Starting point/);
+	h.key(KEY.esc); h.key("w"); h.key("o"); assert.match(h.text(), /Model drives/); h.key(KEY.esc); assert.match(h.text(), /Learning setup/); assert.doesNotMatch(h.text(), /\bDeep\b|Saved Lesson|New lesson|Starting point/);
 	for (const [width, height] of [[38, 12], [80, 24], [130, 48]]) { h.resize(height); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width)); }
 	h.key(KEY.esc); assert.match(h.text(), /Set up learning/); assert.equal(h.state.contracts.length, 1, "browsing does not restart setup"); assert.deepEqual(h.errors, []);
 });

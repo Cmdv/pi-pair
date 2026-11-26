@@ -5,8 +5,8 @@ import { chipRow, filledChip } from "./chip.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { isOn, type Ctx, type Filter, type Nav, type Rect } from "../shell/state.ts";
 export const RESERVED = ["h", "p", "w", "o", "k", "b", "?", "i", "r"];
-/** Conversation text starts after its padding and painted message rail. */
-export const CHAT_TEXT_INSET = 3;
+/** Conversation text starts after a message's one column of padding. */
+export const CHAT_TEXT_INSET = 1;
 const EDGE = "│╎┃║▌▐▏▕", FRAME = /^[\s\u2500-\u259f]*$/u;
 /** A painted row as copyable text: styling gone, frame rows blank and the box edges around the text turned into spaces. */
 export function copyText(line: string, _row?: number): string {
@@ -48,6 +48,12 @@ export class Sheet {
 	rail?: Sheet; railW = 0;
 	/** The scroll memory this lane uses when it is not the page's usual main or side lane. */
 	area?: string;
+	/** A framed modal's edge colour, redrawn around every scrolled row. */
+	edge?: "pageBorder" | "controlFocus";
+	/** A short dim key hint at the right of the shell's trail row, left out when it doesn't fit (Home only). */
+	hint?: string;
+	/** Show "↑ more"/"↓ more" on the rows just outside a scrolled list: the sticky's last blank row and `aboveFooter`'s first. */
+	more?: boolean;
 	/** Fills the lane once the frame knows how many rows it has (a folded conversation's rail). */
 	fit?: (rows: number) => void;
 	/** Text-only selection rows, without the conversation inset or UI-only rows. */
@@ -72,6 +78,11 @@ export const bar = (c: Ctx, id: string) => isOn(c, id) ? c.p.fg("controlFocus", 
 export const hot = (c: Pick<Ctx, "p">, label: string, at: number | undefined, base: Tone = "text") => at === undefined || !c.p.active ? c.p.fg(base, label) : c.p.fg(base, label.slice(0, at)) + c.p.bold(c.p.fg("key", label[at])) + c.p.fg(base, label.slice(at + 1));
 export const statusText = (c: Ctx, st: Status) => c.p.fg(st.tone, `${st.glyph ? `${st.glyph} ` : ""}${st.word}`);
 export const section = (c: Ctx, title: string, info = "") => ` ${c.p.bold(c.p.fg("pageHeading", title))}  ${c.p.fg("muted", info)}`;
+/** A list section's heading: its title in the page colour, a dim count, then a quiet rule to the edge. */
+export function sectionRule(c: Pick<Ctx, "p">, title: string, count: number, width: number): string {
+	const head = ` ${c.p.bold(c.p.fg("pageHeading", title))}  ${c.p.fg("dim", String(count))} `;
+	return fitTo(head + c.p.fg("borderMuted", "─".repeat(Math.max(0, width - W(head)))), width);
+}
 export type ListColumn = { text: string; width: number };
 /** A compact row: page background, quiet alternating tint, and a distinct keyboard-focus fill. */
 export function listRow(c: Ctx, width: number, item: { title: string; detail?: string; right?: string; prefix?: string; columns?: ListColumn[]; alternate?: boolean; focused?: boolean }): string {
@@ -92,7 +103,7 @@ export function filterText(c: Pick<Ctx, "p">, filter: Filter, width: number): st
 	if (!filter.query && !filter.typing) return label;
 	const query = safeText(filter.query).replace(/[\t\r\n]+/g, " "), room = Math.max(0, width - 8 - (filter.typing ? 1 : 0));
 	const text = filter.typing && W(query) > room ? sliceByColumn(query, W(query) - room, room, true) : truncateToWidth(query, room, "…");
-	return `${label}: ${c.p.fg("text", text)}${filter.typing ? c.p.fg("accent", "█") : ""}`;
+	return `${label}: ${c.p.fg("text", text)}${filter.typing ? c.p.fg("controlFocus", "█") : ""}`;
 }
 /** A section rule with room for a right-inset shortcut hint. */
 export function listRule(c: Ctx, title: string, width: number, right = ""): string {
@@ -138,7 +149,6 @@ export function choiceCards(c: Ctx, sheet: Sheet, choices: ChoiceCard[], columns
 		sheet.add(Array.from({ length: Math.max(...boxes.map((box) => box.length)) }, (_, r) => ` ${boxes.map((box, j) => fitTo(box[r] ?? "", ws[j])).join(" ")}`));
 	}
 }
-export const back = (c: Ctx, sheet: Sheet, nav: Nav, labels: string[], act: (label: string) => void, reserved: string[] = []) => chips(c, sheet, [...labels, "Back"], (l) => l === "Back" ? nav.back() : act(l), { keys: { Back: "b" }, reserved, plain: true, focusable: true });
 /** N widths, one apart, filling TOTAL columns exactly (so a row of boxes ends on the page's right edge). */
 export const widths = (total: number, n: number) => Array.from({ length: n }, (_, i) => Math.floor((total - n + 1) / n) + (i < (total - n + 1) % n ? 1 : 0));
 export const lefts = (ws: number[]) => ws.map((_, j) => 1 + ws.slice(0, j).reduce((a, b) => a + b + 1, 0));

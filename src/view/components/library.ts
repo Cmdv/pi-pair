@@ -1,8 +1,11 @@
 /** Independent, identity-keyed Work and Plan collections. No relationship is inferred from a label. */
 import { workStateWord } from "../../core/work/status.ts";
 import { activeProject, type Entry } from "../../app/workspace/queries.ts";
-import { fitTo, spread, wrap, safeText, W } from "../theme/paint.ts";
-import { Sheet, bar, listRow, listRule, section, type ListColumn } from "./sheet.ts";
+import { truncateToWidth } from "@earendil-works/pi-tui";
+import { fitTo, spread, wrap, safeText, W, type Paint, type Status } from "../theme/paint.ts";
+import { Sheet, bar, listRow, listRule, sectionRule, statusText, type ListColumn } from "./sheet.ts";
+import { isLabel, stateMark } from "./status.ts";
+import { paletteFor } from "../theme/palette.ts";
 import { profileSummary } from "../pages/settings/profile.ts";
 import { filterOf, isOn, type Ctx, type Nav, type HomeView } from "../shell/state.ts";
 import type { Place } from "../../app/requests/routing.ts";
@@ -105,39 +108,141 @@ export function homeProgress(item: Entry): string {
 	const total = item.taskTotal ?? 0, done = Math.min(total, item.kind === "plan" ? item.acceptedTotal ?? 0 : item.doneTotal ?? 0), word = item.kind === "plan" ? "accepted" : "done";
 	return !total ? "no tasks yet" : done === total ? `all ${total} ${word}` : `${done}/${total} ${word}`;
 }
-function homeRow(c: Ctx, group: HomeGroup, w: number, index: number, parent?: string): string {
-	const { item } = group, { p } = c, focused = isOn(c, entryKey(item)), inside = !parent && group.children.some((work) => entryKey(work) === c.s.sel.home);
-	const mode = item.kind === "plan" ? "Plan" : item.learning ? "Learning" : "Build";
-	const title = `${parent ? "  └ " : group.children.length ? "▾ " : ""}${c.s.projectScope === "all" ? `${basename(item.project?.root ?? c.ctx.cwd)} · ` : ""}${safeText(item.title)}`;
-	const name = p.fg(group.dim ? "dim" : "text", title), total = item.taskTotal ?? 0, count = item.kind === "plan" ? item.acceptedTotal ?? 0 : item.doneTotal ?? 0;
-	const progress = homeProgress(item), bar = total && count < total && w >= 100 ? `${"━".repeat(Math.floor(6 * count / total))}${"─".repeat(6 - Math.floor(6 * count / total))} ` : "";
-	const current = (!item.project || item.project.id === activeProjectId(c)) && c.shell.subject === item.id;
-	const right = inside ? `made ${homeWhen(item.created, new Date(), true)}` : homeWhen(group.changed);
-	const columns: ListColumn[] = [], widths = w >= 72 ? [8, w >= 100 ? 25 : 17, w >= 100 ? 8 : 0, w >= 100 ? 23 : 16] : w >= 48 ? [0, 16, 0, 13] : [0, 0, 0, 0];
-	const rest = widths.reduce((sum, width) => sum + (width ? width + 2 : 0), 0);
-	columns.push({ text: name, width: Math.max(0, w - 3 - rest) });
-	for (const [i, text] of [mode, bar + progress, current ? "Current" : !item.open ? "Finished" : "", right].entries()) if (widths[i]) columns.push({ text: p.fg(i === 2 && current ? "accent" : "muted", text), width: widths[i] });
-	return listRow(c, w, { title: name, columns, focused, alternate: index % 2 === 1 });
+/** Home's name width. Kind, progress and status follow at fixed starts and the time is right-aligned; narrow rows drop kind and
+ * progress, then the time. */
+function homeColumns(w: number) {
+	const full = w >= 66;
+	return { full, name: full ? Math.max(13, Math.min(26, w - 60)) : Math.max(6, Math.min(26, Math.floor((w - 4) * .45))) };
 }
-/** Plans retain their own progress; each nested Work reports only its own completed tasks. */
-export function homeLibrary(c: Ctx, nav: Nav, all: Entry[], w: number): Sheet {
-	const sheet = new Sheet(), groups = homeGroups(all, filterOf(c.s).query, c.s.homeView);
-	for (const [name, rows] of Object.entries(groups)) {
-		if (name === "Plans" && c.s.homeView?.Plans === false || name === "Works without a plan" && c.s.homeView?.["Without a plan"] === false || name === "Finished" && c.s.homeView?.Finished === false) continue;
-		sheet.add(["", section(c, name)]);
-		if (!rows.length) sheet.add([`   ${c.p.fg("dim", filterOf(c.s).query ? "No matches." : "Nothing here yet.")}`]);
-		let index = 0;
-		const add = (group: HomeGroup, parent?: string) => {
-			const key = entryKey(group.item);
-			sheet.add([homeRow(c, group, w, index++, parent)], key, () => nav.pick(group.item));
-			sheet.rects.at(-1)!.tree = { item: group.item, parent, dim: group.dim };
-		};
-		for (const group of rows) {
-			add(group);
-			for (const work of group.children) add({ item: work, children: [], changed: work.changed, dim: false }, entryKey(group.item));
-		}
+/** The filter's words, underlined in amber where they appear in TEXT; the rest keeps STYLE. */
+function marked(p: Paint, text: string, query: string, style: (text: string) => string): string {
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean), lower = text.toLowerCase();
+	if (!words.length || lower.length !== text.length) return style(text);
+	const hit = Array.from({ length: text.length }, () => false);
+	for (const word of words) { const at = lower.indexOf(word); if (at >= 0) hit.fill(true, at, at + word.length); }
+	let out = "";
+	for (let i = 0, j = 0; i < text.length; i = j) {
+		while (j < text.length && hit[j] === hit[i]) j++;
+		out += hit[i] ? p.bold(p.underline(p.fg("controlFocus", text.slice(i, j)))) : style(text.slice(i, j));
 	}
-	return sheet;
+	return out;
+}
+/** While filtering, a row whose own name doesn't match says what did: one of its task names, or its goal. */
+function matchReason(c: Ctx, item: Entry, query: string): string | undefined {
+	const { p } = c, words = query.toLowerCase().split(/\s+/).filter(Boolean);
+	if (!words.length || matchesText(item.title, query)) return;
+	const hit = (text: string) => words.some((word) => text.toLowerCase().includes(word));
+	const task = item.taskNames?.find(hit), text = task ?? (item.goal && hit(item.goal) ? item.goal : undefined);
+	if (text === undefined) return;
+	return `${p.fg("dim", task !== undefined ? "task " : "goal ")}${marked(p, truncateToWidth(safeText(text).replace(/\s+/g, " "), 30, "…"), query, (part) => p.fg("muted", part))}`;
+}
+/** A Plan's status: tasks left to accept, then how its Works stand. */
+function planStatus(item: Entry, works: Entry[]): Status {
+	if (!item.open) return { glyph: "✓", word: "Finished", tone: "dim" };
+	const total = item.taskTotal ?? 0, accepted = Math.min(total, item.acceptedTotal ?? 0), open = works.filter((work) => work.open).length;
+	if (accepted < total) return { glyph: "", word: `${total - accepted} to accept`, tone: "warning" };
+	return !works.length ? { glyph: "", word: "No Work yet", tone: "dim" } : { glyph: "", word: open ? `${open} ${open === 1 ? "Work" : "Works"} open` : "All Work finished", tone: "muted" };
+}
+/** A Work's state, in the task rows' words and colours. Only the Work Pi has loaded knows whether it is running, queued,
+ * interrupted or ready for review; any other open Work is paused until you return to it or finish it. */
+const ACTIVE = new Set(["Running", "Queued", "Interrupted", "Ready for review"]);
+function workStatus(c: Ctx, item: Entry, current: boolean): Status {
+	if (!item.open) return { glyph: "✓", word: "Finished", tone: "dim" };
+	const live = current ? c.shell.label?.(c.ctx.cwd) : undefined;
+	return live && isLabel(live) && ACTIVE.has(live) ? stateMark(live, c.s.frame) : { glyph: "●", word: "Paused", tone: "text" };
+}
+/** Below 100%: an 8-cell bar in the item's colour and a muted count. Otherwise the words say it. */
+function progressCell(c: Ctx, item: Entry): string {
+	const { p } = c, total = item.taskTotal ?? 0, done = Math.min(total, item.kind === "plan" ? item.acceptedTotal ?? 0 : item.doneTotal ?? 0);
+	if (!total || done >= total) return p.fg("dim", homeProgress(item));
+	const filled = Math.round(8 * done / total), colour = item.kind === "plan" ? "plans" : item.learning ? "learning" : "work";
+	return `${filled ? p.page(colour, "█".repeat(filled)) : ""}${p.fg("borderMuted", "░".repeat(8 - filled))} ${p.fg("muted", `${done}/${total}`)}`;
+}
+/** A Plan's row starts its name at 4, after the focus mark and its ▾; its Works hang off ├/└ at 6. */
+function homeRow(c: Ctx, group: HomeGroup, w: number, all: Entry[], query: string, child?: { last: boolean }): string {
+	const { item } = group, { p } = c, cols = homeColumns(w), focused = isOn(c, entryKey(item)), mark = focused ? p.fg("controlFocus", "▌") : " ";
+	const inside = !child && group.children.some((work) => entryKey(work) === c.s.sel.home);
+	const current = (!item.project || item.project.id === activeProjectId(c)) && c.shell.subject === item.id;
+	const nameW = cols.name - (child ? 2 : 0), tone = !item.open || group.dim ? "muted" : "text";
+	const title = truncateToWidth(safeText(`${c.s.projectScope === "all" ? `${basename(item.project?.root ?? c.ctx.cwd)} · ` : ""}${item.title}`), nameW, "…");
+	const name = marked(p, title, query, (text) => focused ? p.bold(p.fg(tone, text)) : p.fg(tone, text));
+	let row = `${child ? `   ${mark}${p.fg("borderMuted", child.last ? "└" : "├")}` : ` ${mark}${p.fg("dim", group.children.length ? "▾" : " ")}`} ${name}${" ".repeat(Math.max(0, nameW - W(title)))}  `;
+	if (cols.full) row += `${fitTo(item.kind === "plan" ? p.page("plans", "Plan") : item.learning ? p.page("learning", "Learning") : p.fg("muted", "Build"), 8)}  ${fitTo(progressCell(c, item), 15)} `;
+	const linked = item.kind === "plan" ? all.filter((work) => work.kind === "work" && work.planId === item.id && work.project?.id === item.project?.id) : [];
+	const status = (!group.dim && matchReason(c, item, query)) || statusText(c, item.kind === "plan" ? planStatus(item, linked) : workStatus(c, item, current));
+	const badge = current ? p.bold(p.fg("accent", "[Current]")) : "", time = p.fg("dim", inside ? `made ${homeWhen(item.created, new Date(), true)}` : homeWhen(child ? item.changed : group.changed));
+	// The time goes before the status gets too short; the status text shortens before [Current] does.
+	let room = w - W(row) - W(time) - 2;
+	const timed = room >= (badge ? 16 : 8);
+	if (!timed) room = Math.max(0, w - W(row));
+	const left = room - W(badge) - 2;
+	const cell = !badge ? truncateToWidth(status, room, "…") : left >= 2 ? `${truncateToWidth(status, left, "…")}  ${badge}` : truncateToWidth(badge, room, "…");
+	return fitTo(`${row}${fitTo(cell, room)}${timed ? `  ${time}` : ""}`, w);
+}
+/** Rows Home shows: each Plan or Work, and each Plan's listed Works. */
+export const homeCount = (groups: ReturnType<typeof homeGroups>) => Object.values(groups).flat().reduce((count, group) => count + 1 + group.children.length, 0);
+/** One of Home's rows in display order: a Plan or Work, or one of a Plan's Works. */
+type HomeLine = { group: HomeGroup; child?: { parent: string; last: boolean } };
+const homeLines = (rows: HomeGroup[]): HomeLine[] => rows.flatMap((group) => [{ group }, ...group.children.map((work, j) => ({
+	group: { item: work, children: [], changed: work.changed, dim: false }, child: { parent: entryKey(group.item), last: j === group.children.length - 1 } }))]);
+/** Section heights when the list doesn't fit SPACE: each section gets rows in proportion to its length, at least 3 (or all
+ * it has, when that is fewer). Rounding's spare rows go to the longest sections, which also give rows back when the minimums
+ * overshoot; when even the minimums don't fit, the page scrolls as a whole. */
+export function homeShares(counts: number[], space: number): number[] {
+	const total = counts.reduce((sum, n) => sum + n, 0);
+	if (total <= space) return [...counts];
+	const least = (i: number) => Math.min(counts[i], 3), order = [...counts.keys()].sort((a, b) => counts[b] - counts[a]);
+	const size = counts.map((n, i) => Math.max(least(i), Math.floor(space * n / total)));
+	let spare = space - size.reduce((sum, n) => sum + n, 0);
+	for (let k = 0; spare > 0 && order.some((i) => size[i] < counts[i]); k++) { const i = order[k % order.length]; if (size[i] < counts[i]) { size[i]++; spare--; } }
+	for (let k = 0; spare < 0 && order.some((i) => size[i] > least(i)); k++) { const i = order[k % order.length]; if (size[i] > least(i)) { size[i]--; spare++; } }
+	return size;
+}
+/** "↑ more" and "↓ more" at a list's right edge. */
+export const moreCue = (c: Pick<Ctx, "p" | "t">, up: boolean) => c.p.surface(c.p.bold(c.p.fg("muted", up ? " ↑ more " : " ↓ more ")), 8, paletteFor(c.t).list.stripe);
+/** Home's sections, each with a count and a rule; empty ones are left out. In ROOM rows every heading stays in view: a section
+ * longer than its share scrolls on its own, with ↑ more on its heading and ↓ more on the row below it (BELOW, for the last).
+ * Plans retain their own progress; each nested Work reports only its own completed tasks. */
+export function homeList(c: Ctx, nav: Nav, all: Entry[], w: number, room = Infinity): { sheet: Sheet; below: boolean } {
+	const { s } = c, sheet = new Sheet(), query = filterOf(s).query;
+	const sections = Object.entries(homeGroups(all, query, s.homeView)).filter(([, rows]) => rows.length).map(([name, rows]) => ({ name, count: rows.length, lines: homeLines(rows) }));
+	// The whole order, so arrows can reach rows a section has scrolled out of view.
+	s.homeTree = sections.flatMap((section) => section.lines.map((line) => ({ id: entryKey(line.group.item), parent: line.child?.parent })));
+	if (!sections.length) {
+		const everything = HOME_VIEWS.every((view) => s.homeView?.[view] !== false);
+		sheet.add([fitTo(`    ${c.p.fg("dim", query ? `Nothing matches “${safeText(query)}”.` : everything ? "Nothing here yet." : "Nothing to show: View ▾ chooses what shows.")}`, w)]);
+		return { sheet, below: false };
+	}
+	const sizes = homeShares(sections.map((section) => section.lines.length), room - (2 * sections.length - 1)), scroll = s.scroll ??= {};
+	let below = false;
+	for (const [index, { name, count, lines }] of sections.entries()) {
+		const key = `home:${name}`, size = Math.max(1, Math.min(sizes[index], lines.length)), at = lines.findIndex((line) => entryKey(line.group.item) === s.sel.home);
+		let first = Math.max(0, Math.min(scroll[key] ?? 0, lines.length - size));
+		// Arrows bring the focused row into view; after a wheel or page scroll, focus follows the rows still showing.
+		if (at >= 0 && s.reveal) first = at < first ? at : at >= first + size ? at - size + 1 : first;
+		else if (at >= 0 && (at < first || at >= first + size)) s.sel.home = entryKey(lines[Math.max(first, Math.min(first + size - 1, at))].group.item);
+		Object.assign(scroll, { [key]: first, [`${key}:end`]: lines.length - size, [`${key}:rows`]: size });
+		if (index) sheet.add([below ? `${" ".repeat(Math.max(0, w - 8))}${moreCue(c, false)}` : ""]);
+		sheet.add([first > 0 ? `${sectionRule(c, name, count, w - 8)}${moreCue(c, true)}` : sectionRule(c, name, count, w)]);
+		// The wheel scrolls the section under the pointer; rows are placed after it so clicks still reach them.
+		sheet.place(`viewport:${key}`, sheet.lines.length, 0, w, size);
+		Object.assign(sheet.rects.at(-1)!, { mouseOnly: true, scroll: key });
+		for (const line of lines.slice(first, first + size)) {
+			sheet.add([homeRow(c, line.group, w, all, query, line.child)], entryKey(line.group.item), () => nav.pick(line.group.item));
+			Object.assign(sheet.rects.at(-1)!, { tree: { item: line.group.item, parent: line.child?.parent, dim: line.group.dim }, scroll: key });
+		}
+		below = first + size < lines.length;
+	}
+	return { sheet, below };
+}
+export const homeLibrary = (c: Ctx, nav: Nav, all: Entry[], w: number, room = Infinity): Sheet => homeList(c, nav, all, w, room).sheet;
+/** The focused row's details: a Plan's goal, accepted tasks and date; a Work's goal, Plan, tasks and lesson steps. */
+export function homeDetails(c: Ctx, item: Entry, w: number): string {
+	const { p } = c, part = (label: string, value: string) => value ? `${p.fg("dim", `  ${label}`)}${p.fg("muted", safeText(value))}` : "";
+	const total = item.taskTotal ?? 0, accepted = Math.min(total, item.acceptedTotal ?? 0);
+	const rest = item.kind === "plan" ? part("Tasks: ", total ? `${accepted} of ${total} accepted` : "none yet") + part("Made ", homeWhen(item.created, new Date(), true))
+		: part("Plan: ", item.planTitle ?? "") + part("Tasks: ", (item.taskNames ?? []).join(", ")) + part("Steps ", item.steps ? `${item.steps.done} of ${item.steps.total}` : "");
+	return fitTo(` ${p.bold(p.fg("text", safeText(item.title)))}${part("Goal: ", item.goal ?? "")}${rest}`, w);
 }
 export function lifecycleList(c: Ctx, nav: Nav, all: Entry[], w: number, from: Scope, states = [true, false]): Sheet {
 	const sheet = new Sheet(), items = matching(all, filterOf(c.s).query).sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));

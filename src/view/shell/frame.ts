@@ -1,5 +1,5 @@
 /** The view's bands, aligned page lanes, scrolling and modal compositing. No page owns its own frame. */
-import { compositeTuiLine, sliceByColumn, truncateToWidth } from "@earendil-works/pi-tui";
+import { compositeTuiLine, sliceByColumn, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import { DIVIDER, LOGO, painter, spread, fitTo, height, W, safeText } from "../theme/paint.ts";
 import { CHAT_TEXT_INSET, Sheet, copyText, hot } from "../components/sheet.ts";
 import { lessonOf, openCard } from "../pages/learning/cards.ts";
@@ -8,6 +8,7 @@ import { presentWork } from "./presentation.ts";
 import { homeOf, pageKey, unreadKey, unreadPlace, type At } from "../../app/requests/routing.ts";
 import { acknowledgeReply, atQuestion, pendingDestination } from "./unread.ts";
 import { homePage } from "../pages/home/page.ts";
+import { homeWhen } from "../components/library.ts";
 import { projectPreview } from "../pages/projects/preview.ts";
 import { projectSummary } from "../pages/projects/selector.ts";
 import { planPage, taskPage } from "../pages/plans/page.ts";
@@ -37,11 +38,18 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(c.s.place === "work" && subject?.learning && !c.s.workTask && !c.s.workCards ? { setup: true } : {}), ...(task ? { task: { id: task.id, name: task.name } } : {}), ...(c.s.place === "learn" && c.s.lesson?.step ? { step: lessonOf(display).stepIndex + 1 } : {}), ...(card ? { card } : {}) };
 }
 /** The chosen item's identity is separate from the stable, nameless tabs. */
-function itemTitle(c: Ctx): string {
-	const item = subjectOf(c); if (!item || !showsItem(c)) return c.s.place === "talk" ? "Pi chat" : "";
-	const detail = item.kind === "plan" ? `Plan · ${item.acceptedTotal ?? 0} of ${item.taskTotal ?? 0} tasks accepted · ${item.linkedCount ?? 0} Works · made ${item.created.slice(0, 10)}`
-		: `${item.learning ? "Learning" : "Build"} Work · ${item.planTitle ? `from Plan ${item.planTitle}` : "no plan"} · updated ${item.changed.slice(0, 16).replace("T", " ")}`;
-	return `${safeText(item.title)}  ${safeText(detail)}`;
+function itemTitle(c: Ctx): { name: string; detail: string } {
+	const item = subjectOf(c); if (!item || !showsItem(c)) return { name: c.s.place === "talk" ? "Pi chat" : "", detail: "" };
+	const detail = item.kind === "plan" ? `Plan · ${item.acceptedTotal ?? 0} of ${item.taskTotal ?? 0} tasks accepted · ${item.linkedCount ?? 0} Works · made ${homeWhen(item.created, new Date(), true)}`
+		: `${item.learning ? "Learning" : "Build"} Work · ${item.planTitle ? `from Plan ${item.planTitle}` : "no plan"} · ${item.open ? "updated" : "Finished"} ${homeWhen(item.changed)}`;
+	return { name: safeText(item.title), detail: safeText(detail) };
+}
+/** The generic trail names levels, never items, and shows only the levels that apply to the open page. */
+export function trail(s: Pick<Ctx["s"], "place" | "task" | "workTask" | "workCards" | "lesson">): string[] {
+	if (s.place === "home") return ["Home"];
+	// A Plan with tasks always shows one of them; only an empty Plan's goal page is the Plan level alone.
+	if (s.place === "plan" || s.place === "task") return s.task ? ["Plan", "Task"] : ["Plan"];
+	return ["Work", ...(s.place === "learn" || s.place === "work" && s.workTask ? ["Task"] : []), ...(s.place === "learn" && s.lesson?.step ? ["Step"] : []), ...(s.place === "work" && s.workCards ? ["Cards"] : [])];
 }
 const page = (c: Ctx, nav: Nav) => c.s.previewProject && !foreignWork(c) ? projectPreview(c, nav) : c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
 	: c.s.place === "tasks" ? taskListPage(c, nav) : c.s.place === "work" ? workPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c) : homePage(c, nav);
@@ -54,7 +62,9 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const scroll = { ...actual.scroll }; delete scroll.modalTab;
 		c = { ...c, s: { ...actual, modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...scroll, modal: actual.error.top, modalChoice: 0 } } };
 	}
-	const { s, t, shell, ctx, w } = c, showBreadcrumb = s.place !== "home", workspace = ["plan", "task", "work", "learn", "tasks"].includes(s.place), headerH = showBreadcrumb ? 3 : 2;
+	// Below the two Pair bands: the trail, a spacing row (dropped first on short terminals), then the chosen item's title.
+	const { s, t, shell, ctx, w } = c, workspace = ["plan", "task", "work", "learn", "tasks"].includes(s.place), spaced = h >= 20;
+	const headRows = s.place === "talk" ? 1 : 1 + (spaced ? 1 : 0) + (s.place === "home" ? 0 : 1), headerH = 2 + headRows;
 	const footerH = s.place === "talk" && s.nativeChat && !s.modal && !filterOf(s).typing ? 0 : 1, pageH = h - headerH - footerH;
 	const dropdown = s.modal?.kind === "choice" && s.modal.anchor && !s.modal.help ? s.modal : undefined;
 	if (dropdown) s.reveal = true; // Keep its field visible when a narrow resize wraps the filter row.
@@ -111,9 +121,13 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		returnRect = { id: "return:reply", x: w - 4 - W(tools) - W(cue), y: 1, w: W(cue), h: 1, region: "place", key: "r", label: "Reply", act: () => nav.returnReply(pending) };
 		rects.push(returnRect);
 	}
-	const contextW = Math.max(1, available);
-	// The last part is where you are, so it stands out.
-	const context = p.bold(p.fg("pageHeading", s.note ?? itemTitle(pc)));
+	const contextW = Math.max(1, available), title = itemTitle(pc);
+	// The last level is where you are, so it stands out; a note replaces the item's title until the next move.
+	const levels = trail(s), path = levels.map((level, i) => i === levels.length - 1 ? p.bold(p.fg("text", level)) : p.fg("muted", level)).join(p.fg("dim", " → "));
+	// A page's key hint sits at the trail row's right, and is left out when it doesn't fit.
+	const keyHint = sheet.hint && W(path) + 4 + W(sheet.hint) <= contextW ? p.fg("dim", sheet.hint) : "";
+	const crumbs = `  ${keyHint ? spread(path, keyHint, contextW) : fitTo(path, contextW)}`;
+	const context = s.note ? p.bold(p.fg("pageHeading", s.note)) : `${p.bold(p.fg("pageHeading", title.name))}${title.detail ? `  ${p.fg("dim", title.detail)}` : ""}`;
 	const detailsLabel = s.piDetails ? "Stop showing details" : "Show details", details = s.place === "talk" ? hot(pc, detailsLabel, 0) : "";
 	if (details) rects.push({ id: "pi-details", x: w - W(details) - 2, y: 2, w: W(details), h: 1, region: "place", key: "s", label: detailsLabel, act: () => nav.toggle("pi-details") });
 	const third = details ? spread(`  ${p.bold(p.fg("pageHeading", "Pi chat"))}`, `${details}  `, w) : `  ${fitTo(context, contextW)}  `;
@@ -226,7 +240,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		else if (part.copy.size) { if (width > CHAT_TEXT_INSET) areas.push(textArea({ key: id, scroll: key, x: left + (part.chat ? 0 : 1), y: top, w: width - (part.chat ? 0 : 1), h: rows, top: first, inset: CHAT_TEXT_INSET }, part.lines, (_, row) => part.copy.get(row) ?? "")); }
 		else if (part.lines.length) areas.push(textArea({ key: id, scroll: key, x: left, y: top, w: width, h: rows, top: first, inset: 0 }, part.lines, copyText));
 		for (const r of part.rects) {
-			const hit: Rect = { ...r, x: r.x + left, y: r.y - first + top, w: Math.min(r.w, width - r.x), ...(name === "side" ? { lane: "side" } : {}), scroll: key };
+			// A page may scroll part of its lane itself (Home's sections); its rows keep that key for the wheel and paging.
+			const hit: Rect = { ...r, x: r.x + left, y: r.y - first + top, w: Math.min(r.w, width - r.x), ...(name === "side" ? { lane: "side" } : {}), scroll: r.scroll ?? key };
 			navRects.push(hit);
 			if (r.w === 0 || hit.y < top + rows && hit.y + r.h > top) rects.push({ ...hit, y: Math.max(top, hit.y), h: Math.min(hit.y + r.h, top + rows) - Math.max(top, hit.y) });
 		}
@@ -250,9 +265,18 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	if (workspace) body = body.map((line) => fitTo(line, mainW - railOff));
 	body.push(...activity.map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")),
 		...(sheet.aboveFooter?.lines.slice(aboveCut) ?? []).map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")));
+	if (sheet.more) {
+		// While a list scrolls, "↑ more" and "↓ more" sit on the blank rows just outside it, at its right.
+		const key = scrollKey(pc, sheet.area ?? "main"), first = s.scroll[key] ?? 0, last = s.scroll[`${key}:end`] ?? 0;
+		const cue = (text: string) => p.surface(p.bold(p.fg("muted", text)), W(text), paletteFor(t).list.stripe);
+		const put = (i: number, text: string) => { if (body[i] !== undefined && !stripTerminalSequences(body[i]).trim()) body[i] = compositeTuiLine(body[i], cue(text), Math.max(0, mainW - railOff - W(text)), W(text), W(body[i])); };
+		// Short terminals drop the toolbar's blank rows; the cue then has no row of its own.
+		if (first > 0 && sheet.sticky.length <= lanesH - 1) put(sheet.sticky.length - 1, " ↑ more ");
+		if (first < last) put(lanesH + activityH, " ↓ more ");
+	}
 	if (sheet.rail) {
 		// The list owns its full-height lane, including the rows beside the card's pinned dock.
-		const rail = lane(sheet.rail, "main", workspace ? 0 : 1, railW, lanesH + activityH + aboveFooterH, lanesTop, "rail"), edge = p.fg("pageBorder", DIVIDER);
+		const rail = lane(sheet.rail, "main", workspace ? 0 : 1, railW, lanesH + activityH + aboveFooterH, lanesTop, "rail"), edge = p.fg("borderMuted", DIVIDER);
 		body = body.map((line, i) => workspace ? `${fitTo(rail[i] ?? "", railW)} ${edge} ${fitTo(line, mainW - railOff)}` : `${sheet.chat ? " " : ""}${rail[i]}${edge}${line}`);
 	}
 	body.unshift(...(sheet.head ?? []).slice(0, headH).map((line) => workspace ? fitTo(line, mainW) : sheet.chat ? fitTo(` ${line}`, mainW) : fitTo(line, mainW) + " "));
@@ -262,12 +286,13 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		side.unshift(...Array.from({ length: below }, () => " ".repeat(W(side[0] ?? ""))));
 		if (sideFixedH) side.push(...lane(sheet.side.fixed!, "side", left, sideW, sideFixedH, headerH + sideBodyH, "side:fixed"));
 		// An open conversation sits behind a divider in the gap; a folded one's rail draws its own edge.
-		const edge = sheet.side.area === "talkrail" ? " " : p.fg("pageBorder", DIVIDER);
+		const edge = sheet.side.area === "talkrail" ? " " : p.fg("borderMuted", DIVIDER);
 		body = body.map((line, i) => workspace ? `${fitTo(line, mainW)} ${i < below ? " " : edge}${fitTo(side[i] ?? "", sideW)}` : line + (i < below ? " " : edge) + side[i]);
 	}
 	const bodyRows = body.map((line) => workspace || sheet.chat ? fitTo(line, w) : sheet.side?.chat || sheet.side?.area === "talkrail" ? ` ${fitTo(line, w - 1)}` : ` ${fitTo(line, w - 2)} `);
 	navRects.push(...activityRects, ...aboveFooterRects, ...fixedRects); rects.push(...activityRects, ...aboveFooterRects, ...fixedRects);
-	let out = [...head, ...(showBreadcrumb ? [fitTo(third, w)] : []), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => p.band(` ${fitTo(line, fixedW)} `, w, "customMessageBg", "selectedBg"))];
+	const below = s.place === "talk" ? [third] : [crumbs, ...(spaced ? [""] : []), ...(s.place === "home" ? [] : [third])];
+	let out = [...head, ...below.map((line) => fitTo(line, w)), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => fitTo(` ${fitTo(line, fixedW)} `, w))];
 	if (native && s.place === "talk") out = height(native.slice(0, h - footerH), h - footerH);
 	const changesFocused = s.place === "work" && s.inPanel && !s.chatFocus && /^(change|cgroup):/.test(s.sel.work ?? "") && !!s.changes?.model;
 	const filter = filterOf(s), keys: KeyRow[] = s.modal && s.modal.kind !== "keys" ? modalKeys(s.modal) : filter.typing
@@ -318,7 +343,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	actual.rects = rects; actual.navRects = navRects; actual.reveal = false; actual.userScroll = false;
 	if (actual.error) { actual.error.top = s.scroll.modal ?? 0; actual.error.end = s.scroll["modal:end"] ?? 0; }
 	const hint = !s.prompt && !s.modal && filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : "";
-	const footer = hint ? p.band(` ${hint}`, w, "customMessageBg", "selectedBg") : "";
+	const footer = hint ? ` ${hint}` : "";
 	if (!fixedH && footerH) out.push(footer);
 	else if (hint && s.place !== "home") out[out.length - 1] = footer;
 	return out.map((line) => fitTo(line, w));

@@ -14,6 +14,7 @@ import { safeText, wrap } from "../../theme/paint.ts";
 import { moveRows } from "../../shell/navigation.ts";
 import { modalBox, viewportKey } from "../../components/modal-frame.ts";
 import { fieldKey, inputField } from "../../components/text-input.ts";
+import { FORM_STACK, formRow } from "../../components/form.ts";
 import type { Ctx, Nav, Rect, State } from "../../shell/state.ts";
 type Step = "details" | "profile" | "goal" | "memory" | "start";
 export type GoalDraft = Omit<Goal, "text"> & { input: Editor };
@@ -55,13 +56,15 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		choiceCards({ ...c, w: tw }, body, [{ id: `opt:${i}`, label, selected, focused: s.modalSel === i, act }], 1);
 		if (unavailable) for (let j = y; j < body.lines.length; j++) body.lines[j] = p.fg("dim", body.lines[j]);
 	};
+	// Labels share the profile rows' column, so fields and dropdowns line up.
+	const column = tw >= FORM_STACK ? 24 : 0;
 	const input = (label: string, value: Editor, changed?: () => void, large = false) => {
-		const i = m.controls.length; lines(label, "text");
+		const i = m.controls.length, fw = Math.max(5, tw - (column || 1));
 		const tip = value === m.name ? "Name this Work" : "Describe what you want to work on or learn";
-		const field = inputField(c.t, value, tw, s.modalSel === i, tip, large ? 6 : Infinity);
-		if (large && field.length < 6) field.splice(field.length - 1, 0, ...Array<string>(6 - field.length).fill(""));
-		m.controls.push({ label, input: value, changed, act: () => { s.modalSel = i; } }); body.place(`opt:${i}`, body.lines.length, 1, tw, field.length);
-		body.add([...field.map((line) => ` ${line}`), ""]);
+		const field = inputField(c.t, value, fw, s.modalSel === i, tip, value === m.name ? {} : { box: true, minRows: large ? 4 : 1, maxRows: large ? 6 : 4 });
+		m.controls.push({ label, input: value, changed, act: () => { s.modalSel = i; } });
+		const at = formRow(c, body, label, s.modalSel === i, field, column); body.place(`opt:${i}`, at.y, at.x, fw, field.length);
+		body.add([""]);
 	};
 	const validate = () => {
 		const name = m.name.getExpandedText().trim(); if (!name) throw new Error("Give the work a name.");

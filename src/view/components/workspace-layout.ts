@@ -1,35 +1,62 @@
 /** Shared Plan/Work geometry. Folding never replaces the centre with a different page. */
-import { fitTo, safeText, wrap } from "../theme/paint.ts";
+import { fitTo, safeText, W, type Tone } from "../theme/paint.ts";
+import { paletteFor } from "../theme/palette.ts";
 import { Sheet } from "./sheet.ts";
 import { isOn, type Ctx, type Nav } from "../shell/state.ts";
 
-export type Columns = { list: "open" | "rail"; listW: number; side: boolean; sideW: number; centre: number; split: number; compact: boolean };
-export function workspaceColumns(c: Pick<Ctx, "w" | "s">, wantSide = true, sideOpen = true, fold = c.s.foldTasks): Columns {
-	const compact = c.w < 52, list = !(fold ?? c.w < 96) && !compact ? "open" : "rail";
-	const listW = compact ? 0 : list === "open" ? Math.min(28, Math.max(22, Math.floor(c.w * .22))) : 5;
-	const sideW = Math.min(44, Math.max(30, Math.floor(c.w * .28)));
-	const side = wantSide && sideOpen && c.w - listW - (listW ? 3 : 0) - sideW - 2 >= 34;
-	const usedSide = compact || !wantSide ? 0 : side ? sideW : 8;
+/** An open list, a folded one's labelled rail, and a folded side panel's labelled rail. */
+export const LIST_W = 26, LIST_RAIL_W = 5, SIDE_RAIL_W = 10, MIN_CENTRE = 34, COMPACT_W = 52, WIDE_W = 96;
+/** The right panel takes about 28% of the screen, never narrower than 26 or wider than 38 columns. */
+export const sideWidth = (w: number) => Math.min(38, Math.max(26, Math.round(w * .28)));
+export type Columns = { list: "open" | "rail" | "none"; listW: number; side: boolean; sideW: number; centre: number; split: number; compact: boolean };
+/** A page without a list (a goal-led Build Work) gets no list lane, rail, control or focus stop. */
+export function workspaceColumns(c: Pick<Ctx, "w" | "s">, wantSide = true, sideOpen = true, fold = c.s.foldTasks, listed = true): Columns {
+	const compact = c.w < COMPACT_W, list = !listed ? "none" : !(fold ?? c.w < WIDE_W) && !compact ? "open" : "rail";
+	const listW = compact || list === "none" ? 0 : list === "open" ? LIST_W : LIST_RAIL_W;
+	const sideW = sideWidth(c.w);
+	// The right panel folds before the centre drops below its minimum reading width.
+	const side = wantSide && sideOpen && c.w - listW - (listW ? 3 : 0) - sideW - 2 >= MIN_CENTRE;
+	const usedSide = compact || !wantSide ? 0 : side ? sideW : SIDE_RAIL_W;
 	const split = c.w - (usedSide ? usedSide + 2 : 0);
 	return { list, listW, side, sideW: usedSide, centre: Math.max(1, split - (listW ? listW + 3 : 0)), split, compact };
+}
+/** A lane's heading runs a rule from its title to its key: heavy and bright while the lane has keyboard focus. */
+export function laneHeading(c: Pick<Ctx, "p">, title: string, width: number, focused: boolean, key = "", mark = " ", colour?: Tone): string {
+	// The rule runs right up to the fold key; MARK (an unread dot) sits just before the key only when shown.
+	const { p } = c, text = safeText(title), name = p.bold(p.fg(colour ?? (focused ? "text" : "muted"), text)), dot = mark.trim() ? `${mark} ` : "";
+	const end = `${dot}${key ? p.bold(p.fg("key", key)) : ""}`, rule = width - W(text) - 1 - W(dot) - W(key);
+	if (rule < 1) return `${fitTo(name, Math.max(0, width - W(dot) - W(key)))}${end}`;
+	return `${name} ${focused ? p.fg("border", "━".repeat(rule)) : p.fg("borderMuted", "─".repeat(rule))}${end}`;
+}
+/** The centre lane has the keys when neither side lane, a panel nor a dialog does. */
+export const centreFocused = (c: Pick<Ctx, "s">) => !c.s.modal && !c.s.listFocus && c.s.chatFocus !== "side" && !c.s.inPanel;
+/** The centre lane's heading: the item's name in the page colour, the rule, and its state word at the right. */
+export function centreHeading(c: Pick<Ctx, "p">, title: string, width: number, focused: boolean, status = ""): string {
+	const room = Math.max(1, width - (status ? W(status) + 1 : 0));
+	return `${laneHeading(c, title, room, focused, "", " ", "pageHeading")}${status ? ` ${status}` : ""}`;
 }
 /** A folded panel always names itself; the label is also its click target. */
 export function foldedPanel(c: Ctx, nav: Nav, title: string): Sheet {
 	const sheet = new Sheet(); sheet.area = "talkrail";
 	sheet.sticky = [`${c.p.fg("muted", title)} ${c.p.bold(c.p.fg("key", "]"))}`];
-	sheet.stickyRects = [{ id: "fold:talk", x: 0, y: 0, w: 8, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") }];
+	sheet.stickyRects = [{ id: "fold:talk", x: 0, y: 0, w: W(title) + 2, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") }];
 	return sheet;
 }
-export type ListRow = { id: string; name: string; glyph: string; status: string; current?: boolean; act(): void };
+/** TONE colours the row's glyph and status word, from the rulebook's state table. */
+export type ListRow = { id: string; name: string; glyph: string; status: string; tone?: Tone; current?: boolean; act(): void };
+/** The selected row is filled across the lane, including its status; the amber cursor shows only while the list has the keys. */
 export function workspaceList(c: Ctx, nav: Nav, rows: ListRow[], folded: boolean, title = "Tasks"): Sheet {
-	const sheet = new Sheet(), { p, w } = c;
-	sheet.sticky = [folded ? p.fg("muted", title) : `${fitTo(p.bold(p.fg("pageHeading", title)), w - 2)}${p.bold(p.fg("key", "["))}`, ...(folded ? [p.fg("key", " [")] : []), ""];
+	const sheet = new Sheet(), { p, w, s } = c, focused = !!s.listFocus && !s.modal, fill = paletteFor(c.t).focus;
+	sheet.sticky = [folded ? p.fg("muted", title) : laneHeading(c, title, w - 1, focused, "["), ...(folded ? [p.fg("key", " [")] : []), ""];
 	sheet.stickyRects = [{ id: "fold:cards", x: 0, y: 0, w, h: folded ? 2 : 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	for (const row of rows) {
-		const mark = isOn(c, row.id) ? p.fg("controlFocus", "▌") : row.current ? p.fg("muted", "▌") : " ";
-		const label = row.id === "work-setup" ? "" : row.name.split(" ", 1)[0];
-		const lines = folded ? [`${mark}${row.glyph}${label ? ` ${label}` : ""}`] : wrap(safeText(row.name), Math.max(1, w - 4)).slice(0, 2).map((line, i) => `${mark}${i ? "  " : `${row.glyph} `}${p.fg(row.current ? "text" : "muted", line)}`);
-		sheet.add([...lines, ...(!folded && row.status ? [` ${p.fg("dim", fitTo(safeText(row.status), w - 1))}`] : []), ""], row.id, row.act);
+		const mark = isOn(c, row.id) ? p.fg("controlFocus", "▌") : " ", done = row.status === "Done" || row.status === "Accepted";
+		const label = row.id === "work-setup" ? "" : row.name.split(" ", 1)[0], glyph = p.bold(p.fg(row.tone ?? "muted", row.glyph));
+		const name = (text: string) => row.current ? p.bold(p.fg(done ? "muted" : "text", text)) : p.fg(done ? "muted" : "text", text);
+		// One line per task, truncated; its state word sits beneath it in the state's colour.
+		const lines = folded ? [`${mark}${glyph}${label ? ` ${row.current ? p.bold(p.fg("text", label)) : p.fg("muted", label)}` : ""}`] : [`${mark}${glyph} ${name(fitTo(safeText(row.name), Math.max(1, w - 4)))}`];
+		const shown = [...lines, ...(!folded && row.status ? [`   ${p.fg(row.tone ?? "dim", fitTo(safeText(row.status), w - 3))}`] : [])];
+		sheet.add([...shown.map((line) => row.current && p.active ? p.surface(fitTo(line, w), w, fill) : line), ""], row.id, row.act);
 		sheet.rects.at(-1)!.current = row.current;
 	}
 	return sheet;

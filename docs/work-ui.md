@@ -11,9 +11,14 @@ Home is the only Plan/Work collection page: Plans with nested Works, Works witho
 a plan, and Finished. Each Work has its own name and done count; each Plan counts
 accepted tasks. View filters both kinds of Work, and only visible children affect
 a Plan's sort time. Search matches names, goals and task names; matching children
-keep a dimmed parent. Current is independent of keyboard focus. Refresh cannot
-activate a replacement with the Enter intended for a deleted row. Leave Pair is
-on Home's bar and asks only while Pi is working.
+keep a dimmed parent, and a row matched only by a goal or task name says which.
+[Current] is independent of keyboard focus and stays beside the state word when
+the row narrows; other open Works show ● Paused in the normal text colour. Rows
+are the rulebook's scene 5: ▌ and a bold name for focus, no stripes, kind in its
+page colour, an 8-cell bar below 100%. Ready for review is amber everywhere, so it
+stands apart from blue selection and [Current]. Refresh cannot
+activate a replacement with the Enter intended for a deleted row. Home's bar has
+New plan and Start work; `/pair:stop` leaves Pair.
 
 Tabs read **Home · Plan · Work · π**, without names or breadcrumbs. Unavailable Plan
 and Work tabs are dim. Each remembers its chosen item, task/step/card, panel folds,
@@ -32,12 +37,16 @@ left, task text/questions/brief and
 **Works doing this task** in the centre, and Plan chat on the right. Work rows show
 each Work's own task completion, not shared Plan delivery status.
 
-`[` and `]` fold named Tasks/Cards and Chat/Changes rails. Below 96 columns the
-left list starts folded. The right panel is 30–44 columns and folds when the centre
+`[` and `]` fold named Tasks/Cards and Chat/Changes rails. The open left list is 26
+columns and starts folded below 96 columns; a goal-only Build Work has no list. The
+right panel is about 28% of the width (26–38 columns) and folds when the centre
 would be under 34 columns; it never replaces the centre. Very narrow layouts use
-bounded choices/readers. `g` opens **Goal & progress** with goal, Plan, Work-local
-completion, profile and selected brief; taskless Work shows goal and profile only.
-There is no overview or idle Next block: actions are on the wrapping page bar.
+bounded choices/readers. There is no overview or idle Next block: actions are on
+the wrapping page bar, which sits on the page background. Lane dividers are quiet
+grey. The centre lane's heading names the task (or Work chat) with its state word
+at the right; the selected task row is one truncated line plus its state word,
+both filled. Messages fill the lane with a title strip and a tinted body; tool
+steps are one-line notes.
 `/pair:start --tasks` opens a separate task-list discussion page without sending a
 request or authorizing implementation. See [navigation](work-navigation.md).
 
@@ -48,8 +57,8 @@ is silent. Every later conflict asks again. Cancellation preserves a newer draft
 confirmed held text and images replay once. Foreign-project activation offers a
 stop/restart without replaying the prompt or action.
 
-The title line names the displayed item and its metadata. Goal/profile/brief are
-available through `g`, rather than duplicated in a task overview. Reading a card
+The title line names the displayed item and its metadata, with times such as
+"today 14:16". Reading a card
 in Pi's unchanged current context may save its read marker, but task selection and
 panel navigation never acquire execution authority. Esc/`b` backs out one level
 through dialog, side/bar focus, step, task list and Home on the originating row.
@@ -80,10 +89,10 @@ two approaches, help, model pauses and testing preferences remain independent.
 All profile rows remain visible; inapplicable choices survive switching. Tests
 first (TDD) effectively runs tests after each change
 without overwriting the prior run preference. Work profile changes invalidate affected old requests,
-including across awaited dialogs/editor checks. A one-text-row yellow gutter marks
-the focused Options setting; buttons use only a yellow focus border, without an
-extra gutter. Up/Down skips adjacent buttons and moves to the next row or section;
-Left/Right moves the yellow border between buttons, keeping the others normal.
+including across awaited dialogs/editor checks. An amber ▌ left of its label marks
+the focused Options setting; a focused button keeps its fill, turns lighter and
+shows an amber ▏. Up/Down skips adjacent buttons and moves to the next row or section;
+Left/Right moves focus between buttons, keeping the others normal.
 Enter/Space selects. Tab/Shift+Tab still visits individual controls.
 
 ### Shared modal frame and navigation
@@ -97,19 +106,28 @@ moving focus or snapping back. Input keeps the caret visible when editing.
 Native fallback dialogs use the same frame within the available terminal area.
 
 Modal controls share row navigation: Up/Down moves between logical rows,
-Left/Right chooses within a row, including wrapped choices. A setting has one
-yellow label marker; bordered actions have only the focused yellow outline,
-with normal sibling borders. Tab visits individual controls. Text fields keep
-editing keys; readers and review panes keep their content-specific navigation.
+Left/Right chooses within a row, including wrapped choices. Controls follow the
+rulebook: buttons are filled chips (quieter text until focused; chosen is blue
+on blue, unavailable keeps its fill with dim text, destructive text is red), a
+focused row or setting has one amber ▌, and a dialog's frame and bold title take
+the page colour with a dim hint on the right. A dropdown is `[ value ▾ ]` on the
+control fill, its brackets amber in focus; its open menu has an amber outline,
+● for chosen and ○ for other values, the chosen value blue and the highlighted
+row reversed. A multi-select menu toggles in place; Esc closes it. Tab visits
+individual controls. Text fields keep editing keys; readers and review panes keep
+their content-specific navigation.
 Question tabs use [ ] in the page modal (Tab/Left/Right in the native tab fallback).
 Navigation and scrolling alone never apply a choice or send a request.
 
 ### Text entry
 
 Work setup, New Plan, typed answers, memory edits and permission text use the
-same labelled, prompt-style bordered fields inside their dialogs. Text wraps and
-the field grows; long entries scroll with the caret instead of becoming a
-single-line input. Shift+Enter inserts a newline, Enter submits or advances, and
+same fields inside their dialogs, with labels in a left column (above the field
+below 60 columns). A one-line field such as a name or the Home filter is
+`[ text ]` on the control fill; Goal, descriptions, Other… and other longer text
+use a filled box. Both turn amber in focus, and an empty field's tip stays dim
+and italic even in focus. Box text wraps and the box grows to its limit; long
+entries scroll with the caret, with ↑/↓ on its border marking hidden rows. Shift+Enter inserts a newline, Enter submits or advances, and
 Esc cancels. In forms, Tab/Shift+Tab moves between controls; arrows edit text
 while a field is selected and navigate controls otherwise. List filters remain
 inline search controls.
@@ -178,7 +196,7 @@ The page notice explains what is kept; Details holds the full error. Nothing ret
 on browse, and cancelling a session choice keeps the warning.
 
 Actions live in the fixed, wrapping page bar: step advance/check, task/Work
-completion, learning/card tools, Goal & progress, Manage and Back. Unavailable
+completion, learning/card tools and Manage. Plan, Options and Back are keys. Unavailable
 actions are dim and have no mouse target or active shortcut. Previous/Next card
 remain visible and dim at collection boundaries. Plan's bar offers Edit plan,
 New task, Change order, Start work, Manage Plan and Back; Accept and View brief

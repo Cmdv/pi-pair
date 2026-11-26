@@ -407,12 +407,12 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		h.key(KEY.toggle); assert.match(h.text(), /Working…/); assert.match(h.nativeDock(), /working/);
 		h.key("h"); assert.doesNotMatch(h.text(), /Working…/);
 		h.key("w"); assert.match(h.text(), /Working…/);
-		paused.release(); await block.entered; assert.match(h.text(), /a Activity details · read missing.txt failed/);
-		h.key("i"); h.click("a Activity details"); assert.equal(inspected.mock.calls.length, 1, "click reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
+		paused.release(); await block.entered; assert.match(h.text(), /d Details · read missing.txt failed/);
+		h.key("i"); h.click("d Details"); assert.equal(inspected.mock.calls.length, 1, "click reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
 	} finally { edited.release(); paused.release(); await h.session.abort(); await running; await h.turn(); }
 	assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "settlement does not remove the open error snapshot");
-	h.key(KEY.esc); assert.match(h.text(), /a Activity details ·/, "abort and closing the reader never acknowledge a failure");
-	h.click("a Activity details"); h.click("Dismiss", true); assert.doesNotMatch(h.text(), /a Activity details ·|Changes in progress\./);
+	h.key(KEY.esc); assert.match(h.text(), /d Details ·/, "abort and closing the reader never acknowledge a failure");
+	h.click("d Details"); h.click("Dismiss", true); assert.doesNotMatch(h.text(), /d Details ·|Changes in progress\./);
 	h.key(KEY.esc); // Leave the restored native composer before navigating again.
 	assert.equal(h.snapshot().reviews?.[h.workId].length, 1);
 	assert.equal(h.snapshot().reviews?.[h.workId][0].files.length, 2, "settlement saves the live slice once");
@@ -429,7 +429,8 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 	h.state.gate = async (name, input) => { if (name === "read" && input.path === "a.txt") await gate.gate(); };
 	const guided = h.say("Explain the saved context", [call("user-read", "read", { path: "a.txt" })],
 		Array.from({ length: 8 }, (_, i) => call(`user-context-${i}`, "read", { path: "b.txt" })), finish.step);
-	const topNote = () => h.draw().map(stripTerminalSequences).find((line) => line.includes("Earlier note"));
+	// Only the conversation lane: the task list beside it shows the task's changing state.
+	const topNote = () => h.draw().map(stripTerminalSequences).find((line) => line.includes("Earlier note"))?.split("┆").slice(1).join("┆");
 	const viewport = () => {
 		const frame = { root: { children: [] as { rect: { height: number }; scrollView: ScrollView; scrollContentLines: string[] }[] } };
 		h.screen.applySelection(h.draw(), frame);
@@ -442,7 +443,7 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		await until(() => h.text().includes("read a.txt"), "user Work activity opening");
 		const footer = stripTerminalSequences(h.draw().at(-1)!);
 		assert.doesNotMatch(footer, /Continue|More/);
-		assert.ok(footer.indexOf("Complete task") < footer.indexOf("See changes") && footer.indexOf("See changes") < footer.indexOf("Manage Work") && footer.indexOf("Manage Work") < footer.indexOf("Back"), footer);
+		assert.ok(footer.indexOf("Complete task") < footer.indexOf("See changes") && footer.indexOf("See changes") < footer.indexOf("Manage Work") && !/\bBack\b/.test(footer), footer);
 		const requests = h.state.contracts.length; h.click("Complete task", true); h.key("n");
 		assert.equal(h.state.contracts.length, requests, "a grey footer shortcut cannot queue a second request");
 		await new Promise((resolve) => setTimeout(resolve, 140));

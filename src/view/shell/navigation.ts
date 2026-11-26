@@ -53,25 +53,28 @@ export function move(s: State, dir: "up" | "down" | "left" | "right", linear = f
 	const items = s.navRects.filter((r) => r.region === "page" && r.w > 0 && !r.mouseOnly), cur = items.find((r) => r.id === s.sel[s.place]) ?? items[0];
 	if (!cur) return;
 	if (s.place === "home") {
-		const roots = items.filter((rect) => rect.tree && !rect.tree.parent), bar = items.filter((rect) => rect.id.startsWith("a:"));
-		let next: Rect | undefined;
+		// Rows move through Home's whole order: a section shows the row it reaches on the next frame.
+		const tree = s.homeTree ?? [], roots = tree.filter((row) => !row.parent), bar = items.filter((rect) => rect.id.startsWith("a:")), filter = items.find((rect) => rect.id === "filter")?.id;
+		let next: string | undefined;
 		if (cur.tree) {
-			if (dir === "left" && cur.tree.parent) next = items.find((rect) => rect.id === cur.tree!.parent);
-			else if (dir === "right" && !cur.tree.parent) next = items.find((rect) => rect.tree?.parent === cur.id);
-			else if (dir === "up" || dir === "down") {
-				const rows = cur.tree.parent ? items.filter((rect) => rect.tree?.parent === cur.tree!.parent) : roots, by = dir === "up" ? -1 : 1, at = rows.indexOf(cur) + by;
-				next = cur.tree.parent ? rows[Math.max(0, Math.min(rows.length - 1, at))] : rows[at] ?? (at < 0 ? items.find((rect) => rect.id === "filter") : bar[0]);
-			}
+			const row = tree.find((entry) => entry.id === cur.id);
+			if (!row) return;
+			const root = roots.findIndex((entry) => entry.id === (row.parent ?? row.id)), children = tree.filter((entry) => entry.parent === (row.parent ?? row.id)), at = children.indexOf(row);
+			if (dir === "left") next = row.parent;
+			else if (dir === "right") next = row.parent ? undefined : children[0]?.id;
+			// A Plan's Works lead back to it above their first, and on to the next Plan or Work below their last.
+			else if (row.parent) next = dir === "up" ? children[at - 1]?.id ?? row.parent : children[at + 1]?.id ?? roots[root + 1]?.id ?? bar[0]?.id;
+			else next = dir === "up" ? roots[root - 1]?.id ?? filter : roots[root + 1]?.id ?? bar[0]?.id;
 		} else if (cur.id === "filter" || cur.id === "home:view") {
-			if (dir === "down") next = roots[0] ?? bar[0];
-			else if (dir === "up") next = items.find((rect) => rect.id === "project-scope");
-			else if (dir === "left") next = items.find((rect) => rect.id === "filter");
-			else if (dir === "right") next = items.find((rect) => rect.id === "home:view");
+			if (dir === "down") next = roots[0]?.id ?? bar[0]?.id;
+			else if (dir === "up") next = items.find((rect) => rect.id === "project-scope")?.id;
+			else if (dir === "left") next = filter;
+			else if (dir === "right") next = items.find((rect) => rect.id === "home:view")?.id;
 		} else if (bar.includes(cur)) {
-			if (dir === "up") next = roots.at(-1) ?? items.find((rect) => rect.id === "filter");
-			else if (dir === "left" || dir === "right") next = bar[Math.max(0, Math.min(bar.length - 1, bar.indexOf(cur) + (dir === "left" ? -1 : 1)))];
-		} else next = moveRows(items, cur.id, dir, (s.rowSel ??= {}).home ??= {}, false);
-		if (next) s.sel.home = next.id;
+			if (dir === "up") next = roots.at(-1)?.id ?? filter;
+			else if (dir === "left" || dir === "right") next = bar[Math.max(0, Math.min(bar.length - 1, bar.indexOf(cur) + (dir === "left" ? -1 : 1)))].id;
+		} else next = moveRows(items, cur.id, dir, (s.rowSel ??= {}).home ??= {}, false)?.id;
+		if (next) s.sel.home = next;
 		return;
 	}
 	if (/^(ptask:|work-task:|work-setup$)/.test(cur.id) && (dir === "up" || dir === "down")) {

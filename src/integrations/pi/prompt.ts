@@ -1,10 +1,11 @@
 import { CustomEditor, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { compositeTuiLine, foregroundAnsi, rgbColor, stripTerminalSequences, truncateToWidth, visibleWidth, type EditorComponent } from "@earendil-works/pi-tui";
-import { fitTo, safeText } from "../../view/theme/paint.ts";
+import { fitTo, painter, safeText, type Tone } from "../../view/theme/paint.ts";
 import { allowPromptCollapse } from "./layout.ts";
 import { paletteFor } from "../../view/theme/palette.ts";
 
-export type PromptDock = { label: string; destination?: string; status?: string; hint: boolean };
+/** TONE colours an idle Work state from the rulebook's state table; other notices keep the warning colour. */
+export type PromptDock = { label: string; destination?: string; status?: string; tone?: Tone; hint: boolean };
 type NativeEditor = EditorComponent & {
 	isShowingAutocomplete?: () => boolean;
 	renderTopBorder?: (width: number, hiddenLineCount: number) => string;
@@ -49,7 +50,7 @@ export function pairPrompt(ui: ExtensionUIContext, inactive: () => boolean, visi
 				// Native retry/compaction and editor overflow take precedence over the idle Work label.
 				if (dock.status && /^[─ ]*$/u.test(stripTerminalSequences(left))) {
 					const status = truncateToWidth(safeText(dock.status), Math.max(0, leftWidth - 4), "...");
-					const text = ` ${th.fg("warning", status)} `;
+					const text = ` ${dock.tone ? painter(th, true).fg(dock.tone, status) : th.fg("warning", status)} `;
 					left = compositeTuiLine(left, text, 1, visibleWidth(text), leftWidth);
 				}
 				return left + right + (editor.borderColor?.("─") ?? theme.borderColor("─"));

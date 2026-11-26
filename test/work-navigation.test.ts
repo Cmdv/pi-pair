@@ -43,7 +43,7 @@ test("opening and selecting linked tasks is passive; only a deliberate request p
 	const saved = h.snapshot(), file = h.session.sessionFile, messages = [...h.session.messages]; h.state.editorText = "Keep my unsent draft";
 	h.click("Manage Work");
 	assert.ok(h.draw().map(stripTerminalSequences).some((line) => line.includes("Leave") && line.includes("Finish…") && line.includes("Delete…")), "primary actions share a row");
-	assert.match(h.text(), /▏ Leave\s+Finish…\s+Delete…\s+Cancel/); assert.doesNotMatch(h.text(), /Detach|Pause work|Resume work|Stop work/);
+	assert.match(h.text(), /▏Leave\s+Finish…\s+Delete…\s+Cancel/); assert.doesNotMatch(h.text(), /Detach|Pause work|Resume work|Stop work/);
 	assert.match(h.text().replace(/[│\s]+/g, " "), /Leave Work takes you Home\. This Work stays saved and open\./);
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	h.key(KEY.enter); await h.turn();
@@ -55,7 +55,7 @@ test("opening and selecting linked tasks is passive; only a deliberate request p
 	assert.equal(h.session.sessionFile, file); assert.deepEqual(h.session.messages, messages); assert.equal(h.state.editorText, "Keep my unsent draft");
 	await h.command(`/pair:start ${h.workId}`);
 	assert.equal(owner()?.subject, undefined, "browsing the saved Work does not silently restart it");
-	assert.match(h.text(), /1  First/); h.key("m"); assert.match(h.text(), /▏ Finish…\s+Delete…\s+Cancel/); assert.doesNotMatch(h.text(), /\bLeave\b/);
+	assert.match(h.text(), /1 First/); h.key("m"); assert.match(h.text(), /▏Finish…\s+Delete…\s+Cancel/); assert.doesNotMatch(h.text(), /\bLeave\b/);
 	h.key(KEY.enter); assert.match(h.text(), /First and Second aren't done/); h.key(KEY.esc);
 	assert.deepEqual(h.snapshot(), saved); assert.equal(h.state.contracts.length, 1);
 	assert.deepEqual(h.errors, []);
@@ -191,7 +191,7 @@ test("task rails browse without selecting contexts across the full width and hei
 		assert.ok(lines.length <= rows); assert.ok(lines.every((line) => visibleWidth(line) <= width));
 		assert.doesNotMatch(lines.map(stripTerminalSequences).join("\n"), /Unavailable in a saved Work view|Cannot read|is not a function/);
 	}
-	h.resize(48); h.text(130); await h.pick("2  Second"); assert.match(h.text(), /Task 2 · Second/);
-	h.key(KEY.down); assert.match(h.text(), /Task 3 · Third/); h.key(KEY.up); assert.match(h.text(), /Task 2 · Second/);
+	h.resize(48); h.text(130); await h.pick("2  Second"); assert.match(h.text(), /Second [─━]+/);
+	h.key(KEY.down); assert.match(h.text(), /Third [─━]+/); h.key(KEY.up); assert.match(h.text(), /Second [─━]+/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

@@ -111,6 +111,6 @@ test("an open Work card scrolls with page keys, and up and down move between its
 	assert.equal(h.key("\x1b[6~"), true); assert.notEqual(content(h.text()), start, "the card must scroll, not just flash its gutter");
 	assert.equal(h.key("\x1b[5~"), true); assert.equal(content(h.text()), start);
 	h.key(KEY.down); assert.match(h.text(), /2\s+Short card\./);
-	h.key(KEY.esc); assert.match(h.text(), /Task 1 · First/, "Esc returns to the task conversation");
+	h.key(KEY.esc); assert.match(h.text(), /┆ First [─━]+ /, "Esc returns to the task conversation");
 	assert.deepEqual(h.errors, []);
 });

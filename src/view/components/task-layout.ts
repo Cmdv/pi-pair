@@ -1,14 +1,15 @@
 /** Work's tasks/cards, selected task and task-specific side panel share one geometry. */
-import { fitTo, safeText, wrap } from "../theme/paint.ts";
+import { safeText, wrap } from "../theme/paint.ts";
 import { mountActivity } from "../conversation/activity.ts";
 import { Sheet, chips } from "./sheet.ts";
 import { actionLabel } from "./action-labels.ts";
 import { conversation } from "../conversation/conversation.ts";
 import { changesPanel } from "../pages/work/changes.ts";
-import { subjectOf, type Ctx, type Nav, type Rect } from "../shell/state.ts";
+import { hasTaskWorkflow, subjectOf, type Ctx, type Nav, type Rect } from "../shell/state.ts";
 import { presentedRecord } from "../shell/presentation.ts";
 import { taskCompleted } from "../../core/work/status.ts";
-import { workspaceColumns, workspaceList, foldedPanel, type ListRow } from "./workspace-layout.ts";
+import { isLabel, stateMark } from "./status.ts";
+import { workspaceColumns, workspaceList, foldedPanel, laneHeading, centreHeading, centreFocused, type ListRow } from "./workspace-layout.ts";
 
 export type Step = { title: string; lines: string[]; nextSteps?: readonly string[]; chatNote?: string; hideStatus?: boolean; labels: string[]; disabled?: string[]; reasons?: Record<string, string | undefined>; keys?: Record<string, string>; act: (label: string) => void };
 export type Actions = { labels: string[]; reserve?: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
@@ -20,9 +21,10 @@ export const panels = (c: Pick<Ctx, "s" | "w">, talk = c.s.learnChat ?? true) =>
 	const cols = workspaceColumns(c, true, talk, c.s.foldCards);
 	return { list: cols.list, card: true, talk: cols.side, listW: cols.listW, talkW: cols.sideW };
 };
+/** The right panel's heading; it is the focused lane while its conversation or Changes list has the keys. */
 export function talkToggle(c: Ctx, nav: Nav, width: number, unread: boolean, title = "Chat"): { line: string; rect: Rect } {
-	const at = Math.max(0, width - 2);
-	return { line: `${fitTo(c.p.bold(c.p.fg("pageHeading", title)), at)}${unread ? c.p.fg("notice", "●") : " "}${c.p.bold(c.p.fg("key", "]"))}`,
+	const focused = !c.s.modal && !c.s.listFocus && (c.s.chatFocus === "side" || !!c.s.inPanel);
+	return { line: laneHeading(c, title, width, focused, "]", unread ? c.p.fg("notice", "●") : " "),
 		rect: { id: "fold:talk", x: 0, y: 0, w: width, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") } };
 }
 export function openTalk(c: Ctx, nav: Nav, homes: string[], width: number, thread: Thread, title = "Chat", empty?: string, note?: string): Sheet {
@@ -31,21 +33,26 @@ export function openTalk(c: Ctx, nav: Nav, homes: string[], width: number, threa
 	return sheet;
 }
 export const conversationShown = (c: Pick<Ctx, "s" | "w">, _card: boolean) => workspaceColumns(c, true, c.s.learnChat ?? true).side;
-export const workPanel = (c: Pick<Ctx, "s" | "w">) => workspaceColumns(c, true, c.s.workPanel ?? true).side;
+export const workPanel = (c: Pick<Ctx, "s" | "w" | "ctx" | "shell">) => workspaceColumns(c, true, c.s.workPanel ?? true, c.s.foldTasks, listedWork(c)).side;
+/** Only a Work with tasks (or a card list open) has a left list; a goal-led Build Work goes straight to its conversation. */
+export const listedWork = (c: Pick<Ctx, "s" | "ctx" | "shell">) => !!c.s.workCards || hasTaskWorkflow(c);
 
 /** Selecting tasks is presentation only. No context, binding, queue or running request changes. */
 export function workTaskRows(c: Ctx, nav: Nav): ListRow[] {
 	const { shell, ctx, s } = c, entry = subjectOf(c)!, record = presentedRecord(shell, ctx.cwd, entry.id), selected = shell.selectedTask(ctx.cwd)?.id;
 	const rows: ListRow[] = shell.load(ctx.cwd).tasks.map((task) => {
-		const status = shell.label(ctx.cwd, task) ?? "Not started", done = taskCompleted(record, task.id);
-		const glyph = done ? "✓" : ({ Running: "⠸", Queued: "◌", "Waiting for you": "●", Interrupted: "!", "Ready for review": "◆", Next: "▸" } as Record<string, string>)[status] ?? "○";
-		return { id: `work-task:${task.id}`, name: `${task.id}  ${task.name}`, glyph, status, current: !!s.workTask && selected === task.id, act: () => nav.workTask(task.id) };
+		const label = taskCompleted(record, task.id) ? "Done" : shell.label(ctx.cwd, task) ?? "Not started", mark = stateMark(isLabel(label) ? label : "Not started");
+		return { id: `work-task:${task.id}`, name: `${task.id} ${task.name}`, glyph: mark.glyph, status: label, tone: mark.tone, current: !!s.workTask && selected === task.id, act: () => nav.workTask(task.id) };
 	});
-	if (record.profile.learning.enabled) rows.unshift({ id: "work-setup", name: "Learning setup", glyph: record.route?.status === "accepted" ? "✓" : "○", status: record.route?.status === "accepted" ? "Accepted" : "Review setup", current: !s.workTask, act: () => nav.work("Learning setup") });
+	const accepted = record.route?.status === "accepted";
+	if (record.profile.learning.enabled) rows.unshift({ id: "work-setup", name: "Learning setup", glyph: accepted ? "✓" : "○", status: accepted ? "Accepted" : "Review setup", tone: accepted ? "success" : "dim", current: !s.workTask, act: () => nav.work("Learning setup") });
 	return rows;
 }
 export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actions, content?: Content): Sheet {
-	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd), cols = workspaceColumns(c, !content?.setup, mode === "work" ? s.workPanel ?? true : s.learnChat ?? true, content?.list ? s.foldCards : s.foldTasks);
+	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd), listed = !!content?.list || hasTaskWorkflow(c);
+	const cols = workspaceColumns(c, !content?.setup, mode === "work" ? s.workPanel ?? true : s.learnChat ?? true, content?.list ? s.foldCards : s.foldTasks, listed);
+	// Compact pages keep their panel controls; a list control appears only where there is a list.
+	const controls = p.fg("key", [...(listed ? ["Tasks ["] : []), mode === "learn" ? "Chat ]" : "Changes ]"].join("   "));
 	const sheet = new Sheet(), homes = mode === "learn" ? ["learn", "work"] : ["work", "learn"];
 	const record = presentedRecord(shell, ctx.cwd, entry.id), tasks = shell.load(ctx.cwd).tasks, at = tasks.findIndex((item) => item.id === task?.id);
 	const earlier = tasks.slice(0, Math.max(0, at)).filter((item) => !taskCompleted(record, item.id));
@@ -55,8 +62,11 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		else sheet.rail = workspaceList({ ...c, w: cols.listW }, nav, workTaskRows(c, nav), cols.list === "rail");
 		sheet.railW = cols.listW;
 	}
-	const title = content?.title ?? (task ? `Task ${task.id} · ${task.name}` : undefined);
-	sheet.head = [...(cols.compact ? [p.fg("key", "Tasks [   " + (mode === "learn" ? "Chat ]" : "Changes ]"))] : []), ...(title ? [` ${p.bold(p.fg("pageHeading", safeText(title)))}`] : []), ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : [])];
+	// The centre lane's own heading names the task (or the goal's chat) beside its state, level with the other lanes' headings.
+	const label = task && !content?.title ? taskCompleted(record, task.id) ? "Done" : shell.label(ctx.cwd, task) ?? "Not started" : undefined;
+	const mark = label ? stateMark(isLabel(label) ? label : "Not started") : undefined, title = content?.title ?? task?.name ?? "Work chat";
+	sheet.head = cols.compact ? [controls] : [];
+	sheet.sticky = [centreHeading(c, title, cols.centre, centreFocused(c), mark ? p.bold(p.fg(mark.tone, mark.word)) : ""), ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : []), ""];
 	if (mode === "learn" || content) {
 		if (content) {
 			content.body({ ...c, w: cols.centre }, sheet);
@@ -64,41 +74,33 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		}
 		else sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or send a prompt about this task."), cols.centre - 1).map((line) => ` ${line}`));
 	} else {
-		const chat = conversation(c, nav, homes, cols.centre, undefined, "Write your first prompt to begin this task.", true, chatNote);
+		const chat = conversation(c, nav, homes, cols.centre, undefined, task ? "Write your first prompt to begin this task." : "Write your first prompt to begin.", true, chatNote);
 		sheet.virtual = chat.virtual; sheet.add(chat.lines); sheet.take(chat, 0, 0, cols.centre); sheet.bottom = true; sheet.chat = true;
 	}
 	// Step content may supply its own heading; compact panel controls must remain visible.
-	if (cols.compact) {
-		const controls = p.fg("key", "Tasks [   " + (mode === "learn" ? "Chat ]" : "Changes ]"));
-		if (!sheet.head.includes(controls)) sheet.head.unshift(controls);
-	}
+	if (cols.compact && !sheet.head.includes(controls)) sheet.head.unshift(controls);
 	if (cols.sideW) {
 		sheet.split = cols.split;
 		sheet.side = !cols.side ? foldedPanel(c, nav, mode === "learn" ? "Chat" : "Changes") : mode === "learn"
 			? openTalk(c, nav, homes, cols.sideW, content?.thread ?? content?.card ?? null, content?.thread ? "Step chat" : "Task chat", "Ask about this task or step in the prompt.", [chatNote, step.lines.join(" "), ...step.nextSteps ?? []].filter(Boolean).join(" "))
 			: changesPanel(c, nav, cols.sideW);
 	}
-	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup), "Goal & progress", "Options"])];
+	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup)])];
 	const display = (label: string) => actionLabel(label, mode === "work" && !s.workCards);
 	sheet.fixed = new Sheet();
-	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys, "Goal & progress": "g", Options: "o", Back: "b", "Back to steps": "b" }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
+	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
 	const reasons = Object.entries(step.reasons ?? {}).filter(([label, why]) => why && labels.includes(label)).flatMap(([, why]) => wrap(p.fg("muted", safeText(why!)), w - 2));
 	const allReasons = Object.values(step.reasons ?? {}).filter(Boolean).flatMap((why) => wrap(p.fg("muted", safeText(why!)), w - 2));
 	sheet.fixed.add([...reasons, ...Array(Math.max(0, (footer.reserve ? allReasons.length : 0) - reasons.length)).fill("")]);
 	chips({ ...c, w: w - 2 }, sheet.fixed, labels.map(display), (shown) => {
 		const label = labels.find((label) => display(label) === shown)!;
-		if (label === "Choose task") {
-			s.foldTasks = false; s.listFocus = true; s.chatFocus = undefined;
-			s.sel[s.place] = sheet.rail?.rects.find((rect) => rect.current)?.id ?? sheet.rail?.rects.find((rect) => !rect.mouseOnly)?.id;
-			s.reveal = true; c.redraw(); return;
-		}
-		return label === "Options" ? nav.go("options") : label === "Goal & progress" ? nav.work(label) : step.labels.includes(label) ? step.act(label) : footer.act(label);
+		return step.labels.includes(label) ? step.act(label) : footer.act(label);
 	}, { id: "foot", plain: true, keys, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
 	// Hidden first-card controls must not move the page bar or the code beneath it.
 	if (footer.reserve) {
 		const reserve = new Sheet();
 		reserve.add(allReasons);
-		chips({ ...c, w: w - 2 }, reserve, [...new Set([...footer.reserve, "Goal & progress", "Options"])].map(display), () => {}, { id: "reserve", plain: true, keys });
+		chips({ ...c, w: w - 2 }, reserve, [...new Set(footer.reserve)].map(display), () => {}, { id: "reserve", plain: true, keys });
 		while (sheet.fixed.lines.length < reserve.lines.length) sheet.fixed.add([""]);
 	}
 	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `card:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;

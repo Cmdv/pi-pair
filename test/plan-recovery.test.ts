@@ -49,7 +49,7 @@ test("a failed learning setup keeps the goal and chat, then c continues under ro
 	await until(() => !!h.result("setup-read") && !h.session.isStreaming, "setup failure"); await h.turn();
 	assert.match(h.text(), /Learning setup didn't finish/); assert.match(h.text(), /Continue setup/); assert.doesNotMatch(h.text(), /ENOENT/);
 	const before = structuredClone(h.record()), requests = h.state.contracts.length;
-	h.key("a"); assert.match(h.text(), /ENOENT|No such file/); h.key(KEY.esc); assert.equal(h.state.contracts.length, requests);
+	h.key("d"); assert.match(h.text(), /ENOENT|No such file/); h.key(KEY.esc); assert.equal(h.state.contracts.length, requests);
 	h.state.script = [[call("setup-route", "pair_route", { basis: "Continue from the saved goal.", goals: ["Understand the flow"], tasks: [{ id: "1", focus: "build", writes: [] }, { id: "2", focus: "build", writes: [] }] })], [call("setup-no-write", "write", { path: "a.txt", content: "must not implement" })], [finished]];
 	h.key("c"); await until(() => !!h.result("setup-no-write") && !h.session.isStreaming, "fresh setup continuation"); await h.turn();
 	assert.equal(h.result("setup-route").isError, false); assert.equal(h.result("setup-no-write").isError, true); assert.equal(h.read("a.txt"), "before\n");
@@ -62,6 +62,6 @@ test("Manage Plan Leave returns Home without changing saved work or sending a re
 	const h = await harness(t, { place: "plan" }); await h.say("Keep this Plan", [finished]);
 	const before = structuredClone(h.snapshot()), requests = h.state.contracts.length;
 	h.key("m"); h.click("Leave"); await h.turn();
-	assert.match(h.text(), /New plan\s+Start work\s+Leave Pair/); assert.match(h.nativeDock(), /Send to Pi/);
+	assert.match(h.text(), /New plan\s+Start work/); assert.match(h.nativeDock(), /Send to Pi/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.errors, []);
 });

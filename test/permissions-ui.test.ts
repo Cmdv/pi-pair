@@ -356,15 +356,13 @@ test("queued asks get their own arm and timeout; input stops the timer, and expi
 	assert.match(events, /Nobody answered the permission prompt before it timed out/); assert.deepEqual(h.errors, []);
 });
 
-test("Options chip names and edits the viewed Work without adoption; scopes and permission rows are plain and files opt-in", async (t) => {
+test("Options (o) names and edits the viewed Work without adoption; scopes and permission rows are plain and files opt-in", async (t) => {
 	const h = await harness(t), owner = h.workId, before = structuredClone(h.record()), session = h.session;
-	h.state.editorText = "Keep this unsent draft"; h.key("i");
-	const rows = h.draw().map(stripVTControlCharacters), y = rows.findLastIndex((line) => line.includes("Options"));
-	assert.ok(y >= 0); h.mouse({ type: "click", button: "left", x: rows[y].indexOf("Options") + 1, y });
+	h.state.editorText = "Keep this unsent draft"; h.key("o");
 	assert.ok(h.text().includes(`Options · ${before.title}`), h.text()); assert.equal(h.state.editorText, "Keep this unsent draft");
-	h.key(KEY.esc); assert.equal(h.key("x"), false, "closing Options restores the native prompt"); h.key(KEY.esc);
+	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Options ·/);
 	const other = (await h.edit(async (storage) => await storage.createWork({ title: "Viewed Work B" }))).value;
-	h.key("h"); await h.pick("Viewed Work B"); await h.pick("Options");
+	h.key("h"); await h.pick("Viewed Work B"); h.key("o");
 	assert.match(h.text(), /Options · Viewed Work B/); assert.match(h.text(), /This Work/);
 	h.key("2"); h.draw(); h.click("[ Only when asked"); h.click("○ With changes"); await h.turn();
 	assert.equal(h.snapshot().works[other.id].profile.create, "with"); assert.deepEqual(h.record(), before);
