@@ -28,11 +28,11 @@ test("report persistence precedes completion; followups and empty native session
 	const running = h.session.prompt("Hand back A");
 	try {
 		await gate.entered; assert.match(h.text(), /Changes in progress/);
-		h.click("○ a.txt"); h.key("n"); assert.match(h.text(), /✓ a.txt/);
+		h.click("M a.txt"); h.key("n"); assert.match(h.text(), /M a\.txt[^\n]*✓/);
 		h.key("v"); assert.match(h.text(), /1 │ \+ handoff snapshot/);
 	} finally { gate.release(); await running; await h.turn(); }
 	assert.match(h.text(), /1 │ \+ handoff snapshot/, "handback preserves the reader opened during execution");
-	h.key(KEY.esc); assert.match(h.text(), /✓ a.txt/, "exact snapshot marks survive live-to-handback refresh");
+	h.key(KEY.esc); assert.match(h.text(), /M a\.txt[^\n]*✓/, "exact snapshot marks survive live-to-handback refresh");
 	h.key(KEY.left);
 	assert.equal(h.result("report").isError, false); assert.deepEqual(atCompletion?.at(-1)?.report, report); assert.deepEqual(h.work().history, atCompletion);
 	assert.equal(h.record().completedTasks, undefined); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b);

@@ -175,16 +175,16 @@ test("a held reply keeps its owner and draft while focus, folds, sizes, tabs and
 	};
 	// The Plan task keeps its reading position: below its paragraphs, at its questions.
 	const planPlace = (width = 130) => { const text = h.text(width); assert.match(text, /Plan → Task/); assert.match(text, /[─━]{2} Questions [─━]/); assert.doesNotMatch(text, /First paragraph\./); assert.match(text, /Chat \]/); assert.doesNotMatch(text, /Plan chat/); };
-	const workPlace = (width = 130) => { const text = h.text(width); assert.match(text, /Work → Task/); assert.match(text, /Second [─━]+ /); assert.match(text, /Changes \]/); assert.doesNotMatch(text, /No changes yet/); };
+	const workPlace = (width = 130) => { const text = h.text(width); assert.match(text, /Work → Task/); assert.match(text, /Second [─━]+ /); assert.match(text, /Interval \]/); assert.doesNotMatch(text, /No intervals yet/); };
 	try {
 		h.state.editorText = "Unsent draft 界";
-		// Work: browse task 2 from the list and fold Changes. Plan (the linked fallback): scroll task 1 and fold its chat.
+		// Work: browse task 2 from the list and fold its Interval. Plan (the linked fallback): scroll task 1 and fold its chat.
 		h.draw(130); h.key(KEY.down); h.key("]"); h.key(KEY.right); workPlace(); intact("Work browsing");
 		h.key("p"); h.click("1  First"); h.resize(14); h.draw(130); h.key("\x1b[6~"); h.key("]"); planPlace(); intact("Plan browsing");
 		h.key("w"); workPlace(); h.key("p"); planPlace();
 		// Resizing changes only the default folds; explicit panel choices stay.
 		for (const width of [96, 95, 50]) {
-			h.key("w"); h.draw(width); assert.equal(tab(), "Work"); assert.match(h.text(width), /Second [─━]+/); assert.match(h.text(width), width < 52 ? /Tasks \[   Changes \]/ : /Changes \]/);
+			h.key("w"); h.draw(width); assert.equal(tab(), "Work"); assert.match(h.text(width), /Second [─━]+/); assert.match(h.text(width), width < 52 ? /Tasks \[   Interval \]/ : /Interval \]/);
 			if (width >= 52) assert.equal(rows(width).find((line) => line.includes("┆"))!.indexOf("┆"), width >= 96 ? 27 : 6, `list at ${width}`);
 			h.key("p"); h.draw(width); assert.equal(tab(), "Plan"); assert.match(h.text(width), /Plan → Task/); intact(`${width} columns`);
 		}

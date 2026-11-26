@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { unlinkSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { Shell } from "../src/app/session.ts";
 import { defaultProfile } from "../src/core/work/profile.ts";
 import { harness, KEY, call } from "./fixtures/shell.ts";
@@ -50,10 +51,15 @@ for (const existing of [false, true]) test(`an unowned Work's Changes reads its 
 	await h.command(`/pair:start ${h.workId}`); h.key(KEY.focus); await h.pick("1  First");
 	const before = h.snapshot(), turns = h.state.contracts.length;
 	assert.equal(owner(h), expectedOwner); assert.match(h.text(), /a.txt/);
-	await h.pick("< Older"); assert.doesNotMatch(h.text(), /The owning Work no longer exists/);
-	assert.match(h.text(), /< Older\s+1\/2/); assert.match(h.text(), /Historical handback 1/); assert.match(h.text(), /a.txt/);
-	await h.pick("Newer >"); assert.match(h.text(), /< Older\s+2\/2/); assert.match(h.text(), /Historical handback 2/);
-	h.click("○ a.txt"); h.key("v"); assert.match(h.text(), /1\s+│ - snapshot 1/); assert.match(h.text(), /1 │ \+ snapshot 2/);
+	// The Interval's own < and > page its saved handbacks.
+	const page = async (arrow: "<" | ">") => {
+		const rows = h.draw().map(stripTerminalSequences), y = rows.findIndex((line) => /\d+\/\d+  <  >/.test(line)), side = rows[y].lastIndexOf("┆") + 1;
+		h.mouse({ type: "click", button: "left", x: side + rows[y].slice(side).indexOf(`  ${arrow}`) + 2, y }); await h.turn();
+	};
+	await page("<"); assert.doesNotMatch(h.text(), /The owning Work no longer exists/);
+	assert.match(h.text(), / 1\/2  <  >/); assert.match(h.text(), /Historical handback 1/); assert.match(h.text(), /a.txt/);
+	await page(">"); assert.match(h.text(), / 2\/2  <  >/); assert.match(h.text(), /Historical handback 2/);
+	h.click("M a.txt"); h.key("v"); assert.match(h.text(), /1\s+│ - snapshot 1/); assert.match(h.text(), /1 │ \+ snapshot 2/);
 	h.key(KEY.esc);
 	assert.equal(owner(h), expectedOwner); assert.equal(h.state.contracts.length, turns);
 	assert.deepEqual(h.snapshot(), before, "review browsing never mutates saved Work or snapshots");
@@ -67,7 +73,7 @@ test("a missing current file keeps its recorded comparison and never opens a fab
 	const saved = structuredClone(h.snapshot().reviews![h.workId]), turns = h.state.contracts.length;
 	unlinkSync(join(h.cwd, "a.txt"));
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
-	await h.changes(); h.click("○ a.txt"); assert.match(h.text(), /Current file missing/);
+	await h.changes(); h.click("M a.txt"); assert.match(h.text(), /Current file missing/);
 	const previews = h.state.views.filter(([method]) => method === "diff").length;
 	h.key(KEY.enter); await h.turn(); assert.match(h.text(), /Current file missing/);
 	assert.match(h.text(), /1\s+│ - before/); assert.match(h.text(), /1 │ \+ recorded result/);

@@ -69,7 +69,7 @@ test("Work chat navigates messages and scrolls long replies without selecting fo
 	await h.edit((storage) => storage.markRead(h.workId, ["saved-scroll-marker"]));
 	store.painting(() => assert.equal(store.readCards(h.cwd, h.workId).has("saved-scroll-marker"), true, "the next frame sees newly saved read markers"));
 	await h.say("A newer reply", [call("scroll-edit", "edit", { path: "a.txt", oldText: "before", newText: "after" })], [{ type: "text", text: "Fresh history after scrolling." }]);
-	assert.match(h.text(), /Changes/);
+	assert.match(h.text(), /Interval/);
 	queries.length = 0;
 	try {
 		DatabaseSync.prototype.prepare = function (sql: string) { queries.push(sql); return prepare.call(this, sql); };
@@ -102,7 +102,7 @@ test("native Chat retains Pair navigation but forwards Pi tool, page and prompt 
 	assert.deepEqual(h.errors, []);
 });
 
-test("an open Work card scrolls with page keys, and up and down move between its request's cards", async (t) => {
+test("an open Work card scrolls with page keys, and up and down move between its interval's cards", async (t) => {
 	const h = await harness(t);
 	await h.say("A long card", [call("long-note", "pair_card", { path: "a.txt", start_line: 1, kind: "explain",
 		text: Array.from({ length: 80 }, (_, i) => `Note paragraph ${i}.`).join("\n\n") }), call("short-note", "pair_card", { path: "a.txt", start_line: 1, kind: "explain", text: "Short card." })]);
@@ -110,7 +110,9 @@ test("an open Work card scrolls with page keys, and up and down move between its
 	const start = content(h.text());
 	assert.equal(h.key("\x1b[6~"), true); assert.notEqual(content(h.text()), start, "the card must scroll, not just flash its gutter");
 	assert.equal(h.key("\x1b[5~"), true); assert.equal(content(h.text()), start);
-	h.key(KEY.down); assert.match(h.text(), /2\s+Short card\./);
+	// Titles are newest first: the long card is second, and Up reaches the short one above it.
+	h.key(KEY.down); assert.match(h.text(), /Note paragraph/, "Down stops at the last card");
+	h.key(KEY.up); assert.match(h.text(), /1\s+Short card\./); assert.doesNotMatch(h.text(), /Note paragraph 1\./);
 	h.key(KEY.esc); assert.match(h.text(), /┆ First [─━]+ /, "Esc returns to the task conversation");
 	assert.deepEqual(h.errors, []);
 });

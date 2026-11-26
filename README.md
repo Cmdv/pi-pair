@@ -79,8 +79,8 @@ the draft. Navigation Esc goes back, not abort. **Ctrl+C** stops Pi and returns 
 the prompt without clearing its draft or exiting Pair; dialogs and selected text
 keep their own handling. Stopped or hidden Pair leaves native keys alone.
 
-`[` and `]` fold the task/card list and chat/Changes panels where shown. Within
-Changes, `[` selects the previous comparison instead. Keys describes the focused
+`[` and `]` fold the task/card list and chat/Interval panels where shown. Within
+the Interval, `[` selects the previous comparison instead. Keys describes the focused
 panel. Arrow keys move between controls; Page Up/Down scroll. Titles put
 **k keys · esc cancels** above forms and dialogs instead of help lines below them.
 
@@ -195,16 +195,21 @@ The Work overview and task chat share a task rail; ← moves into it.
 **Learning** (`l`) opens the selected task's learning steps and **Manage Work**
 (`m`) is local to this Work. Depending on its state, Keys also shows **Start task**
 (`s`), **Edit learning** (`e`), **Consult task Plan** (`c`), **Verify code** (`v`) or
-**See changes** (`s`). Only the applicable actions appear; the same key is not
+**Work cards** (`c`). Only the applicable actions appear; the same key is not
 assigned twice on one screen. The bar holds only the page's own actions: **Plan**
 (`p`), **Options** (`o`) and **Back** (Esc or `b`) are keys, not buttons.
 
-Model reports appear in the task's chat with a summary, checks, a Changes pointer
-and a proposed commit message. A report creates no commit and completes no task.
-There is no generic Continue button. Follow-ups go through Pi's native prompt.
-**Complete task** (`c`) stays available after follow-ups and changes only this
-Work. It asks before completing with unread learning steps. **Continue task** (`c`)
-reopens a completed task locally, including when its Plan is Finished.
+While Pi works you can browse and type: your prompt waits and goes, in turn, to
+the place you wrote it for. Start, apply and send buttons stay greyed until Pi
+has finished; nothing you browse stops or redirects the running request.
+
+Model reports appear in the task's chat with a summary, checks, a pointer to
+Changed files in the Interval and a proposed commit message. A report creates no
+commit and completes no task. There is no generic Continue button. Follow-ups go
+through Pi's native prompt. **Complete task** (`a`) stays available after follow-ups
+and changes only this Work. It asks before completing with unread learning steps.
+**Continue task** (`c`) reopens a completed task locally, including when its Plan is
+Finished.
 
 After the last task is complete, **Finish Work** (`f`) appears. Taskless Work uses
 Finish Work as its acceptance. Neither is automatic. Finishing saves this Work
@@ -240,18 +245,30 @@ Learning Off keeps saved steps and answers readable.
 
 See [Work learning](docs/work-learning.md) and [Work UI](docs/work-ui.md).
 
-### Changes
+### Interval and Work cards
 
-Each handback retains its own recorded comparisons. In the Work Changes panel,
-**Note reviewed** (`n`) marks the selected comparison and **View here** (`v`) reads
-it locally. `j` jumps to the next unreviewed comparison; `u` shows only unreviewed
-files. Enter opens the editor diff when available. **Manage Work** (`m`) keeps its
-normal meaning even while Changes is focused.
+A goal's or task's Build work collects in intervals: the first edit or new Work
+card opens one, and the next handback closes it. The **Interval** panel beside the
+chat starts on the latest; `<` and `>` page to older ones without wrapping, and an
+older interval you chose stays chosen while new work arrives. It lists that
+interval's **Changed files**, then its **Work cards (N)**, newest first.
 
-The larger Changes reader has **Mark reviewed** (`m`) and, when available,
-**Earlier handbacks** (`e`). Marks belong to the exact comparison, not to changed
-file contents or a different handback. Reading or marking a diff accepts no task
+A click or Enter on a file opens the diff recorded for that interval: in the
+editor when one is connected, otherwise in Pair. Esc returns to the file's row.
+**Note reviewed** (`n`) marks the comparison and **View here** (`v`) reads it in Pair;
+`j` jumps to the next unreviewed comparison and `u` shows only unreviewed files.
+Marks belong to the exact comparison. Reading or marking a diff accepts no task
 and makes no commit.
+
+A click on a card's title, or **Work cards** (`c`) with the panel folded, opens the
+Cards reader on that card: the interval's numbered titles, the card, its own chat
+and Activity. ↑↓ or `<` `>` choose a card; → moves into its chat, where what you
+write goes to that card. One Back, from the reader or its chat, returns to the row
+that opened it. Only a card linked to a file offers **Edit file** (Enter).
+
+Build's Activity is a fixed panel under the chat: the running request's steps while
+Pi works, otherwise the goal's or task's state and what to do next. A click on it,
+or `d`, shows its details.
 
 ## Choosing the Pi conversation for a request
 

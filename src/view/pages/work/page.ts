@@ -14,7 +14,7 @@ import { taskFooter } from "../learning/page.ts";
 import { pickSetting } from "../settings/profile.ts";
 import { manageMenu } from "../../components/dialog.ts";
 import { conversation } from "../../conversation/conversation.ts";
-import { cardsView, workCardsOf } from "./cards.ts";
+import { cardsView, selectedPage, workCardsOf } from "./cards.ts";
 import { workspaceColumns } from "../../components/workspace-layout.ts";
 
 export const workBusy = ({ ctx, shell }: Ctx) => !ctx.isIdle() || [shell.runs.serving, ...shell.runs.pending].some((run) => run?.open) || shell.queue.length > 0;
@@ -25,24 +25,22 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	const record = presentedRecord(shell, ctx.cwd, entry.id);
 	const work = shell.work(ctx.cwd), progress = work.progress[task?.id ?? WORK_TASK], model = shell.settings(ctx.cwd).driver === "model";
 	const reports = historyFor(work, "work", task?.id).filter((item) => item.kind === "message" && item.who === "Model" && !item.workCard && item.report);
-	// Model-driven Work has Changes beside the conversation, not a duplicate action/shortcut.
-	const changes = !model && shell.reviewBatches(ctx.cwd).some((batch) => batch.slices.length || batch.saved?.files.length);
-	const review = model ? [] : reports.length ? ["Review changes"] : changes ? ["View changes"] : [];
-	if (busy && !canStartElsewhere(c)) return changes ? ["View changes"] : [];
-	if (busy) return task && !taskCompleted(record, task.id) && !progress?.started && entry.open && (!entry.onPlan || approved(task)) ? ["Start task"] : [];
-	if (record.status === "finished") return ["Reopen work", ...review];
-	if (taskCompleted(record, task?.id)) return [...review, "Reopen task", ...(!openTaskWarning(record, entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined) ? ["Finish Work"] : [])];
+	// Both drivers review recorded changes in the Interval panel beside the conversation, not through a page-bar action.
+	// While Pi works you can browse and type, but nothing starts, applies or sends until it finishes.
+	if (busy) return [];
+	if (record.status === "finished") return ["Reopen work"];
+	if (taskCompleted(record, task?.id)) return ["Reopen task", ...(!openTaskWarning(record, entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined) ? ["Finish Work"] : [])];
 	if (entry.onPlan && task && !approved(task)) return ["View task plan"];
 	const context = record.contexts[record.selectedContextId], plan = entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined;
 	const unavailable = eligibility(record, { ...context, participates: true }, plan, model ? "implement" : "guide");
 	// An earlier task handback keeps acceptance available; it never grants model/tool authority.
 	const handedBack = progress?.outcome === "ready" || reports.some((item) => item.report?.status === "implemented");
 	const finish = task ? ["Complete task"] : [openTaskWarning(record, plan) ? "Finish Work…" : "Finish Work"];
-	if (unavailable) return [...review, ...(handedBack && task ? finish : [])];
+	if (unavailable) return handedBack && task ? finish : [];
 	if (!progress?.started && !handedBack) return task ? ["Start task"] : [];
-	if (handedBack) return [...(!model ? ["Review changes"] : []), ...finish];
+	if (handedBack) return finish;
 	if (model) return [];
-	return [...(workCardsOf(c).some((card) => card.kind === "guidance" && !card.done) ? ["Check my changes"] : []), ...review, ...finish];
+	return [...(workCardsOf(c).some((card) => card.kind === "guidance" && !card.done) ? ["Check my changes"] : []), ...finish];
 }
 /** Activity owns this status; it must not scroll away with the conversation. */
 export function workStatus(c: Ctx): string | undefined {
@@ -198,15 +196,23 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 		else if (!workBusy(c)) step.chatNote = [step.chatNote, ...suggestions ?? []].filter(Boolean).join(" ");
 	}
 	const footer = cards?.footer ?? taskFooter(c, nav, "work");
-	if (!cards) footer.keys = { ...footer.keys, "Edit learning": "e", "Manage Work": "m" };
+	if (!cards) {
+		footer.keys = { ...footer.keys, "Edit learning": "e", "Manage Work": "m", "Work cards": "c" };
+		// Work cards opens the chosen interval's cards, the same as its band in the Interval panel, even with the panel folded.
+		// Once the task or Work is done, Continue keeps c and the cards stay in the Interval panel.
+		const page = selectedPage(c), done = workActions(c, false).some((label) => label === "Reopen task" || label === "Reopen work");
+		if (page?.cards?.length && !done) {
+			const at = footer.labels.indexOf("Manage Work"), act = footer.act;
+			footer.labels.splice(at < 0 ? footer.labels.length : at, 0, "Work cards");
+			footer.act = (label) => label === "Work cards" ? nav.cards(page.id) : act(label);
+		}
+	}
 	return taskView(c, nav, "work", step, footer, cards?.content);
 }
 /** Task actions stay on the page bar; brief guidance belongs to the chat, never a Next block. */
 function workStep(c: Ctx, nav: Nav): Step {
 	const { shell, ctx } = c, task = shell.selectedTask(ctx.cwd);
-	const allowed = workActions(c), actions = workActions(c, false);
-	const review = (label: string) => label === "Review changes" || label === "View changes";
-	const labels = [...actions.filter((label) => !review(label)), ...actions.filter(review)];
+	const allowed = workActions(c), labels = workActions(c, false);
 	const waiting = workStatus(c) === "Not started", busy = workBusy(c), has = (label: string) => allowed.includes(label);
 	const text = has("Reopen work") ? "Choose Continue Work if you want to make more changes."
 		: has("View task plan") ? "Accept its outline and brief before starting. Choose Consult task Plan to review it."
@@ -222,6 +228,6 @@ function workStep(c: Ctx, nav: Nav): Step {
 	// Ordinary conversation (including an idle/aborted turn) needs no repeated reminder to prompt again.
 	const chatNote = busy || !handover && !decision ? undefined : text;
 	const checkReason = actualShell(shell).editor.unavailable("buffer_state");
-	return { title: "", lines: [], hideStatus: true, chatNote, labels, reasons: { "Check my changes": checkReason }, disabled: labels.filter((label) => !allowed.includes(label) || label === "Check my changes" && !!checkReason),
-		keys: { "Check my changes": "c", "Start task": "s", "Complete task": "c", "Finish Work": "f", "Finish Work…": "f" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
+	return { title: "", lines: [], hideStatus: true, chatNote, labels, reasons: { "Check my changes": checkReason, ...(busy && labels.includes("Start task") ? { "Start task": "Start task once Pi has finished the current request." } : {}) }, disabled: labels.filter((label) => !allowed.includes(label) || label === "Check my changes" && !!checkReason),
+		keys: { "Check my changes": "c", "Start task": "s", "Complete task": "a", "Finish Work": "f", "Finish Work…": "f" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
 }

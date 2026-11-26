@@ -40,16 +40,18 @@ test("build task browsing is passive and Start task sends one request", async (t
 	h.click("1  First"); await h.pick("Start task", true); assert.equal(h.state.contracts.length, 1);
 	assert.match(h.state.contracts[0], /Start task|Task 1/); assert.equal(selected(h), "1"); assert.deepEqual(h.errors, []);
 });
-test("browsing keeps a task running; only explicit Stop and start can switch it", async (t) => {
-	const h = await harness(t), gate = h.block("abort"); h.state.script = [gate.step]; const first = h.session.prompt("Work on the first task"); await gate.entered;
+test("browsing keeps a task running; another task's Start waits until Pi has finished", async (t) => {
+	const h = await harness(t), gate = h.block("release"); h.state.script = [gate.step]; const first = h.session.prompt("Work on the first task"); await gate.entered;
 	try {
 		assert.match(h.text(), /Running/); h.click("2  Second"); assert.equal(selected(h), "1"); assert.equal(h.state.contracts.length, 1);
-		h.click("Start task", true); assert.match(h.text(), /stops the running request for task 1/); h.key(KEY.esc);
-		assert.equal(selected(h), "1"); assert.equal(h.session.isStreaming, true);
-		h.click("Start task", true); h.click("Stop and start", true); await first;
-		await until(() => h.text().includes("Start out of order"), "out-of-order choice after stopping task 1"); await h.pick("Start out of order");
-		assert.equal(selected(h), "2"); assert.equal(h.state.contracts.length, 2); assert.match(h.text(), /Interrupted/); assert.deepEqual(h.errors, []);
-	} finally { await h.session.abort(); await first; }
+		assert.match(h.text(), /Start task once Pi has finished the current request\./, "the greyed Start says why");
+		h.click("Start task", true); h.key("s");
+		assert.doesNotMatch(h.text(), /Stop and start|stops the running request/, "browsing offers no way to interrupt");
+		assert.equal(selected(h), "1"); assert.equal(h.session.isStreaming, true); assert.equal(h.state.contracts.length, 1);
+	} finally { gate.release(); await first; await h.turn(); }
+	assert.equal(selected(h), "1"); await h.pick("Start task", true);
+	await until(() => h.text().includes("Start out of order"), "out-of-order choice once Pi is idle"); await h.pick("Start out of order");
+	assert.equal(selected(h), "2"); assert.equal(h.state.contracts.length, 2); assert.deepEqual(h.errors, []);
 });
 test("a linked Work without goals learns toward its task and Plan goal, not its title", async (t) => {
 	const h = await harness(t, { overview: true }); await learning(h); assert.equal(h.work().lesson?.goal, "First · Do the flow.");

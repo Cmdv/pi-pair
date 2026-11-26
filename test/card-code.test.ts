@@ -92,6 +92,35 @@ test("a queued question about a card keeps its task when the user browses elsewh
 	assert.deepEqual(h.errors, []);
 });
 
+test("a card question sent while Pi works reaches that card's own chat later, and one Back returns to the row that opened it", async (t) => {
+	const h = await harness(t), said = (text: string) => ({ type: "text", text });
+	await h.say("Leave two notes", [call("read", "read", { path: "a.txt" })], [call("one", "pair_card", { path: "a.txt", start_line: 1, text: "# First note\nAbout line one.", kind: "explain" })],
+		[call("two", "pair_card", { path: "a.txt", start_line: 1, text: "# Second note\nAbout the rest.", kind: "explain" })],
+		[call("done", "pair_report", { status: "implemented", summary: "Notes left.", checks: "Fixture", commitMessage: "docs: leave notes" })]);
+	const first = h.result("one").details.card.id, second = h.result("two").details.card.id;
+	const busy = h.block("release", [said("Busy request finished.")]);
+	h.state.script = [busy.step, [said("The first note explains line one.")]];
+	const running = h.session.prompt("A busy request"); await busy.entered; const sent = h.state.contracts.length;
+	const side = () => h.text().split("\n").map((line) => line.includes("┆") ? line.slice(line.lastIndexOf("┆") + 1).trimEnd() : "").join("\n");
+	try {
+		// While Pi works: into the Interval, then the older card's own title.
+		h.draw(); h.key(KEY.left); h.key(KEY.right); h.key(KEY.right); assert.match(side(), /Work cards \(2\)\n.Second note[^\n]*\n.First note/);
+		h.click("First note"); assert.match(h.text(), /Work card 2 chat/); assert.match(h.text(), /About line one\./);
+		h.key(KEY.right); await h.session.prompt("What does the first note mean?", { streamingBehavior: "steer" });
+		assert.match(h.text(), /Work card 2 · First note/, "the prompt names the card it goes to");
+		// One Back, from the card's chat, returns to the row that opened the reader; then browse well away.
+		h.key(KEY.esc); assert.match(side(), /▌First note/); assert.doesNotMatch(h.text(), /Work card 2 chat/);
+		h.key("p"); h.click("2  Second");
+		assert.equal(h.state.contracts.length, sent, "the question waits for the running request");
+	} finally { busy.release(); await running; await h.turn(); }
+	const thread = (id: string) => h.work().history!.filter((entry) => entry.workCard === id).map((entry) => entry.text);
+	assert.ok(thread(first).includes("What does the first note mean?") && thread(first).includes("The first note explains line one."), JSON.stringify(thread(first)));
+	assert.deepEqual(thread(second).filter((text) => /first note mean|explains line one/.test(text ?? "")), [], "browsing elsewhere never redirects the queued question");
+	// The reply is in that card's chat, not the Work chat.
+	h.key("w"); assert.doesNotMatch(h.text(), /explains line one/); h.click("First note"); assert.match(side(), /Work card 2 chat[\s\S]*The first note explains line\s+one\./);
+	assert.deepEqual(h.errors, []);
+});
+
 test("saved chunks stay available without a live editor, including after async highlight failure", async (t) => {
 	for (const editor of [false, true]) await t.test(editor ? "disconnected" : "terminal only", async (t) => {
 		const h = await harness(t, { editor });

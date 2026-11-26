@@ -26,6 +26,8 @@ function context(t: TestContext, h: Harness, id = h.workId) {
 	const nav = new Proxy({ newInput: () => textEditor(h.screen, h.theme), modal: (modal: Modal) => { s.modal = modal; }, close: () => { s.modal = undefined; } }, { get(target, key) { return target[key as keyof typeof target] ?? (() => actions.push(String(key))); } }) as unknown as Nav;
 	return { c, s, nav, actions, draw: (width = 120) => { c.w = width; return frame(c, nav, 40); } };
 }
+/** The rulebook's two keys that are not their label's first letter. */
+const RULEBOOK: Record<string, string> = { "Complete task": "a", "Work cards": "c" };
 function verify(rects: Rect[], name: string) {
 	const used = new Map<string, string>();
 	for (const rect of rects.filter((rect) => rect.label && rect.act)) {
@@ -33,7 +35,7 @@ function verify(rects: Rect[], name: string) {
 		assert.ok(key, `${name}: ${label} has no key`);
 		assert.equal(used.has(key), false, `${name}: ${key} is shared by ${used.get(key)} and ${label}`); used.set(key, label);
 		assert.notEqual(key, "r", `${name}: Reply owns r`);
-		if (["<", ">", "enter", "?"].includes(key)) continue;
+		if (["<", ">", "enter", "?"].includes(key) || RULEBOOK[label] === key) continue;
 		assert.equal(key, label[0].toLowerCase(), `${name}: ${label} must use its first letter, not ${key}`);
 		if (RESERVED.includes(key)) assert.ok(key === "o" && label === "Options" || key === "b" && label.startsWith("Back"), `${name}: ${label} shadows a global`);
 	}
@@ -91,9 +93,12 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	c.shell.conversation.toolStart({ type: "tool_execution_start", toolCallId: "failure", toolName: "read", args: { path: "missing.txt" } }, { subject: h.workId, key: "work", place: "work", label: "First" }, scope);
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	const normal = verify((draw(), s.navRects), "user Work with code and a failure");
-	assert.equal(normal.get("v"), "Verify code", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Complete task"); assert.equal(normal.get("d"), "Details");
-	const card = Object.values(h.work().cards)[0]; s.workCards = { group: String(card.group), card: card.id };
-	for (const width of [120, 80]) { draw(width); const keys = verify(s.navRects, `Work card ${width}`); assert.equal(keys.get("c"), "Check my changes"); assert.equal(keys.get("d"), "Done writing"); }
+	assert.equal(normal.get("v"), "Verify code", JSON.stringify([...normal])); assert.equal(normal.get("a"), "Complete task"); assert.equal(normal.get("c"), "Work cards"); assert.equal(normal.get("d"), "Details");
+	const card = Object.values(h.work().cards)[0]; s.workCards = { group: `card:${card.id}`, card: card.id };
+	for (const width of [120, 80]) {
+		draw(width); const keys = verify(s.navRects, `Work card ${width}`);
+		assert.equal(keys.get("c"), "Check my changes"); assert.equal(keys.get("d"), "Done writing"); assert.equal(keys.get("a"), "Activity details", "Activity's details give way to Done writing");
+	}
 	s.workCards = undefined;
 	for (const task of ["1", "2"]) { const record = h.record(); await c.shell.runtime(h.cwd).acceptWorkTask({ workId: h.workId, revision: record.revision }, task); }
 	draw(); const finished = verify(s.navRects, "all tasks done"); assert.equal(finished.get("f"), "Finish Work"); assert.equal(finished.get("c"), "Continue task");

@@ -1,12 +1,13 @@
 /** Scoped activity adapters: shared main-lane regions and the legacy trailing row; never durable history. */
-import { safeText } from "../theme/paint.ts";
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { fitTo, safeText, wrap, type Tone } from "../theme/paint.ts";
+import { stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
+import { isLabel, stateMark } from "../components/status.ts";
 import { pageKey } from "../../app/requests/routing.ts";
 import { initialOutlineReady } from "../../core/plans/plan.ts";
 import { sameActivityDestination } from "../../app/conversation.ts";
 import type { Scope } from "../../app/requests/run.ts";
 import { actualShell } from "../shell/presentation.ts";
-import { foreignWork, planOf, subjectOf, showsItem, workDetail, type Ctx, type Nav, type State } from "../shell/state.ts";
+import { foreignWork, planOf, subjectOf, showsItem, workDetail, type Ctx, type Nav, type Rect, type State } from "../shell/state.ts";
 import { ActivityRegion, type ActivityMessage, type ActivityStatus } from "../components/activity.ts";
 import type { Sheet } from "../components/sheet.ts";
 
@@ -81,11 +82,17 @@ export function usesActivityRegion(c: Ctx): boolean {
 		|| (c.s.place === "work" || c.s.place === "learn") && showsItem(c));
 }
 export type ActivityOutline = { key: string; steps: readonly { id: string; title: string; current: boolean; done: boolean; available: boolean }[]; open: (id: string) => unknown };
+/** Build's fixed panel: what SCOPE (a task's name, or "Work") is doing, its LABEL (the state table's word) and what to do next. */
+export type FixedActivity = { scope: string; label?: string; guidance?: string };
+/** Build's Activity is always the last six rows of the centre: top and bottom rules with four rows between them. */
+export const BUILD_ACTIVITY_ROWS = 6;
+const idleHead = (label: string, scope: string) => label === "Ready for review" ? "Changes ready for your review" : label === "Waiting for you" ? "Waiting for you"
+	: label === "Running" ? `${scope}: working` : `${scope}: ${label.toLowerCase()}`;
 const regions = new WeakMap<State, { key: string; region: ActivityRegion }>();
 /** A captured request keeps its consumed-feed cursor across questions and page detours. */
 const feeds = new WeakMap<Scope, ActivityRegion>();
 export const activityAnimating = (s: State) => regions.get(s)?.region.animating() ?? false;
-export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityStatus, outline?: ActivityOutline): void {
+export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityStatus, outline?: ActivityOutline, fixed?: FixedActivity): void {
 	if (!usesActivityRegion(c)) return;
 	const key = JSON.stringify([c.ctx.cwd, c.shell.subject, c.s.place, c.s.task, c.shell.selection]);
 	const owner = visibleRun(c), saved = regions.get(c.s);
@@ -104,6 +111,7 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 	const detailsLabel = plan ? "Details" : ["Details", "Activity details", "Failure details", "Unfinished activity"].find((name) => !used.has(name[0].toLowerCase()))!;
 	const detailsKey = detailsLabel[0].toLowerCase();
 	const warning = label ? plan?.error ? `⚠ ${retry ? "t Try again · " : ""}d Details · ${idle ? "Outline didn't finish" : "Outline hit a problem"}; drafts and answers are kept.` : `⚠ ${detailsKey} ${detailsLabel} · ${label.replace(/…$/, "")} failed` : undefined;
+	if (fixed) return fixedActivity(c, sheet, nav, region, run, items, fixed, detailsKey, detailsLabel);
 	sheet.activityMinRows = status?.text.trim() ? Math.min(6, 3 + (status.nextSteps?.length ?? 0)) : warning ? 1 : 0;
 	sheet.activity = (width, maxRows) => {
 		if (outline && c.s.nowSteps?.key !== outline.key) c.s.nowSteps = { key: outline.key, open: false, page: 0 };
@@ -125,5 +133,52 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 		if (outline && region.layout.status >= 0) sheet.activityRects.push({ id, x: 0, y: region.layout.status, w: width, h: 1, region: "page", act: toggle, expand: toggle, dropdown: true });
 		controls.slice(0, region.layout.detailRows).forEach((control, i) => { if (!control.disabled) sheet.activityRects!.push({ id: control.id, x: 0, y: region.layout.details + i, w: width, h: 1, region: "page", act: control.act }); });
 		return lines;
+	};
+}
+/** Build's Activity never scrolls away or changes size: the running request's steps while it works, otherwise the goal's or
+ * task's state and what to do next. A failure stays until you dismiss it in its details. The whole panel opens the details (d);
+ * reading them never sends, retries or accepts anything. */
+function fixedActivity(c: Ctx, sheet: Sheet, nav: Nav, region: ActivityRegion, run: ReturnType<typeof visibleRun>, items: ActivityMessage[], fixed: FixedActivity, key: string, name: string) {
+	const { p } = c, failure = visibleFailure(c), scope = destination(c);
+	const label = fixed.label && isLabel(fixed.label) ? fixed.label : "Not started";
+	const details = () => {
+		if (failure && openActivityError(c, nav)) return;
+		const steps = scope ? actualShell(c.shell).conversation.steps(visibleKeys(c), scope, c.ctx.cwd) : [];
+		const glyph = (state?: string) => state === "error" ? "!" : state === "running" ? "⠸" : state === "cancelled" ? "○" : "✓";
+		nav.modal({ kind: "choice", title: `Activity · ${fixed.scope}`, reading: true, options: [["Close", () => {}]],
+			text: [run ? "Working" : idleHead(label, fixed.scope), "", ...steps.length ? steps.map((step) => `${glyph(step.state)} ${safeText(step.text)}`) : ["No steps in this Pi session yet."]].join("\n") });
+	};
+	sheet.activityMinRows = 3;
+	sheet.activity = (width, maxRows) => {
+		const rows = Math.max(0, Math.min(BUILD_ACTIVITY_ROWS, maxRows)); if (!rows) return [];
+		const top = p.fg("borderMuted", width > 12 ? `╌╌ Activity ${"╌".repeat(width - 12)}` : "╌".repeat(width)), bottom = p.fg("borderMuted", "╌".repeat(width));
+		const text = Math.max(1, width - 2), room = BUILD_ACTIVITY_ROWS - 2;
+		let inner: string[];
+		if (run) {
+			// The running request's own feed, without its rules: this panel draws them.
+			// The feed reveals steps one at a time; until its first row opens, the panel says it is working rather than blinking empty.
+			inner = region.render({ theme: c.t, p, width, maxRows: BUILD_ACTIVITY_ROWS, active: true, items }).slice(1, -1).filter((row) => stripTerminalSequences(row).trim());
+			if (!inner.length) inner = [` ${p.fg("muted", truncateToWidth(fallback(run), text, "…"))}`];
+			// A failed step stays in view, and says where its details are, while the request carries on.
+			if (failure) inner = [...inner.slice(-(room - 1)), `${p.bold(p.fg("error", "!"))} ${p.fg("error", truncateToWidth(`${safeText(failure.text).replace(/…$/, "")} failed · ${key} ${name}`, text, "…"))}`];
+			else if (inner.length < room) inner.push(`  ${p.fg("dim", truncateToWidth("Browsing never stops the model.", text - 1, "…"))}`);
+		} else {
+			const mark = stateMark(label), glyph = failure ? "!" : mark.glyph, tone: Tone = failure ? "error" : mark.tone;
+			// A failure leads, but what to do next stays in view beneath it.
+			const head = failure ? `${safeText(failure.text).replace(/…$/, "")} failed · ${key} ${name}` : idleHead(label, fixed.scope);
+			const sub = fixed.guidance ?? (failure ? "Details shows what happened. Nothing retries by itself; ask again in the prompt."
+				: label === "Not started" ? "Nothing has run yet." : "Progress is saved; the next action is on the bar.");
+			inner = wrap(safeText(head).replace(/\s+/g, " "), text).slice(0, failure ? 1 : 2).map((row, i) => `${i ? "  " : `${p.bold(p.fg(tone, glyph))} `}${p.fg(failure ? "error" : "text", row)}`);
+			const more = wrap(safeText(sub).replace(/\s+/g, " "), text), fits = room - inner.length;
+			if (more.length > fits && fits > 0) more[fits - 1] = truncateToWidth(`${more[fits - 1]} …`, text, "…");
+			inner.push(...more.slice(0, Math.max(0, fits)).map((row) => `  ${p.fg("muted", row)}`));
+		}
+		inner = inner.slice(-room);
+		while (inner.length < room) inner.push("");
+		const all = [top, ...inner.map((row) => fitTo(truncateToWidth(row, width, "…"), width)), bottom];
+		const shown = rows >= BUILD_ACTIVITY_ROWS ? all : rows >= 3 ? [top, ...all.slice(1, rows - 1), bottom] : all.slice(0, rows);
+		const rects: Rect[] = [{ id: "activity:details", x: 0, y: 0, w: width, h: shown.length, region: "page", mouseOnly: true, key, label: name, act: details }];
+		sheet.activityRects = rects;
+		return shown;
 	};
 }

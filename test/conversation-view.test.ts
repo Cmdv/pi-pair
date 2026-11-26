@@ -193,7 +193,7 @@ test("live read metadata is sanitized and kept out of transcript text and copy r
 	run.open = false; assert.doesNotMatch(plain(render().lines), /Reading|⠋/);
 });
 
-test("handbacks order the assessment, review, Changes pointer, honest checks and single-line commit", () => {
+test("handbacks order the assessment, review, Changed files pointer, honest checks and single-line commit", () => {
 	for (const status of ["implemented", "blocked"] as const) {
 		const { c, render } = fixture();
 		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Requested change**\n\n- First change\n- Second change", checks: "`npm test` passed. Build failed: fixture error. Manual checks not run: no display.", changes: [
@@ -226,7 +226,7 @@ test("handbacks order the assessment, review, Changes pointer, honest checks and
 			} else assert.doesNotMatch(text, /Commit message/);
 			assert.match(text, /Requested\s+change/); assert.match(text, /Checks\s*\n/); assert.match(text, /npm test/);
 			assert.match(content.replace(/\s+/g, " "), /Build failed: fixture error\. Manual checks not run: no display\./);
-			assert.ok(content.indexOf("Review") < content.indexOf("Changes →") && content.indexOf("Changes →") < content.indexOf("Checks"));
+			assert.ok(content.indexOf("Review") < content.indexOf("Changed files →") && content.indexOf("Changed files →") < content.indexOf("Checks"));
 			assert.doesNotMatch(text, /flattened fallback|\*\*Requested change\*\*|`npm test`/);
 			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 		}
@@ -240,7 +240,8 @@ test("a request's cards show once in its conversation, as one box that opens the
 	const history = [{ kind: "card", workCard: first.id, time: 1 }, { kind: "card", workCard: second.id, time: 2 }];
 	Object.assign(c.shell, { subject: "plan:flow", selection: "1", entry: () => ({ onPlan: true }), work: () => ({ cards: { second, first }, history }), readCards: () => new Set(["first"]),
 		page: () => [make("before", work, "Before the note"), make("anchor", work, "", { workCard: first.id }), make("again", work, "", { workCard: second.id }), make("after", work, "After the note")] });
-	const nav = { cards: (group: string) => opened.push(group) } as unknown as Nav;
+	// The box opens the Cards reader on the request's first card, in whichever interval holds it.
+	const nav = { cards: (group: string | undefined, card?: string) => opened.push(card ?? group ?? "") } as unknown as Nav;
 	for (const width of [35, 60, 127]) {
 		const sheet = conversation(c, nav, "work", width), text = plain(sheet.lines), boxes = sheet.rects.filter((rect) => rect.id.startsWith("card-call:"));
 		assert.equal(boxes.length, 1, "one box per request, however many cards it left");
@@ -248,7 +249,7 @@ test("a request's cards show once in its conversation, as one box that opens the
 		const before = sheet.rects.find((rect) => rect.id === "talk:before")!, after = sheet.rects.find((rect) => rect.id === "talk:after")!;
 		assert.equal(boxes[0].y, before.y + before.h + 1, "the box does not double the preceding message gap");
 		assert.equal(after.y, boxes[0].y + boxes[0].h + 1);
-		boxes[0].act!(); assert.equal(opened.at(-1), "2");
+		boxes[0].act!(); assert.equal(opened.at(-1), "first");
 		assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 	}
 });

@@ -1,15 +1,20 @@
-/** Work's cards: each request that left cards on the code is one item beside the conversation; opening one shows its cards
- * the way a Learning step does, each with its own conversation. Learning's own You write cards stay in Learning. */
+/** Work's cards: each Build interval lists the cards it made, and one Cards reader shows a collection of them — numbered
+ * titles beside the chosen card, with that card's own chat on the right. Learning's own You write cards stay in Learning. */
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { Card, Chunk } from "../../../core/work/cards.ts";
-import { fitTo, safeText, wrap } from "../../theme/paint.ts";
+import { historyFor } from "../../../core/work/history.ts";
+import { changeGroups, type ReviewGroup } from "../../../app/reviews.ts";
+import { fitTo, safeText, W, wrap } from "../../theme/paint.ts";
 import { Sheet } from "../../components/sheet.ts";
 import { codePanel } from "../../components/code-panel.ts";
+import { questionSplit } from "../../components/question-pane.ts";
+import { centreFocused } from "../../components/workspace-layout.ts";
 import { markdown } from "../learning/cards.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { type Actions, type Content, type Step } from "../../components/task-layout.ts";
 import { actualShell } from "../../shell/presentation.ts";
+import { scrollKey } from "../../shell/navigation.ts";
 import { isOn, subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
 
 /** Where a card sits in the code. */
@@ -24,37 +29,56 @@ export function savedCode(c: Ctx, code: Chunk, width: number): string[] {
 }
 
 export type WorkCardName = "Code" | "You write" | "Change";
-export type WorkCard = { id: string; n: number; name: WorkCardName; pinned: Card; done: boolean; time?: number };
+/** N is the card's place in the collection being shown, newest first. */
+export type WorkCard = { id: string; n: number; name: WorkCardName; title: string; pinned: Card; done: boolean; time?: number; learning?: boolean };
+/** The cards one request left, for the conversation's note of what that request made. */
 export type CardGroup = { id: string; title: string; time?: number; cards: WorkCard[]; done: number };
+/** One page of the Interval panel: a recorded interval (CARDS undefined when it was saved before intervals listed their cards),
+ * or the cards made before intervals recorded them. */
+export type IntervalPage = { id: string; group?: ReviewGroup; cards?: WorkCard[] };
+/** The Interval panel's page for cards no recorded interval lists. */
+export const EARLIER = "earlier";
 
 const NAME: Record<Card["kind"], WorkCardName> = { explain: "Code", guidance: "You write", change: "Change" };
-const clock = (time: number) => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+export const clock = (time: number) => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const firstLine = (text: string) => safeText(text).split("\n").map((line) => line.replace(/^[#>*\-\s]+/, "").trim()).find(Boolean) ?? "";
 
 /** A card is done once read, except You write, which is done when you mark it or its check passes. */
 export const cardDone = (card: Card, read: Set<string>) => !!card.done || card.kind !== "guidance" && read.has(card.id);
 
-/** Cards grouped by the request that left them, newest request first; cards from before requests were recorded come last. */
-export function groupsOf(c: Pick<Ctx, "s" | "ctx" | "shell">): CardGroup[] {
-	if (!c.shell.subject) return [];
+/** The open task's Work cards by id, with when each was made. A lesson's code cards stay in Learning. */
+function madeCards(c: Pick<Ctx, "s" | "ctx" | "shell">): Map<string, WorkCard> {
+	const cards = new Map<string, WorkCard>();
+	if (!c.shell.subject) return cards;
 	const work = c.shell.work(c.ctx.cwd), read = c.shell.readCards(c.ctx.cwd);
 	const lesson = new Set(Object.values(work.lesson?.paths ?? {}).flatMap((path) => path?.steps.flatMap((step) => step.code ? [step.code.card] : []) ?? []));
-	const times = new Map<string, number>();
-	for (const entry of work.history ?? []) if (entry.kind === "card" && entry.workCard && !times.has(entry.workCard)) times.set(entry.workCard, entry.time);
-	const groups = new Map<string, CardGroup>();
+	const made = new Map<string, { time: number; learning: boolean }>();
+	for (const entry of work.history ?? []) if (entry.kind === "card" && entry.workCard && !made.has(entry.workCard)) made.set(entry.workCard, { time: entry.time, learning: entry.channel === "learn" });
 	for (const card of workCardsOf(c)) {
 		if (lesson.has(card.id)) continue;
-		const id = card.group === undefined ? "earlier" : String(card.group), time = times.get(card.id);
-		const group = groups.get(id) ?? { id, title: card.group === undefined ? "Earlier cards" : "", cards: [], done: 0 };
-		if (!group.title && card.prompt) group.title = card.prompt;
-		if (time !== undefined) group.time = Math.max(group.time ?? 0, time);
-		group.cards.push({ id: card.id, n: 0, name: NAME[card.kind], pinned: card, done: cardDone(card, read), ...(time === undefined ? {} : { time }) });
-		groups.set(id, group);
+		const at = made.get(card.id);
+		cards.set(card.id, { id: card.id, n: 0, name: NAME[card.kind], title: firstLine(card.text) || NAME[card.kind], pinned: card, done: cardDone(card, read),
+			...(at ? { time: at.time, ...(at.learning ? { learning: true } : {}) } : {}) });
+	}
+	return cards;
+}
+/** Number a collection's cards in the order shown. */
+const numbered = (cards: WorkCard[]) => cards.map((card, i) => ({ ...card, n: i + 1 }));
+const newest = (a: WorkCard, b: WorkCard) => (b.time ?? 0) - (a.time ?? 0);
+
+/** Cards grouped by the request that left them, newest request first; cards from before requests were recorded come last. */
+export function groupsOf(c: Pick<Ctx, "s" | "ctx" | "shell">): CardGroup[] {
+	const groups = new Map<string, CardGroup>();
+	for (const card of madeCards(c).values()) {
+		const id = card.pinned.group === undefined ? "earlier" : String(card.pinned.group);
+		const group = groups.get(id) ?? { id, title: card.pinned.group === undefined ? "Earlier cards" : "", cards: [], done: 0 };
+		if (!group.title && card.pinned.prompt) group.title = card.pinned.prompt;
+		if (card.time !== undefined) group.time = Math.max(group.time ?? 0, card.time);
+		group.cards.push(card); groups.set(id, group);
 	}
 	for (const group of groups.values()) {
 		if (!group.title) group.title = `Request ${group.id}`;
-		group.cards.sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
-		group.cards.forEach((card, i) => { card.n = i + 1; });
+		group.cards = numbered(group.cards.sort((a, b) => (a.time ?? 0) - (b.time ?? 0)));
 		group.done = group.cards.filter((card) => card.done).length;
 	}
 	return [...groups.values()].sort((a, b) => a.id === "earlier" ? 1 : b.id === "earlier" ? -1 : Number(b.id) - Number(a.id));
@@ -68,67 +92,87 @@ export function groupTone(c: Pick<Ctx, "t">, group: CardGroup) {
 	const palette = paletteFor(c.t);
 	return group.done === group.cards.length ? palette.you : palette.warning;
 }
-/** The open group and card, if the group still exists. */
-export function openGroup(c: Pick<Ctx, "s" | "ctx" | "shell">): { group: CardGroup; card?: WorkCard } | undefined {
+
+/** The open task's Build intervals, oldest first, each with the new cards it recorded (newest first). Cards no interval lists
+ * — made before intervals recorded their cards — form one page before the first; learning's cards and lessons' code cards
+ * belong to Learning. Membership is read as saved, never matched by time, path or order. */
+export function intervalPages(c: Pick<Ctx, "s" | "ctx" | "shell">): IntervalPage[] {
+	if (!c.shell.subject) return [];
+	const groups = changeGroups(c.shell.reviewBatches(c.ctx.cwd), historyFor(c.shell.work(c.ctx.cwd), "work", c.shell.selectedTask(c.ctx.cwd)?.id));
+	const cards = madeCards(c), listed = new Set(groups.flatMap((group) => group.batch?.cards ?? []));
+	const pages = groups.map((group): IntervalPage => ({ id: group.id, group,
+		...(group.batch?.cards ? { cards: numbered(group.batch.cards.flatMap((id) => cards.get(id) ?? []).reverse()) } : {}) }));
+	const earlier = [...cards.values()].filter((card) => !listed.has(card.id) && !card.learning).sort(newest);
+	return earlier.length ? [{ id: EARLIER, cards: numbered(earlier) }, ...pages] : pages;
+}
+/** The page the Interval panel shows: the one chosen, else the latest. */
+export const selectedPage = (c: Pick<Ctx, "s" | "ctx" | "shell">, pages = intervalPages(c)) => pages.find((page) => page.id === c.s.changesSelected) ?? pages.at(-1);
+/** A collection the Cards reader can show: a page's cards, or a single card reached from elsewhere (`card:ID`). */
+export function collectionOf(c: Pick<Ctx, "s" | "ctx" | "shell">, id: string): { id: string; cards: WorkCard[] } | undefined {
+	if (id.startsWith("card:")) { const card = madeCards(c).get(id.slice(5)); return card ? { id, cards: numbered([card]) } : undefined; }
+	const page = intervalPages(c).find((item) => item.id === id);
+	return page?.cards?.length ? { id, cards: page.cards } : undefined;
+}
+/** The interval (or earlier page) holding CARD, else the card on its own. */
+export function collectionFor(c: Pick<Ctx, "s" | "ctx" | "shell">, card: string): { id: string; cards: WorkCard[] } | undefined {
+	const page = intervalPages(c).find((item) => item.cards?.some((entry) => entry.id === card));
+	return page?.cards ? { id: page.id, cards: page.cards } : collectionOf(c, `card:${card}`);
+}
+/** The open reader's collection and card, if the collection still exists. */
+export function openReader(c: Pick<Ctx, "s" | "ctx" | "shell">): { id: string; cards: WorkCard[]; card: WorkCard } | undefined {
 	const open = c.s.workCards; if (!open) return undefined;
-	const group = groupsOf(c).find((item) => item.id === open.group); if (!group) return undefined;
-	return { group, card: group.cards.find((card) => card.id === open.card) ?? group.cards[0] };
+	const found = collectionOf(c, open.group); if (!found) return undefined;
+	return { ...found, card: found.cards.find((card) => card.id === open.card) ?? found.cards[0] };
 }
 /** The card a prompt asks about, for the prompt's label and the conversation's home. */
 export function openWorkCard(c: Pick<Ctx, "s" | "ctx" | "shell">): { id: string; label: string } | undefined {
-	const card = openGroup(c)?.card; if (!card) return undefined;
-	const title = firstLine(card.pinned.text);
-	return { id: card.id, label: `Card ${card.n} · ${title.length > 40 ? `${title.slice(0, 39)}…` : title}` };
+	const card = openReader(c)?.card; if (!card) return undefined;
+	return { id: card.id, label: `Work card ${card.n} · ${card.title.length > 40 ? `${card.title.slice(0, 39)}…` : card.title}` };
 }
-/** An open group's cards as a column left of the open card. */
-export function cardColumn(c: Ctx, nav: Nav, sheet: Sheet, group: CardGroup, open: string | undefined, folded: boolean) {
-	const { p } = c, w = Math.max(3, c.w), key = p.bold(p.fg("key", "["));
-	sheet.sticky = folded ? [p.fg("muted", "Cards"), ` ${key}`, ""] : [`${fitTo(` ${p.bold(p.fg("pageHeading", "Cards"))}`, w - 2)}${key}`, ""];
-	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 0 : w - 2, y: 0, w: folded ? w : 1, h: folded ? 2 : 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
-	for (const card of group.cards) {
-		const id = `wcard:${card.id}`, on = isOn(c, id), here = card.id === open;
-		const mark = on ? p.fg("controlFocus", "▌") : here ? p.fg("muted", "▌") : " ";
-		const glyph = here ? p.fg("pageAccent", "◆") : card.done ? p.fg("success", "✓") : card.name === "You write" ? p.fg("accent", "▶") : p.fg("muted", "○");
-		const act = () => here ? void c.shell.editAt({ path: card.pinned.path, start_line: card.pinned.start_line, end_line: card.pinned.end_line }).catch(nav.error) : nav.cards(group.id, card.id);
-		if (folded) { sheet.add([`${mark}${glyph} ${card.n}`, ""], id, act); sheet.rects.at(-1)!.current = here; continue; }
-		const title = fitTo(safeText(firstLine(card.pinned.text) || card.name), Math.max(1, w - 6));
-		sheet.add([`${mark}${glyph} ${card.n} ${here ? p.bold(p.fg("text", title)) : p.fg("muted", title)}`], id, act); sheet.rects.at(-1)!.current = here;
-	}
-	const card = group.cards.find((item) => item.id === open);
-	if (!folded && card) sheet.add(["", ...wrap(p.fg("dim", `${card.name} · ${cardAt(card.pinned)}`), w - 2).map((line) => ` ${line}`)]);
-}
-/** The open card: where it is, its text and the code it was left on. */
-export function cardBody(c: Ctx, sheet: Sheet, card: WorkCard) {
-	const { p } = c, w = Math.max(16, c.w - 2);
-	sheet.add([` ${p.fg("dim", [card.name, cardAt(card.pinned), ...(card.done ? ["done"] : [])].join(" · "))}`, ""]);
-	// A card's opening heading is its title in the list and above; the body starts after it.
+/** The reader's centre: numbered titles on the left, the chosen card beside them. The titles stay level with the top of
+ * what is shown, so a long card scrolls past them; NOTES (what to do with this card) follow the card. */
+function readerBody(c: Ctx, nav: Nav, sheet: Sheet, id: string, cards: WorkCard[], card: WorkCard, notes: string[]) {
+	const { p } = c, { list, detail } = questionSplit(Math.max(24, c.w)), focused = centreFocused(c), palette = paletteFor(c.t);
 	const text = safeText(card.pinned.text).replace(/^\s*#{1,6}\s+[^\n]*\n+/, "");
-	sheet.add(markdown(text, w).map((line) => ` ${line}`));
-	sheet.add([""]);
-	sheet.add(savedCode(c, card.pinned.code, w).map((line) => ` ${line}`));
-}
-/** A request's cards page keeps its list and selected card beside Changes. */
-export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; footer: Actions } | undefined {
-	const open = openGroup(c); if (!open?.card) return undefined;
-	const { p, ctx } = c, { group, card } = open, at = group.cards.indexOf(card), before = group.cards[at - 1], after = group.cards[at + 1];
+	const body = [p.fg("dim", [card.name, cardAt(card.pinned), ...(card.done ? ["done"] : [])].join(" · ")), "", ...markdown(text, detail), "",
+		...savedCode(c, card.pinned.code, detail), ...(notes.length ? ["", ...wrap(notes.join(" "), detail)] : [])];
+	const total = Math.max(body.length, cards.length), top = c.s.scroll[scrollKey(c)] ?? 0, from = Math.max(0, Math.min(top, total - cards.length));
 	const range = { path: card.pinned.path, start_line: card.pinned.start_line, end_line: card.pinned.end_line };
-	const dots = group.cards.map((item) => item.id === card.id ? p.fg("accent", "◆") : item.done ? p.fg("success", "●") : p.fg("dim", "○")).join("");
-	const then = after ? "then read the next card." : "or return to the conversation.";
-	const [lines, labels]: [string[], string[]] = card.name === "You write"
+	for (let row = 0; row < total; row++) {
+		const item = cards[row - from], here = item?.id === card.id;
+		let cell = " ".repeat(list);
+		if (item) {
+			const number = `${item.n} `, title = here ? p.bold(p.fg("text", item.title)) : p.fg("muted", item.title);
+			cell = fitTo(`${p.fg(here && focused ? "controlFocus" : "dim", here ? p.bold(number) : number)}${fitTo(title, Math.max(1, list - W(number)))}`, list);
+			if (here && p.active) cell = p.surface(cell, list, palette.focus);
+		}
+		sheet.add([`${cell} ${p.fg("borderMuted", "│")} ${fitTo(body[row] ?? "", detail)}`]);
+		if (!item) continue;
+		// Enter on the chosen title opens its file; a click only chooses.
+		const pick = () => nav.cards(id, item.id);
+		sheet.place(`wcard:${item.id}`, sheet.lines.length - 1, 0, list, 1, here ? () => void c.shell.editAt(range).catch(nav.error) : pick, pick);
+		sheet.rects.at(-1)!.current = here;
+	}
+}
+/** The Cards reader: the collection's numbered titles and the chosen card, its chat beside them, Activity below. */
+export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; footer: Actions } | undefined {
+	const open = openReader(c); if (!open) return undefined;
+	const { p, ctx } = c, { id, cards, card } = open, at = cards.indexOf(card);
+	const range = { path: card.pinned.path, start_line: card.pinned.start_line, end_line: card.pinned.end_line };
+	const [notes, labels]: [string[], string[]] = card.name === "You write"
 		? card.pinned.done ? [["Continue writing if there is more to do here."], ["Reopen"]]
-			: [["Write and save the code, then choose Check my changes or Done writing. Ask below if you are stuck."], ["Check my changes", "Mark done"]]
-		: card.name === "Change" ? [[`Review the change, ask about it below, ${then}`], []]
-		: [[`Read it, ask about it below, ${then}`], []];
+			: [["Write and save the code, then choose Check my changes or Done writing. Ask in this card's chat if you are stuck."], ["Check my changes", "Mark done"]]
+		: [[], []];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
 	const checkReason = actualShell(c.shell).editor.unavailable("buffer_state");
-	const step: Step = { title: "Cards", lines: lines.map((line) => p.fg("text", line)), labels, reasons: { "Check my changes": checkReason }, disabled: labels.filter((label) => busy || label === "Check my changes" && !!checkReason), keys: { "Check my changes": "c", "Mark done": "m" },
+	const step: Step = { title: "Cards", lines: [], labels, reasons: { "Check my changes": checkReason }, disabled: labels.filter((label) => busy || label === "Check my changes" && !!checkReason), keys: { "Check my changes": "c", "Mark done": "m" },
 		act: (label) => nav.workCard(label === "Mark done" ? "Done" : label, card.id) };
-	const content: Content = { title: group.title, sub: meta(group), meter: dots, card: card.id,
-		list: (into, sheet, folded) => cardColumn(into, nav, sheet, group, card.id, folded),
-		body: (left, sheet) => { sheet.add([` ${p.bold(p.fg("pageHeading", safeText(`${card.n}  ${firstLine(card.pinned.text) || card.name}`)))}`, ""]); cardBody(left, sheet, card); } };
-	const footer: Actions = { labels: [...(before ? ["Previous card"] : []), "Next card", "Edit file"], reserve: [...(group.cards.some((item) => item.name === "You write") ? ["Check my changes", "Mark done", "Reopen"] : []), "Previous card", "Next card", "Edit file"], disabled: !after ? ["Next card"] : [],
-		keys: { "Previous card": "<", "Next card": ">", "Edit file": "enter" },
-		act: (label) => label === "Previous card" ? nav.cards(group.id, before!.id) : label === "Next card" ? nav.cards(group.id, after!.id)
-			: void c.shell.editAt(range).catch(nav.error) };
+	const content: Content = { title: "Work cards", card: card.id,
+		reader: { at, total: cards.length, pick: (i) => { const next = cards[i]; if (next) nav.cards(id, next.id); }, chat: { title: `Work card ${card.n} chat`, card: card.id, label: card.title } },
+		body: (left, sheet) => readerBody(left, nav, sheet, id, cards, card, notes.map((line) => p.fg("text", line))) };
+	// Only a card linked to a file offers Edit file.
+	const linked = !!card.pinned.path;
+	const footer: Actions = { labels: linked ? ["Edit file"] : [], reserve: [...(cards.some((item) => item.name === "You write") ? ["Check my changes", "Mark done", "Reopen"] : []), ...(linked ? ["Edit file"] : [])],
+		keys: { "Edit file": "enter" }, act: () => void c.shell.editAt(range).catch(nav.error) };
 	return { step, content, footer };
 }

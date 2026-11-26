@@ -93,9 +93,9 @@ export function reviewGroups(batches: ReviewBatch[], history: HistoryEntry[]): R
 	});
 	return groups;
 }
-/** The intervals with file changes or a handback: an open one holding only new cards has no changes to review yet. */
+/** The intervals worth showing: those with file changes, new Work cards or a handback (even an empty one). */
 export const changeGroups = (batches: ReviewBatch[], history: HistoryEntry[]): ReviewGroup[] => reviewGroups(batches, history).filter(({ batch, report }) =>
-	!!report || !!batch && (!!batch.reportId || batch.slices.length > 0 || !!batch.saved?.files.length || !!batch.saved?.recorded.length));
+	!!report || !!batch && (!!batch.reportId || batch.slices.length > 0 || !!batch.saved?.files.length || !!batch.saved?.recorded.length || !!batch.cards?.length));
 export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" | "report">) {
 	root = realpathSync.native(root);
 	const files: DiffFile[] = (group.batch?.saved?.files ?? []).map((file) => ({ ...file, requests: file.requests?.slice() }));

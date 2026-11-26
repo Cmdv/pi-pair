@@ -1,10 +1,10 @@
 /** Work's tasks/cards, selected task and task-specific side panel share one geometry. */
-import { safeText, wrap } from "../theme/paint.ts";
+import { fitTo, safeText, W, wrap } from "../theme/paint.ts";
 import { mountActivity } from "../conversation/activity.ts";
 import { Sheet, chips } from "./sheet.ts";
 import { actionLabel } from "./action-labels.ts";
 import { conversation } from "../conversation/conversation.ts";
-import { changesPanel } from "../pages/work/changes.ts";
+import { intervalPanel } from "../pages/work/changes.ts";
 import { hasTaskWorkflow, subjectOf, type Ctx, type Nav, type Rect } from "../shell/state.ts";
 import { presentedRecord } from "../shell/presentation.ts";
 import { taskCompleted } from "../../core/work/status.ts";
@@ -16,12 +16,14 @@ export type Actions = { labels: string[]; reserve?: string[]; disabled?: string[
 export type Mode = "work" | "learn";
 export const WIDE = 96;
 export type Thread = string | null | readonly string[];
-export type Content = { title?: string; sub?: string; meter?: string; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; thread?: readonly string[]; chat?: string; setup?: boolean; list?: (into: Ctx, sheet: Sheet, folded: boolean) => void };
+/** A Cards reader: the chosen card's place among the collection's numbered titles, and that card's own chat. */
+export type Reader = { at: number; total: number; pick: (index: number) => void; chat: { title: string; card: string; label: string } };
+export type Content = { title?: string; sub?: string; meter?: string; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; thread?: readonly string[]; chat?: string; setup?: boolean; list?: (into: Ctx, sheet: Sheet, folded: boolean) => void; reader?: Reader };
 export const panels = (c: Pick<Ctx, "s" | "w">, talk = c.s.learnChat ?? true) => {
 	const cols = workspaceColumns(c, true, talk, c.s.foldCards);
 	return { list: cols.list, card: true, talk: cols.side, listW: cols.listW, talkW: cols.sideW };
 };
-/** The right panel's heading; it is the focused lane while its conversation or Changes list has the keys. */
+/** The right panel's heading; it is the focused lane while its conversation or Interval list has the keys. */
 export function talkToggle(c: Ctx, nav: Nav, width: number, unread: boolean, title = "Chat"): { line: string; rect: Rect } {
 	const focused = !c.s.modal && !c.s.listFocus && (c.s.chatFocus === "side" || !!c.s.inPanel);
 	return { line: laneHeading(c, title, width, focused, "]", unread ? c.p.fg("notice", "●") : " "),
@@ -32,10 +34,17 @@ export function openTalk(c: Ctx, nav: Nav, homes: string[], width: number, threa
 	sheet.sticky = [toggle.line, ""]; sheet.stickyRects = [toggle.rect]; sheet.chat = true; sheet.bottom = true;
 	return sheet;
 }
+/** A Work card's own chat beside the Cards reader: the card's title under the heading, then its conversation. */
+function cardChat(c: Ctx, nav: Nav, homes: string[], width: number, reader: Reader): Sheet {
+	const sheet = openTalk(c, nav, homes, width, reader.chat.card, reader.chat.title);
+	sheet.sticky = [sheet.sticky[0], fitTo(` ${c.p.fg("muted", safeText(reader.chat.label))}`, width)];
+	return sheet;
+}
 export const conversationShown = (c: Pick<Ctx, "s" | "w">, _card: boolean) => workspaceColumns(c, true, c.s.learnChat ?? true).side;
 export const workPanel = (c: Pick<Ctx, "s" | "w" | "ctx" | "shell">) => workspaceColumns(c, true, c.s.workPanel ?? true, c.s.foldTasks, listedWork(c)).side;
-/** Only a Work with tasks (or a card list open) has a left list; a goal-led Build Work goes straight to its conversation. */
-export const listedWork = (c: Pick<Ctx, "s" | "ctx" | "shell">) => !!c.s.workCards || hasTaskWorkflow(c);
+/** Only a Work with tasks has a left list; a goal-led Build Work goes straight to its conversation, and the Cards reader
+ * keeps its titles beside the card. */
+export const listedWork = (c: Pick<Ctx, "s" | "ctx" | "shell">) => !c.s.workCards && hasTaskWorkflow(c);
 
 /** Selecting tasks is presentation only. No context, binding, queue or running request changes. */
 export function workTaskRows(c: Ctx, nav: Nav): ListRow[] {
@@ -49,10 +58,10 @@ export function workTaskRows(c: Ctx, nav: Nav): ListRow[] {
 	return rows;
 }
 export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actions, content?: Content): Sheet {
-	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd), listed = !!content?.list || hasTaskWorkflow(c);
-	const cols = workspaceColumns(c, !content?.setup, mode === "work" ? s.workPanel ?? true : s.learnChat ?? true, content?.list ? s.foldCards : s.foldTasks, listed);
+	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd), reader = content?.reader, listed = !reader && (!!content?.list || hasTaskWorkflow(c));
+	const cols = workspaceColumns(c, !content?.setup, mode === "work" ? (reader ? s.readerChat : s.workPanel) ?? true : s.learnChat ?? true, content?.list ? s.foldCards : s.foldTasks, listed);
 	// Compact pages keep their panel controls; a list control appears only where there is a list.
-	const controls = p.fg("key", [...(listed ? ["Tasks ["] : []), mode === "learn" ? "Chat ]" : "Changes ]"].join("   "));
+	const controls = p.fg("key", [...(listed ? ["Tasks ["] : []), mode === "learn" || reader ? "Chat ]" : "Interval ]"].join("   "));
 	const sheet = new Sheet(), homes = mode === "learn" ? ["learn", "work"] : ["work", "learn"];
 	const record = presentedRecord(shell, ctx.cwd, entry.id), tasks = shell.load(ctx.cwd).tasks, at = tasks.findIndex((item) => item.id === task?.id);
 	const earlier = tasks.slice(0, Math.max(0, at)).filter((item) => !taskCompleted(record, item.id));
@@ -66,7 +75,16 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	const label = task && !content?.title ? taskCompleted(record, task.id) ? "Done" : shell.label(ctx.cwd, task) ?? "Not started" : undefined;
 	const mark = label ? stateMark(isLabel(label) ? label : "Not started") : undefined, title = content?.title ?? task?.name ?? "Work chat";
 	sheet.head = cols.compact ? [controls] : [];
-	sheet.sticky = [centreHeading(c, title, cols.centre, centreFocused(c), mark ? p.bold(p.fg(mark.tone, mark.word)) : ""), ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : []), ""];
+	if (reader) {
+		// The reader's titles and card are one reader under one heading, from the collection's name to its < > pager.
+		const focused = centreFocused(c), arrow = (ok: boolean, text: string) => p.fg(ok ? focused ? "key" : "muted" : "dim", ok && focused ? p.bold(text) : text);
+		const pager = reader.total > 1 ? `${arrow(reader.at > 0, " < ")}${arrow(reader.at < reader.total - 1, " > ")}` : "", x = cols.centre - W(pager);
+		sheet.sticky = [centreHeading(c, title, cols.centre, focused, pager)];
+		sheet.stickyRects = pager ? [
+			{ id: "cards:previous", x, y: 0, w: 3, h: 1, region: "page", mouseOnly: true, act: () => { if (reader.at > 0) reader.pick(reader.at - 1); } },
+			{ id: "cards:next", x: x + 3, y: 0, w: 3, h: 1, region: "page", mouseOnly: true, act: () => { if (reader.at < reader.total - 1) reader.pick(reader.at + 1); } },
+		] : [];
+	} else sheet.sticky = [centreHeading(c, title, cols.centre, centreFocused(c), mark ? p.bold(p.fg(mark.tone, mark.word)) : ""), ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : []), ""];
 	if (mode === "learn" || content) {
 		if (content) {
 			content.body({ ...c, w: cols.centre }, sheet);
@@ -74,16 +92,17 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		}
 		else sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or send a prompt about this task."), cols.centre - 1).map((line) => ` ${line}`));
 	} else {
-		const chat = conversation(c, nav, homes, cols.centre, undefined, task ? "Write your first prompt to begin this task." : "Write your first prompt to begin.", true, chatNote);
+		// Each Work card keeps its own chat in the Cards reader; the Work chat shows the rest. What to do next is in Activity.
+		const chat = conversation(c, nav, homes, cols.centre, false, task ? "Write your first prompt to begin this task." : "Write your first prompt to begin.", true);
 		sheet.virtual = chat.virtual; sheet.add(chat.lines); sheet.take(chat, 0, 0, cols.centre); sheet.bottom = true; sheet.chat = true;
 	}
 	// Step content may supply its own heading; compact panel controls must remain visible.
 	if (cols.compact && !sheet.head.includes(controls)) sheet.head.unshift(controls);
 	if (cols.sideW) {
 		sheet.split = cols.split;
-		sheet.side = !cols.side ? foldedPanel(c, nav, mode === "learn" ? "Chat" : "Changes") : mode === "learn"
+		sheet.side = !cols.side ? foldedPanel(c, nav, mode === "learn" || reader ? "Chat" : "Interval") : mode === "learn"
 			? openTalk(c, nav, homes, cols.sideW, content?.thread ?? content?.card ?? null, content?.thread ? "Step chat" : "Task chat", "Ask about this task or step in the prompt.", [chatNote, step.lines.join(" "), ...step.nextSteps ?? []].filter(Boolean).join(" "))
-			: changesPanel(c, nav, cols.sideW);
+			: reader ? cardChat(c, nav, homes, cols.sideW, reader) : intervalPanel(c, nav, cols.sideW);
 	}
 	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup)])];
 	const display = (label: string) => actionLabel(label, mode === "work" && !s.workCards);
@@ -103,7 +122,9 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		chips({ ...c, w: w - 2 }, reserve, [...new Set(footer.reserve)].map(display), () => {}, { id: "reserve", plain: true, keys });
 		while (sheet.fixed.lines.length < reserve.lines.length) sheet.fixed.add([""]);
 	}
-	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `card:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;
-	mountActivity(c, sheet, nav);
+	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `${reader ? "wcard" : "card"}:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;
+	// Build (the goal's or a task's chat, and the Cards reader) keeps a fixed Activity panel under the centre.
+	const build = mode === "work" && !content?.setup;
+	mountActivity(c, sheet, nav, undefined, undefined, build ? { scope: task?.name ?? "Work", label: shell.label(ctx.cwd, task) ?? "Not started", guidance: reader ? undefined : chatNote } : undefined);
 	return sheet;
 }

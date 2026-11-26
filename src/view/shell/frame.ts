@@ -22,7 +22,7 @@ import { scrollbar, scrollKey, scrolling } from "./navigation.ts";
 import { activeProject, displayTitle, loadPlan, painting, snapshot } from "../../app/workspace/queries.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { pageColour } from "../theme/pages.ts";
-import { openGroup, openWorkCard } from "../pages/work/cards.ts";
+import { openWorkCard } from "../pages/work/cards.ts";
 import { actionKeys, modalKeys, type KeyRow } from "./keys.ts";
 import { userMessage } from "../../core/messages.ts";
 
@@ -45,11 +45,12 @@ function itemTitle(c: Ctx): { name: string; detail: string } {
 	return { name: safeText(item.title), detail: safeText(detail) };
 }
 /** The generic trail names levels, never items, and shows only the levels that apply to the open page. */
-export function trail(s: Pick<Ctx["s"], "place" | "task" | "workTask" | "workCards" | "lesson">): string[] {
+export function trail(s: Pick<Ctx["s"], "place" | "task" | "workTask" | "workCards" | "lesson">, tasks = true): string[] {
 	if (s.place === "home") return ["Home"];
 	// A Plan with tasks always shows one of them; only an empty Plan's goal page is the Plan level alone.
 	if (s.place === "plan" || s.place === "task") return s.task ? ["Plan", "Task"] : ["Plan"];
-	return ["Work", ...(s.place === "learn" || s.place === "work" && s.workTask ? ["Task"] : []), ...(s.place === "learn" && s.lesson?.step ? ["Step"] : []), ...(s.place === "work" && s.workCards ? ["Cards"] : [])];
+	// A goal-led Work has no Task level: its chat is the Work's own.
+	return ["Work", ...(s.place === "learn" || s.place === "work" && s.workTask && tasks ? ["Task"] : []), ...(s.place === "learn" && s.lesson?.step ? ["Step"] : []), ...(s.place === "work" && s.workCards ? ["Cards"] : [])];
 }
 const page = (c: Ctx, nav: Nav) => c.s.previewProject && !foreignWork(c) ? projectPreview(c, nav) : c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
 	: c.s.place === "tasks" ? taskListPage(c, nav) : c.s.place === "work" ? workPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c) : homePage(c, nav);
@@ -123,7 +124,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	const contextW = Math.max(1, available), title = itemTitle(pc);
 	// The last level is where you are, so it stands out; a note replaces the item's title until the next move.
-	const levels = trail(s), path = levels.map((level, i) => i === levels.length - 1 ? p.bold(p.fg("text", level)) : p.fg("muted", level)).join(p.fg("dim", " → "));
+	const levels = trail(s, s.place !== "work" || hasTaskWorkflow(pc)), path = levels.map((level, i) => i === levels.length - 1 ? p.bold(p.fg("text", level)) : p.fg("muted", level)).join(p.fg("dim", " → "));
 	// A page's key hint sits at the trail row's right, and is left out when it doesn't fit.
 	const keyHint = sheet.hint && W(path) + 4 + W(sheet.hint) <= contextW ? p.fg("dim", sheet.hint) : "";
 	const crumbs = `  ${keyHint ? spread(path, keyHint, contextW) : fitTo(path, contextW)}`;

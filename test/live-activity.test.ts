@@ -395,16 +395,17 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 	try {
 		await edited.entered;
 		assert.equal(h.result("first").isError, false); assert.equal(h.result("again"), undefined);
-		assert.match(h.text(), /Changes in progress\.[\s\S]*○ a.txt/);
+		assert.match(h.text(), /Changes in progress\.[\s\S]*M a\.txt/);
 		assert.equal(h.snapshot().reviews?.[h.workId]?.length ?? 0, 0, "live publication does not persist an unsettled receipt");
 		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "completed edits do not open previews");
-		h.click("○ a.txt"); h.key("v"); assert.match(h.text(), /first live snapshot/);
+		// Into the Interval by keyboard (the request is still held): its first file, then View here.
+		h.draw(); h.key(KEY.left); h.key(KEY.right); h.key(KEY.right); h.key("v"); assert.match(h.text(), /first live snapshot/);
 		edited.release(); await paused.entered;
 		assert.equal(h.result("again").isError, false); assert.equal(h.result("new-file").isError, false);
 		assert.match(h.text(), /first live snapshot/); assert.doesNotMatch(h.text(), /\+second live snapshot/, "new edits do not replace the open reader");
 		h.key("n");
-		assert.match(h.text(), /○ a.txt/); assert.match(h.text(), /○ b.txt/);
-		assert.doesNotMatch(h.text(), /✓ a.txt/, "reviewing the earlier snapshot does not review the later edit");
+		assert.match(h.text(), /M a\.txt/); assert.match(h.text(), /A b\.txt/);
+		assert.doesNotMatch(h.text(), /a\.txt[^\n]*✓/, "reviewing the earlier snapshot does not review the later edit");
 		h.key("v"); assert.match(h.text(), /second live snapshot/); assert.doesNotMatch(h.text(), /\+first live snapshot/);
 		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0);
 		h.key(KEY.esc); h.key(KEY.left);
@@ -419,12 +420,12 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		h.key(KEY.toggle); assert.match(h.text(), /Working…/); assert.match(h.nativeDock(), /working/);
 		h.key("h"); assert.doesNotMatch(h.text(), /Working…/);
 		h.key("w"); assert.match(h.text(), /Working…/);
-		paused.release(); await block.entered; assert.match(h.text(), /d Details · read missing.txt failed/);
+		paused.release(); await block.entered; assert.match(h.text(), /read missing.txt failed · d Details/);
 		h.key("i"); h.click("d Details"); assert.equal(inspected.mock.calls.length, 1, "click reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
 	} finally { edited.release(); paused.release(); await h.session.abort(); await running; await h.turn(); }
 	assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "settlement does not remove the open error snapshot");
-	h.key(KEY.esc); assert.match(h.text(), /d Details ·/, "abort and closing the reader never acknowledge a failure");
-	h.click("d Details"); h.click("Dismiss", true); assert.doesNotMatch(h.text(), /d Details ·|Changes in progress\./);
+	h.key(KEY.esc); assert.match(h.text(), /failed · d Details/, "abort and closing the reader never acknowledge a failure");
+	h.click("d Details"); h.click("Dismiss", true); assert.doesNotMatch(h.text(), /failed · d Details|Changes in progress\./);
 	h.key(KEY.esc); // Leave the restored native composer before navigating again.
 	assert.equal(h.snapshot().reviews?.[h.workId].length, 1);
 	assert.equal(h.snapshot().reviews?.[h.workId][0].files.length, 2, "settlement saves the live slice once");
@@ -455,14 +456,15 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		await until(() => h.text().includes("read a.txt"), "user Work activity opening");
 		const footer = stripTerminalSequences(h.draw().at(-1)!);
 		assert.doesNotMatch(footer, /Continue|More/);
-		assert.ok(footer.indexOf("Complete task") < footer.indexOf("See changes") && footer.indexOf("See changes") < footer.indexOf("Manage Work") && !/\bBack\b/.test(footer), footer);
+		assert.ok(footer.indexOf("Complete task") >= 0 && footer.indexOf("Complete task") < footer.indexOf("Manage Work") && !/\bBack\b|See changes/.test(footer), footer);
 		const requests = h.state.contracts.length; h.click("Complete task", true); h.key("n");
 		assert.equal(h.state.contracts.length, requests, "a grey footer shortcut cannot queue a second request");
 		await new Promise((resolve) => setTimeout(resolve, 140));
-		const opened = topNote(); assert.ok(opened); assert.notEqual(opened, anchor, "opening Activity shrinks the chat viewport while following the tail");
+		// Build's Activity is a fixed panel: a request starting there leaves the chat's height alone.
+		const opened = topNote(); assert.ok(opened);
 		assert.match(h.text(), /Earlier note 079/, "the latest saved chat remains visible above Activity");
-		const active = viewport(); assert.ok(active.height < before.height);
-		assert.equal(active.top, active.total - active.height, "the reduced native selection viewport follows the last chat row");
+		const active = viewport(); assert.equal(active.height, before.height, "the chat viewport keeps its height");
+		assert.equal(active.top, active.total - active.height, "the native selection viewport follows the last chat row");
 		for (let fold = 0; fold < 2; fold++) {
 			const rows = h.draw().map(stripTerminalSequences), row = rows.find((line) => line.includes("read a.txt"))!;
 			assert.equal(rows.join("\n").split("read a.txt").length - 1, 1);
@@ -475,11 +477,11 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		assert.match(h.text(), /read b.txt/); assert.equal(topNote(), opened, "feed overflow keeps the chat viewport height stable");
 		h.mouse({ type: "wheel", x: 50, y: 12, wheelDelta: -5 }); reading = topNote(); readingTop = viewport().top; assert.ok(reading); assert.notEqual(reading, opened);
 	} finally { gate.release(); finish.release(); await guided; }
-	// Fast frames can observe the empty feed while its height is still animating closed.
-	// Wait for the region itself before asserting that its space has been returned.
-	await until(() => !h.text().includes("╌╌ Activity"), "user Work activity closing");
-	assert.equal(topNote(), reading, "new replies and closing preserve an explicit wheel reading position");
-	assert.equal(viewport().top, readingTop, "closing restores chat space without moving an explicit row anchor");
+	// Once the request settles the panel returns to the task's state, and an explicit reading position stays put.
+	await until(() => !h.text().includes("read b.txt"), "user Work activity settling");
+	assert.match(h.text(), /╌╌ Activity ╌+/, "the panel itself stays");
+	assert.equal(topNote(), reading, "new replies and settling preserve an explicit wheel reading position");
+	assert.equal(viewport().top, readingTop, "settling does not move an explicit row anchor");
 	// The compact strip need not release enough rows to expose the newest reply at this reading anchor.
 	h.mouse({ type: "wheel", x: 50, y: 12, wheelDelta: 10_000 }); assert.match(h.text(), /User context checked/);
 	await h.setSettings({ driver: "model" });
@@ -493,9 +495,9 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		await release.entered;
 		assert.doesNotMatch(h.text(), /╌╌ Next/, "only live Activity, never idle Next guidance, can reserve space during the follow-up");
 	} finally { release.release(); await followup; }
-	await until(() => !h.text().includes("╌╌ Activity"), "followup Activity closes");
-	const closed = viewport(); assert.ok(closed.height >= next.height);
-	assert.equal(closed.top, closed.total - closed.height, "closing Activity follows the tail down into the restored chat space");
+	await until(() => h.text().includes("Viewport tail marker"), "followup settles");
+	const closed = viewport(); assert.equal(closed.height, next.height, "the fixed panel never changes the chat's height");
+	assert.equal(closed.top, closed.total - closed.height, "the chat follows its tail");
 	assert.match(h.text(), /Viewport tail marker/);
 	assert.equal(h.state.editorText, "Keep this unsent draft"); assert.deepEqual(h.errors, []);
 });
@@ -515,8 +517,8 @@ test("live Changes survives an external write, resize and Escape, and still revi
 		h.key("k"); assert.match(h.text(), /Here[\s\S]*Everywhere/); h.key(KEY.esc);
 		assert.doesNotMatch(h.text(), /Pair error|Everywhere/);
 		more.release(); await finish.entered; assert.equal(h.result("inside").isError, false);
-		assert.match(h.text(), /Some changes aren't shown[\s\S]*○ inside\.txt/);
-		h.click("○ inside.txt"); h.key("v"); assert.match(h.text(), /project result/); h.key(KEY.esc);
+		assert.match(h.text(), /Some changes aren't shown[\s\S]*A inside\.txt/);
+		h.click("A inside.txt"); h.key("v"); assert.match(h.text(), /project result/); h.key(KEY.esc);
 		assert.doesNotMatch(h.text(), /Pair error/);
 	} finally { more.release(); finish.release(); await running; }
 	const [receipt] = h.snapshot().reviews![h.workId];

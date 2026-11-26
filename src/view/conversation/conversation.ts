@@ -53,7 +53,8 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 	if (report) {
 		const title = report.status === "implemented" ? "✓ Handed back" : "! Blocked", tone = report.status === "implemented" ? "success" : "warning";
 		const assessment = report.status === "implemented" ? "I’ve finished the work on this task. It’s ready for your review." : "I couldn’t finish this task.";
-		const pointer = c.shell.settings(c.ctx.cwd).driver === "model" ? "Changes → right panel" : "Changes → Review changes";
+		// Both drivers review in the Interval panel: point to its list of changed files.
+		const pointer = "Changed files → Interval";
 		const heading = (label: string) => ` ${c.p.bold(c.p.fg("accent", label))}`;
 		const subject = report.commitMessage?.split(/\r?\n/).find((line) => line.trim())?.trim();
 		return messageBlock(c, item, [` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`, "",
@@ -124,12 +125,14 @@ function activityLine(c: Ctx, item: Said, w: number): string {
 /** The stop an empty conversation's message cursor rests on: it is not a message, so it never counts as something said. */
 export const EMPTY = "talk:empty";
 /** KEYS merges homes into one time-ordered conversation (a task's Work and Learning history); storage stays per home. */
-/** CARD keeps a lesson card's conversation on that card: a card id shows only its thread, null hides every card's thread. */
+/** CARD keeps a lesson card's conversation on that card: a card id shows only its thread, null hides every card's thread,
+ * and false (the Work chat) hides only Work cards' own chats, which their Cards reader shows. */
 /** EMPTY is what an empty conversation says it is for; an empty string leaves it blank. */
-export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null | readonly string[], empty?: string, windowed = false, note?: string): Sheet {
+export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null | readonly string[] | false, empty?: string, windowed = false, note?: string): Sheet {
 	const homes = typeof keys === "string" ? [keys] : keys, key = homes[0];
+	const workCards = card === false ? new Set(Object.keys(c.shell.work(c.ctx.cwd).cards)) : undefined;
 	const { p, s, shell } = c, sheet = new Sheet(), items = homes.flatMap((home) => shell.page(c.ctx.cwd, home)).sort((a, b) => a.time - b.time).filter((item) => item.workCard || words(item) || homes.includes("work") && fileChange(item) && item.toolState !== "running")
-		.filter((item) => card === undefined || !item.check && (typeof card === "object" && card !== null ? card.includes(item.card ?? item.scope?.card ?? item.scope?.workCard ?? "") : (item.card ?? item.scope?.card ?? item.scope?.workCard ?? null) === card));
+		.filter((item) => card === undefined || (workCards ? !item.scope?.workCard && !workCards.has(item.card ?? "") : !item.check && (typeof card === "object" && card !== null ? card.includes(item.card ?? item.scope?.card ?? item.scope?.workCard ?? "") : (item.card ?? item.scope?.card ?? item.scope?.workCard ?? null) === card)));
 	const ask = s.ask, question = ask && homes.includes(ask.home.key) ? items.findLast((item) => item.question && ask.questions.every((q) => item.text.includes(q.question))) : undefined;
 	// Keep the semantic question saved, but show its text only once while the answer dialog is open.
 	const shown = items.filter((item) => item !== question || s.modal !== ask).map((item) => item === question && s.modal !== ask
@@ -179,7 +182,7 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 				});
 				const copy = copyLines(lines, w); copy[0] = title;
 				return { lines, copy };
-			}, () => nav.cards(group.id));
+			}, () => nav.cards(undefined, group.cards[0]?.id));
 			continue;
 		}
 		if (words(item)) {
@@ -200,7 +203,7 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 			}, toggle, toggle);
 		}
 	}
-	const block = homes.includes("work") && card == null ? activeBlock(shell.work(c.ctx.cwd), shell.selectedTask(c.ctx.cwd)?.id) : undefined;
+	const block = homes.includes("work") && (card == null || card === false) ? activeBlock(shell.work(c.ctx.cwd), shell.selectedTask(c.ctx.cwd)?.id) : undefined;
 	if (block) add("active-block", [block.id], () => {
 		const lines = wrap(p.fg("warning", "! Blocked report. You can follow up in the prompt."), w - 4).map((line) => `  ${line}`);
 		return { lines, copy: lines.map(() => "") };

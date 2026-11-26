@@ -29,7 +29,7 @@ import { isLabel, stateMark } from "../components/status.ts";
 import { pageColour } from "../theme/pages.ts";
 import { frame, atPage } from "./frame.ts";
 import { homeOf, pageKey, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
-import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, planOf, type Ask, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
+import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, planOf, type Ask, type CardsReturn, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { lessonView } from "../pages/learning/page.ts";
 import { hit, move, moveRows, scrollbar, hideScrollbars, scrollTo, scrollKey } from "./navigation.ts";
@@ -47,7 +47,7 @@ import { cardRange, cardsOf, lessonOf, startCard } from "../pages/learning/cards
 import { currentStep, journeyFor } from "../../core/learning/lesson.ts";
 import { workspaceColumns } from "../components/workspace-layout.ts";
 import { conversationShown, panels, workPanel, workTaskRows } from "../components/task-layout.ts";
-import { cardsView, groupsOf } from "../pages/work/cards.ts";
+import { cardsView, collectionFor, collectionOf, EARLIER, intervalPages, openReader, selectedPage } from "../pages/work/cards.ts";
 import { planTalk, showTask, taskPanels, savedPlanConversation } from "../pages/plans/page.ts";
 import { chooseSetup, goalDraft, setupKey, type WorkSetup } from "../pages/work/setup.ts";
 import { textDialog, textEditor } from "../components/text-input.ts";
@@ -205,7 +205,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const places = item.kind === "plan" ? ["plan", "task"] : ["work", "learn", "tasks"];
 		(s.bookmarks ??= {})[item.id] = { place: s.place, task: s.task, workTask: s.workTask, browseTask: s.browseTask && { ...s.browseTask }, lesson: s.lesson && { ...s.lesson }, workCards: s.workCards && { ...s.workCards }, listFocus: s.listFocus, chatFocus: s.chatFocus,
 			previewProject: s.previewProject && { ...s.previewProject }, cardScroll: structuredClone(s.cardScroll), chatMessage: { ...s.chatMessage }, panelSel: { ...s.panelSel }, zones: { ...s.zones },
-			panels: { planChat: s.planChat, workPanel: s.workPanel, learnChat: s.learnChat, foldTasks: s.foldTasks, foldCards: s.foldCards, inPanel: s.inPanel, changesSelected: s.changesSelected, changesDescription: s.changesDescription },
+			panels: { planChat: s.planChat, workPanel: s.workPanel, readerChat: s.readerChat, learnChat: s.learnChat, foldTasks: s.foldTasks, foldCards: s.foldCards, inPanel: s.inPanel, changesSelected: s.changesSelected, changesDescription: s.changesDescription },
 			sel: Object.fromEntries(Object.entries(s.sel).filter(([key]) => places.includes(key))), scroll: Object.fromEntries(Object.entries(s.scroll).filter(([key]) => places.some((place) => key.startsWith(`${place}:`)))) };
 	}
 	function restoreView(id: string) {
@@ -266,7 +266,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const at = atPage({ s, ctx: ctx!, shell }), target = homeOf(at), displayed = at.subject;
 		const lesson = s.place === "learn" && displayed?.kind === "work" ? lessonOf(presentWork(c())) : undefined;
 		// A task's page sends to that task's discussion, the Plan page to the whole Plan's: name the one it is.
-		const destination = lesson?.step ? `step ${lesson.stepIndex + 1}` : displayed?.kind === "plan" ? !displayed.open ? "Pi (finished Plan)" : target.key.startsWith("task:") ? target.label : `Plan · ${displayed.title}`
+		const destination = lesson?.step ? `step ${lesson.stepIndex + 1}` : s.place === "work" && at.card ? at.card.label : displayed?.kind === "plan" ? !displayed.open ? "Pi (finished Plan)" : target.key.startsWith("task:") ? target.label : `Plan · ${displayed.title}`
 			: target.key === "route" ? "Learning setup" : s.place === "tasks" ? "Task list" : at.task ? at.task.name : target.place === "learn" ? "Learning" : target.place === "talk" ? "Pi" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
 		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : `${busy || shell.queue.length ? "Queue" : "Send"} to`;
 		const state = permissions.count || s.ask || busy ? undefined : workStatus(c()), mark = state && isLabel(state) ? stateMark(state) : undefined;
@@ -542,9 +542,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		} else {
 			go(target.place === "tasks" ? "tasks" : "work");
 			if (target.card) {
-				const group = groupsOf(ownsView(c()) ? c() : presentWork(c())).find((group) => group.cards.some((card) => card.id === target.card));
-				if (!group) throw new Error("That reply's Work card is no longer available.");
-				openCards(group.id, target.card);
+				const found = collectionFor(ownsView(c()) ? c() : presentWork(c()), target.card);
+				if (!found) throw new Error("That reply's Work card is no longer available.");
+				openCards(found.id, target.card);
 			} else if (target.place !== "tasks") fold("talk", true);
 		}
 	}
@@ -559,11 +559,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function workCardSelection(): WorkCardSelection | undefined {
 		if (s.place !== "work" || !s.workCards) return undefined;
 		const view = ownsView(c()) ? c() : presentWork(c()), item = subjectOf(c());
-		const group = groupsOf(view).find((entry) => entry.id === s.workCards!.group);
-		const card = group?.cards.find((entry) => entry.id === s.workCards!.card);
+		const found = collectionOf(view, s.workCards.group);
+		const card = found?.cards.find((entry) => entry.id === s.workCards!.card);
 		const record = item?.kind === "work" ? viewSnapshot(c())?.works[item.id] : undefined;
-		if (!group || !card || !record) throw new Error("The Work card changed. Choose it again.");
-		return { group: group.id, card: card.id, revision: record.revision };
+		if (!found || !card || !record) throw new Error("The Work card changed. Choose it again.");
+		return { group: found.id, card: card.id, revision: record.revision };
 	}
 	async function activateItem(request: Interaction) {
 		const item = store.entryOf(ctx!.cwd, request.id);
@@ -577,11 +577,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (item.kind === "work" && request.task) await shell.selectTask(ctx!, request.task);
 		s.browseTask = undefined; startItem(item);
 		if (item.kind === "work") {
+			// Sending from a card keeps the reader open on it, still returning where it was opened.
+			const back = s.workCards?.back;
 			s.workCards = undefined;
 			if (request.workCard) {
-				const group = groupsOf(c()).find((entry) => entry.id === request.workCard!.group);
-				if (!group?.cards.some((entry) => entry.id === request.workCard!.card)) throw new Error("The Work card changed. Choose it again.");
-				s.workCards = { group: group.id, card: request.workCard.card };
+				const found = collectionOf(c(), request.workCard.group) ?? collectionFor(c(), request.workCard.card);
+				if (!found?.cards.some((entry) => entry.id === request.workCard!.card)) throw new Error("The Work card changed. Choose it again.");
+				s.workCards = { group: found.id, card: request.workCard.card, ...(back ? { back } : {}) };
 			}
 		}
 		if (item.kind === "work" && request.place === "learn") {
@@ -899,52 +901,96 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			redraw();
 		});
 	}
-	/** Work opens a request's cards like a Learning step: on the card named, else the first still to do, else the first. */
-	function openCards(group: string, card?: string) {
-		const cwd = ctx!.cwd, owned = ownsView(c()), view = owned ? c() : presentWork(c()), found = groupsOf(view).find((item) => item.id === group);
-		if (!found) return;
-		const before = s.workCards?.group;
-		card ??= (found.cards.find((item) => !item.done) ?? found.cards[0])?.id;
-		keepCard(); s.workCards = { group, ...(card ? { card } : {}) }; s.inPanel = false;
+	/** The Cards reader opens a collection (an interval's cards, or the one holding CARD) on CARD, else its first (newest) card.
+	 * Opened from the Work page, it keeps that page's row, interval, reading positions and panels for one Back to restore. */
+	function openCards(group?: string, card?: string) {
+		const owned = ownsView(c()), view = owned ? c() : presentWork(c());
+		const found = (group ? collectionOf(view, group) : undefined) ?? (card ? collectionFor(view, card) : undefined);
+		if (!found?.cards.length) return;
+		const chosen = found.cards.find((item) => item.id === card) ?? found.cards[0];
+		const back: CardsReturn | undefined = s.place === "work" && s.workCards ? s.workCards.back : s.place === "work" ? {
+			sel: s.sel.work, scroll: Object.fromEntries(Object.entries(s.scroll).filter(([key]) => key.startsWith("work:"))), changesSelected: s.changesSelected,
+			inPanel: s.inPanel, workPanel: s.workPanel, foldTasks: s.foldTasks, listFocus: s.listFocus, chatFocus: s.chatFocus } : undefined;
+		keepCard(); s.workCards = { group: found.id, card: chosen.id, ...(back ? { back } : {}) }; s.inPanel = false; s.listFocus = false;
 		// Explicitly reading a card may mark the current context read without adopting a browsed task.
-		markDisplayedCard(card, view, owned);
-		s.sel.work = card ? `wcard:${card}` : undefined; s.chatFocus = undefined; s.reveal = true;
+		markDisplayedCard(chosen.id, view, owned);
+		s.sel.work = `wcard:${chosen.id}`; s.chatFocus = undefined; s.reveal = true;
 		for (const lane of ["main", "side"]) { const key = pageScroll("work", lane); delete s.scroll[key]; delete s.scroll[`${key}:end`]; delete s.chatMessage?.[key]; }
-		if (group !== before) delete s.scroll[pageScroll("work", "rail")];
 		reopenCard("work");
 		if (s.place !== "work") go("work"); else redraw();
 	}
-	/** Esc from a request's cards returns to the conversation, on that request in the card panel. */
+	/** One Back from the Cards reader (its chat included) returns exactly where it was opened: the same interval, row,
+	 * reading positions and panels, never the last card read or the latest interval. */
 	function closeCards() {
-		const group = s.workCards?.group, card = s.workCards?.card;
-		keepCard(); s.workCards = undefined; s.chatFocus = undefined;
-		for (const lane of ["main", "side"]) { const key = pageScroll("work", lane); delete s.scroll[key]; delete s.scroll[`${key}:end`]; delete s.chatMessage?.[key]; }
-		const view = ownsView(c()) ? c() : presentWork(c());
-		if (group) { s.sel.work = `cgroup:${group}${card && view.shell.settings(ctx!.cwd).driver === "model" ? `:${card}` : ""}`; s.inPanel = true; s.reveal = true; }
+		const open = s.workCards; keepCard(); s.workCards = undefined; s.chatFocus = undefined;
+		for (const key of Object.keys(s.scroll)) if (key.startsWith("work:")) delete s.scroll[key];
+		for (const key of Object.keys(s.chatMessage ?? {})) if (key.startsWith("work:")) delete s.chatMessage![key];
+		const back = open?.back, view = ownsView(c()) ? c() : presentWork(c());
+		if (back) {
+			Object.assign(s.scroll, back.scroll);
+			Object.assign(s, { inPanel: back.inPanel, workPanel: back.workPanel, foldTasks: back.foldTasks, listFocus: back.listFocus, chatFocus: back.chatFocus });
+			s.sel.work = back.sel;
+			if (back.changesSelected !== s.changesSelected) { closeChanges(); s.changesSelected = back.changesSelected; }
+			s.reveal = false;
+		} else if (open) {
+			// Opened from elsewhere (a reply): land on the card's row in its interval.
+			const page = intervalPages(view).find((item) => item.id === open.group);
+			if (page) {
+				if (page.id !== selectedPage(view)?.id) { closeChanges(); s.changesSelected = page.id; }
+				s.sel.work = `cgroup:${page.id}:${open.card}`; s.inPanel = true; s.workPanel = true; s.reveal = true;
+			}
+		}
 		redraw();
+	}
+	/** Show one Interval page, moving the keys into the panel on its first file or card. Pages never wrap. */
+	function showPage(id: string) {
+		const view = ownsView(c()) ? c() : presentWork(c()), page = intervalPages(view).find((item) => item.id === id);
+		if (!page) return;
+		if (page.group) return review(page.id);
+		closeChanges(); close(false); s.changesSelected = page.id; s.workPanel = true; s.inPanel = true; s.chatFocus = undefined;
+		s.sel.work = page.cards?.[0] ? `cgroup:${page.id}:${page.cards[0].id}` : "change:pager"; delete s.scroll["work:changes"]; s.reveal = true;
+		redraw();
+	}
+	/** The reader's own keys: < > choose the previous or next card (no wrap); ← from the titles returns where it was opened. */
+	function cardsKey(data: string): boolean {
+		if (s.place !== "work" || !s.workCards || s.modal || s.chatFocus || subjectOf(c())?.kind !== "work") return false;
+		if (data === "<" || data === ">") {
+			const open = openReader(ownsView(c()) ? c() : presentWork(c())), next = open?.cards[open.cards.indexOf(open.card) + (data === "<" ? -1 : 1)];
+			if (open && next) openCards(open.id, next.id);
+			return true;
+		}
+		const dir = arrow(data), chosen = /^wcard:/.test(s.sel.work ?? "wcard:");
+		if (dir === "left" && chosen) { closeCards(); return true; }
+		// ↑↓ on the titles choose the card above or below, stopping at either end.
+		if ((dir === "up" || dir === "down") && chosen && !s.prompt) {
+			const open = openReader(ownsView(c()) ? c() : presentWork(c())), next = open?.cards[open.cards.indexOf(open.card) + (dir === "up" ? -1 : 1)];
+			if (open && next) openCards(open.id, next.id);
+			return true;
+		}
+		return false;
 	}
 	/** Folding never replaces the centre or moves either chat's reading position. */
 	function fold(side: "cards" | "talk", show = false) {
-		const plan = s.place === "plan" || s.place === "task", cards = !!(s.lesson?.step && s.place === "learn" || s.workCards && s.place === "work");
-		// A goal-led Build Work has no list: [ is inert there rather than offering an empty task picker.
-		const listed = plan || cards || hasTaskWorkflow(c());
+		const plan = s.place === "plan" || s.place === "task", cards = !!(s.lesson?.step && s.place === "learn"), reading = s.place === "work" && !!s.workCards;
+		// A goal-led Build Work has no list, nor does the Cards reader: [ is inert there rather than offering an empty picker.
+		const listed = plan || cards || !reading && hasTaskWorkflow(c());
 		if (side === "cards") {
 			if (!listed) return;
 			if (last.w < 52) {
 				const view = plan ? c() : ownsView(c()) ? c() : presentWork(c());
-				if (cards) return askModal({ kind: "choice", title: "Cards", text: "", options: s.place === "learn" ? cardsOf(view.shell.work(ctx!.cwd), lessonOf(view).step!).map((card) => [`${card.n} · ${card.title}`, () => openLesson(s.lesson?.step, card.id)]) : groupsOf(view).find((group) => group.id === s.workCards?.group)!.cards.map((card) => [`Card ${card.n} · ${card.name}`, () => openCards(s.workCards!.group, card.id)]) });
+				if (cards) return askModal({ kind: "choice", title: "Cards", text: "", options: cardsOf(view.shell.work(ctx!.cwd), lessonOf(view).step!).map((card) => [`${card.n} · ${card.title}`, () => openLesson(s.lesson?.step, card.id)]) });
 				return askModal({ kind: "choice", title: "Tasks", text: "", options: plan ? planOf(c()).tasks.map((task) => [`${task.id} · ${task.name}`, () => { showTask(c(), task.id); go("task"); }]) : workTaskRows(view, nav).map((row) => [row.name, row.act]) });
 			}
 			const key = cards ? "foldCards" : "foldTasks"; s[key] = !(s[key] ?? last.w < 96);
 		} else {
-			const key = plan ? "planChat" : s.place === "learn" ? "learnChat" : "workPanel", cols = workspaceColumns(c(), true, s[key] ?? true, cards ? s.foldCards : s.foldTasks, listed);
+			const key = plan ? "planChat" : s.place === "learn" ? "learnChat" : reading ? "readerChat" : "workPanel", cols = workspaceColumns(c(), true, s[key] ?? true, cards ? s.foldCards : s.foldTasks, listed);
 			if (!cols.side && !workspaceColumns(c(), true, true, cards ? s.foldCards : s.foldTasks, listed).side) {
-				if (!plan && s.place === "work") return nav.work("View changes");
+				if (!plan && s.place === "work" && !reading) return nav.work("View changes");
 				const view = plan ? ownsView(c()) ? c() : savedPlanConversation(c(), subjectOf(c())!.id) : ownsView(c()) ? c() : presentWork(c());
 				const keys = plan ? ["plan", ...(s.task ? [`task:${s.task}`] : [])] : ["learn", "work"], step = !plan && s.lesson?.step ? lessonOf(view).step : undefined;
-				const ids = step ? cardsOf(view.shell.work(ctx!.cwd), step).map((card) => card.id) : undefined;
-				const messages = keys.flatMap((key) => view.shell.page(ctx!.cwd, key)).filter((item) => item.kind === "said" && (ids ? ids.includes(item.card ?? item.scope?.card ?? "") : !item.card)).sort((a, b) => a.time - b.time);
-				return askModal({ kind: "choice", title: plan ? "Plan chat" : step ? "Step chat" : "Task chat", text: messages.map((item) => `${item.who}\n${item.text}`).join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [["Back", () => {}]] });
+				const ids = step ? cardsOf(view.shell.work(ctx!.cwd), step).map((card) => card.id) : reading ? [s.workCards!.card ?? ""] : undefined;
+				const messages = keys.flatMap((key) => view.shell.page(ctx!.cwd, key)).filter((item) => item.kind === "said" && (ids ? ids.includes(item.card ?? item.scope?.card ?? item.scope?.workCard ?? "") : !item.card)).sort((a, b) => a.time - b.time);
+				return askModal({ kind: "choice", title: plan ? "Plan chat" : step ? "Step chat" : reading ? "Work card chat" : "Task chat", text: messages.map((item) => `${item.who}\n${item.text}`).join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [["Back", () => {}]] });
 			}
 			if (!show || !cols.side) s[key] = !cols.side;
 			s.inPanel = false;
@@ -1014,11 +1060,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}); },
 		retryPlanTask(id, revision) { const item = subjectOf(c()); if (item?.kind === "plan" && s.task === id) openItem(item, { retryRevision: revision }); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
 		chooseProject() { run(() => chooseProjects()); },
-		changes(id) { run(() => {
-			if (s.changes?.group !== id) return review(id);
-			s.changesDescription = s.changesDescription === id ? undefined : id;
-			s.changes.passive = false; s.workPanel = true; s.inPanel = true; s.sel.work = `change:group:${id}`; s.reveal = true;
-		}); },
+		changes(id) { run(() => showPage(id)); },
 		newInput: () => textEditor(tui!, ctx!.ui.theme),
 		async type(label, submit, initial) {
 			const state = s, modal = s.modal, text = await readText(ctx!, label, undefined, initial);
@@ -1104,10 +1146,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function back(): boolean {
 		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); return true; }
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {
-			const { group, model } = s.changes;
+			const { model } = s.changes;
 			if (model.showing) { model.hide(); s.sel.work = `change:file:${model.selected}`; }
 			else if (model.query || model.typing) { model.query = ""; model.typing = false; }
-			else if (s.changesDescription === group) { s.changesDescription = undefined; s.sel.work = `change:group:${group}`; }
 			else {
 				s.changes.passive = true; s.inPanel = false;
 				if (s.navRects.some((rect) => rect.chat && !rect.lane)) s.chatFocus = "main";
@@ -1119,6 +1160,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (filter.typing || listy(c()) && filter.query) { filter.query = ""; filter.typing = false; return true; }
 		if (s.place === "home") return true;
 		if (s.place === "talk") { visit(s.came ?? "home"); return true; }
+		// One Back from anywhere in the Cards reader, its chat included, returns where the reader was opened.
+		if (s.place === "work" && s.workCards && subjectOf(c())?.kind === "work") { closeCards(); return true; }
 		const chosen = s.sel[s.place];
 		if (s.inPanel || s.chatFocus === "side" || /^(foot|chip|back):/.test(chosen ?? "")) {
 			s.inPanel = false; s.chatFocus = s.navRects.some((rect) => rect.chat && !rect.lane) ? "main" : undefined; s.sel[s.place] = undefined; s.listFocus = false; redraw(); return true;
@@ -1126,7 +1169,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.place === "learn" && s.lesson?.step && subjectOf(c())?.kind === "work") {
 			const { step } = s.lesson; openLesson(); s.sel.learn = `lstep:${step}`; return true;
 		}
-		if (s.place === "work" && s.workCards && subjectOf(c())?.kind === "work") { closeCards(); return true; }
 		if (ctx && showsItem(c())) {
 			if (!s.listFocus && s.navRects.some((rect) => rect.scroll?.endsWith(":rail"))) {
 				s.listFocus = true; s.chatFocus = undefined; s.sel[s.place] = s.navRects.find((rect) => rect.current && rect.scroll?.endsWith(":rail"))?.id; redraw(); return true;
@@ -1313,7 +1355,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (dir) { const next = moveRows(modal.controlsRect ?? [], `opt:${s.modalSel}`, dir, modal.rowSel ??= {}); if (next) { s.modalSel = Number(next.id.slice(4)); s.reveal = true; } }
 			else if (pageModal(data)) { /* Shared content viewport. */ }
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
-		} else if (changesKey(data)) { /* The focused Changes panel owns only its local controls. */ }
+		} else if (changesKey(data) || cardsKey(data)) { /* The focused Interval panel, or the Cards reader, owns only its local controls. */ }
 		else if (filter.typing && !modal) filterKey(filter, data);
 		else if (!modal && (s.place === "task" || s.place === "plan") && planQuestionKey(c(), nav, data)) { /* Inline questions own their text and local arrows, including Esc in Other. */ }
 		else if (matchesKey(data, Key.escape)) back();
@@ -1424,19 +1466,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.place !== "work" || s.workCards || s.chatFocus || s.modal) return false;
 		const id = s.sel.work ?? "", m = s.changes?.model, dir = arrow(data);
 		if (s.inPanel && !m?.typing && /^(change|cgroup):/.test(id) && (data === "<" || data === ">")) {
-			const groups = reviews(), at = groups.findIndex((group) => group.id === s.changesSelected), next = groups[at + (data === "<" ? -1 : 1)];
-			if (at >= 0 && next) review(next.id);
+			const view = ownsView(c()) ? c() : presentWork(c()), pages = intervalPages(view), at = pages.indexOf(selectedPage(view, pages)!), next = pages[at + (data === "<" ? -1 : 1)];
+			if (at >= 0 && next) showPage(next.id);
 			return true;
 		}
+		// ↑↓ move through the interval's files, then its cards, stopping at either end.
 		if (s.inPanel && !m?.typing && !m?.reader && /^(change|cgroup):/.test(id) && (dir === "up" || dir === "down")) {
-			const rows = s.navRects.filter((r) => !r.mouseOnly && /^(change|cgroup):/.test(r.id));
-			if (rows.length) { s.sel.work = rows[(rows.findIndex((r) => r.id === id) + (dir === "up" ? rows.length - 1 : 1)) % rows.length].id; s.reveal = true; return true; }
-		}
-		if (s.inPanel && id.startsWith("change:") && matchesKey(data, Key.tab)) {
-			const group = id.startsWith("change:group:") ? id.slice(13) : s.changes?.group;
-			if (group) s.changesDescription = s.changesDescription === group ? undefined : group;
-			// Read the title from anywhere in Changes without replacing the selected file or preview.
-			scrollTo(c(), scrollKey(c(), "changes"), 0); return true;
+			const rows = s.navRects.filter((r) => !r.mouseOnly && /^(change|cgroup):/.test(r.id)), at = rows.findIndex((r) => r.id === id);
+			if (rows.length) { s.sel.work = rows[Math.max(0, Math.min(rows.length - 1, at + (dir === "up" ? -1 : 1)))].id; s.reveal = true; return true; }
 		}
 		if (!m || !id.startsWith("change:")) return false;
 		if (data === " " && !m.typing) return true;
@@ -1538,7 +1575,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.prompt && event.type === "click") {
 			const target = hit(s.rects, event.x, event.y);
 			// Open the captured chip before collapsing the prompt moves the page bar.
-			if (target?.id.startsWith("activity:error") || target?.id.endsWith(":Options")) { run(() => activate(target)); return { handled: true }; }
+			if (target?.id.startsWith("activity:error") || target?.id === "activity:details" || target?.id.endsWith(":Options")) { run(() => activate(target)); return { handled: true }; }
 			toPrompt(false);
 			if (s.place !== "talk" && target?.region !== "place") return { handled: true };
 		}
@@ -1588,13 +1625,18 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (reviewCheckPending) { validateReviews(); reviewCheckPending = false; }
 		theme?.refresh(shell.on);
 		last = { w: width, h: rows() };
-		// Present each completed edit, even during execution, without moving focus or opening a diff.
-		if (shell.on && shell.active && !foreign && !s.modal && !s.error && !s.workCards && workDetail(c(width))
-			&& workPanel(c(width)) && (ownsView(c(width)) ? shell : presentWork(c(width)).shell).settings(ctx.cwd).driver === "model") {
+		// Present each completed edit, even during execution, without moving focus or opening a diff. A new interval shows
+		// only while you were on the latest; an older one you chose stays chosen.
+		const earlier = () => intervalPages(ownsView(c(width)) ? c(width) : presentWork(c(width))).some((page) => page.id === EARLIER);
+		if (shell.on && shell.active && !foreign && !s.modal && !s.error && !s.workCards && workDetail(c(width)) && workPanel(c(width))) {
 			const groups = reviews(), latest = groups.at(-1);
-			if (latest && s.changesSeen !== latest.id) {
+			// Cards from before intervals listed them have no files to preview.
+			if (s.changesSelected === EARLIER && earlier()) { if (s.changes) closeChanges(); }
+			else if (latest && s.changesSeen !== latest.id) {
+				const following = !s.changesSelected || s.changesSelected === s.changesSeen || !groups.some((group) => group.id === s.changesSelected);
 				s.changesSeen = latest.id;
-				if (!s.changes || !s.inPanel) { review(latest.id, true); delete s.scroll["work:changes"]; }
+				if (following && (!s.changes || !s.inPanel)) { review(latest.id, true); delete s.scroll["work:changes"]; }
+				else if (!s.changes) { const selected = groups.find((group) => group.id === s.changesSelected) ?? latest; review(selected.id, true); }
 			} else if (!s.changes) {
 				const selected = groups.find((group) => group.id === s.changesSelected) ?? latest;
 				if (selected) review(selected.id, true);
@@ -1622,7 +1664,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (shell.active) { reveal(); return Promise.resolve(); }
 		return start(ctx!).then(reveal);
 	}
-	function hide() { ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function hide() { ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
 	function dispose() { afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	shell.changed = redraw;
 	permissions.changed = redraw;

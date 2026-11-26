@@ -58,8 +58,12 @@ A Work has tasks on the left, the selected task in the centre, and a task-depend
 side panel on the right. A goal-only Build Work has no task list, rail, `[` control
 or focus stop: its conversation is the centre and Back returns Home. Otherwise:
 
-- A build task has its conversation in the centre and **Changes** on the right,
-  including guidance cards for either driver. Successful edits appear live.
+- A build task (like a goal-only Build Work) has its conversation in the centre and
+  the **Interval** on the right for either driver: one interval's **Changed files**
+  and **Work cards**, latest first, with `<` `>` for older ones. Successful edits
+  appear live. A card opens the Cards reader, which has no task list; one Back,
+  even from the card's chat, returns to the row that opened it. A fixed Activity
+  panel stays under the chat.
 - A learning task has its Steps in the centre and its task chat on the right.
 - Inside a step, cards are on the left, the open card is in the centre and the
   **step's shared chat** is on the right. Changing cards does not create a different
@@ -104,7 +108,7 @@ completion stay independent. Previously saved answers without submission metadat
 are treated as already submitted.
 
 `[` folds the task/card list to a named rail; `]` folds the side panel to a named
-**Chat** or **Changes** rail. The open list is 26 columns and starts folded below 96
+**Chat** or **Interval** rail. The open list is 26 columns and starts folded below 96
 columns. The side panel is about 28% of the width (26–38 columns) and folds when the
 centre would be under 34 columns. The focused panel's heading has a heavy rule; the
 selected task row stays filled across the list, including its status, wherever the

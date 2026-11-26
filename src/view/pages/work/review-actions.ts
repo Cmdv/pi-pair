@@ -5,6 +5,7 @@ import { changeGroups, reviewInventory, type ReviewGroup } from "../../../app/re
 import { painting } from "../../../app/workspace/queries.ts";
 import { reviewNavigator, type Review } from "../../components/review/navigator.ts";
 import { workPanel } from "../../components/task-layout.ts";
+import { intervalPages } from "./cards.ts";
 import { safeText } from "../../theme/paint.ts";
 import { foreignWork, ownsView, subjectOf, workDetail } from "../../shell/state.ts";
 import { presentWork } from "../../shell/presentation.ts";
@@ -38,6 +39,8 @@ export function createReviewActions(host: PageActionHost) {
 	}
 	function refreshChanges(groups = reviews()) {
 		const open = host.state.changes, group = groups.find((item) => item.id === open?.group);
+		// A preview left from another task's interval (after browsing) closes; the page re-creates its own.
+		if (open && !group) return closeChanges();
 		if (!open || !group) return;
 		if (!open.model.valid()) return closeChanges();
 		Object.assign(open.model, navigation(group.id, groups, open.model.valid));
@@ -52,7 +55,8 @@ export function createReviewActions(host: PageActionHost) {
 		const group = id ? groups.find((item) => item.id === id) : groups.at(-1);
 		if (!group) return askModal({ kind: "choice", title: "Review changes", text: "No recorded changes are available for this task yet.", options: [["Back", () => {}]] });
 		const { files, notice, approved, missing } = reviewInventory(root(), group);
-		const inline = host.state.place === "work" && workDetail(c()) && view.shell.settings(host.ctx.cwd).driver === "model";
+		// Both drivers review in the Interval panel when it is showing; otherwise (a compact page) in the review dialog.
+		const inline = host.state.place === "work" && workDetail(c()) && !host.state.workCards && workPanel(c());
 		closeChanges();
 		const state = host.state, generation = shell.generation, subject = shell.subject, editorConnection = shell.editor.connection, context = host.ctx, key = destination();
 		// Foreign saved snapshots can be read locally, never opened against this project's editor.
@@ -69,15 +73,18 @@ export function createReviewActions(host: PageActionHost) {
 			...navigation(group.id, groups, current),
 			current: () => painting(() => current() && shell.editor.connection === editorConnection && (inline
 				? host.state.changes?.model === modal && host.state.place === "work" && workDetail(c()) && !host.state.workCards && workPanel(c())
-					&& display().shell.settings(host.ctx.cwd).driver === "model"
 				: host.state.modal === modal)),
 			warn: (message) => { if (host.ctx === context && shell.active && shell.generation === generation) context.ui.notify(safeText(userMessage(message)), "warning"); },
 		});
 		if (inline) {
 			host.state.changes = { group: group.id, model: modal, passive, revision: group.batch?.revision }; host.state.changesSelected = group.id;
+			// Back from a card returns to its file row: keep that file selected in a re-created preview.
+			const row = host.state.sel.work?.startsWith("change:file:") ? Number(host.state.sel.work.slice(12)) : -1;
+			if (passive && row > 0 && row < files.length) modal.select(row);
 			if (!passive) {
+				const first = intervalPages(view).find((page) => page.id === group.id)?.cards?.[0];
 				close(false); host.state.workCards = undefined; host.state.workPanel = true;
-				host.state.inPanel = true; host.state.chatFocus = undefined; host.state.sel.work = files.length ? "change:file:0" : `change:group:${group.id}`;
+				host.state.inPanel = true; host.state.chatFocus = undefined; host.state.sel.work = files.length ? "change:file:0" : first ? `cgroup:${group.id}:${first.id}` : "change:pager";
 				delete host.state.scroll["work:changes"]; host.state.reveal = true; toPrompt(false);
 			}
 		} else askModal(modal);

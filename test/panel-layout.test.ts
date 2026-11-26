@@ -80,7 +80,7 @@ test("Plan and Work share one geometry: a 26-column list folds below 96 and the 
 		h.key(tab); const rows = draw(h, width);
 		assert.deepEqual(lanes(rows, width), { list, side }, `${tab} at ${width}:\n${rows.join("\n")}`);
 	}
-	for (const [tab, panel] of [["w", "Changes"], ["p", "Chat"]]) {
+	for (const [tab, panel] of [["w", "Interval"], ["p", "Chat"]]) {
 		h.key(tab);
 		// At 64 columns an open right panel would leave the centre 28 columns wide, so it folds to its labelled rail.
 		let rows = draw(h, 64); assert.deepEqual(lanes(rows, 64), { divider: 6 }, rows.join("\n")); assert.ok(rows.some((row) => row.trimEnd().endsWith(`${panel} ]`)), rows.join("\n"));
@@ -99,7 +99,7 @@ test("a goal-led Build Work goes straight to its conversation, with no Tasks lis
 		h.resize(height); const rows = draw(h, width), view = rows.join("\n"); bounded(rows, width, height);
 		assert.match(rows[2], /^  Work\s*$/); assert.match(view, /Solo build  Build Work · no plan/); assert.match(view, /Write your first prompt to begin\./);
 		assert.doesNotMatch(view, /Tasks|begin this task|Choose task/, view);
-		if (side) assert.deepEqual(lanes(rows, width), { divider: width - side - 1 }, view); else assert.match(view, /^Changes \]\s*$/m);
+		if (side) assert.deepEqual(lanes(rows, width), { divider: width - side - 1 }, view); else assert.match(view, /^Interval \]\s*$/m);
 		h.key("["); h.key(KEY.left); assert.equal(draw(h, width).join("\n"), view, `[ and ← find no list at ${width} columns`);
 		assert.equal(h.state.contracts.length, 0);
 	}
@@ -135,12 +135,21 @@ test("the header shows the generic trail, a spacing row and the chosen item's ti
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("both build drivers keep Changes on the right, without an empty Cards section", async (t) => {
+test("both build drivers show the Interval panel beside the chat and a fixed Activity under it, empty until something is made", async (t) => {
 	const h = await harness(t);
 	for (const driver of ["model", "user"] as const) {
-		await h.setSettings({ driver }); const before = h.snapshot(), rows = draw(h, 130), view = rows.join("\n");
-		assert.match(view, /┆ First [─━]+ /); assert.match(view, /Changes/); assert.match(view, /No changes yet/);
-		assert.doesNotMatch(view, /Cards Pair leaves|Notes and guidance/); assert.deepEqual(h.snapshot(), before);
+		await h.setSettings({ driver }); const before = h.snapshot();
+		for (const [width, height] of [[130, 40], [96, 30]] as const) {
+			h.resize(height); const rows = draw(h, width), view = rows.join("\n"), side = rows.map((row) => row.split("┆").at(-1) ?? "").join("\n");
+			bounded(rows, width, height);
+			assert.match(view, /┆ First [─━]+ /); assert.match(side, /Interval [─━]+\]/); assert.match(side, /No intervals yet/);
+			assert.match(side, /Changed files[\s\S]*No changed files\.[\s\S]*Work cards[\s\S]*No cards here\./, "both bands show, empty");
+			assert.doesNotMatch(view, /Review changes|View changes|See changes/, "the panel replaces the old review actions");
+			// Activity keeps its six rows under the chat, whatever is happening.
+			const centre = rows.map((row) => row.split("┆")[1] ?? ""), top = centre.findIndex((row) => /╌╌ Activity ╌/.test(row));
+			assert.ok(top > 0, view); assert.match(centre[top + 1], /○ First: not started/); assert.match(centre[top + 5], /^ ╌+\s*$/);
+		}
+		assert.deepEqual(h.snapshot(), before);
 	}
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

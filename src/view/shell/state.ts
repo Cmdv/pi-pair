@@ -25,6 +25,8 @@ export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[]
 	return { ...area, count: rows.length, get lines() { return made ??= rows.map(copy); } };
 }
 export type Filter = { query: string; typing: boolean; input?: Editor };
+/** Where a Cards reader was opened from: the Work page's selected row, interval, reading positions and panels, restored by one Back. */
+export type CardsReturn = { sel?: string; scroll: Record<string, number>; changesSelected?: string; inPanel?: boolean; workPanel?: boolean; foldTasks?: boolean; listFocus?: boolean; chatFocus?: "main" | "side" };
 export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | "Build" | "Finished", boolean>>;
 /** Plan task questions save each answer individually and stay editable; Submit answers tells Pair. Live choices are local until submission. */
 export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; input?: Editor; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
@@ -68,8 +70,9 @@ export type State = {
 	/** Learning's conversation opened or folded with ], once chosen, for every Learning page until Pair is left or reloaded. */ learnChat?: boolean;
 	/** A step's card list folded to a rail of numbers ([), for every step until Pair is left or reloaded. */ foldCards?: boolean;
 	/** Work's cards panel opened or folded with ], once chosen, until Pair is left or reloaded. */ workPanel?: boolean;
+	/** The Cards reader's chat, opened or folded with ] on its own: folding the Interval leaves it alone. */ readerChat?: boolean;
 	/** Arrow focus sits in Work's cards panel rather than the conversation. */ inPanel?: boolean;
-	/** Work's open request of cards, and the card read in it. */ workCards?: { group: string; card?: string };
+	/** Work's open Cards reader: the collection (an interval, earlier cards, or one card), the card read in it, and where Back returns. */ workCards?: { group: string; card?: string; back?: CardsReturn };
 	/** One owned, read-only preview controller for the visible handback's files. */ changes?: { group: string; model: import("../components/review/navigator.ts").Review; passive?: boolean; revision?: number };
 	/** Selected handback, separate from its disposable preview controller. */ changesSelected?: string;
 	/** Present a new handback once without moving keyboard focus. */ changesSeen?: string;
@@ -95,7 +98,7 @@ export type State = {
 	/** An answer being saved, separate from card navigation; never a reusable authority grant. */ lessonSubmission?: { question: string; choice: string };
 	modal?: Modal; modalSel: number;
 	/** Presentation-only position, retained independently for the chosen Plan and Work. */
-	bookmarks?: Record<string, { place: Place; task?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "learnChat" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
+	bookmarks?: Record<string, { place: Place; task?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "readerChat" | "learnChat" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
 	listFocus?: boolean;
 	note?: string;
 	came?: Place; unread: Set<string>;
@@ -113,7 +116,7 @@ export type Nav = {
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;
-	/** Opens the cards one Work request left, on one card or the first still to do. */ cards(group: string, card?: string): void;
+	/** Opens a collection of Work cards (an interval's, or the one holding CARD) on CARD or its first; Back returns here. */ cards(group?: string, card?: string): void;
 	/** Selects a handback, or toggles the selected handback's description without hiding its files. */ changes(id: string): void;
 	/** Folds or unfolds a step's card list ([) or its conversation (]); `show` opens the conversation without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;
 	profile(profile: import("../../core/work/profile.ts").Profile, target: import("../pages/settings/profile.ts").ProfileTarget): void;
