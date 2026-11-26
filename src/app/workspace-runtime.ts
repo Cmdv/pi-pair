@@ -1,5 +1,6 @@
 /** Live authority over the fresh workspace. Nothing in this module is restored from conversation/history. */
 import { randomUUID } from "node:crypto";
+import { busyMessage } from "../core/messages.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { checkBinding, eligibility, type Operation, type RequestBinding } from "../core/work/lifecycle.ts";
 import { fingerprint, type PlanTalk, type Workspace, type WorkRecord } from "../core/storage/model.ts";
@@ -132,7 +133,7 @@ export class WorkspaceRuntime {
 		const workId = binding.owner.workId; return this.bound(binding, controller, false, (store) => store.draftRoute(workId, draft));
 	}
 	async settleRoute(token: WorkToken, decision: Parameters<WorkspaceStore["settleRoute"]>[1]) {
-		const receipt = await this.guard(() => { if (!this.idle(token.workId)) throw new Error("Finish or stop the model before changing the learning route."); }, (store) => store.settleRoute(token, decision));
+		const receipt = await this.guard(() => { if (!this.idle(token.workId)) throw new Error(busyMessage()); }, (store) => store.settleRoute(token, decision));
 		this.cancel(token.workId); return receipt;
 	}
 	async begin(token: WorkToken, contextId: string) { return this.guard(() => {}, (store) => store.setParticipation(token, contextId, true)); }

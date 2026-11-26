@@ -98,12 +98,12 @@ async function readyPreview(t: TestContext, editor = false) {
 test("saved unused Plan overview opens its own file and closes, reopens and deletes without adopting it", async (t) => {
 	const { h, plan } = await readyPreview(t, true), session = h.session, original = h.plan(), work = h.record();
 	h.state.editorText = "Unsent Work draft";
-	assert.match(rightChat(h), /Preview · current item unchanged/); assert.match(h.text(), /Saved passive Plan/);
+	assert.match(rightChat(h), /Preview/); assert.match(h.text(), /Saved passive Plan/);
 	assert.match(h.nativeDock(), /Send to Plan · Saved passive Plan/);
-	await h.pick("View plan file");
+	h.key("u"); await h.pick("View plan file");
 	assert.match(h.text(), /Plan file · Saved passive Plan/);
 	assert.match(h.text(), new RegExp(`${plan.id}\\.md`));
-	assert.match(h.text(), /Only displayed actions target this Plan/); h.key(KEY.esc);
+	assert.match(h.text(), /Saved passive Plan/); h.key(KEY.esc);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(h.state.editorText, "Unsent Work draft");
 	h.key("m"); assert.match(h.text(), /▏ Finish\s+Delete…\s+Cancel/); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[plan.id].closed, true); assert.match(h.text(), /Preview/); assert.match(h.text(), /Plan finished/);
@@ -134,8 +134,8 @@ test("an eligible displayed Plan creates linked Work only after explicit setup",
 test("used Plan overview actions act on the displayed Plan or explain unavailable deletion", async (t) => {
 	const h = await harness(t), session = h.session, work = h.record();
 	await h.command(`/pair:start ${h.planId}`);
-	assert.match(rightChat(h), /Preview · current item unchanged/); assert.match(rightChat(h), /Plan in use/);
-	assert.match(rightChat(h), /Task revisions and draft additions are shared immediately with linked Works/); assert.match(h.text(), /Edit plan/);
+	assert.match(rightChat(h), /Preview/); assert.match(rightChat(h), /Plan in use/);
+	assert.match(rightChat(h), /Task edits and new drafts are shared with linked Works/); assert.match(h.text(), /Edit plan/);
 	assert.match(h.nativeDock(), /Send to Plan/);
 	assert.match(h.text(), /Start work/);
 	h.key("m"); await h.pick("Delete…");
@@ -192,7 +192,7 @@ test("Plan Manage shares lifecycle controls, preserves linked Works and refuses 
 test("a used Plan browsed from unrelated Work does not offer additions without a linked owner", async (t) => {
 	const { h, plan } = await readyPreview(t), session = h.session, original = h.record();
 	await h.edit((storage) => storage.createWork({ title: "Elsewhere", plan: planToken(storage.inspect()!.plans[plan.id]) }));
-	assert.match(rightChat(h), /Plan in use/); assert.match(rightChat(h), /Task revisions/); assert.match(rightChat(h), /shared immediately with linked Works/);
+	assert.match(rightChat(h), /Plan in use/); assert.match(rightChat(h), /Task edits and new drafts/); assert.match(rightChat(h), /shared with linked Works/);
 	assert.doesNotMatch(h.text(), /\bAdd task\b/);
 	h.state.editorText = "Unsent unrelated draft";
 	h.click("Start work"); assert.match(h.text(), /New work/); assert.match(h.text(), /Name this Work/);
@@ -205,7 +205,7 @@ test("a used Plan browsed from unrelated Work does not offer additions without a
 test("an active used Plan invites shared revision, while a closed Plan does not promise editing", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	await h.edit((storage) => storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }));
-	assert.match(rightChat(h), /Task revisions and draft additions are shared immediately/); assert.match(rightChat(h), /new tasks need Accept/); assert.match(rightChat(h), /Plan-level reorder keeps task IDs/);
+	assert.match(rightChat(h), /Task edits and new drafts are shared/); assert.match(rightChat(h), /Accept new tasks before starting them in a Work/); assert.doesNotMatch(rightChat(h), /task IDs|revisions/);
 	const plan = h.snapshot().plans[h.planId];
 	await h.edit((storage) => storage.setPlanClosed(planToken(plan), true));
 	assert.match(h.text(), /Plan finished/); assert.match(rightChat(h), /Plan in use/);

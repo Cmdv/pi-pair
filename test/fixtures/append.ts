@@ -15,6 +15,9 @@ export { call, KEY, until, textOf, planToken, workToken };
 export const added = { name: "Third", text: "Add the requested outcome, preserving the current flow.", brief: "Done when: the new outcome works.\nStart from: a.txt and the existing flow.\nChecks: test the outcome.", research: "Reuse the saved flow." };
 export const payload = () => ({ tasks: [structuredClone(added), { ...added, name: "Fourth", text: "A second complete outcome." }] });
 export function deferred() { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; }
+export function requestDraft(h: Awaited<ReturnType<typeof harness>>, name: string, description: string) {
+	h.key(name); h.key(KEY.enter); h.key(description); h.key(KEY.enter); h.key(KEY.enter);
+}
 export async function prepare(storage: WorkspaceStore, planId: string, workId: string, driver: Profile["driver"], shared: boolean, closed: boolean) {
 	let state = storage.inspect()!, work = state.works[workId];
 	await storage.updateWork(workToken(work), { profile: { ...defaultProfile(), driver, learning: { enabled: true, approach: "checked" } } });
@@ -35,7 +38,7 @@ export async function liveAppend(t: TestContext, { driver = "model" as Profile["
 	let confirmations = 0;
 	const start = async (route: "plan" | "chat", script = [[call("append", "pair_add_tasks", payload())]]) => {
 		h.state.script = script;
-		if (route === "plan") { h.key("p"); h.click("New task", true); h.key("Add the two draft outcomes"); h.key(KEY.enter); await h.turn(); }
+		if (route === "plan") { h.key("p"); h.click("New task", true); requestDraft(h, "Draft outcomes", "Add the two draft outcomes"); await h.turn(); }
 		else await h.session.prompt("Add new tasks for the two finalized outcomes");
 	};
 	const begin = (route: "plan" | "chat", script?: Parameters<typeof start>[1]) => start(route, script);

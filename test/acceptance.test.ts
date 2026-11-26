@@ -43,7 +43,7 @@ test("You-driven approved implementation, checked learning and a differently pro
 	h.key(KEY.enter); await h.turn(); assert.ok(e.record().completedTasks?.includes("1"));
 	assert.equal(e.record().status, "open"); assert.equal(h.plan().closed, undefined); assert.deepEqual(e.path(), path);
 	// Learning stays open on the accepted task: the next step can still be written.
-	await h.pick("1  First"); h.state.script = [[said("Learning may continue after delivery acceptance.")], []]; h.click("Write this step", true);
+	await h.pick("1  First"); h.state.script = [[said("Learning may continue after delivery acceptance.")], []]; h.click("Teach step", true);
 	await until(() => h.state.contracts.length > 0 && !h.session.isStreaming); await h.turn(); assert.match(h.state.contracts.at(-1)!, /Write step 2/); assert.equal(e.path()!.position, 1);
 	assert.deepEqual(h.snapshot().works[b.id], other); assert.equal(h.plan().closed, undefined);
 	assert.equal(Object.values(e.record().evidence).filter((item) => item.kind === "code").length, 0); assert.deepEqual(h.errors, []);

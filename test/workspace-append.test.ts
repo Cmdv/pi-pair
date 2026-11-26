@@ -13,7 +13,7 @@ import { toolAppend, payload, planToken, workToken, deferred, textOf } from "./f
 test("zero linked Work on a closed Plan requires cancellable reopen consent", async (t) => {
 	const f = await toolAppend(t, { shared: false, zero: true, closed: true }), before = f.store.inspect()!;
 	f.deny(); await assert.rejects(f.execute(), /cancelled or denied/); assert.deepEqual(f.store.inspect(), before);
-	assert.equal(f.confirmations.length, 1); assert.match(f.confirmations[0].title, /No linked Work is affected/); assert.match(f.confirmations[0].title, /reopens only the closed Plan/);
+	assert.equal(f.confirmations.length, 1); assert.match(f.confirmations[0].title, /No linked Work is affected/); assert.match(f.confirmations[0].title, /reopens only the finished Plan/);
 	await assert.rejects(f.execute(), /unused|ended|fresh|cancelled/);
 });
 
@@ -51,7 +51,7 @@ test("a captured draft batch inserts before an existing task without renumbering
 test("all finished siblings count; Cancel is first and rendering cannot consume or repeat consent", async (t) => {
 	const f = await toolAppend(t), state = f.store.inspect()!, last = (await f.store.createWork({ title: "Another finished sibling", plan: planToken(state.plans[f.planId]) })).value;
 	await f.store.updateWork(workToken(last), { status: "finished" }); const before = f.store.inspect()!;
-	await f.execute(); assert.equal(f.confirmations.length, 1); assert.equal(f.confirmations[0].options.length, 2); assert.equal(f.confirmations[0].options[0], "Cancel additions"); assert.match(f.confirmations[0].title, /3 linked Work/); assert.match(f.confirmations[0].title, /Another finished sibling.*finished/); assert.match(f.confirmations[0].title, /Finished sibling.*finished/); assert.deepEqual(f.store.inspect()!.works, before.works);
+	await f.execute(); assert.equal(f.confirmations.length, 1); assert.equal(f.confirmations[0].options.length, 2); assert.equal(f.confirmations[0].options[0], "Cancel additions"); assert.match(f.confirmations[0].title, /3 linked Work/); assert.match(f.confirmations[0].title, /Another finished sibling.*Finished/); assert.match(f.confirmations[0].title, /Finished sibling.*Finished/); assert.deepEqual(f.store.inspect()!.works, before.works);
 });
 
 test("durable task cursor is used after a high draft ID was removed; prior approvals and answers stay byte-for-byte equal", async (t) => {

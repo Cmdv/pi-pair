@@ -28,7 +28,7 @@ async function seed(memory: LearningMemory) { return memory.approve(await memory
 test("Options exposes default-on memory without creating user data or running the model", async (t) => {
 	const { h, memory } = await setup(t), before = h.plan().revision;
 	await open(h); assert.equal(memory.snapshot().observations.length, 0);
-	assert.match(h.text(), /Enabled/); assert.match(h.text(), /explicitly recall matching/); assert.match(h.text(), /Deleting Work/);
+	assert.match(h.text(), /Enabled/); assert.match(h.text(), /matching observations/); assert.match(h.text(), /Deleting Work/);
 	pick(h, "Disable memory"); assert.equal(memory.snapshot().enabled, true); pick(h, "Cancel");
 	pick(h, "Disable memory"); h.key(KEY.enter); await h.turn(); assert.equal(memory.snapshot().enabled, false);
 	pick(h, "Enable memory"); assert.equal(memory.snapshot().enabled, false); pick(h, "Cancel");
@@ -68,7 +68,7 @@ test("reviewed export/import and Forget topic/all preserve independent backups a
 	pick(h, "Cancel"); assert.equal(memory.snapshot().observations.length, 0);
 	pick(h, "Import memory"); await h.turn(); h.key(path); h.key(KEY.enter); await h.turn(); h.key(KEY.enter); await h.turn(); assert.equal(memory.snapshot().observations.length, 1);
 	pick(h, "Forget everything"); await memory.correct(memory.snapshot(), memory.snapshot().observations[0].id, { summary: "A concurrent explicit correction." });
-	h.key(KEY.enter); await h.turn(); assert.match(h.text(), /Learning memory changed/); assert.equal(memory.snapshot().observations.length, 1);
+	h.key(KEY.enter); await h.turn(); assert.match(h.text(), /This changed while you were looking at it/); assert.equal(memory.snapshot().observations.length, 1);
 	assert.equal(JSON.parse(readFileSync(path, "utf8")).observations[0].summary, draft().summary); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 test("fresh Pi sessions inspect the same user record without original transcript or restored execution authority", async (t) => {

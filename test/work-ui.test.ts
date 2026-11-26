@@ -21,9 +21,9 @@ for (const driver of ["model", "user"] as const) test(`${driver} footer uses the
 test("linked Plan browsing is passive and cancelling its first interaction sends no request", async (t) => {
 	const h = await harness(t), before = structuredClone(h.plan()), history = h.work().history;
 	const conversation = h.session.sessionFile;
-	h.click("View plan"); assert.match(h.text(), /Flow  Plan/); assert.match(h.text(), /Back/);
-	assert.equal(h.session.sessionFile, conversation); assert.match(h.text(), /New task/); assert.doesNotMatch(h.text(), /Send to Plan/);
-	h.click(`1  ${before.tasks[0].name}`); assert.match(h.text(), /Review saved answers/);
+	h.click("Display Plan"); assert.match(h.text(), /Flow  Plan/); assert.match(h.text(), /Back/);
+	assert.equal(h.session.sessionFile, conversation); assert.match(h.text(), /New task/); assert.match(h.text(), /Send to Plan/);
+	h.click(`1  ${before.tasks[0].name}`); assert.match(h.text(), /Show answers/);
 	assert.doesNotMatch(h.text(), /Send to Task|Approve task|Answer questions/);
 	const delivered = h.state.contracts.length;
 	await h.say("A normal Chat question", [{ type: "text", text: "A normal Chat answer" }]);
@@ -38,7 +38,7 @@ test("model handback keeps acceptance available after a blocker but not during e
 	h.state.script = [[call("read", "read", { path: "a.txt" })], gate.step, [call("ready", "pair_report", { status: "implemented", summary: "Finished the change.", checks: "No checks needed", commitMessage: "feat: finish the change", changes: [{ path: "a.txt", why: "The requested change" }] })]];
 	const running = h.session.prompt("Make a change");
 	try {
-		await gate.entered; assert.match(h.text(), /1  First/); assert.match(h.text(), /View plan/);
+		await gate.entered; assert.match(h.text(), /1  First/); assert.match(h.text(), /Display Plan/);
 		const requests = h.state.contracts.length; h.key("c"); h.key("n");
 		assert.ok(!h.record().completedTasks?.includes("1")); assert.equal(h.state.contracts.length, requests, "busy shortcuts cannot complete or continue the task");
 	}
@@ -66,7 +66,7 @@ test("model handback keeps acceptance available after a blocker but not during e
 	assert.match(h.text(), /○ a.txt/, "the heading toggles only its description, never its files");
 	h.text(); await h.turn(); assert.match(h.text(), /▾ Finished the change\./, "repainting keeps the chosen description state");
 	assert.doesNotMatch(h.text(), /< Older|Newer >/, "one handback needs no switcher");
-	h.click("○ a.txt"); h.key("m"); assert.match(h.text(), /✓ a.txt/);
+	h.click("○ a.txt"); h.key("n"); assert.match(h.text(), /✓ a.txt/);
 	h.key(KEY.esc); await h.turn();
 	await h.say("Follow up without accepting"); assert.equal(h.state.contracts.length, requests + 1);
 	assert.ok(!h.record().completedTasks?.includes("1"), "a native follow-up is not acceptance");
@@ -176,7 +176,7 @@ test("two Works complete independently; revised Plan definitions do not undo com
 	h.key("g"); assert.match(h.text(), /0 of 2 tasks/); h.key(KEY.esc); await h.pick("1  First"); assert.match(h.text(180), /Accept its outline and brief/);
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key("w"); await h.pick("1  First");
 	await h.edit((s) => s.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true)); const closed = structuredClone(h.plan());
-	assert.match(h.text(), /Reopen task/); await h.pick("Reopen task", true);
+	assert.match(h.text(), /Continue task/); await h.pick("Continue task", true);
 	assert.equal(h.record().completedTasks, undefined); assert.deepEqual(h.plan(), closed); assert.deepEqual(h.snapshot().works[sibling.id], other);
 	assert.deepEqual(h.errors, []);
 });
@@ -200,7 +200,7 @@ for (const kind of ["outlined", "linked"] as const) test(`${kind} Work offers pa
 		assert.match(footer(), /Complete task/); h.key("c"); await h.turn();
 		assert.equal(record().status, "open"); assert.deepEqual(record().completedTasks, Array.from({ length: i + 1 }, (_, index) => String(index + 1)));
 		assert.equal(/Finish Work/.test(footer()), i === 1);
-		if (i === 1) assert.match(h.draw().map((line) => stripTerminalSequences(line).split("┆")[1] ?? "").join(" ").replace(/\s+/g, " "), /Choose Finish Work on the page bar/);
+		if (i === 1) assert.match(h.draw().map((line) => stripTerminalSequences(line).split("┆")[1] ?? "").join(" ").replace(/\s+/g, " "), /Choose Finish Work/);
 	}
 	const turns = h.state.contracts.length; h.key("f"); await h.turn();
 	assert.equal(record().status, "finished"); assert.doesNotMatch(h.text(), /Finish anyway|Finish the work from Manage Work/);

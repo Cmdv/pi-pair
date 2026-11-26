@@ -14,6 +14,7 @@ import { fileVersion, inputDigest, propose, verifyProposal, type Proposal } from
 import type { Rule, Ruleset } from "./policy/rule.ts";
 import { CONTEXT_TOOLS, READ_TOOLS, PAIR_TOOLS, refusal, nativeChat } from "./authority.ts";
 import { fileOperations, requireReadVersion } from "./files.ts";
+import { editorProblem } from "../integrations/editor/messages.ts";
 
 export const PERMISSION_ENTRY = "pair-permission";
 type Receipt = { input: string; cwd: string; target?: string; proposal?: Proposal; version?: string; tool: string; signal: AbortSignal; run?: Run };
@@ -236,8 +237,8 @@ export class Permissions {
           proposal = await propose(ctx.cwd, event.toolName as "edit" | "write", input, signal);
           if (pathFlavorForPlatform(process.platform).fold(proposal.target) !== analysis.target) throw new Error("The file's location changed while preparing permission. Ask again.");
         }
-        const request: PermissionRequest = { tool: event.toolName, what: String(input.command ?? input.path ?? event.toolName), home: run ? `${run.home.label}${run.scope.task && !run.home.key.startsWith("task:") ? ` · Task ${run.scope.task}` : ""}` : "Pi", task: !!run?.scope.task,
-          why: this.why(ctx), input, checks: analysis.checks, parts: analysis.parts, proposal, trusted: ctx.isProjectTrusted(), count: () => this.waiting.length,
+        const request: PermissionRequest = { tool: event.toolName, what: String(input.command ?? input.path ?? event.toolName), home: run ? `${run.home.label}${run.scope.task && !run.home.key.startsWith("task:") && !run.home.label.split(" · ").includes(`Task ${run.scope.task}`) ? ` · Task ${run.scope.task}` : ""}` : "Pi", task: !!run?.scope.task,
+          why: this.why(ctx), input, checks: analysis.checks, parts: analysis.parts, proposal, editor: this.shell.editor?.editor, trusted: ctx.isProjectTrusted(), count: () => this.waiting.length,
           destinations: { global: config.path("global"), project: config.path("project") }, issues: config.issues, options: config.merged };
         let deniedReason: string | undefined;
         const decide = () => this.enqueue(request, signal, async () => {
@@ -254,7 +255,7 @@ export class Permissions {
               catch (error) {
                 signal.throwIfAborted();
                 this.log(ctx, "review", { ...audit, stage, error: String(error) });
-                ctx.ui.notify(`Editor preview unavailable. Connect an editor to preview diffs. ${String(error)}`, "warning");
+                ctx.ui.notify(editorProblem(request.editor, (error as Error).message), "warning");
               } finally { this.log(ctx, "review", { ...audit, phase: "preview:end", elapsedMs: Math.round(performance.now() - previewStarted), shown: !!request.editorPreview }); }
             }
             signal.throwIfAborted();
@@ -271,7 +272,7 @@ export class Permissions {
               this.log(ctx, "review", { ...audit, phase: "preview:closing" });
               void close().then(() => this.log(ctx, "review", { ...audit, phase: "preview:closed", elapsedMs: Math.round(performance.now() - closeStarted) })).catch((error) => {
                 this.log(ctx, "review", { ...audit, stage: "closing the editor preview", elapsedMs: Math.round(performance.now() - closeStarted), error: String(error) });
-                if (generation === this.generation && !signal.aborted) ctx.ui.notify(`Editor preview cleanup failed (your permission decision was kept): ${String(error)}`, "warning");
+                if (generation === this.generation && !signal.aborted) ctx.ui.notify(`Preview cleanup failed; your decision was kept. ${editorProblem(request.editor, (error as Error).message)}`, "warning");
               });
             }
           }

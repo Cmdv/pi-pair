@@ -85,7 +85,7 @@ test("actual VS Code activation launches owned bridges; terminal closure and rel
 	// Focus Pair only moves focus back to the newest Pair terminal; it sends Pair nothing.
 	f.activationState.terminal = undefined; f.commands.get("piPair.focus")!(); assert.equal(f.activationState.terminal, f.terminals[1]); assert.deepEqual(f.errors, []);
 	for (const method of ["annotate", "present", "note_upsert", "notes_show", "reply_enable"]) {
-		assert.deepEqual(await clients[1].send(method, {}), { ok: false, error: "Unsupported bridge method." });
+		assert.deepEqual(await clients[1].send(method, {}), { ok: false, error: "Unsupported bridge method. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
 	}
 	for (const listener of f.closed) listener(f.terminals[0]);
 	await assert.rejects(clients[0].send("clear", { all: true }), /closed/);

@@ -9,6 +9,8 @@ import { contentText, type Said } from "./app/conversation.ts";
 import { painting, useGlobalProject } from "./app/workspace.ts";
 import { projectSelection } from "./app/workspace/connection.ts";
 import { DRIVE_UNAVAILABLE } from "./core/projects/directory.ts";
+import { busyMessage } from "./core/messages.ts";
+import { editorName, editorProblem } from "./integrations/editor/messages.ts";
 import { prepareGlobalWorkspace } from "./core/storage/global/location.ts";
 import { switchDestination } from "./app/projects/switch.ts";
 import type { GlobalProject } from "./core/storage/global/catalog.ts";
@@ -74,8 +76,8 @@ export default function (pi: ExtensionAPI) {
 			};
 			shell.active = true; shell.syncName(ctx.cwd); enableTools(true);
 			try { permissions.config(ctx).initialize(); }
-			catch (error) { ctx.ui.notify(`Pair could not create its permission config; missing rules still ask. ${String(error)}`, "warning"); }
-			shell.editor.connect(ctx, { version: pkg.version, problem: view.error, disconnected: () => view.error("Editor disconnected. Reconnect it before making changes; unsaved buffers can no longer be checked.") });
+			catch { ctx.ui.notify("Pair could not save permission settings. Tools will still ask. Check that the settings file is writable, then reopen Pair.", "warning"); }
+			shell.editor.connect(ctx, { version: pkg.version, problem: view.error, disconnected: () => view.error(shell.editor.disconnected()) });
 			void shell.editor.connection.then(view.refresh).catch(view.error);
 			void shell.returnCheck(ctx).catch(view.error);
 		})().finally(() => { starting = undefined; });
@@ -85,22 +87,22 @@ export default function (pi: ExtensionAPI) {
 		const idle = () => activity === mark.activity && shell.active && shell.projectReady(ctx.cwd) && shell.on && shell.generation === mark.generation && ctx.isIdle() && !ctx.hasPendingMessages()
 			&& !inputAdmission && !starting && !shell.nextInput && !shell.checking && !permissions.count
 			&& !shell.runs.serving?.open && !shell.runs.pending.length && !shell.queue.length && !ctx.ui.getEditorText().length;
-		if (!idle()) throw new Error("Switching projects requires Pi to be idle with no pending requests or prompt draft.");
+		if (!idle()) throw new Error(ctx.ui.getEditorText().length ? "Clear your Pi prompt draft, then switch projects again." : busyMessage());
 		let project = switchDestination(ctx.cwd, selection);
 		const connected = await shell.editor.require("project_prepare");
-		if (!connected.capabilities.has("project_cancel")) throw new Error("The editor cannot safely cancel a project handoff; update the editor integration.");
-		if (!idle()) throw new Error("Pi is no longer idle; the project was not switched.");
+		if (!connected.capabilities.has("project_cancel")) throw new Error(editorProblem(connected.editor, "Project switching is unavailable. Update Pair and your editor integration."));
+		if (!idle()) throw new Error(busyMessage());
 		project = switchDestination(ctx.cwd, project);
 		const id = randomUUID();
 		try {
 			await prepareProject(connected.send, id, project.root, connected.signal);
-			if (!idle()) throw new Error("Pi is no longer idle; the project was not switched.");
+			if (!idle()) throw new Error(busyMessage());
 			switchDestination(ctx.cwd, project);
 			// No await between the final idle check and shutdown: session_shutdown drains this session's effects before exit.
 			ctx.shutdown();
 		} catch (error) {
 			try { await cancelProject(connected.send, id, connected.signal); }
-			catch { ctx.ui.notify("Could not cancel the prepared editor handoff. Keep Pi open for one minute before closing it.", "warning"); }
+			catch { ctx.ui.notify(`${editorName(connected.editor)} could not cancel the project switch. Keep Pi open for one minute, then try again.`, "warning"); }
 			throw error;
 		}
 	}

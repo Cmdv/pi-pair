@@ -63,7 +63,7 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 			"", heading("Checks"), ...prose(report.checks || "No checks were reported."),
 			...(subject ? ["", heading("Commit message"), ` ${truncateToWidth(safeText(subject), Math.max(1, w - 4), "…")}`] : [])], w);
 	}
-	const delivery = item.delivery === "pending" ? ` · ${c.p.fg("muted", "Pending delivery")}` : item.delivery === "failed" ? ` · ${c.p.fg("warning", "Not sent")}` : "";
+	const delivery = item.delivery === "pending" ? ` · ${c.p.fg("muted", "Pending delivery")}` : item.delivery === "failed" ? ` · ${c.p.fg("warning", "Not delivered")}` : "";
 	return messageBlock(c, item, [` ${c.p.bold(item.question ? "? Question" : item.who)} ${time}${delivery}`, "",
 		...(item.who === "Model" ? prose(item.text) : wrap(safeText(item.text), w - 4).map((line) => ` ${line}`))], w);
 }

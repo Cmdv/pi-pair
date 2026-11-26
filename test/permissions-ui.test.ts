@@ -113,7 +113,7 @@ test("Talk keeps ordinary Pi tools and diff approvals without a task contract or
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await work; await h.turn();
 	assert.equal(h.result("work-write").isError, false); assert.equal(h.result("work-report").isError, false); assert.equal(h.snapshot().reviews![h.workId].at(-1)!.approved?.length, 1);
 	await h.changes(); h.click("✓ a.txt"); assert.match(h.text(), /▌ ✓ a\.txt/, "the exact approved edit appears marked in Changes"); assert.doesNotMatch(h.text(), /[○◐] a\.txt/);
-	h.key(KEY.enter); await h.turn(); h.key("m"); assert.match(h.text(), /▌ ✓ a.txt/, "Mark reviewed closes without erasing an apply-time review"); h.key(KEY.esc); await h.turn();
+	h.key(KEY.enter); await h.turn(); h.key("n"); assert.match(h.text(), /▌ ✓ a.txt/, "Note reviewed closes without erasing an apply-time review"); h.key(KEY.esc); await h.turn();
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
 	await h.changes(); h.click("✓ a.txt"); assert.match(h.text(), /▌ ✓ a.txt/, "exact apply-time provenance survives reload"); h.key(KEY.esc); await h.turn();
 	const calls = h.state.contracts.length; await h.say("Follow up on the reviewed edit"); assert.equal(h.state.contracts.length, calls + 1); assert.doesNotMatch(h.text(), /Continue without reviewing/);
@@ -168,7 +168,7 @@ test("opt-in double press and editable Always retain their input guards", async 
 	hotkey.renderContent(100, 24); now += ARM_MS; hotkey.handleInput("z"); assert.equal(answers.length, 1);
 	hotkey.handleInput(KEY.down); hotkey.handleInput("z"); assert.equal(answers.length, 1); hotkey.handleInput("z"); assert.equal(answers.at(-1)?.kind, "yes");
 	const single = new PermissionPrompt({ ...request(), options: { doublePressToConfirm: false, permissionDialogKeys: { approve: "n" } } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
-	assert.match(single.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /config needs attention/);
+	assert.match(single.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /settings need attention/);
 	now += ARM_MS; single.handleInput(KEY.tab); assert.match(single.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /conflicting key/);
 	single.handleInput("y"); assert.equal(answers.length, 3); assert.equal(answers.at(-1)?.kind, "yes");
 	const mouse = new PermissionPrompt(request(), h.screen, h.theme, (answer) => answers.push(answer), () => now);
@@ -179,6 +179,17 @@ test("opt-in double press and editable Always retain their input guards", async 
 	const directional = new PermissionPrompt({ ...request(), checks: [{ ...request().checks[0], surface: "external_directory_read" }], options: { doublePressToConfirm: false } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	directional.renderContent(100, 24); now += ARM_MS; directional.handleInput("b");
 	assert.deepEqual(answers.at(-1), { kind: "scope", both: true });
+});
+
+test("permission preview copy names the authenticated editor or uses the generic reconnect step", async (t) => {
+	const h = await harness(t, { pairOn: false });
+	const proposal = { cwd: h.cwd, path: "a.txt", target: "a.txt", stamp: "missing", before: "BEFORE", after: "AFTER", patch: "-BEFORE\n+AFTER" };
+	for (const [editor, name, next] of [["VS Code 1.140", "VS Code", 'Run "Pi Pair: Start"'], ["emacs", "Emacs", "Run M-x pi-pair"], ["fixture", "Your editor", "Restart Pi from your editor's Pair command"]]) {
+		const prompt = new PermissionPrompt({ ...request(), proposal, editor }, h.screen, h.theme, () => {});
+		const text = prompt.renderContent(100, 24).map(stripVTControlCharacters).join(" ").replace(/\s+/g, " ");
+		assert.ok(text.includes(`${name}: The diff preview is unavailable.`)); assert.ok(text.includes(next));
+		assert.doesNotMatch(text, /BEFORE|AFTER|Review the proposed diff/);
+	}
 });
 
 test("permission controls paint immediately without navigation tips while the input safety guard remains armed", async (t) => {
@@ -193,7 +204,7 @@ test("permission controls paint immediately without navigation tips while the in
 	prompt.handleInput(KEY.enter); assert.deepEqual(answers, [{ kind: "yes" }]);
 	const fallback = new PermissionPrompt({ ...request(), proposal }, h.screen, h.theme, () => {}, () => now);
 	const terminal = fallback.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
-	assert.match(terminal, /Connect an editor to preview diffs\./); assert.doesNotMatch(terminal, /BEFORE|AFTER|Review the proposed diff in your editor/);
+	assert.match(terminal, /Your editor: The diff preview is unavailable\./); assert.doesNotMatch(terminal, /BEFORE|AFTER|Review the proposed diff in your editor/);
 });
 
 test("a successful editor preview makes the edit decision compact from its first frame", async (t) => {
@@ -218,7 +229,7 @@ test("diff asks have no scope/Always shortcuts and a too-short prompt cannot app
 		const lines = prompt.renderContent(width, 20); assert.ok(lines.every((line) => visibleWidth(line) <= width)); assert.ok(lines.length <= 12);
 		assert.doesNotMatch(lines.map(stripVTControlCharacters).join("\n"), /Always|Yes for this/);
 	}
-	assert.match(prompt.renderContent(100, 20).map(stripVTControlCharacters).join("\n"), /full value/);
+	prompt.handleInput("k"); assert.match(prompt.renderContent(100, 20).map(stripVTControlCharacters).join("\n"), /Tab \/ Ctrl\+O\s+Show or hide details/); prompt.handleInput(KEY.esc);
 	now = ARM_MS; prompt.handleInput("\x0f"); assert.match(prompt.renderContent(100, 20).map(stripVTControlCharacters).join("\n"), /printf hello/);
 	prompt.renderContent(42, 3); prompt.handleInput(KEY.enter); assert.deepEqual(answers, []);
 	prompt.handleInput(KEY.esc); assert.deepEqual(answers, [{ kind: "no" }]);
@@ -235,7 +246,7 @@ test("without an editor a real write asks to connect, never claims a preview or 
 	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
 	h.state.script = [[call("no-editor-write", "write", { path: "a.txt", content: "UNSHOWN_PATCH_BYTES\n" })]];
 	const pending = h.session.prompt("Propose an ordinary write"); await until(() => h.dialogText().includes("Allow?"));
-	assert.match(h.dialogText(), /Connect an editor to preview diffs\./); assert.doesNotMatch(h.dialogText(), /Review the proposed diff|UNSHOWN_PATCH_BYTES|before|@@/);
+	assert.match(h.dialogText(), /Your editor: The diff preview is unavailable\./); assert.doesNotMatch(h.dialogText(), /Review the proposed diff|UNSHOWN_PATCH_BYTES|before|@@/);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.state.views, []);
 	await sleep(ARM_MS + 30); h.key("y"); await pending; await h.turn();
 	assert.equal(h.result("no-editor-write").isError, false); assert.equal(h.read("a.txt"), "UNSHOWN_PATCH_BYTES\n"); assert.deepEqual(h.errors, []);
@@ -247,11 +258,11 @@ test("a failed editor preview asks once without claiming or rendering a diff, ev
 	h.state.script = [[call("ordinary-write", "write", { path: "a.txt", content: "approved\n" })], [said("Finished.")]];
 	const pending = h.session.prompt("Write it");
 	await until(() => h.dialogText().includes("Allow?"), "write permission");
-	assert.match(h.dialogText(), /Connect an editor to preview diffs\./); assert.doesNotMatch(h.dialogText(), /before|approved|Review the proposed diff/); assert.equal(h.shown(), false);
+	assert.match(h.dialogText(), /Your editor: The diff preview is unavailable\./); assert.doesNotMatch(h.dialogText(), /before|approved|Review the proposed diff/); assert.equal(h.shown(), false);
 	h.key(KEY.enter); assert.equal(h.read("a.txt"), "before\n");
 	await sleep(ARM_MS + 30); h.key("y"); await pending; await h.turn();
 	assert.equal(h.result("ordinary-write").isError, false); assert.equal(h.read("a.txt"), "approved\n");
-	assert.ok(h.notices.some((text) => /Connect an editor to preview diffs/.test(text)));
+	assert.ok(h.notices.some((text) => /your editor's Pair command to reconnect/.test(text)));
 	const events = readFileSync(join(h.agentDir, "extensions/pi-pair/logs/pi-pair-review.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
 	assert.ok(events.some((event) => event.stage === "opening the editor preview")); assert.ok(events.some((event) => event.answer === "yes"));
 	assert.equal(h.shown(), false); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -309,7 +320,7 @@ test("No-and-why closes the proposal first and uses a growing local field withou
 	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("Allow?"), "editor preview permission");
 	const opened = h.state.views.find(([method]) => method === "diff")![1]; assert.equal(opened.phase, "proposal");
 	await sleep(ARM_MS + 30); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter);
-	await until(() => h.dialogText().includes("Enter submits"), "reason dialog");
+	await until(() => h.dialogText().includes("Why not?"), "reason dialog");
 	assert.equal(h.state.editorText, "unsent draft"); const before = h.dialogText(42).split("\n").length;
 	assert.ok(h.state.views.some(([method, args]) => method === "diff_close" && args.id === opened.id));
 	h.key("Keep my existing implementation"); h.key("\x1b[13;2u"); h.key("It already covers this case.");
@@ -379,4 +390,17 @@ test("Options edits real session policy; sequential rule inputs preserve the dra
 	h.key(KEY.esc); h.key(KEY.enter); h.key(KEY.enter); assert.match(h.text(), /0 saved rules/);
 	assert.equal(JSON.parse(readFileSync(join(h.agentDir, "extensions/pi-pair/config.json"), "utf8")).askTools, "never");
 	assert.deepEqual(h.errors, []);
+});
+
+test("permission Keys uses actual choices, reserves k, and never decides while help is open", async (t) => {
+	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
+	const prompt = new PermissionPrompt({ ...request(), options: { permissionDialogKeys: { approve: "k" } } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
+	assert.match(prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /settings need attention/);
+	prompt.handleInput("k");
+	for (const [width, height] of [[100, 24], [38, 12]]) {
+		const rows = prompt.renderContent(width, height), text = rows.map(stripVTControlCharacters).join("\n");
+		assert.ok(rows.length <= height); assert.ok(rows.every((row) => visibleWidth(row) <= width)); assert.match(text, /Keys/); assert.match(text, /y\s+Yes/);
+	}
+	now = ARM_MS + 1; prompt.handleInput("y"); assert.deepEqual(answers, []);
+	prompt.handleInput(KEY.esc); prompt.renderContent(100, 24); prompt.handleInput("y"); assert.deepEqual(answers, [{ kind: "yes" }]);
 });

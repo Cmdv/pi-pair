@@ -58,14 +58,14 @@ for (const change of ["dirty", "unchanged", "missing-capability"] as const) test
 for (const connection of ["none", "missing capability", "disconnected"] as const) test(`Check explains ${connection} and cannot assess saved files instead`, async (t) => {
 	const e = await learning(t, { editor: connection !== "none", bufferState: connection !== "missing capability" }), { h } = e;
 	await prepare(e, "code"); h.write("a.txt", "saved application\n"); e.code();
-	if (connection === "disconnected") { h.disconnect(); await until(() => h.text().includes("Reconnect the editor"), "disconnected check control"); }
+	if (connection === "disconnected") { h.disconnect(); await until(() => h.text().includes("Reconnect to confirm unsaved files"), "disconnected check control"); }
 	const text = h.text().replace(/\s+/g, " "); assert.match(text, /Check my changes/);
-	assert.match(text, connection === "none" ? /Connect an editor/ : connection === "missing capability" ? /Update the editor integration/ : /Reconnect the editor/);
+	assert.match(text, connection === "none" ? /Connect your editor/ : connection === "missing capability" ? /Update the Pair integration/ : /Reconnect to confirm unsaved files/);
 	const turns = h.state.contracts.length; h.key("c"); await h.turn();
 	assert.equal(h.state.contracts.length, turns); assert.equal(e.step().code!.attempts.length, 0);
 	if (connection === "none") {
 		await h.say("Check the saved application", assess(true, "no-editor-assessment"));
-		assert.equal(h.result("no-editor-assessment")?.isError, true); assert.match(h.result("no-editor-assessment")?.content?.[0]?.text, /Connect an editor/);
+		assert.equal(h.result("no-editor-assessment")?.isError, true); assert.match(h.result("no-editor-assessment")?.content?.[0]?.text, /Connect your editor/);
 	}
 	assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.path()!.position, 0); assert.deepEqual(h.errors, []);
 });
@@ -74,7 +74,7 @@ test("editor waits do not hold the storage queue and recheck changed guidance be
 	const e = await learning(t, { linked: false, editor: true }), { h } = e; await prepare(e, "code"); h.write("a.txt", "saved\n"); const entered = deferred(), release = deferred(); t.after(release.resolve); let held = false;
 	h.state.bridgeGate = async (method) => { if (method === "buffer_state" && !held) { held = true; entered.resolve(); await release.promise; } }; e.code(); h.key("c"); await entered.promise;
 	await e.save((w) => ({ ...w, cards: updateCard(w.cards, e.step().code!.card, { text: "Changed during editor wait" }) })); release.resolve();
-	await until(() => h.text().includes("The captured guidance changed."), "changed guidance refusal settles before teardown");
+	await until(() => h.text().includes("This changed while you were looking at it"), "changed guidance refusal settles before teardown");
 	await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.deepEqual(h.errors, []);
 });
 test("guidance for a file the user has yet to create links its code step; files named in a revision count as changed", async (t) => {
@@ -86,7 +86,7 @@ test("guidance for a file the user has yet to create links its code step; files 
 		[call("guidance", "pair_card", { path: "a.txt", start_line: 1, kind: "guidance", files: ["params.rs"], text: "Use this as a template; write yours in params.rs." })],
 		async () => [call("revise", "pair_card", { id: note().id, path: "a.txt", start_line: 1, files: ["editor.rs"], text: "Write yours in params.rs; editor.rs comes later." })],
 		async () => [call("link", "pair_lesson", { action: "code", card: note().id, expect: ["Declares struct Params in params.rs."] })]];
-	h.click("Write this step", true); await until(() => !h.session.isStreaming && !!h.result("link")); await h.turn();
+	h.click("Teach step", true); await until(() => !h.session.isStreaming && !!h.result("link")); await h.turn();
 	assert.equal(h.result("link")?.isError, false, h.result("link")?.content?.[0]?.text);
 	// The step's notes were already saved, so the request finishes it rather than teaching them again.
 	assert.match(JSON.stringify(h.session.messages.filter((message) => message.role === "custom")), /Finish step 1[^"]*do not teach them again/);
@@ -157,7 +157,7 @@ test("a passed check returns to the steps: the finished step ticked, the next on
 	h.key("c"); await block.entered;
 	try {
 		const text = h.text();
-		assert.match(text, /Path\s+1 of 2 done/); assert.match(text, /✓ 1\s+Predict assignment/); assert.match(text, /2\s+Explain the repair.*writing…/);
+		assert.match(text, /Steps\s+1 of 2 done/); assert.match(text, /✓ 1\s+Predict assignment/); assert.match(text, /2\s+Explain the repair.*writing…/);
 	} finally { block.release(); await until(() => !h.session.isStreaming, "step request ended"); await h.turn(); }
 	assert.doesNotMatch(h.text(), /writing…/); assert.deepEqual(h.errors, []);
 });

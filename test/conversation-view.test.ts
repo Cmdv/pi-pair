@@ -87,8 +87,8 @@ test("static message paint/copy is reused across activity frames, with material/
 	const change = (edit: () => void) => { paints = 0; edit(); const next = render(); assert.ok(paints > 0); return next; };
 	assert.match(plain(change(() => { reply.text = "Updated literal | text"; }).lines), /Updated literal \| text/);
 	assert.match(plain(change(() => { reply.delivery = "pending"; }).lines), /Pending delivery/);
-	assert.match(plain(change(() => { reply.delivery = "failed"; }).lines), /Not sent/);
-	assert.doesNotMatch(plain(change(() => { reply.delivery = "received"; }).lines), /Pending delivery|Not sent/);
+	assert.match(plain(change(() => { reply.delivery = "failed"; }).lines), /Not delivered/);
+	assert.doesNotMatch(plain(change(() => { reply.delivery = "received"; }).lines), /Pending delivery|Not delivered/);
 	change(() => { reply.time += 60_000; }); change(() => { reply.who = "Pi"; reply.severity = "error"; });
 	change(() => { reply.report = { status: "implemented", summary: "First summary", checks: "npm test", changes: [] }; });
 	assert.match(plain(change(() => { reply.report!.summary = "Changed summary"; }).lines), /Changed summary/);

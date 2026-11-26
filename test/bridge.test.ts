@@ -31,7 +31,7 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	const first = await connect(a), other = await connect(b);
 	t.after(() => { first.dispose(); other.dispose(); });
 	assert.deepEqual(negotiated, [], "authentication alone is not a working Pair handshake");
-	assert.deepEqual(await handshake(first.send, "0.1.0"), { capabilities: new Set(["clear"]) });
+	assert.deepEqual(await handshake(first.send, "0.1.0"), { editor: "fixture", capabilities: new Set(["clear"]) });
 	await handshake(other.send, "0.1.0");
 	await handshake(first.send, "0.1.0");
 	assert.equal(negotiated.length, 2, "report successful negotiation once per owner");
@@ -61,9 +61,9 @@ test("bridge accepts only v1 authentication and handshake without letting unsupp
 	const client = await connectBridge({ endpoint: bridge.endpoint, token: bridge.token, root });
 	t.after(() => client.dispose());
 	for (const version of [0, 2, 99]) {
-		assert.deepEqual(await client.send("handshake", { version, coreVersion: "test" }), { ok: false, error: "Invalid or incompatible handshake." });
+		assert.deepEqual(await client.send("handshake", { version, coreVersion: "test" }), { ok: false, error: "Invalid or incompatible handshake. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
 	}
-	assert.deepEqual(await client.send("clear", { all: true }), { ok: false, error: "Handshake required." });
+	assert.deepEqual(await client.send("clear", { all: true }), { ok: false, error: "Handshake required. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
 	assert.deepEqual(await client.send("handshake", { version: 1, coreVersion: "test" }), { version: 1, editor: "fixture", capabilities: ["clear"] });
 	for (const version of [0, 2, 99]) {
 		const socket = connect(Number(bridge.endpoint.split(":")[1]), "127.0.0.1");
@@ -88,10 +88,10 @@ test("bridge accepts only v1 authentication and handshake without letting unsupp
 	t.after(() => bridge.dispose());
 	const client = await connectBridge({ endpoint: bridge.endpoint, token: bridge.token, root });
 	t.after(() => client.dispose());
-	assert.deepEqual(await client.send("clear", { all: true }), { ok: false, error: "Handshake required." });
+	assert.deepEqual(await client.send("clear", { all: true }), { ok: false, error: "Handshake required. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
 	await handshake(client.send, "test");
 	for (const method of ["__proto__", "executeCommand", "write"]) {
-		assert.deepEqual(await client.send(method, {}), { ok: false, error: "Unsupported bridge method." });
+		assert.deepEqual(await client.send(method, {}), { ok: false, error: "Unsupported bridge method. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
 	}
 	assert.equal(calls, 0);
 	for (const bytes of [Buffer.from("not JSON"), Buffer.from("null"), Buffer.from('{"type":"request"}')]) {
@@ -111,7 +111,7 @@ test("bridge accepts only v1 authentication and handshake without letting unsupp
 	await clear(client.send, { all: true }); // Invalid unauthenticated peers never evict this owner.
 	assert.equal(calls, 1);
 	for (const endpoint of ["example.com:1234", "0.0.0.0:1234", "127.0.0.1:0", "127.0.0.1:65536"]) {
-		await assert.rejects(connectBridge({ endpoint, token: bridge.token, root }), /endpoint/i);
+		await assert.rejects(connectBridge({ endpoint, token: bridge.token, root }), /address/i);
 	}
 });
 

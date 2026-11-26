@@ -8,7 +8,7 @@ test("open validates project paths and adapter acknowledgement", async () => {
 	let calls = 0;
 	const send: Send = async (method, args) => { calls++; assert.equal(method, "open"); assert.deepEqual(args, { path: ".pi/pi-pair/plans/test/plan.md" }); return { ok: true }; };
 	await open(send, ".pi/pi-pair/plans/test/plan.md");
-	for (const path of ["/etc/passwd", "../x", "a/../x", "./x", "a\\\\b", "x\n"]) await assert.rejects(open(send, path), /Invalid open path/);
+	for (const path of ["/etc/passwd", "../x", "a/../x", "./x", "a\\\\b", "x\n"]) await assert.rejects(open(send, path), /file location is invalid/);
 	assert.equal(calls, 1);
 	await assert.rejects(open(async () => ({ ok: false, error: "Unavailable" }), "spec.md"), /Unavailable/);
 });
@@ -33,10 +33,10 @@ test("handshake negotiates and validates the current wire contract", async () =>
 	const reported = await handshake(async (method, args) => {
 		assert.equal(method, "handshake"); assert.deepEqual(args, { version: 1, coreVersion: "0.1.0" }); return valid;
 	}, "0.1.0");
-	assert.deepEqual(reported, { capabilities: new Set(valid.capabilities) });
+	assert.deepEqual(reported, { editor: valid.editor, capabilities: new Set(valid.capabilities) });
 	for (const reply of [null, {}, { ...valid, version: 2 }, { ...valid, editor: 42 }, { ...valid, capabilities: [42] },
 		{ ...valid, capabilities: ["show", "show"] }, { ...valid, unexpected: true }]) {
-		await assert.rejects(handshake(async () => reply, "0.1.0"), /Invalid or incompatible/);
+		await assert.rejects(handshake(async () => reply, "0.1.0"), /integration is incompatible/);
 	}
 });
 
@@ -53,7 +53,7 @@ test("source highlights and clear validate whole payloads, acknowledgements and 
 		await assert.rejects(show(send, ranges as never));
 	}
 	for (const selection of [{}, { all: false }, { ids: ["old-note"] }, { ids: [] }, { ids: ["x", "x"] }, { ids: ["x"], all: true }]) {
-		await assert.rejects(clear(send, selection as Clear), /Clear requires/);
+		await assert.rejects(clear(send, selection as Clear), /Source highlights could not be cleared/);
 	}
 	assert.equal(calls.length, 0);
 	await show(send, [range]); await clear(send, { all: true });

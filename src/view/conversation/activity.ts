@@ -100,7 +100,10 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 	if (run && !items.length) items.push({ id: `phase:${run.id}`, text: fallback(run) });
 	const plan = wholePlan(c) ? planActivity(c) : undefined, label = plan?.label ?? visibleFailure(c)?.text;
 	const retry = !!plan?.error && idle && !!subjectOf(c)?.open;
-	const warning = label ? plan?.error ? `⚠ ${retry ? "t Try again · " : ""}d Details · ${idle ? "Outline didn't finish" : "Outline hit a problem"}; drafts and answers are kept.` : `⚠ d Details · ${label.replace(/…$/, "")} failed` : undefined;
+	const used = new Set([...sheet.rects, ...sheet.fixed?.rects ?? []].map((rect) => rect.key));
+	const detailsLabel = plan ? "Details" : ["Details", "Activity details", "Failure details", "Unfinished activity"].find((name) => !used.has(name[0].toLowerCase()))!;
+	const detailsKey = detailsLabel[0].toLowerCase();
+	const warning = label ? plan?.error ? `⚠ ${retry ? "t Try again · " : ""}d Details · ${idle ? "Outline didn't finish" : "Outline hit a problem"}; drafts and answers are kept.` : `⚠ ${detailsKey} ${detailsLabel} · ${label.replace(/…$/, "")} failed` : undefined;
 	sheet.activityMinRows = status?.text.trim() ? Math.min(6, 3 + (status.nextSteps?.length ?? 0)) : warning ? 1 : 0;
 	sheet.activity = (width, maxRows) => {
 		if (outline && c.s.nowSteps?.key !== outline.key) c.s.nowSteps = { key: outline.key, open: false, page: 0 };
@@ -116,9 +119,9 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 			status: status && outline ? { ...status, expanded: state?.open, focused: c.s.sel[c.s.place] === id && !c.s.prompt && !c.s.chatFocus,
 				details: controls.map((control) => ({ text: control.text, disabled: control.disabled, focused: c.s.sel[c.s.place] === control.id && !c.s.prompt && !c.s.chatFocus })) } : status });
 		sheet.activityRects = [];
-		const warningLine = stripTerminalSequences(lines[region.warningRow] ?? ""), retryAt = warningLine.indexOf("t Try again"), detailsAt = warningLine.indexOf("d Details");
-		if (warning && region.warningRow >= 0) sheet.activityRects.push({ id: "activity:error", x: Math.max(0, detailsAt), y: region.warningRow, w: detailsAt >= 0 ? 9 : width, h: 1, region: "page", key: "d", act: () => openActivityError(c, nav) });
-		if (retry && region.warningRow >= 0 && retryAt >= 0) sheet.activityRects.push({ id: "activity:retry", x: retryAt, y: region.warningRow, w: Math.min(11, width - retryAt), h: 1, region: "page", key: "t", act: () => nav.retryOutline?.() });
+		const warningLine = stripTerminalSequences(lines[region.warningRow] ?? ""), retryAt = warningLine.indexOf("t Try again"), detailsAt = warningLine.indexOf(`${detailsKey} ${detailsLabel}`);
+		if (warning && region.warningRow >= 0) sheet.activityRects.push({ id: "activity:error", x: Math.max(0, detailsAt), y: region.warningRow, w: detailsAt >= 0 ? detailsLabel.length + 2 : width, h: 1, region: "page", key: detailsKey, label: detailsLabel, act: () => openActivityError(c, nav) });
+		if (retry && region.warningRow >= 0 && retryAt >= 0) sheet.activityRects.push({ id: "activity:retry", x: retryAt, y: region.warningRow, w: Math.min(11, width - retryAt), h: 1, region: "page", key: "t", label: "Try again", act: () => nav.retryOutline?.() });
 		if (outline && region.layout.status >= 0) sheet.activityRects.push({ id, x: 0, y: region.layout.status, w: width, h: 1, region: "page", act: toggle, expand: toggle, dropdown: true });
 		controls.slice(0, region.layout.detailRows).forEach((control, i) => { if (!control.disabled) sheet.activityRects!.push({ id: control.id, x: 0, y: region.layout.details + i, w: width, h: 1, region: "page", act: control.act }); });
 		return lines;

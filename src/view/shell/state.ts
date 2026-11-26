@@ -9,7 +9,7 @@ import type { Paint } from "../theme/paint.ts";
 import { actualShell } from "./presentation.ts";
 import type { Scrollbar } from "./scrollbar.ts";
 
-export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; reading?: boolean; scroll?: string; dropdown?: boolean;
+export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; label?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; reading?: boolean; scroll?: string; dropdown?: boolean;
 	/** A reserved blank column where the frame can paint a focus cursor without covering content. */ focusGutter?: boolean;
 	/** The open row of a panel's list (the open task or card): moving into that panel lands here. */ current?: boolean;
 	/** Choices in one logical row, even when they wrap onto several lines. */ row?: string;
@@ -41,7 +41,7 @@ export type Modal = (Ask
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
 	| { kind: "projects"; title: string; items: import("../../core/storage/global/catalog.ts").GlobalProject[]; current?: string; tab: "choose" | "manage"; filter: Filter; top: number; rows: number; done: (id: string) => unknown; manage: (project: import("../../core/storage/global/catalog.ts").GlobalProject) => unknown }
-	| { kind: "form"; name: Editor; goal: Editor; field: 0 | 1 | 2 | 3; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }
+	| { kind: "form"; purpose?: "task"; context?: string; name: Editor; goal: Editor; field: 0 | 1 | 2 | 3; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }
 	| { kind: "keys"; here: [string, string][] }) & { help?: boolean; returnOptions?: OptionsModal; returnSetup?: { draft: import("../pages/work/setup.ts").WorkSetup; selected: number; top: number }; rowSel?: Record<string, string>; controlsRect?: Rect[] };
 export type State = {
 	/** Browsed identities never replace Shell.subject or its captured requests. */

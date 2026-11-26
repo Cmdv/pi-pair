@@ -1,5 +1,6 @@
 /** Explicit Work page actions. Presentation checks precede the runtime's fresh publication guards. */
 import { readFileSync } from "node:fs";
+import { busyMessage } from "../../../core/messages.ts";
 import { isAbsolute, relative, sep } from "node:path";
 import { open as openInEditor } from "../../../integrations/editor/adapter.ts";
 import { journeyFor } from "../../../core/learning/lesson.ts";
@@ -38,7 +39,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		const guard = () => {
 			if (host.ctx.cwd !== cwd || shell.generation !== generation || shell.subject !== owner || foreignWork(c()) || subjectOf(c())?.id !== id
 				|| store.workRecord(cwd, id).revision !== record.revision || plan && store.planRecord(cwd, plan.id).revision !== plan.revision) throw new Error("The Work or its tasks changed. Review a fresh choice.");
-			if (workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
+			if (workBusy(c())) throw new Error(busyMessage());
 		};
 		return { cwd, record, plan, guard };
 	}
@@ -83,7 +84,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (action === "Write first prompt") { go("work"); toPrompt(true); return; }
 		if (action === "Back") return back();
 		if (!entry) throw new Error("Choose a plan or start a work first.");
-		if (["Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action) && workBusy(c())) throw new Error("Finish or stop the model before changing the work's state.");
+		if (["Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action) && workBusy(c())) throw new Error(busyMessage());
 		if (action === "Leave") return leaveWork(entry.id);
 		if (action === "Choose task") return workOverview();
 		if (["Set up learning", "Ask again", "Try again", "Edit learning"].includes(action)) {

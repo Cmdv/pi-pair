@@ -1,5 +1,6 @@
 /** Explicit session opt-in, captured owners and Work-local semantic history. */
 import { randomUUID } from "node:crypto";
+import { busyMessage } from "../core/messages.ts";
 import { explicitAddition, explicitReorder } from "../core/plans/append.ts";
 import { realpathSync, watch, type FSWatcher } from "node:fs";
 import { projectAvailable, projectSelection } from "./workspace/connection.ts";
@@ -284,12 +285,12 @@ export class Shell {
 	}
 	/** Cover input admission's render yield as well as asynchronous request binding. */
 	holdAdmission(): () => void {
-		if (this.retargeting) throw new Error("Wait for the current Plan or Work to finish changing before sending a request.");
+		if (this.retargeting) throw new Error(busyMessage());
 		this.preparing++;
 		return () => { this.preparing--; };
 	}
 	requireIdle(ctx: ExtensionContext) {
-		if (!ctx.isIdle() || this.retargeting || this.preparing || this.runs.serving?.open || this.runs.pending.some((run) => run.open) || this.queue.length || this.checking) throw new Error("Finish or stop the model and queued requests before changing the current Plan or Work.");
+		if (!ctx.isIdle() || this.retargeting || this.preparing || this.runs.serving?.open || this.runs.pending.some((run) => run.open) || this.queue.length || this.checking) throw new Error(busyMessage());
 	}
 	/** Explicitly adopt or stop an item: retain Pi's transcript, not the old owner's authority. */
 	async retarget(ctx: ExtensionContext, id?: string) {
@@ -376,7 +377,7 @@ export class Shell {
 		const work = this.work(cwd), card = work.cards[question], binding = this.runtime(cwd).capture({ owner: { kind: "work", workId: this.subject! }, operation: "assess", ...(card ? { cardIds: [card.id] } : {}) });
 		return { subject: this.subject!, task: work.selection, generation: this.generation, depth: lessonDepth(work.settings), planRevision: binding.planSnapshot?.revision, revision, step, question, binding, ...(card ? { guidance: guidanceVersion(card) } : {}) };
 	}
-	private uiIdle(ctx: ExtensionContext, binding: RequestBinding) { this.runtime(ctx.cwd).validate(binding); if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((run) => run.open) || this.queue.length) throw new Error("Finish or stop the current request before this learning action."); }
+	private uiIdle(ctx: ExtensionContext, binding: RequestBinding) { this.runtime(ctx.cwd).validate(binding); if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((run) => run.open) || this.queue.length) throw new Error(busyMessage()); }
 	async nextReading(ctx: ExtensionContext, revision: number, step: string) {
 		const target = this.lessonTarget(ctx.cwd, revision, step, "reading"); this.uiIdle(ctx, target.binding);
 		const work = this.work(ctx.cwd); if (currentStep(journeyFor(work, target.task))?.id !== step) throw new Error("The reading step changed.");
@@ -588,7 +589,7 @@ export class Shell {
 		this.requireIdle(ctx);
 		const run = await this.newRun(ctx.cwd, text, home, purpose, scope);
 		try {
-			if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((pending) => pending.open && pending !== run) || this.queue.length || this.checking) throw new Error("Finish or stop the model and queued requests before starting this Work.");
+			if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((pending) => pending.open && pending !== run) || this.queue.length || this.checking) throw new Error(busyMessage());
 			this.send(run, label, systemNote); this.changed();
 		} catch (error) { run.close(); throw error; }
 	}

@@ -23,9 +23,9 @@ test("arrows do not unfold chat; an explicit fold key makes the Plan conversatio
 });
 test("the Plan task list folds to numbers and bounded arrows browse without changing the Plan", async (t) => {
 	const h = await harness(t, { place: "plan" }), before = h.snapshot(); h.click("1  First");
-	assert.match(left(h.text()), /1  First/); h.click("2  Second"); assert.match(h.nativeDock(), /Send to Second/);
-	h.key(KEY.up); assert.match(h.nativeDock(), /Send to First/); h.key("["); assert.doesNotMatch(left(h.text()), /1  First/);
-	h.key(KEY.down); assert.match(h.nativeDock(), /Send to Second/); h.key("["); assert.match(left(h.text()), /1  First/);
+	assert.match(left(h.text()), /1  First/); h.click("2  Second"); assert.match(h.nativeDock(), /Send to Plan · Flow/); assert.match(h.text(), /▌✓ 2\s+Second/);
+	h.key(KEY.up); assert.match(h.text(), /▌✓ 1\s+First/); h.key("["); assert.doesNotMatch(left(h.text()), /1  First/);
+	h.key(KEY.down); assert.match(h.text(), /▌✓ 2/); h.key("["); assert.match(left(h.text()), /1  First/);
 	assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 });
 test("arrows move list to centre to chat without wrapping, and Back remains usable", async (t) => {

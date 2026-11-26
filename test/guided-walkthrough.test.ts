@@ -77,7 +77,7 @@ for (const editor of [false, true]) test(`Enter on a code-linked read card ${edi
 	e.go("Open step"); assert.match(h.text(), /1 │ before/);
 	h.key(KEY.enter); await h.turn();
 	if (editor) assert.deepEqual(h.state.views.find(([name]) => name === "open_location")?.[1], { path: "a.txt", start_line: 1, end_line: 1 });
-	else { assert.match(h.text(), /Connect an editor to open files/); assert.match(h.text().replace(/\s+/g, " "), /Start Pair from VS Code or Emacs/); }
+	else { assert.match(h.text(), /Connect your editor to open files/); assert.match(h.text().replace(/\s+/g, " "), /Start Pair from VS Code or Emacs/); }
 	assert.equal(e.path()!.position, 0); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 

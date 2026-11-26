@@ -28,7 +28,7 @@ test("report persistence precedes completion; followups and empty native session
 	const running = h.session.prompt("Hand back A");
 	try {
 		await gate.entered; assert.match(h.text(), /Changes in progress/);
-		h.click("○ a.txt"); h.key("m"); assert.match(h.text(), /✓ a.txt/);
+		h.click("○ a.txt"); h.key("n"); assert.match(h.text(), /✓ a.txt/);
 		h.key("v"); assert.match(h.text(), /1 │ \+ handoff snapshot/);
 	} finally { gate.release(); await running; await h.turn(); }
 	assert.match(h.text(), /1 │ \+ handoff snapshot/, "handback preserves the reader opened during execution");
@@ -123,7 +123,7 @@ async function seedCode(h: Harness) {
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
-	h.click("Open step", true); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw();
+	h.click("Show step", true); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw();
 }
 const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;
 

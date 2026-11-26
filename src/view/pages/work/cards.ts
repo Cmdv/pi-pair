@@ -113,10 +113,10 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 	const { p, ctx } = c, { group, card } = open, at = group.cards.indexOf(card), before = group.cards[at - 1], after = group.cards[at + 1];
 	const range = { path: card.pinned.path, start_line: card.pinned.start_line, end_line: card.pinned.end_line };
 	const dots = group.cards.map((item) => item.id === card.id ? p.fg("accent", "◆") : item.done ? p.fg("success", "●") : p.fg("dim", "○")).join("");
-	const then = after ? "then Next card." : "Esc goes back to the conversation.";
+	const then = after ? "then read the next card." : "or return to the conversation.";
 	const [lines, labels]: [string[], string[]] = card.name === "You write"
-		? card.pinned.done ? [["Choose Reopen if there is more to write here."], ["Reopen"]]
-			: [["Write the code it describes and save, then have Pair check it, or mark it done yourself. Ask below if you are stuck."], ["Check my changes", "Mark done"]]
+		? card.pinned.done ? [["Continue writing if there is more to do here."], ["Reopen"]]
+			: [["Write and save the code, then choose Check my changes or Done writing. Ask below if you are stuck."], ["Check my changes", "Mark done"]]
 		: card.name === "Change" ? [[`Review the change, ask about it below, ${then}`], []]
 		: [[`Read it, ask about it below, ${then}`], []];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;

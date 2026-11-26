@@ -14,7 +14,8 @@ const sessionId = (value: unknown): value is string => typeof value === "string"
 const requestId = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const keys = (value: Record<string, unknown>, names: string[]) => Object.keys(value).length === names.length && names.every((name) => Object.hasOwn(value, name));
-const failure = (error: string) => ({ ok: false, error });
+const RECONNECT = "Restart Pi from your editor's Pair command to reconnect.";
+const failure = (error: string) => ({ ok: false, error: `${error} Update Pair and your editor integration, then restart Pi from your editor's Pair command.` });
 
 /** No terminal I/O. The byte limit is enforced before decoding or waiting for a body. */
 function channel(socket: Socket, receive: (message: Record<string, unknown>) => void, closed: () => void) {
@@ -43,10 +44,10 @@ function channel(socket: Socket, receive: (message: Record<string, unknown>) => 
 		} catch { dispose(); }
 	});
 	const send = (message: object) => {
-		if (ended) throw new Error("Bridge connection closed.");
+		if (ended) throw new Error(`The connection to your editor closed. ${RECONNECT}`);
 		const body = Buffer.from(JSON.stringify(message));
-		if (body.length > MAX_FRAME_BYTES) throw new Error("Bridge payload exceeds 1 MiB.");
-		if (socket.writableLength > MAX_FRAME_BYTES * 2) { dispose(); throw new Error("Bridge output limit exceeded."); }
+		if (body.length > MAX_FRAME_BYTES) throw new Error("The editor message is too large. Send fewer files or a smaller selection, then try again.");
+		if (socket.writableLength > MAX_FRAME_BYTES * 2) { dispose(); throw new Error(`The editor connection is overloaded. ${RECONNECT}`); }
 		const header = Buffer.alloc(4); header.writeUInt32BE(body.length);
 		socket.write(Buffer.concat([header, body]));
 	};
@@ -55,8 +56,8 @@ function channel(socket: Socket, receive: (message: Record<string, unknown>) => 
 
 export async function connectBridge(options: { endpoint: string; token: string; root: string; signal?: AbortSignal; onDisconnect?: () => void }): Promise<{ send: BridgeSend; dispose: () => void }> {
 	const match = /^127\.0\.0\.1:([1-9]\d{0,4})$/.exec(options.endpoint);
-	if (!match || Number(match[1]) > 65535) throw new Error("Invalid loopback bridge endpoint.");
-	if (!/^[a-f0-9]{64}$/.test(options.token)) throw new Error("Invalid bridge authentication configuration.");
+	if (!match || Number(match[1]) > 65535) throw new Error(`The editor connection address is invalid. ${RECONNECT}`);
+	if (!/^[a-f0-9]{64}$/.test(options.token)) throw new Error(`The editor connection could not be verified. ${RECONNECT}`);
 	options.signal?.throwIfAborted();
 	const root = realpathSync.native(options.root);
 	const session = randomUUID();
@@ -85,7 +86,7 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 		ended = true;
 		clearTimeout(timer);
 		options.signal?.removeEventListener("abort", abort);
-		const error = new Error("Bridge connection closed; restart Pi from the VS Code Pair command to reconnect.");
+		const error = new Error(`The connection to your editor closed. ${RECONNECT}`);
 		reject(error);
 		for (const entry of pending.values()) { entry.cleanup(); entry.reject(error); }
 		pending.clear();
@@ -98,8 +99,8 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 	await connected;
 	const send: BridgeSend = async (method, args, signal, timeout = TIMEOUT) => {
 		signal?.throwIfAborted();
-		if (ended) throw new Error("Bridge connection closed.");
-		if (pending.size >= LIMIT) throw new Error("Too many pending bridge requests.");
+		if (ended) throw new Error(`The connection to your editor closed. ${RECONNECT}`);
+		if (pending.size >= LIMIT) throw new Error("Too many editor actions are waiting. Wait for them to finish, then try again.");
 		const id = ++next;
 		return new Promise((resolve, reject) => {
 			let timer: ReturnType<typeof setTimeout> | undefined;
@@ -110,10 +111,10 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 				try { wire.send({ type: "cancel", session, id }); } catch { wire.dispose(); }
 				reject(new Error(reason));
 			};
-			const abort = () => cancel("Bridge request cancelled.");
+			const abort = () => cancel("The editor action was cancelled. Try the action again when you are ready.");
 			pending.set(id, { resolve, reject, cleanup });
 			signal?.addEventListener("abort", abort, { once: true });
-			if (timeout) timer = setTimeout(() => cancel("Bridge request timed out."), timeout);
+			if (timeout) timer = setTimeout(() => cancel(`The editor action timed out. ${RECONNECT}`), timeout);
 			try { wire.send({ type: "request", session, id, method, args }); }
 			catch (error) { pending.delete(id); cleanup(); reject(error); }
 		});
@@ -124,9 +125,9 @@ export async function connectBridge(options: { endpoint: string; token: string; 
 /** One listener/token per launched terminal; a valid replacement retires only that launch's previous owner. */
 export async function listenBridge(options: { root: string; editor: string; methods?: Record<string, BridgeMethod>; onConnect?: (owner: Owner) => void; onHandshake?: (owner: Owner) => void; onDisconnect?: (owner: Owner) => void }) {
 	const root = realpathSync.native(options.root);
-	if (!statSync(root).isDirectory()) throw new Error("Bridge workspace must be a directory.");
+	if (!statSync(root).isDirectory()) throw new Error("The editor project must be a folder. Open the project folder, then start Pair again.");
 	const methods = options.methods ?? {};
-	if (Object.keys(methods).some((method) => !METHODS.has(method))) throw new Error("Unsupported bridge capability.");
+	if (Object.keys(methods).some((method) => !METHODS.has(method))) throw new Error("The editor integration is incompatible. Update Pair and your editor integration, then restart Pi.");
 	const token = randomBytes(32).toString("hex");
 	const sockets = new Set<Socket>();
 	let active: { id: string; dispose: () => void } | undefined;
@@ -219,7 +220,7 @@ export async function listenBridge(options: { root: string; editor: string; meth
 	});
 	server.on("error", () => { for (const socket of sockets) socket.destroy(); });
 	const address = server.address();
-	if (!address || typeof address === "string") throw new Error("Bridge listener unavailable.");
+	if (!address || typeof address === "string") throw new Error(`The editor connection is unavailable. ${RECONNECT}`);
 	return {
 		endpoint: `127.0.0.1:${address.port}`, token,
 		dispose() {

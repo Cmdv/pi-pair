@@ -60,7 +60,7 @@ test("an expected editor disconnect fails closed for every subsequent write", as
 	h.disconnect();
 	await h.say("Write while disconnected", [call("lost", "write", { path: "new.txt", content: "no" })]);
 	assert.equal(h.result("lost").isError, true);
-	assert.match(textOf(h.result("lost")), /connection|unavailable/i);
+	assert.match(textOf(h.result("lost")), /disconnected|reconnect/i);
 	await h.say("Try another file", [call("again", "write", { path: "another.txt", content: "no" })]);
 	assert.equal(h.result("again").isError, true);
 });
@@ -111,8 +111,8 @@ test("outlining keeps its brief across task saves, whose results confirm them; t
 		[call("second", "pair_plan_write", { kind: "task", id: "2", text: "Second outcome.", brief: "Build the second outcome. Check the saved flow." })],
 		[call("ready", "pair_plan_write", { kind: "ready" })],
 	];
-	// A free current conversation outlines immediately without a destination question.
-	h.key(KEY.enter); await until(() => !h.state.script.length, "outline request"); await h.turn();
+	// Even a free conversation needs the first-prompt destination choice.
+	h.key(KEY.enter); await until(() => h.text().includes("Which Pi session"), "outline destination choice"); h.click("Keep current session"); await until(() => !h.state.script.length, "outline request"); await h.turn();
 	assert.doesNotMatch(h.text(), /Which Pi session/);
 	for (const id of ["issue", "names", "research", "first", "second", "ready"]) assert.equal(h.result(id).isError, false);
 	assert.match(textOf(h.result("issue")), /Issue research: issue view 2099 --repo IntersectMBO\/cardano-db-sync --comments/);
@@ -327,14 +327,14 @@ test("Work cards select real editor highlights; You write cards check, mark done
 	assert.deepEqual(h.state.views.find(([method]) => method === "show")![1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
 	h.key("c"); await h.turn(); assert.match(h.text(), /No saved source changes found/); h.key(KEY.esc);
 	h.write("a.txt", "after\n"); h.state.dirty = true;
-	await h.pick("Check my changes"); assert.match(h.text(), /Save this file/); h.key(KEY.esc);
+	await h.pick("Check my changes", true); assert.match(h.text(), /Save this file/); h.key(KEY.esc);
 	h.state.dirty = false;
 	h.state.script = [[call("assess", "pair_card", { id: note.id, path: "a.txt", start_line: 1, text: "The change now matches." })]];
-	await h.pick("Check my changes"); assert.equal(h.result("assess").isError, false);
+	await h.pick("Check my changes", true); assert.equal(h.result("assess").isError, false);
 	assert.notEqual(h.work().cards[note.id].baselines!["a.txt"], note.baselines!["a.txt"]);
-	h.draw(); h.key("m"); await h.turn(); assert.ok(h.work().cards[note.id].done);
-	await h.pick("Reopen", true); assert.ok(!h.work().cards[note.id].done);
-	await h.pick("Mark done"); h.key(KEY.esc);
+	h.draw(); h.key("d"); await h.turn(); assert.ok(h.work().cards[note.id].done);
+	await h.pick("Continue writing", true); assert.ok(!h.work().cards[note.id].done);
+	await h.pick("Done writing", true); h.key(KEY.esc);
 	assert.match(h.text(), /✓ 1 card · all done[\s\S]*✓ You write · a\.txt:1/, "the request's box turns done once its last card is");
 	assert.deepEqual(h.errors, []);
 });
@@ -469,7 +469,7 @@ test("Talk opens from Home with ordinary Pi tools and makes no Library subject",
 	assert.equal(h.result("inspect").isError, false); assert.match(textOf(h.result("inspect")), /inspected/);
 	assert.equal(h.result("not-work").isError, false); assert.equal(h.read("a.txt"), "ordinary Pi");
 	assert.deepEqual(h.state.contracts, []);
-	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /Plans & Work/);
+	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /Plans[\s\S]*Works without a plan/);
 	assert.deepEqual(store.entries(h.cwd), []); assert.deepEqual(h.errors, []);
 });
 

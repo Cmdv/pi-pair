@@ -108,7 +108,7 @@ test("VS Code launch requires trust/local files, probes Pi and scopes a direct e
 	assert.equal(process.env.PI_PAIR_BRIDGE_TOKEN, "inherited-token");
 	const client = await connectBridge({ endpoint: env.PI_PAIR_BRIDGE_ENDPOINT, token: env.PI_PAIR_BRIDGE_TOKEN, root: f.root });
 	t.after(() => client.dispose());
-	assert.deepEqual(await handshake(client.send, "test"), { capabilities: new Set(["open", "open_location", "buffer_state", "diff", "diff_close", "show", "clear"]) });
+	assert.deepEqual(await handshake(client.send, "test"), { editor: "VS Code fixture", capabilities: new Set(["open", "open_location", "buffer_state", "diff", "diff_close", "show", "clear"]) });
 	launches.get(terminal)!.dispose();
 	await new Promise((resolve) => setTimeout(resolve, 10));
 	await assert.rejects(client.send("clear", { all: true }), /closed/i);

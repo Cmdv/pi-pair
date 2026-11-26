@@ -4,10 +4,12 @@ import { Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import type { DiffFile } from "../../../../protocol/diff.ts";
 import { closeDiff, diff as showDiff } from "../../../integrations/editor/adapter.ts";
 import type { Connected } from "../../../integrations/editor/connection.ts";
+import { editorName, editorProblem } from "../../../integrations/editor/messages.ts";
 import { comparisonKey } from "../../../app/reviews.ts";
 import { fitTo, safeText, spread, wrap } from "../../theme/paint.ts";
 import { contentViewport, modalBox } from "../modal-frame.ts";
-import { Sheet } from "../sheet.ts";
+import { Sheet, hot } from "../sheet.ts";
+import { dialogHint } from "../dialog.ts";
 import { reviewText } from "./text.ts";
 import type { Ctx } from "../../shell/state.ts";
 
@@ -55,14 +57,15 @@ export function reviewNavigator(options: Options) {
 			await previous;
 			while (pending && live()) {
 				const next = pending; pending = undefined;
+				let editor = shown?.connection.editor;
 				try {
 					await release();
 					if (!live() || next.revision !== revision || next.hide) continue;
-					const connection = await options.connection;
+					const connection = await options.connection; editor = connection?.editor;
 					if (!live() || next.revision !== revision) continue;
 					const file = next.file;
 					if (!file || file.unavailable || options.missing?.has(file.path) || !connection || connection.signal.aborted || !connection.capabilities.has("diff") || !connection.capabilities.has("diff_close")) {
-						model.mode = "local"; model.status = file?.unavailable ?? (file && options.missing?.has(file.path) ? "Current file missing · viewing the recorded diff in Pair." : "No editor preview · Enter views this diff in Pair.");
+						model.mode = "local"; model.status = file?.unavailable ?? (file && options.missing?.has(file.path) ? "Current file missing · viewing the recorded diff in Pair." : `${editorProblem(editor, "The diff preview is unavailable.")} Enter views this diff in Pair.`);
 						if ((next.focus || options.manual) && file && !file.unavailable) model.reader = true;
 						continue;
 					}
@@ -70,12 +73,12 @@ export function reviewNavigator(options: Options) {
 					await showDiff(connection.send, { phase: "review", id, request: options.request, task: options.task,
 						partial: options.partial, files: [file], ...(next.focus ? { focus: true } : {}) }, connection.signal);
 					if (!live() || next.revision !== revision) { await release(); continue; }
-					model.mode = "editor"; model.status = "Preview in editor · Enter focuses it · v views it in Pair.";
+					model.mode = "editor"; model.status = `Preview is open in ${editorName(editor)}.`;
 				} catch (error) {
 					// Even a failed acknowledgement can have opened a tab. Retire only our id.
 					try { await release(); } catch { /* Retain the id: retry on close; never open another over it. */ }
 					if (live() && next.revision === revision) {
-						model.mode = "local"; model.status = `Editor preview unavailable: ${safeText(String(error))} · Enter views this diff in Pair.`;
+						model.mode = "local"; model.status = `${safeText(editorProblem(editor, (error as Error).message))} Enter views this diff in Pair.`;
 						if ((next.focus || options.manual) && next.file && !next.file.unavailable) model.reader = true;
 					}
 				}
@@ -83,7 +86,7 @@ export function reviewNavigator(options: Options) {
 		} finally {
 			running = false;
 			try {
-				if (!live()) { try { await release(); } catch (error) { warn(`Could not close the review preview: ${String(error)}`); } }
+				if (!live()) { try { await release(); } catch (error) { warn(`The review preview could not close. Close it in ${editorName(shown?.connection.editor)}, then try again.`); } }
 				else options.redraw();
 			} finally {
 				if (previewQueues.get(options.connection) === finished) previewQueues.delete(options.connection);
@@ -208,7 +211,7 @@ export function reviewKey(m: Review, data: string, close: () => void) {
 		else if (!/[\x00-\x1f\x7f]/.test(data)) m.query += data;
 		m.filter(); return;
 	}
-	if (data === "h") { m.handbacks?.(); return; }
+	if (data === "e") { m.handbacks?.(); return; }
 	if (matchesKey(data, Key.left) || matchesKey(data, Key.right)) {
 		(matchesKey(data, Key.left) ? m.handback?.older : m.handback?.newer)?.(); return;
 	}
@@ -246,20 +249,19 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Shee
 	// Leave room for headings/details, but do not stretch a two-file review into a screen of blank rows.
 	const h = Math.max(1, Math.min(maxH, m.reader ? maxH : Math.max(4, visible.length) + 14));
 	const title = `${width < 60 ? m.title.replace("Review changes · ", "") : m.title}${m.handback ? ` · ${m.handback.index + 1}/${m.handback.total}` : ""}`;
-	const frame = modalBox(p, new Sheet(), width, { title: ` ${p.bold(p.fg("pageHeading", truncateToWidth(title, width - 6)))} ` });
+	const frame = modalBox(p, new Sheet(), width, { title: ` ${p.bold(p.fg("pageHeading", truncateToWidth(title, width - 6)))} `, right: dialogHint(c) });
 	const top = frame.sticky[0], bottom = frame.fixed!.lines.at(-1)!;
 	const header = [line(p.fg("muted", `${m.files.length} files · ${m.files.reduce((n, row) => n + row.records.length, 0)} diffs · ${m.reviewed.size} reviewed`)),
 		...(m.files.length && m.notice ? wrap(p.fg("muted", safeText(m.notice)), w).map(line) : []),
 		line(p.fg("dim", m.query || m.typing ? `Filter: ${safeText(m.query)}${m.typing ? "█" : ""} · ${m.unreviewed ? "Unreviewed" : "All recorded"}`
-			: `${safeText(m.scope)} · ${m.unreviewed ? "Unreviewed" : "All recorded"} · / filter`))];
-	const footer = wrap(p.fg("dim", m.reader ? "↑↓ scroll · PgUp/PgDn page · m Mark reviewed · Esc back to files"
-		: "↑↓ file · Enter open · Esc back\n[ ] diff · m Mark reviewed · n next · / filter · u unreviewed · Tab details · v view here"), w).map(line);
+			: `${safeText(m.scope)} · ${m.unreviewed ? "Unreviewed" : "All recorded"}`))];
+	const footer: string[] = [];
 	// Borders and handback controls stay pinned; shrink optional chrome before content.
 	const toolbar = new Sheet();
 	if (m.handbacks && h >= 4) {
 		let x = 2, text = "";
-		for (const [id, label, act] of [["older", "← Older", m.handback?.older], ["handbacks", "h Handbacks", m.handbacks], ["newer", "Newer →", m.handback?.newer]] as const) {
-			text += p.fg(act ? "accent" : "dim", label) + " ";
+		for (const [id, label, act] of [["older", "← Older", m.handback?.older], ["handbacks", "Earlier handbacks", m.handbacks], ["newer", "Newer →", m.handback?.newer]] as const) {
+			text += (id === "handbacks" ? hot(c, label, 0) : p.fg(act ? "accent" : "dim", label)) + " ";
 			if (act) toolbar.place(`review:${id}`, 1, x, label.length, 1, act);
 			x += label.length + 1;
 		}
@@ -287,7 +289,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Shee
 		const label = `${on ? p.fg(m.pane === "files" ? "controlFocus" : "selection", "▌") : " "} ${p.fg(tone, `${symbol} ${safeText(item.path)}`)}`;
 		return spread(label, p.fg("dim", status), w);
 	});
-	if (!files.length) files.push(...wrap(p.fg("dim", !m.files.length ? safeText(m.notice) : "No files match. / filters · u shows all files."), w));
+	if (!files.length) files.push(...wrap(p.fg("dim", !m.files.length ? safeText(m.notice) : "No files match. Clear the filter or show all files."), w));
 	sheet.lines = contentViewport(p, files, w, m.rows, view, { focus: { y: visible.indexOf(m.selected), h: 1 }, reveal: true }).map(line); m.top = view.top;
 	visible.slice(m.top, m.top + m.rows).forEach((index, row) => sheet.place(`review:file:${index}`, row, 1, width - 2, 1, () => { m.pane = "files"; m.select(index); }));
 	const detail = file && selected ? [
@@ -296,13 +298,13 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Shee
 		p.fg("text", `Diff ${(m.comparisons.get(m.selected) ?? 0) + 1} of ${selected.records.length} · requests ${file.requests?.join(", ") ?? "unknown"}${m.reviewed.has(file) ? " · reviewed" : ""}`),
 		...(m.missing.has(file.path) ? [p.fg("warning", "Current file missing; the recorded diff is still available.")] : file.changedSince ? [p.fg("warning", "Source changed since this snapshot; this is not the current file.")] : []),
 		p.fg(file.unavailable ? "warning" : "dim", safeText(m.status)),
-		p.fg("dim", "Recorded before → model result · review does not accept or commit."),
+		p.fg("dim", "Recorded before → model result"),
 	] : [p.fg("dim", !m.files.length ? safeText(m.notice) : "No comparison selected.")];
 	const details = detail.flatMap((text) => wrap(text, w));
 	const detailView = { top: m.detailTop, end: m.detailEnd, rows: m.detailRows };
 	const detailLines = contentViewport(p, details, w, detailH, detailView).map(line);
 	m.detailTop = detailView.top; m.detailEnd = detailView.end; m.detailRows = Math.max(1, detailView.rows);
-	sheet.fixed.lines = [...(detailH ? [line(spread(p.fg(m.pane === "details" ? "controlFocus" : "borderMuted", "╌ Details · Tab / ↑↓"), p.fg("dim", `${visible.length ? visible.indexOf(m.selected) + 1 : 0}/${visible.length} files`), w)),
+	sheet.fixed.lines = [...(detailH ? [line(spread(p.fg(m.pane === "details" ? "controlFocus" : "borderMuted", "╌ Details"), p.fg("dim", `${visible.length ? visible.indexOf(m.selected) + 1 : 0}/${visible.length} files`), w)),
 		...detailLines] : []), ...foot, bottom];
 	if (detailH) sheet.fixed.place("review:details", 0, 1, width - 2, detailH + 1, () => { m.pane = "details"; });
 	return sheet;

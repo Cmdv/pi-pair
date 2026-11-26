@@ -55,7 +55,7 @@ export async function reviewLearningMemory(shell: Shell, permissions: Permission
 		guard(); validateObservationDraft(draft);
 		const choices = ["Reject observation", "Save observation", ...fields.map((field) => `Edit ${field}`), "Change assistance", ...(original.evidence.kind === "reasoning" ? ["Change interpretation"] : [])];
 		const answer = (await shell.ask(ctx, [{ label: "Memory", closed: true,
-			question: `Review learning memory\nProject: ${draft.project.name}\nConcept: ${draft.concept}\nContext: ${draft.context}\n${draft.summary}\n${draft.kind} · ${draft.outcome} · assistance ${draft.assistance}\nObserved ${draft.observedAt}\n\nCheck accuracy, help received and privacy. The project name is saved with this observation. No code, transcripts, project paths or secrets belong in global memory. Validation cannot detect every sensitive detail. This is evidence, not a permanent ability label.\n\nLocal evidence (not saved globally):\n${original.evidence.text.slice(0, 2000)}${original.evidence.text.length > 2000 ? "\n[Excerpt; full evidence remains in this lesson.]" : ""}`,
+			question: `Review learning memory\nProject: ${draft.project.name}\nConcept: ${draft.concept}\nContext: ${draft.context}\n${draft.summary}\n${draft.kind} · ${draft.outcome} · assistance ${draft.assistance}\nObserved ${draft.observedAt}\n\nCheck the summary and help received before saving. The project name is saved too. Keep code, conversations, file locations and secrets out of learning memory.\n\nReasoning from this step (not saved globally):\n${original.evidence.text.slice(0, 2000)}${original.evidence.text.length > 2000 ? "\n[Excerpt; the full answer remains in this step.]" : ""}`,
 			options: choices }], cancelled, "Review learning memory"))[0];
 		guard();
 		if (!answer || answer.answer === choices[0]) return "The observation was rejected or skipped; nothing was saved. Do not propose it again unless the user explicitly asks.";
@@ -70,14 +70,14 @@ export async function reviewLearningMemory(shell: Shell, permissions: Permission
 			const response = (await shell.ask(ctx, [{ label: "Help", closed: true, question: "How much assistance did this demonstration need? Independent means you reasoned or applied it without the solution being supplied.", options: ["Keep current assistance", "unknown", "assisted", "independent"] }], cancelled, "Review assistance"))[0];
 			guard(); if (response && ["unknown", "assisted", "independent"].includes(response.answer)) draft.assistance = response.answer as typeof draft.assistance;
 		} else if (answer.answer === "Change interpretation") {
-			const response = (await shell.ask(ctx, [{ label: "Evidence", closed: true, question: "A self-report is not a demonstration. A correct statement can still conceal confusion. Preserve what this reasoning actually shows.", options: ["Keep current interpretation", "Self-report only", "Reasoning demonstrated", "Reasoning difficulty"] }], cancelled, "Review interpretation"))[0];
+			const response = (await shell.ask(ctx, [{ label: "Reasoning", closed: true, question: "Was this something you reported, or did your answer show how you applied it?", options: ["Keep current interpretation", "Self-report only", "Reasoning demonstrated", "Reasoning difficulty"] }], cancelled, "Review interpretation"))[0];
 			guard();
 			if (response?.answer === "Self-report only") { draft.kind = "self-report"; draft.outcome = "reported"; }
 			else if (response?.answer === "Reasoning demonstrated" || response?.answer === "Reasoning difficulty") { draft.kind = "reasoning"; draft.outcome = response.answer === "Reasoning demonstrated" ? "demonstrated" : "difficulty"; }
 		} else {
 			const field = fields.find((field) => answer.answer === `Edit ${field}`);
 			if (!field) throw new Error("Choose an explicit memory review action.");
-			const value = await permissions.readInput(ctx, `Memory ${field} · conceptual text only; Escape keeps the previous text`, cancelled);
+			const value = await permissions.readInput(ctx, `Memory ${field}`, cancelled);
 			guard(); if (value?.trim()) draft = { ...draft, [field]: value.trim() };
 		}
 	}

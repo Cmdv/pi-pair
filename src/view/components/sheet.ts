@@ -4,7 +4,7 @@ import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from
 import { chipRow, filledChip } from "./chip.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { isOn, type Ctx, type Filter, type Nav, type Rect } from "../shell/state.ts";
-const RESERVED = ["h", "p", "w", "l", "o", "f", "b", "i", "k", "r"];
+export const RESERVED = ["h", "p", "w", "o", "k", "b", "?", "i", "r"];
 /** Conversation text starts after its padding and painted message rail. */
 export const CHAT_TEXT_INSET = 3;
 const EDGE = "│╎┃║▌▐▏▕", FRAME = /^[\s\u2500-\u259f]*$/u;
@@ -60,9 +60,12 @@ export class Sheet {
 		for (const [row, text] of other.copy) this.copy.set(row + y, " ".repeat(x) + text);
 	}
 }
-function hotkeys(labels: string[], reserved: string[] = []): Map<string, number> {
+export function hotkeys(labels: string[], reserved: string[] = []): Map<string, number> {
 	const used = new Set([...RESERVED, ...reserved]), out = new Map<string, number>();
-	for (const label of labels) { const at = [...label.toLowerCase()].findIndex((ch) => /[a-z]/.test(ch) && !used.has(ch)); if (at >= 0) { used.add(label[at].toLowerCase()); out.set(label, at); } }
+	for (const label of labels) {
+		const key = label[0]?.toLowerCase();
+		if (key && /^[a-z]$/.test(key) && !used.has(key)) { used.add(key); out.set(label, 0); }
+	}
 	return out;
 }
 export const bar = (c: Ctx, id: string) => isOn(c, id) ? c.p.fg("controlFocus", "▌") : " ";
@@ -102,9 +105,8 @@ export const diff = (c: Pick<Ctx, "p" | "w">, text: string, w = c.w) => text.spl
 /** Page and card actions share their paint. Footer navigation can still be mouse/shortcut-only. */
 export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; disabled?: readonly string[] } = {}) {
 	const start = sheet.lines.length;
-	// Activity Details must remain reachable when a failure arrives mid-frame.
-	const activityKeys = !c.s.modal && ["plan", "task", "work", "learn"].includes(c.s.place) ? ["d"] : [];
-	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !opts.keys?.[l]), [...activityKeys, ...(opts.reserved ?? []), ...Object.values(opts.keys ?? {})]);
+	const bound = Object.fromEntries(Object.entries(opts.keys ?? {}).filter(([label]) => labels.includes(label)));
+	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !bound[l]), [...(opts.reserved ?? []), ...Object.values(bound)]);
 	const focusable = opts.focusable ?? !opts.plain;
 	const items = labels.map((label) => {
 		const at = auto.get(label), key = opts.noKeys ? undefined : opts.keys?.[label] ?? (at === undefined ? undefined : label[at]?.toLowerCase());
@@ -118,7 +120,7 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 	items.forEach((item, i) => {
 		if (item.disabled) return;
 		const r = row.places[i]; sheet.place(item.id, start + r.y, r.x, r.w, r.h, () => act(item.label));
-		Object.assign(sheet.rects.at(-1)!, { key: item.key, mouseOnly: !focusable, row: `${opts.id ?? "a"}:${labels[0]}` });
+		Object.assign(sheet.rects.at(-1)!, { key: item.key, label: item.label, mouseOnly: !focusable, row: `${opts.id ?? "a"}:${labels[0]}` });
 	});
 }
 export type ChoiceCard = { id: string; label: string; description?: string; selected?: boolean; focused?: boolean; key?: string; act?: () => void };
@@ -130,13 +132,13 @@ export function choiceCards(c: Ctx, sheet: Sheet, choices: ChoiceCard[], columns
 		const boxes = row.map((choice, j) => {
 			const lines = filledChip(c.p, { ...choice, prefixKey: choice.key, selected: !!choice.selected, focused: choice.focused ?? isOn(c, choice.id) }, ws[j], 2);
 			sheet.place(choice.id, y, xs[j], W(lines[0]), lines.length, choice.act);
-			Object.assign(sheet.rects.at(-1)!, { key: choice.key, row: `choices:${row[0].id}` });
+			Object.assign(sheet.rects.at(-1)!, { key: choice.key, ...(choice.key ? { label: choice.label } : {}), row: `choices:${row[0].id}` });
 			return [...lines, ...(choice.description ? wrap(c.p.fg("controlDescription", safeText(choice.description)), ws[j] - 2).map((line) => `  ${line}`) : [])];
 		});
 		sheet.add(Array.from({ length: Math.max(...boxes.map((box) => box.length)) }, (_, r) => ` ${boxes.map((box, j) => fitTo(box[r] ?? "", ws[j])).join(" ")}`));
 	}
 }
-export const back = (c: Ctx, sheet: Sheet, nav: Nav, labels: string[], act: (label: string) => void, reserved: string[] = []) => chips(c, sheet, [...labels, "Back"], (l) => l === "Back" ? nav.back() : act(l), { keys: { Back: c.ctx.isIdle() ? "esc" : "b" }, reserved, plain: true, focusable: true });
+export const back = (c: Ctx, sheet: Sheet, nav: Nav, labels: string[], act: (label: string) => void, reserved: string[] = []) => chips(c, sheet, [...labels, "Back"], (l) => l === "Back" ? nav.back() : act(l), { keys: { Back: "b" }, reserved, plain: true, focusable: true });
 /** N widths, one apart, filling TOTAL columns exactly (so a row of boxes ends on the page's right edge). */
 export const widths = (total: number, n: number) => Array.from({ length: n }, (_, i) => Math.floor((total - n + 1) / n) + (i < (total - n + 1) % n ? 1 : 0));
 export const lefts = (ws: number[]) => ws.map((_, j) => 1 + ws.slice(0, j).reduce((a, b) => a + b + 1, 0));

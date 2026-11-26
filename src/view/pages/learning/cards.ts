@@ -143,7 +143,7 @@ export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[]
 		gap(); text(sheet, check.text, (line) => p.bold(line)); sheet.add([""]);
 		const answers = new Sheet(), pending = c.s.lessonSubmission?.question === check.id ? c.s.lessonSubmission : undefined;
 		if (attempt) sheet.add([` ${p.bold(p.fg(attempt.correct ? "success" : "warning", attempt.correct ? "Right." : "Not quite. The right answer is ticked."))}`, ""]);
-		else sheet.add([...wrap(p.fg("dim", pending ? "Saving your answer…" : "→ / Tab focus answers · ↑↓ move · Enter or click to answer · one attempt"), iw).map((line) => ` ${line}`), ""]);
+		else sheet.add([...wrap(p.fg("dim", pending ? "Saving your answer…" : "Choose one answer. You have one attempt."), iw).map((line) => ` ${line}`), ""]);
 		// The modal's own choice controls, embedded in the card instead of a modal frame.
 		choiceCards(c, answers, check.options.map((option) => ({
 			id: `qopt:${option.id}`, label: `${attempt && option.id === attempt.choice && option.id !== check.correct ? "✗ Your answer: " : ""}${option.text}`,

@@ -23,13 +23,13 @@ export function taskActivityStrip(c: Ctx, nav: Nav, sheet: Sheet, task: Task) {
 	const details = () => nav.modal({ kind: "choice", title: `Activity · Task ${task.id}`, reading: true,
 		toolError: failed ? a.label : undefined,
 		text: [line, ...a.steps.map((step) => `${step.state === "error" ? "!" : step.state === "running" ? "⠸" : step.state === "cancelled" ? "○" : "✓"} ${step.text}`),
-			...(failed ? ["", saved, a.interrupted ? "Why it stopped:" : "What the model was told:", a.error!, "", "Close dismisses this warning. Esc keeps it."] : a.steps.length ? [] : [detail])].join("\n"),
+			...(failed ? ["", saved, a.interrupted ? "Why it stopped:" : "What the model was told:", a.error!] : a.steps.length ? [] : [detail])].join("\n"),
 		disabled: canRetry ? [] : ["Try again"], options: [...(failed ? [["Try again", retry] as [string, () => void]] : []), ["Close", a.dismiss]] });
 	sheet.activityMinRows = 3;
 	sheet.activity = (width) => {
 		const more = `${p.fg("key", "d")} Details`, tail = failed ? `  ${p.fg(canRetry ? "key" : "dim", "t Try again")}` : "";
-		sheet.activityRects = [{ id: "activity:details", x: 0, y: 0, w: width, h: 1, region: "page", key: "d", act: details },
-			...(canRetry ? [{ id: "activity:retry", x: Math.max(0, width - W(tail)), y: 2, w: W(tail), h: 1, region: "page" as const, key: "t", act: retry }] : [])];
+		sheet.activityRects = [{ id: "activity:details", x: 0, y: 0, w: width, h: 1, region: "page", key: "d", label: "Details", act: details },
+			...(canRetry ? [{ id: "activity:retry", x: Math.max(0, width - W(tail)), y: 2, w: W(tail), h: 1, region: "page" as const, key: "t", label: "Try again", act: retry }] : [])];
 		return [fitTo(p.fg("pageBorder", "── Activity " + "─".repeat(Math.max(2, width - W(more) - 13)) + " ") + more, width),
 			fitTo(p.fg(failed ? "error" : running ? "workTeal" : drafted ? "success" : "dim", safeText(line)), width),
 			fitTo(fitTo(p.fg("muted", truncateToWidth(safeText(detail).replace(/\s+/g, " "), Math.max(0, width - W(tail)), "…")), Math.max(0, width - W(tail))) + tail, width)];

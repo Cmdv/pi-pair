@@ -1,5 +1,6 @@
 /** One local draft; only Start work saves and activates it. */
 import { randomUUID } from "node:crypto";
+import { userMessage } from "../../../core/messages.ts";
 import { Key, matchesKey, type Editor } from "@earendil-works/pi-tui";
 import type { Profile } from "../../../core/work/profile.ts";
 import type { MemorySnapshot } from "../../../core/memory/memory.ts";
@@ -121,7 +122,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 			validate(); if (m.editing) return commit();
 			if (m.mode === "none") return setupStep(s, m, "goal");
 			continueStart();
-		}], [m.editing ? "Back to name and intent" : "Back to name and Plan", () => setupStep(s, m, "details")], cancel);
+		}], [m.editing ? "Back to name and goal" : "Back to name and Plan", () => setupStep(s, m, "details")], cancel);
 	}
 	if (m.focusAction) { m.focusAction = false; s.modalSel = Math.max(0, m.controls.findIndex((control) => /^(Continue|Start work|Save Work options|Keep memory off)/.test(control.label))); return setupCard(c, width, nav); }
 	const title = m.editing ? "Work options" : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : m.step === "memory" ? "Learning memory" : "Start"}`}`;
@@ -130,7 +131,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 }
 export function chooseSetup(s: State, i: number) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.modalSel = i;
-	const fail = (error: unknown) => { m.error = error instanceof Error ? error.message : String(error); s.modalSel = 0; s.scroll.modal = 0; delete s.scroll.modalChoice; };
+	const fail = (error: unknown) => { m.error = userMessage(error); s.modalSel = 0; s.scroll.modal = 0; delete s.scroll.modalChoice; };
 	try { m.error = ""; const result = m.controls[i]?.act(); if (result instanceof Promise) return result.catch(fail); } catch (error) { fail(error); }
 }
 export function setupKey(s: State, data: string) {

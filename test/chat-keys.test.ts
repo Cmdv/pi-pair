@@ -51,7 +51,7 @@ test("Work chat navigates messages and scrolls long replies without selecting fo
 		h.draw();
 	} finally { DatabaseSync.prototype.prepare = prepare; }
 	assert.equal(queries.filter((sql) => sql.startsWith("SELECT p.id, p.revision")).length, 1, "prompt measurement and overlay share one catalog read per native frame");
-	assert.equal(queries.filter((sql) => sql.includes("FROM read_cards")).length, 1, "card markers are read once per native frame");
+	assert.equal(queries.filter((sql) => sql.includes("FROM read_cards") && !sql.includes("LIMIT 0")).length, 1, "card markers are read once per native frame; schema probes are not data reads");
 	const record = h.record(), root = Object.values(record.contexts).find((context) => context.binding.kind === "work")!;
 	const first = h.work();
 	store.painting(() => {

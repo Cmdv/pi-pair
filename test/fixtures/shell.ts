@@ -28,7 +28,7 @@ export const KEY = { up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 
-export async function harness(t: TestContext, { editor = false, bufferState = true, separateHome = false, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { askEdits: "never", askTools: "never", showDiffs: false } as UnifiedPermissionConfig } = {}) {
+export async function harness(t: TestContext, { editor = false, editorName = "fixture", bufferState = true, separateHome = false, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { askEdits: "never", askTools: "never", showDiffs: false } as UnifiedPermissionConfig } = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "pair-shell-"));
 	const home = separateHome ? mkdtempSync(join(tmpdir(), "pair-home-")) : cwd;
 	const env = ["PI_PAIR_BRIDGE_ENDPOINT", "PI_PAIR_BRIDGE_TOKEN", "PI_PAIR_EDITOR", "PI_CODING_AGENT_DIR"];
@@ -63,7 +63,7 @@ export async function harness(t: TestContext, { editor = false, bufferState = tr
 	const ok = { ok: true };
 	let ready = () => {};
 	const editorReady = editor ? new Promise<void>((resolve) => { ready = resolve; }) : Promise.resolve();
-	const bridge = editor ? await listenBridge({ root: cwd, editor: "fixture", onConnect: () => { state.connections++; }, onDisconnect: () => { state.disconnects++; }, onHandshake: () => ready(), methods: {
+	const bridge = editor ? await listenBridge({ root: cwd, editor: editorName, onConnect: () => { state.connections++; }, onDisconnect: () => { state.disconnects++; }, onHandshake: () => ready(), methods: {
 		...(bufferState ? { buffer_state: async (args: any) => { await state.bridgeGate("buffer_state", args); return { ok: true, buffers: args.paths.map((path: string) => ({ path, open: true, modified: state.dirty })) }; } } : {}),
 		pair_focus: async (args: any) => { state.focus.push(args.navigation); return ok; },
 		show: async (args: any) => { state.views.push(["show", args]); return ok; },

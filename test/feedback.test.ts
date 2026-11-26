@@ -12,17 +12,17 @@ import { compareTracked, record, type Seen } from "../src/core/work/tracked.ts";
 
 test("editor check availability distinguishes configuration, connection and capability, then re-enables", async () => {
 	const editor = new Editor();
-	assert.match(editor.unavailable("buffer_state")!, /Connect an editor.*confirm unsaved files/);
-	assert.match(editor.unavailable("open_location")!, /Connect an editor to open files/);
-	await assert.rejects(editor.require("buffer_state"), /Connect an editor/);
-	editor.expected = true; assert.match(editor.unavailable("buffer_state")!, /Reconnect the editor/);
-	editor.capabilities.add("open_location"); assert.match(editor.unavailable("buffer_state")!, /Update the editor integration/);
+	assert.match(editor.unavailable("buffer_state")!, /Connect your editor.*confirm unsaved files/);
+	assert.match(editor.unavailable("open_location")!, /Connect your editor to open files/);
+	await assert.rejects(editor.require("buffer_state"), /Connect your editor/);
+	editor.expected = true; assert.match(editor.unavailable("buffer_state")!, /Reconnect to confirm unsaved files/);
+	editor.capabilities.add("open_location"); assert.match(editor.unavailable("buffer_state")!, /Update the Pair integration/);
 	editor.capabilities.add("buffer_state");
 	const signal = new AbortController(), connected = { capabilities: editor.capabilities, send: async () => ({ ok: true }), signal: signal.signal };
 	editor.connection = Promise.resolve(connected);
 	assert.equal(editor.unavailable("buffer_state"), undefined); assert.equal(await editor.require("buffer_state"), connected);
 	signal.abort(); await assert.rejects(editor.require("buffer_state"), /connection changed/);
-	editor.reset(); assert.match(editor.unavailable("buffer_state")!, /Reconnect the editor/);
+	editor.reset(); assert.match(editor.unavailable("buffer_state")!, /Reconnect to confirm unsaved files/);
 });
 
 /** Files in memory plus the editor's unsaved set; the call log shows whether anything was read. */

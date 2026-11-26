@@ -165,13 +165,13 @@ test("review inventory preserves separate versions and previews large reviews on
 	assert.throws(() => checkReview({ ...complete, files: complete.files.map((file) => ({ path: file.path, unavailable: "Missing" })) }), /review/i);
 	const omitted = reviewDiff(root, 2, null, false, [{ ...evidence[0], after: "x".repeat(256 * 1024 + 1) }]);
 	assert.ok(omitted.files[0].unavailable); assert.equal(omitted.files[0].after, undefined);
-	assert.throws(() => reviewDiff(root, 2, null, false, [{ ...evidence[0], target: join(root, "..", "outside") }]), /external/);
+	assert.throws(() => reviewDiff(root, 2, null, false, [{ ...evidence[0], target: join(root, "..", "outside") }]), /outside the project.*Open its project/);
 	// The report names files project-relative; the tool may have used another spelling of the same file.
 	const named = openSlice(root, ["./b.txt"]);
 	recordWrite(named, join(root, "b.txt"), "b\n");
 	assert.equal(reviewDiff(root, 3, null, false, reviewChanges([{ request: 3, slice: named }]), new Map([["b.txt", "Adds b."]])).files[0].why, "Adds b.");
 	const many = Array.from({ length: 70 }, (_, i) => ({ ...evidence[0], target: join(root, `file-${i}.ts`), before: "a".repeat(32 * 1024), after: "b".repeat(32 * 1024) }));
-	assert.throws(() => reviewDiff(root, 3, null, false, many), /64 records/);
+	assert.throws(() => reviewDiff(root, 3, null, false, many), /at most 64 files.*try again/);
 	const files = reviewFiles(root, many); assert.equal(files.length, 70); assert.ok(files.every((file) => !file.unavailable));
 	const large = Array.from({ length: 40 }, (_, i) => ({ path: `large-${i}.ts`, before: "a".repeat(256 * 1024), after: "b".repeat(256 * 1024) }));
 	const bounded = boundedReviewFiles(large); assert.equal(bounded.length, large.length); assert.ok(bounded.some((file) => file.unavailable));

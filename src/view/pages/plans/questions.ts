@@ -28,7 +28,8 @@ export function planQuestionBlock(c: Ctx, nav: Nav, sheet: Sheet, task: Task): v
 	const label = expanded ? `▾ Questions · ${answered} of ${task.questions.length} answered` : `▸ Questions · ${answered} answered · all submitted`;
 	const hint = forced ? answered < task.questions.length && !ask.reviewOnly ? "Answer questions" : "Review answers" : `${expanded ? "Hide" : "Show"} answers`;
 	const toggle = () => { if (!forced) state.expanded = !state.expanded; c.s.sel[c.s.place] = forced ? `${PREFIX}opt:${state.index}` : "plan-questions"; c.s.reveal = true; };
-	sheet.add(wrap(` ${isOn(c, "plan-questions") ? c.p.fg("controlFocus", "▏") : ""}${c.p.bold(c.p.fg("pageHeading", label))}  ${c.p.fg("key", `? ${hint}`)}`, c.w), "plan-questions", toggle);
+	sheet.add(wrap(` ${isOn(c, "plan-questions") ? c.p.fg("controlFocus", "▏") : ""}${c.p.bold(c.p.fg("pageHeading", label))}  ${c.p.fg("key", "?")} ${c.p.fg("muted", hint)}`, c.w), "plan-questions", toggle);
+	Object.assign(sheet.rects.at(-1)!, { key: "?", label: "Questions" });
 	if (!expanded) { sheet.add([""]); return; }
 	const pane = questionPane({ ...c, s: local }, ask, c.w, navigation), offset = sheet.lines.length;
 	sheet.add(pane.lines);

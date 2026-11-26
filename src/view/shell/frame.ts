@@ -22,6 +22,8 @@ import { activeProject, displayTitle, loadPlan, painting, snapshot } from "../..
 import { paletteFor } from "../theme/palette.ts";
 import { pageColour } from "../theme/pages.ts";
 import { openGroup, openWorkCard } from "../pages/work/cards.ts";
+import { actionKeys, modalKeys, type KeyRow } from "./keys.ts";
+import { userMessage } from "../../core/messages.ts";
 
 export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const { place } = c.s;
@@ -54,7 +56,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	const { s, t, shell, ctx, w } = c, showBreadcrumb = s.place !== "home", workspace = ["plan", "task", "work", "learn", "tasks"].includes(s.place), headerH = showBreadcrumb ? 3 : 2;
 	const footerH = s.place === "talk" && s.nativeChat && !s.modal && !filterOf(s).typing ? 0 : 1, pageH = h - headerH - footerH;
-	const dropdown = s.modal?.kind === "choice" && s.modal.anchor ? s.modal : undefined;
+	const dropdown = s.modal?.kind === "choice" && s.modal.anchor && !s.modal.help ? s.modal : undefined;
 	if (dropdown) s.reveal = true; // Keep its field visible when a narrow resize wraps the filter row.
 	const p = painter(t, !s.modal || !!dropdown, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 3)), h: Math.max(1, pageH) }, rects: Rect[] = [];
 	let returnRect: Rect | undefined;
@@ -62,7 +64,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	if (listy(pc)) s.chatFocus = undefined;
 	let sheet: Sheet;
 	// Build the actual visible lanes before acknowledging a reply: lists and folded rails do not show it.
-	try { const before = s.sel[s.place]; sheet = page(pc, nav); if (before === undefined && s.sel[s.place] !== undefined) sheet = page(pc, nav); } catch (error) { sheet = new Sheet(); sheet.add([` ${p.fg("error", safeText((error as Error).message))}`, "", ` ${p.fg("dim", "h Home · Esc back")}`]); }
+	try { const before = s.sel[s.place]; sheet = page(pc, nav); if (before === undefined && s.sel[s.place] !== undefined) sheet = page(pc, nav); } catch (error) { sheet = new Sheet(); sheet.add([` ${p.fg("error", safeText(userMessage(error)))}`, "", ` ${p.fg("dim", "Return Home and open the item again.")}`]); }
 	const home = homeOf(atPage(pc));
 	const showingChat = !!(sheet.chat || sheet.side?.chat);
 	if (!s.modal && !s.previewProject && !c.permissions.count && showingChat) {
@@ -104,17 +106,17 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const logo = `  ${p.grad(LOGO[1], "accent", "success")}`, available = w - 4;
 	const pending = question ?? [...s.replyHomes].reverse().find(([key]) => s.unread.has(key))?.[1];
 	const cueRoom = w - W(logo) - W(tools) - 8;
-	const cue = pending && !s.modal && cueRoom >= W("↩ Reply in …") ? `↩ Reply in ${truncateToWidth(safeText(pending.label), cueRoom - W("↩ Reply in "), "…")}` : "";
-	if (cue && !s.modal) {
-		returnRect = { id: "return:reply", x: w - 4 - W(tools) - W(cue), y: 1, w: W(cue), h: 1, region: "place", key: "r", act: () => nav.returnReply(pending) };
+	const cue = pending && (!s.modal || s.modal.kind === "keys") && cueRoom >= W("↩ Reply in …") ? `↩ Reply in ${truncateToWidth(safeText(pending.label), cueRoom - W("↩ Reply in "), "…")}` : "";
+	if (cue) {
+		returnRect = { id: "return:reply", x: w - 4 - W(tools) - W(cue), y: 1, w: W(cue), h: 1, region: "place", key: "r", label: "Reply", act: () => nav.returnReply(pending) };
 		rects.push(returnRect);
 	}
 	const contextW = Math.max(1, available);
 	// The last part is where you are, so it stands out.
 	const context = p.bold(p.fg("pageHeading", s.note ?? itemTitle(pc)));
-	const details = s.place === "talk" ? `${s.piDetails ? "Hide" : "Show"} details (s)` : "";
-	if (details) rects.push({ id: "pi-details", x: w - W(details) - 2, y: 2, w: W(details), h: 1, region: "place", key: "s", act: () => nav.toggle("pi-details") });
-	const third = details ? spread(`  ${p.bold(p.fg("pageHeading", "Pi chat"))} · Esc back · Ctrl+Alt+/ Pi`, `${p.fg("key", details)}  `, w) : `  ${fitTo(context, contextW)}  `;
+	const detailsLabel = s.piDetails ? "Stop showing details" : "Show details", details = s.place === "talk" ? hot(pc, detailsLabel, 0) : "";
+	if (details) rects.push({ id: "pi-details", x: w - W(details) - 2, y: 2, w: W(details), h: 1, region: "place", key: "s", label: detailsLabel, act: () => nav.toggle("pi-details") });
+	const third = details ? spread(`  ${p.bold(p.fg("pageHeading", "Pi chat"))}`, `${details}  `, w) : `  ${fitTo(context, contextW)}  `;
 	const head = [p.band(spread(`  ${p.grad(LOGO[0], "accent", "success")}`, `${tabs}  `, w), w, "customMessageBg", "selectedBg"),
 		p.band(spread(logo, `${cue ? `${p.notice(cue, true)}  ` : ""}${tools}  `, w), w, "customMessageBg", "selectedBg")];
 	// Work's card panel beside its conversation takes the arrows while the user is in it.
@@ -267,21 +269,17 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	navRects.push(...activityRects, ...aboveFooterRects, ...fixedRects); rects.push(...activityRects, ...aboveFooterRects, ...fixedRects);
 	let out = [...head, ...(showBreadcrumb ? [fitTo(third, w)] : []), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => p.band(` ${fitTo(line, fixedW)} `, w, "customMessageBg", "selectedBg"))];
 	if (native && s.place === "talk") out = height(native.slice(0, h - footerH), h - footerH);
-	const filter = filterOf(s), keys: [string, string][] = s.modal?.kind === "review" ? [["↑↓", "file / scroll"], ["[ ]", "comparison"], ["enter", "open diff"], ["m", "Mark reviewed"], ...(s.modal.handbacks ? [["←→", "older / newer"], ["h", "handbacks"]] as [string, string][] : []), ["tab", "details"], ["esc", "back"]] : s.modal?.kind === "options" ? [["↑↓", "row"], ["tab", "next control"], ["enter / space", "open or choose"], ["1–4", "section"], ["esc", "close"]] : s.modal?.kind === "work-setup" ? [["↑↓", "row / text edge"], ["←→", "choice / edit"], ["⇥", "next control"], ["⇧⏎", "new line"], ["⏎", "select"], ["esc", "cancel setup"]] : s.modal?.kind === "form" ? [["↑↓", "move at text edges"], ["⇥", "next field"], ["⏎", "next, or create"], ["⇧⏎", "new line"], ["esc", "cancel"]]
-		: s.modal?.kind === "plan-brief" ? [["←→", "Brief / Research"], ["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["⏎ / esc", "close"]] : dropdown ? [["↑↓", "option"], ["⏎ / space", "select"], ["tab", "next field"], ["esc", "cancel"]] : isListModal(s.modal) ? [["↑↓", "row"], ["PgUp / PgDn", "page"], ["f", "filter"], ["esc", "clear/close"]] : s.modal?.kind === "choice" && s.modal.reading ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["←→", "action"], ["⏎", "select"], ["esc", "close"]] : s.modal ? [["↑↓", "row"], ["←→", "choice"], ["PgUp / PgDn", "page"], ["⏎", "select"], ["esc", "close"]]
-		: filter.typing ? [["type", "to filter"], ["⏎", "keep it"], ["esc", "clear"]] : s.place === "talk" && s.nativeChat ? [["↑↓", "scroll"], ["PgUp / PgDn", "page"], ["s", s.piDetails ? "Hide details" : "Show details"], ["wheel", "native scroll"], ["esc", "back"]] : chatPage(pc) || s.chatFocus ? [["↑↓", "message"], ["PgUp / PgDn", "page"], ["wheel", "scroll chat"], ...(s.chatFocus === "side" ? [["←", "back to controls"] as [string, string]] : []), ["click", "open/expand"], ["esc", "back"], ["?", "waiting questions"]] : [["←↑↓→", "move"], ["⏎", "open"], ["⇥", "expand"], ["esc", "back"], ...(listy(pc) ? [["f", "filter"] as [string, string]] : []), ["?", "waiting questions"]];
-	if (!s.modal && !filter.typing && listy(pc) && navRects.some((r) => r.row)) keys.splice(0, 3, ["↑↓", "row"], ["←→", "choice"], ["⏎", "select / open"]);
-	if (!s.modal && !filter.typing && !s.chatFocus && navRects.some((r) => r.id === s.sel[s.place] && r.reading)) keys.splice(0, 3, ["↑↓", "scroll description"], ["←→", "move"], ["⇥", "next control"]);
-	const activityError = !s.modal && navRects.some((rect) => rect.id === "activity:error");
-	if (activityError) keys.push(["d", "error details"]);
-	if (cue && !s.modal) keys.push(["r", "Reply"]);
-	if (!s.modal && s.place === "task") {
-		if (navRects.some((r) => r.id === "activity:details")) keys.push(["d", "Details"]);
-		if (navRects.some((r) => r.id === "activity:retry")) keys.push(["t", "Try again"]);
-		if (navRects.some((r) => r.id === "task-brief:View brief")) keys.push(["v", "View brief"]);
-		keys.push(["a", "Accept or explain why unavailable"]);
-	}
-	if (s.modal?.kind !== "keys") s.legend = keys;
+	const changesFocused = s.place === "work" && s.inPanel && !s.chatFocus && /^(change|cgroup):/.test(s.sel.work ?? "") && !!s.changes?.model;
+	const filter = filterOf(s), keys: KeyRow[] = s.modal && s.modal.kind !== "keys" ? modalKeys(s.modal) : filter.typing
+		? [["type", "Filter"], ["enter", "Keep filter"], ["esc", "Clear filter"]]
+		: [...actionKeys([...navRects, ...rects.filter((rect) => rect.region === "place")]),
+			...(s.place === "home" && navRects.some((rect) => rect.id === s.sel.home && rect.tree) ? [["m", "Manage selected item"]] as KeyRow[] : []),
+			...((s.place === "task" || s.place === "plan") && s.task && !navRects.some((rect) => rect.key === "a") ? [["a", "Accept: show what is needed"]] as KeyRow[] : []),
+			["↑↓ / ←→", s.chatFocus ? "Read messages or move between panels" : "Move between controls"], ["enter / tab", "Choose or open"], ["PgUp / PgDn", "Scroll"],
+			...(changesFocused && !s.changes!.model.reader ? [["/", "Filter comparisons"], ["u", "Unreviewed only"], ["j", "Jump to unreviewed"], ["[", "Previous comparison"]] as KeyRow[] : navRects.some((rect) => rect.id === "fold:cards") ? [["[", "Fold or open task/card list"]] as KeyRow[] : []),
+			...(navRects.some((rect) => rect.id === "fold:talk") ? [["]", "Fold or open chat/Changes"]] as KeyRow[] : [])];
+	if (!s.modal) s.legend = keys;
+	else if (s.modal.kind === "keys") s.modal.here = keys;
 	if (s.modal) {
 		// A dropdown floats over its owning form, retaining that form's draft and cursor.
 		if (dropdown?.returnOptions || dropdown?.returnSetup) {

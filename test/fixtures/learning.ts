@@ -15,6 +15,7 @@ import { defaultProfile, type Profile } from "../../src/core/work/profile.ts";
 import * as store from "../../src/app/workspace.ts";
 import { scope } from "../workspace-fixtures.ts";
 import { call, harness, KEY, until } from "./shell.ts";
+import { actionLabel } from "../../src/view/components/action-labels.ts";
 export { call, KEY, until };
 export type Harness = Awaited<ReturnType<typeof harness>>;
 export const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; };
@@ -55,10 +56,10 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 		const historyId = randomUUID(); await save((w) => appendHistory(w, { id: historyId, task, time: 1, channel: "learn", kind: "message", who: "You", text }) as store.WorkView); return historyId;
 	};
 	// Learning opens the path's current step on a card; > moves through its cards to the one that needs the user.
-	const go = (...labels: string[]) => { for (const label of labels) if (h.text().includes(label)) h.click(label, true); h.draw(); };
+	const go = (...labels: string[]) => { for (const original of labels) { const label = actionLabel(original); if (h.text().includes(label)) h.click(label, true); } h.draw(); };
 	const to = (here: (text: string) => boolean) => { for (let i = 0; i < 8 && !here(h.text()) && /> Next card/.test(h.text()); i++) h.key(">"); h.draw(); };
 	// A finished step has no Next step: Esc returns to the steps, where Open step opens the current one.
-	const answer = () => { if (!/Next step|Open step|Choose answer/.test(h.text())) h.key(KEY.esc); go("Next step", "Open step"); to((text) => /Choose answer/.test(text)); };
+	const answer = () => { if (!/Next step|Show step|Choose answer/.test(h.text())) h.key(KEY.esc); go("Next step", "Open step"); to((text) => /Choose answer/.test(text)); };
 	const code = () => { go("Open step"); to((text) => /Write and save the code|Not yet\. Change|Check passed|Checking your saved/.test(text)); };
 	return { ...env, h, id, task, profile, work, record, path, step, save, reason, answer, code, go };
 }

@@ -28,7 +28,7 @@ async function seed(h: Harness, unfinished = false) {
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
-	if (unfinished) { h.click("Open step", true); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
+	if (unfinished) { h.click("Show step", true); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
 }
 
 test("Start work creates a Work draft with independent Model driving and optional checked learning", async (t) => {
@@ -99,11 +99,11 @@ test("all help, pause, approach and test rows remain visible and TDD never overw
 
 test("editing intent/goals uses a cancellable Work-only draft and preserves learning data", async (t) => {
 	const h = await harness(t); await seed(h); const old = structuredClone(h.record());
-	await current(h); await h.pick("Edit intent and goals"); reveal(h, "Back to name and intent"); h.click("Describe what you want"); h.key("Discard this objective"); h.key(KEY.esc);
+	await current(h); await h.pick("Edit goals"); reveal(h, "Back to name and goal"); h.click("Describe what you want"); h.key("Discard this objective"); h.key(KEY.esc);
 	assert.deepEqual(h.record(), old); assert.equal(h.state.contracts.length, 0);
-	await current(h); await h.pick("Edit intent and goals"); reveal(h, "Add goal");
+	await current(h); await h.pick("Edit goals"); reveal(h, "Add goal");
 	h.key("Justify a counterexample from the saved case"); // The inserted objective replaces the focused Add control.
-	reveal(h, "Back to name and intent"); h.click("Describe what you want"); h.key("Explore the existing example"); h.click("Continue to profile"); await pick(h, "Save Work options");
+	reveal(h, "Back to name and goal"); h.click("Describe what you want"); h.key("Explore the existing example"); h.click("Continue to profile"); await pick(h, "Save Work options");
 	const saved = h.record(); assert.equal(saved.intent, "Explore the existing example"); assert.ok(saved.learningGoals.some((goal) => goal.text === "Justify a counterexample from the saved case" && goal.origin === "explicit"));
 	assert.deepEqual(saved.evidence, old.evidence); assert.deepEqual(saved.contexts, old.contexts); assert.deepEqual(saved.cards, old.cards); assert.deepEqual(saved.history, old.history); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

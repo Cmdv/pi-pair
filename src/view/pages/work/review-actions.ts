@@ -1,5 +1,6 @@
 /** Work handback/review lifetime. Live getters keep post-await and modal guards tied to the current view. */
 import { historyFor } from "../../../core/work/history.ts";
+import { userMessage } from "../../../core/messages.ts";
 import { reviewGroups, reviewInventory, type ReviewGroup } from "../../../app/reviews.ts";
 import { painting } from "../../../app/workspace/queries.ts";
 import { reviewNavigator, type Review } from "../../components/review/navigator.ts";
@@ -49,7 +50,7 @@ export function createReviewActions(host: PageActionHost) {
 	function review(id?: string, passive = false) {
 		const view = display(), task = view.shell.selectedTask(host.ctx.cwd), groups = reviews();
 		const group = id ? groups.find((item) => item.id === id) : groups.at(-1);
-		if (!group) return askModal({ kind: "choice", title: "Review changes", text: "No recorded changes are available for this Work context.", options: [["Back", () => {}]] });
+		if (!group) return askModal({ kind: "choice", title: "Review changes", text: "No recorded changes are available for this task yet.", options: [["Back", () => {}]] });
 		const { files, notice, approved, missing } = reviewInventory(root(), group);
 		const inline = host.state.place === "work" && workDetail(c()) && view.shell.settings(host.ctx.cwd).driver === "model";
 		closeChanges();
@@ -70,7 +71,7 @@ export function createReviewActions(host: PageActionHost) {
 				? host.state.changes?.model === modal && host.state.place === "work" && workDetail(c()) && !host.state.workCards && workPanel(c())
 					&& display().shell.settings(host.ctx.cwd).driver === "model"
 				: host.state.modal === modal)),
-			warn: (message) => { if (host.ctx === context && shell.active && shell.generation === generation) context.ui.notify(safeText(message), "warning"); },
+			warn: (message) => { if (host.ctx === context && shell.active && shell.generation === generation) context.ui.notify(safeText(userMessage(message)), "warning"); },
 		});
 		if (inline) {
 			host.state.changes = { group: group.id, model: modal, passive, revision: group.batch?.revision }; host.state.changesSelected = group.id;

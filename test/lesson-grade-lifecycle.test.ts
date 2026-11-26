@@ -28,7 +28,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	}
 	h.key(KEY.right); assert.doesNotMatch(h.text(), /KEY_|recommended|Other…|Submit answer|1\. /); const screen = h.text(); assert.ok(screen.indexOf(check.options[0].text) < screen.indexOf(check.options[1].text));
 	h.key(KEY.down); assert.equal(e.step().check!.attempt, undefined, "moving focus is not answering"); h.key(KEY.esc);
-	assert.deepEqual(e.step().check, check); assert.match(h.text(), /Path\s+0 of 2 done/, "Escape leaves the step without an attempt");
+	assert.deepEqual(e.step().check, check); assert.match(h.text(), /Steps\s+0 of 2 done/, "Escape leaves the step without an attempt");
 	e.answer(); assert.match(h.text(), /Choose answer/); assert.doesNotMatch(h.text(), /KEY_/);
 	// Enter on an answer saves it and asks for the next step's cards at once.
 	let release!: () => void; const writing = new Promise<void>((resolve) => { release = resolve; });
@@ -41,7 +41,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 		await until(() => h.session.isStreaming, "next-step teaching has started");
 		const requests = h.state.contracts.length;
 		h.key("n"); assert.match(h.text(), /Step 2/, "the onward action works even while the next cards are being written");
-		h.key("b"); assert.match(h.text(), /Path\s+1 of 2 done/);
+		h.key("b"); assert.match(h.text(), /Steps\s+1 of 2 done/);
 		h.click("Predict assignment"); h.key(KEY.enter); h.key(">");
 		assert.match(h.text(), /KEY_RIGHT/); assert.equal(h.state.contracts.length, requests, "browsing never duplicates teaching or cancels it");
 	} finally { release(); }
@@ -61,7 +61,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	h.key(KEY.enter); await until(() => e.path()!.position === 2); await h.turn();
 	assert.match(h.text(), /Back to steps/); assert.match(h.text(), /Next step/, "the final step retains the unavailable onward control");
 	await h.pick("Cancel"); // Path completion offers Plan closure separately; declining never marks the task done.
-	h.click("Back to steps", true); assert.match(h.text(), /Path\s+2 of 2 done/);
+	h.click("Back to steps", true); assert.match(h.text(), /Steps\s+2 of 2 done/);
 	assert.equal(h.state.contracts.length, requests, "following saved cards and finishing the path never requests them again");
 	assert.deepEqual(e.path()!.steps[0].check, saved); assert.deepEqual(h.errors, []);
 });
@@ -99,17 +99,17 @@ test("checked-origin steps cannot become reading-only completion after a profile
 });
 test("a step opens on the card that needs you; < > and the card list's arrows move between its cards", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e);
-	h.click("Open step", true); assert.match(h.text(), /Assignment changes the left-hand binding/, "an unread note comes first");
+	h.click("Show step", true); assert.match(h.text(), /Assignment changes the left-hand binding/, "an unread note comes first");
 	h.key(">"); assert.match(h.text(), /Choose answer/);
 	h.key(">"); assert.match(h.text(), /Choose answer/);
 	h.key("<"); assert.match(h.text(), /Assignment changes the left-hand binding/);
 	h.key(KEY.down); assert.match(h.text(), /Choose answer/, "arrows in the card list open the card they reach");
-	h.key(KEY.esc); h.click("Open step", true); assert.match(h.text(), /Choose answer/, "the note was read, so the step reopens on its question");
+	h.key(KEY.esc); h.click("Show step", true); assert.match(h.text(), /Choose answer/, "the note was read, so the step reopens on its question");
 });
 test("Esc leaves a step for its steps", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e); await submit(e);
 	assert.match(h.text(), /Back to steps/);
-	h.key(KEY.esc); assert.match(h.text(), /Path\s+1 of 2 done/); assert.doesNotMatch(h.text(), /Previous step|Next card/);
+	h.key(KEY.esc); assert.match(h.text(), /Steps\s+1 of 2 done/); assert.doesNotMatch(h.text(), /Previous step|Next card/);
 	assert.doesNotMatch(h.text(), /[▾▸] Choose|▶ 1\./, "Steps already has a path, not a second outline hidden in Next");
 });
 test("[ and ] fold named rails without replacing the step or its task's Steps", async (t) => {
@@ -121,12 +121,12 @@ test("[ and ] fold named rails without replacing the step or its task's Steps", 
 	await h.say("A question about the whole path", [{ type: "text", text: "Path-wide reply." }]); const requests = h.state.contracts.length;
 	for (const width of [38, 64, 80, 130, 200]) {
 		const rows = h.draw(width).map(stripTerminalSequences), view = rows.join("\n");
-		assert.ok(rows.every((row) => visibleWidth(row) <= width)); assert.match(view, /Path\s+0 of 2 done/);
+		assert.ok(rows.every((row) => visibleWidth(row) <= width)); assert.match(view, /Steps\s+0 of 2 done/);
 		if (width >= 80) { assert.match(view, /Path-wide reply\./); assert.match(view, /Task chat/); }
 		else assert.match(view, /Chat/);
 	}
 	assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, requests);
-	h.click("Open step", true); h.key("i"); await h.say("Why does assignment rebind?", [{ type: "text", text: "Because names are bindings." }]);
+	h.click("Show step", true); h.key("i"); await h.say("Why does assignment rebind?", [{ type: "text", text: "Because names are bindings." }]);
 	assert.match(chatText(h), /Because names are bindings/);
 });
 test("a long card reopens where it was left, and at the top once Pair's width changed", async (t) => {

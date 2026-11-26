@@ -137,15 +137,14 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 	const { p, s, shell, ctx } = c, inner = { ...c, w: c.w - 4 }, card = new Sheet(), say = (text: string, tone: "text" | "muted" | "dim" = "muted") => card.add(wrap(p.fg(tone, safeText(text)), inner.w - 2).map((line) => ` ${line}`));
 	const draft = state.route?.status === "draft" ? state.route : undefined, busy = workBusy(c);
 	if (state.failure) {
-		card.add(wrap(p.fg("error", "Learning setup didn't finish. Your saved goal and setup chat are kept. Try again continues from them."), inner.w - 2));
-		chips(inner, card, ["Details"], () => { const detail = actualShell(shell).conversation.inspectFailure(state.failure!.id, state.failure!.scope, ctx.cwd); if (detail) nav.modal({ kind: "choice", title: "Learning setup · Details", text: detail.text, reading: true, options: [["Close", () => {}]] }); }, { keys: { Details: "d" } });
+		card.add(wrap(p.fg("error", "Learning setup didn't finish. Your saved goal and setup chat are kept. Choose Continue setup to continue from them."), inner.w - 2));
 		card.add([""]);
 	}
 	if (state.working) {
 		say(`${SPIN[s.frame % 10]} Working out your learning setup…`, "text");
 		const last = shell.page(ctx.cwd, "route").filter((item) => item.kind === "said" && item.who === "Model").at(-1);
 		if (last) say(last.text.split("\n").filter((line) => line.trim()).slice(-3).join(" "));
-		say("Answer its questions as they appear. Nothing changes until you accept the learning setup.", "dim");
+		say("Answer the questions as they appear, then review the proposal before choosing Accept setup.", "dim");
 	} else if (state.route?.status === "accepted") {
 		say(state.stale ? "The Plan changed since you accepted this learning setup. Use Edit learning to review your choices." : "Learning setup accepted. Choose a task to begin, or use Edit learning to change your choices.", "text");
 		for (const goal of state.route.goals) say(`· ${goal}`);
@@ -154,19 +153,19 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 		for (const item of state.route.tasks) say(`${item.taskId} · ${tasks.find((task) => task.id === item.taskId)?.name ?? "Removed task"} · ${item.focus === "learn" ? "Learn" : "Build"}`);
 	} else if (!draft) {
 		say(state.plan ? "Before the first task, work out what you want to learn across the whole plan." : "Turn your goal into a small task outline and choose what to learn or build.", "text");
-		say("Pair can ask questions to clarify your goal and reasoning, then proposes a small outline and which tasks use teaching/practice or are built for you. Nothing changes until you accept it.");
+		say("Pair can ask about your goal, then suggest tasks to learn or build. Review the proposal before choosing Accept setup.");
 		card.add([""]);
 	} else {
 		// Bullets hang so wrapped lines stay under their text, not under the bullet.
 		const bullets = (items: string[], indent: number, tone: "text" | "muted") => { for (const item of items) card.add(wrap(p.fg(tone, safeText(item)), Math.max(8, inner.w - indent - 3)).map((line, i) => `${" ".repeat(indent)}${i ? "  " : p.fg("muted", "· ")}${line}`)); };
 		const heading = (text: string) => card.add([` ${p.bold(p.fg("pageHeading", text))}`]);
-		say("Check it, switch any task between Learn and Build, then accept. Nothing starts until you open a task.");
+		say("Choose Learn or Build for each task, then choose Accept setup.");
 		if (state.plan && draft.planRevision !== state.plan.revision) say("The Plan changed since this learning setup was proposed. Ask again for a fresh one.", "text");
 		if (draft.basis) {
 			const lines = wrap(p.fg("muted", safeText(draft.basis)), inner.w - 3), shown = lines.slice(0, 4);
 			card.add([""]); heading("What Pair heard"); card.add(shown.map((line, i) => ` ${line}${i === 3 && lines.length > 4 ? p.fg("muted", "…") : ""}`));
 		}
-		if (draft.goals.length) { card.add([""]); heading("Your goals"); bullets(draft.goals.map(piece), 1, "text"); }
+		if (draft.goals.length) { card.add([""]); heading("Learning goals"); bullets(draft.goals.map(piece), 1, "text"); }
 		// Learn/Build sit in one column just after the longest task name, so each choice reads with its task.
 		const tasks = shell.load(ctx.cwd).tasks, title = (id: string) => `${id}  ${draft.tasks.find((task) => task.taskId === id)?.name ?? tasks.find((task) => task.id === id)?.name ?? "Removed task"}`, TOGGLE = 18;
 		const longest = Math.max(0, ...draft.tasks.map((item) => W(safeText(title(item.taskId))))), column = inner.w - TOGGLE >= 40 ? Math.min(inner.w - TOGGLE, Math.max(20, longest + 5)) : 4;
@@ -175,7 +174,7 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 			const focus = s.routeFocus?.[item.taskId] ?? item.focus;
 			card.add([""]);
 			pickSetting(inner, card, column > 4 ? fitTo(safeText(title(item.taskId)), column - 4).trimEnd() : title(item.taskId), `route:${item.taskId}`, ["Learn", "Build"], focus === "learn" ? 0 : 1, (i) => { s.routeFocus = { ...s.routeFocus, [item.taskId]: i ? "build" : "learn" }; }, undefined, undefined, column);
-			if (focus === "build") say("   Made for you; no learning path unless you ask.");
+			if (focus === "build") say("   Made for you. Ask if you'd like to learn how it works.");
 			else if (!item.targets.length) say("   Teaching and practice; no coding target required.");
 			else bullets(item.targets.map(piece), 4, "muted");
 		}
@@ -226,12 +225,12 @@ function workStep(c: Ctx, nav: Nav): Step {
 	const review = (label: string) => label === "Review changes" || label === "View changes";
 	const labels = [...actions.filter((label) => !review(label)), ...actions.filter(review)];
 	const waiting = workStatus(c) === "Not started", busy = workBusy(c), has = (label: string) => allowed.includes(label);
-	const text = has("Reopen work") ? "Choose Reopen work if you want to make more changes."
-		: has("View task plan") ? "Open View task plan and Accept its outline and brief before starting."
-		: has("Reopen task") ? has("Finish Work") ? "All tasks are complete. Choose Finish Work on the page bar, or Reopen task to make more changes." : "Choose another task, or Reopen task to make more changes."
+	const text = has("Reopen work") ? "Choose Continue Work if you want to make more changes."
+		: has("View task plan") ? "Accept its outline and brief before starting. Choose Consult task Plan to review it."
+		: has("Reopen task") ? has("Finish Work") ? "All tasks are done. Choose Finish Work, or Continue task to make more changes." : "Choose another task, or Continue task to make more changes."
 		: has("Start task") ? "Choose Start task to send its brief, or write your own first prompt."
 		: waiting ? "Write your first prompt to begin the work conversation."
-		: has("Check my changes") ? "Write and save your code, then Check my changes. Ask here if you are stuck."
+		: has("Check my changes") ? "Write and save your code, then choose Verify code. Ask here if you are stuck."
 		: has("Finish Work") || has("Finish Work…") || has("Complete task") ? `Review the changes. Send another prompt for adjustments, or choose ${task ? "Complete task" : "Finish Work"} if you are satisfied.`
 		: "Send another prompt to continue the work conversation.";
 	const work = shell.work(ctx.cwd), report = historyFor(work, "work", task?.id).findLast((item) => item.report && !item.workCard);

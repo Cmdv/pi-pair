@@ -12,7 +12,7 @@ test("Home owns project choice and filtering; empty Plan/Work tabs do not open l
 	const h = await harness(t, { seed: false });
 	assert.doesNotMatch(h.text(), /Choose project/);
 	for (const key of ["p", "w"]) { h.key(key); assert.match(h.text().split("\n")[0], /\[Home\]/); assert.doesNotMatch(h.text(), /Status:|Learning:.*Any/); }
-	h.key("f"); h.key("z"); assert.match(h.text(), /Filter \(f\)/); assert.match(h.text(), /z/); assert.match(h.text(), /New plan.*Start work.*Leave Pair/); h.key(KEY.esc);
+	h.key("f"); h.key("z"); assert.match(h.text(), /Filter/); assert.match(h.text(), /z/); assert.match(h.text(), /New plan.*Start work.*Leave Pair/); h.key(KEY.esc);
 	h.click("Start work"); assert.match(h.text(), /New work/); h.key(KEY.esc);
 	assert.deepEqual(h.errors, []); assert.equal(h.state.contracts.length, 0);
 });

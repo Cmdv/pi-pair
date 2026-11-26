@@ -104,7 +104,7 @@ test("a stale Work-context confirmation cannot adopt the newer task", async (t) 
 	const before = h.snapshot().works[e.beta];
 	await h.edit((storage) => storage.selectTask({ workId: e.beta, revision: before.revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
 	await h.pick("Keep current session");
-	assert.match(h.text(), /selected task changed/); assert.equal(owner(h), h.workId);
+	assert.match(h.text(), /This changed while you were looking at it/); assert.equal(owner(h), h.workId);
 	assert.equal(h.session.sessionManager.getSessionId(), previous); assert.equal(h.state.seen.length, 0);
 	assert.equal(h.state.editorText, "Held for beta's first task"); assert.deepEqual(h.errors, []);
 });
@@ -158,7 +158,7 @@ test("a Work route whose selected context already changed refuses input rather t
 	const work = h.snapshot().works[e.beta];
 	await h.edit((storage) => storage.selectTask({ workId: e.beta, revision: work.revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
 	await h.say("Do not follow the newer task");
-	assert.match(h.text(), /selected task changed/); assert.equal(h.state.seen.length, 0);
+	assert.match(h.text(), /This changed while you were looking at it/); assert.equal(h.state.seen.length, 0);
 	assert.equal(owner(h), h.workId); assert.equal(h.state.editorText, "Do not follow the newer task");
 	assert.deepEqual(h.errors, []);
 });

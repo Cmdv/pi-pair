@@ -137,7 +137,7 @@ test("a changed linked Work invalidates the final multi-closure choice without p
 	h.click("Manage Work"); await h.pick("Finish…"); h.key(KEY.enter); await h.turn(); await h.pick("Finish Work “Changing sibling”"); await h.pick(`Finish Plan “${h.plan().title}”`); await h.pick("Finish", true);
 	await h.edit((storage) => storage.updateWork({ workId: sibling.id, revision: sibling.revision }, { title: "Changed elsewhere" }));
 	h.key(KEY.enter); await h.turn();
-	assert.match(h.text(), /Linked Work changed during confirmation/); assert.equal(!!h.plan().closed, false); assert.equal(h.snapshot().works[sibling.id].status, "open");
+	assert.match(h.text(), /This changed while you were looking at it/); assert.equal(!!h.plan().closed, false); assert.equal(h.snapshot().works[sibling.id].status, "open");
 	assert.equal(h.record().status, "finished"); assert.equal(h.record().completedTasks, undefined);
 });
 

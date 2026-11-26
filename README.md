@@ -1,15 +1,13 @@
 # pi-pair
 
-Work with Pi in its terminal UI. Keep independent **Work** items, reuse canonical
-**Plans**, and optionally learn while either you or the model drives. Editor
-companions provide source locations, saved-buffer checks and read-only diffs—not
-another chat, learning or permission frontend.
+Work with Pi in its terminal UI. Keep independent **Works**, share **Plans**, and
+optionally learn while you or the model drives. Editor companions provide source
+locations, unsaved-buffer checks and read-only diffs—not another chat frontend.
 
 ## Install
 
 This checkout targets **Pi 1.5.0** and **Node.js 22.19+**. SDK dependencies are pinned
-to 1.5.0. See the [acceptance record](docs/acceptance.md) for actual runtimes and
-results; automated tests do not establish live terminal/model/editor acceptance.
+to 1.5.0. See [acceptance](docs/acceptance.md) for tested runtimes and limitations.
 
 ```sh
 npm install -g @earendil-works/pi-coding-agent@1.5.0
@@ -24,14 +22,13 @@ npm ci
 pi install "$PWD"
 ```
 
-Pi loads a local package **in place**. Keep that directory and its dependencies
-available. For one session, use
-`pi --extension /absolute/path/to/pi-pair/src/index.ts`. Do not install and
-explicitly load the same extension twice.
+Pi loads a local package **in place**. Keep its directory and dependencies available.
+For a single launch, use `pi --extension /absolute/path/to/pi-pair/src/index.ts`.
+Do not install and explicitly load the same extension twice.
 
 ### From a backend artifact
 
-Given an actual built `pi-pair-0.1.0.tgz`, choose a permanent installation folder:
+Given a built `pi-pair-0.1.0.tgz`, choose a permanent installation folder:
 
 ```sh
 npm install --prefix /absolute/path/to/pair-install \
@@ -39,278 +36,331 @@ npm install --prefix /absolute/path/to/pair-install \
 pi install /absolute/path/to/pair-install/node_modules/pi-pair
 ```
 
-The runtime dependencies still install; `--legacy-peer-deps` leaves the host SDK
-and TUI to the installed Pi runtime. All four Emacs libraries and public guides
-are included. VS Code is a separate VSIX. Restart Pi after updates; `pi list`
-shows configured packages. Match companion/backend revisions. No publication to
-npm, the Marketplace or a Git tag is implied.
+Runtime dependencies still install; `--legacy-peer-deps` leaves the host SDK and
+TUI to Pi. All four Emacs libraries and public guides are included. VS Code uses
+a separate VSIX. Restart Pi after updates; `pi list` shows configured packages.
+Match companion and backend versions. Packaging does not publish a release.
 
-## Explicit start, navigation and stop
+## Start, keys and leaving Pair
 
 Pair is **off by default**, including its permission policy and editor connection.
-Loading the extension or restoring a Pi session does not enable it.
+Loading the extension or restoring a conversation does not enable it.
 
 - **`/pair:start`** activates Pair and opens Home.
-- **`pi --pair`** is explicit terminal-startup opt-in; companion launchers use it.
-- **`/pair:stop`** cancels live/queued requests and questions, disconnects its
-  editor, and restores native Pi tools/UI. Saved records remain.
-- **Ctrl+Alt+/** hides/shows an active view; hiding does **not** stop its policy.
+- **`pi --pair`** opts in when starting Pi; companion launchers use it.
+- **`/pair:stop`** stops live and queued requests, cancels questions, disconnects
+  the editor and restores native Pi tools/UI. Saved Plans and Works remain.
+- **Leave Pair** (`l`) on Home does the same. If Pi is working, Pair asks before
+  stopping it; Cancel keeps it running.
+- **Ctrl+Alt+/** hides or shows Pair. Hiding does **not** stop its permission policy.
 
-These are the two registered slash commands; no bare `/pair` alias exists.
-Pair needs Pi's interactive terminal mode, not an RPC frontend. Other extensions
-retain their own lifecycle and policies.
+These are the two registered slash commands; there is no bare `/pair` alias.
+Pair needs Pi's interactive terminal mode, not an RPC frontend.
 
-Use **i** for the native prompt and **Esc / Shift+Esc** to return to navigation
-without losing the draft. Navigation Escape goes back, not abort. **Ctrl+C** stops
-active work without clearing the draft or exiting Pair; dialogs and selected
-text keep their own handling. Stopped/hidden Pair leaves native keys alone.
+**k opens Keys.** Its **Here** section comes from the current screen's controls;
+**Everywhere** lists the navigation available there. A page action's red first
+letter is its key. Unavailable actions have no active letter key. Text fields own
+the letters you type. Dialog buttons use arrows/Tab and Enter, not letter keys;
+permission choices have their own displayed keys.
 
-## Work and Plans
+| Key | Action |
+| --- | --- |
+| `h` | Home |
+| `p` | Plan, when one is available |
+| `w` | Work, when one is available |
+| `o` | Options for what you are viewing |
+| `k` | Keys; `k` again returns |
+| `b` / Esc | Back; from an item's overview, return Home |
+| `?` | Questions, when available |
+| `r` | Reply to the destination named in the visible reply cue |
+| `i` | Write in Pi's native prompt |
+| π / Alt+P | Pi chat |
 
-Home has independent **Plans** and **Work** collections. Learning is a panel of
-Work, not a separate item type or creation door.
+**Esc / Shift+Esc** returns from the native prompt to navigation without losing
+the draft. Navigation Esc goes back, not abort. **Ctrl+C** stops Pi and returns to
+the prompt without clearing its draft or exiting Pair; dialogs and selected text
+keep their own handling. Stopped or hidden Pair leaves native keys alone.
 
-A **Plan** owns its goal, canonical tasks, research, implementation briefs,
-approval hashes, explicit definition acceptance and open/closed state. Plan tasks
-are drafting, ready or accepted—never done. Plan progress counts accepted tasks,
-independently of every Work. Creating a Plan
-opens it and has Pair outline its tasks; it does not create Work. Task outlines and
-implementation briefs are drafted together and reviewed before **Accept**.
-Answers, research and draft text alone are not approval. A used open Plan can be
-revised for all its linked Works: recorded answers, task IDs, completed tasks
-and Work-local history remain intact. A separate **Reorder tasks** action changes
-only the shared sequence, not task identity or acceptance; **Place new task…**
-inserts unaccepted drafts before a chosen task. Changed accepted definitions need
-**Accept** again; stale Work requests stop and require a fresh request. Closing
-Plan guidance warns about linked Works but does not close or prevent them from
-continuing when otherwise eligible; reopening the Plan does not start Work.
-Finishing a Work can separately close the Plan and selected linked Works after
-showing their statuses. Unselected Works and each Work's task completion remain
-unchanged. A Plan cannot be deleted while it has linked Works; delete those Works separately first.
+`[` and `]` fold the task/card list and chat/Changes panels where shown. Within
+Changes, `[` selects the previous comparison instead. Keys describes the focused
+panel. Arrow keys move between controls; Page Up/Down scroll. Titles put
+**k keys · esc cancels** above forms and dialogs instead of help lines below them.
 
-A **Work** item owns its title, intent, profile, learning goals, lifecycle,
-contexts, dialogue, cards, evidence and session provenance. It can be standalone
-or link an open, fully approved Plan. Standalone learning can clarify your goal
-and propose a small Work-local task outline, then use the same route, task,
-card, practice and check infrastructure—without creating a hidden Plan. Several Works can share the same canonical
-tasks without sharing local progress, learning results or tool authority.
-**Complete task** and **Reopen task** change only that Work, never the Plan or
-another Work's requests. Reopen task works even with a finished Plan. Revisions
-keep completed tasks done in their Work; incomplete tasks see the revised definition
-and need its new **Accept**. Saved Plan task done flags are dropped on load, not
-copied into any Work. A
-Work's title need not match its Plan's title. **Plan: <title>** / **No plan** makes
-the relationship visible; open, fully accepted Plans offer **Start work**.
+## Home and tabs
 
-Setup asks for a name and Plan choice, then the same dropdown profile as Options.
-Without an accepted Plan, **Without a plan** is selected and **With a plan** shows
-why it is unavailable. Only the first linked Work is prefilled with its Plan's
-name; later Works need a name not already used by another Work from that Plan.
-Without a Plan, the optional **Goal** is multi-line: Enter advances; Shift+Enter,
-Alt+Enter or Ctrl+J adds a line. **Start work** sends that Goal automatically.
-With Learning On, the request is read-only learning setup; you accept its proposal
-before starting a task. With Learning Off, linked Work begins the first eligible
-task; standalone Work without a Goal simply focuses the native prompt. A failed
-start keeps the saved Work and offers **Reopen Work**, without making a duplicate.
-Cancelling setup before saving saves nothing. Opening a task, viewing a Plan or browsing
-another item starts nothing and keeps Pi's conversation and draft, even while busy.
+Home is one project-scoped tree: **Plans** with their own-named Works underneath,
+then **Without a plan**. Finished items are available through **View**. There are
+no separate Plan or Work list pages, and no Learn tab. The tabs are **Home**,
+**Plan**, **Work** and **π Pi chat**; an unavailable Plan or Work is not offered.
 
-Starting silently uses the current conversation when it is free or already belongs
-to that item. Only a conflicting start shows **Which Pi session?**, naming both
-items and explaining what happens to the open one. Its shared dialog offers
-**Keep current session**, **Start new session**, and **Resume previous session**
-only when the item's previous conversation can be restored. Continuing the current
-item never asks; a later conflicting start asks again so you can choose afresh.
-Previous restores the recorded conversation, then sends held text and images once
-to the captured item/task. Cancel sends nothing and restores held text only if it
-would not overwrite a newer draft. New Plans are not saved until this choice is
-confirmed; a free conversation needs no confirmation. "Pi session" appears only
-in this chooser, not on other Pair screens.
-When you begin typing or choose an action that changes Work in another project,
-Pair asks to stop and restart there. After switching, type the prompt or repeat the action;
-nothing is carried across the restart. Plan editing and outlining use the same
-conflict-only chooser. Keeping the current conversation retains Pi's
-message thread but releases the old item's authority. Changing the active item
-waits until requests and checks finish. Pair saves Plan and Work conversations,
-so a new session can pick up their saved context. Late replies stay with their
-captured owner.
-Typed messages appear locally as **Pending delivery** before preparation, then
-reconcile with delivered/saved history without duplicates. This is display only,
-not permission or a delivery guarantee; queued messages still show as queued.
+- **New plan** (`n`), **Start work** (`s`), **Leave Pair** (`l`).
+- **Filter** (`f`) searches names, goals and task text. **View** (`v`) chooses which
+  groups are visible. **Manage** (`m`) acts on the selected Plan or Work.
+- Up/Down selects a row; Right opens a Plan's children and Left folds them.
+- A project chooser appears when there is more than one project to choose from.
 
-### Profile and learning
+Opening an item, browsing another project, viewing a brief or changing Options
+starts no model request and leaves Pi's conversation and prompt draft alone.
 
-Choose these independently:
+**Pi chat** is Pi's actual conversation viewport, including its scrolling,
+selection and search. Pair's long request details and workflow tool traffic are
+hidden by default. **Show details** (`s`) reveals them; **Stop showing details**
+(`s`) hides them again. Ordinary Pi messages and other extensions remain visible.
 
-- **Driving:** Model drives / You drive. Teaching never grants implementation.
-- **Learning:** Off / On. On offers **Guided walkthrough** or **Guided practice**,
-  under either driver. Moving dropdown focus does not change the selection.
-  Off preserves saved paths, answers and evidence.
-- **Help:** Hints / Examples / Solution; **Model pauses:** small change / task.
-- **Test style:** Only when asked / With changes / Tests first (TDD).
-- **Run tests:** Only when asked / Before task hand-back / After each change.
-  TDD effectively runs each change while retaining your prior choice.
+## Plans: draft, Submit answers and Accept
 
-Fresh defaults are Model, Learning Off, saved Guided walkthrough approach, hints, small
-pauses, tests only when asked, and running before handback. The **Options** chip
-or `o` names the viewed Work and edits **This Work**, without adopting it. Every
-profile row remains visible; inapplicable choices are retained;
-default changes do not alter existing Works or requests. Changing an affected
-Work profile invalidates old grants rather than refreshing them.
+A Plan owns its goal, shared task definitions, research and implementation briefs.
+Its progress counts **Accepted** tasks—not completed Work. A Work's Done count is
+independent, even when several Works share the Plan.
 
-Work collections offer Options-style **All / Open / Finished** filters with
-counts, plus an optional **Learning: Any / On / Off** filter. Up/Down moves between
-filter rows and results, Left/Right chooses, and Enter applies. Work is either open
-or finished; saved paused Works load as open without restarting a request. Both On approaches use the same **Learning** badge. Off with a saved path
-shows **Learning paused** and belongs to Off; ordinary Off Work has no learning
-badge. **Current** is highlighted in bold accent colour. Work collection rows
-fit on one line, without repeated Open/Finished labels or profile details; inspect
-or change the profile in the Work's Options.
+**New plan** asks for a name and goal. Pair drafts task outlines and briefs together;
+it does not create a Work. The Plan bar offers **Edit plan** (`e`), **New task**
+(`n`), **Change order** (`c`), **Start work** (`s`), **Manage Plan** (`m`),
+**Utilities** (`u`) and **Back** (`b`). Utilities contains the saved Plan file,
+placing new tasks before an existing task, and asking Pair to reorder tasks.
+**New task** opens a **Name / Description** form for the current Plan. Choose
+**Add draft** to send it to Pair; Cancel saves nothing. Placing a task before
+another task uses the same form. Change order changes sequence, not task identity
+or acceptance.
 
-### Existing learning journeys, now inside Work
+A selected task shows its actual state: **Not drafted**, **Drafting**,
+**Interrupted**, **To answer**, **Not submitted**, **Ready to accept** or
+**Accepted**. **View brief** (`v`) opens a read-only **Brief / Research** reader.
+It updates if Pair saves more while you read.
 
-Guided walkthrough uses small explanation cards, code examples and source
-highlights without knowledge probes, quizzes or required exercises. The task
-conversation can create its path/cards directly; no Learn-mode detour is needed.
-Now's expandable step list opens current or visited steps without advancing them.
-Guided practice uses the same
-presentation plus actual reasoning, questions, exercises and feedback. Conceptual
-and non-code work needs no source card, editor or tests. Existing paths keep their
-originating approach; changing preference never removes saved checks.
+Questions are inline, beside the task's brief and conversation. **Questions** (`?`)
+opens or reviews them without folding the other panels. Answers are saved as you
+choose them; **Submit answers** tells Pair about new or changed choices. A green
+submitted answer is different from an amber saved-but-not-submitted answer. Pending
+answers survive leaving and restarting. Once submitted, the answer section can
+fold in place and remain editable.
 
-- Discussion/help does not advance a step. Walkthrough reading needs explicit
-  **Next** and can start without reasoning evidence; assessed steps still require
-  actual user reasoning. Reading never counts as demonstrated understanding.
-- Choices are shuffled once with no recommended answer. **Submit answer** records
-  one attempt. Feedback and a separate **Continue** follow either outcome;
-  incorrect answers call for diagnosis/repair, not a retry or mastery claim.
-- Code practice links real guidance to saved source. **Check my changes** captures
-  source/editor state; results are provisional until settlement. A pass waits for
-  separate **Next**, which rechecks source, guidance and editor ownership.
-- Learning Off preserves readability. Model delivery is not learner authorship or
-  achievement. Teaching/assessment cannot implement, including under Model driving.
+**Accept** (`a`) accepts the saved definition only after its brief is ready and all
+answers are submitted. If unavailable, `a` explains what is needed. Changing an
+accepted definition or answer requires Accept again, even if you change it back.
+Research, drafting and model reports never accept a task for you.
+
+Failures keep saved drafts and answers. **Details** (`d`) opens the error;
+**Try again** (`t`) makes a fresh attempt from what is saved, not a replay of the
+failed tools. The task's Activity strip stays three rows tall.
+
+**Start work** waits for every Plan task to be accepted. Shared edits and additions
+explain their impact on linked Works before saving when needed. Existing task
+progress and Work conversations stay intact; adding a task never starts it.
+See [shared additions](docs/shared-append.md).
+
+**Manage Plan** offers **Leave**, **Finish** or **Reopen**, and **Delete**. Leave
+returns Home without finishing anything. A Finished Plan does not finish its
+Works or prevent eligible Work from continuing. A Plan with any linked Work
+cannot be deleted; delete those Works separately first.
+
+## Work: setup, tasks and completion
+
+A Work owns its name, goal, profile, learning goals, conversations, cards and local
+progress. It can use an accepted Plan or work without a Plan. Several Works can
+share definitions without sharing completion, learning results or permission.
+
+**Start work** uses the same profile controls as Options. Choose **Without a plan**
+or an available accepted Plan, a name, and an optional multi-line **Goal**.
+Enter moves to the next field; Shift+Enter, Alt+Enter or Ctrl+J adds a line.
+Only the first Work from a Plan is prefilled with that Plan's name. Later Works
+need their own unused names. Cancelling before saving saves nothing.
+
+With Learning On, the first request proposes learning goals and Learn/Build task
+choices. **Accept setup** (`a`) saves the proposal; **Edit learning** (`e`) asks for
+changes; **Not now** (`n`) leaves setup for later. **Continue setup** (`c`) continues a
+failed setup from the saved goal and conversation. It cannot teach, implement or
+accept the proposal. Without a Plan, setup can propose Work-local tasks.
+
+With Learning Off, linked Work starts its first eligible task. A standalone Work
+with a Goal sends it; without a Goal it focuses Pi's prompt. A failed start keeps
+the saved Work and offers **Reopen Work**, rather than creating a duplicate.
+
+The Work overview and task chat share a task rail. **Tasks** (`t`) focuses it;
+**Learning** (`l`) opens the selected task's learning steps. **Goal & progress**
+(`g`) and **Manage Work** (`m`) are local to this Work. Depending on its state,
+Keys also shows **Start task** (`s`), **Edit learning** (`e`), **Display Plan** (`d`),
+**Consult task Plan** (`c`), **Verify code** (`v`) or **See changes** (`s`). Only the
+applicable actions appear; the same key is not assigned twice on one screen.
+
+Model reports appear in the task's chat with a summary, checks, a Changes pointer
+and a proposed commit message. A report creates no commit and completes no task.
+There is no generic Continue button. Follow-ups go through Pi's native prompt.
+**Complete task** (`c`) stays available after follow-ups and changes only this
+Work. It asks before completing with unread learning steps. **Continue task** (`c`)
+reopens a completed task locally, including when its Plan is Finished.
+
+After the last task is complete, **Finish Work** (`f`) appears. Taskless Work uses
+Finish Work as its acceptance. Neither is automatic. Finishing saves this Work
+first, then can offer to finish the Plan and other named Works separately.
+Cancelling a later choice keeps this Work Finished. Reopening a Work keeps its
+completed tasks done.
+
+**Manage Work → Leave** returns Home and keeps the Work saved. Delete removes its
+Pair-owned chats, cards, task/learning progress and change snapshots—not its Plan,
+other Works, source files, Pi conversations or global learning memory.
+
+### Learning steps and cards
+
+**Guided walkthrough** gives short explanation cards, examples and source highlights
+without mandatory probes, quizzes or exercises. **Guided practice** uses current
+reasoning, questions and saved-code checks. Conceptual work needs no editor or
+source changes. Teaching never authorizes implementation, under either driver.
+
+The task's **Steps** open its current or visited steps. **Show step** (`s`) reads
+saved cards; **Teach step** (`t`) asks Pair to write a missing step. An open step
+uses **Next step** (`n`), **Do it myself** (`d`) where offered, **Choose answer**
+(`c`) or **Check my changes** (`c`), as applicable. Cards use **Previous card** (`<`),
+**Next card** (`>`), **Edit file** (Enter) and **Back to steps** (`b`). Work guidance
+cards also offer **Done writing** (`d`) or **Continue writing** (`c`).
+
+Reading, discussion and agreement do not demonstrate understanding. Reading needs
+an explicit Next step. Answer choices are shuffled once without a recommendation;
+**Submit answer** saves one attempt. Feedback remains readable, and an incorrect
+answer leads to a review with a fresh question. Code checks use saved source,
+guidance and editor state; a passing result waits for Next step and is checked
+again before moving on. Model-written code is not the learner's achievement.
+Learning Off keeps saved steps and answers readable.
 
 See [Work learning](docs/work-learning.md) and [Work UI](docs/work-ui.md).
 
-### Independent completion and shared additions
+### Changes
 
-A model report/test pass, task acceptance, Work finish, learning-path position
-and finishing a Plan are different states. The chat handback shows the model's
-assessment, a Review summary, a Changes pointer, reported checks and a one-line
-commit subject; it creates no commit and marks no task done. Task chat has no
-Next block: short guidance stays in the chat, and **Complete task** (`c`) stays
-on the page bar after follow-ups. It asks only if steps remain unread.
+Each handback retains its own recorded comparisons. In the Work Changes panel,
+**Note reviewed** (`n`) marks the selected comparison and **View here** (`v`) reads
+it locally. `j` jumps to the next unreviewed comparison; `u` shows only unreviewed
+files. Enter opens the editor diff when available. **Manage Work** (`m`) keeps its
+normal meaning even while Changes is focused.
 
-After the last outlined or linked task is complete, **Finish Work** (`f`) appears
-on the page bar. Taskless Work uses Finish Work as its only acceptance. Neither
-is automatic. Finish saves this Work first, then optionally offers to finish the
-Plan and other named Works. Cancelling those later choices keeps this Work finished.
-Reopening Work keeps its completed tasks done. A finished Plan does not block
-otherwise eligible delivery or local task reopening; fresh requests still need
-current approval and source guards.
+The larger Changes reader has **Mark reviewed** (`m`) and, when available,
+**Earlier handbacks** (`e`). Marks belong to the exact comparison, not to changed
+file contents or a different handback. Reading or marking a diff accepts no task
+and makes no commit.
 
-On any Plan, **Add task** uses a guarded request to save unaccepted drafts with
-optional questions, outlines and briefs. Linked Works can also request additions
-explicitly through their Work conversation. Each draft can be clarified, refined
-and separately **Accepted**; **Create new work** waits for every Plan task to be
-accepted. A linked or closed Plan requires a **Cancel-first impact decision**
-before saving, listing all affected Works (including finished ones) and whether
-only the Plan reopens. Existing tasks/goal and every Work remain unchanged; no
-added task starts, is selected or expands an old implementation grant.
-Stale/cancelled/conflicting batches cannot retry themselves. See
-[Shared additions](docs/shared-append.md).
+## Choosing the Pi conversation for a request
 
-**Manage Work → Leave** takes you Home and keeps the Work saved and open.
-Follow-ups go through Pi's native prompt, not a generic Continue button. A blocked
-report shows a short chat warning; your next prompt clears the active warning,
-not the saved report or a claim that the obstacle was resolved.
+Browsing and saved-only actions do not ask. The first actual prompt after starting
+Pi, or after changing its destination, asks **Which Pi session?**. Choose
+**Keep current session**, **Start new session**, or **Resume previous session**
+when a saved conversation can be restored. Continuing the same item does not ask.
+New Plans wait for this choice before being saved.
 
-Plan deletion is blocked by **any** linked Work, including finished Work, and names
-those Works. Delete them separately first. Work deletion removes all its Pair-owned
-conversation history, task progress, paths, cards, learning evidence and review snapshots, never its
-Plan, other Works, source, native Pi sessions or global memory. Busy operations must
-stop/drain before controls that would revoke their authority can commit.
+Cancel sends nothing and restores held text only if it would not replace a newer
+draft. A chosen conversation receives the captured text and images once. Keeping
+the current conversation retains its messages but ends the old item's permission
+to act. Changing the active item waits for its requests and checks to finish.
+Saved Plan and Work conversations remain available in a fresh Pi launch; late
+replies stay with the item they were sent to.
+
+When an action needs another project, Pair asks to stop and restart there. Type
+the prompt or repeat the action after switching; nothing is carried across the
+restart. A message may first show **Pending delivery**, then reconcile with saved
+history without duplicates. This is display, not a delivery guarantee.
+
+## Options
+
+**Options** (`o`) edits what you are viewing without adopting it. Its Work profile
+rows remain visible even when a choice is currently inapplicable:
+
+- **Driving:** You drive / Model drives.
+- **Learning:** Off / On; **Approach:** Guided walkthrough / Guided practice.
+- **Help:** Hints / Examples / Solution.
+- **Model pauses:** After a small change / After the task.
+- **Test style:** Only when asked / With changes / Tests first (TDD).
+- **Run tests:** Only when asked / Before task hand-back / After each change.
+  TDD runs checks after each change while retaining your saved preference.
+
+The Permissions section has **Save to**, **Asks appear**, **Ask before edits**,
+**Ask before other tools** and **Show diffs**. The scope words are **This Work**,
+**This project**, **Everywhere** and **Until Pi closes**, where applicable.
+**Tool rules** (`t`), **Add rule** (`a`) and **Show files** (`s`) manage permission
+settings. **Edit goals** (`e`) edits the Goal and Learning goals;
+**Manage memory** (`m`) opens learning memory. **Back** (`b`) returns.
+Digits 1–4 jump between sections. Defaults do not alter existing Works or requests.
 
 ## Optional global learning memory
 
-**Options → Learning memory → Manage memory** is on by default unless you have
-explicitly switched it off. New learning Work asks whether to enable it when it
-is off; keeping it off still allows local learning. Either-driver teaching can propose a
-compact observation from actual local reasoning, a submitted question or an
-eligible settled learner-code result. Reject is first; only your reviewed
-**Save observation** writes globally. Checked code stays unknown-authored, so a
-code check alone never becomes learner-code evidence.
-Model code/reports cannot become independent learner achievement.
+Memory is on by default unless you switched it off. Learning On asks before
+changing a saved Off preference. Work learning under either driver can propose a
+compact observation from actual reasoning or a submitted result. You review and
+choose **Save observation** before anything is saved globally. Model reports and
+code do not establish independent learner achievement; checked code's author may
+be unknown.
 
-Memory lives in the shared global `workspace.sqlite`, with a project ID and display
-name attached to reviewed observations. Recall prefers the current project's
-matching evidence: one grounded exact concept/context query per request, at most
-six dated observations—not eager transcript injection or mastery. JSON remains
-available for explicit import/export only. Consent and content changes invalidate
-stale consumed memory. Work deletion keeps global
-observations; Forget is separate and does not erase local history, Pi transcript
-copies or backups. See [Learning memory](docs/learning-memory.md).
+**Options → Learning memory → Manage memory** lets you inspect, correct, forget,
+import and export observations. Original project names are retained; recall
+prefers the current project and explicitly linked origins. Pair uses at most six
+dated observations for one exact concept/context query in a request, then checks
+your current reasoning. Older observations are starting points, not ability labels.
+
+Exports exclude private code and Work conversations. Import is reviewed and does
+not enable memory or re-check an observation automatically. Deleting a Work keeps
+global observations. Forget is separate; it does not erase local history,
+transcript copies or external backups. See [learning memory](docs/learning-memory.md).
 
 ## Permissions, editors and file safety
 
-Pair owns its permission gate. First explicit start creates a missing global
-config with `{"permission":{"*":"ask"}}`; it never replaces an existing file.
-Global `~/.pi/agent/extensions/pi-pair/config.json`, trusted-project
-`.pi/extensions/pi-pair/config.json` and session rules compose; missing rules ask.
-`PI_CODING_AGENT_DIR` changes the global base. Exact workflow tools bypass policy
-prompts **only after operation/owner checks**; arbitrary extensions do not.
-A denial cannot be retried through another tool. See [Permissions](docs/permissions.md).
+Pair owns its permission gate. First explicit start creates missing global
+settings that ask before tools; it never replaces existing settings. Global,
+trusted-project and temporary rules compose. Exact Pair workflow tools bypass
+policy prompts only after their operation and ownership checks. Other extensions
+do not. A denial cannot be retried through another tool. See
+[permissions](docs/permissions.md).
 
-Guarded writes require current request/scope, canonical target, saved bytes and
-editor checks, revalidated before saving. No configured editor means saved-file
-protection only. An expected editor with dirty/uncheckable buffers, lost
-capability, disconnection, timeout or cancellation **blocks** writes—never falls
-back to editor-free mode. Previews are read-only and cannot apply/approve changes.
-There is no automatic save/sync, rollback, reconnection or bypass retry. A known
-focus-sensitive permission-preview limitation remains unresolved; see the
-[acceptance ledger](docs/acceptance.md#known-limitations).
+Permission buttons show their own keys and scope. **Yes** permits this action;
+**Yes for this task** or **Yes until Pi closes** gives the displayed temporary
+scope. **Always** edits a saved rule; **No** and **No, and say why** refuse.
+`k` opens the permission's Keys view. Review diffs when offered before allowing.
+
+Guarded writes recheck the active task, saved file contents and editor before
+saving. No configured editor means saved-file protection only. An expected editor
+with unsaved or uncheckable buffers, a lost connection, missing capability,
+timeout or cancellation **blocks** writes. It never falls back to editor-free
+mode. Previews are read-only. There is no automatic save, reconnection, rollback
+or bypass retry. A focus-sensitive permission-preview limitation remains; see
+[known limitations](docs/acceptance.md#known-limitations).
+
+Errors name **VS Code** or **Emacs** only after that editor identifies itself.
+Reconnect with **Pi Pair: Start** in VS Code or **M-x pi-pair** in Emacs. Before
+identification, the instruction is to restart Pi from your editor's Pair command.
 
 | Surface | Boundary |
 | --- | --- |
-| Plain Pi terminal | Work/Plans, learning, cards and guarded saved-file tools; no unsaved-buffer visibility. |
+| Plain Pi terminal | Work, Plans, learning, cards and guarded saved-file tools; no unsaved-buffer visibility. |
 | [Emacs / Doom + Ghostel](editors/emacs/README.md) | Four-library add-on; Emacs 29.1+, Ghostel 0.59.0+. Launch with `M-x pi-pair`; source/buffer/diff bridge, no pi.el frontend. |
 | [VS Code preview](editors/vscode/README.md) | Local trusted desktop VS Code 1.140+; separate VSIX, **Pi Pair: Start**. No webview/comments/reply frontend. |
 | [Zed](editors/zed/README.md) | No implemented companion; an ordinary terminal has plain-terminal limitations. |
 
 Launch-owned credentials are not discovery files or global terminal settings.
-An unrelated terminal cannot acquire an editor by process ancestry. Reload the
-companion/Lisp and deliberately launch a fresh terminal after updates. Artifact,
-headless and one-editor results never establish all-platform live acceptance.
+An unrelated terminal cannot acquire an editor from its parent process. Reload
+the companion and deliberately launch a fresh terminal after updates. Tests or
+one editor's walkthrough do not establish acceptance on every platform.
 
-## Saved records and privacy
+## Saved files and privacy
 
-The authoritative database is **`~/.pi/agent/pi-pair/workspace.sqlite`** (relative
-to `PI_CODING_AGENT_DIR` when set). Plan and Work UUIDs are independent;
-`Work.planId` is the only relationship. Generated
-`pi-pair/exports/projects/<project-id>/plans/<plan-uuid>.md` is never imported;
-dirty exports are not overwritten.
+The database is **`~/.pi/agent/pi-pair/workspace.sqlite`**, relative to
+`PI_CODING_AGENT_DIR` when set. Plans and Works are independent saved items.
+Generated Plan Markdown in `pi-pair/exports/projects/` is not imported, and edited
+exports are not overwritten. **Show files** in Options gives setting locations.
 
-Multiple Pair instances can work in the same project, on different Works or the
-same Work. There is no session-long project lock or exclusive Work ownership.
-**You coordinate overlapping code changes**, as with ordinary Pi. Cancellation
-only stops that instance's requests; another instance's running commands are not
-stopped by pausing Work. Short SQLite transactions and stale-record checks protect
-Pair's saved records from conflicting updates. Only brief maintenance/memory
-operations retain a lock.
+Multiple Pair instances can use the same project or Work. **You coordinate
+overlapping code changes**, as with ordinary Pi. Cancelling affects only that
+instance's requests, not another instance's running commands. Short SQLite
+transactions and conflict checks protect saved records. Brief maintenance and
+memory operations can hold a lock.
 
-Pair uses Node's built-in `node:sqlite` and needs no SQLite server or CLI. Restart
-all older Pair instances after upgrading. See [Storage](docs/workspace-storage.md)
-for concurrency and filesystem limits. Invalid records are not silently reset, and development JSON stores are
-not imported. See [Workspace performance](docs/workspace-performance.md) for
-growth measurements and current limitations.
+Pair uses Node's built-in `node:sqlite`; no SQLite server or CLI is needed.
+Restart older Pair instances after upgrading. Invalid records are not silently
+reset and development JSON stores are not imported. See
+[storage](docs/workspace-storage.md) and [performance](docs/workspace-performance.md).
 
-Owned dialogue, cards, reports and authentic learning evidence survive without
-the originating native Pi file. Restoring display provenance never restores live
-requests, queues, read proof, execution grants or provisional passes. Keep local
-`.pi/` records, snapshots, logs, transcripts and backups private and out of Git;
-package removal is not data erasure.
+Saved conversations, cards, reports and learning progress survive without the
+original Pi transcript. Restoring history does not restart tools, restore tool
+permission or make unfinished checks pass. Keep local `.pi/` files, snapshots,
+logs, transcripts and backups private and out of Git. Removing the package does
+not erase its data.
 
-## Development and evidence
+## Development checks
 
 ```sh
 npm ci
@@ -321,24 +371,17 @@ npm --prefix editors/vscode run check
 npm --prefix editors/vscode run package
 ```
 
-`npm pack --pack-destination /absolute/output/dir` builds a backend artifact;
-inspect the actual tarball and fresh VSIX before distributing. Companion build
-scaffolding, tests, local investigations, sessions and backups are not backend
-package content. No release is published automatically.
+`npm pack --pack-destination /absolute/output/dir` builds a backend artifact.
+Inspect the tarball and fresh VSIX before distributing. Companion build files,
+tests, local investigations, transcripts and backups are not backend package
+content. Nothing publishes automatically.
 
-[Acceptance](docs/acceptance.md) records fresh automated results, the C01–C18
-trace, runtime versions and separately pending live walkthroughs. Passing tests
-is not terminal/model/editor acceptance or measured learning improvement.
-
-## Development tests
-
-This is a greenfield project. Tests protect the current feature contracts and
-safety guarantees, not historical formats, retired UI designs or old test counts.
-Remove obsolete compatibility and retired-design cases; keep tests for current
-behavior, including those originally added for bugs. Do not add migration or
-round-trip coverage for retired stored fields.
-
-Run `npm run check` for TypeScript and `npm test` for the current test suite.
+This is a greenfield project. Tests protect current features and safety
+guarantees, not retired UI designs, formats or old test counts. Keep regression
+coverage for current behavior; do not add migration coverage for retired fields.
+[Acceptance](docs/acceptance.md) records automated results, the C01–C18 trace and
+separately pending live walkthroughs. Passing tests is not live acceptance or
+measured learning improvement.
 
 ## Licence
 

@@ -19,7 +19,7 @@ export function learnPage(c: Ctx, nav: Nav): Sheet {
 	return taskView(c, nav, "learn", step, taskFooter(c, nav, "learn"), content);
 }
 const WRITE = "Do it myself";
-const KEYS: Record<string, string> = { "Start learning": "s", "Write this step": "s", "Open step": "s", "Next step": "n", "Complete task": "c", "Choose answer": "s", "Check my changes": "c", [WRITE]: "d" };
+const KEYS: Record<string, string> = { "Start learning": "s", "Write this step": "s", "Open step": "s", "Next step": "n", "Complete task": "c", "Choose answer": "c", "Check my changes": "c", [WRITE]: "d" };
 
 /** App-written Next guidance, footer actions and the path, step or open card. */
 export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } {
@@ -59,17 +59,17 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 		const i = card ? cards.indexOf(card) : -1, later = cards[i + 1];
 		if (!taught(step) || isCurrent && step.expectation === "answer" && !step.check || isCurrent && step.expectation === "code" && !step.code) {
 			// Cards saved but no question or code card means the writing request stopped part-way.
-			lines.push(text(working ? "Pair is writing this step…" : `Choose Write this step to ${taught(step) ? "finish its question or code guidance" : "get its cards"}. Open ] to inspect the reply or ask for help.`));
+			lines.push(text(working ? "Pair is writing this step…" : `Teach step will ${taught(step) ? "finish its question or code guidance" : "get its cards"}.`));
 			if (isCurrent) labels = ["Write this step"];
 		} else if (card?.kind === "question") {
 			if (!step.check!.attempt && isCurrent) {
-				lines.push(text("Use → or Tab to reach the answers, ↑↓ to move, then Enter to submit once. The result stays on this card."));
+				lines.push(text("Choose one answer. The result stays on this card."));
 				labels = ["Choose answer"];
 			} else {
 				const next = journey!.steps[stepIndex + 1];
 				lines.push(text(isCurrent ? "Read the feedback, then choose Next step." : next
 					? `Read the feedback, then choose Next step${next.review ? " for a review with a fresh question on this idea" : `: ${next.title}`}.`
-					: "Your answer is saved. Choose Back to steps to review the completed path."));
+					: "Your answer is saved. Back to steps shows the completed steps."));
 				// Saving advances the path, not the reader. Keep a visible route onward from the feedback.
 				labels = isCurrent || next ? ["Next step"] : [];
 			}
@@ -89,7 +89,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 			lines.push(muted(card.from ? "Read this follow-up card, or ask more about it." : later ? "Read it, then Next card. Ask about anything in it." : rest ? `Read it, then card ${rest.n}.` : "Ask about this card; Pair answers in its conversation and improves the card if it was unclear."));
 			// A reading step is finished by Next step; a finished step needs nothing more (Esc returns to the steps).
 			labels = !later && step.expectation === "read" && isCurrent ? ["Next step"] : [];
-		} else lines.push(text(done ? "Revisit this step's cards, or choose Back to steps." : "Choose Write this step to get its cards."));
+		} else lines.push(text(done ? "Revisit this step's cards, or choose Back to steps." : "Teach step will get its cards."));
 		const advance = labels.includes("Next step") || done && !!journey!.steps[stepIndex + 1];
 		labels = ["Next step", ...labels.filter((label) => label !== "Next step"), ...mine(step).filter(() => card?.kind !== "write")];
 		const checkReason = step.code ? actualShell(shell).editor.unavailable("buffer_state") : undefined;
@@ -125,11 +125,11 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content } 
 	const lines: string[] = [];
 	let labels: string[] = [];
 	if (!journey) {
-		if (!working) lines.push(text(practice ? "Start learning uses your reasoning to build a short practice path with questions and feedback." : "Start learning creates walkthrough cards for your topic, without quizzes or required exercises."));
+		if (!working) lines.push(text(practice ? "Start learning uses your reasoning to build short practice steps with questions and feedback." : "Start learning creates walkthrough cards for your topic, without quizzes or required exercises."));
 		labels = ["Start learning"];
 	} else if (current) {
 		const ready = taught(current) && (current.expectation !== "answer" || !!current.check) && (current.expectation !== "code" || !!current.code);
-		lines.push(text(ready ? `Choose Open step to read ${current.title}.` : working ? `Pair is writing step ${position + 1}…` : `Choose Write this step to ${taught(current) ? "finish" : "get"} step ${position + 1}'s cards.`));
+		lines.push(text(ready ? `Show step opens ${current.title}.` : working ? `Pair is writing step ${position + 1}…` : `Teach step will ${taught(current) ? "finish" : "get"} step ${position + 1}'s cards.`));
 		labels = ready || working ? ["Open step"] : ["Write this step"];
 	} else lines.push(text(`Revisit any step and its ${practice ? "answers and feedback" : "cards"}${finish.length ? ", or choose Complete task if you are ready" : ""}.`));
 	labels.push(...finish);

@@ -2,6 +2,7 @@
 import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type InputEvent } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, Key, matchesKey, parseKey, truncateToWidth, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { pairFocus } from "../../integrations/editor/adapter.ts";
+import { busyMessage, userMessage } from "../../core/messages.ts";
 import { previousSession, sessionAvailable } from "../../integrations/pi/sessions.ts";
 import type { SessionReference } from "../../core/storage/global/sessions.ts";
 import type { GlobalProject } from "../../core/storage/global/catalog.ts";
@@ -133,13 +134,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			void connection.then(async (connected) => {
 				if (!tui || connection !== focusConnection || navigation !== reportedNavigation || !connected?.capabilities.has("pair_focus") || connected.signal.aborted) return;
 				await pairFocus(connected.send, navigation, connected.signal);
-			}).catch((error) => { if (tui && connection === focusConnection) ctx?.ui.notify(`Emacs leader unavailable: ${safeText(String(error))}`, "warning"); }).catch(failed);
+			}).catch((error) => { if (tui && connection === focusConnection) ctx?.ui.notify(safeText(userMessage(error)), "warning"); }).catch(failed);
 		}
 		tui.requestRender();
 	}
 	function failed(error: unknown, repaint = true) {
 		if (!online()) { if (repaint) tui?.requestRender(); return; }
-		const text = safeText(error instanceof Error ? error.message : String(error));
+		const text = safeText(userMessage(error));
 		if (shell.on && error instanceof SavedWorkActivationError) {
 			askModal({ kind: "choice", title: "Work saved · start incomplete", text, options: [["Reopen Work", () => {
 				if (ctx!.cwd !== error.cwd) throw new Error("Return to this Work's project before reopening it.");
@@ -333,7 +334,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (!saved && plan) {
 					const current = store.planRecord(cwd, plan.id);
 					if (current.revision !== revisions.get(plan.id)) throw new Error("The chosen Plan changed. Reopen setup and review its current context.");
-					if (current.closed || !workable(store.loadPlan(cwd, plan.id))) throw new Error("Choose an open Plan with every task approved before creating linked Work.");
+					if (current.closed || !workable(store.loadPlan(cwd, plan.id))) throw new Error("Accept every task in an open Plan before starting a linked Work.");
 				}
 			},
 			selectPlan(plan) {
@@ -347,7 +348,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					if (shell.generation !== generation) return;
 					close(); go(before.place); toPrompt(before.prompt); sync(ctx!); return;
 				}
-				const idle = () => { currentSession(); if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error("Finish or stop the model and queued requests before creating another Work."); };
+				const idle = () => { currentSession(); if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error(busyMessage()); };
 				if (enableMemory) await memory.setEnabled(enableMemory, true, () => { idle(); return s.modal === modal; });
 				const created = await createWork(cwd, draft.title, { intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals, ...(plan ? { plan: { planId: plan.id, revision: revisions.get(plan.id)! } } : {}) }, idle);
 				if (shell.generation !== generation) {
@@ -396,7 +397,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const planId = chosen ?? (subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId)), plan = planId && state?.plans[planId];
 		if (!plan || plan.closed) return;
 		const impact = planImpact(state!, plan.id), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
-		askModal({ kind: "choice", title: "Finish the Plan?", text: `Finish “${plan.title}” without finishing its Works. The Plan's tasks stay saved. Each Work keeps its completed tasks and learning evidence and can carry on.\nLinked Works stay unchanged:\n${linked.map((work) => `- ${work.title}`).join("\n") || "None."}`, options: [["Cancel", () => {}], ["Finish", async () => {
+		askModal({ kind: "choice", title: "Finish the Plan?", text: `Finish “${plan.title}” without finishing its Works. The Plan's tasks stay saved. Each Work keeps its completed tasks and learning progress and can carry on.\nLinked Works stay unchanged:\n${linked.map((work) => `- ${work.title}`).join("\n") || "None."}`, options: [["Cancel", () => {}], ["Finish", async () => {
 			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("The current item or displayed Plan changed during confirmation; ask again.");
 			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
 		}]] });
@@ -440,7 +441,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function deleteItem(item: store.Entry) {
 		const cwd = ctx!.cwd, generation = shell.generation, revision = item.kind === "plan" ? store.planRecord(cwd, item.id).revision : store.workRecord(cwd, item.id).revision;
 		const idle = () => {
-			if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error("Finish or stop the model and queued requests before deleting an item.");
+			if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error(busyMessage());
 		};
 		const blockers = item.kind === "plan" ? Object.values(store.snapshot(cwd)?.works ?? {}).filter((work) => work.planId === item.id) : [];
 		if (blockers.length) {
@@ -448,7 +449,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		idle();
 		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
-			text: item.kind === "plan" ? "Delete this Plan and its Pair conversation. A Plan with linked Works can't be deleted. Source files, Pi conversations and global learning memory are kept. This cannot be undone." : "Delete this Work and all of its Pair-owned data: cards, conversation history, task progress, learning paths, learning evidence and saved change snapshots. The Plan and other Works are not changed. Source files, Pi conversations and global learning memory are kept. This cannot be undone.",
+			text: item.kind === "plan" ? "Delete this Plan and its Pair conversation. A Plan with linked Works can't be deleted. Source files, Pi conversations and global learning memory are kept. This cannot be undone." : "Delete this Work and all of its Pair-owned data: cards, conversation history, task progress, learning steps and saved change snapshots. The Plan and other Works are not changed. Source files, Pi conversations and global learning memory are kept. This cannot be undone.",
 			options: [["Delete", async () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The current item changed. Choose it again before deleting it.");
 				idle();
@@ -772,7 +773,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const goal = textEditor(tui, current.ui.theme);
 		const form: Extract<Modal, { kind: "form" }> = { kind: "form", name: textEditor(tui, current.ui.theme), goal, field: 0, error: "", done: (name, text) => {
 			// Choosing a session is still reversible: do not persist the Plan until confirmation.
-			if (shell.subject && workBusy(c())) throw new Error("Finish or stop the model and queued requests before starting a new plan.");
+			if (shell.subject && workBusy(c())) throw new Error(busyMessage());
 			close();
 			const confirm = (choice: "current" | "new" | "previous") => {
 				void (async () => {
@@ -790,7 +791,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 						}
 					} catch (error) {
 						if (item) failed(savedPlanError(item, error));
-						else if (ctx === current && s === state && shell.generation === generation) { form.error = error instanceof Error ? error.message : String(error); askModal(form); toPrompt(false); }
+						else if (ctx === current && s === state && shell.generation === generation) { form.error = userMessage(error); askModal(form); toPrompt(false); }
 						else failed(error);
 					}
 				})();
@@ -1244,7 +1245,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.userScroll = !!dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown);
 		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") scrollError((dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
 		// The visible header action is navigation, including from a foreign preview. Never intercept typed text.
-		if (data === "r" && !modal && !filter.typing && !(s.inPanel && s.changes?.model?.typing)) {
+		if (data === "r" && !modal && !filter.typing && !s.planQuestions?.ask.input && !(s.inPanel && s.changes?.model?.typing)) {
 			const reply = s.navRects.find((rect) => rect.id === "return:reply");
 			if (reply) { run(() => activate(reply)); redraw(); return true; }
 		}
@@ -1254,6 +1255,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (data === "h") visit("home");
 			else if (data === "p") visit("plan");
 			else if (data === "w") visit("work");
+			else if (data === "k") askModal({ kind: "keys", here: s.legend });
+			else if (data === "o") go("options");
+			else if (piKey(data)) visit("talk");
 			else if (data === "[") fold("cards");
 			else if (data === "]") fold("talk");
 			else if (data === "a" && s.task) run(approve);
@@ -1263,9 +1267,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => s.navRects.find((rect) => !rect.mouseOnly && rect.id === s.sel[s.place])?.act?.());
 			redraw(); return true;
 		}
-		const textFocused = modal?.kind === "form" && modal.field < 2 || modal?.kind === "ask" && !!modal.input || modal?.kind === "work-setup" && !!modal.controls[s.modalSel]?.input;
+		const textFocused = modal?.kind === "form" && modal.field < 2 || modal?.kind === "ask" && !!modal.input || modal?.kind === "work-setup" && !!modal.controls[s.modalSel]?.input || isListModal(modal) && modal.filter.typing || modal?.kind === "review" && modal.typing;
 		if (modal?.help) { if (data === "k" || matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) modal.help = false; }
-		else if (modal && data === "k" && !textFocused && (modal.kind === "choice" && !modal.anchor && !modal.reading || ["ask", "form", "grade", "options", "work-setup"].includes(modal.kind))) modal.help = true;
+		else if (modal && modal.kind !== "keys" && data === "k" && !textFocused) modal.help = true;
 		else if (modal?.kind === "ask") { if (modal.input || !pageModal(data)) run(() => questionKey(s, nav, modal, data)); }
 		else if (modal?.kind === "review") run(() => reviewKey(modal, data, close));
 		else if (modal?.kind === "plan-brief") briefKey(c(), modal, data, close);
@@ -1435,20 +1439,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			scrollTo(c(), scrollKey(c(), "changes"), 0); return true;
 		}
 		if (!m || !id.startsWith("change:")) return false;
-		if (data === "m" && s.inPanel && !m.typing) {
-			if (!m.showing) {
-				if (!id.startsWith("change:file:")) return true;
-				// Keys can arrive before the deferred selection highlight catches up.
-				m.select(Number(id.slice(12)));
-			}
-			m.mark(); s.reveal = true; return true;
-		}
 		if (data === " " && !m.typing) return true;
 		// ] belongs to the page's panel toggle, not the inline diff navigator.
-		if (m.typing || !m.reader && ["/", "u", "n", "["].includes(data)) {
-			reviewKey(m, data, () => {}); s.sel.work = `change:file:${m.selected}`; s.reveal = true; return true;
+		if (m.typing || !m.reader && ["/", "u", "j", "["].includes(data)) {
+			reviewKey(m, !m.typing && data === "j" ? "n" : data, () => {}); s.sel.work = `change:file:${m.selected}`; s.reveal = true; return true;
 		}
-		if (data === "v" && (m.active ?? m.file()) && !(m.active ?? m.file())!.unavailable) { m.local(); s.sel.work = "change:reader"; delete s.scroll["work:changes"]; return true; }
 		if (matchesKey(data, Key.enter) && (id.startsWith("change:file:") || id === "change:reader")) {
 			s.changes!.passive = false;
 			if (id.startsWith("change:file:")) m.select(Number(id.slice(12)));
@@ -1577,8 +1572,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		try { return store.painting(() => renderFrame(width)); }
 		catch (error) {
 			failed(error, false);
-			const text = s.error?.text ?? safeText(error instanceof Error ? error.message : String(error));
-			return ["Pair error", "", ...text.split("\n"), "", "Esc to dismiss / retry"].map((line) => truncateToWidth(line, width));
+			const text = s.error?.text ?? safeText(userMessage(error));
+			return ["Pair error", "", ...text.split("\n"), "", "Close this message, then try again."].map((line) => truncateToWidth(line, width));
 		}
 	}
 	function renderFrame(width: number) {
@@ -1761,7 +1756,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			redraw();
 		},
 		async command(command: ExtensionCommandContext, args: string) {
-			if (!shell.active && !command.isIdle()) throw new Error("Finish or stop the model before starting Pair.");
+			if (!shell.active && !command.isIdle()) throw new Error(busyMessage());
 			await show();
 			if (!online()) return;
 			if (args === "--tasks") {

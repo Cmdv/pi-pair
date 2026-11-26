@@ -42,16 +42,16 @@ test("an unfinished outline retries from the saved goal and task IDs without rep
 	assert.deepEqual(h.errors, []);
 });
 
-test("a failed learning setup keeps the goal and chat, then t continues under route-only authority", async (t) => {
+test("a failed learning setup keeps the goal and chat, then c continues under route-only authority", async (t) => {
 	const h = await harness(t, { overview: true });
 	await h.edit((store) => store.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: true, approach: "explain" } } }));
 	await h.pick("Learning setup"); h.state.script = [[call("setup-read", "read", { path: "missing-setup.txt" })]]; h.click("Set up learning");
 	await until(() => !!h.result("setup-read") && !h.session.isStreaming, "setup failure"); await h.turn();
-	assert.match(h.text(), /Learning setup didn't finish/); assert.match(h.text(), /Try again/); assert.doesNotMatch(h.text(), /ENOENT/);
+	assert.match(h.text(), /Learning setup didn't finish/); assert.match(h.text(), /Continue setup/); assert.doesNotMatch(h.text(), /ENOENT/);
 	const before = structuredClone(h.record()), requests = h.state.contracts.length;
-	h.key("d"); assert.match(h.text(), /ENOENT|No such file/); h.key(KEY.esc); assert.equal(h.state.contracts.length, requests);
+	h.key("a"); assert.match(h.text(), /ENOENT|No such file/); h.key(KEY.esc); assert.equal(h.state.contracts.length, requests);
 	h.state.script = [[call("setup-route", "pair_route", { basis: "Continue from the saved goal.", goals: ["Understand the flow"], tasks: [{ id: "1", focus: "build", writes: [] }, { id: "2", focus: "build", writes: [] }] })], [call("setup-no-write", "write", { path: "a.txt", content: "must not implement" })], [finished]];
-	h.key("t"); await until(() => !!h.result("setup-no-write") && !h.session.isStreaming, "fresh setup continuation"); await h.turn();
+	h.key("c"); await until(() => !!h.result("setup-no-write") && !h.session.isStreaming, "fresh setup continuation"); await h.turn();
 	assert.equal(h.result("setup-route").isError, false); assert.equal(h.result("setup-no-write").isError, true); assert.equal(h.read("a.txt"), "before\n");
 	assert.match(h.state.contracts[requests], /Continue my learning setup from the saved goal and setup chat/);
 	assert.equal(h.record().route?.status, "draft"); assert.deepEqual(h.record().contexts, before.contexts); assert.deepEqual(h.record().learningGoals, before.learningGoals);

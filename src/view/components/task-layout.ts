@@ -2,6 +2,7 @@
 import { fitTo, safeText, wrap } from "../theme/paint.ts";
 import { mountActivity } from "../conversation/activity.ts";
 import { Sheet, chips } from "./sheet.ts";
+import { actionLabel } from "./action-labels.ts";
 import { conversation } from "../conversation/conversation.ts";
 import { changesPanel } from "../pages/work/changes.ts";
 import { subjectOf, type Ctx, type Nav, type Rect } from "../shell/state.ts";
@@ -77,19 +78,27 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 			? openTalk(c, nav, homes, cols.sideW, content?.thread ?? content?.card ?? null, content?.thread ? "Step chat" : "Task chat", "Ask about this task or step in the prompt.", [chatNote, step.lines.join(" "), ...step.nextSteps ?? []].filter(Boolean).join(" "))
 			: changesPanel(c, nav, cols.sideW);
 	}
-	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => !["Choose task", "Learning"].includes(label)), "Goal & progress", "Options"])];
+	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup), "Goal & progress", "Options"])];
+	const display = (label: string) => actionLabel(label, mode === "work" && !s.workCards);
 	sheet.fixed = new Sheet();
-	const keys = { ...footer.keys, ...step.keys, "Goal & progress": "g", Options: "o", Back: "b", "Back to steps": "b" };
+	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys, "Goal & progress": "g", Options: "o", Back: "b", "Back to steps": "b" }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
 	const reasons = Object.entries(step.reasons ?? {}).filter(([label, why]) => why && labels.includes(label)).flatMap(([, why]) => wrap(p.fg("muted", safeText(why!)), w - 2));
 	const allReasons = Object.values(step.reasons ?? {}).filter(Boolean).flatMap((why) => wrap(p.fg("muted", safeText(why!)), w - 2));
 	sheet.fixed.add([...reasons, ...Array(Math.max(0, (footer.reserve ? allReasons.length : 0) - reasons.length)).fill("")]);
-	chips({ ...c, w: w - 2 }, sheet.fixed, labels, (label) => label === "Options" ? nav.go("options") : label === "Goal & progress" ? nav.work(label) : step.labels.includes(label) ? step.act(label) : footer.act(label),
-		{ id: "foot", plain: true, keys, disabled: [...step.disabled ?? [], ...footer.disabled ?? []] });
+	chips({ ...c, w: w - 2 }, sheet.fixed, labels.map(display), (shown) => {
+		const label = labels.find((label) => display(label) === shown)!;
+		if (label === "Choose task") {
+			s.foldTasks = false; s.listFocus = true; s.chatFocus = undefined;
+			s.sel[s.place] = sheet.rail?.rects.find((rect) => rect.current)?.id ?? sheet.rail?.rects.find((rect) => !rect.mouseOnly)?.id;
+			s.reveal = true; c.redraw(); return;
+		}
+		return label === "Options" ? nav.go("options") : label === "Goal & progress" ? nav.work(label) : step.labels.includes(label) ? step.act(label) : footer.act(label);
+	}, { id: "foot", plain: true, keys, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
 	// Hidden first-card controls must not move the page bar or the code beneath it.
 	if (footer.reserve) {
 		const reserve = new Sheet();
 		reserve.add(allReasons);
-		chips({ ...c, w: w - 2 }, reserve, [...new Set([...footer.reserve, "Goal & progress", "Options"])], () => {}, { id: "reserve", plain: true, keys });
+		chips({ ...c, w: w - 2 }, reserve, [...new Set([...footer.reserve, "Goal & progress", "Options"])].map(display), () => {}, { id: "reserve", plain: true, keys });
 		while (sheet.fixed.lines.length < reserve.lines.length) sheet.fixed.add([""]);
 	}
 	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `card:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;

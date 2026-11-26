@@ -124,7 +124,7 @@ test("a committed shared Plan revision revokes running and queued Work turns; on
 	const settled = h.state.contracts.length; await h.say("Fresh request about the revised task");
 	assert.equal(h.state.contracts.length, settled + 1, "a newly captured Work request uses the current shared definition");
 	let fresh = "Fresh request about the revised task";
-	if (h.text().includes("Not sent")) { // A late stale-queue notice can interrupt input; it never resends it.
+	if (h.text().includes("This request is stopped or cancelled")) { // A late stale-queue notice can interrupt input; it never resends it.
 		assert.match(h.text(), /This request is stopped or cancelled/);
 		h.key(KEY.esc); await h.turn(); fresh = "Retry fresh request about the revised task"; await h.say(fresh);
 	}
@@ -187,7 +187,7 @@ test("/pair:stop restores the pre-permission draft when a denial reason is being
 	const running = h.session.prompt("Propose a change");
 	await until(() => h.dialogText().includes("Allow?"), "proposal");
 	await sleep(ARM_MS + 30); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter);
-	await until(() => h.dialogText().includes("Enter submits"), "denial reason input");
+	await until(() => h.dialogText().includes("Why not?"), "denial reason input");
 	assert.equal(h.state.editorText, "original unsent draft"); h.key("unfinished reason");
 	await h.command("/pair:stop"); await running;
 	assert.equal(h.state.editorText, "original unsent draft"); assert.equal(h.dialogText(), "");

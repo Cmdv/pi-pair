@@ -94,7 +94,7 @@ test("a changed resume pointer at command admission restores the held prompt", a
 	await h.command(`/pair:start ${h.workId}`); await h.say("Preserve this raced draft"); await previousOption(h);
 	await h.edit((storage) => storage.rememberSession(target, { ...saved, id: "a-newer-session" }));
 	await h.pick("Resume previous session");
-	assert.match(h.text(), /last used conversation changed/); assert.equal(h.state.editorText, "Preserve this raced draft");
+	assert.match(h.text(), /This changed while you were looking at it/); assert.equal(h.state.editorText, "Preserve this raced draft");
 	assert.equal(h.session.sessionManager.getSessionId(), current); assert.equal(owner(h), h.planId);
 	assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });
@@ -105,7 +105,7 @@ test("Previous cannot follow a Work's newer selected task after confirmation", a
 	await h.command(`/pair:start ${h.workId}`); await h.say("Only the captured first task"); await previousOption(h);
 	await h.edit((storage) => storage.selectTask({ workId: h.workId, revision: h.record().revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
 	await h.pick("Resume previous session");
-	assert.match(h.text(), /selected task changed/); assert.equal(h.state.editorText, "Only the captured first task");
+	assert.match(h.text(), /This changed while you were looking at it/); assert.equal(h.state.editorText, "Only the captured first task");
 	assert.equal(h.session.sessionManager.getSessionId(), current); assert.equal(owner(h), h.planId);
 	assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });

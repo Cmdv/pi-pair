@@ -79,7 +79,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { intent: "Keep the explanation conceptual" }));
 			h.key("A stale change"); h.key(KEY.enter); await h.turn();
 			assert.equal(h.state.contracts.length, turns, "a changed Work cannot dispatch a stale prompt");
-			assert.match(h.text(), /The Work changed/); h.key(KEY.esc);
+			assert.match(h.text(), /This changed while you were looking at it/); h.key(KEY.esc);
 			h.state.script = [[call("adjusted-route", "pair_route", proposal)], [call("adjusted-no-write", "write", { path: "a.txt", content: "not an implementation request" })], []];
 			await h.pick("Edit learning", true); h.key("Explain the representation before I write any parser"); h.key(KEY.enter); await h.turn();
 			assert.equal(h.result("adjusted-route")?.isError, false); assert.equal(h.result("adjusted-no-write")?.isError, true);
@@ -106,7 +106,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			assert.equal(followUp.channel, "learn", "direct task teaching shares the existing step history"); assert.equal(followUp.step, contextOf(h, "1")!.path!.steps[0].id);
 			const path = structuredClone(contextOf(h, "1")!.path!); assert.equal(path.position, 0); assert.equal(path.steps.length, 2);
 			h.click("1  Trace a header"); if (h.text().includes("Back to steps")) h.key(KEY.esc);
-			assert.match(h.text(), /Path\s+0 of 2 done/); assert.match(h.text(), /Future field anatomy/);
+			assert.match(h.text(), /Steps\s+0 of 2 done/); assert.match(h.text(), /Future field anatomy/);
 			h.click("Future field anatomy", true); assert.deepEqual(contextOf(h, "1")!.path, path, "browsing a later step never advances the path");
 			const cards = structuredClone(h.record().cards);
 			await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId, ready: true })}`); h.key(KEY.esc); await h.pick("1  Trace a header");
@@ -120,9 +120,9 @@ test("Learn/Build choices made in review override the proposal; skipping keeps l
 	const h = await learningWork(t);
 	h.state.script = [[call("route", "pair_route", route)], [said("Proposed.")]];
 	h.click("Set up learning"); await until(() => h.record().route?.status === "draft" && !h.session.isStreaming, "drafted route"); await h.turn();
-	assert.match(h.text(), /○ Learn\s+● Build/); h.click("○ Learn "); assert.doesNotMatch(h.text(), /○ Learn\s+● Build/, "clicking the second task changes its displayed choice"); await h.pick("Accept setup");
+	assert.match(h.text(), /○ Learn\s+● Build/); h.click("○ Learn "); assert.doesNotMatch(h.text(), /○ Learn\s+● Build/, "clicking the second task changes its displayed choice"); await h.pick("Accept setup", true);
 	assert.equal(contextOf(h, "2")!.focus, "learn");
-	const other = await learningWork(t); await other.pick("Skip setup");
+	const other = await learningWork(t); await other.pick("Not now");
 	assert.equal(other.record().route!.status, "skipped"); assert.equal(contextOf(other, "1")?.focus, undefined); assert.deepEqual(other.record().learningGoals, []);
 });
 
@@ -130,7 +130,7 @@ test("tasks wait until the route is worked out or skipped", async (t) => {
 	const h = await learningWork(t), before = structuredClone(h.record());
 	await h.pick("1  First");
 	assert.deepEqual(h.record().contexts, before.contexts, "a waiting task does not open"); assert.equal(h.record().selectedContextId, before.selectedContextId);
-	h.click("Learning setup"); await h.pick("Skip setup"); assert.equal(h.record().route!.status, "skipped");
+	h.click("Learning setup"); await h.pick("Not now"); assert.equal(h.record().route!.status, "skipped");
 	await h.pick("1  First");
 	assert.ok(contextOf(h, "1"), "after skipping, the task opens");
 });
@@ -145,7 +145,7 @@ test("only a route request can propose a route, and a route request cannot teach
 	assert.equal(h.result("teach")?.isError, true); assert.deepEqual(h.record().cards, {});
 	// A scope/profile change while the dialog is open cannot turn a stale answer into saved reasoning.
 	h.state.script = [[call("stale-probe", "pair_ask", { purpose: "probe", questions: [{ label: "Predict", question: "What happens next?", options: ["Prediction alpha", "Prediction beta"] }] })], [said("Stopped.")]];
-	h.click("Try again", true); await until(() => h.text().includes("? questions"), "captured route probe"); h.key("?");
+	h.click("Continue setup", true); await until(() => h.text().includes("? questions"), "captured route probe"); h.key("?");
 	await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: false, approach: "checked" } } }));
 	h.click("Prediction alpha", true); h.click("Submit answers", true);
 	await until(() => !!h.result("stale-probe") && !h.session.isStreaming, "stale probe refusal"); await h.turn();
@@ -168,7 +168,7 @@ test("a route proposed against an older Plan cannot be accepted", async (t) => {
 	h.state.script = [[call("route", "pair_route", route)], [said("Proposed.")]];
 	h.click("Set up learning"); await until(() => h.record().route?.status === "draft" && !h.session.isStreaming, "drafted route"); await h.turn();
 	await h.edit((storage) => storage.editPlan({ planId: h.planId, revision: h.plan().revision }, { title: "Renamed Plan" }));
-	await h.pick("Accept setup");
+	await h.pick("Accept setup", true);
 	assert.equal(h.record().route!.status, "draft"); assert.match(h.text(), /Plan changed since this learning setup was proposed/);
 });
 

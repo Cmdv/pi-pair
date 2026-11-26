@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approved } from "../src/core/plans/plan.ts";
-import { planToken } from "./fixtures/append.ts";
+import { planToken, requestDraft } from "./fixtures/append.ts";
 import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
 
 const ids = (h: Awaited<ReturnType<typeof harness>>) => h.plan().tasks.map((task) => task.id);
@@ -35,7 +35,7 @@ test("used Plan model reorder needs an explicit Plan-level request, never task d
 	h.click("1  First");
 	await h.say("Reorder tasks now", [call("task-request", "pair_plan_reorder", { order: ["2", "1"] })], []);
 	assert.equal(h.result("task-request")?.isError, true); assert.deepEqual(h.plan().tasks, before.plans[h.planId].tasks); assert.deepEqual(h.snapshot().works, before.works);
-	h.click("Reorder with Pair…", true); h.state.script = [[call("plan-move", "pair_plan_reorder", { order: ["2", "1"] })], []];
+	h.key("u"); h.click("Reorder with Pair…", true); h.state.script = [[call("plan-move", "pair_plan_reorder", { order: ["2", "1"] })], []];
 	h.key("Reorder tasks so the second precedes the first"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("plan-move")?.isError, false, textOf(h.result("plan-move") ?? { content: "No result" })); assert.deepEqual(ids(h), ["2", "1"]);
 	assert.deepEqual(h.snapshot().works, before.works);
@@ -47,7 +47,7 @@ test("the explicit Plan-level Reorder with Pair action can send a free-form reor
 	const h = await harness(t, { place: "plan" });
 	await h.edit(async (storage) => { await storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }); });
 	const before = h.snapshot();
-	h.click("Reorder with Pair…", true);
+	h.key("u"); h.click("Reorder with Pair…", true);
 	h.state.script = [[call("ui-move", "pair_plan_reorder", { order: ["2", "1"] })], []];
 	h.key("The second belongs first"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("ui-move")?.isError, false, textOf(h.result("ui-move") ?? { content: "No result" }));
@@ -59,9 +59,9 @@ test("Plan placement control inserts a draft before a chosen task without renumb
 	const h = await harness(t, { place: "plan" });
 	await h.edit(async (storage) => { await storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }); });
 	const before = h.snapshot();
-	h.click("Place new task…"); h.click("Before 2 · Second");
+	h.key("u"); h.click("Place new task…"); h.click("Before 2 · Second");
 	h.state.script = [[call("placed", "pair_add_tasks", { tasks: [{ name: "Middle", questions: [{ q: "Which path?", options: ["A", "B"] }] }], before: "2" })], []];
-	h.key("Add a middle draft"); h.key(KEY.enter);
+	requestDraft(h, "Middle", "Add a middle draft");
 	await until(() => h.text().includes("? questions"), "shared placement disclosure"); h.key("?");
 	assert.match(h.text(), /before task 2/); h.key(KEY.right); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("placed")?.isError, false, h.text()); assert.deepEqual(ids(h), ["1", "3", "2"]);

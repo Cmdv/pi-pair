@@ -20,20 +20,20 @@ export function reviewDiff(root: string, request: number, task: string | null, p
 	const diff: Diff = { phase: "review", id: randomUUID(), request, task, partial, files: [] };
 	for (const file of evidence) {
 		const path = projectReviewPath(project, file.target);
-		if (!path) throw new Error("Editor diffs require a project-relative path; external files cannot be opened here.");
+		if (!path) throw new Error("This file is outside the project. Open its project in your editor before viewing the diff.");
 		const entry: DiffFile = { path, requests: file.requests, changedSince: file.changedSince };
 		const reason = why.get(path)?.trim().slice(0, MAX_WHY);
 		if (reason) entry.why = reason;
-		if (landing(project, path) !== file.target) entry.unavailable = "The recorded file's resolved location changed.";
-		else if (!(file.before === null || diffText(file.before)) || !diffText(file.after)) entry.unavailable = "Snapshot exceeds 256 KiB per side or is not lossless UTF-8 text.";
+		if (landing(project, path) !== file.target) entry.unavailable = "The file moved. Open the current file and request a new comparison.";
+		else if (!(file.before === null || diffText(file.before)) || !diffText(file.after)) entry.unavailable = "This comparison is over 256 KiB per version or is not UTF-8 text. Review the file directly in your editor.";
 		else { entry.before = file.before; entry.after = file.after; }
 		diff.files.push(entry);
 		if (Buffer.byteLength(JSON.stringify(diff)) > MAX_PAYLOAD_BYTES) {
 			delete entry.before; delete entry.after;
-			entry.unavailable = "Snapshot exceeds the review's 900 KiB payload budget.";
+			entry.unavailable = "This comparison is too large to display. Review fewer files at once.";
 		}
 	}
-	if (diff.files.length > MAX_FILES) throw new Error(`Review exceeds ${MAX_FILES} records; no editor diff was opened.`);
+	if (diff.files.length > MAX_FILES) throw new Error(`Too many files to preview at once. Filter the changes to at most ${MAX_FILES} files, then try again.`);
 	return checkDiff(diff);
 }
 

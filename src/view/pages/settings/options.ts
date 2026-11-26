@@ -47,10 +47,10 @@ function optionsPage(c: Ctx, nav: Nav): Sheet {
 		const target = { kind: "work" as const, workId: work.id, revision: work.revision }, profile = work.profile;
 		const { pairing, tests } = profileSections(ic, profile, (change) => nav.profile({ ...profile, ...change }, target), nav);
 		profileBox.add(pairing.lines); profileBox.take(pairing, 0, 0, ic.w);
-		const detail = `Work: ${work.title}${work.intent ? ` · Intent: ${work.intent}` : ""}`;
+		const detail = `Work: ${work.title}${work.intent ? ` · Goal: ${work.intent}` : ""}`;
 		profileBox.add(wrap(p.fg("muted", safeText(detail)), ic.w - 2).map((line) => ` ${line}`));
-		for (const goal of work.learningGoals) profileBox.add(wrap(p.fg("muted", safeText(`${goal.origin === "suggested" ? "Suggested" : "Your objective"}: ${goal.text}`)), ic.w - 2).map((line) => ` ${line}`));
-		chips(ic, profileBox, ["Edit intent and goals"], () => nav.editWork(), { keys: { "Edit intent and goals": "e" } }); profileBox.add([""]);
+		for (const goal of work.learningGoals) profileBox.add(wrap(p.fg("muted", safeText(`${goal.origin === "suggested" ? "Suggested" : "Your learning goal"}: ${goal.text}`)), ic.w - 2).map((line) => ` ${line}`));
+		chips(ic, profileBox, ["Edit goals"], () => nav.editWork(), { keys: { "Edit goals": "e" } }); profileBox.add([""]);
 		const scope = "This Work";
 		optionBox(c, sheet, 1, "Work profile", scope, profileBox, "who");
 		optionBox(c, sheet, 2, "Tests (when relevant)", scope, tests, "create");
@@ -67,16 +67,16 @@ function optionsPage(c: Ctx, nav: Nav): Sheet {
 	const edits: PermissionOptions["askEdits"][] = ["always", "rules", "never"];
 	dropdownSetting(ic, nav, permissions, "Ask before edits", "ask-edits", ["Always", "Use my rules", "Never"], edits.indexOf(policy.askEdits), (i) => update({ askEdits: edits[i] }));
 	dropdownSetting(ic, nav, permissions, "Ask before other tools", "ask-tools", ["Use my rules", "Never"], policy.askTools === "rules" ? 0 : 1, (i) => update({ askTools: i ? "never" : "rules" }));
-	dropdownSetting(ic, nav, permissions, "Show diffs", "show-diffs", ["Before approving", "Not needed"], policy.showDiffs ? 0 : 1, (i) => update({ showDiffs: i === 0 }), undefined, policy.askEdits === "never" ? "Edits never ask." : undefined);
-	chips(ic, permissions, ["Rules", "Add rule"], (label) => label === "Rules" ? showRules(c, nav, permissionScope) : addRule(c, nav, permissionScope), { keys: { Rules: "r", "Add rule": "a" } });
+	dropdownSetting(ic, nav, permissions, "Show diffs", "show-diffs", ["Before allowing", "Not needed"], policy.showDiffs ? 0 : 1, (i) => update({ showDiffs: i === 0 }), undefined, policy.askEdits === "never" ? "Edits never ask." : undefined);
+	chips(ic, permissions, ["Tool rules", "Add rule"], (label) => label === "Tool rules" ? showRules(c, nav, permissionScope) : addRule(c, nav, permissionScope), { keys: { "Tool rules": "t", "Add rule": "a" } });
 	chips(ic, permissions, ["Show files"], () => nav.modal({ kind: "choice", title: "Permission files", text: `Everywhere → trusted project → Until Pi closes\n${permissionScope === "session" ? "Temporary changes disappear when you switch or close Pi." : config.path(permissionScope)}\nEverywhere: ${config.path("global")}\ndocs/permissions.md${config.issues.length ? `\n${config.issues.join("\n")}` : ""}`, reading: true, options: [["Close", () => {}]] }), { id: "permission-files" });
 	permissions.add([""]);
 	optionBox(c, sheet, 3, "Permissions", scopeName(permissionScope), permissions, "permission-scope");
 	const memory = new Sheet();
-	memory.add([...wrap(p.fg("dim", "Optional observations available everywhere, separate from this Work's learning profile and evidence. Inspect, correct, forget or transfer your data."), ic.w - 2).map((line) => ` ${line}`), ""]);
+	memory.add([...wrap(p.fg("dim", "Optional observations available everywhere. Review, correct, forget or transfer what you have chosen to save."), ic.w - 2).map((line) => ` ${line}`), ""]);
 	chips(ic, memory, ["Manage memory"], () => showMemory(c, nav), { keys: { "Manage memory": "m" }, id: "memory" }); memory.add([""]);
 	optionBox(c, sheet, 4, "Learning memory", "Everywhere", memory, "memory:Manage memory");
-	chips(c, sheet, ["Close"], () => nav.close(), { keys: { Close: "esc" }, id: "options", plain: true, focusable: true });
+	chips(c, sheet, ["Back"], () => nav.close(), { keys: { Back: "b" }, id: "options", plain: true, focusable: true });
 	return sheet;
 }
 function optionsWork(c: Ctx) {

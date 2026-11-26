@@ -75,7 +75,7 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		assert.match(h.state.contracts[0], linked ? learning === "off" ? /Start task 1: Retain an approval/ : /Work out my learning route/ : /Compare deductive and inductive reasoning/);
 		for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 		assert.equal(h.key("x"), false, "Start work returns focus to the native prompt"); h.key(KEY.esc);
-		if (linked) { assert.deepEqual(h.snapshot().plans[planId].tasks, [task()]); if (learning !== "off") await h.pick("Skip setup"); await h.pick("1  Retain an approval"); assert.equal(h.state.contracts.length, requests); }
+		if (linked) { assert.deepEqual(h.snapshot().plans[planId].tasks, [task()]); if (learning !== "off") await h.pick("Not now"); await h.pick("1  Retain an approval"); assert.equal(h.state.contracts.length, requests); }
 		await h.say("Discuss this conceptual example without changing source");
 		const contract = h.state.contracts.at(-1)!;
 		assert.match(contract, new RegExp(`Driving: ${driver === "model" ? "Model drives" : "You drive"}`));
@@ -112,7 +112,7 @@ test("all profile preferences, multiline Goal and memory consent survive backtra
 	h.resize(60); await pick(h, "Back to profile"); assert.match(h.text(), /Tests first/); await pick(h, "Continue to goal"); h.click("Reasoning line 1"); assert.match(h.text(), /Reasoning line 24/);
 	await pick(h, "Continue to start"); assert.match(h.text(), /Learning memory is off/);
 	await memory.setEnabled(memory.snapshot(), false); await pick(h, "Enable memory"); await pick(h, "Start work");
-	assert.match(h.text(), /Learning memory changed/); assert.equal(memory.snapshot().enabled, false); assert.equal(Object.keys(h.snapshot()?.works ?? {}).length, 0);
+	assert.match(h.text(), /This changed while you were looking at it/); assert.equal(memory.snapshot().enabled, false); assert.equal(Object.keys(h.snapshot()?.works ?? {}).length, 0);
 	await pick(h, "Back to goal"); await pick(h, "Continue to start"); await pick(h, "Enable memory"); await pick(h, "Start work"); await pick(h, "Keep current session");
 	assert.equal(memory.snapshot().enabled, true); const [work] = Object.values(h.snapshot().works); assert.equal(work.intent, intent);
 	assert.deepEqual(work.profile, { ...defaultProfile(), driver: "user", learning: { enabled: true, approach: "explain" }, help: "examples", pauses: "task", create: "tdd" });
@@ -143,7 +143,7 @@ for (const step of ["details", "memory"]) for (const cancel of ["escape", "butto
 
 test("empty name stays in place, typing on a choice reaches Name and unavailable Plan choice does not jump", async (t) => {
 	const { h } = await setup(t); h.click("Start work"); const initial = h.draw();
-	h.key("k"); assert.match(h.text(), /Ctrl\+J adds a line/); h.key(KEY.esc); assert.deepEqual(h.draw(), initial);
+	h.key("k"); assert.match(h.text(), /Ctrl\+J\s+Add a line/); h.key(KEY.esc); assert.deepEqual(h.draw(), initial);
 	const nameRow = initial.findIndex((line) => line.includes("Work name")); assert.ok(nameRow >= 0);
 	h.key(KEY.enter); assert.match(h.text(), /Give the work a name/); assert.doesNotMatch(h.text(), /New work · Profile/);
 	assert.equal(h.draw().findIndex((line) => line.includes("Work name")), nameRow, "validation keeps the modal and fields in place");
@@ -156,7 +156,7 @@ test("creation rechecks the selected Plan revision instead of adopting newer app
 	const { h } = await setup(t); const plan = await h.edit(async (storage) => (await storage.createPlan({ title: "Chosen Plan", goal: "Reason about it", tasks: [task()] })).value);
 	details(h); h.click("With a plan"); h.click("Continue to profile");
 	await h.edit(async (storage) => { await storage.setPlanClosed({ planId: plan.id, revision: plan.revision }, true); await storage.setPlanClosed({ planId: plan.id, revision: storage.inspect()!.plans[plan.id].revision }, false); });
-	await pick(h, "Continue to start"); assert.match(h.text(), /chosen Plan changed/); assert.equal(Object.keys(h.snapshot().works).length, 0); assert.equal(h.state.contracts.length, 0); h.key(KEY.esc); assert.deepEqual(h.errors, []);
+	await pick(h, "Continue to start"); assert.match(h.text(), /This changed while you were looking at it/); assert.equal(Object.keys(h.snapshot().works).length, 0); assert.equal(h.state.contracts.length, 0); h.key(KEY.esc); assert.deepEqual(h.errors, []);
 });
 
 test("first linked Work is prefilled, later names are empty and duplicates are rejected atomically; starts use the shared chooser", async (t) => {
@@ -189,7 +189,7 @@ for (const state of ["unaccepted", "changed", "closed"] as const) test(`${state}
 test("Plan changes during setup preserve the native draft and block creation", async (t) => {
 	const h = await harness(t, { place: "plan" }), session = h.session; h.state.editorText = "Keep this draft"; h.click("Start work"); h.click("Continue to profile");
 	await h.edit((storage) => storage.editPlan(planToken(storage.inspect()!.plans[h.planId]), { tasks: h.plan().tasks.map((item, i) => i ? item : { ...item, text: "Changed during setup" }) }));
-	await pick(h, "Continue to start"); assert.match(h.text(), /chosen Plan changed/); assert.equal(Object.keys(h.snapshot().works).length, 0); assert.equal(h.session, session); assert.equal(h.state.editorText, "Keep this draft"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+	await pick(h, "Continue to start"); assert.match(h.text(), /This changed while you were looking at it/); assert.equal(Object.keys(h.snapshot().works).length, 0); assert.equal(h.session, session); assert.equal(h.state.editorText, "Keep this draft"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 for (const outcome of ["cancelled", "failed"] as const) test(`post-commit ${outcome} activation offers reopening one saved Work without recreating it`, async (t) => {

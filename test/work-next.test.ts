@@ -13,20 +13,20 @@ async function learning(h: Awaited<ReturnType<typeof harness>>) {
 const selected = (h: Awaited<ReturnType<typeof harness>>) => { const w = h.record(), binding = w.contexts[w.selectedContextId].binding; return binding.kind === "plan-task" ? binding.taskId : undefined; };
 
 test("learning tasks browse directly without a skip dialog, saved selection or request", async (t) => {
-	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Skip setup");
+	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Not now");
 	h.click("2  Second"); assert.match(h.text(), /Start learning/); assert.doesNotMatch(h.text(), /Skip ahead/);
 	assert.equal(selected(h), "1"); assert.equal(h.state.contracts.length, 0);
 	assert.ok(Object.values(h.record().contexts).every((c) => c.progress === "idle")); assert.deepEqual(h.errors, []);
 });
 test("earlier unfinished task warnings use the moved Plan order without selecting a runtime context", async (t) => {
-	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Skip setup");
+	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Not now");
 	h.click("2  Second"); await h.edit((s) => s.reorderPlan(planToken(s.inspect()!.plans[h.planId]), ["2", "1"])); h.click("1  First");
 	const side = h.text().split("\n").map((row) => row.split("┆").at(-1)).join(" ").replace(/\s+/g, " ");
 	assert.match(side, /Earlier unfinished tasks: 2 · Second/); assert.equal(selected(h), "1"); assert.equal(h.state.contracts.length, 0);
 	assert.ok(Object.values(h.record().contexts).every((c) => c.progress === "idle")); assert.deepEqual(h.errors, []);
 });
 test("Start learning sends exactly one guide request for the selected task", async (t) => {
-	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Skip setup"); h.click("1  First"); await h.pick("Start learning", true);
+	const h = await harness(t, { overview: true }); await learning(h); await h.pick("Not now"); h.click("1  First"); await h.pick("Start learning", true);
 	assert.equal(h.state.contracts.length, 1); assert.match(h.state.contracts[0], /Begin checked learning|teaching request/);
 	assert.equal(selected(h), "1"); assert.deepEqual(h.errors, []);
 });

@@ -19,12 +19,12 @@ function planNotice(c: Ctx): string {
 	const item = subjectOf(c)!, preview = !ownsView(c);
 	const lifecycle = [!item.open ? "Plan finished" : "", item.used ? "Plan in use" : ""].filter(Boolean).join(" · ");
 	const destination = preview ? !item.open ? "Submit a prompt to discuss this Plan in Pi."
-		: "Submit a prompt to start discussing this Plan."
+		: "Write here to discuss this Plan."
 		: !item.open ? "Prompts open Pi, not Plan drafting." : "";
 	const limits = !item.open ? "Reopen before editing; New task can reopen only this Plan after confirmation."
-		: item.used ? "Task revisions and draft additions are shared immediately with linked Works; new tasks need Accept before Work can start them."
-		: preview ? "Browsing alone does not edit this Plan." : "";
-	const notice = [preview ? "Preview · current item unchanged" : "", lifecycle, destination, limits].filter(Boolean).join(" · ");
+		: item.used ? "Task edits and new drafts are shared with linked Works. Accept new tasks before starting them in a Work."
+		: "";
+	const notice = [preview ? "Preview" : "", lifecycle, destination, limits].filter(Boolean).join(" · ");
 	return notice;
 }
 /** A live, pre-task decision stays actionable even when the Plan conversation is folded. */
@@ -40,8 +40,8 @@ function planClarification(c: Ctx, nav: Nav, sheet: Sheet, width: number): void 
 	const q = ask.questions[ask.tab] ?? ask.questions[0];
 	sheet.add(["", section({ ...c, w: width }, "Clarification waiting", "Answer before the outline continues"),
 		...wrap(c.p.fg("text", safeText(q.question)), width - 4).map((line) => `  ${line}`)]);
-	chips({ ...c, w: width }, sheet, ["Answer clarification"], () => nav.modal(ask), { id: "clarification", keys: { "Answer clarification": "?" }, plain: true });
-	sheet.add(wrap(c.p.fg("dim", "Selections stay local until Submit answers. Cancel skips the questions."), width - 4).map((line) => `  ${line}`));
+	chips({ ...c, w: width }, sheet, ["Questions"], () => nav.modal(ask), { id: "clarification", keys: { Questions: "?" }, plain: true });
+	sheet.add(wrap(c.p.fg("dim", "Submit answers sends your choices to Pair."), width - 4).map((line) => `  ${line}`));
 }
 
 export function taskStatus(c: Ctx, task: Task, outlining = false): Status {
@@ -61,7 +61,7 @@ function canChangeOrder(c: Ctx, plan: Plan) {
 }
 function changeOrder(c: Ctx, nav: Nav, plan: Plan) {
 	const id = subjectOf(c)!.id;
-	nav.modal({ kind: "choice", title: "Move which task?", text: "Moving changes the saved sequence in every linked Work. Task IDs, acceptance and started contexts remain unchanged; older Work requests stop.", options: plan.tasks.map((task) => [`${task.id} · ${task.name}`, () => {
+	nav.modal({ kind: "choice", title: "Move which task?", text: "This changes the task order in every linked Work. Accepted tasks and each Work's progress are kept. Older requests for this Plan stop.", options: plan.tasks.map((task) => [`${task.id} · ${task.name}`, () => {
 		const others = plan.tasks.filter((row) => row.id !== task.id);
 		const move = (before?: string) => {
 			const order = others.map((row) => row.id);
@@ -93,11 +93,13 @@ function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
 		if (!owner || (owner.kind === "plan" ? owner.id !== entry.id : owner.planId !== entry.id)) throw new Error("Open this Plan or a linked Work before requesting additions.");
 		if (before && !plan.tasks.some((task) => task.id === before)) throw new Error("The chosen insertion point is no longer in this Plan.");
 		const originBinding = shell.runtime(ctx.cwd).capture({ owner: owner.kind === "work" ? { kind: "work", workId: owner.id } : { kind: "plan", planId: owner.id }, operation: "progress" });
-		nav.type(before ? `Add before task ${before}` : "Add task", (text) => {
-			if (origin !== shell.subject || generation !== shell.generation) throw new Error("The current item changed while preparing additions. Make a fresh explicit request.");
-			shell.runtime(ctx.cwd).validate(originBinding);
-			shell.dispatch(ctx, `Add only the requested tasks as drafts for later clarification and Accept. Place the batch ${before ? `before task ${before}` : "at the end"} using pair_add_tasks${before ? ` with before: "${before}"` : " without before"}. Preserve existing Plan and Work state:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "append", appendRevision: plan.revision, appendBefore: before ?? "" }, `Add task · ${text}`);
-		});
+		nav.modal({ kind: "form", purpose: "task", context: `Plan · ${plan.title}${before ? ` · Before task ${before}` : ""}`,
+			name: nav.newInput(), goal: nav.newInput(), field: 0, error: "", done: (name, text) => {
+				if (origin !== shell.subject || generation !== shell.generation) throw new Error("The current item changed while preparing additions. Make a fresh explicit request.");
+				shell.runtime(ctx.cwd).validate(originBinding);
+				nav.close();
+				return shell.dispatch(ctx, `Add the requested task as an unaccepted draft for later clarification and Accept. Use the supplied name and description. Place the draft ${before ? `before task ${before}` : "at the end"} using pair_add_tasks${before ? ` with before: "${before}"` : " without before"}. Preserve existing Plan and Work state:\n${JSON.stringify({ name, text }, null, 2)}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "append", appendRevision: plan.revision, appendBefore: before ?? "" }, `Add task · ${name}\n\n${text}`);
+			} });
 	};
 	const owner = shell.entry(ctx.cwd);
 	const canReorder = canChangeOrder(c, plan);
@@ -109,8 +111,11 @@ function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
 	const canAdd = !outlining && (owner?.kind === "plan" && owner.id === entry.id || owner?.kind === "work" && owner.planId === entry.id);
 	const manage = () => nav.manage(entry);
 	// Keep editing tools reachable without mixing them into lifecycle management.
-	chips(left, sheet, ["View plan file", ...(canAdd && plan.tasks.length ? ["Place new task…"] : []), ...(canReorder ? ["Reorder with Pair…"] : [])],
-		(label) => label === "View plan file" ? nav.work("Show plan file") : label === "Place new task…" ? placeTask() : askReorder(), { noKeys: true });
+	chips(left, sheet, ["Utilities"], () => nav.modal({ kind: "choice", title: "Plan utilities", text: "", options: [
+		["View plan file", () => nav.work("Show plan file")],
+		...(canAdd && plan.tasks.length ? [["Place new task…", placeTask] as [string, () => void]] : []),
+		...(canReorder ? [["Reorder with Pair…", askReorder] as [string, () => void]] : []),
+	] }), { keys: { Utilities: "u" } });
 	const labels = [
 		...(!plan.closed && !busy ? ["Edit plan"] : []),
 		...(canAdd ? ["New task"] : []),
@@ -142,8 +147,8 @@ export function savedPlanConversation(c: Ctx, planId: string): Ctx {
 const EMPTY = (entry: { open: boolean; used?: boolean }, task?: Task) => {
 	const topic = task ? `task ${task.id}` : "the plan";
 	if (!entry.open) return `Talk about ${topic} in Pi. This Plan is finished; New task can reopen only this Plan after confirmation.`;
-	if (entry.used) return `Talk about ${topic} here. Its definitions and saved order are shared with linked Works; only changed tasks need Accept again. A Plan-level reorder keeps task IDs and acceptance.`;
-	return `Talk about ${topic} here. Pair can ${task ? "reword the task" : "add and reword tasks"}, ask you questions or look through the code to answer. It won't change your files.`;
+	if (entry.used) return `Talk about ${topic} here. Task edits and the saved order are shared with linked Works. Edited tasks need Accept again; moving them keeps acceptance.`;
+	return `Talk about ${topic} here. Pair can ${task ? "reword the task" : "add and reword tasks"}, ask you questions or look through the code to answer.`;
 };
 function attachPlanPanels(c: Ctx, nav: Nav, sheet: Sheet, task?: Task): void {
 	const cols = workspaceColumns(c, true, planTalk(c)), plan = planOf(c), entry = subjectOf(c)!;

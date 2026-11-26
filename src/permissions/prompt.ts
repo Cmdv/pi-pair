@@ -10,6 +10,7 @@ import type { Analysis, Check } from "./analyze.ts";
 import type { Proposal } from "./proposal.ts";
 import type { UnifiedPermissionConfig } from "./config/config-loader.ts";
 import { surfaceFamilyMembers, surfaceFamilyOf } from "./access-intent/path-surfaces.ts";
+import { editorName, editorProblem } from "../integrations/editor/messages.ts";
 
 type DialogAction = "approve" | "approveSession" | "approveSessionBoth" | "deny" | "denyWithReason";
 const DEFAULT_KEYS: Record<DialogAction, string> = { approve: "y", approveSession: "s", approveSessionBoth: "b", deny: "n", denyWithReason: "r" };
@@ -18,19 +19,19 @@ function dialogKeys(config: UnifiedPermissionConfig["permissionDialogKeys"]) {
   for (const action of Object.keys(keys) as DialogAction[]) {
     const key = config?.[action];
     if (key === undefined) continue;
-    if (!/^[!-~]$/.test(key) || used.has(key) || Object.entries(DEFAULT_KEYS).some(([other, value]) => other !== action && value === key)) {
-      issues.push(`permissionDialogKeys.${action}: unusable or conflicting key; using ${DEFAULT_KEYS[action]}.`);
+    if (!/^[!-~]$/.test(key) || key === "k" || used.has(key) || Object.entries(DEFAULT_KEYS).some(([other, value]) => other !== action && value === key)) {
+      issues.push(`The ${action === "approve" ? "Yes" : action === "deny" ? "No" : action === "denyWithReason" ? "No, and say why" : "temporary permission"} button has an unusable or conflicting key; using ${DEFAULT_KEYS[action]}.`);
     } else { keys[action] = key; used.add(key); }
   }
   return { keys, issues };
 }
 
 export const ARM_MS = 500;
-const previewNote = (request: PermissionRequest) => request.editorPreview ? "Review the proposed diff in your editor." : "Connect an editor to preview diffs.";
+const previewNote = (request: PermissionRequest) => request.editorPreview ? `Review the proposed diff in ${editorName(request.editor)}.` : editorProblem(request.editor, "The diff preview is unavailable.");
 const scopeName = (scope: string) => scope === "global" ? "Everywhere" : scope === "project" ? "This project" : scope === "session" ? "Until Pi closes" : scope;
 export type PermissionRequest = {
   tool: string; what: string; home: string; task: boolean; why: string; input: Record<string, unknown>;
-  checks: Check[]; parts: Analysis["parts"]; proposal?: Proposal; editorPreview?: boolean; trusted: boolean; count: () => number;
+  checks: Check[]; parts: Analysis["parts"]; proposal?: Proposal; editorPreview?: boolean; editor?: string; trusted: boolean; count: () => number;
   destinations?: { global: string; project: string }; issues?: readonly string[]; options?: UnifiedPermissionConfig;
 };
 export type PermissionAnswer = { kind: "yes" | "no" | "reason" | "timeout" } | { kind: "scope"; both?: boolean } | { kind: "always"; scope: "global" | "project"; pattern: string };
@@ -50,6 +51,9 @@ export class PermissionPrompt implements Component {
   private top = 0;
   private end = 0;
   private editing = false;
+  private help = false;
+  private readonly helpView = viewportState();
+  private helpClose?: { x: number; y: number; w: number; h: number };
   private readonly pattern: Editor;
   private readonly scrollbar = new Scrollbar();
   private destination: "global" | "project";
@@ -90,6 +94,13 @@ export class PermissionPrompt implements Component {
   }
   handleInput(data: string) {
     this.activity();
+    if (data === "k" && !this.editing) { this.help = !this.help; return; }
+    if (this.help) {
+      if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) this.help = false;
+      else if (matchesKey(data, Key.up) || matchesKey(data, Key.pageUp)) scrollViewport(this.helpView, -Math.max(1, this.helpView.rows - 1), this.scrollbar);
+      else if (matchesKey(data, Key.down) || matchesKey(data, Key.pageDown)) scrollViewport(this.helpView, Math.max(1, this.helpView.rows - 1), this.scrollbar);
+      return;
+    }
     if (!this.armed) return;
     if (matchesKey(data, Key.escape)) { this.finish({ kind: "no" }); return; }
     if (this.editing) {
@@ -116,6 +127,11 @@ export class PermissionPrompt implements Component {
   handleMouse(event: TuiMouseEvent) {
     if (event.type === "click" || event.type === "wheel") this.activity();
     this.confirming = undefined;
+    if (this.help) {
+      if (event.type === "wheel") scrollViewport(this.helpView, event.wheelDelta ?? 0, this.scrollbar);
+      else if (event.type === "click" && event.button === "left" && this.helpClose && event.y === this.helpClose.y && event.x >= this.helpClose.x && event.x < this.helpClose.x + this.helpClose.w) this.help = false;
+      return { handled: true };
+    }
     if (this.now() - this.shown < ARM_MS || this.editing) return { handled: true };
     if (event.type === "wheel") this.scroll(event.wheelDelta ?? 0);
     else if (event.type === "click" && event.button === "left") {
@@ -125,21 +141,29 @@ export class PermissionPrompt implements Component {
     return { handled: true };
   }
   renderContent(width: number, height: number): string[] {
+    if (this.help) {
+      const p = painter(this.theme, true), choices = this.choices().flatMap(([label, kind]) => this.shortcut(kind) ? [[this.shortcut(kind)!, label]] : []);
+      const keys = [...choices, ["↑↓ / ←→", "Choose a button"], ["enter", "Select"], ["Tab / Ctrl+O", "Show or hide details"], ["PgUp / PgDn", "Scroll"], ["k / esc", "Back to permission"]];
+      const column = Math.min(16, Math.floor(width / 2)), lines = [" Here", ...keys.flatMap(([key, label]) => wrap(p.fg("muted", label), Math.max(1, width - column - 1)).map((line, i) => ` ${i ? " ".repeat(column) : fitTo(p.fg("key", key), column)}${line}`))];
+      const close = chipRow(p, [{ label: "Back", focused: true }], width), body = contentViewport(p, lines, width, Math.max(1, height - close.lines.length - 2), this.helpView, { bar: this.scrollbar, redraw: this.redraw });
+      this.helpClose = { ...close.places[0], y: body.length + 2 };
+      return [p.bold(p.fg("pageHeading", " Keys")), ...body, "", ...close.lines].slice(0, height).map((line) => fitTo(line, width));
+    }
     if (!this.expanded) height = Math.min(height, this.request.options?.promptMaxRows ?? 24);
     const field = (text: string) => {
       const safe = safeText(text), max = this.request.options?.promptFieldMaxWidth ?? 400;
-      return !this.expanded && safe.length > max ? `${safe.slice(0, max)}… [Tab/Ctrl+O for full value]` : safe;
+      return !this.expanded && safe.length > max ? `${safe.slice(0, max)}…` : safe;
     };
     const p = painter(this.theme, true), req = this.request, w = Math.max(1, width - 2);
     const count = req.count(), title = ` ${p.fg("warning", p.bold("Allow?"))} · ${p.bold(p.fg("text", safeText(req.tool)))}`;
-    const head = [spread(title, p.fg("muted", `${safeText(req.home)}${count > 1 ? ` · 1 of ${count}` : ""} `), width)];
+    const head = [spread(title, p.fg("muted", `${safeText(req.home)}${count > 1 ? ` · 1 of ${count}` : ""} · ${p.fg("key", "k")} keys `), width)];
     const body = wrap(p.fg("text", field(req.what)), w).map((line) => ` ${line}`);
-    for (const resolved of new Set(req.checks.map((check) => check.resolved).filter(Boolean))) body.push(...wrap(p.fg("muted", `Resolved path: ${field(resolved!)}`), w).map((line) => ` ${line}`));
+    for (const resolved of new Set(req.checks.map((check) => check.resolved).filter(Boolean))) body.push(...wrap(p.fg("muted", `File: ${field(resolved!)}`), w).map((line) => ` ${line}`));
     if (req.why) body.push(...wrap(p.fg("muted", `“${field(req.why)}”`), w).map((line) => ` ${line}`));
     if (req.parts.length > 1) body.push("", ...req.parts.flatMap((part) => wrap(p.fg(part.state === "allow" ? "dim" : part.state === "deny" ? "error" : "warning", `${part.state === "allow" ? "✓" : part.state === "deny" ? "×" : "?"} ${field(part.text)}`), w).map((line) => ` ${line}`)));
     if (req.proposal) body.push("", ...wrap(p.fg("muted", previewNote(req)), w).map((line) => ` ${line}`));
     const issues = [...(req.issues ?? []), ...this.bindings.issues];
-    if (issues.length) body.push(...wrap(p.fg("warning", "The permission config needs attention (Tab for details)."), w).map((line) => ` ${line}`));
+    if (issues.length) body.push(...wrap(p.fg("warning", "Permission settings need attention."), w).map((line) => ` ${line}`));
     if (this.expanded) {
       body.push(...issues.flatMap((issue) => wrap(p.fg("warning", safeText(issue)), w)));
       body.push("", ...req.checks.flatMap((check) => wrap(p.fg("dim", `${check.surface} · ${check.result.state} · ${scopeName(check.result.origin)} · ${safeText(check.result.matchedPattern ?? "default")}${check.result.floor ? ` · ${check.result.floor}` : ""}`), w).map((line) => ` ${line}`)), "",
@@ -147,13 +171,12 @@ export class PermissionPrompt implements Component {
     }
     if (this.editing) {
       const surface = req.checks.find((check) => check.result.state === "ask")?.surface ?? req.tool;
-      const prefix = [...head, ...wrap(p.fg("muted", `Always saves ${safeText(surface)}; other boundaries still apply.`), w),
+      const prefix = [...head, ...wrap(p.fg("muted", `Rule for ${safeText(surface)}`), w),
         ` ${p.fg("accent", `Save in: ${scopeName(this.destination)}`)}`];
-      const hint = wrap(p.fg("dim", "Tab destination · arrows edit · Shift+Enter new line · Enter save"), w);
-      const fieldRows = height - prefix.length - hint.length - 1;
+      const fieldRows = height - prefix.length - 1;
       this.reviewable = fieldRows >= 3;
       if (!this.reviewable) return [...head, p.fg("dim", "Resize to review")].slice(0, height).map((line) => fitTo(line, width));
-      return [...prefix, ...inputField(this.theme, this.pattern, w, this.focused, "", fieldRows).map((line) => ` ${line}`), "", ...hint].map((line) => fitTo(line, width));
+      return [...prefix, ...inputField(this.theme, this.pattern, w, this.focused, "", fieldRows).map((line) => ` ${line}`), ""].map((line) => fitTo(line, width));
     }
     const choices = this.choices();
     // Paint controls immediately. Arming guards INPUT only; it must not make the

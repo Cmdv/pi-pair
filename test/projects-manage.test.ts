@@ -86,7 +86,7 @@ test("browsing a foreign Work stays passive until typing asks to switch", async 
 	h.key("i"); h.key("Write here"); assert.match(h.text(), /Switch project\?/);
 	// Make the fixture destination unavailable so the real switch can be observed without exiting Pi.
 	rmSync(foreign, { recursive: true }); h.key(KEY.enter); await h.turn();
-	assert.match(h.text(), /project directory is unavailable or changed/);
+	assert.match(h.text(), /This changed while you were looking at it/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
