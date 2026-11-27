@@ -33,6 +33,7 @@ function verify(rects: Rect[], name: string) {
 		assert.ok(key, `${name}: ${label} has no key`);
 		assert.equal(used.has(key), false, `${name}: ${key} is shared by ${used.get(key)} and ${label}`); used.set(key, label);
 		assert.notEqual(key, "r", `${name}: Reply owns r`);
+		if (key === "!") { assert.equal(rect.id, "activity:error"); assert.equal(label, "Error details"); continue; }
 		if (["<", ">", "enter", "?"].includes(key)) continue;
 		assert.equal(key, label[0].toLowerCase(), `${name}: ${label} must use its first letter, not ${key}`);
 		if (RESERVED.includes(key)) assert.ok(key === "o" && label === "Options" || key === "b" && label.startsWith("Back"), `${name}: ${label} shadows a global`);
@@ -92,7 +93,7 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	const normal = verify((draw(), s.navRects), "user Work with code and a failure");
 	assert.equal(normal.get("v"), "Verify code", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Complete task"); assert.equal(normal.get("s"), "See cards");
-	assert.equal(normal.has("a"), false); assert.equal(normal.has("d"), false, "no Activity shortcut for a settled Build error");
+	assert.equal(normal.has("a"), false); assert.equal(normal.has("d"), false); assert.equal(normal.has("!"), false, "no Activity shortcut for a settled Build error");
 	const card = Object.values(h.work().cards)[0]; s.workCards = { group: `card:${card.id}`, card: card.id };
 	for (const width of [120, 80]) {
 		draw(width); const keys = verify(s.navRects, `Work card ${width}`);
@@ -114,7 +115,7 @@ test("failed learning setup keeps Continue setup and its failure details on dist
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "setup-failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	for (const width of [120, 80]) {
 		draw(width); const keys = verify(s.navRects, `failed setup ${width}`);
-		assert.equal(keys.get("c"), "Continue setup"); assert.equal(keys.get("d"), "Details"); assert.equal(keys.get("t"), undefined);
+		assert.equal(keys.get("c"), "Continue setup"); assert.equal(keys.get("!"), "Error details"); assert.equal(keys.get("t"), undefined);
 	}
 });
 

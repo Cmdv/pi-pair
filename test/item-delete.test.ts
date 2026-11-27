@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
-import { harness, KEY } from "./fixtures/shell.ts";
+import { harness, KEY, modalWords } from "./fixtures/shell.ts";
 
 for (const finish of [false, true]) test(`delete only the current ${finish ? "finished" : "open"} Work; Delete asks, and Cancel keeps native/source/memory`, async (t) => {
 	const h = await harness(t, { overview: true });
@@ -13,7 +13,7 @@ for (const finish of [false, true]) test(`delete only the current ${finish ? "fi
 	h.write("global-memory-sentinel.json", "Kept outside the workspace envelope\n"); h.state.editorText = "retained draft";
 	h.key(KEY.focus); h.key("h");
 	h.click("Delivery A", true); h.click("Manage Work"); h.click("Delete…");
-	const disclosure = h.text().replace(/[│\s]+/g, " ");
+	const disclosure = modalWords(h.text());
 	for (const detail of [/cards, conversation/, /history, task progress/, /learning steps and saved/, /change snapshots/]) assert.match(disclosure, detail);
 	assert.match(disclosure, /Plan and other Works are not changed/); assert.match(disclosure, /Pi conversations and global learning memory are kept/); assert.ok(h.snapshot().works[h.workId]);
 	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().works[h.workId]);
@@ -40,7 +40,7 @@ test("Plan deletion explains linked blockers and asks before deleting an unlinke
 	}
 	await h.edit((storage) => storage.createWork({ title: "Unrelated Work" }));
 	const remaining = structuredClone(h.snapshot().works), file = h.session.sessionFile!;
-	h.key("m"); h.click("Delete…"); assert.match(h.text().replace(/[│\s]+/g, " "), /A Plan with linked Works can't be deleted/);
+	h.key("m"); h.click("Delete…"); assert.match(modalWords(h.text()), /A Plan with linked Works can't be deleted/);
 	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().plans[h.planId]);
 	h.key("m"); h.click("Delete…"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId], undefined); assert.deepEqual(h.snapshot().works, remaining); assert.ok(existsSync(file)); assert.equal(h.read("a.txt"), "before\n");

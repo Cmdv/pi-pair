@@ -451,19 +451,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	shell.offerClosePlan = () => offerClosePlan();
 	function deleteItem(item: store.Entry) {
 		const cwd = ctx!.cwd, generation = shell.generation, revision = item.kind === "plan" ? store.planRecord(cwd, item.id).revision : store.workRecord(cwd, item.id).revision;
-		const idle = () => {
-			if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error(busyMessage());
-		};
+		// Delete is a database operation and doesn't need to wait for the model.
 		const blockers = item.kind === "plan" ? Object.values(store.snapshot(cwd)?.works ?? {}).filter((work) => work.planId === item.id) : [];
 		if (blockers.length) {
 			askModal({ kind: "choice", title: `Cannot delete ${store.displayTitle(item)}`, text: `This Plan can't be deleted while these Works are linked:\n${blockers.map((work) => `- ${work.title}`).join("\n")}\nDelete those Works separately first. Nothing was changed.`, options: [["Back", () => {}]] }); return;
 		}
-		idle();
 		askModal({ kind: "choice", title: `Delete ${store.displayTitle(item)}?`,
 			text: item.kind === "plan" ? "Delete this Plan and its Pair conversation. A Plan with linked Works can't be deleted. Source files, Pi conversations and global learning memory are kept. This cannot be undone." : "Delete this Work and all of its Pair-owned data: cards, conversation history, task progress, learning steps and saved change snapshots. The Plan and other Works are not changed. Source files, Pi conversations and global learning memory are kept. This cannot be undone.",
 			options: [["Delete", async () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The current item changed. Choose it again before deleting it.");
-				idle();
 				if (!store.entryOf(cwd, item.id)) throw new Error("This item is no longer here.");
 				const runtime = shell.runtime(cwd);
 				if (item.kind === "plan") await runtime.deletePlan({ planId: item.id, revision });
@@ -1491,8 +1487,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const id = s.sel[s.place];
 				if (s.place === "learn" && id?.startsWith("lstep:")) s.stepRow = id.slice(6);
 				if (s.place === "work" && s.workCards && id?.startsWith("wcard:") && id.slice(6) !== s.workCards.card) { openCards(s.workCards.group, id.slice(6)); s.sel.work = id; s.reveal = true; }
-				// So does a Plan task's list of tasks.
-				if (s.place === "task" && id?.startsWith("ptask:") && id.slice(6) !== s.task) { showTask({ s }, id.slice(6)); s.sel.task = id; s.reveal = true; }
+				// The Plan landing page already shows a task. Browsing another row opens its view, not a request.
+				if ((s.place === "plan" || s.place === "task") && id?.startsWith("ptask:") && id.slice(6) !== s.task) {
+					showTask({ s }, id.slice(6)); s.sel.task = id; s.reveal = true;
+					if (s.place === "plan") go("task", true, true);
+				}
 				if (s.listFocus && id?.startsWith("work-task:") && id.slice(10) !== s.browseTask?.id) { void openWorkTask(id.slice(10)); s.listFocus = true; s.sel[s.place] = id; }
 			}
 		}
@@ -1517,7 +1516,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (rect) run(() => activate(rect, matchesKey(data, Key.tab)));
 		}
 		else if (piKey(data)) visit("talk");
-		else if (/^[a-z0-9<>]$/.test(data)) {
+		else if (/^[a-z0-9<>!]$/.test(data)) {
 			const place = PLACES.find(([, , key]) => key === data);
 			if (place) visit(place[0]);
 			else {

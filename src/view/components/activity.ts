@@ -3,6 +3,7 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { mixColors, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import { fitTo, rule, safeText, wrap, type Paint } from "../theme/paint.ts";
 import { paletteFor } from "../theme/palette.ts";
+import type { Sheet } from "./sheet.ts";
 
 export type ActivityMessage = { id: string; text: string; state?: "running" | "success" | "error" | "cancelled" };
 export type ActivityStatus = { title: string; text: string; nextSteps?: readonly string[]; expanded?: boolean; focused?: boolean; details?: readonly { text: string; focused?: boolean; disabled?: boolean }[] };
@@ -10,6 +11,33 @@ type Options = { theme: Theme; p: Paint; width: number; maxRows: number; active:
 // Live Activity has six content rows. Its heading and bottom rule are additional rows.
 const ACTIVITY_BODY_ROWS = 6;
 export const LIVE_ACTIVITY_ROWS = ACTIVITY_BODY_ROWS + 2;
+/** The icon is the shortcut, not part of the coloured message. Never truncate it away. */
+export const errorAction = { id: "activity:error", key: "!", label: "Error details" } as const;
+function warningLine(p: Paint, width: number, summary: string): string {
+	const mark = p.bold(p.fg("key", errorAction.key));
+	const text = safeText(stripTerminalSequences(summary)).replace(/\s+/g, " ").trim();
+	return width > 2 && text ? `${mark} ${p.errorLabel(truncateToWidth(text, width - 2, "…"))}` : mark;
+}
+/** In a live Build or Plan strip, the error gets a row before the feed or either border. The whole strip stays clickable. */
+export function mountLiveActivityStrip(sheet: Sheet, p: Paint, details: { label: string; act(): void }, warning: string | undefined, feed: (width: number, room: number) => string[]): void {
+	sheet.activityMinRows = 3;
+	sheet.activity = (width, maxRows) => {
+		const rows = Math.max(0, Math.min(LIVE_ACTIVITY_ROWS, maxRows));
+		if (!rows) { sheet.activityRects = []; return []; }
+		const action = warning ? errorAction : { id: "activity:details", key: details.label[0].toLowerCase(), label: details.label };
+		sheet.activityRects = [{ ...action, x: 0, y: 0, w: width, h: rows, region: "page", mouseOnly: true, act: details.act }];
+		const lines: string[] = [], reserved = warning ? 1 : 0;
+		if (rows > reserved) lines.push(p.fg("borderMuted", width > 12 ? `╌╌ Activity ${rule(width - 12)}` : rule(width)));
+		const bottom = rows > lines.length + reserved, room = rows - lines.length - Number(bottom) - reserved;
+		if (room) {
+			const content = feed(width, room).slice(0, room);
+			lines.push(...content, ...Array(room - content.length).fill(""));
+		}
+		if (warning) lines.push(warningLine(p, width, warning));
+		if (bottom) lines.push(p.fg("borderMuted", rule(width)));
+		return lines.map((line) => fitTo(line, width));
+	};
+}
 const ease = (progress: number) => 1 - (1 - Math.max(0, Math.min(1, progress))) ** 2;
 
 export class ActivityRegion {
@@ -38,9 +66,8 @@ export class ActivityRegion {
 		const label = status?.expanded === undefined ? statusText : `${status.expanded ? "▾" : "▸"} ${statusText}`;
 		const suggestions = (status?.nextSteps ?? []).slice(0, 3).map((line) => `• ${clean(line).slice(0, 300)}`);
 		const palette = paletteFor(theme);
-		const warningText = warning ? clean(warning).slice(0, 512) : "";
-		const warningInk = (text: string) => p.active ? theme.style(text, { fg: palette.failure.edge }) : p.fg("dim", text);
-		const warningRows = warningText && maxRows >= 3 ? [` ${warningInk(truncateToWidth(warningText, room, "…"))}`] : [];
+		const warningText = warning ? warningLine(p, width, warning) : "";
+		const warningRows = warningText && maxRows >= 3 ? [warningText] : [];
 		const capacity = Math.max(0, maxRows - 2 - warningRows.length), reserve = Math.min(status?.details?.length ?? 0, 4, Math.max(0, capacity - 1));
 		let remaining = suggestions.length ? capacity - reserve : Math.min(3, capacity);
 		const paragraphs = statusText ? [label, ...suggestions] : [], groups = paragraphs.length <= remaining ? paragraphs : [paragraphs.join(" ")];
@@ -108,11 +135,11 @@ export class ActivityRegion {
 		const count = Math.min(pinned ? feed.length : feed.length + 1, Math.max(0, maxRows - (pinned ? pinned + 2 : 1)), Math.max(0, this.rows(now) - warningSlots));
 		// Once closing finishes, an idle region without guidance or a warning has no border or footprint.
 		if (!active && !statusText && !warningText && !count) return [];
-		// Warnings stay outside feed overflow while supplied; tiny hosts keep them in the rule.
+		// Tiny hosts give the heading row to the warning rather than hiding the shortcut.
 		const tinyWarning = !!warningText && !warningRows.length;
-		const heading = tinyWarning ? ` ${truncateToWidth(warningText, Math.max(0, width - 4), "…")} ` : statusText && !statusRows.length ? ` ${truncateToWidth(`Next: ${paragraphs.join(" ")}`, Math.max(0, width - 4), "…")} ` : active || warningText ? " Activity " : pinned ? " Next " : count ? " Activity " : "";
+		const heading = statusText && !statusRows.length ? ` ${truncateToWidth(`Next: ${paragraphs.join(" ")}`, Math.max(0, width - 4), "…")} ` : active || warningText ? " Activity " : pinned ? " Next " : count ? " Activity " : "";
 		const borderText = fitTo(rule(2) + heading + rule(Math.max(0, width - 2 - heading.length)), width);
-		const border = tinyWarning ? warningInk(borderText) : p.fg("pageBorder", borderText);
+		const border = tinyWarning ? warningText : p.fg("pageBorder", borderText);
 		// Next guidance and failure labels are never clipped by the feed's opening/closing or oldest-message fade.
 		const body = pinned
 			? [...(count ? feed.slice(-count) : []), ...warningRows, ...statusRows, ...details, p.fg("pageBorder", rule(width))]

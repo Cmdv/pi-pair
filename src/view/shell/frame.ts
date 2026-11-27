@@ -179,7 +179,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	// The bar under the page belongs to its panel: arrows reach it from the page's text, not from a list or the conversation.
 	const aboveFooterRects = (sheet.aboveFooter?.rects ?? []).filter((r) => r.y >= aboveCut).map((r) => ({ ...r, x: r.x + (sheet.chat ? 0 : 1) + railOff, y: r.y - aboveCut + headerH + mainBodyH + activityH, w: Math.min(r.w, mainW - railOff - r.x), scroll: scrollKey(pc, "main") }));
 	const activityRects = (sheet.activityRects ?? []).filter((r) => r.y >= 0 && r.y < activityH).map((r) => ({ ...r,
-		x: r.x + (sheet.chat ? 0 : 1) + railOff, y: r.y + headerH + mainBodyH, w: Math.min(r.w, mainW - railOff - r.x) }));
+		x: r.x + inset + railOff, y: r.y + headerH + mainBodyH, w: Math.min(r.w, mainW - railOff - r.x) }));
 	const selectable = [...fullRects, ...activityRects, ...aboveFooterRects, ...fixedRects].filter((r) => r.w > 0 && !r.mouseOnly);
 	if (selectable.length && !selectable.some((r) => r.id === s.sel[s.place])) {
 		const order = [...selectable].sort((a, b) => a.y - b.y || a.x - b.x);

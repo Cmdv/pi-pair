@@ -109,9 +109,9 @@ must be submitted and explicitly accepted again. Other tasks and each Work's
 completion stay independent. Previously saved answers without submission metadata
 are treated as already submitted.
 
-`[` folds the task/card list to a named rail; `]` folds the side panel to a named
-**Chat** or **Interval** rail. The open list is 26 columns and starts folded below 96
-columns. The side panel is about 28% of the width (26–38 columns) and folds when the
+`[` folds the 20-column task/step list to a four-column rail. It starts folded
+below 96 columns. In the Plan or Work task list, ↑↓ shows the highlighted task
+without Enter or a model request. `]` folds the side panel to its reopen key. The side panel is about 28% of the width (26–38 columns) and folds when the
 centre would be under 34 columns. The focused panel's heading has a heavy rule; the
 selected task row stays filled across the list, including its status, wherever the
 keyboard is.
@@ -130,7 +130,8 @@ explicit Plan addition and definition-edit guards still apply.
 Failed Plan outlines, task drafts and learning setup offer **Try again** (`t`).
 It sends a fresh continuation from the saved goal, drafts and answers/chat; it
 never replays a failed tool call or retries on browsing. The notice says what is
-kept; Activity's details (click it or `d`) hold the model-facing error. Setup
+kept. In Activity, click the red `!` or press `!` to read the model-facing error.
+After a Plan request ends, use **Details** (`d`) instead. Setup
 continuations stay read-only. A Plan task's latest failure is saved beside the Plan,
 so it is still there after a restart. Prompts from a Plan task's page read **Send to
 Task N · name**; elsewhere on a Plan they read **Send to Plan · name**.

@@ -79,20 +79,20 @@ const lanes = (rows: string[], width: number) => {
 	return at.length === 2 ? { list: at[0] - 1, side: width - at[1] - 1 } : { divider: at[0] };
 };
 
-test("Plan and Work share one geometry: a 26-column list folds below 96 and the right panel yields to a 34-column centre", async (t) => {
+test("Plan and Work share one geometry: a 20-column list folds below 96 and the right panel yields to a 34-column centre", async (t) => {
 	const h = await harness(t), before = h.snapshot(), owner = h.record().selectedContextId;
-	for (const [width, list, side] of [[130, 26, 36], [96, 26, 27], [95, 5, 27], [80, 5, 26]] as const) for (const tab of ["w", "p"]) {
+	for (const [width, list, side] of [[130, 20, 36], [96, 20, 27], [95, 4, 27], [80, 4, 26]] as const) for (const tab of ["w", "p"]) {
 		h.key(tab); const rows = draw(h, width);
 		assert.deepEqual(lanes(rows, width), { list, side }, `${tab} at ${width}:\n${rows.join("\n")}`);
 		const header = rows.find((row) => row.includes("[┆") || /^\s*\[\s*┆/.test(row))!.split("┆")[0].trim();
-		if (list === 5) assert.equal(header, "["); else assert.match(header, /^Tasks /);
+		if (list === 4) assert.equal(header, "["); else assert.match(header, /^Tasks /);
 	}
 	for (const [tab, panel] of [["w", "Interval"], ["p", "Chat"]]) {
 		h.key(tab);
 		// At 64 columns the panel yields to the centre, keeping just its divider and reopen key.
-		let rows = draw(h, 64); assert.deepEqual(lanes(rows, 64), { list: 5, side: 1 }, rows.join("\n")); assert.ok(rows.some((row) => row.endsWith("┆]")), rows.join("\n"));
+		let rows = draw(h, 64); assert.deepEqual(lanes(rows, 64), { list: 4, side: 1 }, rows.join("\n")); assert.ok(rows.some((row) => row.endsWith("┆]")), rows.join("\n"));
 		// Opening the list at 80 columns also folds the right panel rather than squeezing the centre.
-		rows = draw(h, 80); h.key("["); rows = draw(h, 80); assert.deepEqual(lanes(rows, 80), { list: 26, side: 1 }, rows.join("\n")); assert.ok(rows.some((row) => row.endsWith("┆]")));
+		rows = draw(h, 80); h.key("["); rows = draw(h, 80); assert.deepEqual(lanes(rows, 80), { list: 20, side: 1 }, rows.join("\n")); assert.ok(rows.some((row) => row.endsWith("┆]")));
 		h.key("["); rows = draw(h, 50); assert.ok(rows.every((row) => !edges(row).length)); assert.match(rows.join("\n"), new RegExp(`^\\[   ${panel} \\]`, "m"));
 	}
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.record().selectedContextId, owner); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);

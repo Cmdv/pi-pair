@@ -77,7 +77,11 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) throw new Error("Choose a Plan on Home first.");
 	const plan = planOf(c);
 	if (!plan.tasks.some((task) => task.id === c.s.task)) c.s.task = plan.tasks[0]?.id;
-	if (c.s.task) return taskPage(c, nav);
+	if (c.s.task) {
+		// Land on the displayed row, but keep the Plan-wide prompt until you browse another task or open one.
+		if (!c.s.sel.plan && workspaceColumns(c).listW) { c.s.sel.plan = `ptask:${c.s.task}`; c.s.listFocus = true; }
+		return taskPage(c, nav);
+	}
 	const sheet = new Sheet(), cols = workspaceColumns(c, true, planTalk(c));
 	sheet.add([c.p.bold(c.p.fg("pageHeading", "Goal")), ...wrap(c.p.fg("text", safeText(plan.goal)), cols.centre - 2), "", c.p.fg("muted", "No tasks yet. Discuss the Plan in the prompt.")]);
 	outlineActivity({ ...c, w: cols.centre }, nav, sheet);

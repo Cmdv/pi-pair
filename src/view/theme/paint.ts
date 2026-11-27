@@ -37,6 +37,8 @@ export const height = (lines: string[], rows: number) => [...lines.slice(0, rows
 export const wrap = (text: string, width: number) => text ? wrapTextWithAnsi(text, Math.max(1, width)) : [""];
 export const LOGO = ["█▀█ ▄▀█ █ █▀█", "█▀  █▀█ █ █▀▄"];
 const WHITE = rgbColor(255, 255, 255);
+// White error text needs a strong red on both light and dark terminals.
+const ERROR_RED = rgbColor(176, 36, 48);
 
 /** Fill padding and background resets, without replacing a child's selection/diff background. */
 function fillBackground(text: string, width: number, at: (column: number) => string): string {
@@ -107,6 +109,7 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		active, fg, bold: (text: string) => theme.bold(text), italic: (text: string) => theme.italic(text), underline: (text: string) => theme.underline(text),
 		/** Text in another page's colour, as when Home names a Plan or a Learning Work. */
 		page: (colour: PageColour, text: string) => active ? theme.style(text, { fg: palette.pages[colour] }) : theme.fg("dim", text),
+		errorLabel: (text: string) => active ? theme.style(text, { fg: WHITE, bg: ERROR_RED }) : theme.fg("dim", text),
 		notice: (text: string, shortcut = false) => foregroundAnsi(WHITE, mode) + backgroundAnsi(palette.notice, mode) + theme.bold(shortcut ? text.replace("R", foregroundAnsi(palette.key, mode) + "R" + foregroundAnsi(WHITE, mode)) : text) + "\x1b[39;49m",
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,
 		/** ALT is the quieter fill a list of choices alternates with, so neighbouring options stay distinct. */

@@ -190,7 +190,7 @@ test("a held reply keeps its owner and draft while focus, folds, sizes, tabs and
 		// Resizing changes only the default folds; explicit panel choices stay.
 		for (const width of [96, 95, 50]) {
 			h.key("w"); h.draw(width); assert.equal(tab(), "Work"); assert.match(h.text(width), /Second [─━]+/); assert.match(h.text(width), width < 52 ? /^\[   Interval \]/m : /┆\]/);
-			if (width >= 52) assert.equal(rows(width).find((line) => line.includes("┆"))!.indexOf("┆"), width >= 96 ? 27 : 6, `list at ${width}`);
+			if (width >= 52) assert.equal(rows(width).find((line) => line.includes("┆"))!.indexOf("┆"), width >= 96 ? 21 : 5, `list at ${width}`);
 			h.key("p"); h.draw(width); assert.equal(tab(), "Plan"); assert.match(h.text(width), /Plan → Task/); intact(`${width} columns`);
 		}
 		h.draw(130); planPlace();

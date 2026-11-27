@@ -27,6 +27,8 @@ export const textOf = (message: any) => typeof message.content === "string" ? me
 export const KEY = { up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[C", enter: "\r", tab: "\t", focus: "\x1b[27;2u", toggle: "\x1b[47;7u", esc: "\x1b" };
 /** Pair's header: two bands, the trail, an optional spacing row and (except on Home and π) the item's title. Clicks never target it. */
 export const headerRows = (lines: string[]) => { const trail = (lines[2] ?? "").trim(); return /^Home(\s|$)/.test(trail) || trail.startsWith("Pi chat") ? 3 : (lines[3] ?? "").trim() ? 4 : 5; };
+/** Join a framed dialog's wrapped text, not the page showing through on either side. */
+export const modalWords = (screen: string) => screen.split("\n").map((line) => line.match(/│(.*)│/)?.[1].trim()).filter(Boolean).join(" ");
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 

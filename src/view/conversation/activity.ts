@@ -1,13 +1,13 @@
 /** Scoped activity adapters: shared main-lane regions and the legacy trailing row; never durable history. */
-import { fitTo, safeText } from "../theme/paint.ts";
+import { safeText } from "../theme/paint.ts";
 import { stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import { pageKey } from "../../app/requests/routing.ts";
 import { initialOutlineReady } from "../../core/plans/plan.ts";
 import { sameActivityDestination } from "../../app/conversation.ts";
 import type { Scope } from "../../app/requests/run.ts";
 import { actualShell } from "../shell/presentation.ts";
-import { foreignWork, planOf, subjectOf, showsItem, workDetail, type Ctx, type Nav, type Rect, type State } from "../shell/state.ts";
-import { ActivityRegion, LIVE_ACTIVITY_ROWS, type ActivityMessage, type ActivityStatus } from "../components/activity.ts";
+import { foreignWork, planOf, subjectOf, showsItem, workDetail, type Ctx, type Nav, type State } from "../shell/state.ts";
+import { ActivityRegion, errorAction, mountLiveActivityStrip, type ActivityMessage, type ActivityStatus } from "../components/activity.ts";
 import type { Sheet } from "../components/sheet.ts";
 
 const wholePlan = (c: Ctx) => c.s.place === "plan" || c.s.place === "task" && subjectOf(c)?.kind === "plan" && !!subjectOf(c)?.planId && !initialOutlineReady(planOf(c));
@@ -103,12 +103,9 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 	if (!idle) { status = undefined; outline = undefined; }
 	const items: ActivityMessage[] = run ? actualShell(c.shell).conversation.activities(run.home, run.scope, c.ctx.cwd).map(({ id, text, state }) => ({ id, text, state })) : [];
 	if (run && !items.length) items.push({ id: `phase:${run.id}`, text: fallback(run) });
-	const plan = wholePlan(c) ? planActivity(c) : undefined, label = plan?.label ?? visibleFailure(c)?.text;
-	const used = new Set([...sheet.rects, ...sheet.fixed?.rects ?? []].map((rect) => rect.key));
-	const detailsLabel = plan ? "Details" : ["Details", "Activity details", "Failure details", "Unfinished activity"].find((name) => !used.has(name[0].toLowerCase()))!;
-	const detailsKey = detailsLabel[0].toLowerCase();
-	if (build && run) return buildActivity(c, sheet, nav, region, run, items, build.scope, detailsKey, detailsLabel);
-	const warning = label ? plan?.error ? "⚠ d Details · Outline hit a problem; drafts and answers are kept." : `⚠ ${detailsKey} ${detailsLabel} · ${label.replace(/…$/, "")} failed` : undefined;
+	if (build && run) return buildActivity(c, sheet, nav, region, run, items, build.scope);
+	const plan = wholePlan(c) ? planActivity(c) : undefined, label = visibleFailure(c)?.text;
+	const warning = plan?.error ? "Outline hit a problem; drafts and answers are kept." : label ? `${label.replace(/…$/, "")} failed` : undefined;
 	sheet.activityMinRows = status?.text.trim() ? Math.min(6, 3 + (status.nextSteps?.length ?? 0)) : warning ? 1 : 0;
 	sheet.activity = (width, maxRows) => {
 		if (outline && c.s.nowSteps?.key !== outline.key) c.s.nowSteps = { key: outline.key, open: false, page: 0 };
@@ -124,16 +121,17 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityS
 			status: status && outline ? { ...status, expanded: state?.open, focused: c.s.sel[c.s.place] === id && !c.s.prompt && !c.s.chatFocus,
 				details: controls.map((control) => ({ text: control.text, disabled: control.disabled, focused: c.s.sel[c.s.place] === control.id && !c.s.prompt && !c.s.chatFocus })) } : status });
 		sheet.activityRects = [];
-		const warningLine = stripTerminalSequences(lines[region.warningRow] ?? ""), detailsAt = warningLine.indexOf(`${detailsKey} ${detailsLabel}`);
-		if (warning && region.warningRow >= 0) sheet.activityRects.push({ id: "activity:error", x: Math.max(0, detailsAt), y: region.warningRow, w: detailsAt >= 0 ? detailsLabel.length + 2 : width, h: 1, region: "page", key: detailsKey, label: detailsLabel, act: () => openActivityError(c, nav) });
+		if (region.warningRow >= 0) sheet.activityRects.push({ ...errorAction, x: 0, y: region.warningRow, w: width, h: 1, region: "page", act: () => openActivityError(c, nav) });
 		if (outline && region.layout.status >= 0) sheet.activityRects.push({ id, x: 0, y: region.layout.status, w: width, h: 1, region: "page", act: toggle, expand: toggle, dropdown: true });
 		controls.slice(0, region.layout.detailRows).forEach((control, i) => { if (!control.disabled) sheet.activityRects!.push({ id: control.id, x: 0, y: region.layout.details + i, w: width, h: 1, region: "page", act: control.act }); });
 		return lines;
 	};
 }
 /** Build Details belongs to this run. A later request in the same task doesn't inherit its failure cue. */
-function buildActivity(c: Ctx, sheet: Sheet, nav: Nav, region: ActivityRegion, run: NonNullable<ReturnType<typeof visibleRun>>, items: ActivityMessage[], scope: string, key: string, name: string) {
+function buildActivity(c: Ctx, sheet: Sheet, nav: Nav, region: ActivityRegion, run: NonNullable<ReturnType<typeof visibleRun>>, items: ActivityMessage[], scope: string) {
 	const { p } = c, latest = visibleFailure(c), failure = latest?.scope === run.scope ? latest : undefined;
+	const used = new Set([...sheet.rects, ...sheet.fixed?.rects ?? []].map((rect) => rect.key));
+	const name = ["Details", "Activity details", "Failure details", "Unfinished activity"].find((name) => !used.has(name[0].toLowerCase()))!;
 	const details = () => {
 		if (visibleRun(c) !== run) return;
 		if (failure && openActivityError(c, nav, run.scope)) return;
@@ -142,20 +140,10 @@ function buildActivity(c: Ctx, sheet: Sheet, nav: Nav, region: ActivityRegion, r
 		nav.modal({ kind: "choice", title: `Activity · ${scope}`, reading: true, options: [["Close", () => {}]],
 			text: ["Working", "", ...steps.length ? steps.map((step) => `${glyph(step.state)} ${safeText(step.text)}`) : ["No steps in this request yet."]].join("\n") });
 	};
-	sheet.activityMinRows = 3;
-	sheet.activity = (width, maxRows) => {
-		const rows = Math.min(LIVE_ACTIVITY_ROWS, maxRows); if (rows < 1) return [];
-		const top = p.fg("borderMuted", width > 12 ? `╌╌ Activity ${"╌".repeat(width - 12)}` : "╌".repeat(width)), bottom = p.fg("borderMuted", "╌".repeat(width));
-		const text = Math.max(1, width - 2), room = Math.max(1, rows - 2);
-		// The feed supplies its rows as they arrive; the host supplies the rules and a stable height while running.
+	mountLiveActivityStrip(sheet, p, { label: name, act: details }, failure && `${failure.text.replace(/…$/, "")} failed`, (width, room) => {
 		const inner = region.render({ theme: c.t, p, width, maxRows: room + 2, active: true, items }).slice(1, -1).filter((row) => stripTerminalSequences(row).trim());
-		if (!inner.length) inner.push(` ${p.fg("muted", truncateToWidth(fallback(run), text, "…"))}`);
-		if (failure) inner.push(`${p.bold(p.fg("error", "!"))} ${p.fg("error", truncateToWidth(`${safeText(failure.text).replace(/…$/, "")} failed · ${key} ${name}`, text, "…"))}`);
-		else if (inner.length < room) inner.push(`  ${p.fg("dim", truncateToWidth("Browsing never stops the model.", text - 1, "…"))}`);
-		while (inner.length < room) inner.push("");
-		const shown = [top, ...inner.slice(-room).map((row) => fitTo(truncateToWidth(row, width, "…"), width)), bottom].slice(0, rows);
-		const rects: Rect[] = [{ id: "activity:details", x: 0, y: 0, w: width, h: shown.length, region: "page", mouseOnly: true, key, label: name, act: details }];
-		sheet.activityRects = rects;
-		return shown;
-	};
+		if (!inner.length) inner.push(` ${p.fg("muted", truncateToWidth(fallback(run), Math.max(1, width - 2), "…"))}`);
+		if (!failure && inner.length < room) inner.push(`  ${p.fg("dim", truncateToWidth("Browsing never stops the model.", Math.max(0, width - 3), "…"))}`);
+		return inner;
+	});
 }

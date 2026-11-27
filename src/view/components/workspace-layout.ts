@@ -6,8 +6,8 @@ import { paletteFor } from "../theme/palette.ts";
 import { Sheet } from "./sheet.ts";
 import { isOn, type Ctx, type Nav } from "../shell/state.ts";
 
-/** A folded right panel keeps its divider and a single reopen key. */
-export const LIST_W = 26, LIST_RAIL_W = 5, SIDE_RAIL_W = 1, MIN_CENTRE = 34, COMPACT_W = 52, WIDE_W = 96;
+/** The open list fits the cursor, glyph, a two-digit task number, spaces and a full compact title. */
+export const LIST_W = MAX_TASK_TITLE + 6, LIST_RAIL_W = 4, SIDE_RAIL_W = 1, MIN_CENTRE = 34, COMPACT_W = 52, WIDE_W = 96;
 /** The right panel takes about 28% of the screen, never narrower than 26 or wider than 38 columns. */
 export const sideWidth = (w: number) => Math.min(38, Math.max(26, Math.round(w * .28)));
 export type Columns = { list: "open" | "rail" | "none"; listW: number; side: boolean; sideW: number; centre: number; split: number; compact: boolean };
@@ -78,7 +78,8 @@ export function workspaceList(c: Ctx, nav: Nav, rows: ListRow[], folded: boolean
 		const tone = done ? "taskGreen" : row.tone, label = row.id === "work-setup" ? "" : row.name.split(" ", 1)[0], glyph = p.bold(p.fg(tone ?? "muted", row.glyph));
 		const name = (text: string) => row.current ? p.bold(p.fg(done ? "muted" : "text", text)) : p.fg(done ? "muted" : "text", text);
 		// One line per task, truncated; its state word sits beneath it in the state's colour.
-		const lines = folded ? [`${mark}${glyph}${label ? ` ${row.current ? p.bold(p.fg("text", label)) : p.fg("muted", label)}` : ""}`] : [`${mark}${glyph} ${name(fitTo(safeText(row.name), Math.max(1, w - 4)))}`];
+		const gap = W(label) + 2 < w ? " " : ""; // Keep both digits in the four-cell rail.
+		const lines = folded ? [`${mark}${glyph}${label ? `${gap}${row.current ? p.bold(p.fg("text", label)) : p.fg("muted", label)}` : ""}`] : [`${mark}${glyph} ${name(fitTo(safeText(row.name), Math.max(1, w - 3)))}`];
 		const shown = [...lines, ...(!folded && row.status ? [`${mark}  ${p.fg(tone ?? "dim", fitTo(safeText(row.status), w - 3))}`] : [])];
 		sheet.add([...shown.map((line) => row.current && p.active ? p.surface(fitTo(line, w), w, fill) : line), ""], row.id, row.act);
 		sheet.rects.at(-1)!.current = row.current;

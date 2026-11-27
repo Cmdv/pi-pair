@@ -39,8 +39,9 @@ left, task text/questions/brief and
 each Work's own task completion, not shared Plan delivery status.
 
 `[` folds the task/card list to its reopen key and compact rows, without a title.
-`]` folds the right panel to a single reopen key beside its dotted divider. The open left list is 26
-columns and starts folded below 96 columns; a goal-only Build Work has no list. The
+`]` folds the right panel to a single reopen key beside its dotted divider. The left list uses
+20 columns when open and four when folded; it starts folded below 96 columns.
+In Plan and Work, ↑↓ in the list shows that task immediately. A goal-only Build Work has no list. The
 right panel is about 28% of the width (26–38 columns) and folds when the centre
 would be under 34 columns; it never replaces the centre. Very narrow layouts use
 bounded choices/readers. There is no overview or idle Next block: actions are on
@@ -186,12 +187,11 @@ The original handback/result stays intact; restoring an unsuperseded saved repor
 shows its specific suggestions under **Follow-up** in that handback. If there
 are none, there is no Follow-up section.
 
-A failed tool leaves a pinned warning in its destination's Activity area: the
-public operation label, **failed** and **d Details** (in Build, the panel's line
-reads **! read missing.txt failed · d Details**). Click the warning
-or press **d** while it is visible to read the full returned error in a local
-**Tool error** modal instead of switching to π. This does not intercept **e**
-for Edit learning or change typing in the native composer. Long errors scroll with arrows, PgUp/PgDn,
+A failed tool pins a warning in its destination's Activity area, for example
+`! read missing.txt failed`. The red `!` is the shortcut; the message beside it
+is white on red. Even if the message is clipped, click the `!` or press `!` in
+navigation to read the full error without switching to π. In the native prompt,
+`!` is still an ordinary character. Long errors scroll with arrows, PgUp/PgDn,
 Home/End or the mouse wheel, with the title and Close action pinned. The reader
 uses Pi's native tool-title and tool-output colours on its tool-error background,
 following the current theme. Output stays literal rather than being reflowed as
@@ -207,7 +207,8 @@ not dismiss an error. **Dismiss** clears it without revealing an older error;
 transcript retains every error's output; Pair doesn't copy it into saved Work
 history or use it to replay a call.
 
-While a Plan task is drafting, click its Activity panel or press **d** to read the steps.
+While a Plan task is drafting, click its Activity panel or press **d** to read the steps;
+if a warning appears, use `!` for its details.
 Once the request ends, Activity gives those rows back to the task. The status stays
 in the list and title: a green tick means you accepted the saved definition.
 

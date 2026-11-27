@@ -6,7 +6,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import * as store from "../src/app/workspace.ts";
 import { suggestedGoals, MAX_SETUP_GOALS } from "../src/core/work/setup.ts";
 import { planToken, task } from "./workspace-fixtures.ts";
-import { call, harness, KEY, until } from "./fixtures/shell.ts";
+import { call, harness, KEY, modalWords, until } from "./fixtures/shell.ts";
 import { privateMemory } from "./fixtures/learning.ts";
 async function setup(t: TestContext) { const env = privateMemory(t); return { h: await harness(t, { seed: false }), memory: env.memory }; }
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -196,7 +196,7 @@ for (const outcome of ["cancelled", "failed"] as const) test(`post-commit ${outc
 	h.state.editorText = "Unsent native draft"; h.click("Start work"); h.click("Continue to profile"); await pick(h, "Continue to start"); await pick(h, "Start work"); await pick(h, "Start new session");
 	await until(() => h.text().includes("start incomplete"), "saved Work recovery"); const [saved] = Object.values(h.snapshot().works);
 	assert.equal(saved.planId, h.planId); assert.match(h.text(), /was saved with its name, goal and profile/); assert.doesNotMatch(h.text(), new RegExp(saved.id));
-	assert.match(h.text().replace(/[│\s]+/g, " "), outcome === "cancelled" ? /cancelled after saving the Work/ : /Session switch failed/);
+	assert.match(modalWords(h.text()), outcome === "cancelled" ? /cancelled after saving the Work/ : /Session switch failed/);
 	await pick(h, "Reopen Work"); assert.equal(Object.keys(h.snapshot().works).length, 1); assert.equal(h.session, session); assert.equal(h.state.editorText, "Unsent native draft"); assert.equal(h.state.contracts.length, 0);
 });
 

@@ -278,7 +278,8 @@ write goes to that card. One Back, from the reader or its chat, returns to the r
 that opened it. Only a card linked to a file offers **Edit file** (Enter).
 
 Build shows Activity under the chat only while a request is running there. Click
-it or press its Details key to see the request's steps or tool error. Once the
+it to see the request's steps. If a tool fails, click the red `!` or press `!`
+in navigation to read the error. Once the
 request ends, the panel and its failure cue disappear; the chat heading shows
 the goal or task state. Edit and Write entries in chat are one-line notes. Open
 **Changed files** for the recorded diff.

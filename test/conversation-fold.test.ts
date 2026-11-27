@@ -22,10 +22,14 @@ test("arrows do not unfold chat; an explicit fold key makes the Plan conversatio
 	assert.match(h.text(), open); assert.deepEqual(h.errors, []);
 });
 test("the Plan task list folds to numbers and bounded arrows browse without changing the Plan", async (t) => {
-	const h = await harness(t, { place: "plan" }), before = h.snapshot(); h.click("1  First");
-	assert.match(left(h.text()), /1 First/); h.click("2  Second"); assert.match(h.nativeDock(), /Send to Task 2 · Second/); assert.match(h.text(), /▌✓ 2\s+Second/);
+	const h = await harness(t, { place: "plan" }), before = h.snapshot(), owner = h.session.sessionFile;
+	assert.match(left(h.text()), /1 First/); assert.match(h.nativeDock(), /Send to Plan/);
+	h.state.editorText = "Unsent draft"; h.key(KEY.down);
+	assert.match(h.text(), /┆ Second [─━]+ ✓ Accepted/); assert.match(h.text(), /Talk about task 2/);
+	assert.match(h.nativeDock(), /Send to Task 2 · Second/); assert.match(h.text(), /▌✓ 2\s+Second/);
 	h.key(KEY.up); assert.match(h.text(), /▌✓ 1\s+First/); h.key("["); assert.doesNotMatch(left(h.text()), /1 First/);
-	h.key(KEY.down); assert.match(h.text(), /▌✓ 2/); h.key("["); assert.match(left(h.text()), /1 First/);
+	h.key(KEY.down); assert.match(h.text(), /▌✓ 2/); assert.match(h.text(), /┆ Second [─━]+ ✓ Accepted/); h.key("["); assert.match(left(h.text()), /1 First/);
+	assert.equal(h.state.editorText, "Unsent draft"); assert.equal(h.session.sessionFile, owner); assert.equal(h.state.contracts.length, 0);
 	assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 });
 test("arrows move list to centre to chat without wrapping, and Back remains usable", async (t) => {
