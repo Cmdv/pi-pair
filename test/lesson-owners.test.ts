@@ -83,13 +83,13 @@ for (const kind of ["goal", "outline", "plan"] as const) test(`an old ${kind} pa
 });
 
 test("a held question about a lesson card answers on that card and adds its card at the end of that lesson while you browse elsewhere", async (t) => {
-	const e = await learning(t), b = await sibling(e); await prepare(e); e.go("Open step"); const { h } = e;
+	const e = await learning(t), b = await sibling(e); await prepare(e); e.go("Open step"); const { h } = e; h.key("c");
 	const step = e.step(), [first, question] = cardIds(step), contexts = Object.keys(e.record().contexts), selected = e.record().selectedContextId;
 	assert.equal(step.lessons, undefined);
 	const gate = h.block("release", [{ type: "text", text: "ANSWER_ON_THE_CARD" }, call("more", "pair_lesson", { action: "teach", cards: [card("Another binding")] })]);
 	h.state.script = [gate.step, []]; const running = h.session.prompt("Show me another example"); await gate.entered;
 	// Browse while it is held: the step overview, the other task, then Home. Nothing follows the cursor.
-	h.key(KEY.esc); h.click("2  Second"); h.key("h");
+	h.key(KEY.esc); h.key(KEY.esc); h.click("2  Second"); h.key("h");
 	gate.release(); await running; await h.turn();
 	assert.equal(h.result("more")?.isError, false);
 	const saved = e.path()!.steps.find((item) => item.id === step.id)!, added = saved.cards!.at(-1)!;

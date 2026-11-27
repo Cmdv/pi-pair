@@ -3,7 +3,6 @@ import { compositeTuiLine, sliceByColumn, stripTerminalSequences, truncateToWidt
 import { DIVIDER, LOGO, painter, spread, fitTo, height, W, safeText } from "../theme/paint.ts";
 import { CHAT_TEXT_INSET, Sheet, copyText, hot, pageBarRoom } from "../components/sheet.ts";
 import { lessonOf, openCard } from "../pages/learning/cards.ts";
-import { lessonOfCard } from "../../core/learning/lesson.ts";
 import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { homeOf, pageKey, unreadKey, unreadPlace, type At } from "../../app/requests/routing.ts";
@@ -37,9 +36,10 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 		: subject?.kind === "work" && (c.s.place === "work" && c.s.workTask || c.s.place === "learn") ? display.shell.selectedTask(c.ctx.cwd) : undefined;
 	const card = c.s.place === "learn" ? openCard(display) : c.s.place === "work" && c.s.workCards ? openWorkCard(display) : undefined;
 	// What is sent from a step, or a card in it, keeps their stable ids: the card's lesson is the only one a card added in reply joins.
-	const open = c.s.place === "learn" && c.s.lesson?.step ? lessonOf(display) : undefined, lesson = open?.step && card ? lessonOfCard(open.step, card.id)?.id : undefined;
-	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(c.s.place === "work" && subject?.learning && !c.s.workTask && !c.s.workCards ? { setup: true } : {}), ...(task ? { task: { id: task.id, name: task.name } } : {}),
-		...(open ? { step: open.stepIndex + 1, ...(open.step ? { stepId: open.step.id } : {}), ...(lesson ? { lesson } : {}) } : {}), ...(card ? { card } : {}) };
+	const open = c.s.place === "learn" && subject?.kind === "work" ? lessonOf(display) : undefined;
+	const lesson = open?.passage && (open.thread.lesson || card && open.collection !== "references") ? open.passage.id : undefined;
+	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: display.shell.work(c.ctx.cwd).origin?.contextId ?? route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(c.s.place === "work" && subject?.learning && !c.s.workTask && !c.s.workCards ? { setup: true } : {}), ...(task ? { task: { id: task.id, name: task.name } } : {}),
+		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, ...(lesson ? { lesson, lessonLabel: `Lesson ${open.passages.indexOf(open.passage!) + 1} · ${safeText(open.passage!.title)}` } : {}), ...(card && open.collection === "references" ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
 }
 /** The chosen item's identity is separate from the stable, nameless tabs. */
 function itemTitle(c: Ctx): { name: string; detail: string } {
@@ -54,7 +54,7 @@ export function trail(s: Pick<Ctx["s"], "place" | "task" | "workTask" | "workCar
 	// A Plan with tasks always shows one of them; only an empty Plan's goal page is the Plan level alone.
 	if (s.place === "plan" || s.place === "task") return s.task ? ["Plan", "Task"] : ["Plan"];
 	// A goal-led Work has no Task level: its chat is the Work's own.
-	return ["Work", ...(s.place === "learn" || s.place === "work" && s.workTask && tasks ? ["Task"] : []), ...(s.place === "learn" && s.lesson?.step ? ["Step"] : []), ...(s.place === "work" && s.workCards ? ["Cards"] : [])];
+	return ["Work", ...(s.place === "learn" && tasks || s.place === "work" && s.workTask && tasks ? ["Task"] : []), ...(s.place === "learn" && (s.lesson?.step || !tasks) ? ["Steps"] : []), ...(s.place === "learn" && s.lesson?.collection === "references" ? ["References"] : s.place === "learn" && s.lesson?.collection === "lesson" ? ["Lesson", "Cards"] : s.place === "work" && s.workCards ? ["Cards"] : [])];
 }
 const page = (c: Ctx, nav: Nav) => c.s.previewProject && !foreignWork(c) ? projectPreview(c, nav) : c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
 	: c.s.place === "tasks" ? taskListPage(c, nav) : c.s.place === "work" ? workPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c) : homePage(c, nav);
@@ -91,7 +91,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const planReply = (reply?.place === "plan" || reply?.place === "task") && plan?.planId === reply.subject
 			&& reply.key === pageKey(s.place, s.task);
 		const workReply = (reply?.place === "work" || reply?.place === "learn") && route?.workId === reply.subject
-			&& route?.contextId === reply.contextId && (!reply.card || reply.card === (s.place === "learn" ? s.lesson?.card : s.workCards?.card));
+			&& unreadKey(home) === unreadKey(reply);
 		if (reply && reply.subject === subjectOf(pc)?.id && reply.place === s.place && (planReply || workReply)) {
 			acknowledgeReply(s.unread, reply, s.replyHomes);
 		}
@@ -130,7 +130,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	const contextW = Math.max(1, available), title = itemTitle(pc);
 	// The last level is where you are, so it stands out; a note replaces the item's title until the next move.
-	const levels = trail(s, s.place !== "work" || hasTaskWorkflow(pc)), path = levels.map((level, i) => i === levels.length - 1 ? p.bold(p.fg("text", level)) : p.fg("muted", level)).join(p.fg("dim", " → "));
+	const levels = trail(s, s.place === "learn" ? !!atPage(pc).task : s.place !== "work" || hasTaskWorkflow(pc)), path = levels.map((level, i) => i === levels.length - 1 ? p.bold(p.fg("text", level)) : p.fg("muted", level)).join(p.fg("dim", " → "));
 	// A page's key hint sits at the trail row's right, and is left out when it doesn't fit.
 	const keyHint = sheet.hint && W(path) + 4 + W(sheet.hint) <= contextW ? p.fg("dim", sheet.hint) : "";
 	const crumbs = ` ${keyHint ? spread(path, keyHint, contextW) : fitTo(path, contextW)}`;
@@ -237,6 +237,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			}
 		}
 		s.scroll[key] = first = Math.max(0, Math.min(first, last)); s.scroll[`${key}:end`] = last; s.scroll[`${key}:left`] = left; s.scroll[`${key}:rows`] = rows; s.scroll[`${key}:width`] = width;
+		const detail = part.cardDetail;
+		if (detail?.rows && rows > 0 && first < detail.first + detail.rows && first + rows > detail.first && !s.modal) c.displayedDetail?.(detail.id);
 		// Each lane is its own selectable part. A conversation copies its message text without the rail; stacked
 		// narrow Plan views also contain conversation rows, and their copy map leaves controls blank.
 		const id = [shell.subject, s.place, s.task, s.place === "work" ? shell.selection : "", area].join(":");
@@ -244,6 +246,9 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			const virtual = part.virtual;
 			if (width > CHAT_TEXT_INSET) areas.push({ key: id, scroll: key, x: left, y: top, w: width, h: rows, top: first, inset: CHAT_TEXT_INSET, count: virtual.length, get lines() { return virtual.copyLines(); } });
 			virtual.warm(first, rows);
+		}
+		else if (part.copyColumns) {
+			for (const col of part.copyColumns) areas.push(textArea({ key: `${id}:${col.x}`, scroll: key, x: left + col.x, y: top, w: Math.min(width - col.x, col.w), h: rows, top: first, inset: 0 }, part.lines, (line) => copyText(sliceByColumn(line, col.x, col.w))));
 		}
 		else if (part.copy.size) { if (width > CHAT_TEXT_INSET) areas.push(textArea({ key: id, scroll: key, x: left + (part.chat ? 0 : 1), y: top, w: width - (part.chat ? 0 : 1), h: rows, top: first, inset: CHAT_TEXT_INSET }, part.lines, (_, row) => part.copy.get(row) ?? "")); }
 		else if (part.lines.length) areas.push(textArea({ key: id, scroll: key, x: left, y: top, w: width, h: rows, top: first, inset: 0 }, part.lines, copyText));
@@ -268,6 +273,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		return [...sticky, ...lines.map((line, i) => first + i >= focused.y && first + i < focused.y + focused.h
 			? `${compositeTuiLine(line, cursor, focused.x, 1, drawW)}\x1b[0m` : line)];
 	};
+	for (const r of sheet.headRects ?? []) if (r.y < headH) { const hit = { ...r, x: inset + r.x, y: headerH + r.y }; navRects.push(hit); rects.push(hit); }
 	const lanesH = mainBodyH - headH, lanesTop = headerH + headH;
 	let body = lane(sheet, "main", inset + railOff, mainW - railOff, lanesH, lanesTop, sheet.area ?? "main");
 	if (workspace) body = body.map((line) => fitTo(line, mainW - railOff));

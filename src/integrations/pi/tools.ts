@@ -249,7 +249,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	const piece = Type.String({ minLength: 1, maxLength: 80, description: "A short name for one piece of code, like \"Mix parameter and its default\"; no full stop." });
 	registerPairTool({
 		name: "pair_route", label: "Propose learning setup",
-		description: "Only in a learning-setup request: save one proposal after any necessary goal/scope questions. Reuse Plan task ids, or without a Plan supply a small Work-local outline (numeric ids, name and text per new task). Choose learn for shared walkthrough/practice or build for delivery; writes lists concrete user-written code only where relevant and can be empty for conceptual learning. The user reviews the same learning setup either way. Saving starts nothing and grants no implementation authority.",
+		description: "Only in a learning-setup request: save one proposal after any necessary goal/scope questions. Reuse Plan or existing local task ids. For a standalone goal omit tasks unless the user asked for an outline (numeric ids, name and text per new task). Choose learn for shared walkthrough/practice or build for delivery; writes lists concrete user-written code only where relevant and can be empty for conceptual learning. The user reviews the same learning setup either way. Saving starts nothing and grants no implementation authority.",
 		parameters: Type.Object({
 			basis: Type.String({ minLength: 1, maxLength: 400, description: "Shown to the user as \"What Pair heard\": one or two short sentences, addressed to them, on what their answers and the code mean for this learning setup. No process notes, file paths or judgement of ability." }),
 			goals: Type.Array(words, { minItems: 1, maxItems: 6 }),
@@ -257,7 +257,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				name: Type.Optional(taskTitleInput),
 				text: Type.Optional(Type.String({ minLength: 1, maxLength: 16000, description: "New standalone task's concrete outcome and scope. No approval or implementation brief is needed." })),
 				focus: Type.Union([Type.Literal("learn"), Type.Literal("build")]), writes: Type.Array(piece, { maxItems: 6 }) }, { additionalProperties: false }), { maxItems: 100 })),
-			targets: Type.Optional(Type.Array(piece, { maxItems: 6, description: "Leave empty; put concrete user-written code on each task's writes list." })),
+			targets: Type.Optional(Type.Array(piece, { maxItems: 6, description: "For a standalone goal without tasks, any concrete code the user will write. With tasks, use each task's writes instead." })),
 		}, { additionalProperties: false }), executionMode: "sequential",
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_route");
@@ -381,9 +381,9 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				delete cards[card.id]; card = { ...card, id: randomUUID() }; cards[card.id] = card;
 			}
 			let next = { ...work, cards };
-			if ((run.home.key === "work" || run.home.key === "learn") && !work.history?.some((entry) => entry.kind === "card" && entry.workCard === card.id)) {
+			if (!params.id && (run.home.key === "work" || run.home.key === "learn") && !work.history?.some((entry) => entry.kind === "card" && entry.workCard === card.id)) {
 				next = appendHistory(next, { id: `${run.historyId}:card:${card.id}`, kind: "card", who: "Model", text: "", workCard: card.id,
-					channel: run.home.key, time: Date.now(), ...(card.task ? { task: card.task } : {}), ...(run.lesson?.step ? { step: run.lesson.step } : {}) });
+					channel: run.home.key, time: Date.now(), ...(card.task ? { task: card.task } : {}), ...(run.scope.stepId ?? run.lesson?.step ? { step: run.scope.stepId ?? run.lesson?.step } : {}) });
 			}
 			await shell.saveWork(ctx.cwd, next, run.scope.subject, run);
 			run.cardsUpdated.add(card.id);

@@ -14,7 +14,7 @@ export function savedWorkChat(work: WorkView, key: "work" | "learn" | "route"): 
 		if (item.kind === "file-change" && item.change) return { ...row, kind: "tool", toolName: item.change.tool, toolState: "success", card: item.workCard };
 		return { ...row, kind: "said", ...(item.kind === "question" ? { question: true } : {}), ...(item.report ? { report: item.report } : {}),
 			...(item.kind === "card" ? { workCard: item.workCard } : {}),
-			...(item.card ? { card: item.card } : key === "work" && item.workCard && item.kind !== "card" ? { card: item.workCard } : {}),
+			...(item.card ? { card: item.card } : item.workCard && item.kind !== "card" ? { card: item.workCard } : {}),
 			...(item.check && item.workCard && !item.card ? { card: item.workCard } : item.check ? { check: item.check } : {}) };
 	});
 }

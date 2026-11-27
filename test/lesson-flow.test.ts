@@ -40,7 +40,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	h.state.script = [[call("code-teaching", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Apply rebinding while preserving the other association. Implementation is a separate request." }] })],
 		[call("read-source", "read", { path: "a.txt" })], [call("guidance", "pair_card", { path: "a.txt", start_line: 1, text: "Change one binding while preserving the other association.", kind: "guidance" })],
 		async () => [call("link", "pair_lesson", { action: "code", card: Object.values(e.work().cards)[0].id, expect: ["Changes one binding and keeps the other."] })], []];
-	h.click("Next step", true); await until(() => !!e.step()?.code && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.equal(h.result("link")?.isError, false);
+	h.key("s"); h.click("Next step", true); await until(() => !!e.step()?.code && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.equal(h.result("link")?.isError, false);
 	const original = structuredClone(Object.values(e.work().cards)[0]);
 	h.write("a.txt", "saved application preserving the other binding\n");
 	// A passing check finishes the code step and step 3's cards are written next.
@@ -61,7 +61,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	const saved = structuredClone(e.path()), old = h.session.sessionFile!, turns = h.state.contracts.length;
 	await open(h, e.id); rmSync(old); assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, turns); assert.deepEqual(e.path()!.steps[2].check!.options, check.options);
 	await h.say("Review saved reasoning and results without advancing");
-	assert.match(h.state.contracts.at(-1)!, /Why can another binding keep the old value/); assert.match(h.state.contracts.at(-1)!, /saved artifact changes one association/); assert.deepEqual(e.path(), saved);
+	assert.match(h.state.contracts.at(-1)!, /Why can another binding keep the old value/); assert.match(h.state.contracts.at(-1)!, /Predict the outcome/); assert.deepEqual(e.path(), saved);
 	assert.equal(e.record().history.filter((entry) => entry.kind === "answer" && entry.check).length, 1); assert.equal(e.record().history.filter((entry) => entry.id.endsWith(":continue")).length, 1);
 	assert.equal(e.record().history.filter((entry) => entry.id.endsWith(":next")).length, 1); assert.deepEqual(h.snapshot().works[b.id], b);
 	assert.equal(e.record().completedTasks, undefined); assert.deepEqual(h.errors, []);

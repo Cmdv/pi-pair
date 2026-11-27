@@ -43,7 +43,11 @@ export class Sheet {
 	/** Heading rows pinned above this lane's scrollable content, and any places on them. */
 	sticky: string[] = []; stickyRects: Rect[] = [];
 	/** Rows above the main lane and its rail, as wide as both. */
-	head?: string[];
+	head?: string[]; headRects?: Rect[];
+	/** Card detail rows in this lane; a visible title or a chat overlay is not a detail receipt. */
+	cardDetail?: { id: string; first: number; rows: number };
+	/** Side-by-side text in one lane still has independent native copy regions. */
+	copyColumns?: { x: number; w: number }[];
 	/** A column left of the main lane that scrolls on its own (a step's card list), `railW` wide. */
 	rail?: Sheet; railW = 0;
 	/** The scroll memory this lane uses when it is not the page's usual main or side lane. */

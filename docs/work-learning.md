@@ -4,10 +4,9 @@ Work uses the existing journey engine with either implementation driver and eith
 learning approach. Setup, editable goals and profile controls remain described in
 [Work setup](work-setup.md); identity, ownership and independent completion remain
 in [Work runtime](work-runtime.md). Plan-backed and standalone Work use one
-route, task, card, assessment, editor, evidence and memory system. Only the task
-source differs: canonical Plan tasks, or a lightweight outline owned by the Work.
-No hidden Plan, Plan approval ceremony or separate teaching engine is created.
-Existing Work-level paths remain readable and usable without being converted.
+reader, card, assessment, editor, evidence and memory system. Standalone learning
+uses the goal itself unless you ask for a Work-local outline; linked learning uses
+its Plan's tasks. Neither creates a hidden Plan or converts existing paths.
 
 ## One collaboration, separate authority
 
@@ -55,18 +54,18 @@ when the current preference changes to Guided walkthrough.
   recommended answer. They are revalidated after the dialog; a changed learning
   scope cannot save a late answer. This is not lesson, assessment or source-edit
   authority, and Guided walkthrough still does not require knowledge probes.
-- With a Plan, the proposal references its existing task IDs. Without a Plan,
-  it supplies a small outline of task IDs, names and concrete outcomes. Drafting
-  creates no task contexts or source authority. The outline is saved on Work
-  only when accepted; existing task definitions/progress cannot be silently
-  rewritten or removed by another proposal.
+- With a Plan, the proposal references its existing task IDs. Without one, review
+  the goals and any code targets for the Work itself. No task is needed. If you
+  want an outline, ask for one: accepting it saves local task names and outcomes.
+  Drafting creates no task contexts or source authority. A later proposal cannot
+  silently rewrite an existing outline or remove its progress.
 - Until the learning setup is accepted tasks wait. Review shows "What Pair heard", goals
   and **Learn** (walkthrough/practice) or **Build** (delivery) for each task.
   Concrete user-written code is listed only when relevant: conceptual learning
   can have no code targets. Accept copies goals, focus and targets into the
   same owned task contexts; it never starts a task or grants implementation.
   Plan-backed Work may **Skip setup** and retain per-task scoping. A new standalone
-  Work needs an accepted outline first, so has **Accept setup** (`a`) / Ask again, not Skip.
+  Work needs reviewed setup, not an outline. Accepting goal-only setup opens Steps.
   The separate **Edit learning** (`e`) footer action asks what you want to change about
   what you learn or write in these tasks. Cancel or blank input sends nothing;
   submitting uses the normal read-only setup request and explicit review. It does
@@ -83,76 +82,36 @@ when the current preference changes to Guided walkthrough.
   you **Skip ahead**. The Next card on the overview says Start learning, Start
   task for an unstarted task; open an existing task to continue through the native
   prompt. Lifecycle actions live under **Manage Work**.
-- Each task is one workspace with **Next** guidance in the shared region when
-  the model pauses, naming actions and choices rather than repeating its status.
-  While working, **Activity** shows chronological public events, not Next. Its actions are in the full-width footer:
-  advance/check first, completion next, then mode/card tools, navigation and Back.
-  Unavailable actions stay grey and inert. Learning keeps the task conversation
-  and Cards workspace visible before the first path, without an onboarding article
-  or Task conversation footer controls. Back (Esc or `b`) returns to Tasks. A Work
-  prompt can create its shared learning path/cards directly, including under
-  Model drives; there is no `l` onboarding detour. Work and Learning dialogue
-  remain stored separately, while sharing the saved path and card infrastructure.
-  The Approach description follows the focused option without changing it.
-  Next's disclosure shows the current learning focus and expandable step list:
-  click it, or focus it and press Tab, to expand/collapse. Current/visited steps
-  can be opened; future steps are grey and cannot be used to advance progress.
-  Longer lists page in place rather than growing the footer or conversation.
-  Inside a step or card the footer combines the current action with Previous/Next
-  card, Edit file when applicable and Back; choosing another task or viewing the
-  Plan starts from the Tasks page.
+- A learning task opens on its brief, numbered Steps and task conversation.
+  If there is no path, start learning or send a prompt. Once started, `s`,
+  Enter on a row, or a click opens the highlighted available step. Later steps
+  do not unlock by browsing. A Build sibling has its own chat and Interval.
 
-## Steps are cards
+## Reading lessons and cards
 
-Before a path exists, Learning shows the task conversation and Cards workspace.
-When the first requested cards arrive, that task opens its current step if you
-have stayed there; explicit browsing or changing context takes precedence. This
-opens cards only, without advancing progress or sending another model request.
+The goal and task readers both show **Steps** on the left, the step title and
+lesson in the centre, and a contextual conversation on the right. Select a step
+for its chat; → moves into its lesson. Page lessons with `<` and `>` or the
+arrows on the lesson heading. ↑↓ in the prose scrolls it without opening cards.
+`[` controls the Steps list and `]` the chat. In a compact terminal they open
+pickers or a transcript without replacing the passage.
 
-Learning has a compact Steps list; Enter opens a step and Back (Esc) leaves it.
-
-1. **The path**: a `Steps  5 of 6 done` line, then one row per step
-   (✓ done, ◆ current, ○ later). The right side says what each asks and how
-   its check went; a legend below the list explains the marks.
-2. **A step**: three columns, the step's cards, the open card, and the
-   step's shared conversation. A step opens on the
-   first Read card you haven't read or the question or code still to do (on a
-   finished step, its first card). The line under the step's title ends with
-   the path's progress.
-   - **Cards**, on the left, in reading order: Read cards first, then the step's
-     question or the code you write, then follow-up cards indented under the
-     card they came from. ↑↓ (or a click) opens the card it reaches, and the
-     editor highlights its code; `<` Previous card and `>` Next card in the
-     footer do the same. Each card occupies one row; ◆ marks the open card,
-     and amber marks keyboard focus. Its kind, saved state and full project
-     location appear below the list. `[` at the top folds the list to a rail
-     of card numbers and unfolds it.
-   - **The card**: its whole markdown text on the page, unframed: a Read card, a
-     question with inline choices or its saved result, or the code you write
-     with the last check's result. → or Tab from the card list reaches the
-     choices, including with the conversation folded; Shift+Tab returns to the
-     previous panel. **Choose answer** (`s`, or Enter on its open card in the
-     Cards column) also focuses them. ↑↓ moves; Enter or a click answers once,
-     just like the question modal. PgUp/PgDn read the card.
-   - **The step's conversation**, on the right, is shared across its cards.
-     Messages use quiet coloured speaker rails, not filled message blocks.
-     `]` opens or folds it; the layout folds the card list when all three
-     panels don't fit. Typing asks about the open card and opens the
-     conversation; so does **Check my changes**. Pair answers there and can
-     improve the card in place (`pair_lesson revise`), so later you only see
-     its best version. A new card ("from your question on card 3") appears
-     only for a new code place or idea. Changing cards keeps the step's chat.
-
-The path has its task conversation beside the compact Steps list: starting
-questions, making the path and asking to change it. `]` folds it to a named
-rail. Opening it never replaces the Steps path, even at narrow widths. Short guidance stays in the conversation; actions stay on the page bar,
-without a separate Next block. The path's `]` and the step page's are one setting:
-it holds on every Learning page until you leave Pair or `/reload`. While it is
-folded, live activity still appears in the main lane.
-A card reopens scrolled to where you left it, unless Pair's width changed
-since (the text wraps differently, so it starts at the top). Keyboard
-focus is amber; ◆ marks the current step or card without another outline.
-The Steps list's legend is ✓ done, ◆ current, ○ later.
+- **Cards (N)** (`c`) opens the current lesson’s numbered titles and detail.
+  A prose-only lesson has no Cards button. **References** opens separate pins for
+  the whole step, even with chat folded. `r` follows a visible reply cue first;
+  during overlap, use References on the bar. Without a cue, `r` opens References.
+- Select a title or page with `<` and `>`. The card’s own chat stays on the right;
+  the prompt divider names the subject even while you compose or use the bar.
+  A response to a lesson belongs in its lesson chat. A response to a card belongs
+  in its card chat, but a new example joins the end of its **lesson**. References
+  do not imply a lesson destination.
+- **New** counts distinct appended cards, not replies or edits. Reading the
+  transcript or a list of titles does not clear a badge. Displaying a detail
+  clears just that member, including across restarts. No read mark passes a step.
+- Esc or `b` from a collection returns to its originating passage, folds and
+  reading position, even from card chat. Within a linked Work, **Tasks** lets
+  you visit a sibling without losing that place. The Plan and Work tabs keep
+  separate bookmarks. Neither switching tabs nor reading starts a request.
 
 - The model saves a step as 1–3 Read cards (`pair_lesson teach` with `cards`:
   title, markdown body, optional `at` for real code). Cards with a location show
@@ -176,8 +135,7 @@ The Steps list's legend is ✓ done, ◆ current, ○ later.
   cards alone join the step's latest lesson. The step's question or code card
   belongs to the lesson that taught it, and its result stays on the step. A step
   taught before lessons were saved reads as one lesson of all its cards, in their
-  original order, the same every time; reopening rewrites nothing. The step page
-  still lists a step's cards together, in lesson order.
+  original order, the same every time; reopening rewrites nothing.
 - A message keeps the step, lesson and card it was sent from (by stable ID) through
   the queue and delivery, wherever you browse meanwhile. The answer stays in that
   card's (or lesson's, or step's) conversation; a card added in reply goes at the
@@ -187,14 +145,11 @@ The Steps list's legend is ✓ done, ◆ current, ○ later.
   teaching from a step's conversation goes to the current step only. Displaying a
   card's detail marks only that card read, also in a Work you browse; it never
   selects the Work or changes progress.
-- Finishing a step asks for the next step's cards at once: **Next step** on a
-  reading step, choosing an answer on a question (one attempt; the result and
-  feedback stay on the card), or a code check that passes and is revalidated.
-  After an answer, **Next step** opens the next step's cards without submitting
-  again or requesting teaching again; it also works while those cards are being
-  written. A missed answer points to the inserted review. After the last answer,
-  Esc or `b` returns to the completed path. Feedback stays visible until
-  you choose where to go.
+- For a goal, `s` opens **Step info**; close it without advancing, continue an
+  eligible reading, or view the final summary. In a task, `n` (**Next step**)
+  advances an eligible current reading. A submitted answer or a revalidated
+  code pass finishes its checked step once and asks for the next teaching when
+  needed. Feedback stays on its card. Back to Steps to visit that next step.
 - A missed question is not retried. The next step is a review step inserted by
   Pair: one card repairing the misconception and a fresh question on the same
   idea. A missed review question does not add another.
@@ -203,12 +158,8 @@ The Steps list's legend is ✓ done, ◆ current, ○ later.
   activation intent cannot answer a changed question.
 - Once a code step's guidance exists, its card lists files you changed since the
   guidance or the last check; nothing is checked on save.
-- Button order is the same everywhere: what moves the step on first, then actions
-  on this card, then navigation; inside a learning step, Esc (or `b` while a
-  request is running) goes back to the steps. The bar reserves its
-  shape across cards. **Previous card** is hidden on the first card; **Next step**
-  (`n`) stays visible but unavailable until it applies. Read-only walkthroughs
-  do not offer **Do it myself**.
+- **Choose answer** and **Check my changes** apply to the selected check card,
+  not the passage or References. Read-only walkthroughs do not offer **Do it myself**.
 
 ## Existing journey mechanics, owned results
 
@@ -264,12 +215,9 @@ are revalidated again; if that fails, Next step stays available. Cancellation, d
 capability, changed profile/context/path/Plan or stopped ownership cannot publish
 or reuse a stale pass. External waits do not hold the workspace mutation queue.
 
-When a check passes, or you choose Next step after a reading step, Learning goes
-back to the task's steps: the finished step is ticked and the next one spins with
-"writing…" until Pair has saved its cards. A submitted answer stays on its card so
-you can read the feedback; Esc then returns to the steps. **Next step** remains
-on the bar: it opens the saved next step when there is one, and is unavailable
-when there is no onward action. While Pair works, Activity shows what it is doing
+The Steps list shows which steps are complete and which step is being written.
+A partial lesson can be read; it cannot pass a missing question or code check.
+**Teach step** can request the missing teaching without replaying a submission. While Pair works, Activity shows what it is doing
 ("Reading src/lib.rs", "Writing cards…", "Checking your saved code…"), as in Work
 and Plan. Unavailable footer actions remain visible but grey until usable.
 
@@ -311,7 +259,7 @@ mid-request grants no rights, and saving a reviewed observation never refreshes 
 older recall/consent snapshot. Deleting Work retains the independent global record;
 Forget and external backups have their own boundaries.
 
-## Automated validation and remaining boundaries
+## Historical validation of the original teaching engine
 
 Local Node v26.5.1, deterministic real-Pi/model/editor fixtures:
 

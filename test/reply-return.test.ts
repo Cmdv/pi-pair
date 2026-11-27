@@ -96,17 +96,15 @@ test("Work reply return is explicit, keeps browsing passive and follows the capt
 	assert.deepEqual(h.errors, []);
 });
 
-test("a learning step shares its chat across cards and reading either card acknowledges its reply", async (t) => {
+test("a card reply is neither displayed nor acknowledged in its sibling's chat; r returns to its captured card", async (t) => {
 	const e = await learning(t); await prepare(e); e.go("Open step"); const h = e.h;
-	const gate = h.block("release", [{ type: "text", text: "LEARNING_CARD_REPLY" }]);
+	h.key("c"); const gate = h.block("release", [{ type: "text", text: "LEARNING_CARD_REPLY" }]);
 	h.state.script = [gate.step]; const running = h.session.prompt("Explain this card"); await gate.entered;
-	h.key("]"); gate.release(); await running; await h.turn();
-	h.key(">"); h.key("]");
-	assert.match(h.text(), /LEARNING_CARD_REPLY/);
-	assert.match(h.text(), /Step chat/);
+	h.key("]"); h.key(">"); gate.release(); await running; await h.turn(); h.key("]");
+	assert.doesNotMatch(h.text(), /LEARNING_CARD_REPLY/); assert.match(h.text(), /Card 2 chat/); assert.match(h.text(), /↩ Reply in/);
 	const before = h.snapshot(), contracts = h.state.contracts.length;
-	h.key("<");
-	assert.match(h.text(), /LEARNING_CARD_REPLY/);
+	h.key("r");
+	assert.match(h.text(), /Card 1 chat/); assert.match(h.text(), /LEARNING_CARD_REPLY/);
 	assert.doesNotMatch(h.text(), /↩ Reply in/);
 	assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.state.contracts.length, contracts);

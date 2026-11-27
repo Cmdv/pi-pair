@@ -3,6 +3,7 @@ import { sliceByColumn, stripTerminalSequences, truncateToWidth } from "@earendi
 import { markdown as render } from "../pages/learning/cards.ts";
 import { fileChange, type Said } from "../../app/conversation.ts";
 import { snapshot } from "../../app/workspace/queries.ts";
+import { sameThread, type LearningThread } from "../../core/learning/subjects.ts";
 import { activeBlock } from "../../core/work/history.ts";
 import type { Report } from "../../app/requests/run.ts";
 import { fitTo, wrap, SPIN, safeText } from "../theme/paint.ts";
@@ -101,16 +102,19 @@ function fileNote(c: Ctx, item: Said, width: number): BlockRows {
 /** The stop an empty conversation's message cursor rests on: it is not a message, so it never counts as something said. */
 export const EMPTY = "talk:empty";
 /** A contextual note and the one handback whose saved follow-up suggestions still apply. Display only. */
-export type ChatNotes = { note?: string; handback?: string };
+export type ChatNotes = { note?: string; handback?: string; thread?: LearningThread };
+export function inLearningThread(item: Said, thread: LearningThread): boolean {
+	return !item.workCard && !item.check && sameThread({ stepId: item.step ?? item.scope?.stepId, lesson: item.lesson ?? item.scope?.lesson, card: item.card ?? item.scope?.card ?? item.scope?.workCard }, thread);
+}
 /** KEYS merges homes into one time-ordered conversation (a task's Work and Learning history); storage stays per home. */
 /** CARD keeps a lesson card's conversation on that card: a card id shows only its thread, null hides every card's thread,
  * and false (the Work chat) hides only Work cards' own chats, which their Cards reader shows. */
 /** EMPTY is what an empty conversation says it is for; an empty string leaves it blank. */
-export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null | readonly string[] | false, empty?: string, windowed = false, { note, handback }: ChatNotes = {}): Sheet {
+export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null | readonly string[] | false, empty?: string, windowed = false, { note, handback, thread }: ChatNotes = {}): Sheet {
 	const homes = typeof keys === "string" ? [keys] : keys, key = homes[0];
 	const workCards = card === false ? new Set(Object.keys(c.shell.work(c.ctx.cwd).cards)) : undefined;
 	const { p, s, shell } = c, sheet = new Sheet(), items = homes.flatMap((home) => shell.page(c.ctx.cwd, home)).sort((a, b) => a.time - b.time).filter((item) => item.workCard || words(item) || homes.includes("work") && fileChange(item) && item.toolState !== "running")
-		.filter((item) => card === undefined || (workCards ? !item.scope?.workCard && !workCards.has(item.card ?? "") : !item.check && (typeof card === "object" && card !== null ? card.includes(item.card ?? item.scope?.card ?? item.scope?.workCard ?? "") : (item.card ?? item.scope?.card ?? item.scope?.workCard ?? null) === card)));
+		.filter((item) => thread ? inLearningThread(item, thread) : card === undefined || (workCards ? !item.scope?.workCard && !workCards.has(item.card ?? "") : !item.check && (typeof card === "object" && card !== null ? card.includes(item.card ?? item.scope?.card ?? item.scope?.workCard ?? "") : (item.card ?? item.scope?.card ?? item.scope?.workCard ?? null) === card)));
 	const ask = s.ask, question = ask && homes.includes(ask.home.key) ? items.findLast((item) => item.question && ask.questions.every((q) => item.text.includes(q.question))) : undefined;
 	// Keep the semantic question saved, but show its text only once while the answer dialog is open.
 	const shown = items.filter((item) => item !== question || s.modal !== ask).map((item) => item === question && s.modal !== ask
@@ -136,8 +140,8 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 		}
 	};
 	// An empty conversation's explanation is where the message cursor rests, so moving into it shows where you are.
-	const queued = chatQueue(c, homes), planChat = key === "plan" || key.startsWith("task:");
-	if (!items.length && !(planChat && queued.length)) {
+	const queued = chatQueue(c, homes).filter(({ home }) => !thread || sameThread(home, thread) && (!home.subject || home.subject === shell.subject) && (!home.contextId || home.contextId === shell.work(c.ctx.cwd).origin?.contextId)), planChat = key === "plan" || key.startsWith("task:");
+	if (!items.length && !((planChat || thread) && queued.length)) {
 		add(EMPTY, [empty, card], () => {
 			const lines = wrap(empty !== undefined ? p.fg("muted", empty) : p.fg("dim", card ? "Ask about this card in the prompt. Pair replies here." : "Nothing said yet."), w - 4).map((line) => `  ${line}`);
 			return { lines, copy: lines.map(() => "") };

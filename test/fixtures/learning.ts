@@ -55,12 +55,16 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	const reason = async (text = "Assignment rebinds a name, rather than mutating its previous value.") => {
 		const historyId = randomUUID(); await save((w) => appendHistory(w, { id: historyId, task, time: 1, channel: "learn", kind: "message", who: "You", text }) as store.WorkView); return historyId;
 	};
-	// Learning opens the path's current step on a card; > moves through its cards to the one that needs the user.
-	const go = (...labels: string[]) => { for (const original of labels) { const label = actionLabel(original); if (h.text().includes(label)) h.click(label, true); } h.draw(); };
-	const to = (here: (text: string) => boolean) => { for (let i = 0; i < 8 && !here(h.text()) && /> Next card/.test(h.text()); i++) h.key(">"); h.draw(); };
-	// A finished step has no Next step: Esc returns to the steps, where Open step opens the current one.
-	const answer = () => { if (!/Next step|Show step|Choose answer/.test(h.text())) h.key(KEY.esc); go("Next step", "Open step"); to((text) => /Choose answer/.test(text)); };
-	const code = () => { go("Open step"); to((text) => /Write and save the code|Not yet\. Change|Check passed|Checking your saved/.test(text)); };
+	const go = (...labels: string[]) => { for (const original of labels) { if (original === "Open step") { h.key("s"); continue; } const label = actionLabel(original); if (h.text().includes(label)) h.click(label, true); } h.draw(); };
+	// Visit the current step by its row, not by progressing a reading or submitting a check.
+	const collection = () => {
+		if (h.text().split("\n")[2].includes("→ Cards")) h.key(KEY.esc);
+		if (task && h.text().split("\n")[2].includes("→ Steps")) h.key(KEY.esc);
+		if (task) h.click(`${path()!.position + 1}  ${step().title}`);
+		h.key("c");
+	};
+	const to = (test: RegExp) => { collection(); for (let i = 0; i < 12 && !test.test(h.text()); i++) h.key(">"); };
+	const answer = () => to(/Choose answer/), code = () => to(/Check my changes|Check passed|Checking…/);
 	return { ...env, h, id, task, profile, work, record, path, step, save, reason, answer, code, go };
 }
 export type Learning = Awaited<ReturnType<typeof learning>>;

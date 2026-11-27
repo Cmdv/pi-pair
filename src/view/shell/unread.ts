@@ -3,11 +3,12 @@ import type { Run } from "../../app/requests/run.ts";
 import { unreadKey, type Home } from "../../app/requests/routing.ts";
 import type { State } from "./state.ts";
 import type { Workspace } from "../../core/storage/model.ts";
-import { stepOfCard } from "../../core/learning/lesson.ts";
+import { referenceIds } from "../../core/learning/subjects.ts";
+import { findLesson, stepOfCard } from "../../core/learning/lesson.ts";
 
 export function replyHome({ home, scope }: Pick<Run, "home" | "scope">): Home {
 	if (home.key === "talk") return home;
-	return { ...home, subject: scope.subject, contextId: scope.contextId, card: scope.card ?? scope.workCard };
+	return { ...home, subject: scope.subject, contextId: scope.contextId, card: scope.card ?? scope.workCard, ...(scope.stepId ? { stepId: scope.stepId } : {}), ...(scope.lesson ? { lesson: scope.lesson } : {}) };
 }
 
 /** Questions may open at their destination, never over a different task or a draft elsewhere. */
@@ -29,7 +30,12 @@ export function pendingDestination(state: Workspace, home: Home): boolean {
 	if (!work) return false;
 	if (home.key === "route") return work.profile.learning.enabled;
 	const context = home.contextId && work.contexts[home.contextId];
-	return !!context && (!home.card || (home.key === "learn" ? stepOfCard(context.path, home.card) >= 0 : work.cards[home.card]?.contextId === context.id));
+	if (!context) return false;
+	if (home.key !== "learn") return !home.card || work.cards[home.card]?.contextId === context.id;
+	if (home.reference) return !!home.stepId && !!home.card && referenceIds(work, context.id, home.stepId).includes(home.card);
+	if (home.card) return stepOfCard(context.path, home.card) >= 0;
+	if (home.lesson) return !!findLesson(context.path, home.lesson);
+	return !home.stepId || !!context.path?.steps.some((step) => step.id === home.stepId);
 }
 
 /** Work and Learning render both channels in the same task/card conversation. */

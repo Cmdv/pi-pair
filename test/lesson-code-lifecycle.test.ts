@@ -10,7 +10,7 @@ import { memoryEvidence } from "../src/core/memory/evidence.ts";
 import { planPath, reasoningFor, teachStep } from "../src/core/learning/lesson.ts";
 import { updateCard } from "../src/core/work/cards.ts";
 import type { WorkView } from "../src/app/workspace.ts";
-import { learning, prepare, sibling, assess, held, call, until, deferred, draft } from "./fixtures/learning.ts";
+import { learning, prepare, sibling, assess, held, call, until, deferred, draft, KEY } from "./fixtures/learning.ts";
 for (const driver of ["user", "model"] as const) test(`${driver}: a source pass settles only into its Work, stays unknown-authored, and finishes the step once settled`, async (t) => {
 	const e = await learning(t, { driver, editor: true }), { h } = e, b = await sibling(e); await prepare(e, "code"); const note = structuredClone(Object.values(e.work().cards)[0]);
 	e.code(); h.write("a.txt", "after\n"); const block = h.block("release"); t.after(block.release);
@@ -86,7 +86,7 @@ test("guidance for a file the user has yet to create links its code step; files 
 		[call("guidance", "pair_card", { path: "a.txt", start_line: 1, kind: "guidance", files: ["params.rs"], text: "Use this as a template; write yours in params.rs." })],
 		async () => [call("revise", "pair_card", { id: note().id, path: "a.txt", start_line: 1, files: ["editor.rs"], text: "Write yours in params.rs; editor.rs comes later." })],
 		async () => [call("link", "pair_lesson", { action: "code", card: note().id, expect: ["Declares struct Params in params.rs."] })]];
-	h.click("Teach step", true); await until(() => !h.session.isStreaming && !!h.result("link")); await h.turn();
+	h.key("s"); h.click("Teach step", true); await until(() => !h.session.isStreaming && !!h.result("link")); await h.turn();
 	assert.equal(h.result("link")?.isError, false, h.result("link")?.content?.[0]?.text);
 	// The step's notes were already saved, so the request finishes it rather than teaching them again.
 	assert.match(JSON.stringify(h.session.messages.filter((message) => message.role === "custom")), /Finish step 1[^"]*do not teach them again/);
@@ -150,14 +150,15 @@ test("the next step's request starts with the files it builds on, already read, 
 	assert.equal(Object.values(e.work().cards).find((note) => note.kind === "explain")?.code?.text, "after", "pinned without reading the file again");
 	assert.equal(h.state.script.length, 1, "no message after the question"); assert.equal(cards().length, 1); assert.deepEqual(h.errors, []);
 });
-test("a passed check returns to the steps: the finished step ticked, the next one spinning while Pair writes it", async (t) => {
+test("a passed check keeps its card and the next step can be browsed while Pair writes it", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code");
 	e.code(); h.write("a.txt", "after\n");
 	const block = h.block("release"); h.state.script = [assess(true), block.step];
 	h.key("c"); await block.entered;
 	try {
-		const text = h.text();
-		assert.match(text, /Steps\s+1 of 2 done/); assert.match(text, /✓ 1\s+Predict assignment/); assert.match(text, /2\s+Explain the repair.*writing…/);
+		assert.match(h.text(), /Check passed/); h.key(KEY.esc); h.key(KEY.esc);
+		const text = h.text(); assert.match(text, /Steps\s+1 of 2 done/); assert.match(text, /1\s+Predict assignment.*Read/); assert.match(text, /2\s+Explain the repair.*Writing…/);
+		h.click("2  Explain the repair"); assert.match(h.text(), /Teach step/); assert.equal(e.path()!.position, 1);
 	} finally { block.release(); await until(() => !h.session.isStreaming, "step request ended"); await h.turn(); }
 	assert.doesNotMatch(h.text(), /writing…/); assert.deepEqual(h.errors, []);
 });

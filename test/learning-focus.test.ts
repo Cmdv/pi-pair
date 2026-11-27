@@ -6,7 +6,7 @@ import { reviseCard } from "../src/core/learning/lesson.ts";
 
 for (const expectation of ["read", "code"] as const) test(`Learning ${expectation}: arrows visit the card before an open conversation and stop at a folded one`, async (t) => {
 	const e = await learning(t, { approach: expectation === "read" ? "explain" : "checked" }); await prepare(e, expectation); e.go("Open step");
-	const h = e.h, card = /▌\s*1\s+Assignment rebinds/; h.key("]");
+	const h = e.h, card = /│\s*▌Read/; h.key("c"); h.key("]");
 	assert.doesNotMatch(h.text(), card, "focus starts in the card list");
 	h.key(KEY.right); assert.match(h.text(), card, "the first right arrow reaches the middle card");
 	for (let i = 0; i < 3; i++) h.key(KEY.right);
@@ -26,10 +26,10 @@ for (const expectation of ["read", "code"] as const) test(`Learning ${expectatio
 test("a long Learning card scrolls while focused without advancing the card list", async (t) => {
 	const e = await learning(t, { approach: "explain" }); await prepare(e, "read");
 	await e.save((work) => reviseCard(work, e.task, e.path()!.revision, e.step().cards![0].id, { body: Array.from({ length: 65 }, (_, i) => `Reading line ${i + 1}.`).join("\n\n") }) as typeof work);
-	e.go("Open step"); const h = e.h;
-	h.key(KEY.right); assert.match(h.text(), /▌\s*1\s+Assignment rebinds/);
+	e.go("Open step"); const h = e.h; h.key("c");
+	h.key(KEY.right); assert.match(h.text(), /│\s*▌Read/);
 	h.key(KEY.down); h.key(KEY.down); h.key(KEY.down);
-	assert.match(h.text(), /Step 1 of 2/); assert.doesNotMatch(h.text(), /Step 2 of 2/);
+	assert.match(h.text(), /Card 1 chat/); assert.equal(e.path()!.position, 0);
 	assert.match(h.text(), /▌.*Reading line/, "the middle panel retains a visible cursor after its heading scrolls away");
 	assert.deepEqual(h.errors, []);
 });

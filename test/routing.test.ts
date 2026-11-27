@@ -24,7 +24,7 @@ test("a message's home is fixed from its page; lists, Options and Chat belong to
 test("captured homes include Work/context identity and previews cannot borrow implementation routing", () => {
 	const subject = { id: "work-A", title: "Same title", kind: "work" as const, onPlan: true, learning: true };
 	const a = homeOf({ place: "learn", subject, contextId: "context-A" });
-	assert.deepEqual(a, { key: "learn", label: "Learning · Same title", place: "learn", subject: "work-A", contextId: "context-A" });
+	assert.deepEqual(a, { key: "learn", label: "Learning · Same title", place: "learn", subject: "work-A", contextId: "context-A", overview: true });
 	assert.equal(homeOf({ place: "learn", subject: { ...subject, id: "work-B" }, contextId: "context-B", preview: true }), TALK);
 	assert.deepEqual(homeOf({ place: "tasks", subject, contextId: "context-A" }), { key: "work", label: "Task-list changes", place: "tasks", subject: "work-A", contextId: "context-A" });
 	assert.equal(pageKey("tasks"), "work");

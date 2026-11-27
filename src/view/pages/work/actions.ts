@@ -15,7 +15,7 @@ import { beginLearning } from "../learning/page.ts";
 import { nextUp, openTaskWarning, routeState, taskStates, workBusy } from "./page.ts";
 import type { createReviewActions } from "./review-actions.ts";
 
-export const learningSetupPrompt = "Work out my learning route from the saved Work goal and any earlier answers. Ask questions where needed to clarify the outcome, scope and relevant reasoning. Reuse Plan tasks, or without a Plan propose a small Work-local outline. Then use the shared Learn/Build learning setup review; do not start implementation.";
+export const learningSetupPrompt = "Work out my learning route from the saved Work goal and any earlier answers. Ask questions where needed to clarify the outcome, scope and relevant reasoning. Reuse Plan or existing local tasks. Without either, propose learning directly on the goal unless I asked for an outline. Then use the shared Learn/Build learning setup review; do not start implementation.";
 
 type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
 	pick(item: store.Entry): void;
@@ -100,7 +100,9 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (action === "Accept setup" || action === "Skip setup") {
 			const record = store.workRecord(host.ctx.cwd, entry!.id);
 			await shell.runtime(host.ctx.cwd).settleRoute({ workId: record.id, revision: record.revision }, action === "Skip setup" ? { status: "skipped" } : { status: "accepted", focus: host.state.routeFocus ?? {} });
-			host.state.routeFocus = undefined; shell.changed(); return;
+			host.state.routeFocus = undefined;
+			if (action === "Accept setup" && !record.planId && !record.route?.tasks.length && !record.outline?.length) go("learn");
+			shell.changed(); return;
 		}
 		if (action === "Start task" || action === "Start learning") {
 			// From the overview this is the Next card's task; on a task's page it is that task (it may have been skipped ahead to).

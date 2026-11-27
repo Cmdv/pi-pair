@@ -38,7 +38,11 @@ test("explicit participation and sibling-local controls never move canonical tas
 	const canonical = structuredClone(f.state().plans);
 	let standalone = (await f.storage.createWork({ title: "Standalone", profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
 	const draft = { basis: "Use local task definitions", goals: ["Explain the boundary"], targets: [], tasks: [{ taskId: "1", name: "Trace", text: "Trace the boundary.", focus: "learn" as const, targets: [] }] };
-	await assert.rejects(f.storage.draftRoute(standalone.id, { ...draft, tasks: [] }), /task outline/);
+	await f.storage.draftRoute(standalone.id, { ...draft, tasks: [], targets: ["Apply the boundary"] });
+	standalone = (await rt.settleRoute(workToken(f.state().works[standalone.id]), { status: "accepted", focus: {} })).value;
+	assert.equal(standalone.outline, undefined); assert.equal(standalone.planId, undefined);
+	assert.deepEqual(standalone.contexts[standalone.selectedContextId].targets, ["Apply the boundary"]);
+	assert.equal(f.capture(rt, standalone.id, "teach").taskSnapshot, undefined);
 	await f.storage.draftRoute(standalone.id, draft); assert.equal(f.state().works[standalone.id].outline, undefined);
 	standalone = (await rt.settleRoute(workToken(f.state().works[standalone.id]), { status: "accepted", focus: { "1": "learn" } })).value;
 	standalone = (await rt.selectTask(workToken(standalone), undefined, "1")).value;

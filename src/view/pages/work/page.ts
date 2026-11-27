@@ -128,20 +128,20 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 		if (last) say(last.text.split("\n").filter((line) => line.trim()).slice(-3).join(" "));
 		say("Answer the questions as they appear, then review the proposal before choosing Accept setup.", "dim");
 	} else if (state.route?.status === "accepted") {
-		say(state.stale ? "The Plan changed since you accepted this learning setup. Use Edit learning to review your choices." : "Learning setup accepted. Choose a task to begin, or use Edit learning to change your choices.", "text");
+		say(state.stale ? "The Plan changed since you accepted this learning setup. Use Edit learning to review your choices." : !state.plan && !state.record.outline?.length ? "Learning setup accepted. Your steps belong to this goal." : "Learning setup accepted. Choose a task to begin, or use Edit learning to change your choices.", "text");
 		for (const goal of state.route.goals) say(`· ${goal}`);
 		card.add([""]);
 		const tasks = shell.load(ctx.cwd).tasks;
 		for (const item of state.route.tasks) say(`${item.taskId} · ${tasks.find((task) => task.id === item.taskId)?.name ?? "Removed task"} · ${item.focus === "learn" ? "Learn" : "Build"}`);
 	} else if (!draft) {
-		say(state.plan ? "Before the first task, work out what you want to learn across the whole plan." : "Turn your goal into a small task outline and choose what to learn or build.", "text");
-		say("Pair can ask about your goal, then suggest tasks to learn or build. Review the proposal before choosing Accept setup.");
+		say(state.plan ? "Before the first task, work out what you want to learn across the whole plan." : "Learn directly on your goal, or ask for a task outline.", "text");
+		say("Pair can ask about your goal. Review the proposal before choosing Accept setup.");
 		card.add([""]);
 	} else {
 		// Bullets hang so wrapped lines stay under their text, not under the bullet.
 		const bullets = (items: string[], indent: number, tone: "text" | "muted") => { for (const item of items) card.add(wrap(p.fg(tone, safeText(item)), Math.max(8, inner.w - indent - 3)).map((line, i) => `${" ".repeat(indent)}${i ? "  " : p.fg("muted", "· ")}${line}`)); };
 		const heading = (text: string) => card.add([` ${p.bold(p.fg("pageHeading", text))}`]);
-		say("Choose Learn or Build for each task, then choose Accept setup.");
+		say(draft.tasks.length ? "Choose Learn or Build for each task, then choose Accept setup." : "Review your learning goals, then choose Accept setup to open Steps.");
 		if (state.plan && draft.planRevision !== state.plan.revision) say("The Plan changed since this learning setup was proposed. Ask again for a fresh one.", "text");
 		if (draft.basis) {
 			const lines = wrap(p.fg("muted", safeText(draft.basis)), inner.w - 3), shown = lines.slice(0, 4);

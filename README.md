@@ -229,19 +229,25 @@ without mandatory probes, quizzes or exercises. **Guided practice** uses current
 reasoning, questions and saved-code checks. Conceptual work needs no editor or
 source changes. Teaching never authorizes implementation, under either driver.
 
-The task's **Steps** open its current or visited steps. **Show step** (`s`) reads
-saved cards; **Teach step** (`t`) asks Pair to write a missing step. An open step
-uses **Next step** (`n`), **Do it myself** (`d`) where offered, **Choose answer**
-(`c`) or **Check my changes** (`c`), as applicable. Cards use **Previous card** (`<`),
-**Next card** (`>`) and **Edit file** (Enter); Esc or `b` goes back to the steps. Work guidance
-cards also offer **Done writing** (`d`) or **Continue writing** (`c`).
+Standalone learning opens the goal’s **Steps** after you accept setup. There is
+no task list unless you ask for an outline. In a Plan, a learning task opens on
+its brief and numbered Steps; `s`, Enter on a row, or a click opens the selected
+available step. A Build task keeps its own chat and Interval.
 
-Reading, discussion and agreement do not demonstrate understanding. Reading needs
-an explicit Next step. Answer choices are shuffled once without a recommendation;
-**Submit answer** saves one attempt. Feedback remains readable, and an incorrect
-answer leads to a review with a fresh question. Code checks use saved source,
-guidance and editor state; a passing result waits for Next step and is checked
-again before moving on. Model-written code is not the learner's achievement.
+Page through a step’s lessons with `<` and `>`. **Cards (N)** (`c`) opens just
+that lesson’s numbered cards; **References** opens pins for the whole step.
+`r` follows a visible reply cue first, otherwise it opens References. The prompt
+names the step, lesson or card you’re talking about. Esc or `b` from Cards or
+References returns to the same passage. An appended card stays **new** until
+you display its detail, even if you read the reply or restart Pair.
+
+Reading and discussion do not pass a step. For a goal, open **Step info** (`s`)
+to continue an eligible reading or view its final summary; for a task, use
+**Next step** (`n`). On a question card, submitting a choice saves one attempt
+and leaves the feedback readable. A miss leads to review with a fresh question.
+On a code card, **Check my changes** verifies saved source, guidance and editor
+state before a pass can advance. Neither a summary nor a completed path
+finishes a Work or completes a task. Model-written code is not learner evidence.
 Learning Off keeps saved steps and answers readable.
 
 See [Work learning](docs/work-learning.md) and [Work UI](docs/work-ui.md).

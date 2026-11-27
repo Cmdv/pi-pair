@@ -27,6 +27,9 @@ export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[]
 export type Filter = { query: string; typing: boolean; input?: Editor };
 /** Where a Cards reader was opened from: the Work page's selected row, interval, reading positions and panels, restored by one Back. */
 export type CardsReturn = { sel?: string; scroll: Record<string, number>; changesSelected?: string; inPanel?: boolean; workPanel?: boolean; foldTasks?: boolean; listFocus?: boolean; chatFocus?: "main" | "side" };
+export type LessonPlace = { task?: string; overviewOnly?: true; step?: string; lesson?: string; subject?: "step" | "lesson"; collection?: "lesson" | "references"; card?: string };
+/** Snapshot of a reader's parent, not progress or authority. */
+export type LessonReturn = { place: LessonPlace; sel?: string; stepRow?: string; scroll: Record<string, number>; chatMessage?: Record<string, string>; listFocus?: boolean; chatFocus?: "main" | "side"; foldCards?: boolean; learnChat?: boolean };
 export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | "Build" | "Finished", boolean>>;
 /** Plan task questions save each answer individually and stay editable; Submit answers tells Pair. Live choices are local until submission. */
 export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; input?: Editor; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
@@ -93,11 +96,13 @@ export type State = {
 	/** Learn/Build choices made while reviewing a proposed route, kept until it is accepted. */ routeFocus?: Record<string, "learn" | "build">;
 	/** Ephemeral expansion of the current task's saved learning steps, never progress or authority. */
 	nowSteps?: { key: string; open: boolean; page: number };
-	/** Learning's open step and card for a task; presentation intent only. */ lesson?: { task?: string; step?: string; card?: string };
+	/** Learning's open step and card for a task; presentation intent only. */ lesson?: LessonPlace & { back?: LessonReturn; overview?: LessonReturn };
+	/** Highlight in a task's Steps overview, independent of the action bar and the current path position. */
+	stepRow?: string;
 	/** An answer being saved, separate from card navigation; never a reusable authority grant. */ lessonSubmission?: { question: string; choice: string };
 	modal?: Modal; modalSel: number;
 	/** Presentation-only position, retained independently for the chosen Plan and Work. */
-	bookmarks?: Record<string, { place: Place; task?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "readerChat" | "learnChat" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
+	bookmarks?: Record<string, { place: Place; task?: string; stepRow?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "readerChat" | "learnChat" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
 	listFocus?: boolean;
 	note?: string;
 	came?: Place; unread: Set<string>;
@@ -106,7 +111,7 @@ export type State = {
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
 };
-export type Ctx = { openDropdown?: string; controlFocus?: string; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
+export type Ctx = { openDropdown?: string; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
@@ -114,7 +119,7 @@ export type Nav = {
 	manage(item: Entry): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
-	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string): void;
+	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string, options?: { lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;
 	/** Opens a collection of Work cards (an interval's, or the one holding CARD) on CARD or its first; Back returns here. */ cards(group?: string, card?: string): void;
 	/** Selects a handback, or toggles the selected handback's description without hiding its files. */ changes(id: string): void;
 	/** Folds or unfolds a step's card list ([) or its conversation (]); `show` opens the conversation without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;

@@ -607,8 +607,7 @@ export class WorkspaceStore {
 			if (!work || !work.profile.learning.enabled) throw new Error("A learning route needs this Work with Learning On.");
 			if (plan && (frozen.tasks.some((task) => !plan.tasks.some((item) => item.id === task.taskId) || task.name !== undefined || task.text !== undefined) || frozen.targets.length)) throw new Error("Route the Plan's own tasks; put what the user writes on each task.");
 			if (!plan) {
-				if (!frozen.tasks.length) throw new Error("A standalone learning route needs a Work-local task outline.");
-				if (frozen.targets.length) throw new Error("Put what the user writes on each standalone task, not the whole Work.");
+				if (frozen.tasks.length && frozen.targets.length) throw new Error("Put what the user writes on each standalone task, not the whole Work.");
 				for (const task of frozen.tasks) {
 					const existing = work.outline?.find((item) => item.id === task.taskId);
 					if (!existing && (!task.name?.trim() || !task.text?.trim())) throw new Error("New standalone tasks need a name and a concrete learning or build outcome.");
@@ -637,7 +636,11 @@ export class WorkspaceStore {
 				if (context.focus !== item.focus && (context.participates || context.path)) throw new Error("A started task keeps its learning/build choice; use the task's existing learning controls.");
 				context.focus = item.focus; context.targets = item.focus === "learn" ? item.targets : [];
 			}
-			if (!plan) Object.values(work.contexts).find((context) => context.binding.kind === "work")!.targets = route.targets;
+			if (!plan) {
+				const goal = Object.values(work.contexts).find((context) => context.binding.kind === "work")!;
+				goal.targets = route.targets;
+				if (!route.tasks.length) goal.focus = "learn";
+			}
 			const known = new Set(work.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text.trim().toLowerCase()));
 			for (const text of route.goals) if (!known.has(text.trim().toLowerCase())) work.learningGoals.push({ id: randomUUID(), text: text.trim(), origin: "explicit", status: "active", evidenceIds: [] });
 			route.status = "accepted"; changeEpoch(work); return work;

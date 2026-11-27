@@ -173,7 +173,7 @@ export function planPath(work: Work, task: string | undefined, revision: number,
 	if (checked(work) && drafts.some((step) => step.expectation === "read")) throw new Error("Checked practice needs an answer or code check, not unchecked reading.");
 	// A task the accepted route says the user writes is learnt by writing it: its path has code steps and ends with one.
 	const origin = (work as Work & { origin?: { record: { contexts: Record<string, { focus?: string; targets: string[] }> }; contextId: string } }).origin, local = origin?.record.contexts[origin.contextId];
-	if (!walkthrough && task && local?.focus === "learn" && local.targets.length && work.settings.driver === "user" && drafts.at(-1)!.expectation !== "code")
+	if (!walkthrough && local?.focus === "learn" && local.targets.length && work.settings.driver === "user" && drafts.at(-1)!.expectation !== "code")
 		throw new Error(`The route has the user write ${local.targets.join(", ")}. Slice that into code steps with guidance, and end the path with a code step.`);
 	if (current && !currentStep(current)) throw new Error("This path has ended; do not append more steps to completed reading.");
 	if (kept.length + drafts.length > 20) throw new Error("Keep the path to at most 20 steps.");

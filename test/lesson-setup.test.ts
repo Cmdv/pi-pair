@@ -28,7 +28,7 @@ async function seed(h: Harness, unfinished = false) {
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
-	if (unfinished) { h.click("Show step", true); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
+	if (unfinished) { h.key("s"); h.key("c"); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
 }
 
 test("Start work creates a Work draft with independent Model driving and optional checked learning", async (t) => {
@@ -51,8 +51,8 @@ test("a source pointer is a Read card and a requested next step is a system note
 	const e = await learning(t, { approach: "explain", driver: "model" }), { h } = e;
 	await e.save((w) => planPath(w, e.task, 0, "Read the example", [], ["Inspect the source", "Follow the example"].map((title) => ({ title, expectation: "read" }))));
 	await e.save((w) => teachStep(w, e.task, e.path()!.revision, e.step().id, [{ title: "Look here", body: "Read this line.", at: { path: "a.txt", start_line: 1, end_line: 1 } }]));
-	assert.match(h.text(), /1 read/); assert.doesNotMatch(h.text(), /1 code/);
-	e.go("Open step"); h.click("Next step", true); await h.turn();
+	assert.match(h.text(), /Steps\s+0 of 2 done/); e.go("Open step"); assert.match(h.text(), /Cards \(1\)/);
+	h.key("c"); assert.match(h.text(), /a\.txt:1/); assert.doesNotMatch(h.text(), /Check my changes/); h.key(KEY.esc); h.click("Next step", true); await h.turn();
 	assert.equal(e.path()!.position, 1);
 	const note = h.session.messages.find((m) => m.role === "custom" && (m.details as { label?: string } | undefined)?.label?.startsWith("Writing step 2"));
 	assert.ok(note?.role === "custom" && (note.details as { systemNote?: boolean }).systemNote);

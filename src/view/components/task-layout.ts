@@ -18,7 +18,7 @@ export const WIDE = 96;
 export type Thread = string | null | readonly string[];
 /** A Cards reader: the chosen card's place among the collection's numbered titles, and that card's own chat. */
 export type Reader = { at: number; total: number; pick: (index: number) => void; chat: { title: string; card: string; label: string } };
-export type Content = { title?: string; sub?: string; meter?: string; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; thread?: readonly string[]; chat?: string; setup?: boolean; list?: (into: Ctx, sheet: Sheet, folded: boolean) => void; reader?: Reader };
+export type Content = { title?: string; sub?: string; meter?: string; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; learningThread?: ChatNotes["thread"]; chat?: string; setup?: boolean; list?: (into: Ctx, folded: boolean) => Sheet; reader?: Reader };
 export const panels = (c: Pick<Ctx, "s" | "w">, talk = c.s.learnChat ?? true) => {
 	const cols = workspaceColumns(c, true, talk, c.s.foldCards);
 	return { list: cols.list, card: true, talk: cols.side, listW: cols.listW, talkW: cols.sideW };
@@ -59,15 +59,15 @@ export function workTaskRows(c: Ctx, nav: Nav): ListRow[] {
 }
 export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actions, content?: Content): Sheet {
 	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd), reader = content?.reader, listed = !reader && (!!content?.list || hasTaskWorkflow(c));
-	const cols = workspaceColumns(c, !content?.setup, mode === "work" ? (reader ? s.readerChat : s.workPanel) ?? true : s.learnChat ?? true, content?.list ? s.foldCards : s.foldTasks, listed);
+	const cols = workspaceColumns(c, !content?.setup, mode === "learn" ? s.learnChat ?? true : reader ? s.readerChat ?? true : s.workPanel ?? true, content?.list ? s.foldCards : s.foldTasks, listed);
 	// Compact pages keep their panel controls; a list control appears only where there is a list.
 	const controls = p.fg("key", [...(listed ? ["["] : []), mode === "learn" || reader ? "Chat ]" : "Interval ]"].join("   "));
-	const sheet = new Sheet(), homes = mode === "learn" ? ["learn", "work"] : ["work", "learn"];
+	const sheet = new Sheet(), homes = mode === "learn" && (content?.learningThread?.card || content?.learningThread?.lesson || content?.learningThread?.stepId) ? ["learn"] : ["work", "learn"];
 	const record = presentedRecord(shell, ctx.cwd, entry.id), tasks = shell.load(ctx.cwd).tasks, at = tasks.findIndex((item) => item.id === task?.id);
 	const earlier = tasks.slice(0, Math.max(0, at)).filter((item) => !taskCompleted(record, item.id));
 	const chatNote = [step.chatNote, earlier.length ? `Earlier unfinished tasks: ${earlier.map((item) => `${item.id} · ${item.name}`).join(", ")}.` : undefined].filter(Boolean).join(" ") || undefined;
 	if (cols.listW) {
-		if (content?.list) { const rail = new Sheet(); content.list({ ...c, w: cols.listW }, rail, cols.list === "rail"); sheet.rail = rail; }
+		if (content?.list) sheet.rail = content.list({ ...c, w: cols.listW }, cols.list === "rail");
 		else sheet.rail = workspaceList({ ...c, w: cols.listW }, nav, workTaskRows(c, nav), cols.list === "rail");
 		sheet.railW = cols.listW;
 	}
@@ -75,6 +75,10 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	const label = !content?.title && (task || mode === "work") ? taskCompleted(record, task?.id) ? "Done" : shell.label(ctx.cwd, task) ?? "Not started" : undefined;
 	const mark = label ? stateMark(isLabel(label) ? label : "Not started") : undefined, title = content?.title ?? (task ? shortTaskName(task.name) : "Work chat");
 	sheet.head = cols.compact ? [controls] : [];
+	if (cols.compact) {
+		const toggle = (side: "cards" | "talk", x: number, w: number): Rect => ({ id: `fold:${side}`, x, y: 0, w, h: 1, region: "page", mouseOnly: true, act: () => nav.fold(side) });
+		sheet.headRects = [...(listed ? [toggle("cards", 0, 1)] : []), toggle("talk", listed ? 4 : 0, W(controls) - (listed ? 4 : 0))];
+	}
 	if (reader) {
 		// The reader's titles and card are one reader under one heading, from the collection's name to its < > pager.
 		const focused = centreFocused(c), arrow = (ok: boolean, text: string) => p.fg(ok ? focused ? "key" : "muted" : "dim", ok && focused ? p.bold(text) : text);
@@ -100,7 +104,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	if (cols.sideW) {
 		sheet.split = cols.split;
 		sheet.side = !cols.side ? foldedPanel(c, nav) : mode === "learn"
-			? openTalk(c, nav, homes, cols.sideW, content?.thread ?? content?.card ?? null, content?.thread ? "Step chat" : "Task chat", "Ask about this task or step in the prompt.", { note: [chatNote, step.lines.join(" "), ...step.nextSteps ?? []].filter(Boolean).join(" ") })
+			? openTalk(c, nav, homes, cols.sideW, content?.card ?? null, reader?.chat.title ?? content?.chat ?? "Task chat", undefined, { thread: content?.learningThread ?? {}, note: [chatNote, ...step.nextSteps ?? []].filter(Boolean).join(" ") || undefined })
 			: reader ? cardChat(c, nav, homes, cols.sideW, reader, step.handback) : intervalPanel(c, nav, cols.sideW);
 	}
 	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup)])];
@@ -121,7 +125,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		chips({ ...c, w: w - 2 }, reserve, [...new Set(footer.reserve)].map(display), () => {}, { id: "reserve", pageBar: true, plain: true, keys });
 		while (sheet.fixed.lines.length < reserve.lines.length) sheet.fixed.add([""]);
 	}
-	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `${reader ? "wcard" : "card"}:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;
+	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `${mode === "learn" ? "card" : "wcard"}:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;
 	// Build pins Activity only for a live request at this destination, including in the Cards reader.
 	mountActivity(c, sheet, nav, undefined, undefined, mode === "work" && !content?.setup ? { scope: task?.name ?? "Work" } : undefined);
 	return sheet;

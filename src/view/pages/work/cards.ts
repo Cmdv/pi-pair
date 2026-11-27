@@ -5,17 +5,15 @@ import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { Card, Chunk } from "../../../core/work/cards.ts";
 import { historyFor } from "../../../core/work/history.ts";
 import { changeGroups, type ReviewGroup } from "../../../app/reviews.ts";
-import { fitTo, safeText, W, wrap } from "../../theme/paint.ts";
+import { safeText, wrap } from "../../theme/paint.ts";
 import { Sheet } from "../../components/sheet.ts";
 import { codePanel } from "../../components/code-panel.ts";
-import { questionSplit } from "../../components/question-pane.ts";
-import { centreFocused } from "../../components/workspace-layout.ts";
+import { numberedReader } from "../../components/card-reader.ts";
 import { markdown } from "../learning/cards.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { type Actions, type Content, type Step } from "../../components/task-layout.ts";
 import { actualShell } from "../../shell/presentation.ts";
-import { scrollKey } from "../../shell/navigation.ts";
-import { isOn, subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
+import { subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
 
 /** Where a card sits in the code. */
 export const cardAt = (card: Pick<Card, "path" | "start_line" | "end_line">) => `${safeText(card.path)}:${card.start_line}${card.end_line === card.start_line ? "" : `–${card.end_line}`}`;
@@ -132,27 +130,11 @@ export function openWorkCard(c: Pick<Ctx, "s" | "ctx" | "shell">): { id: string;
 /** The reader's centre: numbered titles on the left, the chosen card beside them. The titles stay level with the top of
  * what is shown, so a long card scrolls past them; NOTES (what to do with this card) follow the card. */
 function readerBody(c: Ctx, nav: Nav, sheet: Sheet, id: string, cards: WorkCard[], card: WorkCard, notes: string[]) {
-	const { p } = c, { list, detail } = questionSplit(Math.max(24, c.w)), focused = centreFocused(c), palette = paletteFor(c.t);
-	const text = safeText(card.pinned.text).replace(/^\s*#{1,6}\s+[^\n]*\n+/, "");
-	const body = [p.fg("dim", [card.name, cardAt(card.pinned), ...(card.done ? ["done"] : [])].join(" · ")), "", ...markdown(text, detail), "",
-		...savedCode(c, card.pinned.code, detail), ...(notes.length ? ["", ...wrap(notes.join(" "), detail)] : [])];
-	const total = Math.max(body.length, cards.length), top = c.s.scroll[scrollKey(c)] ?? 0, from = Math.max(0, Math.min(top, total - cards.length));
-	const range = { path: card.pinned.path, start_line: card.pinned.start_line, end_line: card.pinned.end_line };
-	for (let row = 0; row < total; row++) {
-		const item = cards[row - from], here = item?.id === card.id;
-		let cell = " ".repeat(list);
-		if (item) {
-			const number = `${item.n} `, title = here ? p.bold(p.fg("text", item.title)) : p.fg("muted", item.title);
-			cell = fitTo(`${p.fg(here && focused ? "controlFocus" : "dim", here ? p.bold(number) : number)}${fitTo(title, Math.max(1, list - W(number)))}`, list);
-			if (here && p.active) cell = p.surface(cell, list, palette.focus);
-		}
-		sheet.add([`${cell} ${p.fg("borderMuted", "│")} ${fitTo(body[row] ?? "", detail)}`]);
-		if (!item) continue;
-		// Enter on the chosen title opens its file; a click only chooses.
-		const pick = () => nav.cards(id, item.id);
-		sheet.place(`wcard:${item.id}`, sheet.lines.length - 1, 0, list, 1, here ? () => void c.shell.editAt(range).catch(nav.error) : pick, pick);
-		sheet.rects.at(-1)!.current = here;
-	}
+	numberedReader(c, sheet, cards, card, { prefix: "wcard", pick: (item) => nav.cards(id, item.id), enter: () => void c.shell.editAt(card.pinned).catch(nav.error), detail(left, body) {
+		const text = safeText(card.pinned.text).replace(/^\s*#{1,6}\s+[^\n]*\n+/, "");
+		body.add([left.p.fg("dim", [card.name, cardAt(card.pinned), ...(card.done ? ["done"] : [])].join(" · ")), "", ...markdown(text, left.w), "",
+			...savedCode(left, card.pinned.code, left.w), ...(notes.length ? ["", ...wrap(notes.join(" "), left.w)] : [])]);
+	} });
 }
 /** The Cards reader: the collection's numbered titles and the chosen card, its chat beside them, Activity below. */
 export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; footer: Actions } | undefined {

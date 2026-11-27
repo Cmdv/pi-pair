@@ -34,7 +34,10 @@ export function localDelta(before: WorkView, next: Work, attribution?: CodeAttri
 		path = { ...journey, ...owner, id: pathId!, approach: context.path?.approach ?? work.profile.learning.approach, evidence: journey.evidence.map((historyId) => { const found = savedEvidence.find((entry) => entry.contextId === context.id && entry.historyId === historyId && (entry.kind === "reasoning" || entry.kind === "question")); if (!found) throw new Error("A path needs genuine reasoning from this Work/context."); return found.id; }) };
 	}
 	const cards = Object.values(next.cards).filter((card) => !isDeepStrictEqual(card, before.cards[card.id])).map(({ task: _task, ...card }) => {
-		const old = work.cards[card.id]; const value: ScopedCard = { ...card, ...owner, ...(old?.pathId ? { pathId: old.pathId, step: old.step } : {}) };
+		const old = Object.hasOwn(work.cards, card.id) ? work.cards[card.id] : undefined;
+		const creation = !old && history.find((row) => row.kind === "card" && row.workCard === card.id && row.step);
+		const location = old?.pathId ? { pathId: old.pathId, step: old.step } : creation ? { pathId: creation.pathId, step: creation.step } : {};
+		const value: ScopedCard = { ...card, ...owner, ...location };
 		return { value, expected: old ? fingerprint(old) : null };
 	});
 	const progress = next.progress[key], oldProgress = before.progress[key];

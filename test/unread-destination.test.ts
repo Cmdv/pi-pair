@@ -89,17 +89,17 @@ test("another Work cannot consume the owner's unread reply; the chosen task conv
 	assert.deepEqual(p.errors, []);
 });
 
-test("a folded step chat leaves replies unread; opening it on any card acknowledges the step's thread", async (t) => {
+test("a folded card chat leaves a reply unread until that card's conversation is displayed", async (t) => {
 	const e = await learning(t); await prepare(e); e.go("Open step"); const h = e.h;
-	const gate = h.block("release", [{ type: "text", text: "CARD_UNREAD_REPLY" }]);
+	h.key("c"); const gate = h.block("release", [{ type: "text", text: "CARD_UNREAD_REPLY" }]);
 	h.state.script = [gate.step]; const running = h.session.prompt("Explain this card"); await gate.entered;
-	h.key("]"); assert.doesNotMatch(h.text(), /Step chat/);
+	h.key("]"); assert.doesNotMatch(h.text(), /Card 1 chat/);
 	gate.release(); await running; await h.turn();
 	const notice = () => h.draw()[0].includes(painter(h.theme, true).notice("[Work]"));
 	assert.doesNotMatch(h.text(), /CARD_UNREAD_REPLY/); assert.ok(notice(), "a folded conversation is not seen");
 	h.key(">"); h.key("]");
-	assert.match(h.text(), /CARD_UNREAD_REPLY/); assert.equal(notice(), false, "cards share one step chat and unread identity");
-	h.key("<"); assert.match(h.text(), /CARD_UNREAD_REPLY/);
+	assert.doesNotMatch(h.text(), /CARD_UNREAD_REPLY/); assert.ok(notice(), "another card cannot acknowledge the reply");
+	h.key("<"); assert.match(h.text(), /CARD_UNREAD_REPLY/); assert.equal(notice(), false); h.key(KEY.esc);
 
 	h.key(KEY.esc); const shared = h.block("release", [{ type: "text", text: "SHARED_LEARNING_REPLY" }]); h.state.script = [shared.step];
 	const discussing = h.session.prompt("Discuss the whole path"); await shared.entered;
