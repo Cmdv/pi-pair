@@ -8,7 +8,7 @@ import { isProjectPath } from "../../../protocol/paths.ts";
 export const nextStepsSchema = Type.Array(Type.String({ minLength: 1, maxLength: 300, pattern: "\\S" }), { minItems: 1, maxItems: 3,
 	description: "Optional specific things the user can try next. Omit when app-written guidance is enough. Plain guidance, not status, buttons or commands to execute; use if/or for alternatives." });
 
-/** A successful, project-local file operation. Missing patch means no bounded text comparison was available. */
+/** A successful project-local file note. Earlier records may carry a bounded inline patch. */
 const changeSchema = Type.Object({ tool: Type.Union([Type.Literal("edit"), Type.Literal("write")]),
 	path: Type.String({ minLength: 1, maxLength: 4096 }), patch: Type.Optional(Type.String({ maxLength: MAX_SIDE_BYTES })),
 }, { additionalProperties: false });
@@ -27,6 +27,8 @@ export const historyEntrySchema = Type.Object({
 	check: Type.Optional(Type.String({ minLength: 1 })),
 	/** The lesson card (Read card, question or code guidance) whose conversation this belongs to. */
 	card: Type.Optional(Type.String({ minLength: 1 })),
+	/** The lesson whose own conversation this belongs to (not one of its cards'): its stable id in the step. */
+	lesson: Type.Optional(Type.String({ minLength: 1 })),
 	kind: Type.Union([Type.Literal("message"), Type.Literal("card"), Type.Literal("question"), Type.Literal("answer"), Type.Literal("file-change")]),
 	change: Type.Optional(changeSchema),
 	who: Type.Union([Type.Literal("You"), Type.Literal("Model")]),
@@ -53,7 +55,7 @@ export function validHistoryChange(entry: HistoryEntry & { pathId?: string; evid
 	const change = entry.change;
 	return !!change && entry.channel === "work" && entry.who === "Model" && entry.text === changeLabel(change)
 		&& isProjectPath(change.path) && (change.patch === undefined || diffText(change.patch))
-		&& !entry.action && !entry.probe && !entry.report && !entry.step && !entry.card && !entry.check && !entry.pathId && !entry.evidenceIds;
+		&& !entry.action && !entry.probe && !entry.report && !entry.step && !entry.card && !entry.lesson && !entry.check && !entry.pathId && !entry.evidenceIds;
 }
 
 /** Delivery order is authoritative; timestamps are display data, not a sorting key. */

@@ -6,7 +6,6 @@ import { test, type TestContext } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { appendHistory, dismissThread, historyFor, type HistoryEntry } from "../src/core/work/history.ts";
 import { cardText } from "../src/core/work/saved.ts";
-import { chatPatch } from "../src/integrations/pi/file-patch.ts";
 import { addCard, setDone, updateCard } from "../src/core/work/cards.ts";
 import { checkWork, emptyWork } from "../src/core/work/work.ts";
 import type { Message } from "../src/app/conversation.ts";
@@ -39,7 +38,7 @@ test("semantic history has stable delivery order, identity, scope and strict per
 	assert.throws(() => checkWork({ ...work, history: [{ ...entry("bad"), kind: "tool" }] }), /Work state/);
 });
 
-test("chat changes are bounded project comparisons, not dialogue or evidence", () => {
+test("saved file notes and older bounded chat patches are readable, not dialogue or evidence", () => {
 	const change = { tool: "write" as const, path: "src/a.ts", patch: "+new" };
 	const row = entry("file", { kind: "file-change", text: "Write src/a.ts", change });
 	const checked = (item: HistoryEntry) => checkWork({ ...emptyWork(), history: [item] });
@@ -48,8 +47,8 @@ test("chat changes are bounded project comparisons, not dialogue or evidence", (
 		{ ...row, action: true }, { ...row, text: "Write ../a", change: { ...change, path: "../a" } }, { ...row, change: { ...change, patch: "\0" } }]) {
 		assert.throws(() => checked(bad as HistoryEntry), /Invalid saved chat file change/);
 	}
-	assert.equal(chatPatch(change.path, null, "a".repeat(262145)), undefined); assert.equal(chatPatch(change.path, "\0", "text"), undefined);
-	assert.equal(chatPatch(change.path, null, ""), "Created an empty file."); assert.equal(chatPatch(change.path, "x", "x"), "No content change.");
+	assert.throws(() => checked({ ...row, change: { ...change, patch: "a".repeat(262145) } }), /change\/patch must not have more than 262144 characters/);
+	const note = { ...row, change: { path: change.path, tool: change.tool } }; assert.deepEqual(checked(note).history, [note]);
 });
 
 test("pure card revisions and dismissal retain coherent semantic dialogue", () => {

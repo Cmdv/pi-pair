@@ -10,10 +10,10 @@ const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((en
 async function preview(t: TestContext) {
 	const h = await harness(t);
 	const plan = (await h.edit((storage) => storage.createPlan({ title: "Plan export polish", goal: "Readable exports", tasks: [
-		{ id: "1", name: "Choose metadata", text: "Choose which metadata to show.", questions: [{ id: "Q1", q: "Which details should be emphasized?", options: ["A concise summary with optional details", "All metadata visible by default"] }] },
-		{ id: "2", name: "Keep other task", text: "Unrelated task.", questions: [] },
+		{ id: "1", name: "Metadata", text: "Choose which metadata to show.", questions: [{ id: "Q1", q: "Which details should be emphasized?", options: ["A concise summary with optional details", "All metadata visible by default"] }] },
+		{ id: "2", name: "Other task", text: "Unrelated task.", questions: [] },
 	] }))).value;
-	await h.command(`/pair:start ${plan.id}`); await h.pick("1  Choose metadata");
+	await h.command(`/pair:start ${plan.id}`); await h.pick("1  Metadata");
 	return { h, plan };
 }
 
@@ -136,14 +136,18 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	await h.command(`/pair:start ${h.planId}`);
 	assert.match(rightChat(h), /Preview/); assert.match(rightChat(h), /Plan in use/);
 	assert.match(rightChat(h), /Task edits and new drafts are shared with linked Works/); assert.match(h.text(), /Edit plan/);
+	// A single saved user prompt is already a conversation, even when browsing from Work with no reply.
+	await h.edit((store) => store.rememberPlan(h.planId, [{ id: "outline-prompt", time: 10, who: "You", text: "Outline tasks" }]));
+	assert.match(rightChat(h), /Outline tasks/); assert.doesNotMatch(rightChat(h), /Preview|Talk about|Plan in use|Task edits and new drafts/);
+	h.draw(38); h.key("]"); assert.match(h.text(38), /Outline tasks/); assert.doesNotMatch(h.text(38), /No messages yet/); h.key(KEY.esc);
 	assert.match(h.nativeDock(), /Send to Plan/);
 	assert.match(h.text(), /Start work/);
 	h.key("m"); await h.pick("Delete…");
 	assert.match(h.text(), /Works are linked/); assert.match(h.text(), /Delivery A/); assert.doesNotMatch(h.text(), /Detach|canonical/); h.key(KEY.esc);
 	assert.ok(h.snapshot().plans[h.planId]); assert.equal(owner(h), h.workId);
 	h.key("m"); h.key(KEY.enter); await h.turn();
-	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(h.text(), /Plan finished/);
-	assert.match(rightChat(h), /Plan in use/); assert.match(h.nativeDock(), /Send to Pi \(finished Plan\)/);
+	assert.equal(h.snapshot().plans[h.planId].closed, true); assert.match(rightChat(h), /Outline tasks/);
+	assert.doesNotMatch(rightChat(h), /Prompts open Pi|Talk about|Plan in use/); assert.match(h.nativeDock(), /Send to Pi \(finished Plan\)/);
 	h.key("m"); await h.pick("▏Reopen"); assert.equal(h.snapshot().plans[h.planId].closed, false);
 	const sending = h.session.prompt("Discuss the linked Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit used-Plan session choice");
@@ -238,6 +242,8 @@ test("submitting preview input adopts the displayed Plan only after the explicit
 	await until(() => h.state.contracts.length === 1 && !h.session.isStreaming, "submitted Plan discussion"); await h.turn();
 	assert.equal(h.session, session); assert.equal(owner(h), plan.id);
 	assert.match(h.state.contracts[0], /Discuss this saved Plan/);
+	assert.match(rightChat(h), /Discuss this saved Plan/); assert.doesNotMatch(rightChat(h), /Talk about|Pair can reword|Pair can add/);
+	assert.doesNotMatch(h.text(), /╌╌ Activity|Task draft saved/);
 	assert.deepEqual(h.snapshot().plans[plan.id], saved); assert.deepEqual(h.record(), work);
 	assert.deepEqual(h.errors, []);
 });

@@ -3,7 +3,7 @@
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { historyEntrySchema, validHistoryChange } from "./history.ts";
-import { cardIds, checkJourney, feedbackFor, journeySchema, reasoningFor } from "../learning/lesson.ts";
+import { cardIds, checkJourney, feedbackFor, journeySchema, lessonsOf, reasoningFor } from "../learning/lesson.ts";
 import { checkCodeEvidence } from "../learning/code.ts";
 import { checkCard, cardSchema } from "./cards.ts";
 import { defaultSettings, settingsSchema, type Settings } from "./profile.ts";
@@ -67,6 +67,7 @@ export function checkWork(value: unknown): Work {
 		if (entry.kind === "card" && !entry.workCard || entry.workCard && (!value.cards[entry.workCard] || value.cards[entry.workCard].task !== entry.task)) throw new Error("Orphaned or incorrectly scoped Pair history card.");
 		const step = entry.step ? value.lesson?.paths?.[entry.task ?? "0"]?.steps.find((step) => step.id === entry.step) : undefined;
 		if (entry.card && (!step || !cardIds(step).includes(entry.card))) throw new Error("Orphaned lesson card history.");
+		if (entry.lesson && (entry.card || !lessonsOf(step).some((lesson) => lesson.id === entry.lesson))) throw new Error("Orphaned lesson history.");
 		if (entry.step && (entry.channel !== "learn" || !step) || entry.check && (!step || step.check?.id !== entry.check && !step.code?.attempts.some((attempt) => attempt.id === entry.check))) throw new Error("Orphaned or incorrectly scoped lesson history step/check.");
 	}
 	return value;

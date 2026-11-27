@@ -70,7 +70,7 @@ for (const cancel of ["button", "escape"] as const) test(`cancel via ${cancel} k
 for (const choice of ["Keep current session", "Start new session"] as const) test(`held Plan-task input replays once at its captured task: ${choice}`, async (t) => {
 	const h = await harness(t), original = h.plan(), previous = h.session.sessionManager.getSessionId();
 	const plan = (await h.edit((storage) => storage.createPlan({ title: "Other design", goal: "A separate design", tasks: [task("1"), task("2")] }))).value;
-	await h.command(`/pair:start ${plan.id}`); await h.pick("1  Retain an approval");
+	await h.command(`/pair:start ${plan.id}`); await h.pick("1  Keep approval");
 	await h.say("Rewrite only this captured task", [call("right", "pair_plan_write", { kind: "task", id: "1", text: "Captured task rewrite." }), call("wrong", "pair_plan_write", { kind: "task", id: "2", text: "Must not write." })]);
 	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.seen.length, 0); assert.equal(owner(h), h.workId);
 	await h.pick(choice); await until(() => !!h.result("wrong") && !h.session.isStreaming, "captured task request"); await h.turn();

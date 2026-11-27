@@ -1,7 +1,7 @@
 /** What a request is told of saved conversation, and what pair_read hands over when the model asks.
  * A request gets the last few messages and an index; the rest stays on file until it is needed.
  * Everything here is plain historical data, never instructions or tool authority. */
-import { feedbackFor, type Journey } from "../learning/lesson.ts";
+import { feedbackFor, taught, type Journey } from "../learning/lesson.ts";
 import type { Work } from "./work.ts";
 
 export type Message = { who: "You" | "Model"; text: string; time: number; action?: true; step?: string; card?: string; workCard?: string };
@@ -42,7 +42,8 @@ export function stepText(work: Work, journey: Journey, index: number, messages: 
 	if (!step) return `This task's path has ${journey.steps.length} steps.`;
 	const state = index < journey.position ? "done" : index === journey.position ? "current" : "not reached yet";
 	const parts = [`Step ${index + 1} of ${journey.steps.length}: ${step.title} · ${step.expectation} · ${state}`];
-	if (!step.cards?.length && !step.check && !step.code) parts.push("Not written yet.");
+	if (!taught(step) && !step.check && !step.code) parts.push("Not written yet.");
+	for (const lesson of step.lessons ?? []) parts.push(`Lesson ${lesson.id}: ${lesson.title}${lesson.body ? `\n${lesson.body}` : ""}\nIts cards: ${lesson.cards.join(", ") || "none"}${lesson.arrived ? ` (added later: ${lesson.arrived.join(", ")})` : ""}`);
 	for (const card of step.cards ?? []) parts.push(`Card ${card.id}: ${card.title}${card.at ? ` · ${card.at.path}:${card.at.start_line}-${card.at.end_line}` : ""}\n${card.body}`);
 	if (step.check) {
 		const chosen = step.check.options.find((option) => option.id === step.check!.attempt?.choice);

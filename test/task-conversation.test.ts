@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { approveTask, writeTask } from "../src/core/plans/plan.ts";
+import { savePlan } from "./fixtures/records.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 const question = [call("question", "pair_ask", { questions: [{ label: "Direction", question: "Which task direction?", options: ["Left", "Right"] }] })];
@@ -54,10 +56,14 @@ test("automatic questions wait for an existing modal instead of replacing it", a
 
 test("Work and Learning task prompts name their destination and save input/replies in that task", async (t) => {
 	const h = await harness(t);
-	assert.match(h.nativeDock(), /Send to First/);
-	await h.say("A Work task message", [{ type: "text", text: "Its Work reply" }]);
-	await h.setSettings({ learning: "lesson" }); h.click("1  First");
-	assert.match(h.nativeDock(), /Send to First/); assert.doesNotMatch(h.nativeDock(), /Send to Pi/);
+	await savePlan(h, (plan) => writeTask(plan, "1", { name: "Build 東京 flows" }));
+	await savePlan(h, (plan) => approveTask(plan, "1"));
+	assert.match(h.nativeDock(), /Send to Build 東京/); assert.doesNotMatch(h.nativeDock(), /flows/);
+	const reply = h.block("release", [{ type: "text", text: "Its Work reply" }]), pending = h.say("A Work task message", reply.step);
+	try { await reply.entered; assert.match(h.nativeDock(), /Queue to Build 東京/); assert.doesNotMatch(h.nativeDock(), /flows/); }
+	finally { reply.release(); await pending; }
+	await h.setSettings({ learning: "lesson" }); h.click("1  Build 東京");
+	assert.match(h.nativeDock(), /Send to Build 東京/); assert.doesNotMatch(h.nativeDock(), /flows|Send to Pi/);
 	h.key("i"); await h.say("A Learning task message", [{ type: "text", text: "Its Learning reply" }]);
 	assert.match(h.text(), /A Work task message[\s\S]*Its Work reply[\s\S]*A Learning task message[\s\S]*Its Learning reply/);
 	for (const [text, channel] of [["A Work task message", "work"], ["Its Work reply", "work"], ["A Learning task message", "learn"], ["Its Learning reply", "learn"]]) {
@@ -68,6 +74,7 @@ test("Work and Learning task prompts name their destination and save input/repli
 	assert.match(h.nativeDock(), /Send to Second/, h.text()); assert.doesNotMatch(h.text(), /A Learning task message|Its Learning reply/);
 	await h.say("Only task two", [{ type: "text", text: "Second task reply" }]);
 	assert.equal(h.work().history!.find((entry) => entry.text === "Only task two")!.task, "2");
+	assert.equal(h.plan().tasks[0].name, "Build 東京 flows", "the dock never renames the saved task");
 	assert.deepEqual(h.errors, []);
 });
 

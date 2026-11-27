@@ -14,10 +14,9 @@ import type { Range } from "../integrations/editor/protocol.ts";
 import { Conversation, ROUTE, contentText, type Message, type Said } from "./conversation.ts";
 import { appendHistory, changeLabel, historyFor, type ChatChange, type HistoryEntry } from "../core/work/history.ts";
 import { fileChangeId, savedWorkChat } from "./work-chat.ts";
-import { chatPatch } from "../integrations/pi/file-patch.ts";
 import * as saved from "../core/work/saved.ts";
 import { sha256 } from "../core/files/hash.ts";
-import { answerAndContinue, continueAnswer, currentStep, journeyFor, readNext, reasoningFor, stepOfCard, submitAnswer, taught, viewJourney } from "../core/learning/lesson.ts";
+import { answerAndContinue, cardIds, continueAnswer, currentStep, findLesson, journeyFor, lessonOfCard, lessonsOf, readNext, reasoningFor, stepOfCard, submitAnswer, taught, viewJourney } from "../core/learning/lesson.ts";
 import { projectFiles } from "../core/files/project-files.ts";
 import { LearningMemory } from "../core/memory/memory.ts";
 import { memoryEvidence } from "../core/memory/evidence.ts";
@@ -210,17 +209,17 @@ export class Shell {
 			batch.receipt = receipt.value;
 		} catch (error) { this.problem(`Card saved; its place in this Build interval could not be saved: ${(error as Error).message}`); }
 	}
-	/** The source effect has already succeeded. Append only its bounded comparison, under the original Work/context binding. */
-	async rememberFileChange(cwd: string, run: Run, call: string, tool: ChatChange["tool"], path: string, before: string | null, after: string) {
+	/** The source effect succeeded. Chat keeps its name and destination; the Interval owns the comparison. */
+	async rememberFileChange(cwd: string, run: Run, call: string, tool: ChatChange["tool"], path: string) {
 		const binding = run.binding;
 		if (binding?.owner.kind !== "work" || !binding.contextId || binding.operation !== "implement" || run.home.key !== "work") return;
 		try {
-			const patch = chatPatch(path, before, after), change: ChatChange = { tool, path, ...(patch !== undefined ? { patch } : {}) };
+			const change: ChatChange = { tool, path };
 			const receipt = await this.runtime(cwd).local(binding, { history: [{ workId: binding.owner.workId, contextId: binding.contextId,
 				id: fileChangeId(run.historyId, call), time: Date.now(), kind: "file-change", who: "Model", channel: "work", text: changeLabel(change), change,
 				...(run.scope.workCard ? { workCard: run.scope.workCard } : {}) }] }, run.controller);
 			for (const warning of receipt.warnings) this.problem(warning);
-		} catch (error) { this.problem(`File saved; its task-chat diff could not be saved: ${(error as Error).message}`); }
+		} catch (error) { this.problem(`File saved; its chat note could not be saved: ${(error as Error).message}`); }
 	}
 	selectedTask(cwd: string) {
 		if (this.entry(cwd)?.kind === "work") { const work = store.workRecord(cwd, this.subject!), id = store.contextTask(work.contexts[work.selectedContextId]); return id ? findTask(this.load(cwd), id) : undefined; }
@@ -251,7 +250,9 @@ export class Shell {
 	}
 	async changeWork(cwd: string, subject: string, edit: (work: Work) => Work, guard = () => true, request?: Run | RequestBinding, settlement = false) {
 		if (!guard() || !store.entryOf(cwd, subject)) return;
-		const work = this.work(cwd, subject), next = edit(work);
+		// A request changes the context it was sent from, never whichever is selected when it settles.
+		const contextId = request && "controller" in request ? request.scope.contextId : undefined;
+		const work = this.work(cwd, subject, contextId), next = edit(work);
 		if (!guard()) throw new Error("This action changed or was cancelled.");
 		if (next !== work) await this.saveWork(cwd, next, subject, request, settlement);
 	}
@@ -265,10 +266,14 @@ export class Shell {
 		}
 		if (!subject || channel !== "work" && channel !== "learn" && channel !== "route") return;
 		await this.changeWork(cwd, subject, (work) => {
-			// A card's conversation belongs to the step that holds the card, which may be an earlier one.
-			const card = run.scope.card, journey = card ? journeyFor(work, run.scope.task) : undefined, step = card ? journey?.steps[stepOfCard(journey, card)]?.id : run.lesson?.step;
+			// A conversation stays with the step, lesson or card it was sent from, an earlier one included. A card's belongs to the step
+			// that holds the card; one sent from nowhere in particular belongs to the step being taught.
+			const { card, lesson, stepId } = run.scope, journey = journeyFor(work, run.scope.task);
+			const step = card ? journey?.steps[stepOfCard(journey, card)]?.id : stepId ?? run.lesson?.step;
+			if ((card || lesson || stepId) && (!step || !journey?.steps.some((item) => item.id === step) || lesson && !card && !lessonsOf(journey.steps.find((item) => item.id === step)).some((item) => item.id === lesson)))
+				throw new Error("The lesson this conversation is about is no longer in the path; this message was not saved.");
 			// Teaching can enter from either task view; step dialogue keeps the existing learning channel.
-			return appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel: step ? "learn" : channel, ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}), ...(step ? { step } : {}), ...(card && step ? { card } : {}) });
+			return appendHistory(work, { ...entry, time: entry.time ?? Date.now(), channel: step ? "learn" : channel, ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}), ...(step ? { step } : {}), ...(card && step ? { card } : {}), ...(lesson && !card && step ? { lesson } : {}) });
 		}, () => !this.refusal(cwd, run) && run.open, run);
 	}
 	async captureMessage(cwd: string, message: Message, run = this.runs.serving) {
@@ -494,7 +499,21 @@ export class Shell {
 		if (!this.subject || home.key === "talk") return {};
 		const entry = this.entry(cwd), work = entry?.kind === "work" ? store.workRecord(cwd, this.subject) : undefined;
 		const task = home.key.startsWith("task:") ? home.key.slice(5) : work ? store.contextTask(work.contexts[work.selectedContextId]) : undefined;
-		return { subject: this.subject, ...(work ? { workId: work.id, contextId: work.selectedContextId, ...(work.planId ? { planId: work.planId } : {}) } : { planId: this.subject }), ...(task ? { task } : {}), ...(purpose === "plan" ? { step: "discuss" } : {}), ...(home.card && work ? home.place === "work" ? { workCard: home.card } : { card: home.card } : {}) };
+		return { subject: this.subject, ...(work ? { workId: work.id, contextId: work.selectedContextId, ...(work.planId ? { planId: work.planId } : {}) } : { planId: this.subject }), ...(task ? { task } : {}), ...(purpose === "plan" ? { step: "discuss" } : {}), ...(home.card && work ? home.place === "work" ? { workCard: home.card } : { card: home.card } : {}),
+			...(work && home.place === "learn" ? { ...(home.stepId ? { stepId: home.stepId } : {}), ...(home.lesson ? { lesson: home.lesson } : {}) } : {}) };
+	}
+	/** The step, lesson and card a learning message was sent from, checked against the path as saved now: a card names its lesson and
+	 * step too. One that changed or is gone refuses the request instead of letting its reply or cards land somewhere else. */
+	private lessonScope(cwd: string, workId: string, contextId: string, scope: Scope): Pick<Scope, "stepId" | "lesson"> {
+		const journey = journeyFor(this.work(cwd, workId, contextId), scope.task), stale = () => new Error("That lesson changed since this was written. Open it again and send your message again.");
+		if (scope.card) {
+			const step = journey?.steps[stepOfCard(journey, scope.card)], lesson = lessonOfCard(step, scope.card);
+			if (!step || !lesson || scope.lesson && scope.lesson !== lesson.id || scope.stepId && scope.stepId !== step.id) throw stale();
+			return { stepId: step.id, lesson: lesson.id };
+		}
+		if (scope.lesson) { const found = findLesson(journey, scope.lesson); if (!found || scope.stepId && scope.stepId !== found.step.id) throw stale(); return { stepId: found.step.id, lesson: scope.lesson }; }
+		if (!journey?.steps.some((step) => step.id === scope.stepId)) throw stale();
+		return { stepId: scope.stepId };
 	}
 	async newRun(cwd: string, text: string, home: Home, purpose = this.purposeFor(cwd, home), scope = this.scopeFor(cwd, home, purpose), captured?: RequestBinding): Promise<Run> {
 		const release = this.holdAdmission();
@@ -532,6 +551,7 @@ export class Shell {
 			const operation = addition ? "append" : scope.route ? "progress" : purpose === "plan" ? "plan-draft" : purpose === "progress" || purpose === "ordinary" ? "progress" : home.place === "learn" || purpose === "guide" && !scope.workCard && !!work?.profile.learning.enabled && work.contexts[work.selectedContextId].focus !== "build" ? purpose === "feedback" ? "assess" : "teach" : purpose === "feedback" ? "feedback" : purpose === "work" ? "implement" : "guide";
 			if (work) {
 				const context = work.contexts[work.selectedContextId]; scope = { ...scope, workId: work.id, contextId: context.id, ...(work.planId ? { planId: work.planId } : {}), task: store.contextTask(context) };
+				if (scope.card || scope.lesson || scope.stepId) scope = { ...scope, ...this.lessonScope(cwd, work.id, context.id, scope) };
 				if (!binding && (operation === "implement" || operation === "guide")) {
 					const why = eligibility(work, { ...context, participates: true }, work.planId ? store.snapshot(cwd)?.plans[work.planId] : undefined, operation); if (why) throw new Error(why);
 					runtime.acquire();
@@ -683,7 +703,7 @@ export class Shell {
 			const local = work.origin.record.contexts[work.origin.contextId];
 			if (!run.scope.route && local?.focus) context.route = { focus: local.focus, targets: local.targets };
 		}
-		if (work?.lesson && (run.home.key === "learn" || this.canTeach(cwd, run))) { context.goal = work.lesson.goal; if (this.canTeach(cwd, run)) { const journey = journeyFor(work, run.scope.task), about = run.scope.card ? stepOfCard(journey, run.scope.card) : -1;
+		if (work?.lesson && (run.home.key === "learn" || this.canTeach(cwd, run))) { context.goal = work.lesson.goal; if (this.canTeach(cwd, run)) { const journey = journeyFor(work, run.scope.task), about = run.scope.stepId ? journey?.steps.findIndex((step) => step.id === run.scope.stepId) ?? -1 : run.scope.card ? stepOfCard(journey, run.scope.card) : -1;
 			// Full cards for the current step and the one a card conversation is about; titles for the rest, which the model wrote earlier.
 			context.lesson = { checked: !!lessonDepth(run.settings) || work.lesson.depth === "deep", journey: viewJourney(journey, journey ? [journey.position, ...(about >= 0 ? [about] : [])] : []), evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })), ...(run.memory ? { memoryEvidence: memoryEvidence(work, run.scope.task).slice(-10).map(({ id, kind, outcome, observedAt }) => ({ id, kind, outcome, observedAt })) } : {}), ...(run.memoryRecall ? { memoryRecall: structuredClone(run.memoryRecall) } : {}) }; } }
 		if (run.files?.length) context.files = run.files;
@@ -795,14 +815,22 @@ export class Shell {
 	/** Cards the user has read in the open Work. */
 	readCards(cwd: string): Set<string> {
 		const id = this.subject; if (!id || this.entry(cwd)?.kind !== "work") return new Set();
-		return new Set([...store.readCards(cwd, id), ...this.reading.get(id) ?? []]);
+		return this.readCardsOf(cwd, id);
 	}
+	/** Cards the user has read in a Work of this project, including marks still being saved. */
+	readCardsOf(cwd: string, workId: string): Set<string> { return new Set([...store.readCards(cwd, workId), ...this.reading.get(workId) ?? []]); }
 	/** Cards marked read whose save is still on its way, so the next frame already counts them. */
 	private reading = new Map<string, Set<string>>();
 	/** Marks cards read in the open Work; saving them never touches the Work itself. */
 	markRead(cwd: string, ids: string[]) {
 		const id = this.subject; if (!id || this.entry(cwd)?.kind !== "work") return;
-		const known = this.readCards(cwd), fresh = ids.filter((card) => !known.has(card)); if (!fresh.length) return;
+		this.markDisplayed(cwd, id, ids);
+	}
+	/** Marks cards read where they are shown, in the open Work or another of this project being browsed: only that Work's own lesson
+	 * and Work cards. Reading changes no selection, progress, reply cue or request. */
+	markDisplayed(cwd: string, id: string, ids: string[]) {
+		const record = store.workRecord(cwd, id), own = new Set([...Object.keys(record.cards), ...Object.values(record.contexts).flatMap((context) => context.path?.steps.flatMap(cardIds) ?? [])]);
+		const known = this.readCardsOf(cwd, id), fresh = [...new Set(ids)].filter((card) => own.has(card) && !known.has(card)); if (!fresh.length) return;
 		const pending = this.reading.get(id) ?? new Set<string>(); for (const card of fresh) pending.add(card); this.reading.set(id, pending);
 		const settle = () => { for (const card of fresh) pending.delete(card); if (!pending.size && this.reading.get(id) === pending) this.reading.delete(id); };
 		void Promise.resolve().then(() => this.runtime(cwd).markRead(id, fresh)).then(() => { settle(); this.changed(); }).catch((error) => { settle(); this.problem(error); });

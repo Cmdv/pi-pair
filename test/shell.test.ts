@@ -28,13 +28,14 @@ test("a real work request uses guarded edits, records progress, and presents the
 	assert.equal(h.work().progress["1"].outcome, "ready");
 	assert.match(h.text(), /Handed back|Ready for review/);
 	// A click on the file opens the diff recorded for this interval.
-	await h.changes(); h.click("M a.txt"); await h.turn();
+	await h.changes(); h.click("Modified a.txt"); await h.turn();
 	const diff = h.state.views.find(([method]) => method === "diff")![1];
 	assert.equal(diff.files[0].before, "before\n"); assert.equal(diff.files[0].after, "after\n");
 	assert.equal(diff.files[0].why, "The requested change");
 	h.key(KEY.esc); await h.turn();
 	assert.equal(h.state.views.at(-1)![0], "diff_close");
-	h.key("a"); await h.turn();
+	h.key("a"); assert.ok(!h.record().completedTasks?.includes("1"));
+	h.key("c"); await h.turn();
 	assert.deepEqual(h.record().completedTasks, ["1"]);
 	assert.deepEqual(h.errors, []);
 });

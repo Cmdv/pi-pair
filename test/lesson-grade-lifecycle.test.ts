@@ -112,18 +112,18 @@ test("Esc leaves a step for its steps", async (t) => {
 	h.key(KEY.esc); assert.match(h.text(), /Steps\s+1 of 2 done/); assert.doesNotMatch(h.text(), /Previous step|Next card/);
 	assert.doesNotMatch(h.text(), /[▾▸] Choose|▶ 1\./, "Steps already has a path, not a second outline hidden in Next");
 });
-test("[ and ] fold named rails without replacing the step or its task's Steps", async (t) => {
+test("[ and ] fold their panels without replacing the step or its task's Steps", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e); e.answer();
-	assert.match(h.text(), /Step chat/); h.key("]"); assert.doesNotMatch(h.text(), /Step chat/); assert.match(h.text(), /Chat/);
+	assert.match(h.text(), /Step chat/); h.key("]"); assert.doesNotMatch(h.text(), /Step chat/); assert.match(h.text(), /┆\]/);
 	h.key("]"); h.key("<"); assert.match(h.text(), /Step chat/);
-	h.key("["); assert.match(h.text(), /Cards/); h.key("["); assert.match(h.text(), /Cards\s+\[/);
+	h.key("["); assert.match(h.text(), /^ \[ +┆ Step 1 of 2/m); h.key("["); assert.match(h.text(), /Cards\s+\[/);
 	h.key(KEY.esc); assert.match(h.text(), /Task chat/); const saved = structuredClone(e.path());
 	await h.say("A question about the whole path", [{ type: "text", text: "Path-wide reply." }]); const requests = h.state.contracts.length;
 	for (const width of [38, 64, 80, 130, 200]) {
 		const rows = h.draw(width).map(stripTerminalSequences), view = rows.join("\n");
 		assert.ok(rows.every((row) => visibleWidth(row) <= width)); assert.match(view, /Steps\s+0 of 2 done/);
 		if (width >= 80) { assert.match(view, /Path-wide reply\./); assert.match(view, /Task chat/); }
-		else assert.match(view, /Chat/);
+		else assert.match(view, width < 52 ? /Chat \]/ : /┆\]/);
 	}
 	assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, requests);
 	h.click("Show step", true); h.key("i"); await h.say("Why does assignment rebind?", [{ type: "text", text: "Because names are bindings." }]);
@@ -143,7 +143,7 @@ test("a long card reopens where it was left, and at the top once Pair's width ch
 	h.key(">"); h.text(110); h.key("<"); assert.equal(top(110), "Paragraph line 1");
 	// The centre remains visible when the right chat cannot fit.
 	h.text(80); h.key(pageDown); const narrow = top(80); assert.notEqual(narrow, "Paragraph line 1");
-	h.key("]"); assert.equal(top(80), narrow); assert.match(h.text(80), /Chat/);
+	h.key("]"); assert.equal(top(80), narrow); assert.match(h.text(80), /┆\]/);
 	h.key("]"); assert.equal(top(80), narrow);
 });
 

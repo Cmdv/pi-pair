@@ -55,7 +55,7 @@ function guardedOps(ctx: ExtensionContext, run: Run, tool: "edit" | "write", pat
 				// The editor knows unsaved buffers by path: project-relative inside, absolute for a target outside the project.
 				await shell.editor.requireSaved(within(root, first) ? [...new Set([name, live().targets.get(first)!])] : [first], name);
 				if (!run.binding) throw new Error("No captured Work authority for this source effect.");
-				const change = await shell.runtime(ctx.cwd).sourceEffect(run.binding, run.controller, async () => {
+				const changedPath = await shell.runtime(ctx.cwd).sourceEffect(run.binding, run.controller, async () => {
 					const slice = live(), final = checkWrite(slice, target), before = slice.after.get(final) ?? slice.before.get(final);
 					permissions.assertCall(id, tool, params, final, content);
 					if (tool === "write") requireReadVersion(run, final, name);
@@ -64,10 +64,10 @@ function guardedOps(ctx: ExtensionContext, run: Run, tool: "edit" | "write", pat
 					const digest = sha256(Buffer.from(content, "utf-8")); run.reads.set(final, digest);
 					if (tool === "write") run.saw(final, digest, 1, content.split("\n").length);
 					const path = projectReviewPath(root, final);
-					return path && before !== undefined ? { path, before } : undefined;
+					return before !== undefined ? path : undefined;
 				});
 				// Release the source barrier before appending a display row to the captured Work.
-				if (change) await shell.rememberFileChange(ctx.cwd, run, id, tool, change.path, change.before, content);
+				if (changedPath) await shell.rememberFileChange(ctx.cwd, run, id, tool, changedPath);
 				shell.publishChanges(ctx.cwd, run);
 			},
 		};

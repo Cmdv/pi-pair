@@ -62,8 +62,9 @@ or focus stop: its conversation is the centre and Back returns Home. Otherwise:
   the **Interval** on the right for either driver: one interval's **Changed files**
   and **Work cards**, latest first, with `<` `>` for older ones. Successful edits
   appear live. A card opens the Cards reader, which has no task list; one Back,
-  even from the card's chat, returns to the row that opened it. A fixed Activity
-  panel stays under the chat.
+  even from the card's chat, returns to the row that opened it. **See cards** (`s`)
+  also opens the selected interval's cards with the panel folded. Activity stays
+  under the chat only while its request is running.
 - A learning task has its Steps in the centre and its task chat on the right.
 - Inside a step, cards are on the left, the open card is in the centre and the
   **step's shared chat** is on the right. Changing cards does not create a different

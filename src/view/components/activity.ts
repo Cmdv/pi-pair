@@ -7,6 +7,9 @@ import { paletteFor } from "../theme/palette.ts";
 export type ActivityMessage = { id: string; text: string; state?: "running" | "success" | "error" | "cancelled" };
 export type ActivityStatus = { title: string; text: string; nextSteps?: readonly string[]; expanded?: boolean; focused?: boolean; details?: readonly { text: string; focused?: boolean; disabled?: boolean }[] };
 type Options = { theme: Theme; p: Paint; width: number; maxRows: number; active: boolean; items: readonly ActivityMessage[]; status?: ActivityStatus; warning?: string; now?: number };
+// Live Activity has six content rows. Its heading and bottom rule are additional rows.
+const ACTIVITY_BODY_ROWS = 6;
+export const LIVE_ACTIVITY_ROWS = ACTIVITY_BODY_ROWS + 2;
 const ease = (progress: number) => 1 - (1 - Math.max(0, Math.min(1, progress))) ** 2;
 
 export class ActivityRegion {
@@ -28,7 +31,7 @@ export class ActivityRegion {
 			|| this.tail.from !== this.tail.to && now - this.tail.started < 300;
 	}
 	render({ theme, p, width, maxRows, active, items, status, warning, now = Date.now() }: Options): string[] {
-		width = Math.max(1, width); maxRows = Math.max(0, maxRows);
+		width = Math.max(1, width); maxRows = Math.max(0, active ? Math.min(maxRows, LIVE_ACTIVITY_ROWS) : maxRows);
 		this.layout = { status: -1, details: -1, detailRows: 0 }; this.warningRow = -1;
 		const clean = (text: string) => safeText(stripTerminalSequences(text)).replace(/\s+/g, " ").trim();
 		const room = Math.max(1, width - 2), statusText = status?.text.trim() ? clean(status.text).slice(0, 2048) : "";
@@ -50,7 +53,8 @@ export class ActivityRegion {
 		}) : [];
 		const details = (status?.details ?? []).slice(0, Math.max(0, maxRows - warningRows.length - statusRows.length - 2)).map((row) => ` ${p.fg(row.disabled ? "dim" : row.focused ? "controlFocus" : "muted", truncateToWidth(safeText(stripTerminalSequences(row.text)), room, "…"))}`);
 		const pinned = warningRows.length + statusRows.length + details.length;
-		const budget = Math.max(0, Math.min(6 - statusRows.length - warningRows.length, items.length || this.items.length ? 6 : 0, maxRows - 2 - pinned));
+		const budget = items.length || this.items.length
+			? Math.max(0, Math.min(ACTIVITY_BODY_ROWS - statusRows.length - warningRows.length, maxRows - 2 - pinned)) : 0;
 		const guidanceRows = statusRows.length + details.length;
 		// Animate the whole live block, not its feed alone: warnings borrow a feed row without moving the top border.
 		const target = active && (budget || warningRows.length) ? budget + warningRows.length + (guidanceRows ? 0 : 1) : 0;

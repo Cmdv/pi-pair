@@ -137,7 +137,7 @@ test("an interrupted zero-task outline stays visibly pending and can resume", as
 	} finally { await h.session.abort(); await h.turn(); }
 	const id = Object.values(h.snapshot().plans).find((plan) => plan.title === "Zero plan")!.id;
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting"); assert.deepEqual(h.snapshot().plans[id].tasks, []);
-	await until(() => h.text().includes("Outline didn't finish"), "settled outline warning"); assert.match(h.text(), /t Try again · d Details/);
+	await until(() => h.text().includes("Outline didn't finish"), "settled outline warning"); assert.match(h.text(), /Details\s+Try again/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
 	h.key("d"); assert.match(h.text(), /stopped before it finished/); assert.match(h.text(), /Saved: 0 tasks/);
 	h.click("Dismiss", true); assert.doesNotMatch(h.text(), /Outline didn't finish/);
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting", "dismissing feedback cannot mark a Plan ready");
@@ -192,20 +192,20 @@ test("a failed task draft preserves saved text and answers, with scoped detail u
 	await h.say("Refine the first task", [call("draft", "pair_plan_write", { kind: "task", id: "1", text: "Saved before failure" })],
 		[call("failed", "pair_plan_write", { kind: "task", id: "2", text: "Wrong task" })]);
 	assert.equal(h.result("draft")?.isError, false); assert.ok(h.result("failed")?.isError);
-	assert.match(h.text(), /! [^\n]*failed/); h.key("d");
+	assert.match(h.text(), /! Interrupted/); assert.match(h.text(), /Details\s+Try again/); assert.doesNotMatch(h.text(), /╌╌ Activity/); h.key("d");
 	assert.match(h.text(), /Saved: task name and draft text; 1 recorded answer/); assert.match(h.text(), /What the model was told/); h.key(KEY.esc);
 	assert.match(h.text(), /Saved before failure/); assert.equal(h.snapshot().plans[h.planId].tasks[0].questions[0].answer, "saved");
 	assert.equal(h.state.editorText, "Unsent native draft");
 	h.key("d"); assert.match(h.text(), /Task 1|task 1|plan request/i); h.key(KEY.esc);
-	h.click("2  Second"); assert.doesNotMatch(h.text(), /! [^\n]*failed/);
+	h.click("2  Second"); assert.doesNotMatch(h.text(), /Details\s+Try again/);
 	 await h.say("Refine a different task", [call("other-draft", "pair_plan_write", { kind: "task", id: "2", text: "An unrelated saved change" })]);
 	assert.equal(h.result("other-draft")?.isError, false);
 	const count = h.state.contracts.length;
 	h.click("1  First");
-	assert.match(h.text(), /! [^\n]*failed/); assert.equal(h.state.contracts.length, count, "navigation made no recovery request");
+	assert.match(h.text(), /Details\s+Try again/); assert.equal(h.state.contracts.length, count, "navigation made no recovery request");
 	await h.say("Continue drafting the first task", [call("recovered-draft", "pair_plan_write", { kind: "task", id: "1", text: "Recovered draft" })]);
-	assert.equal(h.result("recovered-draft")?.isError, false); assert.match(h.text(), /! [^\n]*failed/, "later success does not hide an error");
-	h.key("d"); h.click("Close", true); assert.doesNotMatch(h.text(), /! [^\n]*failed/);
+	assert.equal(h.result("recovered-draft")?.isError, false); assert.match(h.text(), /Details\s+Try again/, "later success does not acknowledge the earlier tool error");
+	h.key("d"); h.click("Close", true); assert.doesNotMatch(h.text(), /Details\s+Try again/);
 	assert.equal(h.snapshot().plans[h.planId].tasks[0].questions[0].answer, "saved");
 	assert.equal(h.state.editorText, "Unsent native draft"); assert.deepEqual(h.errors, []);
 });

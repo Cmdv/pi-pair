@@ -66,14 +66,14 @@ test("a new Pi session gets the Work's latest saved messages once, and pair_read
 	assert.deepEqual(h.errors, []);
 });
 
-test("a fresh Pi session can browse and expand the task's recorded per-call changes without replaying them", async (t) => {
+test("a fresh Pi session restores only the task's file notes; the interval still owns the comparison", async (t) => {
 	const h = await harness(t), first = h.session.sessionManager.getSessionId();
 	await h.say("Update the example", [call("make", "write", { path: "example.txt", content: "first version\n" })],
 		[call("revise", "edit", { path: "example.txt", oldText: "first version", newText: "second version" })], [{ type: "text", text: "Example updated." }]);
 	const rows = h.record().history.filter((row) => row.kind === "file-change");
 	assert.deepEqual(rows.map((row) => [row.change?.tool, row.change?.path, row.contextId]), [["write", "example.txt", h.record().selectedContextId], ["edit", "example.txt", h.record().selectedContextId]]);
-	assert.match(rows[0].change!.patch!, /\+first version/); assert.doesNotMatch(rows[0].change!.patch!, /second version/);
-	assert.match(rows[1].change!.patch!, /-first version[\s\S]*\+second version/);
+	assert.ok(rows.every((row) => row.change?.patch === undefined));
+	assert.doesNotMatch(JSON.stringify(rows), /first version|second version/);
 	assert.equal(h.text().split("Write example.txt").length - 1, 1, "saved and live events are the same row");
 	h.write("example.txt", "later user change\n");
 	await h.edit((storage) => storage.createWork({ title: "Other work" }));
@@ -81,10 +81,11 @@ test("a fresh Pi session can browse and expand the task's recorded per-call chan
 	const seen = h.state.contracts.length, saved = h.record();
 	await h.command(`/pair:start ${h.workId}`); await h.pick("2  Second"); assert.doesNotMatch(h.text(), /(?:Write|Edit) example\.txt/);
 	await h.command(`/pair:start ${h.workId}`); await h.pick("1  First"); h.click("Edit example.txt");
-	assert.match(h.text(), /-first version[\s\S]*\+second version/); assert.doesNotMatch(h.text(), /later user change/);
+	assert.match(h.text(), /✓ Edit example\.txt/); assert.doesNotMatch(h.text(), /first version|second version|later user change/);
+	h.click("Added example.txt"); await h.turn(); assert.match(h.text(), /second version/); assert.doesNotMatch(h.text(), /later user change/); h.key(KEY.esc);
 	assert.deepEqual(h.record(), saved); assert.equal(h.state.contracts.length, seen); assert.equal(h.read("example.txt"), "later user change\n");
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId, start: true })}`); h.key(KEY.focus); await h.pick("1  First");
-	h.click("Write example.txt"); assert.match(h.text(), /\+first version/);
+	h.click("Write example.txt"); assert.match(h.text(), /✓ Write example\.txt/); assert.doesNotMatch(h.text(), /first version|second version/);
 	await h.say("Read back our conversation", [call("words-only", "pair_read", { what: "messages" })], [{ type: "text", text: "Read." }]);
 	assert.match(h.result("words-only").content[0].text, /Example updated/);
 	for (const text of [h.result("words-only").content[0].text, h.state.contracts[seen]]) assert.doesNotMatch(text, /(?:Write|Edit) example\.txt|first version|second version/);

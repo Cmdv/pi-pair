@@ -108,6 +108,16 @@ checks the captured fingerprint, owner/context and report relation. Approved
 hashes bind reviewed writes to exact saved comparisons. Restoring a review or
 history never restores executable slices, read proofs or permissions.
 
+A learning path's steps keep their cards; a step's `lessons` list (title, optional
+prose, member card IDs in reading order, and the IDs that arrived later in reply) is
+saved only once a step needs it: prose, a second lesson or an arrival. A step taught
+before then reads as one lesson with the step's own ID and all its cards in their
+original order, identically on every load; reading never rewrites it. Saves keep
+lesson IDs and order, and only append cards and arrivals. A history entry's `lesson`
+names the lesson whose own conversation it belongs to (a card's conversation uses
+`card`). Read marks are per project, Work and card ID, outside the Work's revision:
+repeating one adds nothing, and they never change progress or a reply cue.
+
 ## Writes, effects and failures
 
 Multiple Pair instances can browse and work in the **same project**, including

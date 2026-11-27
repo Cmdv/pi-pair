@@ -16,6 +16,13 @@ import { painter } from "../src/view/theme/paint.ts";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 
 const foreground = (row: string) => row.replace(/\x1b\[(?:48;(?:2;\d+;\d+;\d+|5;\d+)|49)m/g, "");
+// Count only the rows between Activity's rules in its own lane.
+function activityBodyRows(lines: string[]): number {
+	const top = lines.findIndex((line) => line.includes("╌╌ Activity "));
+	if (top < 0) return -1;
+	const x = lines[top].indexOf("╌╌ Activity ");
+	return lines.slice(top + 1).findIndex((line) => line.startsWith("╌╌╌", x));
+}
 const work: Home = { key: "work", place: "work", label: "Work" };
 const assistant = (content: any[]) => ({ role: "assistant", content, timestamp: 1 }) as any;
 const start = (id: string, toolName: string, args: Record<string, unknown> = {}) => ({ type: "tool_execution_start" as const, toolCallId: id, toolName, args });
@@ -303,6 +310,7 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 		for (let fold = 0; fold < 2; fold++) {
 			h.draw(); await new Promise((resolve) => setTimeout(resolve, 320)); // Let the overflowing feed settle after each width change.
 			const rows = h.draw().map(stripTerminalSequences), row = rows.find((line) => line.includes("read a.txt"))!;
+			assert.equal(activityBodyRows(rows), 6, "the outline warning shares the six content rows");
 			assert.equal(rows.join("\n").split("read a.txt").length - 1, 1, rows.join("\n"));
 			assert.doesNotMatch(rows.join("\n"), /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]|▁▂▃/);
 			if (row.split("┆").length > 2) assert.ok(row.indexOf("read") < row.lastIndexOf("┆"), "activity stays in the centre, left of the conversation divider");
@@ -348,42 +356,41 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 		assert.equal(h.state.editorText, "Keep this unsent draft"); assert.equal(h.state.contracts.length, requests + 3, "reading details creates no model request");
 	} finally { gate.release(); finish.release(); await running; }
 	assert.equal(h.state.workingMessage, undefined); await until(() => !h.text().includes("read a.txt"), "activity closing");
-	assert.match(h.text(), /d Details ·/); h.key("d"); assert.match(h.text(), /bash node/); h.click("Dismiss", true);
-	assert.doesNotMatch(h.text(), /d Details ·/, "dismissing the latest error cannot reveal earlier errors");
+	assert.match(h.text(), /Details\s+Try again/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
+	h.key("d"); assert.match(h.text(), /bash node/); h.click("Dismiss", true);
+	assert.doesNotMatch(h.text(), /Details\s+Try again/, "dismissing the latest error cannot reveal earlier errors");
 	await until(() => !h.draw().map(stripTerminalSequences).join("\n").includes("╌"), "idle Activity borders fully disappear");
 	assert.equal(Object.keys(h.snapshot().works).length, 0, "Plan-only activity creates no Work or semantic history");
 	if (!h.text().includes("Context checked")) h.key("]"); // Pair Off resets the conversation fold.
 	assert.match(h.text(), /Context checked/); assert.deepEqual(h.errors, []);
 });
 
-test("Plan task Activity is a fixed six-row panel; the whole panel opens Details, failed writes survive success prose and retry only on request", async (t) => {
+test("Plan task Activity has six content rows while drafting and releases them on failure; Details and retry stay available", async (t) => {
 	const h = await harness(t, { place: "plan" }); h.click("1  First");
 	const gate = h.block("release", [call("wrong-task", "pair_plan_write", { kind: "task", id: "2", text: "Not this task." })]);
 	const before = h.plan(), running = h.say("Refine task one", [call("inspect", "read", { path: "a.txt" })], gate.step, [{ type: "text", text: "All done." }]);
 	const panel = () => { const lines = h.draw().map(stripTerminalSequences); return { lines, top: lines.findIndex((line) => /╌╌ Activity ╌+/.test(line)) }; };
 	try {
 		await gate.entered; const { lines, top } = panel(); assert.ok(top > 0);
-		assert.match(lines[top + 5], /╌{20}/, "its bottom rule closes six rows"); assert.doesNotMatch(lines[top], /Details/, "no visible Details label");
-		assert.match(lines.slice(top, top + 6).join("\n"), /steps? so far/);
+		assert.equal(activityBodyRows(lines), 6, "the rules are outside the six content rows"); assert.doesNotMatch(lines[top], /Details/, "no visible Details label");
+		assert.match(lines.slice(top + 1, top + 7).join("\n"), /steps? so far/);
 		h.key("\x1b[6~"); assert.equal(panel().top, top, "paging scrolls the task, never Activity");
 		h.key("d"); assert.match(h.text(), /Activity · Task 1[\s\S]*read a.txt/); h.key(KEY.esc);
+		const x = lines[top].indexOf("╌╌ Activity") + 4;
+		for (const y of [top, top + 2, top + 7]) { h.mouse({ type: "click", button: "left", x, y }); assert.match(h.text(), /Activity · Task 1/); h.key(KEY.esc); }
 	} finally { gate.release(); await running; }
 	assert.ok(h.result("wrong-task").isError); assert.deepEqual(h.plan().tasks, before.tasks);
-	const { lines, top } = panel(), body = lines.slice(top, top + 6).join("\n"), column = lines[top].indexOf("╌╌ Activity");
-	assert.match(body, /! [^\n]*failed/); assert.match(body, /Try again/); assert.doesNotMatch(body, /\bt Try again|d Details/);
-	// A click anywhere in the panel (here its top rule and a supporting row) inspects; it sends nothing.
+	assert.equal(panel().top, -1); assert.match(h.text(), /Details\s+Try again/);
 	const requests = h.state.contracts.length;
-	for (const y of [top, top + 2]) {
-		h.mouse({ type: "click", button: "left", x: column + 4, y }); assert.match(h.text(), /read a\.txt[\s\S]*What the model was told/);
-		assert.match(h.text(), /Try again\s+Close/); h.key(KEY.esc); assert.equal(h.state.contracts.length, requests);
-	}
-	h.key("d"); h.key(KEY.esc); assert.match(panel().lines.slice(panel().top, panel().top + 6).join("\n"), /failed/, "Esc closes Details without acknowledging the failure");
+	h.click("Details"); assert.match(h.text(), /read a\.txt[\s\S]*What the model was told/);
+	assert.match(h.text(), /Try again\s+Close/); h.key(KEY.esc);
+	h.key("d"); h.key(KEY.esc); assert.match(h.text(), /Details\s+Try again/, "Esc closes Details without acknowledging the failure");
 	assert.equal(h.state.contracts.length, requests);
 	h.click("Try again", true); await h.turn(); assert.equal(h.state.contracts.length, requests + 1); assert.match(h.state.contracts.at(-1)!, /Continue drafting task 1 from its current saved text/);
-	const after = panel(); assert.doesNotMatch(after.lines.slice(after.top, after.top + 6).join("\n"), /! [^\n]*failed|Try again/, "the retry's success clears the failure"); assert.deepEqual(h.errors, []);
+	assert.equal(panel().top, -1); assert.doesNotMatch(h.text(), /Details\s+Try again/, "the retry's success clears the failure"); assert.deepEqual(h.errors, []);
 });
 
-test("Work clears/restores its live row on navigation and native-chat detours; abort retains unacknowledged failures", async (t) => {
+test("Work restores the active feed on detours and releases Activity and its failure shortcut on settlement", async (t) => {
 	const inspected = t.mock.method(Conversation.prototype, "inspectFailure");
 	const h = await harness(t, { editor: true }), block = h.block("abort"), paused = h.block("release", [call("abort-warning", "read", { path: "missing.txt" })]), edited = h.block("release", [
 		call("again", "write", { path: "a.txt", content: "second live snapshot\n" }),
@@ -395,16 +402,17 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 	try {
 		await edited.entered;
 		assert.equal(h.result("first").isError, false); assert.equal(h.result("again"), undefined);
-		assert.match(h.text(), /Changes in progress\.[\s\S]*M a\.txt/);
+		assert.equal(activityBodyRows(h.draw().map(stripTerminalSequences)), 6, "Build reserves six content rows even before its feed fills");
+		assert.match(h.text(), /Changes in progress\.[\s\S]*Modified a\.txt/);
 		assert.equal(h.snapshot().reviews?.[h.workId]?.length ?? 0, 0, "live publication does not persist an unsettled receipt");
 		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "completed edits do not open previews");
-		// Into the Interval by keyboard (the request is still held): its first file, then View here.
+		// Into the Interval by keyboard (the request is still held): its first file, then the local diff.
 		h.draw(); h.key(KEY.left); h.key(KEY.right); h.key(KEY.right); h.key("v"); assert.match(h.text(), /first live snapshot/);
 		edited.release(); await paused.entered;
 		assert.equal(h.result("again").isError, false); assert.equal(h.result("new-file").isError, false);
 		assert.match(h.text(), /first live snapshot/); assert.doesNotMatch(h.text(), /\+second live snapshot/, "new edits do not replace the open reader");
-		h.key("n");
-		assert.match(h.text(), /M a\.txt/); assert.match(h.text(), /A b\.txt/);
+		h.key(KEY.esc);
+		assert.match(h.text(), /Modified a\.txt/); assert.match(h.text(), /Added b\.txt/);
 		assert.doesNotMatch(h.text(), /a\.txt[^\n]*✓/, "reviewing the earlier snapshot does not review the later edit");
 		h.key("v"); assert.match(h.text(), /second live snapshot/); assert.doesNotMatch(h.text(), /\+first live snapshot/);
 		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0);
@@ -421,12 +429,15 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		h.key("h"); assert.doesNotMatch(h.text(), /Working…/);
 		h.key("w"); assert.match(h.text(), /Working…/);
 		paused.release(); await block.entered; assert.match(h.text(), /read missing.txt failed · d Details/);
+		h.resize(16); const compact = h.draw().map(stripTerminalSequences), body = activityBodyRows(compact);
+		assert.ok(body > 0 && body < 6, compact.join("\n")); assert.match(compact.join("\n"), /read missing.txt failed · d Details/);
+		h.resize(48); assert.equal(activityBodyRows(h.draw().map(stripTerminalSequences)), 6);
 		h.key("i"); h.click("d Details"); assert.equal(inspected.mock.calls.length, 1, "click reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
 	} finally { edited.release(); paused.release(); await h.session.abort(); await running; await h.turn(); }
 	assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "settlement does not remove the open error snapshot");
-	h.key(KEY.esc); assert.match(h.text(), /failed · d Details/, "abort and closing the reader never acknowledge a failure");
-	h.click("d Details"); h.click("Dismiss", true); assert.doesNotMatch(h.text(), /failed · d Details|Changes in progress\./);
+	h.key(KEY.esc); assert.doesNotMatch(h.text(), /╌╌ Activity|failed · d Details|Changes in progress\./);
 	h.key(KEY.esc); // Leave the restored native composer before navigating again.
+	h.key("d"); assert.doesNotMatch(h.text(), /Tool error|Activity · First/, "the hidden panel has no shortcut");
 	assert.equal(h.snapshot().reviews?.[h.workId].length, 1);
 	assert.equal(h.snapshot().reviews?.[h.workId][0].files.length, 2, "settlement saves the live slice once");
 	assert.ok(h.snapshot().reviews?.[h.workId][0].files.every((file) => file.requests?.length === 1));
@@ -460,10 +471,12 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		const requests = h.state.contracts.length; h.click("Complete task", true); h.key("n");
 		assert.equal(h.state.contracts.length, requests, "a grey footer shortcut cannot queue a second request");
 		await new Promise((resolve) => setTimeout(resolve, 140));
-		// Build's Activity is a fixed panel: a request starting there leaves the chat's height alone.
+		// Once open, the live feed keeps a fixed height even as its rows animate.
 		const opened = topNote(); assert.ok(opened);
 		assert.match(h.text(), /Earlier note 079/, "the latest saved chat remains visible above Activity");
-		const active = viewport(); assert.equal(active.height, before.height, "the chat viewport keeps its height");
+		const active = viewport(); assert.equal(active.height, before.height, "the chat viewport stays stable within the running request");
+		assert.doesNotMatch(h.text(), /read missing\.txt failed/, "a new run does not revive the old failure");
+		h.key("d"); assert.match(h.text(), /Activity · First[\s\S]*read a\.txt/); assert.doesNotMatch(h.text(), /missing\.txt|Tool error/); h.key(KEY.esc);
 		assert.equal(active.top, active.total - active.height, "the native selection viewport follows the last chat row");
 		for (let fold = 0; fold < 2; fold++) {
 			const rows = h.draw().map(stripTerminalSequences), row = rows.find((line) => line.includes("read a.txt"))!;
@@ -477,12 +490,12 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 		assert.match(h.text(), /read b.txt/); assert.equal(topNote(), opened, "feed overflow keeps the chat viewport height stable");
 		h.mouse({ type: "wheel", x: 50, y: 12, wheelDelta: -5 }); reading = topNote(); readingTop = viewport().top; assert.ok(reading); assert.notEqual(reading, opened);
 	} finally { gate.release(); finish.release(); await guided; }
-	// Once the request settles the panel returns to the task's state, and an explicit reading position stays put.
+	// Settlement returns the feed's rows to chat without moving the explicit reading position.
 	await until(() => !h.text().includes("read b.txt"), "user Work activity settling");
-	assert.match(h.text(), /╌╌ Activity ╌+/, "the panel itself stays");
+	assert.doesNotMatch(h.text(), /╌╌ Activity/);
 	assert.equal(topNote(), reading, "new replies and settling preserve an explicit wheel reading position");
 	assert.equal(viewport().top, readingTop, "settling does not move an explicit row anchor");
-	// The compact strip need not release enough rows to expose the newest reply at this reading anchor.
+	// Scroll back to the newest reply explicitly.
 	h.mouse({ type: "wheel", x: 50, y: 12, wheelDelta: 10_000 }); assert.match(h.text(), /User context checked/);
 	await h.setSettings({ driver: "model" });
 	await h.say("Hand back the context", [call("viewport-report", "pair_report", { status: "implemented", summary: "Context reviewed.", checks: "No source changes.", commitMessage: "docs: record context review" })]);
@@ -493,10 +506,11 @@ test("Work clears/restores its live row on navigation and native-chat detours; a
 	const followup = h.say("Continue the conversation", release.step);
 	try {
 		await release.entered;
-		assert.doesNotMatch(h.text(), /╌╌ Next/, "only live Activity, never idle Next guidance, can reserve space during the follow-up");
+		assert.match(h.text(), /╌╌ Activity/); assert.doesNotMatch(h.text(), /╌╌ Next/);
+		assert.ok(viewport().height < next.height, "the visible request borrows rows from the chat");
 	} finally { release.release(); await followup; }
 	await until(() => h.text().includes("Viewport tail marker"), "followup settles");
-	const closed = viewport(); assert.equal(closed.height, next.height, "the fixed panel never changes the chat's height");
+	const closed = viewport(); assert.equal(closed.height, next.height, "all chat rows are available again");
 	assert.equal(closed.top, closed.total - closed.height, "the chat follows its tail");
 	assert.match(h.text(), /Viewport tail marker/);
 	assert.equal(h.state.editorText, "Keep this unsent draft"); assert.deepEqual(h.errors, []);
@@ -517,8 +531,8 @@ test("live Changes survives an external write, resize and Escape, and still revi
 		h.key("k"); assert.match(h.text(), /Here[\s\S]*Everywhere/); h.key(KEY.esc);
 		assert.doesNotMatch(h.text(), /Pair error|Everywhere/);
 		more.release(); await finish.entered; assert.equal(h.result("inside").isError, false);
-		assert.match(h.text(), /Some changes aren't shown[\s\S]*A inside\.txt/);
-		h.click("A inside.txt"); h.key("v"); assert.match(h.text(), /project result/); h.key(KEY.esc);
+		assert.match(h.text(), /Some changes aren't shown[\s\S]*Added inside\.txt/);
+		h.click("Added inside.txt"); h.key("v"); assert.match(h.text(), /project result/); h.key(KEY.esc);
 		assert.doesNotMatch(h.text(), /Pair error/);
 	} finally { more.release(); finish.release(); await running; }
 	const [receipt] = h.snapshot().reviews![h.workId];
@@ -565,7 +579,7 @@ test("Learning describes what Pair is doing, like Work, and the native status st
 	const gate = waiting(); h.state.gate = async (name) => { if (name === "read") await gate.gate(); };
 	const running = h.say("Explain this", [{ type: "thinking", thinking: "Private analysis must never appear" }, { type: "text", text: "I will inspect the first line." }, call("look", "read", { path: join(h.cwd, "a.txt"), offset: 1, limit: 1 })], [{ type: "text", text: "Explained." }]);
 	try {
-		await gate.ready; await until(() => /read \/a\.txt:1/.test(h.text()), "Learning activity fully opening");
+		await gate.ready; await until(() => /read \/a\.txt:1/.test(h.text()) && activityBodyRows(h.draw().map(stripTerminalSequences)) === 6, "Learning activity fully opening");
 		const rows = h.draw().map(stripTerminalSequences).join("\n"), feed = rows.slice(rows.lastIndexOf("╌╌ Activity"));
 		assert.match(feed, /read \/a\.txt:1/); assert.ok(feed.split("\n").filter((row) => /Thinking…|I will inspect|read \/a\.txt:1/.test(row)).length <= 6, "Learning uses the shared six-row feed");
 		assert.doesNotMatch(rows, /╌╌ Next|Pair is working|Private analysis|How learning works here|Choose task/);

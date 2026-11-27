@@ -6,6 +6,7 @@ import { appendHistory, nextStepsSchema } from "../work/history.ts";
 import { lessonDepth } from "../work/profile.ts";
 import type { Work } from "../work/work.ts";
 
+export const MAX_LESSONS = 8;
 export const stepDraftSchema = Type.Object({
 	title: Type.String({ minLength: 1, maxLength: 120 }),
 	expectation: Type.Union([Type.Literal("read"), Type.Literal("code"), Type.Literal("answer")]),
@@ -42,12 +43,27 @@ export const cardDraftSchema = Type.Object({
 const lessonCardSchema = Type.Object({ ...cardDraftSchema.properties, id: Type.String({ minLength: 1 }),
 	/** The card whose conversation asked for this card (a Read card, question or code guidance id in the same step). */
 	from: Type.Optional(Type.String({ minLength: 1 })), edited: Type.Optional(Type.Literal(true)) }, { additionalProperties: false });
+/** One passage of a step's teaching: a title, optional prose and the cards that belong to it, by id. A step's first lesson has the
+ * step's own id. Lessons are saved once a step's can't be read from its cards alone (prose, a second lesson, cards that arrived
+ * later); a step taught before then reads as one lesson of all its cards, in their original order. */
+const lessonSchema = Type.Object({
+	id: Type.String({ minLength: 1 }),
+	title: Type.String({ minLength: 1, maxLength: 120 }),
+	/** The lesson's prose (markdown). A lesson may teach with prose alone. */
+	body: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
+	/** Its cards in reading order: Read cards, the step's question or code card, then cards added later. */
+	cards: Type.Array(Type.String({ minLength: 1 }), { maxItems: 14 }),
+	/** Cards added in reply to this lesson or one of its cards once it was taught, in the order they arrived. */
+	arrived: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 12 })),
+}, { additionalProperties: false });
 const stepSchema = Type.Object({ ...stepDraftSchema.properties, id: Type.String({ minLength: 1 }),
 	/** Pair added this step to ask again about an idea the previous step's question missed. */
 	review: Type.Optional(Type.Literal(true)),
-	cards: Type.Optional(Type.Array(lessonCardSchema, { minItems: 1, maxItems: 12 })), check: Type.Optional(checkSchema), code: Type.Optional(codeSchema) }, { additionalProperties: false });
+	cards: Type.Optional(Type.Array(lessonCardSchema, { minItems: 1, maxItems: 12 })), check: Type.Optional(checkSchema), code: Type.Optional(codeSchema),
+	lessons: Type.Optional(Type.Array(lessonSchema, { minItems: 1, maxItems: MAX_LESSONS })) }, { additionalProperties: false });
 export type CardDraft = Static<typeof cardDraftSchema>;
 export type LessonCard = Static<typeof lessonCardSchema>;
+export type Lesson = Static<typeof lessonSchema>;
 export type QuestionDraft = Static<typeof questionDraftSchema>;
 export type Check = Static<typeof checkSchema>;
 export const journeySchema = Type.Object({
@@ -60,10 +76,30 @@ export const journeySchema = Type.Object({
 export type Journey = Static<typeof journeySchema>;
 export type StepDraft = Static<typeof stepDraftSchema>;
 export type Step = Journey["steps"][number];
-export const taught = (step?: Step) => !!step?.cards?.length;
-/** A step's cards in reading order: its Read cards, its question, the code you write, then cards its conversations asked for. */
-export const cardIds = (step: Step) => [...(step.cards ?? []).filter((card) => !card.from).map((card) => card.id), ...(step.check ? [step.check.id] : []), ...(step.code ? [step.code.card] : []), ...(step.cards ?? []).filter((card) => card.from).map((card) => card.id)];
+/** A step is taught once it has a lesson: cards, or prose alone. */
+export const taught = (step?: Step) => !!step?.cards?.length || !!step?.lessons?.length;
+/** A step's cards in their original reading order: its Read cards, its question, the code you write, then cards its conversations asked for. */
+const original = (step: Step) => [...(step.cards ?? []).filter((card) => !card.from).map((card) => card.id), ...(step.check ? [step.check.id] : []), ...(step.code ? [step.code.card] : []), ...(step.cards ?? []).filter((card) => card.from).map((card) => card.id)];
+/** A step's lessons: the saved ones, or for a step taught before lessons were saved, one lesson of all its cards in their original
+ * order. Never prose, a title of its own or arrivals it didn't have; the same on every reading. */
+export const lessonsOf = (step?: Step): Lesson[] => !step ? [] : step.lessons ?? (step.cards?.length ? [{ id: step.id, title: step.title, cards: original(step) }] : []);
+/** A step's cards in reading order, lesson by lesson. */
+export const cardIds = (step: Step) => step.lessons ? step.lessons.flatMap((lesson) => lesson.cards) : original(step);
 export const stepOfCard = (journey: Journey | undefined, card: string) => journey?.steps.findIndex((step) => cardIds(step).includes(card)) ?? -1;
+export const lessonOfCard = (step: Step | undefined, card: string) => lessonsOf(step).find((lesson) => lesson.cards.includes(card));
+/** A lesson by its stable id, with its step. */
+export function findLesson(journey: Journey | undefined, id: string): { index: number; step: Step; lesson: Lesson } | undefined {
+	for (const [index, step] of (journey?.steps ?? []).entries()) { const lesson = lessonsOf(step).find((item) => item.id === id); if (lesson) return { index, step, lesson }; }
+}
+/** Saved lessons account for every card of their step exactly once, teach something and keep a card's follow-ups beside it. */
+function validLessons(step: Step): boolean {
+	if (!step.lessons) return true;
+	const members = step.lessons.flatMap((lesson) => lesson.cards), all = original(step), reads = new Set((step.cards ?? []).map((card) => card.id));
+	return new Set(members).size === members.length && members.length === all.length && all.every((id) => members.includes(id))
+		&& step.lessons.every((lesson) => !!lesson.title.trim() && (lesson.body === undefined || !!lesson.body.trim()) && (lesson.cards.length > 0 || lesson.body !== undefined)
+			&& new Set(lesson.arrived ?? []).size === (lesson.arrived?.length ?? 0) && (lesson.arrived ?? []).every((id) => lesson.cards.includes(id) && reads.has(id)))
+		&& (step.cards ?? []).every((card) => !card.from || lessonOfCard(step, card.from) === lessonOfCard(step, card.id));
+}
 export const journeyFor = (work: Work, task?: string): Journey | undefined => work.lesson?.paths?.[task ?? "0"];
 export const currentStep = (journey?: Journey) => journey?.steps[journey.position];
 export const canReadNext = (journey?: Journey) => taught(currentStep(journey)) && currentStep(journey)?.expectation === "read";
@@ -75,6 +111,8 @@ export function checkJourney(journey: Journey) {
 	if (!journey.evidence.length && journey.steps.some((step) => step.expectation !== "read")) throw new Error("Assessed steps need saved user reasoning.");
 	const checks = journey.steps.flatMap((step) => step.check ? [step.check.id] : []), cards = journey.steps.flatMap((step) => step.cards?.map((card) => card.id) ?? []);
 	if (new Set(cards).size !== cards.length || journey.steps.some((step) => step.cards?.some((card) => !card.title.trim() || !card.body.trim() || card.at && card.at.end_line < card.at.start_line || card.from && (card.from === card.id || !cardIds(step).includes(card.from))))) throw new Error("Invalid lesson cards.");
+	const lessons = journey.steps.flatMap((step) => step.lessons?.map((lesson) => lesson.id) ?? []);
+	if (new Set(lessons).size !== lessons.length || journey.steps.some((step, i) => step.lessons && (i > journey.position || !validLessons(step)))) throw new Error("Invalid lessons.");
 	if (!journey.basis.trim() || new Set(journey.evidence).size !== journey.evidence.length || journey.position > journey.steps.length || new Set(journey.steps.map((step) => step.id)).size !== journey.steps.length || new Set(checks).size !== checks.length
 		|| journey.steps.some((step, i) => !step.title.trim() || step.cards !== undefined && i > journey.position
 			|| step.check && (!taught(step) || step.expectation !== "answer" || i > journey.position || !step.check.text.trim()
@@ -97,6 +135,7 @@ export const feedbackFor = (check: Check) => check.attempt ? `${check.attempt.co
 export function viewJourney(journey?: Journey, full: number[] = journey ? [journey.position] : []) {
 	return journey && { ...journey, steps: journey.steps.map(({ check, ...whole }, i) => {
 		const step = { ...whole, ...(whole.cards && !full.includes(i) ? { cards: whole.cards.map(({ id, title }) => ({ id, title })) } : {}),
+			...(whole.lessons && !full.includes(i) ? { lessons: whole.lessons.map(({ body: _body, ...lesson }) => lesson) } : {}),
 			...(whole.code ? { code: { card: whole.code.card, ...(whole.code.expect ? { expect: whole.code.expect } : {}), checks: whole.code.attempts.map((attempt) => ({ state: attempt.state, ...(attempt.result ? { feedback: attempt.result.feedback } : {}) })) } } : {}) };
 		if (!check) return step;
 		const { correct, options, attempt, ...question } = check;
@@ -141,15 +180,64 @@ export function planPath(work: Work, task: string | undefined, revision: number,
 	return save(work, task, { revision: revision + 1, basis: basis.trim(), evidence: [...new Set(evidence)], position: current?.position ?? 0,
 		steps: [...kept, ...drafts.map((step) => ({ ...step, title: step.title.trim(), id: randomUUID() }))] });
 }
-/** Cards for the current step, or (with from) cards a card's conversation asked for, kept in that card's step. */
-export function teachStep(work: Work, task: string | undefined, revision: number, step: string, drafts: CardDraft[], from?: string): Work {
-	const journey = expectRevision(work, task, revision);
-	const index = from ? stepOfCard(journey, from) : journey ? journey.position : -1, owner = journey?.steps[index];
-	if (!journey || !owner || index > journey.position || !from && owner.id !== step) throw new Error(from ? "Add follow-up cards only to a card of this path." : "Teach only this request's current lesson step.");
+/** New Read cards for a step, checked and given fresh ids. */
+function drafted(owner: Step, drafts: readonly CardDraft[], from?: string): LessonCard[] {
 	if (!drafts.length || drafts.some((card) => !Value.Check(cardDraftSchema, card) || !card.title.trim() || !card.body.trim() || card.at && card.at.end_line < card.at.start_line)) throw new Error("Give each card a title and a body; a code location needs start_line ≤ end_line.");
 	if ((owner.cards?.length ?? 0) + drafts.length > 12) throw new Error("Keep a step to at most 12 cards. Improve an existing card instead of adding another.");
-	const added = drafts.map((card) => ({ ...card, title: card.title.trim(), body: card.body.trim(), id: randomUUID(), ...(from ? { from } : {}) }));
-	return save(work, task, { ...journey, revision: revision + 1, steps: journey.steps.map((item) => item.id === owner.id ? { ...item, cards: [...item.cards ?? [], ...added] } : item) });
+	return drafts.map((card) => ({ ...card, title: card.title.trim(), body: card.body.trim(), id: randomUUID(), ...(from ? { from } : {}) }));
+}
+/** The step's lessons to change: saved ones, or an older step's one lesson saved as it reads. */
+const lessonsToChange = (step: Step): Lesson[] => structuredClone(lessonsOf(step));
+function replaceStep(work: Work, task: string | undefined, journey: Journey, revision: number, step: Step): Work {
+	return save(work, task, { ...journey, revision: revision + 1, steps: journey.steps.map((item) => item.id === step.id ? step : item) });
+}
+/** A card that joins a step outside teaching (its question or code card) belongs with the lesson that taught it: the latest. */
+export function withMember(step: Step, id: string): Step {
+	if (!step.lessons || step.lessons.some((lesson) => lesson.cards.includes(id))) return step;
+	return { ...step, lessons: step.lessons.map((lesson, i, all) => i === all.length - 1 ? { ...lesson, cards: [...lesson.cards, id] } : lesson) };
+}
+/** Cards for the current step, at the end of its latest lesson; or (with from) cards a card's conversation asked for, at the end of
+ * that card's lesson. */
+export function teachStep(work: Work, task: string | undefined, revision: number, step: string, drafts: CardDraft[], from?: string): Work {
+	if (from) {
+		const journey = journeyFor(work, task), lesson = lessonOfCard(journey?.steps[stepOfCard(journey, from)], from);
+		if (!lesson) { expectRevision(work, task, revision); throw new Error("Add follow-up cards only to a card of this path."); }
+		return addCards(work, task, revision, lesson.id, drafts, from);
+	}
+	const journey = expectRevision(work, task, revision), owner = currentStep(journey);
+	if (!journey || !owner || owner.id !== step) throw new Error("Teach only this request's current lesson step.");
+	const added = drafted(owner, drafts), lessons = owner.lessons?.map((lesson, i, all) => i === all.length - 1 ? { ...lesson, cards: [...lesson.cards, ...added.map((card) => card.id)] } : lesson);
+	return replaceStep(work, task, journey, revision, { ...owner, cards: [...owner.cards ?? [], ...added], ...(lessons ? { lessons } : {}) });
+}
+/** New teaching for the current step: a lesson of prose and/or cards after its others. The step's first lesson has the step's own id. */
+export function teachLesson(work: Work, task: string | undefined, revision: number, step: string, draft: { title?: string; body?: string; cards?: CardDraft[] }): Work {
+	const journey = expectRevision(work, task, revision), owner = currentStep(journey);
+	if (!journey || !owner || owner.id !== step) throw new Error("Teach only this request's current lesson step.");
+	const title = (draft.title ?? owner.title).trim(), body = draft.body?.trim();
+	if (!title || title.length > 120 || draft.body !== undefined && !body || body && body.length > 16000 || !body && !draft.cards?.length) throw new Error("Give a lesson a short title, and prose or at least one card.");
+	const added = draft.cards?.length ? drafted(owner, draft.cards) : [], lessons = lessonsToChange(owner);
+	if (lessons.length >= MAX_LESSONS) throw new Error(`Keep a step to at most ${MAX_LESSONS} lessons. Improve an existing lesson instead.`);
+	lessons.push({ id: lessons.length ? randomUUID() : owner.id, title, ...(body ? { body } : {}), cards: added.map((card) => card.id) });
+	const cards = [...owner.cards ?? [], ...added];
+	return replaceStep(work, task, journey, revision, { ...owner, ...(cards.length ? { cards } : {}), lessons });
+}
+/** Cards a lesson's conversation, or one of its cards' (from), asked for: at the end of that lesson, as arrivals it counts as new
+ * until they are read. Earlier lessons may receive them too; never another task's or a lesson this path doesn't have. */
+export function addCards(work: Work, task: string | undefined, revision: number, lesson: string, drafts: CardDraft[], from?: string): Work {
+	const journey = expectRevision(work, task, revision), found = findLesson(journey, lesson);
+	if (!journey || !found || found.index > journey.position) throw new Error("This conversation's lesson is not in this path; nothing was saved.");
+	if (from && !found.lesson.cards.includes(from)) throw new Error("Add follow-up cards only to a card of this lesson.");
+	const added = drafted(found.step, drafts, from), ids = added.map((card) => card.id);
+	const lessons = lessonsToChange(found.step).map((item) => item.id === lesson ? { ...item, cards: [...item.cards, ...ids], arrived: [...item.arrived ?? [], ...ids] } : item);
+	return replaceStep(work, task, journey, revision, { ...found.step, cards: [...found.step.cards ?? [], ...added], lessons });
+}
+/** A lesson's title or prose improved in place; its cards, their order and its arrivals stay. */
+export function reviseLesson(work: Work, task: string | undefined, revision: number, lesson: string, change: { title?: string; body?: string }): Work {
+	const journey = expectRevision(work, task, revision), found = findLesson(journey, lesson);
+	if (!journey || !found) throw new Error("This conversation's lesson is not in this path; nothing was saved.");
+	const title = change.title?.trim(), body = change.body?.trim(), next = { ...found.lesson, ...(title ? { title } : {}), ...(body ? { body } : {}) };
+	if (next.title === found.lesson.title && next.body === found.lesson.body || next.title.length > 120 || (next.body?.length ?? 0) > 16000) throw new Error("Give the lesson a changed title or prose.");
+	return replaceStep(work, task, journey, revision, { ...found.step, lessons: lessonsToChange(found.step).map((item) => item.id === lesson ? next : item) });
 }
 /** The model improves a card in place when its conversation shows it was unclear; the learner sees the result, not the drafts. */
 export function reviseCard(work: Work, task: string | undefined, revision: number, card: string, change: Partial<Pick<CardDraft, "title" | "body">>): Work {
@@ -180,7 +268,7 @@ export function questionStep(work: Work, task: string | undefined, revision: num
 	if (!Value.Check(questionDraftSchema, draft) || !draft.text.trim() || draft.correct >= draft.options.length || draft.options.some((option) => !option.text.trim() || !option.feedback.trim()) || new Set(draft.options.map((option) => option.text.trim())).size !== draft.options.length) throw new Error("Give distinct choices, a valid correct option and feedback for every choice; no recommendations.");
 	const ided = draft.options.map((option) => ({ ...option, id: randomUUID() })), correct = ided[draft.correct].id, options = shuffled(ided);
 	const check: Check = { id: randomUUID(), text: draft.text.trim(), options, correct };
-	const next = save(work, task, { ...journey, revision: revision + 1, steps: journey.steps.map((item) => item.id === step ? { ...item, check } : item) });
+	const next = save(work, task, { ...journey, revision: revision + 1, steps: journey.steps.map((item) => item.id === step ? withMember({ ...item, check }, check.id) : item) });
 	return appendHistory(next, { id: historyId ?? `${check.id}:question`, time: Date.now(), channel: "learn", task, step, check: check.id, kind: "question", who: "Model", text: `${check.text}\n${options.map((option) => `- ${option.text}`).join("\n")}` });
 }
 export function submitAnswer(work: Work, task: string | undefined, revision: number, step: string, question: string, choice: string): Work {

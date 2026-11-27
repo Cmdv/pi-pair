@@ -5,11 +5,12 @@ import { WorkspaceLeaseError } from "./lease.ts";
 export { WorkspaceLeaseError } from "./lease.ts";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { recordAnswers, submitAnswers, approved, markdown, taskHash, type Plan, type Task } from "../plans/plan.ts";
+import { recordAnswers, submitAnswers, approved, markdown, taskHash, taskTitle, type Plan, type Task } from "../plans/plan.ts";
 import { allocatedAdditions, checkAppend, validateAdditions, type AppendBatch } from "../plans/append.ts";
 import type { Profile } from "../work/profile.ts";
 import { codeChunk } from "../work/cards.ts";
 import type { Snapshot } from "../learning/precheck.ts";
+import { lessonsOf } from "../learning/lesson.ts";
 import type { SavedReview } from "../work/reviews.ts";
 import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, type Focus, type Goal, type LocalContext, type Route, type PlanRecord, type PlanTalk, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedCard, type WorkRecord, type Workspace } from "./model.ts";
 import { openWorkspaceReader, openWorkspaceWriter, type WorkspaceSqliteWriter } from "./sqlite/connection.ts";
@@ -155,12 +156,16 @@ function preservePath(previous: ScopedJourney, next: ScopedJourney, cards: WorkR
 	const preserve = (condition: boolean) => { if (!condition) throw new StaleWorkspaceWrite("Saved teaching, attempts and outcomes cannot be rewritten."); };
 	preserve(next.position >= previous.position);
 	for (const [index, step] of previous.steps.entries()) {
-		if (index >= previous.position && !step.cards && !step.check && !step.code) continue;
+		if (index >= previous.position && !step.cards && !step.check && !step.code && !step.lessons) continue;
 		// A missed question inserts a fresh step after it; everything already reached keeps its place.
 		const after = index > previous.position ? next.steps.find((item) => item.id === step.id) : next.steps[index];
 		// Read cards are improved in place (the learner keeps the result), never removed or reordered.
 		preserve(!!after && after.id === step.id && after.title === step.title && after.expectation === step.expectation && (step.cards ?? []).every((card, i) => after.cards?.[i]?.id === card.id && after.cards[i].from === card.from));
 		if (!after) continue;
+		// Lessons keep their identity and order (an older step's one lesson included); their cards and arrivals only grow at the end.
+		const lessons = lessonsOf(step), now = after.lessons ?? lessonsOf(after);
+		if (step.lessons || after.lessons) preserve(lessons.every((lesson, i) => now[i]?.id === lesson.id && lesson.cards.every((id, j) => now[i].cards[j] === id)
+			&& (lesson.arrived ?? []).every((id, j) => now[i].arrived?.[j] === id)));
 		if (step.check) {
 			const { attempt, continued, ...question } = step.check, current = after.check;
 			preserve(!!current && isDeepStrictEqual(question, current && (({ attempt: _attempt, continued: _continued, ...rest }) => rest)(current)));
@@ -429,6 +434,7 @@ export class WorkspaceStore {
 		const frozen = clone(input);
 		return this.mutate((state) => {
 			const tasks = frozen.tasks ?? [], max = Math.max(0, ...tasks.map((task) => Number(task.id)));
+			for (const task of tasks) task.name = taskTitle(task.name);
 			if (frozen.initialOutline === "ready" && (!tasks.length || tasks.some((task) => !task.text.trim()))) throw new Error("Save every initial task draft before marking the set ready.");
 			const plan: PlanRecord = { id: randomUUID(), revision: 0, created: new Date().toISOString(), title: frozen.title, goal: frozen.goal, closed: false, nextTaskId: nextRevision(max), tasks, ...(frozen.initialOutline ? { initialOutline: frozen.initialOutline } : {}) };
 			state.plans[plan.id] = plan; return plan;
@@ -521,6 +527,10 @@ export class WorkspaceStore {
 				}
 			}
 			if (frozen.tasks) {
+				for (const task of frozen.tasks) {
+					const old = plan.tasks.find((item) => item.id === task.id);
+					if (task.name !== old?.name) task.name = taskTitle(task.name);
+				}
 				for (const old of plan.tasks) {
 					const task = frozen.tasks.find((task) => task.id === old.id);
 					if (!isDeepStrictEqual(task?.pendingAnswers, old.pendingAnswers)) throw new Error("Answer submission state cannot be overwritten by a definition edit.");
@@ -602,6 +612,7 @@ export class WorkspaceStore {
 				for (const task of frozen.tasks) {
 					const existing = work.outline?.find((item) => item.id === task.taskId);
 					if (!existing && (!task.name?.trim() || !task.text?.trim())) throw new Error("New standalone tasks need a name and a concrete learning or build outcome.");
+					if (!existing) task.name = taskTitle(task.name!);
 					if (existing && (task.name !== undefined && task.name !== existing.name || task.text !== undefined && task.text !== existing.text)) throw new Error("An existing task's definition cannot be rewritten by a route proposal.");
 				}
 				if (work.outline?.some((task) => !frozen.tasks.some((item) => item.taskId === task.id))) throw new Error("Keep the existing task outline and its progress when proposing a new route.");

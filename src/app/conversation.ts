@@ -1,14 +1,13 @@
 /** Pi's live transcript and compact operational activity. Pair's durable semantic history lives separately in work state.
  * A home changes on a user/request message, never because the user browsed elsewhere while the model was replying. */
 import type { MessageStartEvent, SessionEntry, ToolExecutionStartEvent, ToolExecutionUpdateEvent, ToolExecutionEndEvent } from "@earendil-works/pi-coding-agent";
-import type { ChatChange } from "../core/work/history.ts";
 import type { Report, Scope } from "./requests/run.ts";
 import { TALK, type Home } from "./requests/routing.ts";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 
 export const ROUTE = "pair-home";
 export type Message = MessageStartEvent["message"];
-export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; input?: Record<string, unknown>; output?: string; change?: ChatChange; report?: Report; /** Local display only: neither delivery nor saving grants request authority. */ delivery?: "pending" | "received" | "failed"; toolState?: "running" | "success" | "error" | "cancelled"; toolName?: string; progress?: string; severity?: "warning" | "error"; interruption?: true; systemNote?: true; workCard?: string; card?: string; question?: true; /** A saved question, answer or code check: shown on its lesson card, not in the conversation. */ check?: string; scope?: Scope };
+export type Said = { id: string; who: "You" | "Model" | "Pi"; kind: "said" | "tool" | "thinking" | "event" | "request"; home: Home; time: number; text: string; detail?: string; input?: Record<string, unknown>; output?: string; report?: Report; /** Local display only: neither delivery nor saving grants request authority. */ delivery?: "pending" | "received" | "failed"; toolState?: "running" | "success" | "error" | "cancelled"; toolName?: string; progress?: string; severity?: "warning" | "error"; interruption?: true; systemNote?: true; workCard?: string; card?: string; /** The saved learning step and lesson whose conversation this is, by stable id. */ step?: string; lesson?: string; question?: true; /** A saved question, answer or code check: shown on its lesson card, not in the conversation. */ check?: string; scope?: Scope };
 export type Activity = { text: string; home: Home; scope?: Scope };
 /** Bounded public activity: generic phases, concise replies and tool metadata; never private reasoning or output. */
 export type ActivityRecord = Activity & { id: string; time: number; state: NonNullable<Said["toolState"]>; kind: "tool" | "phase" | "message"; finished?: number };
@@ -196,9 +195,9 @@ export class Conversation {
 	activities(home: Home, scope = this.scope, cwd?: string): readonly ActivityRecord[] {
 		return this.trail.filter((item) => item.home.key === home.key && item.scope === scope).map((item) => this.activityLabel(item, cwd));
 	}
-	/** Completed public tool steps for the displayed destination; never assistant thinking or raw inputs. */
-	steps(keys: readonly string[], scope: Scope, cwd: string) {
-		return this.items.filter((item) => item.kind === "tool" && keys.includes(item.home.key) && sameActivityDestination(item.scope, scope))
+	/** Public tool steps for the displayed Plan destination or the exact running Build request. */
+	steps(keys: readonly string[], scope: Scope, cwd: string, range: "destination" | "request" = "destination") {
+		return this.items.filter((item) => item.kind === "tool" && keys.includes(item.home.key) && (range === "request" ? item.scope === scope : sameActivityDestination(item.scope, scope)))
 			.map((item) => ({ id: item.id, text: liveTool(item.toolName!, item.input ?? {}, cwd), state: item.toolState }));
 	}
 	private activityLabel(item: ActivityRecord, cwd?: string): ActivityRecord {

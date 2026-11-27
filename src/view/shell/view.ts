@@ -40,12 +40,12 @@ import { moveOptions } from "../pages/settings/options.ts";
 import { boundChat, boundSelection, chatRows, nativeChatRows, nativeInputFocused, scrollNativeChat, watchLayout, watchPromptMouse } from "../../integrations/pi/layout.ts";
 import { pairTheme } from "../theme/native.ts";
 import { pairPrompt, type PromptDock } from "../../integrations/pi/prompt.ts";
-import { invalidateConversation } from "../conversation/conversation.ts";
+import { chatQueue, invalidateConversation, words } from "../conversation/conversation.ts";
 import { activityAnimating, planActivity } from "../conversation/activity.ts";
 import { canStartElsewhere, focusOf, nextUp, openTaskWarning, routeState, workActions, workBusy, workStatus } from "../pages/work/page.ts";
 import { cardRange, cardsOf, lessonOf, startCard } from "../pages/learning/cards.ts";
 import { currentStep, journeyFor } from "../../core/learning/lesson.ts";
-import { workspaceColumns } from "../components/workspace-layout.ts";
+import { shortTaskName, workspaceColumns } from "../components/workspace-layout.ts";
 import { conversationShown, panels, workPanel, workTaskRows } from "../components/task-layout.ts";
 import { cardsView, collectionFor, collectionOf, EARLIER, intervalPages, openReader, selectedPage } from "../pages/work/cards.ts";
 import { planTalk, showTask, taskPanels, savedPlanConversation } from "../pages/plans/page.ts";
@@ -263,11 +263,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.error) return { label: "Pair error", hint: false };
 		if (s.modal?.kind === "work-setup") return { label: "Work setup", hint: false };
 		const busy = !!shell.runs.serving?.open || shell.runs.pending.length > 0 || !ctx!.isIdle(), text = ctx!.ui.getEditorText();
-		const at = atPage({ s, ctx: ctx!, shell }), target = homeOf(at), displayed = at.subject;
+		const at = atPage({ s, ctx: ctx!, shell }), displayed = at.subject;
+		// Only the dock uses the compact title; sending still captures the original home and task ID.
+		const task = at.task && { ...at.task, name: shortTaskName(at.task.name) }, target = homeOf({ ...at, task });
 		const lesson = s.place === "learn" && displayed?.kind === "work" ? lessonOf(presentWork(c())) : undefined;
 		// A task's page sends to that task's discussion, the Plan page to the whole Plan's: name the one it is.
 		const destination = lesson?.step ? `step ${lesson.stepIndex + 1}` : s.place === "work" && at.card ? at.card.label : displayed?.kind === "plan" ? !displayed.open ? "Pi (finished Plan)" : target.key.startsWith("task:") ? target.label : `Plan · ${displayed.title}`
-			: target.key === "route" ? "Learning setup" : s.place === "tasks" ? "Task list" : at.task ? at.task.name : target.place === "learn" ? "Learning" : target.place === "talk" ? "Pi" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
+			: target.key === "route" ? "Learning setup" : s.place === "tasks" ? "Task list" : task ? task.name : target.place === "learn" ? "Learning" : target.place === "talk" ? "Pi" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
 		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : `${busy || shell.queue.length ? "Queue" : "Send"} to`;
 		const state = permissions.count || s.ask || busy ? undefined : workStatus(c()), mark = state && isLabel(state) ? stateMark(state) : undefined;
 		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : mark ? `${mark.glyph} ${mark.word}` : state;
@@ -856,7 +858,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			&& store.workRecord(ctx!.cwd, route.workId).selectedContextId === route.contextId && view.shell.selection === shell.selection;
 	}
 	function markDisplayedCard(card: string | undefined, view: Ctx, owned: boolean) {
-		if (card && (owned || displaysCurrentContext(view))) shell.markRead(ctx!.cwd, [card]);
+		if (!card) return;
+		if (owned || displaysCurrentContext(view)) shell.markRead(ctx!.cwd, [card]);
+		// A Work browsed beside Pi's own still records what you displayed: a read mark only, never a selection or request.
+		else if (s.routes?.work && !foreignWork(c())) shell.markDisplayed(ctx!.cwd, s.routes.work.workId, [card]);
 	}
 	/** Learning opens the path, or a step on one of its cards: the first not read or still to do, unless one is named.
 	 * The page starts on that card in the step's card list, its conversation at its end. */
@@ -989,8 +994,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const view = plan ? ownsView(c()) ? c() : savedPlanConversation(c(), subjectOf(c())!.id) : ownsView(c()) ? c() : presentWork(c());
 				const keys = plan ? ["plan", ...(s.task ? [`task:${s.task}`] : [])] : ["learn", "work"], step = !plan && s.lesson?.step ? lessonOf(view).step : undefined;
 				const ids = step ? cardsOf(view.shell.work(ctx!.cwd), step).map((card) => card.id) : reading ? [s.workCards!.card ?? ""] : undefined;
-				const messages = keys.flatMap((key) => view.shell.page(ctx!.cwd, key)).filter((item) => item.kind === "said" && (ids ? ids.includes(item.card ?? item.scope?.card ?? item.scope?.workCard ?? "") : !item.card)).sort((a, b) => a.time - b.time);
-				return askModal({ kind: "choice", title: plan ? "Plan chat" : step ? "Step chat" : reading ? "Work card chat" : "Task chat", text: messages.map((item) => `${item.who}\n${item.text}`).join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [["Back", () => {}]] });
+				const messages = keys.flatMap((key) => view.shell.page(ctx!.cwd, key)).filter((item) => (plan ? words(item) : item.kind === "said") && (ids ? ids.includes(item.card ?? item.scope?.card ?? item.scope?.workCard ?? "") : !item.card)).sort((a, b) => a.time - b.time);
+				const text = messages.map((item) => `${item.who}\n${item.text}`);
+				if (plan) text.push(...chatQueue(view, keys).map((item) => `◌ Queued ${item.label}`));
+				return askModal({ kind: "choice", title: plan ? "Plan chat" : step ? "Step chat" : reading ? "Work card chat" : "Task chat", text: text.join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [["Back", () => {}]] });
 			}
 			if (!show || !cols.side) s[key] = !cols.side;
 			s.inPanel = false;
@@ -1071,7 +1078,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (plan?.project && plan.project.id !== store.activeProject(ctx!.cwd)?.projectId) throw new Error("Open this project before starting Work from its Plan.");
 			return plan ? setupWork(undefined, plan) : newWork();
 		}); },
-		toggle(id) { if (id === "pi-details") s.piDetails = !s.piDetails; else if (!s.open.delete(id)) s.open.add(id); }, modal: askModal, close, pick, openItem, newPlan, newWork,
+		toggle(id) { if (!s.open.delete(id)) s.open.add(id); }, modal: askModal, close, pick, openItem, newPlan, newWork,
 		editWork() { run(() => {
 			const entry = ["work", "learn", "tasks"].includes(s.place) && showsItem(c()) ? subjectOf(c()) : shell.entry(ctx!.cwd);
 			if (entry?.kind !== "work") throw new Error("Choose a Work first.");
@@ -1147,7 +1154,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); return true; }
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {
 			const { model } = s.changes;
-			if (model.showing) { model.hide(); s.sel.work = `change:file:${model.selected}`; }
+			if (model.showing) { model.hide(); s.sel.work = model.selected < 0 ? "change:empty" : `change:file:${model.selected}`; }
 			else if (model.query || model.typing) { model.query = ""; model.typing = false; }
 			else {
 				s.changes.passive = true; s.inPanel = false;
@@ -1475,11 +1482,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const rows = s.navRects.filter((r) => !r.mouseOnly && /^(change|cgroup):/.test(r.id)), at = rows.findIndex((r) => r.id === id);
 			if (rows.length) { s.sel.work = rows[Math.max(0, Math.min(rows.length - 1, at + (dir === "up" ? -1 : 1)))].id; s.reveal = true; return true; }
 		}
-		if (!m || !id.startsWith("change:")) return false;
-		if (data === " " && !m.typing) return true;
-		// ] belongs to the page's panel toggle, not the inline diff navigator.
-		if (m.typing || !m.reader && ["/", "u", "j", "["].includes(data)) {
-			reviewKey(m, !m.typing && data === "j" ? "n" : data, () => {}); s.sel.work = `change:file:${m.selected}`; s.reveal = true; return true;
+		if (!m || !s.inPanel || !/^(change|cgroup):/.test(id)) return false;
+		if (data === " " && !m.typing && id.startsWith("change:")) return true;
+		// Each file now has one overview. Both bracket keys belong to their panel toggles.
+		if (!m.typing && !m.reader && data === "v" && id.startsWith("change:file:")) {
+			m.select(Number(id.slice(12))); m.local(); delete s.scroll["work:changes"]; return true;
+		}
+		if (m.typing || !m.reader && ["/", "u", "j"].includes(data)) {
+			if (!m.typing && id.startsWith("change:file:")) m.select(Number(id.slice(12)));
+			reviewKey(m, !m.typing && data === "j" ? "n" : data, () => {});
+			s.sel.work = m.selected < 0 ? "change:empty" : `change:file:${m.selected}`; s.reveal = true; return true;
 		}
 		if (matchesKey(data, Key.enter) && (id.startsWith("change:file:") || id === "change:reader")) {
 			s.changes!.passive = false;
@@ -1691,7 +1703,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			};
 			restoreChat = boundChat(t, { invalidate() {}, render: chrome, handleMouse: mouse },
 				() => shell.on && !!handle && !handle.isHidden() && !native() && !foreign && !nativeInputFocused(t),
-				{ shown: () => !!s.piDetails, entries: () => ctx!.sessionManager.buildContextEntries() });
+				{ shown: () => true, entries: () => ctx!.sessionManager.buildContextEntries() });
 			s.nativeChat = !!restoreChat;
 			handle = t.showOverlay({ invalidate() { rendered = undefined; invalidateConversation(s); }, render, handleMouse: mouse }, { anchor: "top-left", row: 0, col: 0, width: "100%", nonCapturing: true });
 			handle.setHidden(!shell.on);

@@ -34,12 +34,12 @@ async function home(t: Parameters<typeof navigation>[0], height: number) {
 for (const [width, height] of SIZES) {
 	test(`the trail row keeps Home's keys wherever focus is, and drops them when they don't fit (${width}×${height})`, async (t) => {
 		const { h } = await home(t, height), before = h.snapshot();
-		const hint = () => { const row = plain(h, width)[2]; assert.match(row, /^  Home {2,}/); assert.ok(row.endsWith(HOME_HINT), `${row} ends with ${HOME_HINT}`); };
+		const hint = () => { const row = plain(h, width)[2]; assert.match(row, /^ Home {2,}/); assert.ok(row.endsWith(HOME_HINT), `${row} ends with ${HOME_HINT}`); };
 		// The list, a Plan's Works, Filter, View (closed and open), the page bar and Keys.
 		hint(); for (const key of [KEY.down, KEY.right, "f", KEY.tab, KEY.enter]) { h.key(key); hint(); }
 		h.key(KEY.esc); for (let i = 0; i < 7; i++) h.key(KEY.down);
 		hint(); h.key("k"); hint(); h.key(KEY.esc);
-		assert.equal(plain(h, 50)[2], "  Home", "a hint that doesn't fit is left out");
+		assert.equal(plain(h, 50)[2], " Home", "a hint that doesn't fit is left out");
 		assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 	});
 
@@ -47,14 +47,14 @@ for (const [width, height] of SIZES) {
 		const { h } = await home(t, height);
 		const rows = plain(h, width), at = (text: string) => rows.findIndex((row) => row.includes(text));
 		assert.equal(rows[3], "", "one blank row below the trail");
-		assert.match(rows[4], /^ [ ▌]Filter \[ name, goal or task\s+\]\s+[ ▌]View \[ Everything\s+▾ \]$/);
+		assert.match(rows[4], /^ Filter \[ name, goal or task\s+\]\s+[ ▌]View \[ Everything\s+▾ \]$/);
 		assert.equal(rows[5], "");
-		assert.match(rows[6], /^  Plans  2 ─+$/); assert.equal(visibleWidth(rows[6]), width - 2, "the rule runs to the list's edge");
-		assert.match(rows[at("Works without a plan")], /^  Works without a plan  2 ─+$/); assert.equal(rows[at("Works without a plan") - 1], "", "a blank row between sections");
-		assert.ok(!rows.some((row) => /^  Finished  \d/.test(row)), "an empty section is left out");
+		assert.match(rows[6], /^ Plans  2 ─+$/); assert.equal(visibleWidth(rows[6]), width - 2, "the rule runs to the list's edge");
+		assert.match(rows[at("Works without a plan")], /^ Works without a plan  2 ─+$/); assert.equal(rows[at("Works without a plan") - 1], "", "a blank row between sections");
+		assert.ok(!rows.some((row) => /^ Finished  \d/.test(row)), "an empty section is left out");
 		// Labels and headings start where the logo, trail and title do; row focus marks share that column.
-		for (const [row, text] of [[2, "Home"], [4, "Filter"], [6, "Plans"], [at("Works without a plan"), "Works"]] as const) assert.equal(rows[row].indexOf(text), 2, text);
-		assert.equal(rows[0].indexOf("█"), 2); assert.equal(rows.find((row) => row.includes("▌"))!.indexOf("▌"), 2);
+		for (const [row, text] of [[2, "Home"], [4, "Filter"], [6, "Plans"], [at("Works without a plan"), "Works"]] as const) assert.equal(rows[row].indexOf(text), 1, text);
+		assert.equal(rows[0].indexOf("█"), 1); assert.equal(rows.find((row) => row.includes("▌"))!.indexOf("▌"), 1);
 		assert.match(rows[at("Finished work")], /├ Finished work/); assert.match(rows[at("Sketch beta")], /├ Sketch beta/); assert.match(rows[at("Sketch alpha")], /└ Sketch alpha/);
 		assert.match(rows[at("Shimmer plugin")], /▾ Shimmer plugin\s+Plan\s+all 2 accepted\s+1 Work open\s+just now$/); assert.doesNotMatch(rows[at("Shimmer plugin")], /[█░]/, "100% has no bar");
 		assert.match(rows[at("Unused plan")], /Unused plan\s+Plan\s+no tasks yet\s+No Work yet/);
@@ -75,7 +75,7 @@ for (const [width, height] of SIZES) {
 		h.key("v"); for (const step of [1, 2, 1]) { for (let i = 0; i < step; i++) h.key(KEY.down); h.key(KEY.enter); } h.key(KEY.esc);
 		assert.match(toolbar(), /View \[ Plans · Learning\s+▾ \]$/);
 		h.key("v"); h.key(KEY.enter); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.esc);
-		assert.match(toolbar(), /View \[ Nothing\s+▾ \]$/); assert.ok(plain(h, width).some((row) => row === "     Nothing to show: View ▾ chooses what shows."));
+		assert.match(toolbar(), /View \[ Nothing\s+▾ \]$/); assert.ok(plain(h, width).some((row) => row === "    Nothing to show: View ▾ chooses what shows."));
 		h.key("v"); for (let i = 0; i < 5; i++) { h.key(KEY.enter); h.key(KEY.down); } h.key(KEY.esc);
 		assert.match(toolbar(), /View \[ Everything\s+▾ \]$/);
 		e.search("sketch"); assert.match(toolbar(), /Filter \[ sketch\s+\] {2}3 shown/);
@@ -85,7 +85,7 @@ for (const [width, height] of SIZES) {
 		assert.equal(colourAt(rowOf(h, width, "Shimmer plugin"), "Shimmer plugin"), theme.getFgAnsi("muted"), "a parent kept for its Works is dimmed");
 		e.search("Second"); assert.match(plain(h, width).find((row) => row.includes("Shimmer plugin"))!, /all 2 accepted\s+task Second/);
 		e.search("flow"); assert.match(plain(h, width).find((row) => row.includes("Shimmer plugin"))!, /goal Do the flow\./);
-		e.search("zzz"); assert.ok(plain(h, width).some((row) => row === "     Nothing matches “zzz”."));
+		e.search("zzz"); assert.ok(plain(h, width).some((row) => row === "    Nothing matches “zzz”."));
 		assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 	});
 
@@ -95,9 +95,9 @@ for (const [width, height] of SIZES) {
 			const rows = plain(h, width), bar = rows.findIndex((row) => /New plan\s+Start work/.test(row));
 			assert.equal(rows[bar - 1], "", "a blank row above the page bar"); assert.equal(rows[bar - 3], "", "a blank row below the list"); return rows[bar - 2];
 		};
-		h.key(KEY.down); assert.match(details(), /^  Shimmer plugin  Goal: Do the flow\.  Tasks: 2 of 2 accepted  Made \S/);
-		h.key(KEY.right); assert.match(details(), /^  Finished work  Goal: Do the flow\.  Plan: Shimmer plugin  Tasks: First/);
-		h.key(KEY.left); h.key(KEY.down); assert.match(details(), /^  Study Work  .*Steps 2 of 2$/);
+		h.key(KEY.down); assert.match(details(), /^ Shimmer plugin  Goal: Do the flow\.  Tasks: 2 of 2 accepted  Made \S/);
+		h.key(KEY.right); assert.match(details(), /^ Finished work  Goal: Do the flow\.  Plan: Shimmer plugin  Tasks: First/);
+		h.key(KEY.left); h.key(KEY.down); assert.match(details(), /^ Study Work  .*Steps 2 of 2$/);
 		for (let i = 0; i < 3; i++) h.key(KEY.down);
 		assert.equal(details(), "", "the page bar has no details");
 		assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -106,20 +106,20 @@ for (const [width, height] of SIZES) {
 	test(`every section heading stays in view while a long section scrolls on its own (${width}×${height})`, async (t) => {
 		const { h } = await home(t, height);
 		await h.edit(async (s) => { for (let i = 0; i < 30; i++) await s.createWork({ title: `Extra ${i}` }); });
-		const rows = () => plain(h, width), heading = (name: string) => rows().find((row) => row.startsWith(`  ${name}  `)) ?? "";
+		const rows = () => plain(h, width), heading = (name: string) => rows().find((row) => row.startsWith(` ${name}  `)) ?? "";
 		// The row under the last section, just above the details.
 		const under = () => { const all = rows(); return all[all.findIndex((row) => /New plan\s+Start work/.test(row)) - 3]; };
 		const focused = () => rows().find((row) => row.includes("▌")) ?? "";
-		assert.match(heading("Plans"), /^  Plans  2 ─+/); assert.match(heading("Works without a plan"), /^  Works without a plan  32 ─+$/);
+		assert.match(heading("Plans"), /^ Plans  2 ─+/); assert.match(heading("Works without a plan"), /^ Works without a plan  32 ─+$/);
 		assert.match(under(), /↓ more$/); assert.doesNotMatch(rows().join("\n"), /Extra 0\b/, "the long section shows only its share");
 		// Arrows walk every row, even ones out of view; the section shows the row they reach and both headings stay.
 		for (let i = 0; i < 40; i++) h.key(KEY.down);
 		h.key(KEY.up); assert.match(focused(), /Standalone 界/);
-		assert.match(heading("Plans"), /^  Plans  2 /); assert.match(heading("Works without a plan"), /↑ more$/); assert.doesNotMatch(under(), /↓ more/);
+		assert.match(heading("Plans"), /^ Plans  2 /); assert.match(heading("Works without a plan"), /↑ more$/); assert.doesNotMatch(under(), /↓ more/);
 		// The wheel scrolls the section under the pointer, and focus keeps to a row still showing.
 		const y = h.draw(width).map((line) => stripTerminalSequences(line)).findIndex((line) => line.includes("Extra 3 "));
 		h.mouse({ type: "wheel", x: 10, y, wheelDelta: -6 });
-		assert.match(under(), /↓ more$/); assert.match(heading("Plans"), /^  Plans  2 /);
+		assert.match(under(), /↓ more$/); assert.match(heading("Plans"), /^ Plans  2 /);
 		assert.doesNotMatch(focused(), /Standalone/); assert.match(focused(), /Extra \d+|Study Work/);
 		assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 	});
@@ -127,7 +127,7 @@ for (const [width, height] of SIZES) {
 
 test("reaching Filter by arrows or Tab puts the cursor in it, as f does", async (t) => {
 	const { h } = await home(t, 40), before = h.snapshot(), toolbar = () => plain(h, 120)[4];
-	h.key(KEY.up); assert.match(toolbar(), /^  Filter \[/); assert.doesNotMatch(toolbar(), /▌/, "the field's own focus shows; no ▌ beside it");
+	h.key(KEY.up); assert.match(toolbar(), /^ Filter \[/); assert.doesNotMatch(toolbar(), /▌/, "the field's own focus shows; no ▌ beside it");
 	h.key("s"); h.key("k"); assert.match(toolbar(), /Filter \[ sk\s+\] {2}3 shown/, "letters are typed, not Start work or Keys");
 	// Esc clears and keeps the cursor; Esc in an empty filter returns to the list.
 	h.key(KEY.esc); assert.match(toolbar(), /Filter \[ name, goal or task/); h.key("x"); assert.match(toolbar(), /Filter \[ x\s+\]/);
@@ -141,7 +141,7 @@ test("reaching Filter by arrows or Tab puts the cursor in it, as f does", async 
 test("Home's tree keys and Enter open the chosen item without sending anything", async (t) => {
 	const { h } = await home(t, 40), before = h.snapshot(), file = h.session.sessionFile;
 	h.key(KEY.down); h.key(KEY.right); h.key(KEY.down); h.key(KEY.enter); await h.turn();
-	assert.match(plain(h, 120)[2], /^  Work/); assert.match(h.text(120), /Sketch beta/);
+	assert.match(plain(h, 120)[2], /^ Work/); assert.match(h.text(120), /Sketch beta/);
 	for (let i = 0; i < 4 && !plain(h, 120)[0].includes("[Home]"); i++) h.key(KEY.esc);
 	assert.match(h.text(120), /▌├ Sketch beta/, "Back returns to the row that opened it");
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), before); assert.equal(h.session.sessionFile, file); assert.deepEqual(h.errors, []);

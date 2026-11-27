@@ -6,17 +6,15 @@ import { savePlan } from "./fixtures/records.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 const finished = { type: "text", text: "Saved the continuation." };
-/** The six ruled Activity rows in the centre lane; the retry request's own chat message says "Try again" too. */
-const activity = (h: { text(): string }) => {
-	const rows = h.text().split("\n").map((line) => line.split("┆")[1] ?? line), top = rows.findIndex((row) => row.includes("╌╌ Activity"));
-	return top < 0 ? "" : rows.slice(top, top + 6).join("\n");
-};
+/** Read controls in the centre, not the retry request's own “Try again” message in Plan chat. */
+const centre = (h: { text(): string }) => h.text().split("\n").map((line) => line.split("┆")[1] ?? line).join("\n");
+const recovery = /Details\s+Try again/;
 
 test("a failed task keeps its draft, hides the error behind Details and Try again sends one fresh continuation", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	await savePlan(h, (plan) => writeTask(plan, "1", { brief: "" }));
 	await h.say("Write the missing brief", [call("missing-read", "read", { path: "missing-source.txt" })]);
-	assert.match(h.text(), /Interrupted|failed/); assert.match(activity(h), /Try again/);
+	assert.match(h.text(), /Interrupted|failed/); assert.match(centre(h), recovery); assert.doesNotMatch(centre(h), /╌╌ Activity/);
 	assert.doesNotMatch(h.text(), /ENOENT/); const saved = structuredClone(h.plan().tasks[0]), requests = h.state.contracts.length;
 	h.key("d"); assert.match(h.text(), /ENOENT|No such file/); h.key(KEY.esc);
 	assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.plan().tasks[0], saved);
@@ -25,30 +23,30 @@ test("a failed task keeps its draft, hides the error behind Details and Try agai
 	assert.equal(h.result("recovered-brief").isError, false); assert.match(h.state.contracts[requests], /Continue drafting task 1 from its current saved text, brief and answers/);
 	assert.equal(h.session.messages.filter((message) => message.role === "toolResult" && message.toolCallId === "missing-read").length, 1);
 	assert.equal(h.plan().tasks[0].text, saved.text); assert.deepEqual(h.plan().tasks[0].questions, saved.questions);
-	assert.match(h.text(), /Ready to accept/); assert.doesNotMatch(activity(h), /Try again|failed/, "a successful retry clears the failure"); assert.equal(h.plan().tasks[0].approved, undefined);
+	assert.match(h.text(), /Ready to accept/); assert.doesNotMatch(centre(h), recovery, "a successful retry clears the failure"); assert.equal(h.plan().tasks[0].approved, undefined);
 	assert.deepEqual(h.errors, []);
 });
 
-test("a saved version accepted after a failed update stays Accepted across a cold restart; Activity keeps the failure and only t retries", async (t) => {
+test("a saved version accepted after a failed update stays Accepted across a cold restart; recovery stays available without reopening Activity", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	await h.say("Tighten the brief", [call("failed-read", "read", { path: "missing-source.txt" })]);
-	assert.match(h.text(), /! Interrupted/); assert.match(activity(h), /Try again/);
+	assert.match(h.text(), /! Interrupted/); assert.match(centre(h), recovery);
 	h.key("a"); await h.turn(); assert.equal(approved(h.plan().tasks[0]), true, "the saved brief was still usable");
-	assert.match(h.text(), /✓ Accepted/); assert.match(activity(h), /failed[\s\S]*Try again/, "accepting doesn't hide what happened");
+	assert.match(h.text(), /✓ Accepted/); assert.match(centre(h), recovery, "accepting doesn't dismiss the failure");
 	const saved = structuredClone(h.plan()), requests = h.state.contracts.length; await h.close();
 	const x = await harness(t, { reopen: { cwd: h.cwd, planId: h.planId } }); await x.pick("Flow"); await x.pick("1  First");
 	const rail = () => x.text().split("\n").map((line) => line.split("┆")[0]).join("\n");
 	assert.match(rail(), /1 First\s*\n\s*Accepted/, "the list says Accepted"); assert.match(x.text(), /First [─━]+ ✓ Accepted/, "and so does the title");
-	assert.match(activity(x), /failed[\s\S]*Try again/, "the failure survives the restart");
+	assert.doesNotMatch(centre(x), /╌╌ Activity|Task draft saved/); assert.match(centre(x), recovery, "the failure survives the restart");
 	x.key("d"); assert.match(x.text(), /ENOENT|No such file/); x.key(KEY.esc);
-	x.click("╌╌ Activity"); assert.match(x.text(), /ENOENT|No such file/, "a click anywhere on the panel inspects it"); x.key(KEY.esc);
-	assert.match(activity(x), /Try again/); assert.equal(x.state.contracts.length, 0, "inspecting sends nothing"); assert.deepEqual(x.plan(), saved);
+	x.click("Details"); assert.match(x.text(), /ENOENT|No such file/, "the Details button opens the saved failure"); x.key(KEY.esc);
+	assert.match(centre(x), recovery); assert.equal(x.state.contracts.length, 0, "inspecting sends nothing"); assert.deepEqual(x.plan(), saved);
 	x.state.script = [[call("retried-brief", "pair_plan_write", { kind: "task", id: "1", brief: "## Delivery\n\nCheck the saved outcome." })], [finished]];
 	x.key("t"); await x.turn(); if (x.text().includes("Which Pi session")) await x.pick("Keep current session");
 	await until(() => !!x.result("retried-brief") && !x.session.isStreaming, "one fresh continuation"); await x.turn();
 	assert.equal(new Set(x.state.contracts.map((text) => text.match(/^Pair request \d+/)?.[0])).size, 1, "one request; its tool follow-ups belong to it");
 	assert.match(x.state.contracts[0], /Continue drafting task 1 from its current saved text, brief and answers/);
-	assert.equal(x.result("retried-brief").isError, false); assert.doesNotMatch(activity(x), /Try again|failed/);
+	assert.equal(x.result("retried-brief").isError, false); assert.doesNotMatch(centre(x), recovery);
 	assert.equal(new Set(h.state.contracts.slice(0, requests).map((text) => text.match(/^Pair request \d+/)?.[0])).size, 1, "Accept sent nothing");
 	assert.deepEqual([...h.errors, ...x.errors], []);
 });
@@ -61,13 +59,14 @@ test("an unfinished outline retries from the saved goal and task IDs without rep
 	await h.session.prompt("Finish this outline");
 	if (h.text().includes("Which Pi session")) await h.pick("Keep current session");
 	await until(() => !!h.result("outline-read") && !h.session.isStreaming, "outline failure"); await h.turn();
-	assert.match(h.text(), /Interrupted|Outline didn't finish/); assert.match(h.text(), /drafts and recorded answers are kept/); assert.match(activity(h), /Try again/); assert.doesNotMatch(h.text(), /grant request authority|ENOENT/);
+	assert.match(h.text(), /Interrupted|Outline didn't finish/); assert.match(centre(h), recovery); assert.doesNotMatch(h.text(), /╌╌ Activity|grant request authority|ENOENT/);
+	h.key("d"); assert.match(h.text(), /Saved: task name and draft text/); h.key(KEY.esc);
 	const before = structuredClone(h.snapshot().plans[record.id]), requests = h.state.contracts.length;
 	h.state.script = [[call("outline-ready", "pair_plan_write", { kind: "ready" })], [finished]];
 	h.key("t"); await until(() => !!h.result("outline-ready") && !h.session.isStreaming, "fresh outline continuation"); await h.turn();
 	assert.equal(h.result("outline-ready").isError, false); assert.equal(h.snapshot().plans[record.id].initialOutline, "ready");
 	assert.match(h.state.contracts[requests], /Continue the unfinished Plan outline/); assert.match(h.state.contracts[requests], /Keep my original goal/);
-	assert.deepEqual(h.snapshot().plans[record.id].tasks, before.tasks); assert.doesNotMatch(activity(h), /Outline didn't finish|Try again/);
+	assert.deepEqual(h.snapshot().plans[record.id].tasks, before.tasks); assert.doesNotMatch(centre(h), recovery);
 	assert.deepEqual(h.errors, []);
 });
 

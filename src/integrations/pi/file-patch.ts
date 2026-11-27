@@ -1,6 +1,6 @@
 /** A read-only description of two recorded versions. Never used to apply a change. */
 import { generateUnifiedPatch } from "@earendil-works/pi-coding-agent";
-import { diffText, type DiffFile } from "../../../protocol/diff.ts";
+import type { DiffFile } from "../../../protocol/diff.ts";
 
 export function filePatch(file: Pick<DiffFile, "path" | "before" | "after">): string {
 	const before = file.before ?? "", after = file.after ?? "";
@@ -15,13 +15,4 @@ export function filePatch(file: Pick<DiffFile, "path" | "before" | "after">): st
 	return ["Large change: exact full-file replacement (not a minimal diff).", `--- ${file.path}`, `+++ ${file.path}`,
 		`@@ -${old.length ? 1 : 0},${old.length} +${next.length ? 1 : 0},${next.length} @@`,
 		...side(old, before, "-"), ...side(next, after, "+")].join("\n");
-}
-
-/** Chat keeps the per-call patch, not the whole input, output or current checkout. */
-export function chatPatch(path: string, before: string | null, after: string): string | undefined {
-	if ((before !== null && !diffText(before)) || !diffText(after)) return;
-	if (before === after) return "No content change.";
-	if (before === null && after === "") return "Created an empty file.";
-	const patch = filePatch({ path, before, after });
-	return diffText(patch) ? patch : undefined;
 }

@@ -2,6 +2,7 @@
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { basename } from "node:path";
 import { userMessage } from "../../core/messages.ts";
+import { MAX_TASK_TITLE, taskTitle } from "../../core/plans/plan.ts";
 import { Key, Markdown, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import { wrap, W, safeText, fitTo } from "../theme/paint.ts";
 import { Sheet, chips, choiceCards, filterText, diff, listRow } from "./sheet.ts";
@@ -92,7 +93,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 			const at = formRow(c, sheet, labels[i], m.field === i, lines, column); sheet.place(`field:${i}`, at.y, at.x, fw, lines.length); sheet.add([""]);
 		};
 		if (m.context) sheet.add([...wrap(p.fg("muted", safeText(m.context)), tw).map((line) => ` ${line}`), ""]);
-		field(0, "a short name"); field(1, m.purpose === "task" ? "what this task should do" : "what the plan is for");
+		field(0, m.purpose === "task" ? `up to ${MAX_TASK_TITLE} characters` : "a short name"); field(1, m.purpose === "task" ? "what this task should do" : "what the plan is for");
 		if (m.error) sheet.add(wrap(p.fg("warning", safeText(m.error)), tw));
 		sheet.fixed = dialogRow(c, modalOptions(m), m.field - 2, width - 2);
 	} else if (m.kind === "grade") {
@@ -138,6 +139,9 @@ export function choose(s: State, nav: Nav, i: number) {
 	if (i === 1) return nav.close();
 	const name = m.name.getExpandedText().trim(), goal = m.goal.getExpandedText().trim();
 	if (!name) { m.error = m.purpose === "task" ? "Give the task a name." : "Give the plan a name."; m.field = 0; return; }
+	if (m.purpose === "task") {
+		try { taskTitle(name); } catch (error) { m.error = userMessage(error); m.field = 0; return; }
+	}
 	if (!goal) { m.error = m.purpose === "task" ? "Describe what this task should do." : "Say what you want to work on: the model outlines tasks from it."; m.field = 1; return; }
 	const fail = (error: unknown) => { m.error = userMessage(error); };
 	m.pending = true; m.error = "";

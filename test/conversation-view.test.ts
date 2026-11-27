@@ -106,34 +106,23 @@ test("static message paint/copy is reused across activity frames, with material/
 	paints = 0; render(); assert.ok(paints > 0, "leaving a conversation prunes its old cache");
 });
 
-test("file changes toggle inline with native syntax colours and never navigate to Chat", (t) => {
+test("file notes keep a cursor cell before the status and have no disclosure or inline contents", (t) => {
 	t.after(() => initTheme("dark"));
-	for (const appearance of ["dark", "light"]) for (const batched of [false, true]) {
-		initTheme(appearance); const { c, render, visits } = fixture();
-		if (batched) {
-			const edit = c.shell.conversation.items.find((item) => item.id === "edit")!;
-			edit.input = { file_path: "src/main.ts", edits: [{ oldText: edit.input!.oldText, newText: edit.input!.newText }] };
+	for (const appearance of ["dark", "light"]) {
+		initTheme(appearance); const { c, render } = fixture();
+		c.s.open.add("talk:edit"); c.s.open.add("talk:write"); // A bookmark made before disclosures were removed.
+		for (const width of [12, 35, 60, 127]) {
+			const sheet = render(width);
+			for (const [id, icon, verb] of [["edit", "✓", "Edit"], ["write", "✗", "Write"]]) {
+				const rect = sheet.rects.find((r) => r.id === `talk:${id}`)!;
+				assert.equal(rect.h, 1); assert.equal(rect.act, undefined); assert.equal(rect.expand, undefined);
+				const line = stripTerminalSequences(sheet.lines[rect.y]);
+				assert.ok(line.startsWith(` ${icon} ${verb} `), line); assert.doesNotMatch(line, /[▸▾]/);
+				assert.equal(sheet.copy.get(rect.y), `  ${line.slice(3)}`, "copyable text stays under the painted filename");
+			}
+			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
+			assert.doesNotMatch(plain(sheet.lines), /const value|answer = 42|Write refused|Successfully replaced/);
 		}
-		for (const id of ["edit", "write"]) {
-			const rect = render().rects.find((rect) => rect.id === `talk:${id}`)!;
-			assert.equal(rect.act, rect.expand); rect.act!();
-			const sheet = render(), expanded = plain(sheet.lines), ansi = sheet.lines.join("\n");
-			assert.match(expanded, id === "edit" ? /- const value = 1;[\s\S]*\+ const value = 2;/ : /export const answer = 42;[\s\S]*Write refused/);
-			assert.ok(ansi.includes(theme.fg("syntaxKeyword", "const")), "use Pi's keyword palette");
-			assert.ok(ansi.includes(theme.fg("syntaxNumber", id === "edit" ? "2" : "42")), "use Pi's number palette");
-			if (id === "edit") for (const [tone, marker] of [["error", "- "], ["success", "+ "]] as const) assert.ok(ansi.includes(c.p.fg(tone, marker)));
-			c.p = painter(theme, false); const inactive = render();
-			assert.deepEqual(inactive.copy, sheet.copy); assert.ok(!inactive.lines.join("\n").includes(theme.fg("syntaxKeyword", "const")), "inactive code stays dim");
-			c.p = painter(theme, true);
-			for (const width of [12, 35, 60, 127]) assert.ok(render(width).lines.every((line) => visibleWidth(line) <= width));
-			const item = c.shell.conversation.items.find((item) => item.id === id)!, input = item.input;
-			item.input = { ...input, path: "unknown.extension" };
-			assert.equal(plain(render().lines), expanded); assert.ok(!render().lines.join("\n").includes(theme.fg("syntaxKeyword", "const")), "unknown languages stay plain");
-			item.input = input;
-			render().rects.find((rect) => rect.id === `talk:${id}`)!.expand!();
-			assert.equal(render().rects.find((rect) => rect.id === `talk:${id}`)!.h, 1);
-		}
-		assert.deepEqual(visits, []);
 	}
 });
 
@@ -145,7 +134,8 @@ test("copy rows remove painted controls, preserve literal pipes/indentation and 
 		const sheet = render(width), text = [...sheet.copy.values()].join("\n");
 		assert.match(text, /Literal \| and │ and ▐ stay\./);
 		assert.match(text, /^  const flags = a \| b;/m, "code indentation and real pipes remain");
-		assert.match(text, /- const value = 1;/); assert.match(text, /\+ const value = 2;/);
+		assert.match(text, /Edit \/Users\/example/); assert.match(text, /Write src\/new\.ts/);
+		assert.doesNotMatch(text, /[✓✗]|const value|answer = 42|Write refused/);
 		assert.doesNotMatch(text, /▸|▾|\x1b/);
 		assert.ok(![...sheet.copy.values()].some((line) => line.startsWith("▐")), "no painted card rail");
 		const outer = new Sheet(); outer.add(["UI heading", ""]); outer.lines.push(...sheet.lines); outer.take(sheet, 0, 2, width);

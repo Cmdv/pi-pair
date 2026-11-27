@@ -40,7 +40,7 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	else { await h.edit((s) => s.updateWork({ workId: id, revision: h.record().revision }, { profile, intent: "Distinguish assignment and mutation" })); h.click("1  First"); }
 	if (options.outline || options.linked === false) {
 		await h.edit(async (s) => {
-			await s.draftRoute(id, { basis: "Use a Work-local task for the same learning flow", goals: ["Distinguish assignment and mutation"], targets: [], tasks: [{ taskId: "1", name: "Explore bindings", text: "Explain and apply the binding distinction.", focus: "learn", targets: [] }] });
+			await s.draftRoute(id, { basis: "Use a Work-local task for the same learning flow", goals: ["Distinguish assignment and mutation"], targets: [], tasks: [{ taskId: "1", name: "Bindings", text: "Explain and apply the binding distinction.", focus: "learn", targets: [] }] });
 			await s.settleRoute({ workId: id, revision: s.inspect()!.works[id].revision }, { status: "accepted", focus: { "1": "learn" } });
 			await s.selectTask({ workId: id, revision: s.inspect()!.works[id].revision }, undefined, "1");
 		});

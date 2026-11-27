@@ -35,7 +35,8 @@ test("Brief and Research share a read-only reader while task text stays inline",
 	h.resize(48); h.draw(); const pairFooter = footerAt(h); h.key("v"); h.key(KEY.right);
 	const top = rows(h).findIndex((line) => line.includes("╭") && line.includes("Task 1"));
 	const bottom = rows(h).findIndex((line, i) => i > top && line.includes("╰"));
-	assert.equal(top, 5); assert.equal(bottom, pairFooter - 1, "the modal fills only the space between Pair's header and footer");
+	assert.equal(top, 5); assert.equal(bottom, pairFooter - 2, "the reader stops above the page bar's spacer");
+	assert.equal(rows(h)[pairFooter - 1].trim(), "");
 	const title = rows(h)[top], close = rows(h)[bottom - 2], firstBody = withoutBars(rows(h)[top + 2]); assert.match(close, /Close/);
 	h.mouse({ type: "wheel", x: 65, y: top + 3, wheelDelta: 1000 });
 	assert.match(h.text(), /Last research paragraph/); assert.equal(rows(h)[top], title); assert.equal(rows(h)[bottom - 2], close);
@@ -68,9 +69,9 @@ test("Plan and task meters count valid acceptances, never delivery completion", 
 	for (const id of ["3", "4"]) plan = writeTask(plan, id, { text: `Draft ${id}.`, brief: `Brief ${id}.` });
 	plan = await savePlan(h, () => plan);
 	assert.match(h.text(), /1 of 4 tasks accepted/); assert.doesNotMatch(h.text(), /canonical tasks|ready to work|\d+ completed|\d+ drafted/);
-	h.click("1  First"); assert.match(rows(h)[2], /^  Plan → Task\s*$/); assert.match(rows(h)[4], /Flow  Plan/); assert.doesNotMatch(h.text(), /›/);
+	h.click("1  First"); assert.match(rows(h)[2], /^ Plan → Task\s*$/); assert.match(rows(h)[4], /Flow  Plan/); assert.doesNotMatch(h.text(), /›/);
 	assert.equal((h.text().match(/1 of 4 tasks accepted/g) ?? []).length, 1, "acceptance totals appear once in the item title");
-	assert.match(h.text(), /✓ Accepted/); assert.match(h.text(), /╌╌ Activity ╌+[\s\S]*✓ Task draft saved/, "done in Activity describes the draft, not delivery");
+	assert.match(h.text(), /✓ Accepted/); assert.doesNotMatch(h.text(), /╌╌ Activity|Task draft saved/, "the saved status doesn't hold an idle panel open");
 	plan = await savePlan(h, (current) => approveTask(current, "2"));
 	assert.match(h.text(), /2 of 4 tasks accepted/);
 	plan = await savePlan(h, (current) => writeTask(current, "2", { text: "Changed since approval." }));

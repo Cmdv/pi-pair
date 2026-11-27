@@ -253,7 +253,7 @@ test("profile options show the current Work, preserve the native draft and never
 	h.key(KEY.esc); await h.say("An explicit conceptual request"); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });
 
-test("review navigates files and recorded comparisons with one editor preview and a selected terminal fallback", async (t) => {
+test("Interval opens one frozen comparison per file, with one editor preview or a terminal fallback", async (t) => {
 	for (const failed of [false, true]) await t.test(failed ? "failed preview" : "editor preview", async (t) => {
 		const h = await harness(t, { editor: true }); h.write("b.ts", "const b = 1;\n");
 		await h.say("Replace both", [call("review-read", "read", { path: "a.txt" }), call("review-read-b", "read", { path: "b.ts" })],
@@ -270,47 +270,39 @@ test("review navigates files and recorded comparisons with one editor preview an
 		await h.changes(); const text = h.text();
 		// Returning to the conversation must relinquish panel focus, including after a mouse click.
 		h.mouse({ type: "click", button: "left", x: 30, y: 7 }); h.key(KEY.right);
-		assert.match(h.text(), /▌M a\.txt/, "Right returns from the conversation to a keyboard-selectable file, not the pager");
+		assert.match(h.text(), /▌Modified a\.txt/, "Right returns from the conversation to a keyboard-selectable file, not the pager");
 		const outlined = (width = 130) => {
 			assert.match(h.text(width), /Interval/); assert.doesNotMatch(h.text(width), /╭─ Review changes|Tab.*details|Tab.*handback/);
 		};
-		outlined(); assert.match(text, /Changed files[\s\S]*Work cards \(1\)/); assert.match(text, /╌╌ Activity/);
+		outlined(); assert.match(text, /Changed files[\s\S]*Work cards \(1\)/); assert.doesNotMatch(text, /╌╌ Activity/);
 		const palette = paletteFor(h.theme), rendered = h.draw();
-		assert.ok(rendered.some((line) => /▌M a\.txt/.test(stripTerminalSequences(line)) && line.includes(backgroundAnsi(palette.focus, h.theme.getColorMode()))), "the focused file row is filled behind the keyboard marker");
+		assert.ok(rendered.some((line) => /▌Modified a\.txt/.test(stripTerminalSequences(line)) && line.includes(backgroundAnsi(palette.focus, h.theme.getColorMode()))), "the focused file row is filled behind the keyboard marker");
 		assert.match(text, /A card alongside/, "Work cards shows the card's title, clipped to the side panel rather than its request title");
-		assert.match(text, /0\/3 diffs marked/); assert.match(text, /▌M a\.txt/);
-		assert.match(text, /Diff 1 of 2/); assert.match(text, /Source changed since/);
+		assert.match(text, /1\/1  <  >/); assert.doesNotMatch(text, /Note reviewed|View here|Diff 1 of 2|a\.txt[^\n]*✓/);
 		assert.doesNotMatch(text, /UNIQUE_REVIEW_AFTER|SECOND_MODEL_VERSION/);
 		const previews = () => h.state.views.filter(([method]) => method === "diff").map(([, value]) => value as any);
 		assert.equal(previews().length, 0, "selection never opens a diff");
-		h.key("n"); assert.match(h.text(), /1\/3 diffs marked/, "the selected comparison can be marked without opening its diff");
+		h.key("n"); assert.doesNotMatch(h.text(), /a\.txt[^\n]*✓/, "selection is not a view");
 		h.key(KEY.enter); await h.turn(); assert.equal(previews().length, 1); assert.equal(previews()[0].files.length, 1);
-		assert.equal(previews()[0].focus, undefined); assert.equal(previews()[0].files[0].after, "UNIQUE_REVIEW_AFTER\n");
-		if (failed) { assert.match(h.text(), /UNIQUE_REVIEW_AFTER/); assert.doesNotMatch(h.text(), /SECOND_MODEL_VERSION|const b/); outlined(); }
+		assert.equal(previews()[0].focus, undefined); assert.equal(previews()[0].files[0].before, "before\n"); assert.equal(previews()[0].files[0].after, "SECOND_MODEL_VERSION\n");
+		if (failed) { assert.match(h.text(), /SECOND_MODEL_VERSION/); assert.doesNotMatch(h.text(), /UNIQUE_REVIEW_AFTER|My intervening edit|const b/); outlined(); }
 		else { h.key("k"); assert.match(h.text(), /Esc/); h.key(KEY.esc); }
 		h.key(" "); h.key(KEY.enter); await h.turn();
 		assert.equal(previews().length, 1, "repeated Enter keeps the same editor preview or local reader open");
-		if (failed) assert.match(h.text(), /UNIQUE_REVIEW_AFTER/);
-		h.key(KEY.esc); await h.turn(); assert.match(h.text(), /1\/3 diffs marked/); assert.doesNotMatch(h.text(), /UNIQUE_REVIEW_AFTER/); assert.equal(h.state.views.at(-1)![0], "diff_close");
-		h.key("["); await h.turn(); assert.match(h.text(), /Diff 2 of 2/); assert.equal(previews().length, 1);
-		h.key(KEY.enter); await h.turn(); assert.equal(previews().at(-1).files[0].before, "My intervening edit\n");
-		h.key("n"); await h.turn(); assert.match(h.text(), /2\/3 diffs marked/); h.key("j"); await h.turn();
-		assert.match(h.text(), /▌M b\.ts/); assert.equal(previews().length, 2, "next-file navigation stays closed");
-		h.key("/"); h.key("a.txt"); h.key(KEY.enter); await h.turn(); assert.match(h.text(), /▌M a\.txt[^\n]*✓/);
-		h.key(KEY.esc); h.key(KEY.up); h.key("["); await h.turn();
-		assert.match(h.text(), /Diff 1 of 2/); h.key(KEY.enter); await h.turn(); h.key("n"); await h.turn(); h.key("u"); await h.turn();
-		assert.match(h.text(), /▌M b\.ts/); assert.match(h.text(), /2\/3 diffs marked/);
+		if (failed) assert.match(h.text(), /SECOND_MODEL_VERSION/);
+		h.key(KEY.esc); await h.turn(); assert.match(h.text(), /Modified a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /SECOND_MODEL_VERSION/); assert.equal(h.state.views.at(-1)![0], "diff_close");
+		h.key("j"); await h.turn(); assert.match(h.text(), /▌Modified b\.ts/); assert.equal(previews().length, 1, "next-file navigation stays closed");
+		h.key("/"); h.key("a.txt"); h.key(KEY.enter); await h.turn(); assert.match(h.text(), /▌Modified a\.txt[^\n]*✓/);
+		h.key("/"); h.key(KEY.esc); h.key("u"); await h.turn(); assert.match(h.text(), /▌Modified b\.ts/); assert.doesNotMatch(h.text(), /Modified a\.txt/);
 		for (const width of [38, 80, 130]) for (const rows of [12, 20, 48]) {
 			h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width)); if (width >= 80) assert.match(h.text(width), /b.ts/); else assert.match(h.text(width), /Interval/); outlined(width);
 		}
 		h.resize(48); h.draw(130);
 		// The side panel folds automatically at narrow widths; explicitly return to its file.
-		if (failed) h.key(KEY.esc);
-		h.click("M b.ts");
+		await h.changes(); h.key("u"); assert.match(h.text(), /Modified a\.txt/); h.click("Modified b.ts"); await h.turn();
 		if (!failed) {
-			h.key("u"); h.key(KEY.enter); await h.turn();
 			const prior = previews().at(-1); assert.equal(prior.files[0].path, "b.ts");
-			h.key(KEY.up); assert.match(h.text(), /▌M a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /Open:/, "the removed banner stays absent when selection leaves the open diff");
+			h.key(KEY.up); assert.match(h.text(), /▌Modified a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /Open:/, "the removed banner stays absent when selection leaves the open diff");
 			h.key(KEY.enter); await h.turn();
 			assert.equal(previews().at(-1).files[0].path, "a.txt", "one Enter switches to the newly selected diff");
 			const closeAt = h.state.views.findIndex(([method, args]) => method === "diff_close" && args.id === prior.id);
@@ -319,12 +311,12 @@ test("review navigates files and recorded comparisons with one editor preview an
 			h.key(KEY.esc); h.key(KEY.down); await h.turn();
 		}
 		if (failed) {
+			assert.match(h.text(), /const b = 2/); h.key(KEY.esc);
 			h.key(KEY.toggle); await h.turn(); assert.equal(h.shown(), false);
 			h.key(KEY.toggle); assert.doesNotMatch(h.text(), /Review changes/);
-			await h.changes(); assert.match(h.text(), /2\/3 diffs marked/, "exact comparison marks survive closing the navigator within this session");
+			await h.changes(); assert.match(h.text(), /Modified b\.ts[^\n]*✓/, "the exact viewed file stays marked in this session");
+			h.click("Modified b.ts"); await h.turn(); h.key(KEY.esc);
 		}
-		// A click opens the file (here, in Pair); Esc returns to its row.
-		if (failed) { h.draw(130); h.key(KEY.esc); h.click("M b.ts"); await h.turn(); h.key(KEY.esc); }
 		h.draw(130); h.key(KEY.down); h.key(KEY.enter); await h.turn();
 		assert.match(h.text(), /Work cards [─━]+[\s\S]*A card alongside the Changes list/, "Down reaches the interval's cards after its files");
 		h.key(KEY.esc); await h.turn();
@@ -354,7 +346,7 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	assert.notEqual(scrolled, paged); assert.equal(h.text(), scrolled, "repainting retains the selected comparison's scroll");
 	h.key("\x1b[F"); assert.match(h.text(), /AFTER 2499/);
 	assert.doesNotMatch(h.text(), /Notes and guidance on your code/, "an empty Cards section reserves no rows beside the local reader");
-	h.key("n"); assert.match(h.text(), /▌M a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /AFTER 2499/, "Mark reviewed closes without a second keypress");
+	h.key(KEY.esc); assert.match(h.text(), /▌Modified a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /AFTER 2499/, "Esc returns to the viewed file row");
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.some(([method]) => method === "diff_close"), false);
 	h.key("k"); assert.match(h.text(), /Here/);
 	h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /\bHere\b/); assert.match(h.text(), /▏Close/, "Close stays pinned while paging");
@@ -469,7 +461,7 @@ test("one Answer walks a task's questions: each pick is kept at once and stays e
 test("model and saved text cannot put terminal controls into pages, labels or question modals", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	const escape = "\x1b]52;c;Y2xpcGJvYXJk\x07", plan = h.plan();
-	await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { name: `Name${escape}`, text: `Paragraph${escape}`, questions: [...plan.tasks[0].questions, { q: `Question${escape}`, options: [`Choice${escape}`, "Other choice"] }] }), plan.revision);
+	await store.savePlan(h.cwd, h.planId, writeTask(plan, "1", { name: `Name\x1b]52;c;QQ\x07`, text: `Paragraph${escape}`, questions: [...plan.tasks[0].questions, { q: `Question${escape}`, options: [`Choice${escape}`, "Other choice"] }] }), plan.revision);
 	h.draw(); h.click("1  Name");
 	assert.ok(!h.draw().join("\n").includes("]52;"));
 	h.key("?"); assert.ok(!h.draw().join("\n").includes("]52;"));

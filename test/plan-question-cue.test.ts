@@ -47,7 +47,7 @@ test("saved questions follow the scrolling task text and answer in place without
 	assert.match(h.text(), /Where next\?/); assert.equal(h.plan().tasks[0].questions[1].answer, "A");
 	h.key(KEY.right); h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[2].answer === "Here", "second saved answer"); await h.turn();
 	assert.match(h.text(), /Submit answers/); assert.match(h.text(), /● 2 answers not submitted yet/);
-	assert.match(h.text(), /Chat \]/); assert.doesNotMatch(h.text(), /Plan chat/, "the folded chat stays folded");
+	assert.match(h.text(), /┆\]/); assert.doesNotMatch(h.text(), /Plan chat/, "the folded chat stays folded");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -57,14 +57,15 @@ test("long inline questions wrap and remain readable by scrolling at compact wid
 	await savePlan(h, (plan) => writeTask(plan, "1", { text: "Keep the task text readable.", questions: [{ q: question, options: ["Brief", "Full"] }] }));
 	h.click("1  First"); h.resize(16);
 	const lines = h.draw(38), text = visible(lines);
-	assert.match(text, /Keep the task text/); assert.match(text, /readable/); assert.match(text, /╌╌ Activity/, "a short terminal keeps Activity's rules");
+	assert.match(text, /Keep the task text/); assert.match(text, /readable/); assert.doesNotMatch(text, /╌╌ Activity/, "idle Activity takes no rows from the question");
 	for (let i = 0; i < 12 && !visible(h.draw(38)).includes("Questions"); i++) h.mouse({ type: "wheel", x: 20, y: 6, wheelDelta: 1 });
 	assert.match(visible(h.draw(38)), /Questions[─ ]+1 of 2 answered/);
 	h.key("?");
 	for (let i = 0; i < 12 && !visible(h.draw(38)).includes("How should"); i++) h.mouse({ type: "wheel", x: 20, y: 6, wheelDelta: -1 });
 	assert.match(visible(h.draw(38)), /How should/, "scrolling reveals the beginning of a wrapped question above its selected list row");
 	h.resize(40); h.key("?");
-	const detail = h.text().split("\n").map((line) => line.split("│")[1]?.split("┆")[0]?.trim()).filter(Boolean).join(" ");
+	// Read the wrapped question between the index and the centre lane's scrollbar, not the scrollbar glyphs.
+	const detail = h.draw(130).map(stripTerminalSequences).map((line) => line.split("┆")[1]?.split(/[│┃]/)[1]?.trim()).filter(Boolean).join(" ");
 	assert.ok(detail.includes(question), "the full question is readable in the centre");
 	h.key(KEY.esc); assert.equal(h.plan().tasks[0].questions[1].answer, undefined);
 });

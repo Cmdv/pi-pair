@@ -51,7 +51,7 @@ test("acceptance waits while a request runs; the handback points to its Interval
 	assert.match(textOf(h.result("ready")), /^Commit message:\n/);
 	assert.doesNotMatch(h.text(), /Task implementation|Awaiting your acceptance|Check progress/);
 	const side = h.draw().map((line) => stripTerminalSequences(line).split("┆").at(-1)).join("\n");
-	assert.match(side, /Changed files\s*\n M a\.txt\s+\+1 −1/, "file rows keep their status and recorded line delta");
+	assert.match(side, /1\/1  <  >[\s\S]*Changed files\s*\n Modified a\.txt\s+\+1 −1/, "file rows keep their status and recorded line delta");
 	assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "passive presentation opens no editor preview");
 	assert.ok(!h.record().completedTasks?.includes("1")); assert.equal(h.record().status, "open"); assert.deepEqual(h.errors, []);
 });
@@ -90,27 +90,27 @@ for (const driver of ["model", "user"] as const) for (const kind of ["goal", "ta
 		const requests = h.state.contracts.length, diffs = () => h.state.views.filter(([method]) => method === "diff");
 		// The latest interval shows first: its files, then the cards it made.
 		let { side, centre } = lanes(h);
-		assert.match(side, /Interval [─━]+\]\n 2\/2  <  >/); assert.match(side, /Changed files\n M a\.txt\s+\+1 −1[\s\S]*Work cards \(1\)\n Latest note/);
+		assert.match(side, /Interval [─━]+\]\n 2\/2  <  >/); assert.match(side, /Changed files\n Modified a\.txt\s+\+1 −1[\s\S]*Work cards \(1\)\n Latest note/);
 		assert.doesNotMatch(side, /Older note|Newer note/, "an interval lists only its own cards");
-		assert.match(centre, /╌╌ Activity ╌+\n ?◆ Changes ready for your review/);
+		assert.match(centre, /(?:Work chat|First) [─━]+ Ready for review/); assert.doesNotMatch(centre, /╌╌ Activity|Changes ready for your review/);
 		// < pages to the older interval, which lists both its cards, newest first.
 		await h.changes(); h.key("<"); await h.turn(); ({ side } = lanes(h));
 		assert.match(side, / 1\/2  <  >/); assert.match(side, /Work cards \(2\)\n Newer note[^\n]*\n Older note/); assert.doesNotMatch(side, /Latest note/);
-		assert.match(side, /▌M a\.txt/, "the keys land on the interval's first file"); assert.equal(diffs().length, 0, "moving to a file opens nothing");
+		assert.match(side, /▌Modified a\.txt/, "the keys land on the interval's first file"); assert.equal(diffs().length, 0, "moving to a file opens nothing");
 		// A click on the file opens the diff recorded for this interval; Esc returns to that file.
-		h.click("M a.txt"); await h.turn();
+		h.click("Modified a.txt"); await h.turn();
 		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "before\n"); assert.equal(args.files[0].after, "first\n"); }
 		else { ({ side } = lanes(h)); assert.match(side, /first/); assert.doesNotMatch(side, /second/, "the Pair view shows this interval's recorded diff"); }
 		h.key(KEY.esc); await h.turn(); ({ side } = lanes(h));
 		if (editor) assert.equal(h.state.views.at(-1)![0], "diff_close");
-		assert.match(side, / 1\/2  <  >/); assert.match(side, /▌M a\.txt/);
+		assert.match(side, / 1\/2  <  >/); assert.match(side, /▌Modified a\.txt[^\n]*✓/);
 		// Enter opens the same recorded diff from the keyboard.
 		h.key(KEY.enter); await h.turn();
 		if (editor) assert.equal(diffs().at(-1)![1].files[0].after, "first\n"); else assert.match(lanes(h).side, /first/);
-		h.key(KEY.esc); await h.turn(); assert.match(lanes(h).side, /▌M a\.txt/);
+		h.key(KEY.esc); await h.turn(); assert.match(lanes(h).side, /▌Modified a\.txt[^\n]*✓/);
 		// A click on a card's title opens that card, not the first or newest.
 		h.click("Older note"); await h.turn(); ({ side, centre } = lanes(h));
-		assert.match(stripTerminalSequences(h.draw()[2]), kind === "task" ? /Work → Task → Cards/ : /^  Work → Cards\s*$/);
+		assert.match(stripTerminalSequences(h.draw()[2]), kind === "task" ? /Work → Task → Cards/ : /^ Work → Cards\s*$/);
 		assert.match(centre, /Work cards [─━]+  <  >/); assert.match(centre, /1 Newer note[\s\S]*2 Older note/); assert.match(centre, /About the older note\./);
 		assert.match(side, /Work card 2 chat/); assert.match(h.text(), /Send to Work card 2 · Older note/);
 		// ↑ chooses the card above; its chat is its own.
@@ -125,10 +125,10 @@ for (const driver of ["model", "user"] as const) for (const kind of ["goal", "ta
 		h.key(KEY.esc); await h.turn(); ({ side, centre } = lanes(h));
 		assert.match(side, / 1\/2  <  >/); assert.match(side, /▌Older note/, "Back lands on the row that opened the reader, not the last card read");
 		assert.doesNotMatch(centre, /It asks for the newer line/, "a card's chat stays out of the Work chat");
-		// With the Interval folded, the Work cards footer opens the chosen interval's cards, and Back returns to the folded page.
-		const folded = () => { const view = h.draw().map(stripTerminalSequences).join("\n"); return /Interval \]/.test(view) && !/ \d\/2  <  >|No changed files/.test(view); };
-		h.key("]"); assert.ok(folded(), h.text()); assert.match(stripTerminalSequences(h.draw().at(-1)!), /Work cards/);
-		h.key("c"); await h.turn(); ({ side, centre } = lanes(h)); assert.match(centre, /About the newer note\./); assert.match(side, /Work card 1 chat/, "the reader's chat keeps its own fold");
+		// With the Interval folded, See cards opens the chosen interval's cards, and Back returns to the folded page.
+		const folded = () => { const view = h.draw().map(stripTerminalSequences).join("\n"); return /┆\]/.test(view) && !/Interval \]| \d\/2  <  >|No changed files/.test(view); };
+		h.key("]"); assert.ok(folded(), h.text()); assert.match(stripTerminalSequences(h.draw().at(-1)!), /See cards/);
+		h.key("s"); await h.turn(); ({ side, centre } = lanes(h)); assert.match(centre, /About the newer note\./); assert.match(side, /Work card 1 chat/, "the reader's chat keeps its own fold");
 		h.key(KEY.esc); await h.turn(); assert.ok(folded(), "Back returns to the folded page");
 		h.key("]"); ({ side } = lanes(h)); assert.match(side, / 1\/2  <  >/, "opening the Interval again keeps the chosen interval");
 		// Pointer paging, without wrapping.
@@ -147,27 +147,50 @@ for (const driver of ["model", "user"] as const) for (const kind of ["goal", "ta
 		await h.changes(); h.key("<"); await h.turn(); h.key(KEY.enter); await h.turn();
 		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "before\n"); assert.equal(args.files[0].after, "first\n"); assert.equal(args.files[0].changedSince, true); }
 		else { ({ side } = lanes(h)); assert.match(side, /first/); assert.doesNotMatch(side, /my later edits/); }
+		h.key(KEY.esc); h.key(">"); await h.turn(); h.key(KEY.enter); await h.turn();
+		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "before\n"); assert.equal(args.files[0].after, "second\n"); }
+		else { const diff = lanes(h).side; assert.match(diff, /before/); assert.match(diff, /second/); assert.doesNotMatch(diff, /first|my later edits/); }
 		assert.equal(h.read("a.txt"), "my later edits\n"); assert.equal(h.state.contracts.length, requests + 1, "reopening never starts a request");
 		assert.deepEqual(h.errors, []);
 	});
 }
 
+test("Back from a card restores the chat's reading position, and an older interval stays chosen when a new one arrives", async (t) => {
+	const h = await harness(t);
+	await h.say("Long history", [said(Array.from({ length: 60 }, (_, i) => `Line ${i}`).join("\n\n"))]);
+	await h.say("First change", [call("r1", "read", { path: "a.txt" })], [call("w1", "write", { path: "a.txt", content: "first\n" })], note("c1", "Older note"), handback("rep1", "First change."));
+	await h.say("Second change", [call("r2", "read", { path: "a.txt" })], [call("w2", "write", { path: "a.txt", content: "second\n" })], note("c2", "Latest note"), handback("rep2", "Second change."));
+	const row = () => lanes(h).centre.split("\n").findIndex((line) => line.includes("Handed back"));
+	await h.changes(); h.key("<"); await h.turn(); const latest = row();
+	h.mouse({ type: "wheel", x: 50, y: 14, wheelDelta: -12 }); const reading = row();
+	assert.notEqual(reading, latest, "the chat was scrolled back");
+	h.click("Older note"); await h.turn(); assert.match(lanes(h).side, /Work card 1 chat/);
+	h.key(KEY.right); h.key(KEY.esc); await h.turn();
+	assert.equal(row(), reading, "Back returns to the same place in the chat"); assert.match(lanes(h).side, / 1\/2  <  >[\s\S]*▌Older note/);
+	// A new interval arrives while the older one is chosen: the choice stays, with one more page to reach.
+	h.key(KEY.esc); const requests = h.state.contracts.length;
+	await h.say("Third change", [call("r3", "read", { path: "a.txt" })], [call("w3", "write", { path: "a.txt", content: "third\n" })], handback("rep3", "Third change."));
+	assert.match(lanes(h).side, / 1\/3  <  >[\s\S]*Older note/, "an explicit older choice survives the refresh");
+	assert.ok(h.state.contracts.length > requests); assert.deepEqual(h.errors, []);
+});
+
 test("an Interval keeps its review marks and an empty blocker's interval, and stays readable at every size", async (t) => {
 	const h = await harness(t, { editor: true });
 	await h.say("Make a change", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: "finished change\n" })], handback("ready", "Finished the change."));
 	const requests = h.state.contracts.length, side = () => lanes(h).side;
-	await h.changes(); assert.match(side(), /▌M a\.txt\s+\+1 −1/);
+	await h.changes(); assert.match(side(), /1\/1  <  >[\s\S]*▌Modified a\.txt\s+\+1 −1/);
+	assert.doesNotMatch(side(), /Note reviewed|View here|a\.txt[^\n]*✓/);
 	h.key(KEY.enter); await h.turn(); assert.equal(h.state.views.filter(([method]) => method === "diff").at(-1)![1].focus, undefined, "showing a diff keeps focus in Pair for r / Enter");
 	const previewEvents = () => h.state.views.filter(([method]) => method === "diff" || method === "diff_close").length, opened = previewEvents();
 	h.key(KEY.enter); await h.turn(); assert.equal(previewEvents(), opened, "Enter on the open diff neither closes nor reopens it");
-	h.key("n"); await h.turn(); assert.match(side(), /M a\.txt\s+\+1 −1 ✓/, "Note reviewed marks the shown comparison");
+	assert.match(side(), /Modified a\.txt\s+\+1 −1 ✓/, "displaying the diff marks it without another action"); h.key(KEY.esc);
 	assert.ok(!h.record().completedTasks?.includes("1"), "a review mark is not acceptance");
 	// A blocked handback with no changes still closes an interval of its own, and says it is empty.
 	await h.say("Continue but hit a blocker", [call("blocked", "pair_report", { status: "blocked", summary: "Need a decision", checks: "Waiting for a decision" })]);
 	// The keys were in the panel, so it stays on what you were reading until you page to the new interval.
 	assert.match(side(), / 1\/2  <  >/); h.key(">"); await h.turn();
 	assert.match(side(), / 2\/2  <  >[\s\S]*No file changes were recorded\s+for\s+this\s+handback\.[\s\S]*Work cards \(0\)\s*\n No cards here\./);
-	h.key("<"); await h.turn(); assert.match(side(), / 1\/2[\s\S]*M a\.txt\s+\+1 −1 ✓/, "earlier marks survive paging");
+	h.key("<"); await h.turn(); assert.match(side(), / 1\/2[\s\S]*Modified a\.txt\s+\+1 −1 ✓/, "earlier marks survive paging");
 	h.key("<"); assert.match(side(), / 1\/2/, "the oldest interval does not wrap");
 	for (const width of [38, 80, 130]) for (const rows of [12, 30]) {
 		h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
@@ -221,11 +244,12 @@ test("two Works complete independently; revised Plan definitions do not undo com
 	await h.say("Deliver task one", [call("local-ready", "pair_report", { status: "implemented", summary: "Ready", checks: "Fixture", commitMessage: "fix: local delivery" })]);
 	await h.pick("Complete task", true);
 	assert.deepEqual(h.record().completedTasks, ["1"]); assert.deepEqual(h.plan(), plan); assert.deepEqual(h.snapshot().works[sibling.id], other);
-	assert.match(h.draw().map((line) => stripTerminalSequences(line).split("┆")[0]).join("\n"), /First\s+Done/);
+	const taskList = () => h.draw().map((line) => stripTerminalSequences(line).split("┆")[0].trimEnd()).join("\n");
+	assert.match(taskList(), /▌✓ 1 First\n▌  Done/);
 	await h.edit((s) => s.editPlan({ planId: h.planId, revision: h.plan().revision }, { tasks: h.plan().tasks.map((task) => task.id === "1" ? { ...task, text: "Revised definition" } : task) }));
-	assert.deepEqual(h.record().completedTasks, ["1"]); assert.match(h.draw().map((line) => stripTerminalSequences(line).split("┆")[0]).join("\n"), /First\s+Done/);
+	assert.deepEqual(h.record().completedTasks, ["1"]); assert.match(taskList(), /▌✓ 1 First\n▌  Done/);
 	await h.command(`/pair:start --session ${JSON.stringify({ id: sibling.id })}`); h.key("w");
-	assert.doesNotMatch(h.draw().map((line) => stripTerminalSequences(line).split("┆")[0]).join("\n"), /Done/, "the sibling's own tasks stay open"); await h.pick("1  First"); assert.match(h.text(180), /Accept its outline and brief/);
+	assert.doesNotMatch(taskList(), /Done/, "the sibling's own tasks stay open"); await h.pick("1  First"); assert.match(h.text(180), /Accept its outline and brief/);
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId })}`); h.key("w"); await h.pick("1  First");
 	await h.edit((s) => s.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true)); const closed = structuredClone(h.plan());
 	assert.match(h.text(), /Continue task/); await h.pick("Continue task", true);
@@ -249,7 +273,7 @@ for (const kind of ["outlined", "linked"] as const) test(`${kind} Work offers pa
 		await h.say(`Deliver ${name}`, [call(`handback-${i}`, "pair_report", { status: "implemented", summary: `${name} is ready.`, checks: "Fixture check only", commitMessage: `feat: deliver ${name}` })]);
 		assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(footer(), /Complete task/);
 		await h.say("Please explain the change", [{ type: "text", text: "A follow-up does not accept the task." }]);
-		assert.match(footer(), /Complete task/); h.key("a"); await h.turn();
+		assert.match(footer(), /Complete task/); h.key("c"); await h.turn();
 		assert.equal(record().status, "open"); assert.deepEqual(record().completedTasks, Array.from({ length: i + 1 }, (_, index) => String(index + 1)));
 		assert.equal(/Finish Work/.test(footer()), i === 1);
 		if (i === 1) assert.match(h.draw().map((line) => stripTerminalSequences(line).split("┆")[1] ?? "").join(" ").replace(/\s+/g, " "), /Choose Finish Work/);

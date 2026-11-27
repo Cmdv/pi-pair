@@ -79,7 +79,8 @@ test("report, Work-local task completion and Work finish are three distinct acti
 	const h = await harness(t); await h.say("Finish implementation", [call("ready", "pair_report", report)]);
 	assert.equal(h.result("ready").isError, false); assert.equal(h.record().completedTasks, undefined); assert.equal(!!h.plan().closed, false); assert.equal(h.record().status, "open");
 	await h.say("What was the commit message?"); assert.match(h.text(), /Complete task/);
-	h.key("a"); await h.turn(); assert.deepEqual(h.record().completedTasks, ["1"]); assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false);
+	h.key("a"); await h.turn(); assert.equal(h.record().completedTasks, undefined);
+	h.key("c"); await h.turn(); assert.deepEqual(h.record().completedTasks, ["1"]); assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false);
 	assert.equal(h.state.contracts.length, 2); assert.deepEqual(h.errors, []);
 });
 

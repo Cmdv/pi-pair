@@ -170,6 +170,23 @@ The Steps list's legend is ✓ done, ◆ current, ○ later.
   panel, not a separate modal or a different renderer. Clicking an answer or
   pressing Enter submits it once. The choices then stay as a read-only result
   with feedback. Escape before answering leaves the step without an attempt.
+- **Lessons.** A step's teaching is saved as lessons, each with a title, optional
+  prose and its own cards. `pair_lesson teach` with a `title` or `body` adds a
+  lesson (prose alone is enough; the step's first lesson keeps the step's ID);
+  cards alone join the step's latest lesson. The step's question or code card
+  belongs to the lesson that taught it, and its result stays on the step. A step
+  taught before lessons were saved reads as one lesson of all its cards, in their
+  original order, the same every time; reopening rewrites nothing. The step page
+  still lists a step's cards together, in lesson order.
+- A message keeps the step, lesson and card it was sent from (by stable ID) through
+  the queue and delivery, wherever you browse meanwhile. The answer stays in that
+  card's (or lesson's, or step's) conversation; a card added in reply goes at the
+  end of that lesson and counts as new there until you read it. Revising a card
+  keeps its ID and place. If the lesson or card is no longer in the path, Pair
+  refuses the request rather than saving its reply or card anywhere else. New
+  teaching from a step's conversation goes to the current step only. Displaying a
+  card's detail marks only that card read, also in a Work you browse; it never
+  selects the Work or changes progress.
 - Finishing a step asks for the next step's cards at once: **Next step** on a
   reading step, choosing an answer on a question (one attempt; the result and
   feedback stay on the card), or a code check that passes and is revalidated.

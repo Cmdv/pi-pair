@@ -39,6 +39,17 @@ test("captured homes include Work/context identity and previews cannot borrow im
 	assert.equal(homeOf({ place: "task", subject: { id: "plan-B", title: "Canonical", kind: "plan", onPlan: true }, task: { id: "1", name: "Shared" }, preview: true }), TALK);
 });
 
+test("a learning message names its step and lesson by stable id, and its card when one is open; a queued one keeps them", () => {
+	const subject = { id: "work-A", title: "Bindings", kind: "work" as const, onPlan: false, learning: true };
+	const lesson = homeOf({ place: "learn", subject, contextId: "context-A", step: 2, stepId: "step-2", lesson: "lesson-2b" });
+	assert.deepEqual(lesson, { key: "learn", label: "Step 2", place: "learn", subject: "work-A", contextId: "context-A", step: 2, stepId: "step-2", lesson: "lesson-2b" });
+	const card = homeOf({ place: "learn", subject, contextId: "context-A", step: 2, stepId: "step-2", lesson: "lesson-2b", card: { id: "card-7", label: "Card 7 · Move" } });
+	assert.deepEqual([card.stepId, card.lesson, card.card], ["step-2", "lesson-2b", "card-7"], "a card's question also names the lesson a card added in reply may join");
+	assert.equal(homeOf({ place: "work", subject, contextId: "context-A", stepId: "step-2", lesson: "lesson-2b" }).lesson, undefined, "only Learning captures lessons");
+	const queue = new Queue(); queue.push({ home: card, label: "Later", run() {} });
+	assert.deepEqual(queue.next()!.home, card, "waiting never changes what a message was about");
+});
+
 test("queued actions keep their own home and run in order, including two messages with the same words", () => {
 	const queue = new Queue(), done: string[] = [], task = homeOf(at);
 	queue.push({ home: task, label: "same", run: () => done.push("task") });

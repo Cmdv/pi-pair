@@ -18,7 +18,7 @@ export function fixture(t: TestContext, options: StoreOptions = {}) {
 	return { root, store };
 }
 export function task(id = "1"): Task {
-	const value: Task = { id, name: "Retain an approval", text: "First paragraph.\n\nSecond paragraph.", questions: [{ id: "Q1", q: "Which source?", options: ["saved"], answer: "saved" }], research: "Use saved source.", brief: "Done when: stored. Start from: here. Checks: reload.", fresh: [1] };
+	const value: Task = { id, name: "Keep approval", text: "First paragraph.\n\nSecond paragraph.", questions: [{ id: "Q1", q: "Which source?", options: ["saved"], answer: "saved" }], research: "Use saved source.", brief: "Done when: stored. Start from: here. Checks: reload.", fresh: [1] };
 	return { ...value, approved: taskHash(value) };
 }
 export async function linked(store: WorkspaceStore) {

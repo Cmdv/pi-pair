@@ -1,17 +1,17 @@
 /** A draft addition batch and its exact shared impact. No consent is persisted or reusable. */
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { appendTasks, newPlan, questionInput, type AddedTask } from "./plan.ts";
+import { appendTasks, newPlan, questionInput, taskTitleInput, type AddedTask } from "./plan.ts";
 import { fingerprint, nextRevision, type Workspace } from "../storage/model.ts";
 
 export const appendSchema = Type.Object({ tasks: Type.Array(Type.Object({
-	name: Type.String({ minLength: 1 }), text: Type.Optional(Type.String()), brief: Type.Optional(Type.String()), research: Type.Optional(Type.String()),
+	name: taskTitleInput, text: Type.Optional(Type.String()), brief: Type.Optional(Type.String()), research: Type.Optional(Type.String()),
 	questions: Type.Optional(Type.Array(questionInput)),
 }, { additionalProperties: false }), { minItems: 1, maxItems: 20 }), before: Type.Optional(Type.String({ minLength: 1 })) }, { additionalProperties: false });
 export type AppendBatch = Readonly<{ planId: string; revision: number; tasks: readonly Readonly<AddedTask>[]; before?: string; digest: string; linked: readonly string[]; reopen: boolean }>;
 export const linkedWorkIds = (state: Workspace, planId: string) => Object.values(state.works).filter((work) => work.planId === planId).map((work) => work.id).sort();
 export function validateAdditions(input: unknown): AddedTask[] {
-	if (!Value.Check(appendSchema, input)) throw new Error("Add 1–20 drafts with names, optional text, brief, research and open questions only.");
+	if (!Value.Check(appendSchema, input)) throw new Error("Add 1–20 drafts with task titles of at most 14 characters, optional text, brief, research and open questions only.");
 	if (input.tasks.some((task) => !task.name.trim() || task.questions?.some((question) => !question.q.trim() || question.options?.some((option) => !option.trim())))) throw new Error("Each addition needs a nonblank name and nonblank questions and options.");
 	return structuredClone(input.tasks);
 }

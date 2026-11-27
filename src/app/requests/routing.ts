@@ -2,13 +2,16 @@
  * label above the prompt says, the queue of requests waiting for the model, and the places with a reply not yet seen. Pure. */
 export type Place = "home" | "plan" | "task" | "work" | "learn" | "tasks" | "talk" | "options";
 /** A message's home: where its reply shows. KEY is talk, plan, work, learn, route or task:<id>. */
-export type Home = { key: string; label: string; place: Place; subject?: string; contextId?: string; /** Exact captured card context; learning replies are displayed in the step's shared chat. */ card?: string; /** Runtime-only step thread identity; card still captures the exact code/context. */ step?: number };
+export type Home = { key: string; label: string; place: Place; subject?: string; contextId?: string; /** Exact captured card context; learning replies are displayed in the step's shared chat. */ card?: string; /** Runtime-only step thread identity; card still captures the exact code/context. */ step?: number;
+	/** The learning step this was sent from, by its stable id: its conversation unless a lesson or card is named. */ stepId?: string;
+	/** The lesson this was sent from, by its stable id: its conversation unless a card is named, and the lesson a card it adds joins. */ lesson?: string };
 /** Presentation identity is independent of the session's mutable execution owner. */
 export type Route = { kind: "plan"; planId: string; taskId?: string } | { kind: "work"; workId: string; contextId: string; panel: "conversation" | "learning" | "tasks" };
 export const TALK: Home = { key: "talk", label: "Pi", place: "talk" };
 
 /** Presentation identity: the page, its selected task and the item being browsed. */
-export type At = { place: Place; task?: { id: string; name: string }; subject?: { id?: string; title: string; kind: "plan" | "work"; onPlan: boolean; open?: boolean; learning?: boolean }; contextId?: string; preview?: boolean; setup?: boolean; step?: number; card?: { id: string; label: string } };
+export type At = { place: Place; task?: { id: string; name: string }; subject?: { id?: string; title: string; kind: "plan" | "work"; onPlan: boolean; open?: boolean; learning?: boolean }; contextId?: string; preview?: boolean; setup?: boolean; step?: number; card?: { id: string; label: string };
+	/** Stable ids of the open learning step and lesson, captured with what is sent from them. */ stepId?: string; lesson?: string };
 
 /** A task's page sends to the task; Work to the work (or the card open there); Learn to the lesson; the plan's page to the plan. Anywhere else
  * (Home, Options, Talk) it is Talk. */
@@ -22,7 +25,8 @@ export function homeOf(at: At): Home {
 	if (at.place === "tasks" && subject.kind === "work") return { key: "work", label: "Task-list changes", place: "tasks", ...owner };
 	if (at.place === "work" && subject.kind === "work" && at.setup) return { key: "route", label: "Learning setup", place: "work", ...owner };
 	if (at.place === "work" && subject.kind === "work") return { key: "work", label: at.card ? `Ask about ${at.card.label}` : `Work · ${topic}`, place: "work", ...owner, ...(at.card ? { card: at.card.id } : {}) };
-	if (at.place === "learn" && subject.kind === "work" && subject.learning) return { key: "learn", label: at.step ? `Step ${at.step}` : `Learning · ${topic}`, place: "learn", ...owner, ...(at.step ? { step: at.step } : {}), ...(at.card ? { card: at.card.id } : {}) };
+	if (at.place === "learn" && subject.kind === "work" && subject.learning) return { key: "learn", label: at.step ? `Step ${at.step}` : `Learning · ${topic}`, place: "learn", ...owner, ...(at.step ? { step: at.step } : {}),
+		...(at.stepId ? { stepId: at.stepId } : {}), ...(at.lesson ? { lesson: at.lesson } : {}), ...(at.card ? { card: at.card.id } : {}) };
 	if (at.place === "plan" && subject.onPlan && subject.kind === "plan") return { key: "plan", label: `Plan · ${subject.title}`, place: "plan", ...owner };
 	return TALK;
 }

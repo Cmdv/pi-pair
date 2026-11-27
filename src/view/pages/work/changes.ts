@@ -2,7 +2,7 @@
  * same chosen interval; the latest shows first and < > page through older ones. */
 import { fitTo, safeText, W, wrap, type Tone } from "../../theme/paint.ts";
 import { paletteFor } from "../../theme/palette.ts";
-import { bar, chips, hot, Sheet } from "../../components/sheet.ts";
+import { bar, Sheet } from "../../components/sheet.ts";
 import { clock, EARLIER, intervalPages, selectedPage } from "./cards.ts";
 import { diffCounts } from "../../components/review/text.ts";
 import { talkToggle } from "../../components/task-layout.ts";
@@ -26,21 +26,12 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 	else {
 		const count = ` ${at + 1}/${pages.length}`, older = at > 0, newer = at < pages.length - 1, x = W(count) + 2;
 		const arrow = (ok: boolean, text: string) => p.fg(ok ? focused ? "key" : "muted" : "dim", ok && focused ? p.bold(text) : text);
-		sheet.sticky.push(fitTo(`${p.fg("muted", count)}${pages.length > 1 ? `  ${arrow(older, "<")}  ${arrow(newer, ">")}` : ""}`, width));
+		sheet.sticky.push(fitTo(`${p.fg("muted", count)}  ${arrow(older, "<")}  ${arrow(newer, ">")}`, width));
 		if (older) sheet.stickyRects.push({ id: "change:older", x, y: 1, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.changes(pages[at - 1].id) });
 		if (newer) sheet.stickyRects.push({ id: "change:newer", x: x + 3, y: 1, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.changes(pages[at + 1].id) });
 		// While the running request is still adding to this interval, say so.
 		const run = c.shell.runs?.serving, batch = page.group?.batch;
 		if (run?.open && batch && !page.group?.report && (batch.slices.some(({ slice }) => slice === run.slice) || batch.request === run.id)) sheet.sticky.push(fitTo(` ${p.fg("dim", "Changes in progress.")}`, width));
-	}
-	if (m?.files.length) {
-		const controls = new Sheet();
-		chips({ ...c, w: width }, controls, ["Note reviewed", "View here"], (label) => {
-			if (!m.showing && s.sel.work?.startsWith("change:file:")) m.select(Number(s.sel.work.slice(12)));
-			if (label === "Note reviewed") m.mark(); else { m.local(); delete s.scroll["work:changes"]; }
-		}, { keys: { "Note reviewed": "n", "View here": "v" }, disabled: (m.active ?? m.file())?.unavailable ? ["View here"] : [], plain: true });
-		sheet.stickyRects.push(...controls.rects.map((rect) => ({ ...rect, y: rect.y + sheet.sticky.length })));
-		sheet.sticky.push(...controls.lines);
 	}
 	sheet.sticky.push("");
 	if (m?.reader) {
@@ -61,46 +52,42 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 		if (m) {
 			if (m.typing || m.query) sheet.add([fitTo(` / ${safeText(m.query)}${m.typing ? "▏" : ""}`, width)]);
 			if (m.notice && m.files.length) sheet.add(detail(m.notice));
-			if (m.unreviewed) sheet.add([p.fg("muted", " Unmarked only")]);
+			if (m.unreviewed) sheet.add([p.fg("muted", " Not viewed yet")]);
 			const indices = m.visible();
 			for (const index of indices) {
-				const item = m.files[index], marked = item.records.filter((file) => m.reviewed.has(file)).length;
-				const done = marked === item.records.length, missing = item.records.every((file) => !!file.unavailable);
+				const item = m.files[index], file = item.records[0];
 				const fileId = `change:file:${index}`, focus = isOn(c, fileId), select = () => {
 					s.sel.work = fileId;
 					m.select(index);
 					if (open) open.passive = false;
 				};
-				const file = index === m.selected ? m.file()! : item.records.at(-1)!, added = item.records[0]?.before === null;
-				const lead = `${bar(c, fileId)}${p.bold(p.fg(missing ? "warning" : added ? "success" : "warning", missing ? "!" : added ? "A" : "M"))} `;
-				const count = diffCounts(file), mark = done ? ` ${p.fg("success", "✓")}` : marked ? ` ${p.fg("muted", "◐")}` : "";
-				const suffix = missing ? p.fg("warning", " Unavailable") : m.missing.has(item.path) ? p.fg("warning", " Missing")
+				const added = file.before === null;
+				const lead = `${bar(c, fileId)}${p.bold(p.fg(added ? "success" : "warning", file.unavailable ? "Unavailable" : added ? "Added" : "Modified"))} `;
+				const count = diffCounts(file), mark = m.reviewed.has(file) ? ` ${p.fg("taskGreen", "✓")}` : "";
+				const suffix = file.unavailable ? "" : m.missing.has(item.path) ? p.fg("warning", " Missing")
 					: ` ${p.fg("success", `+${count.added}`)} ${p.fg("error", `−${count.removed}`)}`;
 				const room = Math.max(1, width - W(lead) - W(suffix) - W(mark));
 				// Enter or a click opens the diff recorded for this interval; moving the cursor only selects.
 				sheet.add([filled(`${lead}${fitTo(p.fg("text", safeText(item.path)), room)}${suffix}${mark}`, focus)], fileId, () => { select(); m.open(); });
 				rows++;
 				if (index !== m.selected) continue;
-				const records = item.records, at = records.indexOf(file);
 				// Quiet file rows by default; full paths, provenance and warnings remain reachable.
 				sheet.add([
 					...(W(safeText(item.path)) > room ? detail(file.path, "accent") : []),
-					...(records.length > 1 ? detail(`Diff ${at + 1} of ${records.length}`, "dim") : []),
 					...(file.why && isOn(c, fileId) ? detail(file.why, "muted", 2) : []),
 					...(file.unavailable ? detail(file.unavailable, "warning") : m.missing.has(file.path) ? detail("Current file missing. The recorded diff is still available.", "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
 					...(m.showing && m.active === file && m.mode === "loading" ? detail("Opening diff…", "dim") : []),
 				]);
 			}
-			if (!indices.length && m.files.length) sheet.add(detail("No matching files."));
+			// Keep a keyboard stop when the last result disappears, so the filter can be cleared here.
+			if (!indices.length && m.files.length) { sheet.add(detail("No matching files."), "change:empty"); rows++; }
 			// An empty interval says so; an old handback without snapshots says why its files cannot be shown.
 			if (!m.files.length) note(m.notice || "No changed files.");
-			const total = m.files.reduce((n, file) => n + file.records.length, 0);
-			if (total > m.files.length) sheet.add(detail(`${m.reviewed.size}/${total} diffs marked`, "dim"));
 		} else if (!page) note("No changed files.");
 		sheet.add([""]);
 	}
 	const cards = page?.cards;
-	sheet.add([subhead(c, `${hot(c, "Work cards", 5)}${p.bold(p.fg("text", cards ? ` (${cards.length})` : ""))}`, width)]);
+	sheet.add([subhead(c, `Work cards${p.bold(p.fg("text", cards ? ` (${cards.length})` : page ? "" : " (0)"))}`, width)]);
 	if (page && cards?.length) { sheet.place("cards:open", sheet.lines.length - 1, 0, width, 1, () => nav.cards(page.id)); sheet.rects.at(-1)!.mouseOnly = true; }
 	if (page && !cards) note("This interval was saved before intervals listed their cards.");
 	else if (!cards?.length) note("No cards here.");

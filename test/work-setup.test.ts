@@ -47,7 +47,7 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		assert.equal(memory.snapshot().enabled, learning === "checked", "consent remains a draft until Start work");
 		if (learning !== "off") h.state.script = [[call("setup-route", "pair_route", {
 			basis: "Use the saved conceptual goal; no prior knowledge assumed.", goals: [linked ? "Evaluate an argument" : "Compare deductive and inductive reasoning"],
-			tasks: [linked ? { id: "1", focus: "learn", writes: [] } : { id: "1", name: "Compare reasoning", text: "Compare deductive and inductive reasoning conceptually.", focus: "learn", writes: [] }],
+			tasks: [linked ? { id: "1", focus: "learn", writes: [] } : { id: "1", name: "Reasoning", text: "Compare deductive and inductive reasoning conceptually.", focus: "learn", writes: [] }],
 		})], [{ type: "text", text: "Review this conceptual route." }]];
 		const session = h.session; await pick(h, "Start work");
 		const [created] = Object.values(h.snapshot().works);
@@ -72,10 +72,10 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		}
 		const requests = learning === "off" ? 1 : 2;
 		assert.equal(h.state.contracts.length, requests); assert.equal(h.state.editorText, "Unrelated unsent native draft");
-		assert.match(h.state.contracts[0], linked ? learning === "off" ? /Start task 1: Retain an approval/ : /Work out my learning route/ : /Compare deductive and inductive reasoning/);
+		assert.match(h.state.contracts[0], linked ? learning === "off" ? /Start task 1: Keep approval/ : /Work out my learning route/ : /Compare deductive and inductive reasoning/);
 		for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 		assert.equal(h.key("x"), false, "Start work returns focus to the native prompt"); h.key(KEY.esc);
-		if (linked) { assert.deepEqual(h.snapshot().plans[planId].tasks, [task()]); if (learning !== "off") await h.pick("Not now"); await h.pick("1  Retain an approval"); assert.equal(h.state.contracts.length, requests); }
+		if (linked) { assert.deepEqual(h.snapshot().plans[planId].tasks, [task()]); if (learning !== "off") await h.pick("Not now"); await h.pick("1  Keep approval"); assert.equal(h.state.contracts.length, requests); }
 		await h.say("Discuss this conceptual example without changing source");
 		const contract = h.state.contracts.at(-1)!;
 		assert.match(contract, new RegExp(`Driving: ${driver === "model" ? "Model drives" : "You drive"}`));

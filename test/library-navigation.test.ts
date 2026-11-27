@@ -173,9 +173,14 @@ test("a held reply keeps its owner and draft while focus, folds, sizes, tabs and
 		assert.equal(h.session.isStreaming, true, where); assert.equal(h.state.editorText, "Unsent draft 界", where);
 		assert.equal(h.record().selectedContextId, owner, where); assert.equal(h.state.contracts.length, 1, where);
 	};
-	// The Plan task keeps its reading position: below its paragraphs, at its questions.
-	const planPlace = (width = 130) => { const text = h.text(width); assert.match(text, /Plan → Task/); assert.match(text, /[─━]{2} Questions [─━]/); assert.doesNotMatch(text, /First paragraph\./); assert.match(text, /Chat \]/); assert.doesNotMatch(text, /Plan chat/); };
-	const workPlace = (width = 130) => { const text = h.text(width); assert.match(text, /Work → Task/); assert.match(text, /Second [─━]+ /); assert.match(text, /Interval \]/); assert.doesNotMatch(text, /No intervals yet/); };
+	// Page Down uses the room freed by idle Activity. Bookmark the visible question, not the heading above it.
+	let questionY: number | undefined;
+	const planPlace = () => {
+		const text = h.text(), y = text.split("\n").findIndex((line) => line.includes("Which source?"));
+		assert.match(text, /Plan → Task/); assert.ok(y >= 0, text); questionY ??= y; assert.equal(y, questionY, "return to the same question row");
+		assert.match(text, /┆\]/); assert.doesNotMatch(text, /First paragraph\.|Plan chat|╌╌ Activity/);
+	};
+	const workPlace = (width = 130) => { const text = h.text(width); assert.match(text, /Work → Task/); assert.match(text, /Second [─━]+ /); assert.match(text, /┆\]/); assert.doesNotMatch(text, /Interval \]|No intervals yet/); };
 	try {
 		h.state.editorText = "Unsent draft 界";
 		// Work: browse task 2 from the list and fold its Interval. Plan (the linked fallback): scroll task 1 and fold its chat.
@@ -184,7 +189,7 @@ test("a held reply keeps its owner and draft while focus, folds, sizes, tabs and
 		h.key("w"); workPlace(); h.key("p"); planPlace();
 		// Resizing changes only the default folds; explicit panel choices stay.
 		for (const width of [96, 95, 50]) {
-			h.key("w"); h.draw(width); assert.equal(tab(), "Work"); assert.match(h.text(width), /Second [─━]+/); assert.match(h.text(width), width < 52 ? /Tasks \[   Interval \]/ : /Interval \]/);
+			h.key("w"); h.draw(width); assert.equal(tab(), "Work"); assert.match(h.text(width), /Second [─━]+/); assert.match(h.text(width), width < 52 ? /^\[   Interval \]/m : /┆\]/);
 			if (width >= 52) assert.equal(rows(width).find((line) => line.includes("┆"))!.indexOf("┆"), width >= 96 ? 27 : 6, `list at ${width}`);
 			h.key("p"); h.draw(width); assert.equal(tab(), "Plan"); assert.match(h.text(width), /Plan → Task/); intact(`${width} columns`);
 		}
@@ -209,11 +214,11 @@ for (const count of [0, 1, 2]) test(`w with ${count} linked Works keeps the chos
 	assert.match(dock, /Send to Task 2 · Second/);
 	h.key("w"); const text = h.text(), top = text.split("\n");
 	if (!count) { assert.match(top[0], /\[Plan\]/); assert.match(top[4], /Start work in the chosen Plan to make a Work\./); }
-	else if (count === 1) { assert.match(top[0], /\[Work\]/); assert.equal(top[2].trim(), "Work → Task"); assert.match(top[4], /^  Linked 1  Build Work · from Plan Flow/); }
+	else if (count === 1) { assert.match(top[0], /\[Work\]/); assert.equal(top[2].trim(), "Work → Task"); assert.match(top[4], /^ Linked 1  Build Work · from Plan Flow/); }
 	else {
 		const options = top.filter((line) => /· Build · open ·/.test(line)); assert.equal(options.length, 2, text);
 		assert.match(options[0], /Linked 2/, "newest open Work first"); assert.match(options[1], /Linked 1/);
-		h.key(KEY.enter); await h.turn(); assert.match(h.text().split("\n")[4], /^  Linked 2  Build Work/);
+		h.key(KEY.enter); await h.turn(); assert.match(h.text().split("\n")[4], /^ Linked 2  Build Work/);
 	}
 	h.key("p"); assert.match(h.text(), /Plan → Task/); assert.match(h.text(), /Second/); assert.match(h.text().split("\n")[0], /\[Plan\]/);
 	assert.equal(h.nativeDock(), dock, "the prompt still goes to the Plan"); assert.equal(h.session.sessionFile, file);

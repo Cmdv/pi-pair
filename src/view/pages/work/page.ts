@@ -2,7 +2,7 @@
 import { taskCompleted } from "../../../core/work/status.ts";
 import { approved } from "../../../core/plans/plan.ts";
 import type { PlanRecord, WorkRecord } from "../../../core/storage/model.ts";
-import { currentOutcome, historyFor, nextStepsAfter } from "../../../core/work/history.ts";
+import { historyFor, nextStepsAfter } from "../../../core/work/history.ts";
 import { WORK_TASK, contextTask } from "../../../app/workspace/queries.ts";
 import { eligibility } from "../../../core/work/lifecycle.ts";
 import { SPIN, W, fitTo, wrap, safeText } from "../../theme/paint.ts";
@@ -42,7 +42,7 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	if (model) return [];
 	return [...(workCardsOf(c).some((card) => card.kind === "guidance" && !card.done) ? ["Check my changes"] : []), ...finish];
 }
-/** Activity owns this status; it must not scroll away with the conversation. */
+/** Status of the displayed Work destination, independent of the chat scroll position. */
 export function workStatus(c: Ctx): string | undefined {
 	if (!workDetail(c) || !isPresentation(c.shell) && !ownsView(c)) return undefined;
 	return c.shell.label(c.ctx.cwd);
@@ -168,7 +168,7 @@ function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnTyp
 export function taskListPage(c: Ctx, nav: Nav): Sheet {
 	if (!ownsView(c)) c = presentWork(c);
 	const sheet = conversation(c, nav, ["work", "learn"], c.w, null, "Discuss changes to the task list in the prompt.", true,
-		"This is task-list discussion, not task delivery. New Plan tasks still require an explicit addition request; existing Plan changes belong in its Plan discussion.");
+		{ note: "This is task-list discussion, not task delivery. New Plan tasks still require an explicit addition request; existing Plan changes belong in its Plan discussion." });
 	sheet.head = [` ${c.p.bold(c.p.fg("pageHeading", "Task-list changes"))}`];
 	sheet.chat = true; sheet.bottom = true;
 	return sheet;
@@ -188,46 +188,33 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 	const cards = cardsView(c, nav);
 	const step = cards?.step ?? workStep(c, nav), work = c.shell.work(c.ctx.cwd), task = c.shell.selectedTask(c.ctx.cwd), available = workActions(c);
 	const report = historyFor(work, "work", task?.id).findLast((entry) => entry.report);
-	// Suggestions belong to this context/handback, not an old card, a completed task or unavailable work.
-	if (report && (!report.workCard || report.workCard === cards?.content.card) && !taskCompleted(work, task?.id) && subjectOf(c)!.open
-		&& !available.some((label) => ["Reopen work", "View task plan"].includes(label))) {
-		const suggestions = nextStepsAfter(work, task?.id, report.id, report.report?.nextSteps);
-		if (cards) step.nextSteps = suggestions;
-		else if (!workBusy(c)) step.chatNote = [step.chatNote, ...suggestions ?? []].filter(Boolean).join(" ");
-	}
+	// Specific follow-up belongs inside its own handback, until the next prompt or action supersedes it.
+	if (report && report.workCard === cards?.content.card && !workBusy(c) && !taskCompleted(work, task?.id) && subjectOf(c)!.open
+		&& !available.some((label) => ["Reopen work", "View task plan"].includes(label)) && nextStepsAfter(work, task?.id, report.id, report.report?.nextSteps)) step.handback = report.id;
 	const footer = cards?.footer ?? taskFooter(c, nav, "work");
 	if (!cards) {
-		footer.keys = { ...footer.keys, "Edit learning": "e", "Manage Work": "m", "Work cards": "c" };
-		// Work cards opens the chosen interval's cards, the same as its band in the Interval panel, even with the panel folded.
-		// Once the task or Work is done, Continue keeps c and the cards stay in the Interval panel.
-		const page = selectedPage(c), done = workActions(c, false).some((label) => label === "Reopen task" || label === "Reopen work");
-		if (page?.cards?.length && !done) {
+		// See cards opens this interval without starting, completing or reopening the task, even with the panel folded.
+		const page = selectedPage(c);
+		if (page?.cards?.length) {
 			const at = footer.labels.indexOf("Manage Work"), act = footer.act;
-			footer.labels.splice(at < 0 ? footer.labels.length : at, 0, "Work cards");
-			footer.act = (label) => label === "Work cards" ? nav.cards(page.id) : act(label);
+			footer.labels.splice(at < 0 ? footer.labels.length : at, 0, "See cards");
+			footer.keys = { ...footer.keys, "See cards": "s" };
+			footer.act = (label) => label === "See cards" ? nav.cards(page.id) : act(label);
 		}
 	}
 	return taskView(c, nav, "work", step, footer, cards?.content);
 }
 /** Task actions stay on the page bar; brief guidance belongs to the chat, never a Next block. */
 function workStep(c: Ctx, nav: Nav): Step {
-	const { shell, ctx } = c, task = shell.selectedTask(ctx.cwd);
-	const allowed = workActions(c), labels = workActions(c, false);
-	const waiting = workStatus(c) === "Not started", busy = workBusy(c), has = (label: string) => allowed.includes(label);
-	const text = has("Reopen work") ? "Choose Continue Work if you want to make more changes."
+	const allowed = workActions(c), labels = workActions(c, false), busy = workBusy(c), has = (label: string) => allowed.includes(label);
+	// Explain prerequisites and explicit starts, not how to review an outcome the handback already explains.
+	const chatNote = has("Reopen work") ? "Choose Continue Work if you want to make more changes."
 		: has("View task plan") ? "Accept its outline and brief before starting. Choose Consult task Plan to review it."
 		: has("Reopen task") ? has("Finish Work") ? "All tasks are done. Choose Finish Work, or Continue task to make more changes." : "Choose another task, or Continue task to make more changes."
 		: has("Start task") ? "Choose Start task to send its brief, or write your own first prompt."
-		: waiting ? "Write your first prompt to begin the work conversation."
-		: has("Check my changes") ? "Write and save your code, then choose Verify code. Ask here if you are stuck."
-		: has("Finish Work") || has("Finish Work…") || has("Complete task") ? `Review the changes. Send another prompt for adjustments, or choose ${task ? "Complete task" : "Finish Work"} if you are satisfied.`
-		: "Send another prompt to continue the work conversation.";
-	const work = shell.work(ctx.cwd), report = historyFor(work, "work", task?.id).findLast((item) => item.report && !item.workCard);
-	const handover = report && currentOutcome(work, task?.id, report.id);
-	const decision = ["Reopen work", "View task plan", "Reopen task", "Start task", "Check my changes"].some(has);
-	// Ordinary conversation (including an idle/aborted turn) needs no repeated reminder to prompt again.
-	const chatNote = busy || !handover && !decision ? undefined : text;
-	const checkReason = actualShell(shell).editor.unavailable("buffer_state");
+		: has("Check my changes") ? "Write and save your code, then choose Verify code. Ask here if you are stuck." : undefined;
+	const checkReason = actualShell(c.shell).editor.unavailable("buffer_state");
 	return { title: "", lines: [], hideStatus: true, chatNote, labels, reasons: { "Check my changes": checkReason, ...(busy && labels.includes("Start task") ? { "Start task": "Start task once Pi has finished the current request." } : {}) }, disabled: labels.filter((label) => !allowed.includes(label) || label === "Check my changes" && !!checkReason),
-		keys: { "Check my changes": "c", "Start task": "s", "Complete task": "a", "Finish Work": "f", "Finish Work…": "f" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
+		// The displayed labels use their first letters. Let See cards reserve s before allocating Start task in restored work.
+		act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
 }

@@ -28,18 +28,19 @@ test("report persistence precedes completion; followups and empty native session
 	const running = h.session.prompt("Hand back A");
 	try {
 		await gate.entered; assert.match(h.text(), /Changes in progress/);
-		h.click("M a.txt"); h.key("n"); assert.match(h.text(), /M a\.txt[^\n]*✓/);
-		h.key("v"); assert.match(h.text(), /1 │ \+ handoff snapshot/);
+		h.click("Modified a.txt"); await until(() => /1 │ \+ handoff snapshot/.test(h.text()), "recorded local diff");
 	} finally { gate.release(); await running; await h.turn(); }
 	assert.match(h.text(), /1 │ \+ handoff snapshot/, "handback preserves the reader opened during execution");
-	h.key(KEY.esc); assert.match(h.text(), /M a\.txt[^\n]*✓/, "exact snapshot marks survive live-to-handback refresh");
+	h.key(KEY.esc); assert.match(h.text(), /Modified a\.txt[^\n]*✓/, "exact snapshot marks survive live-to-handback refresh");
 	h.key(KEY.left);
 	assert.equal(h.result("report").isError, false); assert.deepEqual(atCompletion?.at(-1)?.report, report); assert.deepEqual(h.work().history, atCompletion);
 	assert.equal(h.record().completedTasks, undefined); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b);
 	await until(() => /Complete task/.test(h.text()), "page-bar acceptance after handback");
 	assert.doesNotMatch(h.text(), /╌╌ Next/);
 	const chatText = () => h.text().split("\n").map((line) => line.split("┆")[1]).join(" ").replace(/\s+/g, " ");
-	for (const line of report.nextSteps) assert.ok(chatText().includes(line), h.text());
+	assert.doesNotMatch(chatText(), /Review the changes\. Send another prompt/);
+	assert.match(chatText(), /Checks.*Follow-up.*Try a fresh local handback\..*Commit message/);
+	for (const line of report.nextSteps) assert.equal(chatText().split(line).length, 2, "specific follow-up appears once in its handback");
 	await fresh(h, h.workId); await h.pick("1  First");
 	for (const line of report.nextSteps) assert.ok(chatText().includes(line), "saved handback suggestions survive a fresh conversation");
 	const followup = h.block("release"), asking = h.say("What should I commit?", followup.step);

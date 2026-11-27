@@ -1,7 +1,7 @@
 /** Work handback/review lifetime. Live getters keep post-await and modal guards tied to the current view. */
 import { historyFor } from "../../../core/work/history.ts";
 import { userMessage } from "../../../core/messages.ts";
-import { changeGroups, reviewInventory, type ReviewGroup } from "../../../app/reviews.ts";
+import { changeGroups, intervalOverview, type ReviewGroup } from "../../../app/reviews.ts";
 import { painting } from "../../../app/workspace/queries.ts";
 import { reviewNavigator, type Review } from "../../components/review/navigator.ts";
 import { workPanel } from "../../components/task-layout.ts";
@@ -27,7 +27,7 @@ export function createReviewActions(host: PageActionHost) {
 		const index = groups.findIndex((group) => group.id === id);
 		return { handbacks: groups.length > 1 ? () => {
 			if (!current()) return;
-			askModal({ kind: "choice", title: "Handbacks", text: "Newest first. Each review contains only that handback's recorded changes. Marks stay with their exact comparisons in this conversation.",
+			askModal({ kind: "choice", title: "Handbacks", text: "Newest first. Each interval lists its own files. Open a file to compare its first recorded version with its version at that interval.",
 				options: [...reviews().toReversed().map((item): [string, () => void] => [
 					`${item.label} · ${safeText(item.report?.summary ?? "Not yet handed back").slice(0, 70)}`,
 					() => { if (current()) review(item.id); },
@@ -45,8 +45,8 @@ export function createReviewActions(host: PageActionHost) {
 		if (!open.model.valid()) return closeChanges();
 		Object.assign(open.model, navigation(group.id, groups, open.model.valid));
 		if (open.revision === group.batch?.revision) return;
-		const { files, notice, approved, missing } = reviewInventory(root(), group);
-		open.model.update({ files, approved, notice, missing, request: group.batch?.request ?? 1, partial: group.batch?.partial ?? false, scope: group.label });
+		const { files, notice, missing } = intervalOverview(root(), groups, group);
+		open.model.update({ files, notice, missing, request: group.batch?.request ?? 1, partial: group.batch?.partial ?? false, scope: group.label });
 		open.revision = group.batch?.revision;
 		if (host.state.sel.work?.startsWith("change:file:")) host.state.sel.work = `change:file:${open.model.selected}`;
 	}
@@ -54,7 +54,7 @@ export function createReviewActions(host: PageActionHost) {
 		const view = display(), task = view.shell.selectedTask(host.ctx.cwd), groups = reviews();
 		const group = id ? groups.find((item) => item.id === id) : groups.at(-1);
 		if (!group) return askModal({ kind: "choice", title: "Review changes", text: "No recorded changes are available for this task yet.", options: [["Back", () => {}]] });
-		const { files, notice, approved, missing } = reviewInventory(root(), group);
+		const { files, notice, missing } = intervalOverview(root(), groups, group);
 		// Both drivers review in the Interval panel when it is showing; otherwise (a compact page) in the review dialog.
 		const inline = host.state.place === "work" && workDetail(c()) && !host.state.workCards && workPanel(c());
 		closeChanges();
@@ -63,13 +63,13 @@ export function createReviewActions(host: PageActionHost) {
 		const connection = foreignWork(view) ? Promise.resolve(undefined) : editorConnection;
 		const current = () => host.state === state && host.ctx === context && shell.on && shell.active && shell.generation === generation && shell.subject === subject && destination() === key;
 		const modal: Review = reviewNavigator({ files, request: group.batch?.request ?? 1, task: task ? `${task.id}: ${task.name}` : null,
-			partial: group.batch?.partial ?? false, connection, manual: inline, redraw: () => {
+			partial: group.batch?.partial ?? false, connection, manual: true, redraw: () => {
 				if (inline && host.state.changes?.model === modal) {
 					if (modal.reader) host.state.sel.work = "change:reader";
 					else if (host.state.sel.work === "change:reader") host.state.sel.work = `change:file:${modal.selected}`;
 				}
 				redraw();
-			}, marks: group.batch?.reviewed, approved, missing, scope: group.label, notice,
+			}, viewed: group.batch ? group.batch.viewed ??= new Set() : new Set(), missing, scope: group.label, notice,
 			...navigation(group.id, groups, current),
 			current: () => painting(() => current() && shell.editor.connection === editorConnection && (inline
 				? host.state.changes?.model === modal && host.state.place === "work" && workDetail(c()) && !host.state.workCards && workPanel(c())
@@ -88,7 +88,6 @@ export function createReviewActions(host: PageActionHost) {
 				delete host.state.scroll["work:changes"]; host.state.reveal = true; toPrompt(false);
 			}
 		} else askModal(modal);
-		if (!passive && !inline) modal.preview();
 	}
 	return { reviews, review, refreshChanges, closeChanges };
 }

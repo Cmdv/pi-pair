@@ -6,7 +6,7 @@ import { valid } from "./check.ts";
 import { isProjectPath } from "../../../protocol/paths.ts";
 import { historyEntrySchema, validHistoryChange } from "../work/history.ts";
 import { sha256 } from "../files/hash.ts";
-import { cardIds, checkJourney, feedbackFor, journeySchema } from "../learning/lesson.ts";
+import { cardIds, checkJourney, feedbackFor, journeySchema, lessonsOf } from "../learning/lesson.ts";
 import { codeFeedback } from "../learning/code.ts";
 import { checkCard, cardSchema } from "../work/cards.ts";
 import { approved, taskSchema, validPendingAnswers } from "../plans/plan.ts";
@@ -279,7 +279,9 @@ export function checkWorkspace(value: unknown): Workspace {
 			requireValid(entry.kind !== "card" || entry.workCard, "card history needs a card.");
 			requireValid(!entry.workCard || card && sameScope(entry, card) && (!card.pathId || card.pathId === entry.pathId && card.step === entry.step), "orphaned or incorrectly scoped history card.");
 			requireValid(!entry.step || entry.channel === "learn", "step history must be in Learn.");
-			requireValid(!entry.card || !!entry.step && cardIds(work.contexts[entry.contextId]?.path?.steps.find((step) => step.id === entry.step) ?? { id: "", title: "", expectation: "read" }).includes(entry.card), "orphaned lesson card history.");
+			const step = entry.step ? work.contexts[entry.contextId]?.path?.steps.find((item) => item.id === entry.step) : undefined;
+			requireValid(!entry.card || !!step && cardIds(step).includes(entry.card), "orphaned lesson card history.");
+			requireValid(!entry.lesson || !entry.card && lessonsOf(step).some((lesson) => lesson.id === entry.lesson), "orphaned lesson history.");
 			for (const id of entry.evidenceIds ?? []) requireValid(work.evidence[id] && sameScope(entry, work.evidence[id]), "orphaned history evidence.");
 		}
 		for (const card of Object.values(work.cards)) {

@@ -45,7 +45,9 @@ export function presentWork(c: Ctx): Ctx {
 	const values: Record<PropertyKey, unknown> = {
 		[PRESENTATION_OWNER]: actualShell(c.shell), [PRESENTATION_RECORD]: { work: record, plan: savedPlan }, subject: entry.id, selection: work.selection,
 		entry: () => entry, work: () => work, load: () => plan, settings: () => work.settings, selectedTask: () => task,
-		page, readCards: () => foreignWork(c) ? store.projectReadCards(cwd, c.s.previewProject!.projectId, entry.id) : actualShell(c.shell).subject === entry.id ? actualShell(c.shell).readCards(cwd) : store.readCards(cwd, entry.id), markRead: () => {}, reviewBatches: () => actualShell(c.shell).reviewBatches(cwd, entry.id, context.id, otherProject),
+		page, readCards: () => foreignWork(c) ? store.projectReadCards(cwd, c.s.previewProject!.projectId, entry.id) : owner.readCardsOf(cwd, entry.id),
+		// Displaying a card's detail is the narrow acknowledgement this view may make: a read mark on this Work's own card, nothing else.
+		markRead: (_cwd: string, ids: string[]) => { if (!otherProject) owner.markDisplayed(cwd, entry.id, ids); }, reviewBatches: () => actualShell(c.shell).reviewBatches(cwd, entry.id, context.id, otherProject),
 		label: (_cwd: string, row = task, next = false) => taskLabel(record, row, otherProject ? undefined : actualShell(c.shell).runs, next), lessonOpen: () => !eligibility(record, context, savedPlan, "teach"),
 		editedSince: (_cwd: string, against: Record<string, string | null>) => current ? owner.editedSince(cwd, against) : undefined,
 		unwatch: () => { if (current) owner.unwatch(); },

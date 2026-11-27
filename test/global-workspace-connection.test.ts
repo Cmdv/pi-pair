@@ -73,6 +73,14 @@ test("guarded review writes affect only their owning project", async (t) => {
 			assert.deepEqual(planTalkPage(db, plan.id, undefined, { projectId: "one", limit: 10 }).items, [talk]);
 			assert.deepEqual(planTalkPage(db, plan.id, undefined, { projectId: "two", limit: 10 }).items, []);
 		});
+		// Read marks stay with their project, repeat without duplicating, and never revise the Work or its lessons.
+		markSqliteRead(writer, work.id, ["card-one", "lesson-card"], "one"); markSqliteRead(writer, work.id, ["lesson-card"], "two");
+		writer.snapshot((db) => {
+			assert.deepEqual(readCardsPage(db, work.id, { projectId: "one", limit: 10 }).items, ["card-one", "lesson-card"]);
+			assert.deepEqual(readCardsPage(db, work.id, { projectId: "two", limit: 10 }).items, ["lesson-card"]);
+			for (const project of ["one", "two"]) assert.deepEqual(readSqliteWorkspace(db, { projectId: project })!.works[work.id].contexts, work.contexts);
+			assert.equal(readSqliteWorkspace(db, { projectId: "two" })!.works[work.id].revision, work.revision);
+		});
 	} finally { writer.close(); }
 });
 

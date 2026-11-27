@@ -25,6 +25,15 @@ const question = Type.Object({
 /** An open question as the model writes it. */
 export const questionInput = Type.Object({ title: display.title, context: display.context, q: Type.String({ minLength: 1 }), options: Type.Optional(Type.Array(Type.String({ minLength: 1 }))), recommended: display.recommended }, { additionalProperties: false });
 export type QuestionInput = { title?: string; context?: string; q: string; options?: string[]; recommended?: number };
+/** Constrain new labels, not the saved schema or the hash of a previously accepted task. */
+export const MAX_TASK_TITLE = 14;
+export const taskTitleInput = Type.String({ minLength: 1, maxLength: MAX_TASK_TITLE, description: "A short task title (up to 14 characters). Put the detail in the description." });
+export function taskTitle(value: string, previous?: string): string {
+	const name = value.replace(/\s+/g, " ").trim();
+	if (!name) throw new Error("A task needs a name.");
+	if (name !== previous && [...name].length > MAX_TASK_TITLE) throw new Error(`Use a task title of at most ${MAX_TASK_TITLE} characters; put the detail in the description.`);
+	return name;
+}
 export const taskSchema = Type.Object({
 	id: Type.String({ pattern: "^[0-9]+$" }),
 	name: Type.String({ minLength: 1 }),
@@ -104,9 +113,8 @@ const withTask = <P extends Pick<Plan, "tasks">>(plan: P, id: string, change: (t
 /** New tasks by name, in the order they should be done; with GOAL, the goal too. Ids are never reused. */
 export function addTasks(plan: Plan, names: string[], goal?: string): Plan {
 	if (goal === undefined && !names.length) throw new Error("Send a goal, task names, or both.");
-	if (names.some((name) => !name.trim())) throw new Error("A task needs a name.");
 	let next = Math.max(0, ...plan.tasks.map((task) => Number(task.id))) + 1;
-	const added = names.map((name): Task => ({ id: String(next++), name: name.replace(/\s+/g, " ").trim(), text: "", questions: [] }));
+	const added = names.map((name): Task => ({ id: String(next++), name: taskTitle(name), text: "", questions: [] }));
 	return { ...plan, ...(goal !== undefined ? { goal: goal.trim() } : {}), tasks: [...plan.tasks, ...added] };
 }
 
@@ -132,10 +140,9 @@ export type TaskWrite = { name?: string; text?: string; questions?: QuestionInpu
 export function writeTask(plan: Plan, id: string, input: TaskWrite, read?: string): Plan {
 	const task = taskOf(plan, id);
 	if (input.name === undefined && input.text === undefined && input.questions === undefined && input.research === undefined && input.brief === undefined) throw new Error("Send a name, text, questions, research or a brief.");
-	if (input.name !== undefined && !input.name.trim()) throw new Error("A task needs a name.");
 	const { added: _, ...rest } = task;
 	let next: Task = rest;
-	if (input.name !== undefined) next.name = input.name.replace(/\s+/g, " ").trim();
+	if (input.name !== undefined) next.name = taskTitle(input.name, task.name);
 	if (input.text !== undefined) {
 		const before = new Set(paragraphs(read ?? task.text)), after = paragraphs(input.text);
 		next.text = after.join("\n\n");

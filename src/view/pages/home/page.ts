@@ -35,15 +35,15 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	sheet.add([""]); sheet.sticky = sheet.lines; sheet.lines = []; sheet.stickyRects = sheet.rects; sheet.rects = [];
 	sheet.fixed = new Sheet();
 	chips(c, sheet.fixed, ["New plan", "Start work"], (label) => label === "New plan" ? nav.newPlan() : nav.startWork(),
-		{ keys: { "New plan": "n", "Start work": "s" } });
+		{ pageBar: true, lead: "", keys: { "New plan": "n", "Start work": "s" } });
 	// The sections share what the toolbar, the details (with a blank row either side) and the page bar leave.
-	const listed = homeCount(groups) > 0, details = listed ? 3 : 0;
+	const listed = homeCount(groups) > 0, details = listed ? 2 : 0;
 	const room = c.h === undefined ? Infinity : c.h - Math.max(0, sheet.fixed.lines.length - 1) - details - sheet.sticky.length;
 	const { sheet: list, below } = homeList(c, nav, all, w, room);
 	sheet.take(list, 0, 0, w); sheet.add(list.lines);
 	// The focused row's details stay just above the page bar, so a long list never scrolls them away.
 	const focused = list.rects.find((rect) => rect.id === s.sel.home)?.tree;
-	if (listed) { sheet.aboveFooter = new Sheet(); sheet.aboveFooter.add([below ? `${" ".repeat(Math.max(0, w - 8))}${moreCue(c, false)}` : "", focused ? homeDetails(c, focused.item, w) : "", ""]); }
+	if (listed) { sheet.aboveFooter = new Sheet(); sheet.aboveFooter.add([below ? `${" ".repeat(Math.max(0, w - 8))}${moreCue(c, false)}` : "", focused ? homeDetails(c, focused.item, w) : ""]); }
 	sheet.more = true; sheet.hint = HOME_HINT;
 	return sheet;
 }

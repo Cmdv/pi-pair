@@ -277,6 +277,7 @@ test("draft task IDs never reuse a deleted slot and cursor overflow refuses publ
 	assert.equal(plan.nextTaskId, 3);
 	const before = readFileSync(store.stateFile, "utf8");
 	await assert.rejects(store.editPlan(planToken(plan), { tasks: [...plan.tasks, { id: "2", name: "reused", text: "", questions: [] }] }), /never reused/);
+	await assert.rejects(store.createPlan({ ...source, tasks: [{ ...task(), name: "A long new task title" }] }), /at most 14 characters/);
 	await assert.rejects(store.createPlan({ ...source, tasks: [task(String(Number.MAX_SAFE_INTEGER))] }), /exhausted/);
 	assert.equal(readFileSync(store.stateFile, "utf8"), before); assert.throws(() => nextRevision(Number.MAX_SAFE_INTEGER), /exhausted/);
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Conversation, contentText } from "../src/app/conversation.ts";
 import { TALK, type Home } from "../src/app/requests/routing.ts";
-import { call, harness, until } from "./fixtures/shell.ts";
+import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 const work: Home = { key: "work", label: "Work · Fix", place: "work" };
 const tool = (id = "build") => ({ type: "tool_execution_start" as const, toolCallId: id, toolName: "bash", args: { command: "npm test" } });
@@ -84,7 +84,7 @@ test("thinking never registers in the conversation, including multiple blocks, c
 	assert.deepEqual(log.items.map((item) => item.interruption ? "notice" : item.who), ["You", "notice"], "only the abort leaves a notice; the thinking never does");
 });
 
-test("real Pi keeps execution noise out of Work and expands file writes inline", async (t) => {
+test("real Pi keeps execution noise out of Work and shows writes as file notes", async (t) => {
 	let release!: () => void, entered!: () => void;
 	const preflight = new Promise<void>((resolve) => { release = resolve; }), starting = new Promise<void>((resolve) => { entered = resolve; });
 	const h = await harness(t, { extensions: [(pi) => { pi.on("before_agent_start", async () => { entered(); await preflight; }); }] });
@@ -116,7 +116,8 @@ test("real Pi keeps execution noise out of Work and expands file writes inline",
 	assert.equal(h.state.workingMessage, undefined);
 	assert.ok((h.work().history ?? []).every((item) => !/bash sh progress.sh|STREAM_/.test(item.text)));
 	assert.match(h.text(), /Write progress.txt/); assert.doesNotMatch(h.text(), /Visible write content/);
-	h.click("Write progress.txt"); assert.match(h.text(), /Visible write content/); assert.doesNotMatch(h.text(), /\[π\]/);
-	h.click("Write progress.txt"); assert.doesNotMatch(h.text(), /Visible write content/);
+	h.click("Write progress.txt"); assert.match(h.text(), /▌✓ Write progress\.txt/);
+	h.key(KEY.enter); assert.doesNotMatch(h.text(), /Visible write content|Write progress\.txt[^\n┆]*[▸▾]|\[π\]/);
+	h.click("Added progress.txt"); await h.turn(); assert.match(h.text(), /Visible write content/, "the diff opens from Changed files");
 	assert.deepEqual(h.errors, []);
 });

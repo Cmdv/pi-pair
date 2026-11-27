@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { loadPlan } from "../src/app/workspace.ts";
+import { writeTask } from "../src/core/plans/plan.ts";
+import { savePlan } from "./fixtures/records.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 function footer(h: Harness) {
-	assert.match(stripTerminalSequences(h.draw().at(-1) ?? ""), /Manage Plan/);
+	const rows = h.draw().map(stripTerminalSequences);
+	assert.match(rows.at(-1) ?? "", /Manage Plan/); assert.equal(rows.at(-2)?.trim(), "", "the page bar has its own blank row");
 	assert.doesNotMatch(stripTerminalSequences(h.draw().at(-1) ?? ""), /\bBack\b|Options/, "Back and Options are keys, not page actions");
 	assert.doesNotMatch(stripTerminalSequences(h.draw().at(-1) ?? ""), /\bAsk\b|Next task/, "no duplicate composer or cyclic navigation");
 }
@@ -19,13 +22,15 @@ async function oneTaskPlan(h: Harness) {
 for (const count of [1, 2]) test(`editable Plan with ${count} tasks uses native discussion and passive navigation`, async (t) => {
 	const h = await harness(t, { place: "plan", approved: [], seed: count === 2 }), id = count === 1 ? await oneTaskPlan(h) : h.planId;
 	if (count === 1) { await h.command(`/pair:start ${id}`); await h.pick("Edit plan"); assert.doesNotMatch(h.text(), /Which Pi session/); }
+	// A valid title can still exceed 14 terminal cells. Only the task's name is compacted, not its prefix.
+	if (count === 2) await savePlan(h, (plan) => writeTask(plan, "2", { name: "Build 東京 flows" }));
 	const before = structuredClone(loadPlan(h.cwd, id)); h.state.editorText = "Unsent native draft";
 	// The dock names where a prompt actually goes: Edit plan addresses the whole Plan; a chosen task's page, that task.
 	h.click("1  First"); footer(h); assert.match(h.nativeDock(), count === 1 ? /Send to Plan · Flow/ : /Send to Task 1 · First/);
 	h.key("i"); h.key(KEY.esc); assert.equal(h.state.editorText, "Unsent native draft");
 	assert.match(h.text(), /Flow\s+Plan/); assert.doesNotMatch(h.text(), / › /);
 	if (count === 2) {
-		h.click("2  Second"); footer(h); assert.match(h.nativeDock(), /Send to Task 2 · Second/);
+		h.click("2  Build 東京"); footer(h); assert.match(h.nativeDock(), /Send to Task 2 · Build 東京/); assert.doesNotMatch(h.nativeDock(), /flows/);
 		h.key("["); h.key(KEY.up); footer(h); assert.match(h.nativeDock(), /Send to Task 1 · First/, "browsing with the folded list retargets the prompt with the page");
 	}
 	assert.deepEqual(loadPlan(h.cwd, id), before); assert.deepEqual(h.snapshot().works, {}); assert.equal(h.state.contracts.length, 0);

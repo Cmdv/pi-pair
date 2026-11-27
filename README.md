@@ -79,9 +79,8 @@ the draft. Navigation Esc goes back, not abort. **Ctrl+C** stops Pi and returns 
 the prompt without clearing its draft or exiting Pair; dialogs and selected text
 keep their own handling. Stopped or hidden Pair leaves native keys alone.
 
-`[` and `]` fold the task/card list and chat/Interval panels where shown. Within
-the Interval, `[` selects the previous comparison instead. Keys describes the focused
-panel. Arrow keys move between controls; Page Up/Down scroll. Titles put
+`[` and `]` fold the task/card list and right panel where shown. A folded right
+panel keeps its dotted divider and `]` to reopen it. Keys describes the focused panel. Arrow keys move between controls; Page Up/Down scroll. Titles put
 **k keys · esc cancels** above forms and dialogs instead of help lines below them.
 
 ## Home and tabs
@@ -149,15 +148,17 @@ Research, drafting and model reports never accept a task for you.
 
 Below the brief, **Works doing this task** shows each linked Work's own status for
 the task. The line above the prompt names where it goes: **Send to Task 2 · name**
-on a task, **Send to Plan · name** for the whole Plan.
+on a task, **Send to Plan · name** for the whole Plan. **Send to** and **Queue to**
+use the same short task name as the task list; the destination itself is unchanged.
 
-Failures keep saved drafts and answers. The task's Activity is a fixed six-row panel
-at the bottom of the centre, the same from Home or a linked Work. Click it or press
-`d` to see what happened; **Try again** (`t`) makes a fresh attempt from what is
-saved, not a replay of the failed tools. The latest failure is kept beside the Plan,
-so it still explains itself after a restart. Accepting an otherwise ready saved
-version makes the task **Accepted** while Activity keeps the failure. Nothing
-retries on its own.
+Plan chat shows introductory guidance only while the discussion is empty. Activity
+appears while Pair drafts and closes when the request ends. The task list still
+shows the saved task's status; a green tick means **Accepted**.
+
+After an interruption, **Details** (`d`) shows what happened and **Try again** (`t`)
+starts a fresh attempt from the saved draft and answers. Recovery stays available
+after a restart, even if you accept an otherwise ready draft. Browsing doesn't
+retry the request or acknowledge the failure.
 
 **Start work** waits for every Plan task to be accepted. Shared edits and additions
 explain their impact on linked Works before saving when needed. Existing task
@@ -195,7 +196,7 @@ The Work overview and task chat share a task rail; ← moves into it.
 **Learning** (`l`) opens the selected task's learning steps and **Manage Work**
 (`m`) is local to this Work. Depending on its state, Keys also shows **Start task**
 (`s`), **Edit learning** (`e`), **Consult task Plan** (`c`), **Verify code** (`v`) or
-**Work cards** (`c`). Only the applicable actions appear; the same key is not
+**See cards** (`s`). Only the applicable actions appear; the same key is not
 assigned twice on one screen. The bar holds only the page's own actions: **Plan**
 (`p`), **Options** (`o`) and **Back** (Esc or `b`) are keys, not buttons.
 
@@ -206,7 +207,7 @@ has finished; nothing you browse stops or redirects the running request.
 Model reports appear in the task's chat with a summary, checks, a pointer to
 Changed files in the Interval and a proposed commit message. A report creates no
 commit and completes no task. There is no generic Continue button. Follow-ups go
-through Pi's native prompt. **Complete task** (`a`) stays available after follow-ups
+through Pi's native prompt. **Complete task** (`c`) stays available after follow-ups
 and changes only this Work. It asks before completing with unread learning steps.
 **Continue task** (`c`) reopens a completed task locally, including when its Plan is
 Finished.
@@ -253,22 +254,27 @@ chat starts on the latest; `<` and `>` page to older ones without wrapping, and 
 older interval you chose stays chosen while new work arrives. It lists that
 interval's **Changed files**, then its **Work cards (N)**, newest first.
 
-A click or Enter on a file opens the diff recorded for that interval: in the
-editor when one is connected, otherwise in Pair. Esc returns to the file's row.
-**Note reviewed** (`n`) marks the comparison and **View here** (`v`) reads it in Pair;
-`j` jumps to the next unreviewed comparison and `u` shows only unreviewed files.
-Marks belong to the exact comparison. Reading or marking a diff accepts no task
-and makes no commit.
+**Added** and **Modified** describe the file relative to its first saved version
+in this goal or task. Click a file or press Enter to compare that baseline with the
+version recorded at the selected interval, in your editor or in Pair. Neither side
+comes from your current working file. Esc returns to the same row. A green ✓ means
+you opened that comparison; viewing files is optional and never gates completion.
+`v` opens the diff in Pair, `j` jumps to the next file not yet viewed and `u` filters the list.
 
-A click on a card's title, or **Work cards** (`c`) with the panel folded, opens the
-Cards reader on that card: the interval's numbered titles, the card, its own chat
-and Activity. ↑↓ or `<` `>` choose a card; → moves into its chat, where what you
+New task titles are limited to 14 characters. **Task info** (`t`) opens the full
+saved title and description of the task you’re browsing, without switching to its Plan.
+
+Click a card's title to open it, or use **See cards** (`s`) to open the selected
+interval's newest card even with the panel folded. The Cards reader shows the
+interval's numbered titles, the selected card and its own chat. ↑↓ or `<` `>` choose a card; → moves into its chat, where what you
 write goes to that card. One Back, from the reader or its chat, returns to the row
 that opened it. Only a card linked to a file offers **Edit file** (Enter).
 
-Build's Activity is a fixed panel under the chat: the running request's steps while
-Pi works, otherwise the goal's or task's state and what to do next. A click on it,
-or `d`, shows its details.
+Build shows Activity under the chat only while a request is running there. Click
+it or press its Details key to see the request's steps or tool error. Once the
+request ends, the panel and its failure cue disappear; the chat heading shows
+the goal or task state. Edit and Write entries in chat are one-line notes. Open
+**Changed files** for the recorded diff.
 
 ## Choosing the Pi conversation for a request
 

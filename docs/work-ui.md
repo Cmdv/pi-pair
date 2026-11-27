@@ -38,16 +38,22 @@ left, task text/questions/brief and
 **Works doing this task** in the centre, and Plan chat on the right. Work rows show
 each Work's own task completion, not shared Plan delivery status.
 
-`[` and `]` fold named Tasks/Cards and Chat/Interval rails. The open left list is 26
+`[` folds the task/card list to its reopen key and compact rows, without a title.
+`]` folds the right panel to a single reopen key beside its dotted divider. The open left list is 26
 columns and starts folded below 96 columns; a goal-only Build Work has no list. The
 right panel is about 28% of the width (26–38 columns) and folds when the centre
 would be under 34 columns; it never replaces the centre. Very narrow layouts use
 bounded choices/readers. There is no overview or idle Next block: actions are on
-the wrapping page bar, which sits on the page background. Lane dividers are quiet
-grey. The centre lane's heading names the task (or Work chat) with its state word
-at the right; the selected task row is one truncated line plus its state word,
-both filled. Messages fill the lane with a title strip and a tinted body; tool
-steps are one-line notes.
+the wrapping page bar. A blank row separates its buttons from the page unless
+space is needed to keep the buttons visible. Lane dividers are quiet grey. The centre lane's heading names the task (or Work chat) with its state word
+at the right. New task titles are limited to 14 characters; put the detail in the
+description. The list, centre heading and prompt’s **Send to**/**Queue to** line
+use the same compact task name without changing its saved name, acceptance or
+where the prompt goes. **Task info** (`t`) on a Work task opens its
+full title and description without switching to the Plan. The selected task row
+and its state word are both filled; when focused, the amber cursor spans both lines.
+Messages fill the lane with a title strip and a tinted body. File notes keep their
+status glyph beside the cursor.
 `/pair:start --tasks` opens a separate task-list discussion page without sending a
 request or authorizing implementation. See [navigation](work-navigation.md).
 
@@ -140,26 +146,31 @@ input UI.
 
 ## Conversation, cards and native selection
 
-Work keeps user/model messages, the cards each request left, and an expandable row for each successful project Edit or Write. Reopening the same Work/task in another Pi session shows the comparison recorded at the time, not a diff against today's checkout. A change too large for a text patch still shows its filename. Outside-project changes and failed calls aren't saved in task chat; older calls without saved rows remain in their original Pi session.
+Work keeps user/model messages, the cards each request left, and a one-line note
+for each successful project Edit or Write. The note names the operation and file;
+it doesn't expand. Open the saved comparison in **Interval → Changed files**.
+Outside-project changes and failed calls aren't saved in task chat; older calls
+without saved notes remain in their original Pi session.
 Reads, shell/helper outputs and private thinking are not copied into this
 semantic history. Activity is transient presentation, never saved or restored as
 running work. Only execution-started tools count as running. Native Pi retains
 its own prompt loader and retry indicators.
 
-Activity stays at the bottom of the centre on Plan, Work and Learning pages,
-including open cards, outside collapsible panels. It shows the chronological feed
-and any failure warning, not an idle **Next** region. Actions live on the page bar;
-short guidance and assessment suggestions sit in the relevant chat, never in a
-user bubble. Build (a goal's or task's chat and its Cards reader) keeps a fixed
-six-row panel between dashed rules: while Pi works, the request's steps; otherwise
-the state, such as **◆ Changes ready for your review**, with what to do next (a
-handback's suggestions included). A failure leads it until dismissed, without
-hiding that guidance. The chat's height never changes when a request starts or
-ends. A click anywhere on the panel, or `d` (another free letter when `d` is a
-card action), opens its details; that reads only. Plan-wide initial outlining remains visible while browsing its
-arriving tasks; later task activity stays scoped to the selected task.
+Live Activity in Plan, Work and Learning has six content rows between its top
+and bottom rules (eight rows total). It shrinks on short terminals. A warning
+uses one of the content rows rather than making the panel taller.
 
-App-written guidance is the default and follows the controls actually available.
+Activity appears at the bottom of the centre, outside collapsible panels. In a
+Build chat or its Cards reader it appears **only while a request is running at
+that destination**. Click the panel or press `d` (another free
+letter when `d` is a card action) to read that request's steps or tool error.
+When the request ends, the chat gets those rows back; no Activity heading,
+failure cue or Details shortcut remains. The goal or task status is in its chat
+heading. Actions stay on the page bar. The handback explains the result without
+a second review reminder beneath it. Plan-wide initial outlining remains visible while browsing arriving tasks;
+later Plan task activity stays scoped to the selected task.
+
+Before a task starts, chat can explain a prerequisite such as accepting the Plan brief.
 Completed/blocked `pair_report` handbacks and unsuccessful `pair_lesson` code
 assessments may add an optional `nextSteps` list: up to three nonblank suggestions,
 300 characters each, only when outcome-specific guidance is useful. They are plain
@@ -172,8 +183,8 @@ Suggestions belong to the saved Work/context/task and relevant card. Sending the
 next prompt hides them immediately, including pending/queued requests, and a later
 reply without suggestions cannot revive them. New user actions also supersede them.
 The original handback/result stays intact; restoring an unsuperseded saved report
-can display its suggestions. Older reports still get app-written handback guidance;
-a subsequent ordinary reply or stop does not revive old handback guidance.
+shows its specific suggestions under **Follow-up** in that handback. If there
+are none, there is no Follow-up section.
 
 A failed tool leaves a pinned warning in its destination's Activity area: the
 public operation label, **failed** and **d Details** (in Build, the panel's line
@@ -189,26 +200,28 @@ are stripped. Wrapped, coloured rows are cached until the output, width or theme
 
 Only the latest error for each destination stays outside the scrolling feed. A
 new error replaces that warning; there is no queue of older warnings. Finishing a
-turn, opening π or browsing a sibling does not dismiss it. **Dismiss** clears it
-without revealing an older error; **Close** leaves it available. The native
+Build request hides its cue but leaves an already open reader readable. Other
+pages can keep a warning after settlement. Opening π or browsing a sibling does
+not dismiss an error. **Dismiss** clears it without revealing an older error;
+**Close** just closes the reader. The native
 transcript retains every error's output; Pair doesn't copy it into saved Work
 history or use it to replay a call.
 
-A Plan task has a fixed six-row Activity panel at the bottom of the centre, ruled
-above and below, whether you reach the task from its Plan or a linked Work: the
-operation's state, one detail line and, after a failure, **Try again**. It has no
-Details label: click anywhere on it or press **d** to read the steps and **What the
-model was told**. In that reader, **Close** dismisses the warning and Esc keeps it.
-A very short terminal keeps the panel's rules and first line so three task rows
-stay in view. **Try again** (or **t**) starts a fresh continuation for the displayed
-task or unfinished initial outline from its saved draft and recorded answers,
-checking the current saved state when pressed. Learning setup offers the same action
-for its saved goal/chat, under read-only setup authority. The latest failure for
-each task and for the outline is saved beside the Plan (not as discussion, and
-without changing the Plan's revision), so after a restart Activity still explains
-it; a restart never resumes a request. Accepting an otherwise ready saved version
-shows **Accepted** in the list and title while Activity keeps the failure. Nothing
-retries on browse, and cancelling a session choice keeps the warning.
+While a Plan task is drafting, click its Activity panel or press **d** to read the steps.
+Once the request ends, Activity gives those rows back to the task. The status stays
+in the list and title: a green tick means you accepted the saved definition.
+
+After an interruption, **Details** (`d`) opens the saved failure without restarting
+anything. In a task's Details reader, Esc keeps the notice; **Close** acknowledges
+it. **Try again** (`t`) starts a fresh request from the saved task or unfinished
+outline, not a replay of the failed call. Accepting an otherwise ready draft leaves
+the failure available to inspect. Restarting or browsing never retries, and
+cancelling a session choice keeps the notice. Learning setup has its own recovery
+for the saved goal and chat.
+
+The introduction in Plan chat is empty-state text. Once the visible Plan or task
+conversation contains a prompt, queued input or a saved message, the chat shows
+that conversation instead, including when you browse it from a linked Work.
 
 Saved Plan questions stay open in the centre after Submit and Accept: an index row
 per question (green tick submitted, amber tick saved but not submitted, with a short
@@ -227,8 +240,8 @@ remain in the centre's brief block.
 
 The live feed opens/closes with the prompt's 100 ms row animation and disappears
 when idle without a warning, leaving no empty rules. It reserves up to six feed
-rows, constrained by terminal height; a warning borrows a feed row and persists
-after activity ends. Messages wrap to at most two rows, and older public events
+rows, constrained by terminal height; a warning borrows a feed row. In Build
+the entire feed disappears at settlement. Messages wrap to at most two rows, and older public events
 fade as new ones arrive. Working, generic Thinking, concise public replies
 and concrete tool labels join one chronological feed, rather than replacing a
 single status row. Tool names and available arguments use Pi-style wording, such as
@@ -252,11 +265,10 @@ anchored instead. Returned space can reveal later rows without moving that ancho
 Footer controls keep hit targets aligned with their displayed rows after wrapping;
 inline Plan approval stays with the brief.
 
-File-change rows expand in place with Enter/Tab or a click; source paths remain
-recognisable terminal links. Expanded writes and edit replacements use Pi's
-filename-based syntax colours, with red `−` and green `+` edit markers. Unknown
-file types stay plain, and copying omits the colour codes. Native Pi selection keeps to the part of the
-screen it starts in: each lane (a conversation, a Learning card, its card list,
+File-change rows in chat have no disclosure action. Moving the message cursor
+onto one keeps its status glyph visible to the right; copying includes the label,
+not the cursor or glyph. Native Pi selection keeps to the part of the screen it
+starts in: each lane (a conversation, a Learning card, its card list,
 a Plan's content) and, while one is open, only the dialog's text. A drag,
 double click (word) or triple click (line) copies that part's text without
 painted rails, box frames, fold controls or the parts beside it. Edge dragging
@@ -299,12 +311,12 @@ the conversation, with done/to-do marks and a control that opens the first of
 them. Narrow pages fold the side panel instead of replacing the centre.
 
 A click on a card's title (or Enter on it), the **Work cards** band's heading, or
-**Work cards** (`c`) on the page bar opens the **Cards reader** on that card (the
+**See cards** (`s`) on the page bar opens the **Cards reader** on that card (the
 band's heading and the bar open the interval's newest). The reader has no task
 list: numbered titles sit beside the card, with its immutable saved code in a
 filename-titled border, under one **Work cards** heading that ends in `<` `>`. The
 right panel is the chosen card's own chat (`]` folds it, separately from the
-Interval), and Activity stays below. ↑↓ and `<`/`>` choose a card without wrapping;
+Interval), with any live Activity below. ↑↓ and `<`/`>` choose a card without wrapping;
 → moves into its chat and ← back. What you write there goes to that card and its
 reply stays in that card's chat, out of the Work chat, even if it waits behind a
 running request while you browse elsewhere. One Back (Esc or `b`), from the titles or
@@ -341,45 +353,37 @@ otherwise it starts at the first file, or the first card. Neither driver has a
 **Review changes** / **View changes** button: both review in the Interval, and a
 page too narrow for it opens the bounded review reader from `]`.
 One interval is shown at a time, initially the latest, under its position and
-pager (`2/3  <  >`). `<` / `>` (or a click on them) switch intervals without
+pager (`2/3  <  >`). Both arrows stay visible, dimmed where there is no neighbour.
+`<` / `>` (or a click on an available arrow) switch intervals without
 wrapping; switching replaces both lists and keeps each interval's marks. A new
 interval arriving while you read an older one leaves your choice alone. These
 actions never start a model request. The handback's summary, checks and commit
 suggestion stay in the conversation, which points to **Changed files**.
 
-An amber left bar and neutral row fill mark keyboard focus. File rows give the
-file's status (**A** added, **M** modified, **!** unavailable), its project path and
-recorded added/removed line counts, then its review mark (✓ or ◐); missing or
-unavailable warnings remain visible. Up/Down visits the interval's files, then its
-cards, stopping at either end; PgUp/PgDn scrolls the focused area. The selected
-full path appears below only when clipped, with the comparison's reason while the
-row has the keys. `/` filters paths/reasons and `u` shows only files with
-unreviewed comparisons.
+A file row shows **Added**, **Modified** or **Unavailable**, the project path and the
+recorded line counts. An amber left bar and a filled row show keyboard focus;
+selection alone does not open or mark a file. Up/Down visits the interval's files,
+then its cards. PgUp/PgDn scrolls the focused area. A clipped path is shown in
+full below its row. `/` filters by path or reason, `u` filters to files not yet
+viewed, and `j` selects the next such file in the panel.
 
-Moving to a file does not open its diff. **A click or Enter opens the recorded
-comparison**, keeping focus in Pair so Enter and `m` remain available. If another
-comparison is open, one Enter retires it and opens the selected one. Enter on the
-already open comparison does nothing; Escape closes it. Without a working editor
-it uses Pair's scrollable viewer; `v` always uses this local viewer.
-`[` cycles comparisons for the same file; `]` folds the panel, including from
-inside Changes. Moving the selection alone does not replace or close the open
-comparison, and no separate “Open: …” banner is shown. Live updates preserve the
-selected path, filters and reader position. An open diff stays on its frozen
-snapshot if the model edits that file again; reopening the file shows its latest
-recorded comparison. Marks apply only to the exact snapshot you reviewed, so a
-later edit needs review again. If you are reading an older handback, a new group
-does not replace it. `m` reviews the open
-comparison and closes it, even if a different file is highlighted. With no
-diff open, `m` marks the selected comparison directly. Switching intervals closes the old preview. Escape
-otherwise clears an active filter or leaves
-the panel for the conversation, on the row you left; it never collapses the file list. Closing/hiding review
-retires only its owned editor preview, including late replies. The user-driven modal
-retains selection previews, `[` / `]` comparison switching and Enter-to-focus,
-but also uses `m` to mark the selected comparison. The header reserves `r` for a waiting reply or question.
+**Enter or a click opens one diff for that file.** Both ends are frozen: the
+first recorded version for this Work goal or task and the result at the selected
+interval. For example, if the file changed in intervals 1 and 3, opening it in
+interval 3 compares the original version with the interval 3 result. Interval 2
+doesn't list the file unless it changed there. No endpoint comes from today's
+checkout. The row gets a green ✓ when the editor shows the diff or Pair displays
+it locally, not when a write is approved. The tick belongs to that interval and
+comparison for this session. It never gates another prompt or task completion.
+
+Escape closes the preview. Enter on another file replaces it; moving the cursor
+alone does not. Without a working editor, Pair uses its scrollable viewer; `v`
+opens that viewer directly. A live update can change a row, but not the diff
+you already opened. Closing a preview retires only the editor tab Pair owns.
+`[` and `]` remain panel controls. The header reserves `r` for a waiting reply or question.
 
 The local viewer shows the filename once, with old/new line-number gutters,
 addition/removal signs and wrapped source instead of raw `---`/`+++`/`@@` headers.
-**Mark reviewed** records only the comparison you reviewed, not task acceptance.
 The viewer caches diff text and wrapped, coloured rows for the open snapshot,
 width and theme. Large comparisons use a clearly labelled, exact full-file replacement
 rather than an expensive minimal-diff search; neither side is truncated. Sidebar
@@ -392,22 +396,10 @@ outside the project (even through a symlink), the review says that some changes
 aren’t shown. Project diffs remain available. The saved review records the
 omission, not the external path or its contents.
 
-Both review routes use the same **Reviewed** label:
-
-- An explicit displayed-diff approval carries forward after the guarded write
-  succeeds with the exact approved result. Every effective write contributing to
-  a merged comparison must be covered. A rule, ordinary permission approval or
-  YOLO alone is not a review; failed/stale writes earn no credit.
-- `m` marks an available recorded comparison **Reviewed** without requiring an
-  editor preview. In the sidebar it reviews and closes the open comparison, or
-  marks the selected list item when no diff is open. The user-driven modal retains
-  its review toggle on the selected comparison. Space is left to Emacs's leader.
-  `n` selects the next unreviewed comparison. These manual marks survive reopening within the same session and
-  belong to exact snapshots, not just a path. They cannot erase an apply-time review.
-
-New comparisons without matching evidence remain unreviewed. Opening a file never
-marks it reviewed. Neither route accepts a task, applies changes, commits code or
-grants permission to another write.
+The stored edit records keep their original per-write comparisons and approval
+evidence. The Interval diff and its viewed tick are for browsing only: neither
+rewrites those records, accepts a task, applies changes, commits code nor grants
+permission to another write.
 
 Follow-ups use Pi's native prompt. There are no generic **Continue**, **More** or
 overview **Continue task** buttons; **Start task** stays explicit. Review snapshots
@@ -427,13 +419,14 @@ even when nothing changed. A new card's place in its interval is saved as the ca
 made, so an interval holding only cards survives a restart and is listed with the
 others. Cards made before intervals recorded their cards appear on an **earlier**
 page first; they are never guessed into an interval. Chat alone opens nothing, and revising a card
-leaves it in the interval where it was made. Continuous model versions within one handback
-may combine; versions separated by your own edits or a handback boundary stay separate.
+leaves it in the interval where it was made. In the underlying records, contiguous
+model edits may combine; versions separated by your own edits or a handback boundary
+stay separate. The Interval reader uses their endpoints for its single file diff.
 Changed-since warnings compare the current file without replacing the recorded text.
 If the current file is missing, Pair says so and opens the recorded comparison
 locally; it never invents a file or rebuilds an older diff from today's checkout.
 Restoring snapshots preserves matching apply-time review evidence, but restores no
-request, source-read proof, write grant or session-local manual review marks.
+request, source-read proof, write grant or session-local viewed tick.
 
 Older handbacks whose snapshots were already lost cannot be reconstructed safely.
 Reported files with missing snapshots stay listed with a reason and cannot be marked
@@ -442,7 +435,7 @@ changed. The inventory may exceed 64 comparisons or 900 KiB in aggregate: only t
 selected comparison is sent, retaining the bridge's per-payload and 256 KiB-per-side
 limits. Saved snapshot text has an 8 MiB budget per handback; omitted content retains
 its file row and an explicit reason. Deleting the owning Work deletes its snapshots.
-Folder grouping, pinned comparisons and cross-session manual review marks are not implemented.
+Folder grouping, pinned comparisons and cross-session viewed ticks are not implemented.
 
 ## Independent endpoints and footer controls
 
@@ -467,7 +460,7 @@ followups.
 | Active/queued/settling | Inspect available changes and cards, navigate and type (a prompt waits for its turn); Start, apply and send stay greyed; no completion/revocation halfway through an executing effect. |
 | Model-driving checkpoint, abort or blocker | Write a follow-up and inspect changes. An idle turn is not a handback. |
 | You-driving work started and idle | Check my changes when guidance is present, native follow-up, available review, explicit finish. |
-| Implemented handback | Inspect the Interval's files and cards, write a follow-up, or choose explicit **Complete task** (`a`) or **Finish Work** (`f`) for taskless Work. Complete asks only if steps are unread; Finish asks only if tasks remain open. |
+| Implemented handback | Inspect the Interval's files and cards, write a follow-up, or choose explicit **Complete task** (`c`) or **Finish Work** (`f`) for taskless Work. Complete asks only if steps are unread; Finish asks only if tasks remain open. |
 | Task accepted | Review available changes, explicit Reopen task; after the last task, **Finish Work** (`f`) is available on the page bar. Learning remains separate. |
 | Work finished | Explicit Reopen Work before implementation. Learning may continue when enabled. |
 
@@ -543,8 +536,8 @@ the centre: task text, saved questions, brief/inline approval, then linked Works
 with their Work-local status. Each paragraph remains a selectable stop. New
 paragraphs in later revisions get a light green band; approving clears it. The
 open task keeps a grey list bar while focus is elsewhere and an amber bar when
-selected. Plan chat opens by default wherever the width budget fits; a folded
-rail is named Chat, never a bare bracket.
+selected. Plan chat opens by default wherever the width budget fits; its folded
+rail keeps the dotted divider and `]` without a label.
 
 Questions follow the task text rather than a pinned overview or Next card.
 **Answer questions** walks every open question in turn; answers save individually,

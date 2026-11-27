@@ -1,11 +1,13 @@
 /** Shared Plan/Work geometry. Folding never replaces the centre with a different page. */
+import { truncateToWidth } from "@earendil-works/pi-tui";
+import { MAX_TASK_TITLE } from "../../core/plans/plan.ts";
 import { fitTo, safeText, W, type Tone } from "../theme/paint.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { Sheet } from "./sheet.ts";
 import { isOn, type Ctx, type Nav } from "../shell/state.ts";
 
-/** An open list, a folded one's labelled rail, and a folded side panel's labelled rail. */
-export const LIST_W = 26, LIST_RAIL_W = 5, SIDE_RAIL_W = 10, MIN_CENTRE = 34, COMPACT_W = 52, WIDE_W = 96;
+/** A folded right panel keeps its divider and a single reopen key. */
+export const LIST_W = 26, LIST_RAIL_W = 5, SIDE_RAIL_W = 1, MIN_CENTRE = 34, COMPACT_W = 52, WIDE_W = 96;
 /** The right panel takes about 28% of the screen, never narrower than 26 or wider than 38 columns. */
 export const sideWidth = (w: number) => Math.min(38, Math.max(26, Math.round(w * .28)));
 export type Columns = { list: "open" | "rail" | "none"; listW: number; side: boolean; sideW: number; centre: number; split: number; compact: boolean };
@@ -43,11 +45,10 @@ export function ruledHeading(c: Pick<Ctx, "p">, title: string, width: number, ri
 	return fitTo(`${head}${ink(stroke.repeat(Math.max(1, width - W(head) - W(tail))))}${tail}`, width);
 }
 const BACKGROUND = /\x1b\[48;(?:2;\d+;\d+;\d+|5;\d+)m/;
-/** A folded panel always names itself; the label is also its click target. Given the OPEN conversation it folds, the rail keeps
- * that transcript's vertical layout: each row keeps its message's colour, wrapped height, padding and gaps, without its text. */
-export function foldedPanel(c: Ctx, nav: Nav, title: string, open?: Sheet): Sheet {
-	const sheet = new Sheet(), width = W(title) + 2; sheet.area = "talkrail";
-	sheet.sticky = [`${c.p.fg("muted", title)} ${c.p.bold(c.p.fg("key", "]"))}`];
+/** The reopen key is the only text on a folded panel. A folded Plan chat still mirrors message heights and colours. */
+export function foldedPanel(c: Ctx, nav: Nav, open?: Sheet): Sheet {
+	const sheet = new Sheet(), width = SIDE_RAIL_W; sheet.area = "talkrail";
+	sheet.sticky = [c.p.bold(c.p.fg("key", "]"))];
 	sheet.stickyRects = [{ id: "fold:talk", x: 0, y: 0, w: width, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") }];
 	if (!open) return sheet;
 	const strip = (line: string) => { const bg = BACKGROUND.exec(line)?.[0]; return bg ? `${bg}${" ".repeat(width)}\x1b[49m` : ""; };
@@ -58,20 +59,27 @@ export function foldedPanel(c: Ctx, nav: Nav, title: string, open?: Sheet): Shee
 	sheet.bottom = open.bottom; sheet.scrollAs = open.area ?? "side";
 	return sheet;
 }
+/** Old saved titles keep their original text and approval. Fit their labels at a word boundary if possible. */
+export function shortTaskName(name: string): string {
+	const text = safeText(name).replace(/\s+/g, " ").trim();
+	if (W(text) <= MAX_TASK_TITLE) return text;
+	const cut = safeText(truncateToWidth(text, MAX_TASK_TITLE, ""));
+	return (text[cut.length] === " " ? cut : cut.replace(/\s+\S*$/, "")).trimEnd();
+}
 /** TONE colours the row's glyph and status word, from the rulebook's state table. */
 export type ListRow = { id: string; name: string; glyph: string; status: string; tone?: Tone; current?: boolean; act(): void };
 /** The selected row is filled across the lane, including its status; the amber cursor shows only while the list has the keys. */
 export function workspaceList(c: Ctx, nav: Nav, rows: ListRow[], folded: boolean, title = "Tasks"): Sheet {
 	const sheet = new Sheet(), { p, w, s } = c, focused = !!s.listFocus && !s.modal, fill = paletteFor(c.t).focus;
-	sheet.sticky = [folded ? p.fg("muted", title) : laneHeading(c, title, w - 1, focused, "["), ...(folded ? [p.fg("key", " [")] : []), ""];
-	sheet.stickyRects = [{ id: "fold:cards", x: 0, y: 0, w, h: folded ? 2 : 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
+	sheet.sticky = [folded ? ` ${p.bold(p.fg("key", "["))}` : ` ${laneHeading(c, title, w, focused, "[")}`, ""];
+	sheet.stickyRects = [{ id: "fold:cards", x: 0, y: 0, w: w + 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	for (const row of rows) {
 		const mark = isOn(c, row.id) ? p.fg("controlFocus", "▌") : " ", done = row.status === "Done" || row.status === "Accepted";
-		const label = row.id === "work-setup" ? "" : row.name.split(" ", 1)[0], glyph = p.bold(p.fg(row.tone ?? "muted", row.glyph));
+		const tone = done ? "taskGreen" : row.tone, label = row.id === "work-setup" ? "" : row.name.split(" ", 1)[0], glyph = p.bold(p.fg(tone ?? "muted", row.glyph));
 		const name = (text: string) => row.current ? p.bold(p.fg(done ? "muted" : "text", text)) : p.fg(done ? "muted" : "text", text);
 		// One line per task, truncated; its state word sits beneath it in the state's colour.
 		const lines = folded ? [`${mark}${glyph}${label ? ` ${row.current ? p.bold(p.fg("text", label)) : p.fg("muted", label)}` : ""}`] : [`${mark}${glyph} ${name(fitTo(safeText(row.name), Math.max(1, w - 4)))}`];
-		const shown = [...lines, ...(!folded && row.status ? [`   ${p.fg(row.tone ?? "dim", fitTo(safeText(row.status), w - 3))}`] : [])];
+		const shown = [...lines, ...(!folded && row.status ? [`${mark}  ${p.fg(tone ?? "dim", fitTo(safeText(row.status), w - 3))}`] : [])];
 		sheet.add([...shown.map((line) => row.current && p.active ? p.surface(fitTo(line, w), w, fill) : line), ""], row.id, row.act);
 		sheet.rects.at(-1)!.current = row.current;
 	}

@@ -27,7 +27,7 @@ const contextOf = (h: Awaited<ReturnType<typeof learningWork>>, id: string) => O
 test("a route request only proposes; accepting copies goals, focus and what the user writes into the Work", async (t) => {
 	for (const [standalone, driver] of [[false, "user"], [true, "user"], [true, "model"]] as const) {
 		const h = await learningWork(t, standalone, driver), before = structuredClone(h.record());
-		const proposal = standalone ? { ...route, tasks: [{ id: "1", name: "Trace a header", text: "Understand field boundaries conceptually.", focus: "learn", writes: [] }, { id: "2", name: "Compare formats", text: "Compare two concrete formats.", focus: "build", writes: [] }] } : route;
+		const proposal = standalone ? { ...route, tasks: [{ id: "1", name: "Trace a header", text: "Understand field boundaries conceptually.", focus: "learn", writes: [] }, { id: "2", name: "Format choices", text: "Compare two concrete formats.", focus: "build", writes: [] }] } : route;
 		if (standalone) {
 			// The first ordinary prompt can clarify the goal before proposing an outline.
 			let releaseRead!: () => void;

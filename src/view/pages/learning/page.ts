@@ -158,11 +158,15 @@ export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 	const labels = mode === "learn"
 		? inside ? [...(before ? ["Previous card"] : []), "Next card", "Edit file"] : [...learningControls(c), "Manage Work"]
 		: [...(learning ? ["Learning"] : []), ...learningControls(c), "Manage Work"];
+	// Use the browsed task definition, not the running request's owner. This is a reader, not a switch to Plan.
+	const task = !inside && c.s.workTask ? c.shell.selectedTask(ctx.cwd) : undefined;
+	if (task) labels.splice(labels.indexOf("Manage Work"), 0, "Task info");
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
 	const disabled = [...(inside && !edit ? ["Edit file"] : []), ...(inside && !after ? ["Next card"] : []), ...(busy ? ["Edit learning"] : [])];
-	return { labels, disabled, ...(inside ? { reserve: ["Next step", ...(lesson!.step!.expectation === "answer" ? ["Choose answer", ...(entry.profile?.driver === "model" ? [WRITE] : [])] : lesson!.step!.expectation === "code" ? ["Check my changes"] : []), "Previous card", "Next card", "Edit file"] } : {}), keys: { "Edit learning": "e", "Previous card": "<", "Next card": ">", "Edit file": "enter", "Manage Work": "m" },
+	return { labels, disabled, ...(inside ? { reserve: ["Next step", ...(lesson!.step!.expectation === "answer" ? ["Choose answer", ...(entry.profile?.driver === "model" ? [WRITE] : [])] : lesson!.step!.expectation === "code" ? ["Check my changes"] : []), "Previous card", "Next card", "Edit file"] } : {}), keys: { "Task info": "t", "Edit learning": "e", "Previous card": "<", "Next card": ">", "Edit file": "enter", "Manage Work": "m" },
 		act: (label) => label === "Previous card" ? nav.lesson(lesson!.step!.id, before!.id) : label === "Next card" ? nav.lesson(lesson!.step!.id, after!.id)
 			: label === "Edit file" ? void (edit && c.shell.editAt(edit).catch(nav.error))
+			: label === "Task info" && task ? nav.modal({ kind: "choice", title: `Task info · ${task.id}`, text: `${safeText(task.name)}\n\n${safeText(task.text) || "No description yet."}`, reading: true, options: [["Close", () => {}]] })
 			: label === "Learning" ? nav.go("learn") : label === "Manage Work" ? manage(c, nav)
 			: nav.work(label) };
 }

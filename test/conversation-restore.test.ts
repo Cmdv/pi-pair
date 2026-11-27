@@ -48,7 +48,7 @@ async function resume(h: Awaited<ReturnType<typeof harness>>, task = "1  First")
 	await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick(task);
 }
 
-test("real Pi restores expandable writes without importing operational traces or reviving old execution", async (t) => {
+test("real Pi restores one-line file notes without importing operational traces or reviving old execution", async (t) => {
 	const h = await harness(t);
 	await h.say("Save this file", [call("before-resume", "write", { path: "restored.txt", content: "Literal restored code\n" })],
 		[call("edit-before-resume", "edit", { path: "restored.txt", oldText: "Literal restored code", newText: "Corrected code" })], [said("Saved the file.")]);
@@ -56,7 +56,10 @@ test("real Pi restores expandable writes without importing operational traces or
 	const record = structuredClone(h.record()), count = h.state.contracts.length;
 	await resume(h);
 	assert.match(h.text(), /Write restored.txt/); assert.match(h.text(), /Edit restored.txt/); assert.equal(h.read("restored.txt"), "Corrected code\n");
-	h.click("Write restored.txt"); assert.match(h.text(), /Literal restored code/); h.click("Edit restored.txt"); assert.match(h.text(), /Corrected code/);
+	for (const verb of ["Write", "Edit"]) {
+		h.click(`${verb} restored.txt`); h.key(KEY.enter);
+		assert.match(h.text(), new RegExp(`▌✓ ${verb} restored\\.txt`)); assert.doesNotMatch(h.text(), /Literal restored code|Corrected code/);
+	}
 	assert.deepEqual(h.record(), record); assert.equal(h.state.contracts.length, count, "restore and passive opening issue no request");
 	let entered!: () => void, release!: () => void;
 	const ready = new Promise<void>((resolve) => { entered = resolve; }), gate = new Promise<void>((resolve) => { release = resolve; });

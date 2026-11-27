@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { appendHistory } from "../work/history.ts";
 import { sha256 } from "../files/hash.ts";
-import { checkJourney, currentStep, expectRevision, save, taught, type Journey } from "./lesson.ts";
+import { checkJourney, currentStep, expectRevision, save, taught, withMember, type Journey } from "./lesson.ts";
 import { codeChunk, relevantFiles, updateCard, type Card } from "../work/cards.ts";
 import { isProjectPath } from "../../../protocol/paths.ts";
 import type { Snapshot } from "./precheck.ts";
@@ -34,7 +34,8 @@ function at(work: Work, task: string | undefined, revision: number, step: string
 	return { journey, current };
 }
 function update(work: Work, task: string | undefined, journey: Journey, step: string, code: NonNullable<Journey["steps"][number]["code"]>, advance = false, cancellation = false) {
-	const next = { ...journey, revision: journey.revision + 1, position: journey.position + Number(advance), steps: journey.steps.map((item) => item.id === step ? { ...item, code } : item) };
+	// The code card belongs with the lesson that taught the step.
+	const next = { ...journey, revision: journey.revision + 1, position: journey.position + Number(advance), steps: journey.steps.map((item) => item.id === step ? withMember({ ...item, code }, code.card) : item) };
 	if (!cancellation) return save(work, task, next);
 	checkJourney(next);
 	return { ...work, lesson: { ...work.lesson!, paths: { ...work.lesson!.paths, [task ?? "0"]: next } } };

@@ -7,7 +7,12 @@ const drafted = () => writeTask(outline(), "1", { text: "One outcome.\n\nOne con
 const ready = () => approveTask(writeTask(answerQuestions(drafted(), "1", { Q1: "a", Q2: "small" }), "1", { brief: "Done when: it flows.\nStart from: flow.ts.\nChecks: npm test." }), "1");
 
 test("a task write touches only that task; paragraphs a rewrite changed are marked and another task's approval is untouched", () => {
-	const plan = ready(), first = findTask(plan, "1")!;
+	// Older accepted titles are stored verbatim; only new and renamed titles are length-limited.
+	const base = ready(); base.tasks[0].name = "Retain an existing approval";
+	const plan = checkPlan(approveTask(base, "1")), first = findTask(plan, "1")!;
+	assert.throws(() => addTasks(plan, [first.name]), /at most 14 characters/);
+	assert.throws(() => writeTask(plan, "2", { name: first.name }), /at most 14 characters/);
+	assert.equal(approved(writeTask(plan, "1", { name: first.name }).tasks[0]), true);
 	const changed = writeTask(plan, "2", { text: "Second task.\n\nA real constraint." });
 	assert.deepEqual(findTask(changed, "1"), first);
 	assert.equal(approved(first), true);

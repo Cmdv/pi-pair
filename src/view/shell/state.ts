@@ -56,7 +56,6 @@ export type State = {
 	homeView?: HomeView;
 	/** Home's rows in display order, including rows a section has scrolled out of view; arrows move through this. */
 	homeTree?: { id: string; parent?: string }[];
-	piDetails?: boolean;
 	/** Disposable inline question controller, not saved answers or request authority. */
 	planQuestions?: { key: string; stamp: string; ask: Ask; index: number };
 	previewProject?: { projectId: string; entryId: string; kind: "plan" | "work"; taskId?: string };

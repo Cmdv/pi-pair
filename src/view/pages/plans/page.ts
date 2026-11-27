@@ -10,25 +10,22 @@ import { isOn, ownsView, planOf, subjectOf, showsItem, viewSnapshot, type Ctx, t
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { openTalk } from "../../components/task-layout.ts";
 import { workBusy } from "../work/page.ts";
-import { mountActivity } from "../../conversation/activity.ts";
-import { taskActivityStrip } from "./activity.ts";
+import { outlineActivity, taskActivityStrip } from "./activity.ts";
 import { briefBlock } from "./brief.ts";
 import { planQuestionBlock } from "./questions.ts";
 import { planActivity } from "../../conversation/activity.ts";
-import { workspaceColumns, workspaceList, foldedPanel, centreHeading, centreFocused, ruledHeading, sideWidth } from "../../components/workspace-layout.ts";
+import { workspaceColumns, workspaceList, foldedPanel, centreHeading, centreFocused, ruledHeading, sideWidth, shortTaskName } from "../../components/workspace-layout.ts";
 import { isLabel, stateMark } from "../../components/status.ts";
 
-function planNotice(c: Ctx): string {
-	const item = subjectOf(c)!, preview = !ownsView(c);
-	const lifecycle = [!item.open ? "Plan finished" : "", item.used ? "Plan in use" : ""].filter(Boolean).join(" · ");
-	const destination = preview ? !item.open ? "Submit a prompt to discuss this Plan in Pi."
-		: "Write here to discuss this Plan."
-		: !item.open ? "Prompts open Pi, not Plan drafting." : "";
-	const limits = !item.open ? "Reopen before editing; New task can reopen only this Plan after confirmation."
+/** An introduction to an empty discussion, not a notice to append after someone's message. */
+function emptyPlanChat(c: Ctx, task?: Task): string {
+	const item = subjectOf(c)!, topic = task ? `task ${task.id}` : "the plan";
+	const intro = `Talk about ${topic} ${item.open ? "here" : "in Pi"}.`;
+	const state = [!ownsView(c) && "Preview", !item.open && "Plan finished", item.used && "Plan in use"].filter(Boolean).join(" · ");
+	const guidance = !item.open ? "Prompts open Pi, not Plan drafting. Reopen before editing; New task can reopen only this Plan after confirmation."
 		: item.used ? "Task edits and new drafts are shared with linked Works. Accept new tasks before starting them in a Work."
-		: "";
-	const notice = [preview ? "Preview" : "", lifecycle, destination, limits].filter(Boolean).join(" · ");
-	return notice;
+		: `Pair can ${task ? "reword the task" : "add and reword tasks"}, ask you questions or look through the code to answer.`;
+	return [intro, state, guidance].filter(Boolean).join("\n\n");
 }
 /** A live, pre-task decision stays actionable even when the Plan conversation is folded. */
 function waitingPlanAsk(c: Ctx) {
@@ -48,7 +45,7 @@ function planClarification(c: Ctx, nav: Nav, sheet: Sheet, width: number): void 
 }
 
 /** The task list and title share these labels. A version you accepted stays Accepted even if a later update failed; that failure
- * and its retry stay in Activity. */
+ * and its recovery controls remain available without holding Activity open. */
 export function taskStatus(c: Ctx, task: Task, outlining = false): Status {
 	const subject = subjectOf(c)?.id;
 	const live = [c.shell.runs.serving, ...c.shell.runs.pending].some((run) => run?.open && run.scope.subject === subject && (run.scope.task === task.id || outlining && run.scope.step === "outline"));
@@ -83,10 +80,10 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	if (c.s.task) return taskPage(c, nav);
 	const sheet = new Sheet(), cols = workspaceColumns(c, true, planTalk(c));
 	sheet.add([c.p.bold(c.p.fg("pageHeading", "Goal")), ...wrap(c.p.fg("text", safeText(plan.goal)), cols.centre - 2), "", c.p.fg("muted", "No tasks yet. Discuss the Plan in the prompt.")]);
-	if (planActivity(c).error) sheet.add(["", ...wrap(c.p.fg("error", "The outline didn't finish. Your saved drafts and recorded answers are kept. Try again continues from them; Details shows what happened."), cols.centre - 2)]);
+	outlineActivity({ ...c, w: cols.centre }, nav, sheet);
 	planClarification(c, nav, sheet, cols.centre);
 	attachPlanPanels(c, nav, sheet);
-	planFooter(c, nav, sheet); mountActivity(c, sheet, nav);
+	planFooter(c, nav, sheet);
 	return sheet;
 }
 function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
@@ -129,7 +126,7 @@ function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
 		"Manage Plan",
 	];
 	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? (nav.go("plan", true, true), nav.openItem(entry)) : label === "Manage Plan" ? manage() : label === "New task" ? addTask() : label === "Change order" ? changeOrder(c, nav, plan) : nav.work(label),
-		{ keys: { [create]: "s", "Edit plan": "e", "New task": "n", "Change order": "c", "Manage Plan": "m" }, plain: true });
+		{ pageBar: true, keys: { [create]: "s", "Edit plan": "e", "New task": "n", "Change order": "c", "Manage Plan": "m" }, plain: true });
 }
 export const planTalk = (c: Pick<Ctx, "s">) => c.s.planChat ?? true;
 /** Project saved Plan discussion into a read-only conversation; this never changes the Pi session owner. */
@@ -148,26 +145,19 @@ export function savedPlanConversation(c: Ctx, planId: string): Ctx {
 	});
 	return { ...c, shell };
 }
-/** What an empty conversation is for. */
-const EMPTY = (entry: { open: boolean; used?: boolean }, task?: Task) => {
-	const topic = task ? `task ${task.id}` : "the plan";
-	if (!entry.open) return `Talk about ${topic} in Pi. This Plan is finished; New task can reopen only this Plan after confirmation.`;
-	if (entry.used) return `Talk about ${topic} here. Task edits and the saved order are shared with linked Works. Edited tasks need Accept again; moving them keeps acceptance.`;
-	return `Talk about ${topic} here. Pair can ${task ? "reword the task" : "add and reword tasks"}, ask you questions or look through the code to answer.`;
-};
 function attachPlanPanels(c: Ctx, nav: Nav, sheet: Sheet, task?: Task): void {
 	const cols = workspaceColumns(c, true, planTalk(c)), plan = planOf(c), entry = subjectOf(c)!;
 	if (cols.listW) { sheet.rail = workspaceList({ ...c, w: cols.listW }, nav, plan.tasks.map((row) => { const status = taskStatus(c, row, !initialOutlineReady(plan)); return {
-		id: `ptask:${row.id}`, name: `${row.id} ${row.name}`, glyph: status.glyph || "○", status: status.word, tone: status.tone, current: row.id === task?.id,
+		id: `ptask:${row.id}`, name: `${row.id} ${shortTaskName(row.name)}`, glyph: status.glyph || "○", status: status.word, tone: status.tone, current: row.id === task?.id,
 		act: () => { showTask(c, row.id); c.s.listFocus = false; nav.go("task", true, true); },
 	}; }), cols.list === "rail"); sheet.railW = cols.listW; }
-	if (cols.compact) sheet.head = [c.p.fg("key", "Tasks [   Chat ]")];
+	if (cols.compact) sheet.head = [c.p.fg("key", "[   Chat ]")];
 	if (cols.sideW) {
 		sheet.split = cols.split;
 		const view = ownsView(c) ? c : savedPlanConversation(c, entry.id);
-		const talk = (width: number) => openTalk(view, nav, ["plan", ...(task ? [`task:${task.id}`] : [])], width, null, "Plan chat", EMPTY(entry, task), planNotice(c));
+		const talk = (width: number) => openTalk(view, nav, ["plan", ...(task ? [`task:${task.id}`] : [])], width, null, "Plan chat", emptyPlanChat(c, task));
 		// Folding changes the width, not the transcript's vertical layout: the rail mirrors the open panel's rows without their text.
-		sheet.side = cols.side ? talk(cols.sideW) : foldedPanel(c, nav, "Chat", talk(sideWidth(c.w)));
+		sheet.side = cols.side ? talk(cols.sideW) : foldedPanel(c, nav, talk(sideWidth(c.w)));
 	}
 }
 /** Opens another of the Plan's tasks on the task page, from its top. */
@@ -185,8 +175,9 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	attachPlanPanels(c, nav, sheet, task);
 	const compact = (c.h ?? 30) <= 14, status = p.bold(statusText(c, taskStatus(c, task, outlining))), focused = centreFocused(c);
 	// The task's name, its rule and its state share one heading row; a narrow centre moves the state beneath it.
-	sheet.sticky = W(status) + 12 <= lw ? [centreHeading(c, task.name, lw, focused, status)]
-		: [centreHeading(c, task.name, lw, focused), ...(status && !compact ? [` ${truncateToWidth(status, Math.max(1, lw - 2), "…")}`] : [])];
+	const title = shortTaskName(task.name);
+	sheet.sticky = W(status) + 12 <= lw ? [centreHeading(c, title, lw, focused, status)]
+		: [centreHeading(c, title, lw, focused), ...(status && !compact ? [` ${truncateToWidth(status, Math.max(1, lw - 2), "…")}`] : [])];
 	// Fresh paragraphs get a thin green edge and one dim line after the text, never a competing message/background fill.
 	const bar = p.fg("controlFocus", "▌"), edge = p.fg("success", "▐");
 	if (!task.text) sheet.add([`    ${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""]);
@@ -198,7 +189,7 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 	if (!approved(task) && task.fresh?.length) sheet.add([`  ${edge} ${p.italic(p.fg("dim", "new since you last looked"))}`, ""]);
 	planQuestionBlock({ ...c, w: lw }, nav, sheet, task);
 	if (outlining) planClarification(c, nav, sheet, lw);
-	taskActivityStrip(c, nav, sheet, task);
+	taskActivityStrip({ ...c, w: lw }, nav, sheet, task);
 	briefBlock({ ...c, w: lw }, nav, sheet, plan, task);
 	linkedWorks(c, nav, sheet, plan, task, lw);
 	planFooter(c, nav, sheet);

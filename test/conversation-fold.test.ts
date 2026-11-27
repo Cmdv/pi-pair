@@ -5,9 +5,9 @@ import { harness, KEY } from "./fixtures/shell.ts";
 
 const open = /Plan chat [─━]+\]/;
 const left = (text: string) => text.split("\n").slice(3).map((row) => row.split("┆")[0]).join("\n");
-test("Plan chat starts open, folds to a named rail and stays folded when returning through Home", async (t) => {
+test("Plan chat starts open, folds to its reopen key and stays folded when returning through Home", async (t) => {
 	const h = await harness(t, { place: "plan" }), before = h.snapshot();
-	assert.match(h.text(), open); h.key("]"); assert.doesNotMatch(h.text(), open); assert.match(h.text(), /Chat/);
+	assert.match(h.text(), open); h.key("]"); assert.doesNotMatch(h.text(), open); assert.match(h.text(), /┆\]/);
 	h.key("h"); h.key("p"); assert.doesNotMatch(h.text(), open);
 	h.click("1  First"); assert.doesNotMatch(h.text(), open); h.key("]"); assert.match(h.text(), open);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);

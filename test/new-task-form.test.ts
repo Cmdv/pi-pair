@@ -17,13 +17,15 @@ test("New task collects a local name and multiline description; Keys and Cancel 
 		assert.ok(rows.every((row) => visibleWidth(row) <= width));
 	}
 	h.click("Add draft", true); assert.match(h.text(), /Give the task a name/);
-	h.key("rulebook demo k r"); h.key(KEY.enter);
+	h.key("rulebook demo k r"); h.click("Add draft", true); assert.match(h.text(), /at most 14 characters/);
+	for (let i = 0; i < 4; i++) h.key("\x7f");
+	h.key(KEY.enter);
 	h.click("Add draft", true); assert.match(h.text(), /Describe what this task should do/);
 	h.key("Update the demo to match the current screens."); h.key("\x1b[13;2u"); h.key("Keep k and r as description text.");
 	h.key(KEY.enter); // Focus Add draft; merely finishing the text must not send it.
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), before);
 	h.key("k"); assert.match(h.text(), /Here[\s\S]*Everywhere/);
-	h.key(KEY.esc); assert.match(h.text(), /rulebook demo k r/); assert.match(h.text(), /Keep k and r as description text/);
+	h.key(KEY.esc); assert.match(h.text(), /rulebook demo/); assert.match(h.text(), /Keep k and r as description text/);
 	h.click("Cancel", true); await h.turn();
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);
 	assert.equal(h.session.sessionFile, session); assert.equal(h.state.editorText, "Keep this unsent Pi draft");
@@ -49,12 +51,12 @@ test("Add draft sends both fields once to the current Plan and saves only an una
 
 test("a changed Plan cannot reuse an open New task form to send a stale addition", async (t) => {
 	const h = await harness(t, { place: "plan" });
-	h.click("New task", true); h.key("Kept draft name"); h.key(KEY.enter); h.key("Keep the description while reporting the change.");
+	h.click("New task", true); h.key("Kept draft"); h.key(KEY.enter); h.key("Keep the description while reporting the change.");
 	await h.edit((storage) => storage.editPlan(planToken(h.snapshot().plans[h.planId]), { title: "Changed while typing" }));
 	const changed = h.snapshot();
 	h.key(KEY.enter); h.key(KEY.enter); await h.turn();
 	assert.match(h.text(), /This changed while you were looking at it/);
-	assert.match(h.text(), /Kept draft name/); assert.match(h.text(), /Keep the description/);
+	assert.match(h.text(), /Kept draft/); assert.match(h.text(), /Keep the description/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), changed);
 	h.key(KEY.esc); assert.deepEqual(h.errors, []);
 });
