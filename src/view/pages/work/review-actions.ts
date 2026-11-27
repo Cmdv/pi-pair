@@ -9,6 +9,7 @@ import { intervalPages } from "./cards.ts";
 import { safeText } from "../../theme/paint.ts";
 import { foreignWork, ownsView, subjectOf, workDetail } from "../../shell/state.ts";
 import { presentWork } from "../../shell/presentation.ts";
+import { scrollKey } from "../../shell/navigation.ts";
 import type { PageActionHost } from "../../shell/action-host.ts";
 
 export function createReviewActions(host: PageActionHost) {
@@ -23,6 +24,10 @@ export function createReviewActions(host: PageActionHost) {
 		return changeGroups(view.shell.reviewBatches(host.ctx.cwd), historyFor(view.shell.work(host.ctx.cwd), "work", task?.id));
 	}
 	function closeChanges() { const open = host.state.changes; host.state.changes = undefined; open?.model.close(); }
+	function resetIntervalScroll() {
+		const view = c();
+		for (const area of ["changes", "interval-cards"]) delete view.s.scroll[scrollKey(view, area)];
+	}
 	function navigation(id: string, groups: ReviewGroup[], current: () => boolean) {
 		const index = groups.findIndex((group) => group.id === id);
 		return { handbacks: groups.length > 1 ? () => {
@@ -85,9 +90,9 @@ export function createReviewActions(host: PageActionHost) {
 				const first = intervalPages(view).find((page) => page.id === group.id)?.cards?.[0];
 				close(false); host.state.workCards = undefined; host.state.workPanel = true;
 				host.state.inPanel = true; host.state.chatFocus = undefined; host.state.sel.work = files.length ? "change:file:0" : first ? `cgroup:${group.id}:${first.id}` : "change:pager";
-				delete host.state.scroll["work:changes"]; host.state.reveal = true; toPrompt(false);
+				resetIntervalScroll(); host.state.reveal = true; toPrompt(false);
 			}
 		} else askModal(modal);
 	}
-	return { reviews, review, refreshChanges, closeChanges };
+	return { reviews, review, refreshChanges, closeChanges, resetIntervalScroll };
 }

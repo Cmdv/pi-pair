@@ -1,5 +1,4 @@
-/** Build's Interval panel: one interval's changed files, then the Work cards that interval made. Both lists always come from the
- * same chosen interval; the latest shows first and < > page through older ones. */
+/** Build's Interval panel: independently scrollable files and cards from the same chosen interval. */
 import { fitTo, safeText, W, wrap, type Tone } from "../../theme/paint.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { bar, Sheet } from "../../components/sheet.ts";
@@ -20,7 +19,7 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 	const open = page && s.changes?.group === page.id ? s.changes : undefined, m = open?.model;
 	const focused = !!s.inPanel && !s.modal && !s.listFocus && !s.chatFocus;
 	const filled = (text: string, focus: boolean) => focus && p.active ? p.surface(fitTo(text, width), width, palette.focus) : fitTo(text, width);
-	const note = (text: string, tone: Tone = "dim") => sheet.add(wrap(p.fg(tone, safeText(text)), Math.max(1, width - 1)).map((line) => fitTo(` ${line}`, width)));
+	const note = (target: Sheet, text: string) => target.add(wrap(p.fg("dim", safeText(text)), Math.max(1, width - 1)).map((line) => fitTo(` ${line}`, width)));
 	// The position and its pager share one row: 2/3  <  >
 	if (!page) sheet.sticky.push(fitTo(` ${p.fg("muted", "No intervals yet")}`, width));
 	else {
@@ -45,10 +44,14 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 		const lines = wrap(safeText(text), Math.max(1, width - 4));
 		return lines.slice(0, maxRows).map((line, i) => fitTo(`    ${p.fg(tone, i === maxRows - 1 && lines.length > maxRows ? `${fitTo(line, width - 5).trimEnd()}…` : line)}`, width));
 	};
+	const cardList = sheet.fixed = new Sheet(), headerRows = sheet.sticky.length;
+	cardList.area = "interval-cards";
+	// Split the space below the pager, even when one list is empty. On short screens leave a row for each list's content.
+	sheet.fixedRows = (available) => Math.min(Math.floor(available / 2), Math.max(2, Math.floor((available - headerRows) / 2)));
+	sheet.sticky.push(subhead(c, "Changed files", width));
 	let rows = 0;
-	if (page?.id === EARLIER) note("Cards made before intervals recorded their cards.");
+	if (page?.id === EARLIER) note(sheet, "Cards made before intervals recorded their cards.");
 	else {
-		sheet.add([subhead(c, "Changed files", width)]);
 		if (m) {
 			if (m.typing || m.query) sheet.add([fitTo(` / ${safeText(m.query)}${m.typing ? "▏" : ""}`, width)]);
 			if (m.notice && m.files.length) sheet.add(detail(m.notice));
@@ -61,8 +64,8 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 					m.select(index);
 					if (open) open.passive = false;
 				};
-				const added = file.before === null;
-				const lead = `${bar(c, fileId)}${p.bold(p.fg(added ? "success" : "warning", file.unavailable ? "Unavailable" : added ? "Added" : "Modified"))} `;
+				const status = file.unavailable ? "Unavailable" : file.before === null ? "+" : "~";
+				const lead = `${bar(c, fileId)}${p.bold(p.fg("warning", status))} `;
 				const count = diffCounts(file), mark = m.reviewed.has(file) ? ` ${p.fg("taskGreen", "✓")}` : "";
 				const suffix = file.unavailable ? "" : m.missing.has(item.path) ? p.fg("warning", " Missing")
 					: ` ${p.fg("success", `+${count.added}`)} ${p.fg("error", `−${count.removed}`)}`;
@@ -82,18 +85,17 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 			// Keep a keyboard stop when the last result disappears, so the filter can be cleared here.
 			if (!indices.length && m.files.length) { sheet.add(detail("No matching files."), "change:empty"); rows++; }
 			// An empty interval says so; an old handback without snapshots says why its files cannot be shown.
-			if (!m.files.length) note(m.notice || "No changed files.");
-		} else if (!page) note("No changed files.");
-		sheet.add([""]);
+			if (!m.files.length) note(sheet, m.notice || "No changed files.");
+		} else if (!page) note(sheet, "No changed files.");
 	}
 	const cards = page?.cards;
-	sheet.add([subhead(c, `Work cards${p.bold(p.fg("text", cards ? ` (${cards.length})` : page ? "" : " (0)"))}`, width)]);
-	if (page && cards?.length) { sheet.place("cards:open", sheet.lines.length - 1, 0, width, 1, () => nav.cards(page.id)); sheet.rects.at(-1)!.mouseOnly = true; }
-	if (page && !cards) note("This interval was saved before intervals listed their cards.");
-	else if (!cards?.length) note("No cards here.");
+	cardList.sticky = [subhead(c, `Cards${p.bold(p.fg("text", cards ? ` (${cards.length})` : page ? "" : " (0)"))}`, width)];
+	if (page && cards?.length) cardList.stickyRects.push({ id: "cards:open", x: 0, y: 0, w: width, h: 1, region: "page", mouseOnly: true, act: () => nav.cards(page.id) });
+	if (page && !cards) note(cardList, "This interval was saved before intervals listed their cards.");
+	else if (!cards?.length) note(cardList, "No cards here.");
 	for (const card of cards ?? []) {
 		const id = `cgroup:${page!.id}:${card.id}`, focus = isOn(c, id), time = card.time === undefined ? "" : ` ${p.fg("dim", clock(card.time))}`;
-		sheet.add([filled(`${bar(c, id)}${fitTo(p.fg(card.done ? "muted" : "text", card.title), Math.max(1, width - 1 - W(time)))}${time}`, focus)], id, () => nav.cards(page!.id, card.id));
+		cardList.add([filled(`${bar(c, id)}${fitTo(p.fg(card.done ? "muted" : "text", card.title), Math.max(1, width - 1 - W(time)))}${time}`, focus)], id, () => nav.cards(page!.id, card.id));
 		rows++;
 	}
 	// An interval with nothing to list still takes the keys, on its first band, so < > can page from it.

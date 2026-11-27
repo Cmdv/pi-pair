@@ -59,8 +59,9 @@ side panel on the right. A goal-only Build Work has no task list, rail, `[` cont
 or focus stop: its conversation is the centre and Back returns Home. Otherwise:
 
 - A build task (like a goal-only Build Work) has its conversation in the centre and
-  the **Interval** on the right for either driver: one interval's **Changed files**
-  and **Work cards**, latest first, with `<` `>` for older ones. Successful edits
+  the **Interval** on the right for either driver: **Changed files** in the upper
+  half and **Cards** in the lower half, each scrolling independently. The latest
+  interval opens first, with `<` `>` for older ones. Successful edits
   appear live. A card opens the Cards reader, which has no task list; one Back,
   even from the card's chat, returns to the row that opened it. **See cards** (`s`)
   also opens the selected interval's cards with the panel folded. Activity stays

@@ -104,7 +104,7 @@ test("a card question sent while Pi works reaches that card's own chat later, an
 	const side = () => h.text().split("\n").map((line) => line.includes("┆") ? line.slice(line.lastIndexOf("┆") + 1).trimEnd() : "").join("\n");
 	try {
 		// While Pi works: into the Interval, then the older card's own title.
-		h.draw(); h.key(KEY.left); h.key(KEY.right); h.key(KEY.right); assert.match(side(), /Work cards \(2\)\n.Second note[^\n]*\n.First note/);
+		h.draw(); h.key(KEY.left); h.key(KEY.right); h.key(KEY.right); assert.match(side(), /Cards \(2\)\n.Second note[^\n]*\n.First note/);
 		h.click("First note"); assert.match(h.text(), /Work card 2 chat/); assert.match(h.text(), /About line one\./);
 		h.key(KEY.right); await h.session.prompt("What does the first note mean?", { streamingBehavior: "steer" });
 		assert.match(h.text(), /Work card 2 · First note/, "the prompt names the card it goes to");

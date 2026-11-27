@@ -82,7 +82,7 @@ test("a fresh Pi session restores only the task's file notes; the interval still
 	await h.command(`/pair:start ${h.workId}`); await h.pick("2  Second"); assert.doesNotMatch(h.text(), /(?:Write|Edit) example\.txt/);
 	await h.command(`/pair:start ${h.workId}`); await h.pick("1  First"); h.click("Edit example.txt");
 	assert.match(h.text(), /✓ Edit example\.txt/); assert.doesNotMatch(h.text(), /first version|second version|later user change/);
-	h.click("Added example.txt"); await h.turn(); assert.match(h.text(), /second version/); assert.doesNotMatch(h.text(), /later user change/); h.key(KEY.esc);
+	h.click("+ example.txt"); await h.turn(); assert.match(h.text(), /second version/); assert.doesNotMatch(h.text(), /later user change/); h.key(KEY.esc);
 	assert.deepEqual(h.record(), saved); assert.equal(h.state.contracts.length, seen); assert.equal(h.read("example.txt"), "later user change\n");
 	await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId, start: true })}`); h.key(KEY.focus); await h.pick("1  First");
 	h.click("Write example.txt"); assert.match(h.text(), /✓ Write example\.txt/); assert.doesNotMatch(h.text(), /first version|second version/);

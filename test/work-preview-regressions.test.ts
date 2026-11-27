@@ -59,7 +59,7 @@ for (const existing of [false, true]) test(`an unowned Work's Changes reads its 
 	await page("<"); assert.doesNotMatch(h.text(), /The owning Work no longer exists/);
 	assert.match(h.text(), / 1\/2  <  >/); assert.match(h.text(), /Historical handback 1/); assert.match(h.text(), /a.txt/);
 	await page(">"); assert.match(h.text(), / 2\/2  <  >/); assert.match(h.text(), /Historical handback 2/);
-	h.click("Modified a.txt"); h.key("v"); assert.match(h.text(), /1\s+│ - before/); assert.match(h.text(), /1 │ \+ snapshot 2/);
+	h.click("~ a.txt"); h.key("v"); assert.match(h.text(), /1\s+│ - before/); assert.match(h.text(), /1 │ \+ snapshot 2/);
 	h.key(KEY.esc);
 	assert.equal(owner(h), expectedOwner); assert.equal(h.state.contracts.length, turns);
 	assert.deepEqual(h.snapshot(), before, "review browsing never mutates saved Work or snapshots");
@@ -73,7 +73,7 @@ test("a missing current file keeps its recorded comparison and never opens a fab
 	const saved = structuredClone(h.snapshot().reviews![h.workId]), turns = h.state.contracts.length;
 	unlinkSync(join(h.cwd, "a.txt"));
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
-	await h.changes(); h.click("Modified a.txt"); assert.match(h.text(), /Current file missing/);
+	await h.changes(); h.click("~ a.txt"); assert.match(h.text(), /Current file missing/);
 	const previews = h.state.views.filter(([method]) => method === "diff").length;
 	h.key(KEY.enter); await h.turn(); assert.match(h.text(), /Current file missing/);
 	assert.match(h.text(), /1\s+│ - before/); assert.match(h.text(), /1 │ \+ recorded result/);

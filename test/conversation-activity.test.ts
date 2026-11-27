@@ -118,6 +118,6 @@ test("real Pi keeps execution noise out of Work and shows writes as file notes",
 	assert.match(h.text(), /Write progress.txt/); assert.doesNotMatch(h.text(), /Visible write content/);
 	h.click("Write progress.txt"); assert.match(h.text(), /▌✓ Write progress\.txt/);
 	h.key(KEY.enter); assert.doesNotMatch(h.text(), /Visible write content|Write progress\.txt[^\n┆]*[▸▾]|\[π\]/);
-	h.click("Added progress.txt"); await h.turn(); assert.match(h.text(), /Visible write content/, "the diff opens from Changed files");
+	h.click("+ progress.txt"); await h.turn(); assert.match(h.text(), /Visible write content/, "the diff opens from Changed files");
 	assert.deepEqual(h.errors, []);
 });

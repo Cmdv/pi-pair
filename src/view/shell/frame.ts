@@ -164,7 +164,9 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const activity = sheet.activity?.(Math.max(1, mainW - railOff), activityBudget) ?? [];
 	const activityH = activity.length, mainBodyH = bodyH - aboveFooterH - activityH;
 	const headH = Math.min(sheet.head?.length ?? 0, Math.max(0, mainBodyH - 2));
-	const sideFixedH = Math.min((sheet.side?.fixed?.lines.length ?? 0) + (sheet.side?.fixed?.sticky.length ?? 0), sheet.side?.fixedRows ?? Infinity, Math.max(0, bodyH - 3)), sideBodyH = bodyH - sideFixedH;
+	const sideTop = sheet.rail ? headH : 0, sideRoom = bodyH - sideTop, lower = sheet.side?.fixed;
+	const sideFixedH = sheet.side?.fixedRows?.(sideRoom) ?? Math.min((lower?.lines.length ?? 0) + (lower?.sticky.length ?? 0), Math.max(0, sideRoom - 3));
+	const sideBodyH = bodyH - sideFixedH;
 	const fullRects: Rect[] = [...sheet.rects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...sheet.stickyRects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...(sheet.rail?.rects ?? []).map((r) => ({ ...r, w: Math.min(r.w, railW - r.x) }))];
 	if (sheet.side) {
 		fullRects.push(...sheet.side.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
@@ -196,6 +198,12 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if (heading.length > limit) heading = heading.filter(({ line }) => W(line) > 0);
 		if (heading.length > limit) heading = limit ? [...heading.slice(0, limit - 1), heading.at(-1)!] : [];
 		const stickyH = heading.length, sticky = heading.map(({ line }) => fitTo(line, width) + (overlay ? "" : " "));
+		if (part.chat || area !== name) {
+			// In a split panel the wheel belongs to the half under the pointer, including its heading.
+			const inset = left > 0 ? 1 : 0, skip = name === "side" && lower ? 0 : stickyH;
+			const viewport: Rect = { id: part.chat ? `chat:${name}` : `viewport:${area}`, x: left - inset, y: top + skip, w: width + inset, h: rows - skip, region: "page", ...(name === "side" ? { lane: "side" } : {}), mouseOnly: true, chat: part.chat, scroll: key };
+			navRects.push(viewport); rects.push(viewport);
+		}
 		// Hit targets follow the retained rows, not their positions before heading compaction.
 		for (const r of part.stickyRects) {
 			const y = heading.findIndex((row) => row.y >= r.y && row.y < r.y + r.h);
@@ -206,11 +214,6 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		}
 		rows -= stickyH; top += stickyH;
 		part.fit?.(rows);
-		if (part.chat || area !== name) {
-			const inset = left > 0 ? 1 : 0;
-			const viewport: Rect = { id: part.chat ? `chat:${name}` : `viewport:${area}`, x: left - inset, y: top, w: width + inset, h: rows, region: "page", ...(name === "side" ? { lane: "side" } : {}), mouseOnly: true, chat: part.chat, scroll: key };
-			navRects.push(viewport); rects.push(viewport);
-		}
 		const content = part.virtual ?? part.lines, messages = part.rects.filter((r) => r.message), last = Math.max(0, content.length - rows);
 		const before = s.scroll[key], selection = s.chatMessage ??= {};
 		let first = before ?? (part.bottom ? last : 0);
@@ -223,7 +226,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if (messages.length && (!messages.some((r) => r.id === selection[key]) || following && !(s.reveal && s.chatFocus === name) && selection[key] === oldTail)) selection[key] = messages.at(-1)!.id;
 		const message = messages.find((r) => r.id === selection[key]);
 		const chosen = part.chat && s.chatFocus === name ? message : part.rects.find((r) => !r.mouseOnly && r.id === s.sel[s.place]);
-		if ((s.reveal || area === "changes" && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
+		if ((s.reveal || (area === "changes" || part === lower) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
 			if (chosen.h > rows) {
 				// A partly visible long message/question need not jump to its header or tail.
 				if (chosen.y + chosen.h <= first) first = chosen.y + chosen.h - rows;
@@ -297,12 +300,12 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	body.unshift(...(sheet.head ?? []).slice(0, headH).map((line) => workspace ? fitTo(line, mainW) : sheet.chat ? fitTo(` ${line}`, mainW) : fitTo(line, mainW) + " "));
 	if (sheet.side) {
 		// Beside a step's card list the conversation starts level with the card, so its ] sits on the list's [ line.
-		const below = sheet.rail ? headH : 0, left = sheet.split + (workspace ? 2 : sheet.chat ? 1 : 3), side = lane(sheet.side, "side", left, sideW, sideBodyH - below, headerH + below, sheet.side.area ?? "side");
-		side.unshift(...Array.from({ length: below }, () => " ".repeat(W(side[0] ?? ""))));
-		if (sideFixedH) side.push(...lane(sheet.side.fixed!, "side", left, sideW, sideFixedH, headerH + sideBodyH, "side:fixed"));
+		const left = sheet.split + (workspace ? 2 : sheet.chat ? 1 : 3), side = lane(sheet.side, "side", left, sideW, sideBodyH - sideTop, headerH + sideTop, sheet.side.area ?? "side");
+		side.unshift(...Array.from({ length: sideTop }, () => " ".repeat(W(side[0] ?? ""))));
+		if (lower && sideFixedH) side.push(...lane(lower, "side", left, sideW, sideFixedH, headerH + sideBodyH, lower.area ?? "side:fixed"));
 		// Keep the same divider when the panel collapses to its reopen key.
 		const edge = p.fg("borderMuted", DIVIDER);
-		body = body.map((line, i) => workspace ? `${fitTo(line, mainW)} ${i < below ? " " : edge}${fitTo(side[i] ?? "", sideW)}` : line + (i < below ? " " : edge) + side[i]);
+		body = body.map((line, i) => workspace ? `${fitTo(line, mainW)} ${i < sideTop ? " " : edge}${fitTo(side[i] ?? "", sideW)}` : line + (i < sideTop ? " " : edge) + side[i]);
 	}
 	const bodyRows = body.map((line) => !inset ? fitTo(line, w) : sheet.side?.chat || sheet.side?.area === "talkrail" ? ` ${fitTo(line, w - 1)}` : ` ${fitTo(line, w - 2)} `);
 	navRects.push(...activityRects, ...aboveFooterRects, ...fixedRects); rects.push(...activityRects, ...aboveFooterRects, ...fixedRects);

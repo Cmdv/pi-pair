@@ -51,7 +51,7 @@ test("acceptance waits while a request runs; the handback points to its Interval
 	assert.match(textOf(h.result("ready")), /^Commit message:\n/);
 	assert.doesNotMatch(h.text(), /Task implementation|Awaiting your acceptance|Check progress/);
 	const side = h.draw().map((line) => stripTerminalSequences(line).split("┆").at(-1)).join("\n");
-	assert.match(side, /1\/1  <  >[\s\S]*Changed files\s*\n Modified a\.txt\s+\+1 −1/, "file rows keep their status and recorded line delta");
+	assert.match(side, /1\/1  <  >[\s\S]*Changed files\s*\n ~ a\.txt\s+\+1 −1/, "file rows keep their status and recorded line delta");
 	assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "passive presentation opens no editor preview");
 	assert.ok(!h.record().completedTasks?.includes("1")); assert.equal(h.record().status, "open"); assert.deepEqual(h.errors, []);
 });
@@ -90,28 +90,28 @@ for (const driver of ["model", "user"] as const) for (const kind of ["goal", "ta
 		const requests = h.state.contracts.length, diffs = () => h.state.views.filter(([method]) => method === "diff");
 		// The latest interval shows first: its files, then the cards it made.
 		let { side, centre } = lanes(h);
-		assert.match(side, /Interval [─━]+\]\n 2\/2  <  >/); assert.match(side, /Changed files\n Modified a\.txt\s+\+1 −1[\s\S]*Work cards \(1\)\n Latest note/);
+		assert.match(side, /Interval [─━]+\]\n 2\/2  <  >/); assert.match(side, /Changed files\n ~ a\.txt\s+\+1 −1[\s\S]*Cards \(1\)\n Latest note/);
 		assert.doesNotMatch(side, /Older note|Newer note/, "an interval lists only its own cards");
 		assert.match(centre, /(?:Work chat|First) [─━]+ Ready for review/); assert.doesNotMatch(centre, /╌╌ Activity|Changes ready for your review/);
 		// < pages to the older interval, which lists both its cards, newest first.
 		await h.changes(); h.key("<"); await h.turn(); ({ side } = lanes(h));
-		assert.match(side, / 1\/2  <  >/); assert.match(side, /Work cards \(2\)\n Newer note[^\n]*\n Older note/); assert.doesNotMatch(side, /Latest note/);
-		assert.match(side, /▌Modified a\.txt/, "the keys land on the interval's first file"); assert.equal(diffs().length, 0, "moving to a file opens nothing");
+		assert.match(side, / 1\/2  <  >/); assert.match(side, /Cards \(2\)\n Newer note[^\n]*\n Older note/); assert.doesNotMatch(side, /Latest note/);
+		assert.match(side, /▌~ a\.txt/, "the keys land on the interval's first file"); assert.equal(diffs().length, 0, "moving to a file opens nothing");
 		// A click on the file opens the diff recorded for this interval; Esc returns to that file.
-		h.click("Modified a.txt"); await h.turn();
+		h.click("~ a.txt"); await h.turn();
 		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "before\n"); assert.equal(args.files[0].after, "first\n"); }
 		else { ({ side } = lanes(h)); assert.match(side, /first/); assert.doesNotMatch(side, /second/, "the Pair view shows this interval's recorded diff"); }
 		h.key(KEY.esc); await h.turn(); ({ side } = lanes(h));
 		if (editor) assert.equal(h.state.views.at(-1)![0], "diff_close");
-		assert.match(side, / 1\/2  <  >/); assert.match(side, /▌Modified a\.txt[^\n]*✓/);
+		assert.match(side, / 1\/2  <  >/); assert.match(side, /▌~ a\.txt[^\n]*✓/);
 		// Enter opens the same recorded diff from the keyboard.
 		h.key(KEY.enter); await h.turn();
 		if (editor) assert.equal(diffs().at(-1)![1].files[0].after, "first\n"); else assert.match(lanes(h).side, /first/);
-		h.key(KEY.esc); await h.turn(); assert.match(lanes(h).side, /▌Modified a\.txt[^\n]*✓/);
+		h.key(KEY.esc); await h.turn(); assert.match(lanes(h).side, /▌~ a\.txt[^\n]*✓/);
 		// A click on a card's title opens that card, not the first or newest.
 		h.click("Older note"); await h.turn(); ({ side, centre } = lanes(h));
 		assert.match(stripTerminalSequences(h.draw()[2]), kind === "task" ? /Work → Task → Cards/ : /^ Work → Cards\s*$/);
-		assert.match(centre, /Work cards [─━]+  <  >/); assert.match(centre, /1 Newer note[\s\S]*2 Older note/); assert.match(centre, /About the older note\./);
+		assert.match(centre, /Cards [─━]+  <  >/); assert.match(centre, /1 Newer note[\s\S]*2 Older note/); assert.match(centre, /About the older note\./);
 		assert.match(side, /Work card 2 chat/); assert.match(h.text(), /Send to Work card 2 · Older note/);
 		// ↑ chooses the card above; its chat is its own.
 		h.key(KEY.up); ({ side, centre } = lanes(h)); assert.match(centre, /About the newer note\./); assert.match(side, /Work card 1 chat/);
@@ -178,19 +178,19 @@ test("an Interval keeps its review marks and an empty blocker's interval, and st
 	const h = await harness(t, { editor: true });
 	await h.say("Make a change", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: "finished change\n" })], handback("ready", "Finished the change."));
 	const requests = h.state.contracts.length, side = () => lanes(h).side;
-	await h.changes(); assert.match(side(), /1\/1  <  >[\s\S]*▌Modified a\.txt\s+\+1 −1/);
+	await h.changes(); assert.match(side(), /1\/1  <  >[\s\S]*▌~ a\.txt\s+\+1 −1/);
 	assert.doesNotMatch(side(), /Note reviewed|View here|a\.txt[^\n]*✓/);
 	h.key(KEY.enter); await h.turn(); assert.equal(h.state.views.filter(([method]) => method === "diff").at(-1)![1].focus, undefined, "showing a diff keeps focus in Pair for r / Enter");
 	const previewEvents = () => h.state.views.filter(([method]) => method === "diff" || method === "diff_close").length, opened = previewEvents();
 	h.key(KEY.enter); await h.turn(); assert.equal(previewEvents(), opened, "Enter on the open diff neither closes nor reopens it");
-	assert.match(side(), /Modified a\.txt\s+\+1 −1 ✓/, "displaying the diff marks it without another action"); h.key(KEY.esc);
+	assert.match(side(), /~ a\.txt\s+\+1 −1 ✓/, "displaying the diff marks it without another action"); h.key(KEY.esc);
 	assert.ok(!h.record().completedTasks?.includes("1"), "a review mark is not acceptance");
 	// A blocked handback with no changes still closes an interval of its own, and says it is empty.
 	await h.say("Continue but hit a blocker", [call("blocked", "pair_report", { status: "blocked", summary: "Need a decision", checks: "Waiting for a decision" })]);
 	// The keys were in the panel, so it stays on what you were reading until you page to the new interval.
 	assert.match(side(), / 1\/2  <  >/); h.key(">"); await h.turn();
-	assert.match(side(), / 2\/2  <  >[\s\S]*No file changes were recorded\s+for\s+this\s+handback\.[\s\S]*Work cards \(0\)\s*\n No cards here\./);
-	h.key("<"); await h.turn(); assert.match(side(), / 1\/2[\s\S]*Modified a\.txt\s+\+1 −1 ✓/, "earlier marks survive paging");
+	assert.match(side(), / 2\/2  <  >[\s\S]*No file changes were recorded\s+for\s+this\s+handback\.[\s\S]*Cards \(0\)\s*\n No cards here\./);
+	h.key("<"); await h.turn(); assert.match(side(), / 1\/2[\s\S]*~ a\.txt\s+\+1 −1 ✓/, "earlier marks survive paging");
 	h.key("<"); assert.match(side(), / 1\/2/, "the oldest interval does not wrap");
 	for (const width of [38, 80, 130]) for (const rows of [12, 30]) {
 		h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));

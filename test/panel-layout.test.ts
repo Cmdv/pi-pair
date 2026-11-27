@@ -155,7 +155,10 @@ test("both build drivers show the empty Interval beside the chat without reservi
 			h.resize(height); const rows = draw(h, width), view = rows.join("\n"), side = rows.map((row) => row.split("┆").at(-1) ?? "").join("\n");
 			bounded(rows, width, height);
 			assert.match(view, /┆ First [─━]+ /); assert.match(side, /Interval [─━]+\]/); assert.match(side, /No intervals yet/);
-			assert.match(side, /Changed files[\s\S]*No changed files\.[\s\S]*Work cards[\s\S]*No cards here\./, "both bands show, empty");
+			assert.match(side, /Changed files[\s\S]*No changed files\.[\s\S]*Cards \(0\)[\s\S]*No cards here\./, "both bands show, empty");
+			const files = rows.findIndex((row) => row.includes("┆ Changed files")), cards = rows.findIndex((row) => row.includes("┆ Cards (0)"));
+			const end = rows.findIndex((row, i) => i > cards && !row.includes("┆"));
+			assert.equal(cards - files, Math.ceil((end - files) / 2), "the two bands share the available rows even when both lists are empty");
 			assert.doesNotMatch(view, /Review changes|View changes|See changes/, "the panel replaces the old review actions");
 			assert.match(view, /┆ First [─━]+ Not started/);
 			assert.equal(rows[rows.findIndex((line) => line.includes("Start task") && !line.includes("┆")) - 1]?.trim(), "", "the Work page bar starts after a blank row");

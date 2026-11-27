@@ -298,23 +298,23 @@ current native content. This saves hidden rendering, not transcript memory or
 Pair's own conversation/storage work. Unknown native layouts retain normal
 rendering; this adapter must be checked against supported Pi releases.
 
-### Work cards
+### Cards
 
 What Pair leaves on the code in Work is a card, named as in Learning: **Code**
 (an explanation, done once read), **You write** (guidance, done when you mark it
 or its check passes) and **Change** (what the model changed, done once read). A
 build task (or a goal-only Build Work) keeps its conversation in the centre and
-the **Interval** on the right under either driver: **Changed files**, then
-**Work cards (N)**, both from the same chosen interval, each band saying so when
-it is empty. Card titles are newest first. Cards are also shown once per request in
+the **Interval** on the right under either driver. Below the pager, **Changed files**
+occupies the upper half and **Cards (N)** the lower half. Each list scrolls independently
+and shows an empty message when the chosen interval has no entries. Card titles are newest first. Cards are also shown once per request in
 the conversation, with done/to-do marks and a control that opens the first of
 them. Narrow pages fold the side panel instead of replacing the centre.
 
-A click on a card's title (or Enter on it), the **Work cards** band's heading, or
+A click on a card's title (or Enter on it), the **Cards** band's heading, or
 **See cards** (`s`) on the page bar opens the **Cards reader** on that card (the
 band's heading and the bar open the interval's newest). The reader has no task
 list: numbered titles sit beside the card, with its immutable saved code in a
-filename-titled border, under one **Work cards** heading that ends in `<` `>`. The
+filename-titled border, under one **Cards** heading that ends in `<` `>`. The
 right panel is the chosen card's own chat (`]` folds it, separately from the
 Interval), with any live Activity below. ↑↓ and `<`/`>` choose a card without wrapping;
 → moves into its chat and ← back. What you write there goes to that card and its
@@ -360,8 +360,8 @@ interval arriving while you read an older one leaves your choice alone. These
 actions never start a model request. The handback's summary, checks and commit
 suggestion stay in the conversation, which points to **Changed files**.
 
-A file row shows **Added**, **Modified** or **Unavailable**, the project path and the
-recorded line counts. An amber left bar and a filled row show keyboard focus;
+A file row starts with a yellow `+` for added, `~` for modified, or **Unavailable**
+if the snapshot is missing. The path and recorded line counts follow. An amber left bar and a filled row show keyboard focus;
 selection alone does not open or mark a file. Up/Down visits the interval's files,
 then its cards. PgUp/PgDn scrolls the focused area. A clipped path is shown in
 full below its row. `/` filters by path or reason, `u` filters to files not yet

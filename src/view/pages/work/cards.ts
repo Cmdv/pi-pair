@@ -149,7 +149,7 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 	const checkReason = actualShell(c.shell).editor.unavailable("buffer_state");
 	const step: Step = { title: "Cards", lines: [], labels, reasons: { "Check my changes": checkReason }, disabled: labels.filter((label) => busy || label === "Check my changes" && !!checkReason), keys: { "Check my changes": "c", "Mark done": "m" },
 		act: (label) => nav.workCard(label === "Mark done" ? "Done" : label, card.id) };
-	const content: Content = { title: "Work cards", card: card.id,
+	const content: Content = { title: "Cards", card: card.id,
 		reader: { at, total: cards.length, pick: (i) => { const next = cards[i]; if (next) nav.cards(id, next.id); }, chat: { title: `Work card ${card.n} chat`, card: card.id, label: card.title } },
 		body: (left, sheet) => readerBody(left, nav, sheet, id, cards, card, notes.map((line) => p.fg("text", line))) };
 	// Only a card linked to a file offers Edit file.

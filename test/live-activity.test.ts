@@ -403,7 +403,7 @@ test("Work restores the active feed on detours and releases Activity and its fai
 		await edited.entered;
 		assert.equal(h.result("first").isError, false); assert.equal(h.result("again"), undefined);
 		assert.equal(activityBodyRows(h.draw().map(stripTerminalSequences)), 6, "Build reserves six content rows even before its feed fills");
-		assert.match(h.text(), /Changes in progress\.[\s\S]*Modified a\.txt/);
+		assert.match(h.text(), /Changes in progress\.[\s\S]*~ a\.txt/);
 		assert.equal(h.snapshot().reviews?.[h.workId]?.length ?? 0, 0, "live publication does not persist an unsettled receipt");
 		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "completed edits do not open previews");
 		// Into the Interval by keyboard (the request is still held): its first file, then the local diff.
@@ -412,7 +412,7 @@ test("Work restores the active feed on detours and releases Activity and its fai
 		assert.equal(h.result("again").isError, false); assert.equal(h.result("new-file").isError, false);
 		assert.match(h.text(), /first live snapshot/); assert.doesNotMatch(h.text(), /\+second live snapshot/, "new edits do not replace the open reader");
 		h.key(KEY.esc);
-		assert.match(h.text(), /Modified a\.txt/); assert.match(h.text(), /Added b\.txt/);
+		assert.match(h.text(), /~ a\.txt/); assert.match(h.text(), /\+ b\.txt/);
 		assert.doesNotMatch(h.text(), /a\.txt[^\n]*✓/, "reviewing the earlier snapshot does not review the later edit");
 		h.key("v"); assert.match(h.text(), /second live snapshot/); assert.doesNotMatch(h.text(), /\+first live snapshot/);
 		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0);
@@ -531,8 +531,8 @@ test("live Changes survives an external write, resize and Escape, and still revi
 		h.key("k"); assert.match(h.text(), /Here[\s\S]*Everywhere/); h.key(KEY.esc);
 		assert.doesNotMatch(h.text(), /Pair error|Everywhere/);
 		more.release(); await finish.entered; assert.equal(h.result("inside").isError, false);
-		assert.match(h.text(), /Some changes aren't shown[\s\S]*Added inside\.txt/);
-		h.click("Added inside.txt"); h.key("v"); assert.match(h.text(), /project result/); h.key(KEY.esc);
+		assert.match(h.text(), /Some changes aren't shown[\s\S]*\+ inside\.txt/);
+		h.click("+ inside.txt"); h.key("v"); assert.match(h.text(), /project result/); h.key(KEY.esc);
 		assert.doesNotMatch(h.text(), /Pair error/);
 	} finally { more.release(); finish.release(); await running; }
 	const [receipt] = h.snapshot().reviews![h.workId];

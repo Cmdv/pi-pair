@@ -847,7 +847,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!task || !(at === "review" && task.questions.length || unsent || task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id))))) return;
 		return answer(ids, at);
 	}
-	const { reviews, review, refreshChanges, closeChanges } = createReviewActions(actionHost);
+	const { reviews, review, refreshChanges, closeChanges, resetIntervalScroll } = createReviewActions(actionHost);
 	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
 		if (shell.subject !== id) throw new Error("You can only leave the current item.");
 		await shell.retarget(ctx!);
@@ -981,7 +981,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!page) return;
 		if (page.group) return review(page.id);
 		closeChanges(); close(false); s.changesSelected = page.id; s.workPanel = true; s.inPanel = true; s.chatFocus = undefined;
-		s.sel.work = page.cards?.[0] ? `cgroup:${page.id}:${page.cards[0].id}` : "change:pager"; delete s.scroll["work:changes"]; s.reveal = true;
+		s.sel.work = page.cards?.[0] ? `cgroup:${page.id}:${page.cards[0].id}` : "change:pager"; resetIntervalScroll(); s.reveal = true;
 		redraw();
 	}
 	/** The reader's own keys: < > choose the previous or next card (no wrap); ← from the titles returns where it was opened. */
@@ -1724,7 +1724,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (latest && s.changesSeen !== latest.id) {
 				const following = !s.changesSelected || s.changesSelected === s.changesSeen || !groups.some((group) => group.id === s.changesSelected);
 				s.changesSeen = latest.id;
-				if (following && (!s.changes || !s.inPanel)) { review(latest.id, true); delete s.scroll["work:changes"]; }
+				if (following && (!s.changes || !s.inPanel)) { review(latest.id, true); resetIntervalScroll(); }
 				else if (!s.changes) { const selected = groups.find((group) => group.id === s.changesSelected) ?? latest; review(selected.id, true); }
 			} else if (!s.changes) {
 				const selected = groups.find((group) => group.id === s.changesSelected) ?? latest;

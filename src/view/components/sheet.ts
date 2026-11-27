@@ -30,8 +30,8 @@ export class Sheet {
 	lines: string[] = []; rects: Rect[] = []; side?: Sheet; fixed?: Sheet; split = 0; bottom = false; chat = false;
 	/** Work's message geometry and on-demand rows; never flatten into `lines` during paint. */
 	virtual?: Pick<import("../conversation/window.ts").ConversationWindow, "length" | "slice" | "align" | "warm" | "copyLines">;
-	/** Maximum height for a separately scrolling lower side section, including its sticky heading. */
-	fixedRows?: number;
+	/** Reserve rows for a separately scrolling lower side section, including its sticky heading. Defaults to fitting its content. */
+	fixedRows?: (available: number) => number;
 	/** Pinned content inside the main lane above the action footer; the rail and side lane continue beside it. */
 	aboveFooter?: Sheet;
 	/** A main-lane activity region, pinned above the task dock and independent of every side pane. */

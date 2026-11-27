@@ -252,15 +252,16 @@ Learning Off keeps saved steps and answers readable.
 
 See [Work learning](docs/work-learning.md) and [Work UI](docs/work-ui.md).
 
-### Interval and Work cards
+### Interval and Cards
 
 A goal's or task's Build work collects in intervals: the first edit or new Work
 card opens one, and the next handback closes it. The **Interval** panel beside the
 chat starts on the latest; `<` and `>` page to older ones without wrapping, and an
-older interval you chose stays chosen while new work arrives. It lists that
-interval's **Changed files**, then its **Work cards (N)**, newest first.
+older interval you chose stays chosen while new work arrives. Below the pager,
+**Changed files** and **Cards (N)** each get half the space and scroll independently.
+Cards are newest first.
 
-**Added** and **Modified** describe the file relative to its first saved version
+A yellow `+` (added) or `~` (modified) describes the file relative to its first saved version
 in this goal or task. Click a file or press Enter to compare that baseline with the
 version recorded at the selected interval, in your editor or in Pair. Neither side
 comes from your current working file. Esc returns to the same row. A green ✓ means
