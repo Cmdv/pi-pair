@@ -17,9 +17,10 @@ import { fileChangeId, savedWorkChat } from "./work-chat.ts";
 import * as saved from "../core/work/saved.ts";
 import { sha256 } from "../core/files/hash.ts";
 import { viewLessonPath } from "../core/learning/lesson-model.ts";
+import { answerLessonQuestion, type QuestionTarget } from "../core/learning/lesson-question.ts";
 import { referenceIds, sameThread } from "../core/learning/subjects.ts";
 import { cardIds, continueAnswer, currentStep, findLesson, journeyFor, lessonOfCard, lessonsOf, readNext, reasoningFor, stepOfCard, submitAnswer, taught, viewJourney, nextLesson, lessonStart, type NextLesson } from "../core/learning/lesson.ts";
-import { checkLessonHistory } from "../core/storage/lesson-history.ts";
+import { checkLessonHistory, lessonHistoryId, lessonQuestionAnswer, lessonQuestionFeedback } from "../core/storage/lesson-history.ts";
 import { projectFiles } from "../core/files/project-files.ts";
 import { LearningMemory } from "../core/memory/memory.ts";
 import { memoryEvidence } from "../core/memory/evidence.ts";
@@ -64,6 +65,7 @@ export function heard(entries: SessionEntry[], talk: string) {
 type Saved = { subject?: string; selection?: string; named?: string; tools?: string[] };
 export type PromptRequest = { text: string; home: Home; purpose?: Purpose; scope?: Scope; label: string; systemNote: boolean };
 export type LessonAdvanceTarget = NextLesson & { binding: RequestBinding };
+export type NativeQuestionTarget = QuestionTarget & { binding: RequestBinding };
 export type LessonTarget = { subject: string; task?: string; generation: number; depth?: "lesson" | "deep"; planRevision?: number; revision: number; step: string; question: string; guidance?: string; binding: RequestBinding };
 export class Shell {
 	active = false; on = false;
@@ -449,6 +451,24 @@ export class Shell {
 	async submitLessonAnswer(ctx: ExtensionContext, target: LessonTarget, choice: string) {
 		this.uiIdle(ctx, target.binding); const work = this.work(ctx.cwd, target.subject);
 		await this.saveWork(ctx.cwd, submitAnswer(work, target.task, target.revision, target.step, target.question, choice), target.subject, target.binding);
+	}
+	nativeQuestionTarget(cwd: string, expected: QuestionTarget): NativeQuestionTarget {
+		const work = this.work(cwd);
+		if (expected.workId !== this.subject || expected.contextId !== work.origin!.contextId || expected.pathId !== work.lessonPath?.id) throw new Error("This Question belongs to another Work/context/path.");
+		return { ...expected, binding: this.runtime(cwd).capture({ owner: { kind: "work", workId: expected.workId }, contextId: expected.contextId, operation: "assess" }) };
+	}
+	async submitNativeQuestion(ctx: ExtensionContext, target: NativeQuestionTarget, choice: string) {
+		this.uiIdle(ctx, target.binding);
+		const work = this.work(ctx.cwd), origin = work.origin!;
+		if (target.workId !== this.subject || target.contextId !== origin.contextId || target.binding.owner.kind !== "work" || target.binding.owner.workId !== target.workId || target.binding.contextId !== target.contextId || !work.lessonPath) throw new Error("This Question's owning context changed.");
+		checkLessonHistory(origin.record, origin.record.contexts[origin.contextId]);
+		const path = answerLessonQuestion(work.lessonPath, target, choice, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards });
+		const step = path.lessons[path.position].steps.find((step) => step.id === target.step)!;
+		if (step.kind !== "question") throw new Error("The Question changed.");
+		const question = step.question, attempt = question.attempt!, scope = { channel: "learn" as const, lesson: target.lesson, step: target.step, check: question.id, attempt: attempt.id, time: Date.now() };
+		let next = appendHistory(work, { ...scope, id: lessonHistoryId(path.id, attempt.id, "answer"), kind: "answer", who: "You", text: lessonQuestionAnswer(question) });
+		next = appendHistory(next, { ...scope, id: lessonHistoryId(path.id, attempt.id, "feedback"), kind: "message", who: "Model", text: lessonQuestionFeedback(question) });
+		await this.saveWork(ctx.cwd, { ...next, lessonPath: path }, target.workId, target.binding);
 	}
 	/** Explicit Next for retained legacy question steps; it never inserts or skips a review. */
 	async continueLessonAnswer(ctx: ExtensionContext, target: LessonTarget) {

@@ -3,6 +3,9 @@ import { test } from "node:test";
 import { Value } from "typebox/value";
 import { continueAnswer, currentStep, feedbackFor, journeyFor, planPath, questionDraftSchema, questionStep, submitAnswer, teachStep, viewJourney, type QuestionDraft } from "../src/core/learning/lesson.ts";
 import { defaultSettings } from "../src/core/work/profile.ts";
+import { addLessonQuestion, answerLessonQuestion } from "../src/core/learning/lesson-question.ts";
+import { checkLessonPath, viewLessonPath, type LessonPath, type LessonPathLinks } from "../src/core/learning/lesson-model.ts";
+import { readingModelFixture } from "./lesson-model-fixtures.ts";
 import { checkWork, emptyWork, type Work } from "../src/core/work/work.ts";
 
 const draft: QuestionDraft = { text: "After x = y, which binding changes?", correct: 1, options: [
@@ -18,6 +21,49 @@ function taught(task?: string, expectation: "answer" | "code" = "answer"): Work 
 }
 function asked(task?: string) { const work = taught(task); return questionStep(work, task, 2, currentStep(journeyFor(work, task))!.id, draft); }
 const step = (work: Work, task?: string) => currentStep(journeyFor(work, task))!;
+const target = (path: LessonPath) => ({ workId: path.workId, contextId: path.contextId, pathId: path.id, revision: path.revision, lesson: path.lessons[path.position].id });
+function answerLinks(path: LessonPath, links: LessonPathLinks): LessonPathLinks {
+	const evidence = { ...links.evidence };
+	for (const lesson of path.lessons) for (const step of lesson.steps) if (step.kind === "question" && step.question.attempt) {
+		const a = step.question.attempt, id = a.evidence[0]; evidence[id] = { id, workId: path.workId, contextId: path.contextId, pathId: path.id, lesson: lesson.id, step: step.id, check: step.question.id, attempt: a.id, kind: "question", outcome: a.correct ? "demonstrated" : "difficulty" };
+	}
+	return { ...links, evidence };
+}
+
+test("native Questions persist optional context, shuffled identities and independent correct/wrong attempts without advancement", () => {
+	const fixture = readingModelFixture(), links = fixture.links; let path = { ...fixture.path, evidence: ["reason"] };
+	path = addLessonQuestion(path, target(path), { ...draft, context: "CONTEXT_ONLY: x and y initially refer to the same value." }, "First prediction", links);
+	path = addLessonQuestion(path, target(path), draft, "Another prediction", links);
+	const original = structuredClone(path), questions = path.lessons[0].steps.filter((step) => step.kind === "question");
+	assert.equal(questions.length, 2); assert.equal(questions[0].question.context?.startsWith("CONTEXT_ONLY"), true); assert.equal(questions[1].question.context, undefined);
+	assert.equal(new Set(questions.flatMap((step) => [step.id, step.question.id, ...step.question.options.map((option) => option.id)])).size, 10);
+	assert.deepEqual(checkLessonPath(JSON.parse(JSON.stringify(path)), links), path);
+	assert.doesNotMatch(JSON.stringify(viewLessonPath(path)), /FEEDBACK_|"correct"|"feedback"/);
+	for (const [index, correct] of [true, false].entries()) {
+		const step = questions[index], q = step.question, choice = q.options.find((option) => (option.id === q.correct) === correct)!.id, expected = { ...target(path), step: step.id, question: q.id };
+		path = answerLessonQuestion(path, expected, choice, answerLinks(path, links));
+		const saved = path.lessons[0].steps.find((item) => item.id === step.id)!;
+		assert.ok(saved.kind === "question"); assert.equal(saved.question.attempt!.correct, correct); assert.equal(path.position, 0);
+		assert.deepEqual(saved.question.options, q.options); assert.equal(saved.question.attempt!.evidence.length, 1);
+		assert.throws(() => answerLessonQuestion(path, { ...expected, revision: path.revision }, choice, answerLinks(path, links)), /single attempt/);
+	}
+	assert.deepEqual(path.lessons.map((lesson) => lesson.steps.map((step) => step.id)), original.lessons.map((lesson) => lesson.steps.map((step) => step.id)));
+	assert.equal(original.lessons[0].steps.filter((step) => step.kind === "question").every((step) => !step.question.attempt), true);
+	const projected = JSON.stringify(viewLessonPath(path)); assert.match(projected, /FEEDBACK_RIGHT|FEEDBACK_WRONG|FEEDBACK_OTHER/);
+	const ended = { ...path, position: 1 }; checkLessonPath(ended, answerLinks(path, links));
+	assert.throws(() => addLessonQuestion(ended, { ...target(ended), lesson: "reading" }, draft, undefined, answerLinks(path, links)), /earlier Lessons/);
+	assert.throws(() => answerLessonQuestion(ended, { ...target(ended), lesson: "reading", step: questions[0].id, question: questions[0].question.id }, questions[0].question.correct, answerLinks(path, links)), /earlier Lessons/);
+});
+
+test("native authoring/submission reject stale owners, foreign checks, invalid drafts and invented choices", () => {
+	const { path: reading, links } = readingModelFixture(), path = addLessonQuestion({ ...reading, evidence: ["reason"] }, target(reading), draft, undefined, links), last = path.lessons[0].steps.at(-1)!;
+	assert.ok(last.kind === "question"); const expected = { ...target(path), step: last.id, question: last.question.id };
+	for (const patch of [{ revision: path.revision - 1 }, { workId: "other" }, { contextId: "other" }, { pathId: "other" }, { lesson: "future" }, { step: "other" }, { question: "other" }]) assert.throws(() => answerLessonQuestion(path, { ...expected, ...patch }, last.question.correct, links));
+	assert.throws(() => answerLessonQuestion(path, expected, "1", links), /saved options/);
+	for (const invalid of [{ ...draft, context: " " }, { ...draft, correct: 99 }, { ...draft, recommended: 0 }, { ...draft, options: [draft.options[0], draft.options[0]] }]) assert.throws(() => addLessonQuestion(path, target(path), invalid, undefined, links), /distinct choices/);
+	const base = taught(), legacy = questionStep(base, undefined, 2, step(base).id, { ...draft, context: "Legacy context remains saved too." });
+	assert.equal(step(legacy).check!.context, "Legacy context remains saved too.");
+});
 
 test("a question shuffles stable option identities once and hides every key/feedback until submission", () => {
 	const work = asked(), question = step(work).check!, roundTrip = checkWork(JSON.parse(JSON.stringify(work)));

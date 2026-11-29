@@ -46,6 +46,16 @@ Idle Activity names the saved Lesson and unfinished-check count; live requests s
 
 Production keyboard, mouse, independent-scroll, bookmark, source-bridge and light/dark layout coverage is in `test/lesson-reader.test.ts`, with shared Build preview coverage in `test/card-preview.test.ts`.
 
+## Single-attempt Question Steps
+
+In the current native Lesson, `pair_lesson question` appends an independent Question with optional context, text, distinct options and feedback for every option, plus the correct original index. Pair assigns stable ids and shuffles once before saving the displayed order. It never replaces an existing Question or answers for the user. Several Questions and Tries can share the same Lesson without sharing attempts or keys.
+
+The filled Question pane shows muted italic context, a bold question and alternating choice chips. Right / Tab / Enter enters choices with a first-choice cursor, not a chosen marker; arrows move the cursor. Enter, Space or click makes the single submission. Digits are not answers, and there is no recommendation, Other option or separate Submit. Before submission, reader/model projections expose neither the key nor any feedback.
+
+Submission persists the actual choice, outcome, exact owned answer/feedback history and canonical evidence atomically. The result scrolls into view: **Correct.** or **Not correct.**, chosen feedback, chosen/right/wrong markers and the right answer on a miss. Unselected feedback stays private. Either outcome completes only that Question; it stays visible without advancing, inserting a review, finishing a task or completing the Work. A separate explicit Next still checks every Try/Question. Past Lessons are read-only, and restart preserves option order and final attempts.
+
+`lesson-question.ts` contains the pure authoring/submission helpers; request-bound runtime writes validate current ownership and revision again. `test/lesson-grade.test.ts`, `test/lesson-grade-lifecycle.test.ts` and `test/question-steps.test.ts` cover multiple independent Questions, optional context, cursor/keyboard/mouse, duplicate submission, redaction, restart, past-Lesson guards and production light/dark layouts at 100×30 and 120×40 against PORT screenshots 06–08.
+
 ## Scoped conversations and arriving teaching
 
 Task overview chat stays on the owning task/context. Entering the Lessons rail selects Lesson chat; entering the Step list or text selects that Step chat. Moving into chat, Pi’s composer or the action bar keeps that destination. Requests freeze Work/context/path/Lesson/Step identities at admission, so browsing cannot redirect a running or queued reply. Reply returns and saved-history projections use those identities, not row numbers or labels.

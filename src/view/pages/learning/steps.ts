@@ -24,6 +24,7 @@ export function readingOf(c: Pick<Ctx, "s" | "shell" | "ctx">) {
 	return { work, task, goal, native: !!native.path, path: native.path, legacy, lesson, index, position, steps, selected, key,
 		summary: lessonOverview(work, task, read).rows[index] };
 }
+export const readingQuestion = (open: ReturnType<typeof readingOf>) => open.selected?.saved?.kind === "question" ? open.selected.saved.question : open.selected?.legacy?.kind === "question" ? open.legacy.step?.check : undefined;
 export const stepListKey = (key: string) => `learn:reader:${key}:steps`;
 export const stepTextKey = (key: string, id: string) => `learn:reader:${key}:text:${JSON.stringify(id)}`;
 export const stepGlyph = { read: "▤", code: "‹›", try: "▶", question: "?" };

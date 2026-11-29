@@ -15,12 +15,13 @@ export const stepDraftSchema = Type.Object({
 	expectation: Type.Union([Type.Literal("read"), Type.Literal("code"), Type.Literal("answer")]),
 }, { additionalProperties: false });
 export const questionDraftSchema = Type.Object({
+	context: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
 	text: Type.String({ minLength: 1, maxLength: 2000 }),
 	options: Type.Array(Type.Object({ text: Type.String({ minLength: 1, maxLength: 500 }), feedback: Type.String({ minLength: 1, maxLength: 2000 }) }, { additionalProperties: false }), { minItems: 2, maxItems: 5 }),
 	correct: Type.Integer({ minimum: 0, maximum: 4 }),
 }, { additionalProperties: false });
 const checkSchema = Type.Object({
-	id: Type.String({ minLength: 1 }), text: questionDraftSchema.properties.text,
+	id: Type.String({ minLength: 1 }), text: questionDraftSchema.properties.text, context: questionDraftSchema.properties.context,
 	options: Type.Array(Type.Object({ id: Type.String({ minLength: 1 }), ...questionDraftSchema.properties.options.items.properties }, { additionalProperties: false }), { minItems: 2, maxItems: 5 }),
 	correct: Type.String({ minLength: 1 }),
 	attempt: Type.Optional(Type.Object({ choice: Type.String({ minLength: 1 }), correct: Type.Boolean() }, { additionalProperties: false })),
@@ -269,13 +270,17 @@ export function shuffled<T>(items: readonly T[]): T[] {
 	return out;
 }
 
+/** Assign identities and shuffle exactly once, before either format is persisted. */
+export function makeQuestion(draft: QuestionDraft): Omit<Check, "attempt" | "continued"> {
+	if (!Value.Check(questionDraftSchema, draft) || !draft.text.trim() || draft.context !== undefined && !draft.context.trim() || draft.correct >= draft.options.length || draft.options.some((option) => !option.text.trim() || !option.feedback.trim()) || new Set(draft.options.map((option) => option.text.trim())).size !== draft.options.length) throw new Error("Give distinct choices, a valid correct option and feedback for every choice; no recommendations.");
+	const options = draft.options.map((option) => ({ text: option.text.trim(), feedback: option.feedback.trim(), id: randomUUID() }));
+	return { id: randomUUID(), text: draft.text.trim(), ...(draft.context ? { context: draft.context.trim() } : {}), options: shuffled(options), correct: options[draft.correct].id };
+}
 /** The model may prepare a question, never choose or grade on the user's behalf. */
 export function questionStep(work: Work, task: string | undefined, revision: number, step: string, draft: QuestionDraft, historyId?: string): Work {
 	const journey = expectRevision(work, task, revision), current = currentStep(journey);
 	if (!journey || !current || current.id !== step || current.expectation !== "answer" || !taught(current) || current.check) throw new Error("Save one question for the current taught answer step only.");
-	if (!Value.Check(questionDraftSchema, draft) || !draft.text.trim() || draft.correct >= draft.options.length || draft.options.some((option) => !option.text.trim() || !option.feedback.trim()) || new Set(draft.options.map((option) => option.text.trim())).size !== draft.options.length) throw new Error("Give distinct choices, a valid correct option and feedback for every choice; no recommendations.");
-	const ided = draft.options.map((option) => ({ ...option, id: randomUUID() })), correct = ided[draft.correct].id, options = shuffled(ided);
-	const check: Check = { id: randomUUID(), text: draft.text.trim(), options, correct };
+	const check: Check = makeQuestion(draft), options = check.options;
 	const next = save(work, task, { ...journey, revision: revision + 1, steps: journey.steps.map((item) => item.id === step ? withMember({ ...item, check }, check.id) : item) });
 	return appendHistory(next, { id: historyId ?? `${check.id}:question`, time: Date.now(), channel: "learn", task, step, check: check.id, kind: "question", who: "Model", text: `${check.text}\n${options.map((option) => `- ${option.text}`).join("\n")}` });
 }

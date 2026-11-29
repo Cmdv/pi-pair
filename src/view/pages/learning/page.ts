@@ -10,7 +10,7 @@ import { safeText, wrap } from "../../theme/paint.ts";
 import { lessonOf } from "./cards.ts";
 import { highlightedLesson, lessonOverview, nativeLessonOf, overviewBody, type LessonSummary } from "./overview.ts";
 import { readerContent, stepsRail } from "./reader.ts";
-import { readingOf } from "./steps.ts";
+import { readingOf, readingQuestion } from "./steps.ts";
 import { taskView, workTaskRows, type Actions, type Content, type Mode, type Step } from "../../components/task-layout.ts";
 import { canStartElsewhere, learningControls, manage } from "../work/page.ts";
 import { ownsView, showsItem, subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
@@ -32,9 +32,11 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	const run = actualShell(shell).runs.serving, writing = run?.open && run.scope.workId === record.id && run.scope.contextId === work.origin!.contextId && run.home.key === "learn" && !!(run.scope.write || !journey || run.lesson && !run.scope.card && !run.scope.lesson && !taught(current));
 	const native = nativeLessonOf(c);
 	if (native.path && native.lesson) {
-		const lesson = native.lesson, current = native.index === native.path.position;
-		return { step: { ...base, labels: [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson"] : [])], disabled: !can && !canStartElsewhere(c) ? ["Next lesson"] : [], act(label) {
+		const lesson = native.lesson, current = native.index === native.path.position, question = readingQuestion(readingOf(c));
+		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson"] : []), ...(current && question && !question.attempt ? ["Choose answer"] : [])];
+		return { step: { ...base, labels, disabled: !can && !canStartElsewhere(c) ? labels.filter((label) => label !== "Lessons") : [], act(label) {
 			if (label === "Lessons") return nav.lesson();
+			if (label === "Choose answer") return nav.lessonChoice?.();
 			if (isPresentation(shell)) return nav.learningAction?.(label);
 			if (label === "Next lesson") void (async () => {
 				const target = shell.nextLessonTarget(ctx.cwd, { workId: native.path!.workId, contextId: native.path!.contextId, pathId: native.path!.id, revision: native.path!.revision, lesson: lesson.id });

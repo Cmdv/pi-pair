@@ -7,8 +7,9 @@ import type { Card } from "../../../core/work/cards.ts";
 import { guidanceVersion } from "../../../core/learning/code.ts";
 import type { Work } from "../../../core/work/work.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
-import { Sheet, choiceCards } from "../../components/sheet.ts";
-import { isOn, type Ctx, type Nav } from "../../shell/state.ts";
+import { Sheet } from "../../components/sheet.ts";
+import { gradedQuestionPane } from "../../components/question-pane.ts";
+import { type Ctx, type Nav } from "../../shell/state.ts";
 
 export type Range = { path: string; start_line: number; end_line: number };
 export type StepCard = { id: string; n: number; kind: "read" | "question" | "write"; title: string; at?: Range; from?: string; edited?: boolean; lesson?: LessonCard; reference?: Card;
@@ -106,21 +107,10 @@ export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[]
 	if (card.at) { gap(); sheet.add([` ${p.fg("muted", `↗ ${where(card.at)} · Enter opens the real file`)}`]); }
 	if (card.reference) text(sheet, card.reference.text);
 	if (card.kind === "question" && step.check) {
-		const check = step.check, attempt = check.attempt;
-		gap(); text(sheet, check.text, (line) => p.bold(line)); sheet.add([""]);
-		const answers = new Sheet(), pending = c.s.lessonSubmission?.question === check.id ? c.s.lessonSubmission : undefined;
-		if (attempt) sheet.add([` ${p.bold(p.fg(attempt.correct ? "success" : "warning", attempt.correct ? "Right." : "Not quite. The right answer is ticked."))}`, ""]);
-		else sheet.add([...wrap(p.fg("dim", pending ? "Saving your answer…" : "Choose one answer. You have one attempt."), iw).map((line) => ` ${line}`), ""]);
-		const editable = step === journeyFor(work, work.selection)?.steps[journeyFor(work, work.selection)!.position];
-		// The modal's own choice controls, embedded in the card instead of a modal frame.
-		choiceCards(c, answers, check.options.map((option) => ({
-			id: `qopt:${option.id}`, label: `${attempt && option.id === attempt.choice && option.id !== check.correct ? "✗ Your answer: " : ""}${option.text}`,
-			selected: option.id === (attempt ? check.correct : pending?.choice), focused: !attempt && isOn(c, `qopt:${option.id}`),
-			...(attempt && attempt.choice === option.id ? { description: option.feedback } : {}), act: () => nav.lessonChoice?.(option.id),
-		})), 1);
-		// Results stay on the card but cannot be activated or manufacture another attempt.
-		if (!attempt && editable) sheet.take(answers, 0, sheet.lines.length, c.w);
-		sheet.add(answers.lines);
+		gap();
+		const check = step.check, editable = step === journeyFor(work, work.selection)?.steps[journeyFor(work, work.selection)!.position];
+		const pane = gradedQuestionPane(c, check, c.w, (id) => nav.lessonChoice?.(id), editable, c.s.lessonSubmission?.question === check.id);
+		sheet.take(pane, 0, sheet.lines.length, c.w); sheet.add(pane.lines);
 	}
 	if (card.kind === "write" && step.code) {
 		// The guidance and the last check's result; its feedback is in the card's conversation, where the user can answer it.

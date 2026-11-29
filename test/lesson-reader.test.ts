@@ -71,7 +71,7 @@ test("Code selection and Enter explain missing editor support without fabricatin
 test("past Questions and Tries remain read-only and future Lessons cannot be entered", async (t) => {
 	const e = await reader(t, false, true), { h } = e, before = structuredClone(e.record());
 	h.key(">"); h.key(">"); assert.match(h.text(), /Try/); assert.doesNotMatch(h.text(), /Check my changes/);
-	h.key(">"); assert.match(h.text(), /Question/); assert.match(h.text(), /Not quite/); assert.doesNotMatch(h.text(), /Choose answer/);
+	h.key(">"); assert.match(h.text(), /Question/); assert.match(h.text(), /Not correct\./); assert.doesNotMatch(h.text(), /Choose answer/);
 	h.key(KEY.enter); await pause(h); assert.deepEqual(e.record(), before); assert.equal(h.state.contracts.length, 0);
 	h.key(KEY.left); h.click("3 Future topic"); assert.match(h.text(), /Later lesson/); h.key(KEY.esc);
 	assert.match(h.text(), /Question/); assert.deepEqual(e.record(), before);

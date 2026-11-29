@@ -146,6 +146,31 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = 
 	sheet.fixed = m.inline ? submitRow(c, m, width, focused) : dialogRow(c, foot(m), s.modalSel, width, submitReady(m) ? [] : ["Submit answers"], footerAt(m));
 	return sheet;
 }
+/** Graded Learning is not an Ask: no recommendation, Other, draft answer or separate Submit. */
+export type GradedQuestion = { id: string; text: string; context?: string; options: { id: string; text: string; feedback?: string }[]; correct?: string; attempt?: { choice: string; correct: boolean } };
+export function gradedQuestionPane(c: Ctx, q: GradedQuestion, width: number, choose: (id: string) => void, editable: boolean, pending = false): Sheet {
+	const sheet = new Sheet(), { p } = c, room = Math.max(1, width - 4), fill = paletteFor(c.t).list.stripe;
+	const text = (value: string, style = (line: string) => p.fg("muted", line)) => sheet.add(safeText(value).split("\n").flatMap((line) => wrap(line, room)).map((line) => `  ${style(line)}`));
+	if (q.context) { text(q.context, (line) => p.italic(p.fg("muted", line))); sheet.add([""]); }
+	text(q.text, (line) => p.bold(p.fg("text", line))); sheet.add([""]);
+	q.options.forEach((option, i) => {
+		const chosen = q.attempt?.choice === option.id, correct = !!q.attempt && q.correct === option.id;
+		const mark = correct ? p.bold(p.fg("success", "✓")) : chosen && !q.attempt!.correct ? p.bold(p.fg("danger", "✗")) : " ";
+		const lines = filledChip(p, { label: option.text, selected: chosen, focused: editable && !pending && !q.attempt && !c.s.listFocus && !c.s.chatFocus && c.s.sel.learn === `qopt:${option.id}`, width: room, alt: i % 2 === 1 }, room, Number.MAX_SAFE_INTEGER);
+		const y = sheet.lines.length; sheet.add(lines.map((line, index) => ` ${index ? " " : mark} ${line}`));
+		if (editable && !q.attempt && !pending) sheet.place(`qopt:${option.id}`, y, 0, width, lines.length, () => choose(option.id));
+	});
+	sheet.add([""]);
+	if (q.attempt) {
+		const y = sheet.lines.length;
+		text(q.attempt.correct ? "Correct." : "Not correct.", (line) => p.bold(p.fg(q.attempt!.correct ? "success" : "danger", line)));
+		text(q.options.find((option) => option.id === q.attempt!.choice)?.feedback ?? "");
+		if (!q.attempt.correct) text(`Answer: ${q.options.find((option) => option.id === q.correct)?.text ?? ""}`, (line) => p.bold(p.fg("text", line)));
+		sheet.place(`qresult:${q.id}`, y, 0, width, 1); sheet.rects.at(-1)!.reading = true;
+	} else text(pending ? "Saving your answer…" : editable ? "Choose one answer. One attempt; Enter, Space or click submits." : "This saved Question is read-only.");
+	sheet.lines = sheet.lines.map((line) => p.surface(fitTo(line, width), width, fill));
+	return sheet;
+}
 /** Under saved Plan questions: Submit answers and how many are waiting, or, once every answer is submitted, how to change one. */
 function submitRow(c: Ctx, m: Ask, width: number, focused: boolean): Sheet {
 	const { p, s } = c, sheet = new Sheet(), labels = foot(m), unsent = m.unsent?.().length ?? 0, left = m.answers.filter((answer) => !answer).length;

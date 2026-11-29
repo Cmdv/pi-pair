@@ -45,7 +45,7 @@ import { chatQueue, inLearningThread, invalidateConversation, words } from "../c
 import { activityAnimating, planActivity } from "../conversation/activity.ts";
 import { canStartElsewhere, focusOf, nextUp, openTaskWarning, routeState, workActions, workBusy, workStatus } from "../pages/work/page.ts";
 import { lessonOf, readerIdentity, savedCardsOf } from "../pages/learning/cards.ts";
-import { readingOf, stepListKey, stepTextKey } from "../pages/learning/steps.ts";
+import { readingOf, readingQuestion, stepListKey, stepTextKey } from "../pages/learning/steps.ts";
 import { threadTitle } from "../pages/learning/reader.ts";
 import { referenceIds } from "../../core/learning/subjects.ts";
 import { currentStep, findLesson, journeyFor, lessonOfCard, lessonsOf, stepOfCard } from "../../core/learning/lesson.ts";
@@ -925,23 +925,25 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	/** An inline answer captures authority only after its Work/task is active, never while browsing. */
 	function chooseLesson(choice?: string) {
 		if (!choice) {
-			const { journey, step, card } = lessonOf(ownsView(c()) ? c() : presentWork(c()));
-			if (!step?.check || step.check.attempt || card?.kind !== "question" || step !== currentStep(journey) || s.lessonSubmission) return;
-			s.chatFocus = undefined; s.sel.learn = `qopt:${step.check.options[0].id}`; s.reveal = true; redraw(); return;
+			const open = readingOf(ownsView(c()) ? c() : presentWork(c())), question = readingQuestion(open);
+			if (!question || question.attempt || open.index !== open.position || s.lessonSubmission) return;
+			learningChat("step"); s.listFocus = false; s.chatFocus = undefined; s.sel.learn = `qopt:${question.options[0].id}`; s.reveal = true; redraw(); return;
 		}
 		if (!ownsView(c()) && !displaysCurrentContext(presentWork(c()))) {
 			const item = subjectOf(c());
 			if (item?.kind === "work") openItem(item, { action: { kind: "lesson-choice", label: choice } });
 			return;
 		}
-		const { journey, step, card, task } = lessonOf(c());
-		if (!step?.check || step.check.attempt || card?.kind !== "question" || step !== currentStep(journey) || s.lessonSubmission || !shell.lessonOpen(ctx!.cwd, shell.subject, task)) return;
+		const open = readingOf(c()), question = readingQuestion(open);
+		if (!question || question.attempt || open.index !== open.position || s.lessonSubmission || !shell.lessonOpen(ctx!.cwd, shell.subject, open.task)) return;
 		shell.requireIdle(ctx!);
-		s.chatFocus = undefined; s.sel.learn = `qopt:${choice}`; s.reveal = true;
-		if (!step.check.options.some((option) => option.id === choice)) throw new Error("The question choices changed. Choose again.");
-		const target = shell.lessonTarget(ctx!.cwd, journey!.revision, step.id, step.check.id), submission = { question: step.check.id, choice };
+		if (!question.options.some((option) => option.id === choice)) throw new Error("The question choices changed. Choose again.");
+		learningChat("step"); s.listFocus = false; s.chatFocus = undefined; s.sel.learn = `qopt:${choice}`; s.reveal = true;
+		const submission = { question: question.id, choice };
+		const target = open.native ? shell.nativeQuestionTarget(ctx!.cwd, { workId: open.work.lessonPath!.workId, contextId: open.work.lessonPath!.contextId, pathId: open.work.lessonPath!.id, revision: open.work.lessonPath!.revision, lesson: open.lesson!.id, step: open.selected!.id, question: question.id }) : undefined;
 		s.lessonSubmission = submission; redraw();
-		return shell.submitLessonAnswer(ctx!, target, choice).finally(() => {
+		const pending = target ? shell.submitNativeQuestion(ctx!, target, choice) : shell.submitLessonAnswer(ctx!, shell.lessonTarget(ctx!.cwd, open.legacy.journey!.revision, open.legacy.step!.id, question.id), choice);
+		return pending.then(() => { if (readingQuestion(readingOf(c()))?.id === question.id) { s.sel.learn = `qresult:${question.id}`; s.reveal = true; } }).finally(() => {
 			if (s.lessonSubmission === submission) s.lessonSubmission = undefined;
 			redraw();
 		});
@@ -1030,7 +1032,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (dir === "right" && s.listFocus && overview.rows.length) { s.listFocus = false; s.stepRow ??= (overview.rows[overview.position] ?? overview.rows.at(-1))?.id; if (s.stepRow) s.sel.learn = overviewRow(overview, s.stepRow); s.reveal = true; return true; }
 			return false;
 		}
-		const selected = open.selected, inText = /^(reading-|detail:|qopt:)/.test(id), titles = id.startsWith("read-step:");
+		const selected = open.selected, question = readingQuestion(open), inText = /^(reading-|detail:|qopt:|qresult:)/.test(id), titles = id.startsWith("read-step:");
+		if (question && /^[0-9]$/.test(data)) return true;
+		if (id.startsWith("qopt:") && question && !question.attempt && open.index === open.position) {
+			if (dir === "up" || dir === "down") { const at = question.options.findIndex((option) => `qopt:${option.id}` === id), next = Math.max(0, Math.min(question.options.length - 1, at + (dir === "up" ? -1 : 1))); s.sel.learn = `qopt:${question.options[next].id}`; s.reveal = true; return true; }
+			if (matchesKey(data, Key.enter) || data === " ") { run(() => chooseLesson(id.slice(5))); return true; }
+		}
 		const options = open.native ? { native: true as const } : {};
 		if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown) || inText && !id.startsWith("qopt:") && (dir === "up" || dir === "down")) {
 			if (selected) { const key = stepTextKey(open.key, selected.id), rect = s.rects.find((r) => r.id === "viewport:reading"), page = matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown); scrollTo(view, key, (s.scroll[key] ?? 0) + (dir === "up" || matchesKey(data, Key.pageUp) ? -1 : 1) * (page ? Math.max(1, (rect?.h ?? 5) - 1) : 1)); }
@@ -1039,7 +1046,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (matchesKey(data, Key.enter) && (titles || inText) && selected) {
 			if (id.startsWith("qopt:")) return false;
 			if (selected.at) { if (foreignWork(c())) nav.error(new Error("Open this Work in its own project to open its source files.")); else void shell.editAt(selected.at).catch(nav.error); }
-			else if (selected.legacy?.kind === "question" && open.index === open.position) chooseLesson();
+			else if (question && !question.attempt && open.index === open.position) chooseLesson();
 			return true;
 		}
 		if ((titles && (dir === "up" || dir === "down")) || data === "<" || data === ">") {
@@ -1047,7 +1054,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (next) { openLesson(open.lesson.id, next.id, options); if (inText) s.sel.learn = "reading-text"; } return true;
 		}
 		if (dir === "right" && s.listFocus) { openLesson(id.startsWith("rail-step:") ? id.slice(10) : open.lesson.id, undefined, options); return true; }
-		if (dir === "right" && titles) { s.sel.learn = "reading-text"; s.reveal = false; return true; }
+		if (dir === "right" && titles) { if (question && !question.attempt && open.index === open.position) chooseLesson(); else { s.sel.learn = "reading-text"; s.reveal = false; } return true; }
 		if (dir === "right" && inText) { if (s.navRects.some((r) => r.chat && r.lane === "side")) s.chatFocus = "side"; s.reveal = false; return true; }
 		if (dir === "left" && inText) { s.sel.learn = selected ? `read-step:${selected.id}` : "reading-heading"; s.reveal = true; return true; }
 		if (dir === "left" && titles) { s.foldCards = false; s.listFocus = true; s.sel.learn = `rail-step:${open.lesson.id}`; learningChat("lesson"); s.reveal = true; return true; }
@@ -1557,7 +1564,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (at >= 0 && !s.chatFocus && chosen) (s.zones ??= {})[zones[at][0]] = chosen;
 		const [name, rects] = zones[((at < 0 ? (by > 0 ? -1 : 0) : at) + by + zones.length) % zones.length];
 		if (name === "chat") return activate(rects[0]);
-		s.chatFocus = undefined; s.listFocus = name === "step"; s.sel[s.place] = (rects.find((rect) => rect.id === s.zones?.[name]) ?? rects.find((rect) => rect.current) ?? rects[0]).id;
+		s.chatFocus = undefined; s.listFocus = name === "step"; s.sel[s.place] = (rects.find((rect) => rect.id === s.zones?.[name]) ?? (name === "content" ? rects.find((rect) => rect.id.startsWith("qopt:")) : undefined) ?? rects.find((rect) => rect.current) ?? rects[0]).id;
 		if (name === "step" || name === "cards" || name === "content") learningChat(name === "step" ? "lesson" : "step");
 		s.reveal = true;
 	}

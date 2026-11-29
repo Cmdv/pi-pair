@@ -1,5 +1,6 @@
 /** One Lesson reader: independent Lessons, compact Steps and reading-text lanes. */
 import { Sheet } from "../../components/sheet.ts";
+import { gradedQuestionPane } from "../../components/question-pane.ts";
 import { lessonReadKey } from "../../../core/storage/model.ts";
 import { centreHeading, workspaceList, type ListRow } from "../../components/workspace-layout.ts";
 import type { Content } from "../../components/task-layout.ts";
@@ -30,7 +31,7 @@ export function readerContent(c: Ctx, nav: Nav, _legacy: ReturnType<typeof lesso
 	return { title: "Steps", activity, chat: onList || !selected ? "Lesson chat" : `Step ${steps.indexOf(selected) + 1} chat`, learningThread: thread,
 		list: (into, folded) => stepsRail(into, nav, open.legacy, folded), body(left, sheet) {
 			const { p, w, s } = left, list = new Sheet(), text = new Sheet(), focused = !s.listFocus && !s.chatFocus && !s.modal;
-			const listFocus = focused && !s.sel.learn?.startsWith("reading-") && !s.sel.learn?.startsWith("qopt:");
+			const listFocus = focused && !/^(reading-|qopt:|qresult:)/.test(s.sel.learn ?? "");
 			list.scrollKey = stepListKey(key); text.scrollKey = selected ? stepTextKey(key, selected.id) : `${stepTextKey(key, "empty")}`;
 			const counts = `${stepCount(steps.length)} · ${summary?.remaining ?? 0} to do · ${summary?.fresh ?? 0} new`, state = open.index < open.position ? "Done" : "Current";
 			list.sticky = [centreHeading(left, counts, w, listFocus, W(counts) + W(state) + 4 <= w ? p.fg("dim", state) : "")];
@@ -51,9 +52,8 @@ export function readerContent(c: Ctx, nav: Nav, _legacy: ReturnType<typeof lesso
 				else if (selected.saved) {
 					const step = selected.saved;
 					if (step.kind === "question") {
-						text.add(markdown(step.question.text, w - 2).map((line) => ` ${line}`));
-						for (const [i, option] of step.question.options.entries()) text.add(wrap(`${String.fromCharCode(65 + i)}  ${safeText(option.text)}`, w - 2).map((line) => ` ${line}`));
-						if (step.question.attempt) { const q = step.question, a = q.attempt!, chosen = q.options.find((option) => option.id === a.choice)!; text.add(["", a.correct ? "Correct." : "Not quite.", ...markdown(chosen.feedback, w - 2)]); if (a.choice !== q.correct) text.add(wrap(`Right answer: ${q.options.find((option) => option.id === q.correct)!.text}`, w - 2)); }
+						const pane = gradedQuestionPane(left, step.question, w, (id) => nav.lessonChoice?.(id), current, s.lessonSubmission?.question === step.question.id);
+						text.take(pane, 0, text.lines.length, w); text.add(pane.lines);
 					} else {
 						text.add(markdown(step.body, w - 2).map((line) => ` ${line}`));
 						if (step.kind === "try") { const a = step.check.attempts.at(-1); if (a?.state === "checking") text.add(["", p.fg("muted", "Checking your saved changes…")]); else if (a?.result && a.state !== "cancelled") text.add(["", ...markdown(a.result.feedback, w - 2)]); }
