@@ -44,7 +44,7 @@ export class Run {
 		finally { this.decisions--; changed(); }
 	}
 	/** Captured lesson position; updated only by this request's successful guarded saves. */
-	lesson?: { revision: number; step?: string; native?: true; pathId?: string; lesson?: string };
+	lesson?: { revision: number; step?: string; native?: true; pathId?: string; lesson?: string; planning?: true };
 	/** Captured consent/data revision, never restored or exposed as teaching context. */
 	memory?: import("../../core/memory/memory.ts").MemorySnapshot;
 	memoryProject?: import("../../core/memory/memory.ts").MemoryProject;

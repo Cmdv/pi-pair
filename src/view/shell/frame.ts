@@ -240,7 +240,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const chosen = area === "steps" ? part.rects.find((r) => r.current) : part.chat && s.chatFocus === name ? message : part.rects.find((r) => !r.mouseOnly && r.id === s.sel[s.place]);
 		const changedStep = area === "steps" && chosen && s.scroll[`${key}:choice`] !== chosen.y;
 		if (area === "steps" && chosen) s.scroll[`${key}:choice`] = chosen.y;
-		if ((s.reveal || changedStep || (area === "changes" || part === lower) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
+		if ((s.reveal || changedStep || (area === "steps" || area === "changes" || part === lower || area === "reading" && chosen?.id.startsWith("qresult:")) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
 			if (chosen.h > rows) {
 				// A partly visible long message/question need not jump to its header or tail.
 				if (chosen.y + chosen.h <= first) first = chosen.y + chosen.h - rows;

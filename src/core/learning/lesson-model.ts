@@ -82,7 +82,7 @@ export function checkLessonPath(value: unknown, links: LessonPathLinks): LessonP
 		if (!lesson.title.trim() || index < path.position && (lesson.state !== "taught" || !lesson.steps.every(done))
 			|| index > path.position && lesson.state !== "untaught") throw new Error("Invalid lesson teaching or progress position.");
 		const checks = lesson.steps.filter((step) => step.kind === "try" || step.kind === "question");
-		if (checks.length && !path.evidence.length || path.approach === "checked" && (!path.evidence.length || lesson.state === "taught" && !checks.length)) throw new Error("Checked practice needs saved reasoning and a check in each taught lesson.");
+		if (checks.length && !path.evidence.length || path.approach === "checked" && (!path.evidence.length || index < path.position && !checks.length)) throw new Error("Checked practice needs saved reasoning and a check in each taught lesson.");
 		for (const step of lesson.steps) {
 			identity(step.id);
 			if (!step.title.trim() || "body" in step && !step.body.trim()) throw new Error("Lesson steps need concrete teaching.");

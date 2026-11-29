@@ -1,4 +1,58 @@
-# Unified Work acceptance ledger — Task 8
+# Learning Lessons acceptance — Task 10
+
+Recorded **2026-11-29**, against base **`037034d`** plus this acceptance change, using Node **26.5.1**, npm **11.17.0** and Pi SDK/TUI **1.5.0** on macOS.
+
+**Current production flows passed the scripted acceptance sweep; the full existing test suite is not green. Interactive editor/model acceptance remains unverified.** This is not a release declaration or user acceptance.
+
+Scope follows `ux-audit/lessons-page/PORT.md` §7–8 and all 15 screenshot states (01–12, including 05b–d). At the user's request, no regression tests were added or existing tests rewritten. Old development Work/Plan data is disposable; no migration, database reset or deletion was needed. Unrelated local scripts and audit assets were left untouched.
+
+## Current production results
+
+These checks use the actual Pi tools, Work/context ownership, SQLite persistence, reader and editor bridge fixtures—not the demo renderer, fake save/grade keys or directly seeded native paths. The model is scripted, not a live LLM. Temporary acceptance scripts were not added to the repository.
+
+| Check actually run | Result |
+| --- | --- |
+| `npm run check` | **PASS** |
+| `npm test` | **FAIL: 1,131 passed / 33 failed / 1,164 total**, no cancellation or skips; 68.2 seconds |
+| Fresh task-based native production flow | **PASS**: actual reasoning → plan → Read/Code → two independent Tries and two Questions → explicit gate/Next → Write lesson → final task completion; Work stays open |
+| Fresh goal-led walkthrough | **PASS**: no invented Task page/completion, reading-only Next, appended Step stays new through restart until viewed, scoped chat and per-Step scroll restoration |
+| Cold restart | **PASS**: path, check outcomes and canonical history preserved; reopening starts no request; resuming respects the session-choice prompt |
+| Every PORT state × 100×30 and 120×40 × dark/light | **PASS: 60 production renders**, including source-open, wrong/correct feedback, folded panes, scoped chat and default-Cancel no-editor modal; Activity, action bar and real Pi prompt remain separate |
+| Existing editor/saved-change/ownership/Build cases within the full suite | **PASS**: clean, dirty, save-then-type, incomplete replies, missing capability, timeout/disconnect, explicit one-check disk consent, publication/settlement races, named-file watcher teardown, unread/history scope and Build interval cards |
+| `git diff --check` | **PASS** |
+
+The sweep found and fixed real production gaps: fresh plans still entered the legacy model; untaught native Lessons lacked a preparation action; the reader lacked explicit task completion; and answered Question feedback could fall out of view after resizing. New plans now author native Lessons, checked preparation may span calls without permitting unchecked Next, and resize keeps the selected Step and its feedback visible without resetting normal reading scroll.
+
+### Existing-suite failures retained
+
+The 33 failures were inspected rather than hidden or used to weaken production guards:
+
+- `acceptance` (3): former automatic advancement after Question submission.
+- `guided-walkthrough` (6), `learning-route` (4), `lesson-flow` (2), `lesson-path-lifecycle` (5): former Journey/path shape, old teaching payloads or inline Cards reader.
+- `history-lifecycle` (2), `lesson-setup` (1): Check pressed without selecting the Try or awaiting saved-byte availability.
+- `keys-help` (3), `learning-focus` (3): former action keys and Cards focus/layout.
+- `lesson-model` (1): former rejection of incremental checked Read teaching; the check requirement now guards explicit Next.
+- `variation-gallery` (3): unrelated local gallery scripts call legacy `linkCode` without the current owning taught code Step.
+
+These remain real failing checks, not a passing regression run. No tests were removed, skipped, updated or added for this task.
+
+## Interactive environments not verified
+
+| Environment | Actual limit |
+| --- | --- |
+| VS Code | Application installed; no isolated interactive editor/companion walkthrough performed |
+| Emacs | Application and GNU Emacs 29.4 available; batch bridge/integration tests passed, but no interactive walkthrough performed |
+| Zed | No application/CLI found; no-companion policy exercised through the actual no-bridge flow, not a live Zed session |
+| Terminal editor | Vim 9.1 available; no interactive scratch-editor walkthrough performed |
+| Live model | No live model exchange; scripted real-SDK/tool requests only |
+
+A configured bridge environment is not proof of a safe scratch project. This run did not open or edit the user's buffers. Interactive VS Code, Emacs, Zed and terminal-editor acceptance is **unverified**, not passed.
+
+Local temporary logs: `/tmp/pi-pair-task10-final-tests.log`, `/tmp/pi-pair-task10-production.log` (all 60 frames), and `/tmp/pi-pair-task10-goal.log`. These are inspection artifacts, not durable test fixtures.
+
+---
+
+## Historical JSON Work ledger — Task 8
 
 **Automated integration passed; live terminal/model/editor acceptance is pending.**
 This is historical evidence for the JSON-backed Work/Plan implementation, not

@@ -26,6 +26,7 @@ export function nextLesson(path: LessonPath, expected: NextLesson, links: Lesson
 	if (!lesson) throw new Error("The lesson path has ended; there is no next lesson.");
 	if (lesson.id !== expected.lesson) throw new Error("Next lesson must name the actual current lesson, not a past or future lesson.");
 	if (lesson.state !== "taught") throw new Error("The current lesson has not been taught yet.");
+	if (path.approach === "checked" && !lesson.steps.some((step) => step.kind === "try" || step.kind === "question")) throw new Error("Prepare a Try or Question before continuing this checked Lesson.");
 	const remaining = unfinishedLessonChecks(lesson, links);
 	if (remaining) throw new Error(`${remaining} try or question steps still to do.`);
 	if (path.revision === Number.MAX_SAFE_INTEGER) throw new Error("The lesson path revision is exhausted.");

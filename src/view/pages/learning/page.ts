@@ -36,11 +36,16 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		const lesson = native.lesson, current = native.index === native.path.position, reading = readingOf(c), question = readingQuestion(reading);
 		const tryStep = reading.selected?.saved?.kind === "try" ? reading.selected.saved : undefined, guide = tryStep && work.cards[tryStep.check.card];
 		const changes = current && guide && !guide.done && guide.baselines ? savedChangesFor(c, guide, tryStep!.check.attempts, tryStep!.id) : undefined;
-		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson"] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : [])];
-		return { step: { ...base, labels, reasons: { "Check my changes": changes?.active ? undefined : changes?.hint }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || actualShell(shell).checking)), act(label) {
+		const preparing = lesson.state === "untaught" || native.path.approach === "checked" && !lesson.steps.some((step) => step.kind === "try" || step.kind === "question");
+		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson", ...(preparing ? ["Write lesson"] : [])] : []), ...(def && !taskCompleted(work, def.id) ? ["Complete task"] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : [])];
+		return { step: { ...base, labels, reasons: { "Check my changes": changes?.active ? undefined : changes?.hint }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || actualShell(shell).checking) || label === "Next lesson" && preparing), act(label) {
 			if (label === "Lessons") return nav.lesson();
+			if (label === "Complete task") return nav.work(label);
 			if (label === "Choose answer") return nav.lessonChoice?.();
 			if (isPresentation(shell)) return nav.learningAction?.(label);
+			if (label === "Write lesson") {
+				shell.dispatch(ctx, "Finish preparing this current Lesson. Keep its existing Steps; teach Read/Code content only where needed, and prepare its independent checks for Guided practice. Do not repeat saved teaching or advance.", { key: "learn", place: "learn", label: `Lesson ${native.index + 1}`, lesson: lesson.id }, "guide", { subject: shell.subject, task, pathId: native.path!.id, lesson: lesson.id, write: true }, label); return;
+			}
 			if (label === "Check my changes" && changes?.active && tryStep) {
 				const target = shell.nativeTryTarget(ctx.cwd, { workId: native.path!.workId, contextId: native.path!.contextId, pathId: native.path!.id, revision: native.path!.revision, lesson: lesson.id, step: tryStep.id, check: tryStep.check.id });
 				void shell.checkNativeTry(ctx, target).catch(nav.error); return;
@@ -85,6 +90,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	};
 	const labels: string[] = [];
 	if (!goal) labels.push("Lessons");
+	if (def && !taskCompleted(work, def.id)) labels.push("Complete task");
 	if (isCurrent) labels.push("Next lesson");
 	if (!ready && isCurrent) labels.push("Write lesson");
 	if (isCurrent && card?.kind === "question" && !step.check?.attempt) labels.push("Choose answer");
@@ -95,6 +101,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	const disabled = labels.filter((label) => label !== "Lessons" && (!can || label === "Next lesson" && !eligible || label === "Check my changes" && !!reason));
 	function act(label: string) {
 		if (label === "Lessons") return nav.lesson();
+		if (label === "Complete task") return nav.work(label);
 		if (isPresentation(shell)) return nav.learningAction?.(label);
 		if (label === "Next lesson") void advance().catch(nav.error);
 		else if (label === "Choose answer") nav.lessonChoice?.();
@@ -122,6 +129,6 @@ export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 /** Start is explicit even when a reviewed standalone route needs no tasks. */
 export function beginLearning(c: Pick<Ctx, "shell" | "ctx">, label = "Start learning") {
 	const { shell, ctx } = c, work = shell.work(ctx.cwd), task = shell.selectedTask(ctx.cwd), journey = journeyFor(work, task?.id);
-	shell.dispatch(ctx, journey ? "Continue the current saved learning step without advancing or claiming a check pass." : work.origin!.record.profile.learning.approach === "checked" ? "Begin Guided practice from my current reasoning. Use relevant ungraded probes before saving a small path; reuse the Work's intent, objectives and task brief." : "Begin a Guided walkthrough of my requested topic using the Work's intent, objectives and task brief. Save a short reading path and teach its current step with lesson prose. Include cards for examples or code where useful. If the topic is unclear, clarify it without testing my knowledge.",
+	shell.dispatch(ctx, work.lessonPath || journey ? "Continue the current saved Lesson without advancing or claiming a check pass." : work.origin!.record.profile.learning.approach === "checked" ? "Begin Guided practice from my current reasoning. Use relevant ungraded probes before saving a small path; reuse the Work's intent, objectives and task brief." : "Begin a Guided walkthrough of my requested topic using the Work's intent, objectives and task brief. Save a short native path with ordered lessons and teach its current Lesson with direct Read/Code Steps. If the topic is unclear, clarify it without testing my knowledge.",
 		{ key: "learn", place: "learn", label: task?.name ?? "Learning", overview: true }, "guide", { subject: shell.subject, task: task?.id }, label);
 }

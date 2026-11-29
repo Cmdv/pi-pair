@@ -27,8 +27,9 @@ export function readerContent(c: Ctx, nav: Nav, _legacy: ReturnType<typeof lesso
 	const onList = c.s.lesson?.chat ? c.s.lesson.chat === "lesson" : c.s.listFocus, thread = onList || !selected ? open.native ? { lesson: lesson!.id } : { stepId: lesson!.id } : open.native ? { lesson: lesson!.id, stepId: selected.id } : open.legacy.thread;
 	const pick = (id: string) => nav.lesson(lesson!.id, id, open.native ? { native: true } : undefined);
 	const remaining = summary?.remaining ?? 0, current = open.index === open.position, taught = !!steps.length;
-	const activity = { title: "Activity", text: `${current ? !taught ? "Not taught yet" : remaining ? "Waiting for you" : "Ready for Next lesson" : "Browsing saved teaching"} · Lesson ${open.index + 1}: ${lesson!.title}`,
-		nextSteps: [!current ? "Checks here are read-only; browsing never advances." : !taught ? "This Lesson has no saved Steps yet." : remaining ? `${remaining} try or question steps still to do before Next lesson.` : "Choose Next lesson when you are ready. Task and Work completion stay separate."] };
+	const preparing = open.path?.approach === "checked" && !steps.some((step) => step.kind === "try" || step.kind === "question");
+	const activity = { title: "Activity", text: `${current ? !taught ? "Not taught yet" : preparing ? "Preparing this Lesson" : remaining ? "Waiting for you" : "Ready for Next lesson" : "Browsing saved teaching"} · Lesson ${open.index + 1}: ${lesson!.title}`,
+		nextSteps: [!current ? "Checks here are read-only; browsing never advances." : !taught ? "Choose Write lesson to prepare its Steps." : preparing ? "Choose Write lesson to prepare a Try or Question before Next." : remaining ? `${remaining} try or question steps still to do before Next lesson.` : "Choose Next lesson when you are ready. Task and Work completion stay separate."] };
 	return { title: "Steps", activity, chat: onList || !selected ? "Lesson chat" : `Step ${steps.indexOf(selected) + 1} chat`, learningThread: thread,
 		list: (into, folded) => stepsRail(into, nav, open.legacy, folded), body(left, sheet) {
 			const { p, w, s } = left, list = new Sheet(), text = new Sheet(), focused = !s.listFocus && !s.chatFocus && !s.modal;

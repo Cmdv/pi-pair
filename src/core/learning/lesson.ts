@@ -160,7 +160,7 @@ const answered = (text: string) => text.split("\n").some((line) => line.startsWi
 /** Candidates, not certified reasoning: the teacher must interpret what the user actually demonstrated. */
 export const reasoningFor = (work: Work, task?: string) => (work.history ?? []).filter((entry) => entry.channel === "learn" && entry.task === task
 	&& !entry.workCard && !entry.action && entry.who === "You" && entry.text.trim() && (entry.kind === "message" || entry.kind === "answer" && answered(entry.text)));
-function observed(work: Work, task: string | undefined, basis: string, evidence: string[]) {
+export function checkPlanningReasoning(work: Work, task: string | undefined, basis: string, evidence: string[]) {
 	const candidates = reasoningFor(work, task), history = work.history ?? [];
 	const skipped = history.findLastIndex((entry) => entry.channel === "learn" && entry.task === task && entry.probe && entry.kind === "answer" && !answered(entry.text));
 	if (skipped >= 0 && !history.slice(skipped + 1).some((entry) => evidence.includes(entry.id) && candidates.includes(entry))) throw new Error("The initial probe was skipped. Wait for new user reasoning before planning.");
@@ -178,7 +178,7 @@ export function planPath(work: Work, task: string | undefined, revision: number,
 	if (!drafts.length || drafts.some((step) => !Value.Check(stepDraftSchema, step) || !step.title.trim())) throw new Error("Give the path at least one concrete step.");
 	const kept = current ? current.steps.slice(0, Math.min(current.steps.length, current.position + 1)) : [];
 	const walkthrough = !checked(work) && [...kept, ...drafts].every((step) => step.expectation === "read");
-	if (!walkthrough || evidence.length) observed(work, task, basis, evidence);
+	if (!walkthrough || evidence.length) checkPlanningReasoning(work, task, basis, evidence);
 	if (checked(work) && drafts.some((step) => step.expectation === "read")) throw new Error("Checked practice needs an answer or code check, not unchecked reading.");
 	// A task the accepted route says the user writes is learnt by writing it: its path has code steps and ends with one.
 	const origin = (work as Work & { origin?: { record: { contexts: Record<string, { focus?: string; targets: string[] }> }; contextId: string } }).origin, local = origin?.record.contexts[origin.contextId];
