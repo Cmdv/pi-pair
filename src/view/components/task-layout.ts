@@ -18,7 +18,7 @@ export const WIDE = 96;
 export type Thread = string | null | readonly string[];
 /** A Cards reader: the chosen card's place among the collection's numbered titles, and that card's own chat. */
 export type Reader = { at: number; total: number; pick: (index: number) => void; chat: { title: string; card: string; label: string } };
-export type Content = { title?: string; sub?: string; meter?: string; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; learningThread?: ChatNotes["thread"]; chat?: string; setup?: boolean; list?: (into: Ctx, folded: boolean) => Sheet; reader?: Reader };
+export type Content = { title?: string; sub?: string; meter?: string; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; learningThread?: ChatNotes["thread"]; chat?: string; setup?: boolean; listed?: boolean; list?: (into: Ctx, folded: boolean) => Sheet; reader?: Reader };
 export const panels = (c: Pick<Ctx, "s" | "w">, talk = c.s.learnChat ?? true) => {
 	const cols = workspaceColumns(c, true, talk, c.s.foldCards);
 	return { list: cols.list, card: true, talk: cols.side, listW: cols.listW, talkW: cols.sideW };
@@ -58,7 +58,7 @@ export function workTaskRows(c: Ctx, nav: Nav): ListRow[] {
 	return rows;
 }
 export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actions, content?: Content): Sheet {
-	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd), reader = content?.reader, listed = !reader && (!!content?.list || hasTaskWorkflow(c));
+	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd), reader = content?.reader, listed = !reader && (content?.listed ?? (!!content?.list || hasTaskWorkflow(c)));
 	const cols = workspaceColumns(c, !content?.setup, mode === "learn" ? s.learnChat ?? true : reader ? s.readerChat ?? true : s.workPanel ?? true, content?.list ? s.foldCards : s.foldTasks, listed);
 	// Compact pages keep their panel controls; a list control appears only where there is a list.
 	const controls = p.fg("key", [...(listed ? ["["] : []), mode === "learn" || reader ? "Chat ]" : "Interval ]"].join("   "));

@@ -163,7 +163,7 @@ test("a passed check keeps its card and the next step can be browsed while Pair 
 	h.key(KEY.esc); h.click("Next step", true); await block.entered;
 	try {
 		h.key(KEY.esc);
-		const text = h.text(); assert.match(text, /Steps\s+1 of 2 done/); assert.match(text, /1\s+Predict assignment.*Read/); assert.match(text, /2\s+Explain the repair.*Writing…/);
+		const text = h.text(); assert.match(text, /Lessons[\s\S]*1\/2 done/); assert.match(text, /1\s+Predict assignment.*Done/); assert.match(text, /2\s+Explain the repair.*Later/); assert.match(text, /0 steps · Not taught yet/);
 		h.click("2  Explain the repair"); assert.match(h.text(), /Teach step/); assert.equal(e.path()!.position, 1);
 	} finally { block.release(); await until(() => !h.session.isStreaming, "step request ended"); await h.turn(); }
 	assert.doesNotMatch(h.text(), /writing…/); assert.deepEqual(h.errors, []);

@@ -3,6 +3,7 @@ import { compositeTuiLine, sliceByColumn, stripTerminalSequences, truncateToWidt
 import { DIVIDER, LOGO, painter, spread, fitTo, height, W, safeText } from "../theme/paint.ts";
 import { CHAT_TEXT_INSET, Sheet, copyText, hot, pageBarRoom } from "../components/sheet.ts";
 import { lessonOf, openCard } from "../pages/learning/cards.ts";
+import { nativeLessonOf } from "../pages/learning/overview.ts";
 import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { homeOf, pageKey, unreadKey, unreadPlace, type At } from "../../app/requests/routing.ts";
@@ -37,8 +38,10 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const card = c.s.place === "learn" ? openCard(display) : c.s.place === "work" && c.s.workCards ? openWorkCard(display) : undefined;
 	// What is sent from a step, or a card in it, keeps their stable ids: the card's lesson is the only one a card added in reply joins.
 	const open = c.s.place === "learn" && subject?.kind === "work" ? lessonOf(display) : undefined;
+	const native = open?.work.lessonPath ? nativeLessonOf(display) : undefined;
 	const lesson = open?.passage && (open.thread.lesson || card && open.collection !== "references") ? open.passage.id : undefined;
 	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: display.shell.work(c.ctx.cwd).origin?.contextId ?? route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(c.s.place === "work" && subject?.learning && !c.s.workTask && !c.s.workCards ? { setup: true } : {}), ...(task ? { task: { id: task.id, name: task.name } } : {}),
+		...(native?.lesson ? { step: native.index + 1, lesson: native.lesson.id, lessonLabel: `Lesson ${native.index + 1} · ${safeText(native.lesson.title)}` } : {}),
 		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, ...(lesson ? { lesson, lessonLabel: `Lesson ${open.passages.indexOf(open.passage!) + 1} · ${safeText(open.passage!.title)}` } : {}), ...(card && open.collection === "references" ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
 }
 /** The chosen item's identity is separate from the stable, nameless tabs. */
@@ -49,10 +52,12 @@ function itemTitle(c: Ctx): { name: string; detail: string } {
 	return { name: safeText(item.title), detail: safeText(detail) };
 }
 /** The generic trail names levels, never items, and shows only the levels that apply to the open page. */
-export function trail(s: Pick<Ctx["s"], "place" | "task" | "workTask" | "workCards" | "lesson">, tasks = true): string[] {
+export function trail(s: Pick<Ctx["s"], "place" | "task" | "workTask" | "workCards" | "lesson">, tasks = true, native = false): string[] {
 	if (s.place === "home") return ["Home"];
 	// A Plan with tasks always shows one of them; only an empty Plan's goal page is the Plan level alone.
 	if (s.place === "plan" || s.place === "task") return s.task ? ["Plan", "Task"] : ["Plan"];
+	// Native Lessons have no intervening passage/card level. Goal-led Works skip Task.
+	if (s.place === "learn" && (native || s.lesson?.native)) return ["Work", ...(tasks ? ["Task"] : []), ...(s.lesson?.native || !tasks ? ["Lesson"] : [])];
 	// A goal-led Work has no Task level: its chat is the Work's own.
 	return ["Work", ...(s.place === "learn" && tasks || s.place === "work" && s.workTask && tasks ? ["Task"] : []), ...(s.place === "learn" && (s.lesson?.step || !tasks) ? ["Steps"] : []), ...(s.place === "learn" && s.lesson?.collection === "references" ? ["References"] : s.place === "learn" && s.lesson?.collection === "lesson" ? ["Lesson", "Cards"] : s.place === "work" && s.workCards ? ["Cards"] : [])];
 }
@@ -131,7 +136,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	const contextW = Math.max(1, available), title = itemTitle(pc);
 	// The last level is where you are, so it stands out; a note replaces the item's title until the next move.
-	const levels = trail(s, s.place === "learn" ? !!atPage(pc).task : s.place !== "work" || hasTaskWorkflow(pc)), path = levels.map((level, i) => i === levels.length - 1 ? p.bold(p.fg("text", level)) : p.fg("muted", level)).join(p.fg("dim", " → "));
+	const levels = trail(s, s.place === "learn" ? !!atPage(pc).task : s.place !== "work" || hasTaskWorkflow(pc), s.place === "learn" && showsItem(pc) && !!nativeLessonOf(ownsView(pc) ? pc : presentWork(pc)).path), path = levels.map((level, i) => i === levels.length - 1 ? p.bold(p.fg("text", level)) : p.fg("muted", level)).join(p.fg("dim", " → "));
 	// A page's key hint sits at the trail row's right, and is left out when it doesn't fit.
 	const keyHint = sheet.hint && W(path) + 4 + W(sheet.hint) <= contextW ? p.fg("dim", sheet.hint) : "";
 	const crumbs = ` ${keyHint ? spread(path, keyHint, contextW) : fitTo(path, contextW)}`;

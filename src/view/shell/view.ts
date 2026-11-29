@@ -32,6 +32,7 @@ import { homeOf, pageKey, unreadKey, TALK, type Home, type Place } from "../../a
 import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, planOf, type Ask, type CardsReturn, type LessonPlace, type LessonReturn, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { lessonView } from "../pages/learning/page.ts";
+import { lessonOverview, nativeLessonOf, overviewRow } from "../pages/learning/overview.ts";
 import { hit, move, moveRows, scrollbar, hideScrollbars, scrollTo, scrollKey } from "./navigation.ts";
 import { choose, formKey, modalOptions } from "../components/modal.ts";
 import { openQuestionsPane, questionKey } from "../components/question-pane.ts";
@@ -307,7 +308,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	};
 	/** A reviewed standalone goal (including an existing goal path) never lands back in task setup. */
 	function goalSteps(record: import("../../core/storage/model.ts").WorkRecord) {
-		return record.profile.learning.enabled && !record.planId && !record.outline?.length && record.route?.status !== "draft" && (record.route?.status === "accepted" || !!record.contexts[record.selectedContextId]?.path);
+		return record.profile.learning.enabled && !record.planId && !record.outline?.length && record.route?.status !== "draft" && (record.route?.status === "accepted" || !!record.contexts[record.selectedContextId]?.path || !!record.contexts[record.selectedContextId]?.lessonPath);
 	}
 	function ready(focusPrompt = false) {
 		const item = subjectOf(c()), view = item?.kind === "work" ? presentWork(c()) : undefined;
@@ -890,6 +891,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	/** Only entering a collection or selecting a member displays detail. Steps and passages never select a card. */
 	function openLesson(step?: string, card?: string, options: NonNullable<Parameters<Nav["lesson"]>[2]> = {}) {
 		const owned = ownsView(c()), view = owned ? c() : presentWork(c()), before = lessonOf(view), { task, journey } = before;
+		if (options.native && before.work.lessonPath) {
+			const path = before.work.lessonPath, at = path.lessons.findIndex((lesson) => lesson.id === step);
+			if (at < 0 || at > path.position) return;
+			const overview = (s.lesson?.task === task ? s.lesson?.overview : undefined) ?? (!before.goal ? lessonReturn({ task }) : undefined);
+			s.lesson = { task, native: true, lesson: step, overview }; s.stepRow = step;
+			s.sel.learn = "lesson:entry"; s.chatFocus = undefined; s.listFocus = false; s.inPanel = false;
+			for (const lane of ["main", "side"]) { const key = pageScroll("learn", lane); delete s.scroll[key]; delete s.chatMessage?.[key]; }
+			s.reveal = true; redraw(); return;
+		}
 		if (!step) { restoreLesson(s.lesson?.overview); if (before.goal) s.lesson = { overviewOnly: true }; redraw(); return; }
 		const at = journey?.steps.findIndex((part) => part.id === step) ?? -1;
 		if (!journey || at < 0 || at > journey.position) return;
@@ -1011,8 +1021,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!dir && data !== "<" && data !== ">") return false;
 		const view = ownsView(c()) ? c() : presentWork(c()), open = lessonOf(view), { step, journey, card, collection } = open;
 		if (!step || !journey) {
-			if (dir === "right" && s.listFocus && journey?.steps.length) {
-				s.listFocus = false; s.stepRow ??= (currentStep(journey) ?? journey.steps.at(-1))?.id; s.sel.learn = `lstep:${s.stepRow}`; s.reveal = true; return true;
+			const overview = lessonOverview(open.work, open.task, view.shell.readCards(ctx!.cwd));
+			if (dir === "right" && s.listFocus && overview.rows.length) {
+				s.listFocus = false; s.stepRow ??= (overview.rows[overview.position] ?? overview.rows.at(-1))?.id;
+				if (s.stepRow) s.sel.learn = overviewRow(overview, s.stepRow); s.reveal = true; return true;
 			}
 			return false;
 		}
@@ -1052,7 +1064,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const item = subjectOf(c()); if (!item || !showsItem(c())) return;
 		const view = plan ? ownsView(c()) || s.previewProject ? c() : savedPlanConversation(c(), item.id) : ownsView(c()) ? c() : presentWork(c());
 		const learn = s.place === "learn" ? lessonOf(view) : undefined, steps = !learn?.collection && !!(learn?.step || learn?.goal);
-		const listed = plan || steps || !learn?.collection && !reading && hasTaskWorkflow(c());
+		const nativeGoal = s.place === "learn" && nativeLessonOf(view).path && nativeLessonOf(view).goal;
+		const listed = !nativeGoal && (plan || steps || !learn?.collection && !reading && hasTaskWorkflow(c()));
 		if (side === "cards") {
 			if (!listed) return;
 			if (last.w < 52) {
@@ -1248,6 +1261,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		// One Back from anywhere in the Cards reader, its chat included, returns where the reader was opened.
 		if (s.place === "work" && s.workCards && subjectOf(c())?.kind === "work") { closeCards(); return true; }
 		if (s.place === "learn" && s.lesson?.collection) { restoreLesson(s.lesson.back, s.lesson.overview); return true; }
+		if (s.place === "learn" && s.lesson?.native && s.lesson.task) { const id = s.lesson.lesson!; restoreLesson(s.lesson.overview); s.stepRow = id; s.sel.learn = `llesson:${id}`; s.listFocus = false; return true; }
 		if (s.place === "learn" && s.lesson?.step && s.lesson.task) { const id = s.lesson.step; restoreLesson(s.lesson.overview); s.stepRow = id; s.sel.learn = `lstep:${id}`; s.listFocus = false; return true; }
 		const chosen = s.sel[s.place];
 		if (s.inPanel || s.chatFocus === "side" || /^(foot|chip|back):/.test(chosen ?? "")) {
@@ -1491,7 +1505,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				move(s, dir, listy(c()));
 				// A step's card list opens the card the arrows reach.
 				const id = s.sel[s.place];
-				if (s.place === "learn" && id?.startsWith("lstep:")) s.stepRow = id.slice(6);
+				if (s.place === "learn" && /^(lstep:|llesson:)/.test(id ?? "")) s.stepRow = id!.slice(id!.indexOf(":") + 1);
 				if (s.place === "work" && s.workCards && id?.startsWith("wcard:") && id.slice(6) !== s.workCards.card) { openCards(s.workCards.group, id.slice(6)); s.sel.work = id; s.reveal = true; }
 				// The Plan landing page already shows a task. Browsing another row opens its view, not a request.
 				if ((s.place === "plan" || s.place === "task") && id?.startsWith("ptask:") && id.slice(6) !== s.task) {

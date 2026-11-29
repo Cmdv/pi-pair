@@ -1,14 +1,14 @@
-/** Goal Steps and task Steps share a reader. Navigation is presentation; only the explicit
- * actions below can submit an answer, verify code, continue a reading or complete a task. */
+/** Tasks show saved Lessons; goals enter Learning directly. Browsing is presentation,
+ * separate from check submissions, lesson advancement and explicit task completion. */
 import { checked, currentStep, journeyFor, taught, type Journey } from "../../../core/learning/lesson.ts";
 import { guidanceVersion } from "../../../core/learning/code.ts";
 import { taskCompleted } from "../../../core/work/status.ts";
 import { nextStepsAfter } from "../../../core/work/history.ts";
 import { actualShell, isPresentation, presentWork } from "../../shell/presentation.ts";
 import type { Sheet } from "../../components/sheet.ts";
-import { fitTo, safeText, wrap } from "../../theme/paint.ts";
-import { paletteFor } from "../../theme/palette.ts";
+import { safeText, wrap } from "../../theme/paint.ts";
 import { lessonOf } from "./cards.ts";
+import { highlightedLesson, lessonOverview, nativeLessonOf, overviewBody, type LessonSummary } from "./overview.ts";
 import { readerContent, stepsRail } from "./reader.ts";
 import { taskView, workTaskRows, type Actions, type Content, type Mode, type Step } from "../../components/task-layout.ts";
 import { canStartElsewhere, learningControls, manage } from "../work/page.ts";
@@ -21,7 +21,7 @@ export function learnPage(c: Ctx, nav: Nav): Sheet {
 	return taskView(c, nav, "learn", step, taskFooter(c, nav, "learn"), content);
 }
 const WRITE = "Do it myself";
-const KEYS: Record<string, string> = { "Start learning": "s", "Write this step": "t", Steps: "s", "Step info": "s", "Next step": "n", References: "r", "Complete task": "c", "Choose answer": "c", "Check my changes": "c", [WRITE]: "d" };
+const KEYS: Record<string, string> = { Lessons: "s", "Open lesson": "s", "Start learning": "s", "Write this step": "t", Steps: "s", "Step info": "s", "Next step": "n", References: "r", "Complete task": "c", "Choose answer": "c", "Check my changes": "c", [WRITE]: "d" };
 
 export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; continueGoal?: () => void } {
 	const { shell, ctx, s } = c, open = lessonOf(c), { work, task, goal, journey, step, stepIndex, card } = open, def = shell.selectedTask(ctx.cwd);
@@ -29,29 +29,28 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	const current = currentStep(journey), position = journey?.position ?? 0, record = work.origin!.record;
 	const base = { title: "Learning", lines: [], keys: KEYS }, model = record.profile.driver === "model";
 	const run = actualShell(shell).runs.serving, writing = run?.open && run.scope.workId === record.id && run.scope.contextId === work.origin!.contextId && run.home.key === "learn" && !!(run.scope.write || !journey || run.lesson && !run.scope.card && !run.scope.lesson && !taught(current));
+	const native = nativeLessonOf(c);
+	if (native.path && native.lesson) {
+		// A saved Lesson entry is deliberately read-only here; check controls belong to the Lesson reader.
+		const lesson = native.lesson;
+		return { step: { ...base, labels: goal ? [] : ["Lessons"], act: () => nav.lesson() }, content: { title: lesson.title, listed: !goal, chat: "Lesson chat", learningThread: { lesson: lesson.id }, body(left, sheet) {
+			sheet.add([` ${left.p.fg("muted", `Lesson ${native.index + 1}/${native.path!.lessons.length} · ${lesson.steps.length} ${lesson.steps.length === 1 ? "step" : "steps"}`)}`, ""]);
+			if (!lesson.steps.length) sheet.add([` ${left.p.fg("muted", "Not taught yet")}`]);
+			for (const [i, saved] of lesson.steps.entries()) sheet.add(wrap(`${i + 1}  ${safeText(saved.title)} · ${saved.kind}`, left.w - 2).map((line) => ` ${line}`));
+		} } };
+	}
 	if (!step || !journey) {
-		const rows = journey?.steps ?? [], hi = rows.find((item) => s.sel.learn === `lstep:${item.id}`) ?? rows.find((item) => item.id === s.stepRow) ?? current ?? rows[0];
-		const labels = [...(journey ? ["Steps"] : ["Start learning"]), ...(def && !taskCompleted(work, def.id) ? ["Complete task"] : [])];
-		return { step: { ...base, labels, disabled: labels.filter((label) => label === "Steps" ? !hi || rows.indexOf(hi) > position : !can && !(label === "Start learning" && canStartElsewhere(c))), act(label) {
-			if (label === "Steps") { if (hi && rows.indexOf(hi) <= position) nav.lesson(hi.id); }
+		const overview = lessonOverview(work, task, shell.readCards(ctx.cwd)), hi = highlightedLesson(c, overview);
+		const enter = (row: LessonSummary) => { if (overview.rows.indexOf(row) <= overview.position) nav.lesson(row.id, undefined, overview.native ? { native: true } : undefined); };
+		const labels = [...(overview.saved ? ["Open lesson"] : ["Start learning"]), ...(def && !taskCompleted(work, def.id) ? ["Complete task"] : [])];
+		return { step: { ...base, labels, disabled: labels.filter((label) => label === "Open lesson" ? !hi || overview.rows.indexOf(hi) > overview.position : !can && !(label === "Start learning" && canStartElsewhere(c))), act(label) {
+			if (label === "Open lesson") { if (hi) enter(hi); }
 			else if (label === "Complete task") nav.work(label);
 			else if (def) nav.work("Start learning");
 			else if (isPresentation(shell)) nav.learningAction?.(label);
 			else beginLearning(c);
-		} }, content: { title: def?.name ?? "Steps", chat: def ? "Task chat" : "Goal chat", learningThread: {}, ...(goal ? { list: (into: Ctx, folded: boolean) => stepsRail(into, nav, open, folded) } : {}),
-			body(left, sheet) {
-				const { p, w } = left, brief = def?.text || work.lesson?.goal || record.intent;
-				if (brief) sheet.add([...wrap(p.fg("text", safeText(brief)), w - 2).map((line) => ` ${line}`), ""]);
-				if (!journey) { sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or write about what you want to learn."), w - 2).map((line) => ` ${line}`)); return; }
-				sheet.add([` ${p.bold(p.fg("pageHeading", "Steps"))}  ${p.fg("muted", `${position} of ${rows.length} done`)}`, ""]);
-				for (const [i, row] of rows.entries()) {
-					const selected = row === hi, state = i < position ? "Read" : i === position ? writing ? "Writing…" : "Current" : "Later", id = `lstep:${row.id}`;
-					const tone = i < position ? "taskGreen" : i === position ? "pageAccent" : "dim";
-					const line = `${s.sel.learn === id && !s.chatFocus ? p.fg("controlFocus", "▌") : " "}${p.fg(tone, i < position ? "✓" : i === position ? "◆" : "○")} ${fitTo(`${i + 1}  ${safeText(row.title)}`, w - 13)} ${p.fg(tone, state)}`;
-					sheet.add([selected && p.active ? p.surface(line, w, paletteFor(c.t).focus) : line], id, () => { s.stepRow = row.id; if (i <= position) nav.lesson(row.id); });
-					sheet.rects.at(-1)!.current = selected;
-				}
-			} } };
+		} }, content: { ...(def ? {} : { title: "Lessons" }), chat: def ? "Task chat" : "Goal chat", learningThread: {}, ...(goal ? { listed: false, ...(!native.path ? { list: (into: Ctx, folded: boolean) => stepsRail(into, nav, open, folded) } : {}) } : {}),
+			body(left, sheet) { overviewBody(left, sheet, overview, def?.text || work.lesson?.goal || record.intent, enter); } } };
 	}
 	const isCurrent = current === step, last = step.code?.attempts.at(-1), guide = step.code && work.cards[step.code.card];
 	const ready = taught(step) && (step.expectation !== "answer" || !!step.check) && (step.expectation !== "code" || !!step.code);

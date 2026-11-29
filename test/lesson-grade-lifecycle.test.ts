@@ -44,7 +44,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	try {
 		await until(() => h.session.isStreaming, "next-step teaching has started");
 		const requests = h.state.contracts.length;
-		h.key(KEY.esc); assert.match(h.text(), /Steps\s+1 of 2 done/);
+		h.key(KEY.esc); assert.match(h.text(), /Lessons[\s\S]*1\/2 done/);
 		h.click("1  Predict assignment"); h.key("c"); h.key(">");
 		assert.match(h.text(), /KEY_RIGHT/); assert.equal(h.state.contracts.length, requests, "browsing never duplicates teaching or cancels it");
 	} finally { release(); }
@@ -64,7 +64,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: embedded modal
 	h.key(KEY.enter); await until(() => !!e.path()!.steps[1].check!.attempt); await h.turn(); assert.equal(e.path()!.position, 1);
 	h.key(KEY.esc); h.click("Next step", true); await h.turn(); assert.equal(e.path()!.position, 2);
 	assert.doesNotMatch(h.text(), /Finish the Plan\?/); assert.equal(e.record().status, "open"); assert.equal(e.record().completedTasks, undefined);
-	h.key(KEY.esc); assert.match(h.text(), /Steps\s+2 of 2 done/);
+	h.key(KEY.esc); assert.match(h.text(), /Lessons[\s\S]*2\/2 done/);
 	assert.equal(h.state.contracts.length, requests, "following saved cards and finishing the path never requests them again");
 	assert.deepEqual(e.path()!.steps[0].check, { ...saved, continued: true }); assert.deepEqual(h.errors, []);
 });
@@ -125,7 +125,7 @@ test("a step opens its lesson, never an unread card; the collection's pager and 
 test("Esc leaves a step for its steps", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e); await submit(e);
 	assert.match(h.text(), /Card 2 chat/);
-	h.key(KEY.esc); assert.match(h.text(), /Cards \(2\)/); h.key(KEY.esc); assert.match(h.text(), /Steps\s+0 of 2 done/); assert.doesNotMatch(h.text(), /Previous step|Next card/);
+	h.key(KEY.esc); assert.match(h.text(), /Cards \(2\)/); h.key(KEY.esc); assert.match(h.text(), /Lessons[\s\S]*0\/2 done/); assert.doesNotMatch(h.text(), /Previous step|Next card/);
 	assert.doesNotMatch(h.text(), /[▾▸] Choose|▶ 1\./, "Steps already has a path, not a second outline hidden in Next");
 });
 test("[ and ] fold their panels without replacing the step or its task's Steps", async (t) => {
@@ -137,7 +137,7 @@ test("[ and ] fold their panels without replacing the step or its task's Steps",
 	await h.say("A question about the whole path", [{ type: "text", text: "Path-wide reply." }]); const requests = h.state.contracts.length;
 	for (const width of [38, 64, 80, 130, 200]) {
 		const rows = h.draw(width).map(stripTerminalSequences), view = rows.join("\n");
-		assert.ok(rows.every((row) => visibleWidth(row) <= width)); assert.match(view, /Steps\s+0 of 2 done/);
+		assert.ok(rows.every((row) => visibleWidth(row) <= width)); assert.match(view, /Lessons[\s\S]*0\/2 done/);
 		if (width >= 80) { assert.match(view, /Path-wide reply\./); assert.match(view, /Task chat/); }
 		else assert.match(view, width < 52 ? /Chat \]/ : /┆\]/);
 	}

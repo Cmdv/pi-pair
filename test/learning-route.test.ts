@@ -97,7 +97,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			assert.equal(h.result("path")?.isError, false, JSON.stringify(h.result("path"))); assert.equal(h.result("teach")?.isError, false, JSON.stringify(h.result("teach"))); assert.equal(h.result("no-source")?.isError, true); assert.equal(h.read("a.txt"), "before\n");
 			assert.equal(h.result("saved-task")?.isError, false, JSON.stringify(h.result("saved-task"))); assert.match(JSON.stringify(h.result("saved-task")), /Understand field boundaries/);
 			assert.match(h.state.contracts.at(-1)!, /Understand the representation/); assert.doesNotMatch(h.state.contracts.at(-1)!, /point them to Learn mode/);
-			assert.match(h.text(), /Steps\s+0 of 2 done/); assert.doesNotMatch(h.text(), /Cards \(1\)|Header fields/, "teaching does not replace the overview");
+			assert.match(h.text(), /Lessons[\s\S]*0\/2 done/); assert.doesNotMatch(h.text(), /Cards \(1\)|Header fields/, "teaching does not replace the overview");
 			h.key("s"); assert.match(h.text(), /Cards \(1\)/); assert.doesNotMatch(h.text(), /Header fields/);
 			h.key("c"); assert.match(h.text(), /Header fields/); h.key(KEY.esc); h.key(KEY.esc);
 			// Exercise direct Work-home teaching through the existing captured-input activation,
@@ -108,7 +108,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			assert.equal(followUp.channel, "learn", "direct task teaching shares the existing step history"); assert.equal(followUp.step, contextOf(h, "1")!.path!.steps[0].id);
 			const path = structuredClone(contextOf(h, "1")!.path!); assert.equal(path.position, 0); assert.equal(path.steps.length, 2);
 			h.click("1  Trace a header"); if (h.text().includes("Back to steps")) h.key(KEY.esc);
-			assert.match(h.text(), /Steps\s+0 of 2 done/); assert.match(h.text(), /Future field anatomy/);
+			assert.match(h.text(), /Lessons[\s\S]*0\/2 done/); assert.match(h.text(), /Future field anatomy/);
 			h.click("Future field anatomy", true); assert.deepEqual(contextOf(h, "1")!.path, path, "browsing a later step never advances the path");
 			const cards = structuredClone(h.record().cards);
 			await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId, ready: true })}`); h.key(KEY.esc); await h.pick("1  Trace a header");
@@ -175,7 +175,7 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	const steps = [{ title: "Read lengths", expectation: "read" }, { title: "Apply lengths", expectation: "answer" }, ...goal ? [] : [{ title: "Compare headers", expectation: "read" }]];
 	await h.say("Show me a reading and a prediction", [lesson("path", { action: "plan", evidence: [root.id], basis: "Apply the length prediction", steps })],
 		[lesson("first", { action: "teach", title: "Boundaries", body: "Lengths delimit fields." })], []); ok("first");
-	if (!goal) { assert.match(h.text(), /Task chat/); assert.match(h.text(), /Steps\s+0 of 3 done/); h.key("s"); }
+	if (!goal) { assert.match(h.text(), /Task chat/); assert.match(h.text(), /Lessons[\s\S]*0\/3 done/); h.key("s"); }
 	assert.match(h.text(), /Lesson 1\/1 · Boundaries/); assert.doesNotMatch(h.text(), /Cards \(|References/);
 	if (goal) { h.key("s"); assert.match(h.text(), /Step info/); h.key(KEY.esc); assert.equal(path().position, 0); }
 	const prose = Array.from({ length: 45 }, (_, i) => `Passage line ${i + 1}.`).join("\n\n");
@@ -188,7 +188,7 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	const part = () => path().steps[1], [plain, practice] = part().lessons!, check = structuredClone(part().check), original = practice.cards[0], context = record().selectedContextId;
 	assert.equal(record().cards[h.result("reference").details.card.id].step, part().id);
 	if (!goal) {
-		h.key(KEY.esc); h.click("3  Compare headers"); assert.match(h.text(), /Steps\s+1 of 3 done/); h.click("1  Read lengths");
+		h.key(KEY.esc); h.click("3  Compare headers"); assert.match(h.text(), /Lessons[\s\S]*1\/3 done/); h.click("1  Read lengths");
 		for (const key of ["s", KEY.enter]) { h.key(KEY.esc); h.key(key); assert.match(h.text(), /Boundaries/); assert.doesNotMatch(h.text(), /References/); }
 		h.key(KEY.esc); h.click("2  Apply lengths"); assert.doesNotMatch(h.text(), /Step info/);
 	}

@@ -27,7 +27,7 @@ export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[]
 export type Filter = { query: string; typing: boolean; input?: Editor };
 /** Where a Cards reader was opened from: the Work page's selected row, interval, reading positions and panels, restored by one Back. */
 export type CardsReturn = { sel?: string; scroll: Record<string, number>; changesSelected?: string; inPanel?: boolean; workPanel?: boolean; foldTasks?: boolean; listFocus?: boolean; chatFocus?: "main" | "side" };
-export type LessonPlace = { task?: string; overviewOnly?: true; step?: string; lesson?: string; subject?: "step" | "lesson"; collection?: "lesson" | "references"; card?: string };
+export type LessonPlace = { task?: string; native?: true; overviewOnly?: true; step?: string; lesson?: string; subject?: "step" | "lesson"; collection?: "lesson" | "references"; card?: string };
 /** Snapshot of a reader's parent, not progress or authority. */
 export type LessonReturn = { place: LessonPlace; sel?: string; stepRow?: string; scroll: Record<string, number>; chatMessage?: Record<string, string>; listFocus?: boolean; chatFocus?: "main" | "side"; foldCards?: boolean; learnChat?: boolean };
 export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | "Build" | "Finished", boolean>>;
@@ -99,7 +99,7 @@ export type State = {
 	/** Ephemeral expansion of the current task's saved learning steps, never progress or authority. */
 	nowSteps?: { key: string; open: boolean; page: number };
 	/** Learning's open step and card for a task; presentation intent only. */ lesson?: LessonPlace & { back?: LessonReturn; overview?: LessonReturn };
-	/** Highlight in a task's Steps overview, independent of the action bar and the current path position. */
+	/** Highlight in a task's Lessons overview, independent of the action bar and the current path position. */
 	stepRow?: string;
 	/** An answer being saved, separate from card navigation; never a reusable authority grant. */ lessonSubmission?: { question: string; choice: string };
 	modal?: Modal; modalSel: number;
@@ -121,7 +121,7 @@ export type Nav = {
 	manage(item: Entry): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
-	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string, options?: { lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;
+	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string, options?: { native?: true; lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;
 	/** Opens a collection of Work cards (an interval's, or the one holding CARD) on CARD or its first; Back returns here. */ cards(group?: string, card?: string): void;
 	/** Selects a handback, or toggles the selected handback's description without hiding its files. */ changes(id: string): void;
 	/** Folds or unfolds a step's card list ([) or its conversation (]); `show` opens the conversation without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;
