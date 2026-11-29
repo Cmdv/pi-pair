@@ -1,7 +1,7 @@
 /** Work's tasks/cards, selected task and task-specific side panel share one geometry. */
 import { fitTo, safeText, W, wrap } from "../theme/paint.ts";
 import { mountActivity } from "../conversation/activity.ts";
-import { Sheet, chips } from "./sheet.ts";
+import { Sheet, chips, hotkeys } from "./sheet.ts";
 import { actionLabel } from "./action-labels.ts";
 import { conversation, type ChatNotes } from "../conversation/conversation.ts";
 import { intervalPanel } from "../pages/work/changes.ts";
@@ -89,6 +89,23 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 			{ id: "cards:next", x: x + 3, y: 0, w: 3, h: 1, region: "page", mouseOnly: true, act: () => { if (reader.at < reader.total - 1) reader.pick(reader.at + 1); } },
 		] : [];
 	} else sheet.sticky = [centreHeading(c, title, cols.centre, centreFocused(c), mark ? p.bold(p.fg(mark.tone, mark.word)) : ""), ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : []), ""];
+	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup)])];
+	const display = (label: string) => actionLabel(label, mode === "work" && !s.workCards);
+	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
+	// Mirror the actual page-bar allocation: See cards can reserve s, so never advertise a key that starts another action.
+	const shown = labels.map(display), bound = Object.fromEntries(Object.entries(keys).filter(([label]) => shown.includes(label)));
+	const automatic = hotkeys(shown.filter((label) => !bound[label]), Object.values(bound));
+	const startKey = keys["Start task"] ?? (automatic.has("Start task") ? "s" : undefined);
+	// Offer the existing explicit action where an unstarted Build task is opened, without changing its page-bar shortcut or guards.
+	const start = mode === "work" && !content && step.labels.includes("Start task");
+	if (start) {
+		const top = new Sheet();
+		chips({ ...c, w: cols.centre }, top, ["Start task"], step.act, { id: "task-start", noKeys: startKey !== "s", keys: { "Start task": "s" }, plain: true, disabled: [...step.disabled ?? [], ...footer.disabled ?? []] });
+		const y = sheet.sticky.length;
+		sheet.sticky.push(...top.lines, "");
+		// The page bar owns the shortcut and Keys entry; this is only a second mouse target for the same action.
+		sheet.stickyRects.push(...top.rects.map((rect) => ({ ...rect, y: rect.y + y, key: undefined, label: undefined })));
+	}
 	if (mode === "learn" || content) {
 		if (content) {
 			content.body({ ...c, w: cols.centre }, sheet);
@@ -96,7 +113,8 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		}
 		else sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or send a prompt about this task."), cols.centre - 1).map((line) => ` ${line}`));
 	} else {
-		const chat = conversation(c, nav, homes, cols.centre, false, task ? "Write your first prompt to begin this task." : "Write your first prompt to begin.", true, { note: chatNote, handback: step.handback });
+		const empty = start ? "Start this task with its brief, or write your own prompt." : task ? "No conversation for this task yet." : "Write your first prompt to begin.";
+		const chat = conversation(c, nav, homes, cols.centre, false, empty, true, { note: chatNote, handback: step.handback });
 		sheet.virtual = chat.virtual; sheet.add(chat.lines); sheet.take(chat, 0, 0, cols.centre); sheet.bottom = true; sheet.chat = true;
 	}
 	// Step content may supply its own heading; compact panel controls must remain visible.
@@ -107,10 +125,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 			? openTalk(c, nav, homes, cols.sideW, content?.card ?? null, reader?.chat.title ?? content?.chat ?? "Task chat", undefined, { thread: content?.learningThread ?? {}, note: [chatNote, ...step.nextSteps ?? []].filter(Boolean).join(" ") || undefined })
 			: reader ? cardChat(c, nav, homes, cols.sideW, reader, step.handback) : intervalPanel(c, nav, cols.sideW);
 	}
-	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup)])];
-	const display = (label: string) => actionLabel(label, mode === "work" && !s.workCards);
 	sheet.fixed = new Sheet();
-	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
 	const reasons = Object.entries(step.reasons ?? {}).filter(([label, why]) => why && labels.includes(label)).flatMap(([, why]) => wrap(p.fg("muted", safeText(why!)), w - 2));
 	const allReasons = Object.values(step.reasons ?? {}).filter(Boolean).flatMap((why) => wrap(p.fg("muted", safeText(why!)), w - 2));
 	sheet.fixed.add([...reasons, ...Array(Math.max(0, (footer.reserve ? allReasons.length : 0) - reasons.length)).fill("")]);

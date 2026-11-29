@@ -1,6 +1,8 @@
 /** Browsing never starts work; page-bar Start actions are explicit and guarded. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { foregroundAnsi, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { paletteFor } from "../src/view/theme/palette.ts";
 import { harness, KEY, until } from "./fixtures/shell.ts";
 import { defaultProfile } from "../src/core/work/profile.ts";
 import { planToken } from "./workspace-fixtures.ts";
@@ -40,12 +42,41 @@ test("build task browsing is passive and Start task sends one request", async (t
 	h.click("1  First"); await h.pick("Start task", true); assert.equal(h.state.contracts.length, 1);
 	assert.match(h.state.contracts[0], /Start task|Task 1/); assert.equal(selected(h), "1"); assert.deepEqual(h.errors, []);
 });
+test("an unstarted Build task offers a top Start button and the s shortcut without starting on browse", async (t) => {
+	for (const method of ["button", "shortcut"] as const) await t.test(method, async (t) => {
+		const h = await harness(t, { overview: true }); h.click("1  First");
+		const screen = h.text().replace(/\s+/g, " ");
+		assert.match(screen, /Start this task with its brief, or write your own prompt\./);
+		assert.equal((screen.match(/Start task/g) ?? []).length, 2, "one action near the top and one on the page bar");
+		const top = h.draw().find((line) => stripTerminalSequences(line).includes("Start task"))!;
+		const keyColor = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode());
+		assert.ok(top.replace(/\x1b\[(?:1|22)m/g, "").includes(`${keyColor}S`), "the top Start highlights its actual shortcut");
+		assert.equal(h.state.contracts.length, 0, "opening the task is passive");
+		if (method === "button") h.click("Start task"); else h.key("s");
+		await until(() => h.state.contracts.length === 1, "explicit start dispatched"); await h.turn();
+		assert.match(h.state.contracts[0], /Start task|Task 1/); assert.equal(selected(h), "1");
+		assert.doesNotMatch(h.text(), /Start this task with its brief/, "the empty-state guidance goes away after starting");
+		assert.deepEqual(h.errors, []);
+	});
+});
+test("the top Start button keeps the out-of-order confirmation", async (t) => {
+	const h = await harness(t, { overview: true }); h.click("2  Second"); h.click("Start task");
+	await until(() => h.text().includes("Start out of order"), "out-of-order confirmation");
+	assert.equal(h.state.contracts.length, 0, "the button asks before dispatching");
+	await h.pick("Cancel"); assert.equal(h.state.contracts.length, 0, "cancelling does not dispatch");
+	h.click("Start task"); await until(() => h.text().includes("Start out of order"), "confirmation again");
+	await h.pick("Start out of order"); await until(() => h.state.contracts.length === 1, "start dispatched");
+	assert.equal(selected(h), "2"); assert.deepEqual(h.errors, []);
+});
 test("browsing keeps a task running; another task's Start waits until Pi has finished", async (t) => {
 	const h = await harness(t), gate = h.block("release"); h.state.script = [gate.step]; const first = h.session.prompt("Work on the first task"); await gate.entered;
 	try {
 		assert.match(h.text(), /Running/); h.click("2  Second"); assert.equal(selected(h), "1"); assert.equal(h.state.contracts.length, 1);
 		assert.match(h.text(), /Start task once Pi has finished the current request\./, "the greyed Start says why");
-		h.click("Start task", true); h.key("s");
+		const top = h.draw().find((line) => stripTerminalSequences(line).includes("Start task"))!;
+		const keyColor = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode());
+		assert.ok(!top.replace(/\x1b\[(?:1|22)m/g, "").includes(`${keyColor}S`), "the disabled top button does not advertise a shortcut");
+		h.click("Start task"); h.click("Start task", true); h.key("s");
 		assert.doesNotMatch(h.text(), /Stop and start|stops the running request/, "browsing offers no way to interrupt");
 		assert.equal(selected(h), "1"); assert.equal(h.session.isStreaming, true); assert.equal(h.state.contracts.length, 1);
 	} finally { gate.release(); await first; await h.turn(); }

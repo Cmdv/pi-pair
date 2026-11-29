@@ -8,6 +8,7 @@ import { Permissions } from "../src/permissions/index.ts";
 import { frame } from "../src/view/shell/frame.ts";
 import { actionKeys, globalKeys, modalKeys } from "../src/view/shell/keys.ts";
 import { RESERVED, hotkeys, chips, Sheet } from "../src/view/components/sheet.ts";
+import { taskView } from "../src/view/components/task-layout.ts";
 import { painter } from "../src/view/theme/paint.ts";
 import { paletteFor } from "../src/view/theme/palette.ts";
 import { textEditor } from "../src/view/components/text-input.ts";
@@ -77,6 +78,17 @@ for (const expectation of ["answer", "code"] as const) test(`every page's actual
 	s.modal = { kind: "options", controls: [], jumps: [], prompt: false, top: 0 }; draw();
 	verify(s.modal.controls, "Options");
 	assert.deepEqual(modalKeys(s.modal).filter(([key]) => /^[a-z]$/.test(key)), actionKeys(s.modal.controls));
+});
+
+test("the top Start button does not advertise s when See cards owns it", async (t) => {
+	const h = await harness(t), { c, s, nav } = context(t, h); s.workTask = true;
+	const sheet = taskView(c, nav, "work", { title: "", lines: [], labels: ["Start task"], act() {} }, { labels: ["See cards"], keys: { "See cards": "s" }, act() {} });
+	const start = sheet.sticky.find((line) => stripTerminalSequences(line).includes("Start task"))!;
+	const red = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode());
+	assert.ok(!start.replace(/\x1b\[(?:1|22)m/g, "").includes(`${red}S`), "Start cannot claim See cards' shortcut");
+	assert.equal(sheet.fixed!.rects.find((rect) => rect.label === "See cards")?.key, "s");
+	assert.equal(sheet.fixed!.rects.find((rect) => rect.label === "Start task")?.key, undefined);
+	assert.equal(sheet.stickyRects.find((rect) => rect.id === "task-start:Start task")?.key, undefined, "the duplicate button is mouse-only");
 });
 
 test("Work cards, completion, Finish and failure controls stay collision-free", async (t) => {
