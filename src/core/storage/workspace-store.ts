@@ -11,8 +11,9 @@ import type { Profile } from "../work/profile.ts";
 import { codeChunk } from "../work/cards.ts";
 import type { Snapshot } from "../learning/precheck.ts";
 import { lessonsOf } from "../learning/lesson.ts";
+import { checkLessonReadReceipt, type LessonPath, type LessonReadReceipt } from "../learning/lesson-model.ts";
 import type { SavedReview } from "../work/reviews.ts";
-import { checkWorkspace, emptyWorkspace, fingerprint, nextRevision, type Focus, type Goal, type LocalContext, type Route, type PlanRecord, type PlanTalk, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedCard, type WorkRecord, type Workspace } from "./model.ts";
+import { contextPath, lessonReadKey, checkWorkspace, emptyWorkspace, fingerprint, nextRevision, type Focus, type Goal, type LocalContext, type Route, type PlanRecord, type PlanTalk, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedCard, type WorkRecord, type Workspace } from "./model.ts";
 import { openWorkspaceReader, openWorkspaceWriter, type WorkspaceSqliteWriter } from "./sqlite/connection.ts";
 import { inspectSqliteWorkspace, readSqliteWorkspace } from "./sqlite/snapshot.ts";
 import { publishSqliteWorkspace } from "./sqlite/publish.ts";
@@ -125,7 +126,7 @@ function localAt(state: Workspace, token: LocalToken): WorkRecord {
 	if (!work || work.authorityEpoch !== token.authorityEpoch || work.selectedContextId !== token.contextId || !work.contexts[token.contextId]) throw new StaleWorkspaceWrite("The captured Work/context authority changed; make a fresh explicit request.");
 	if (token.plan) { planAt(state, token.plan); if (work.planId !== token.plan.planId) throw new StaleWorkspaceWrite("The Work's Plan link changed."); }
 	if (work.contexts[token.contextId].binding.kind === "plan-task" && !token.plan) throw new StaleWorkspaceWrite("Task-local writes need their captured Plan revision.");
-	const path = work.contexts[token.contextId].path;
+	const path = contextPath(work.contexts[token.contextId]);
 	if (token.path && (path?.id !== token.path.id || path.revision !== token.path.revision)) throw new StaleWorkspaceWrite("The captured path changed; make a fresh explicit request.");
 	return work;
 }
@@ -181,11 +182,40 @@ function preservePath(previous: ScopedJourney, next: ScopedJourney, cards: WorkR
 		}
 	}
 }
+function preserveLessons(previous: LessonPath, next: LessonPath, cards: WorkRecord["cards"], updates: LocalDelta["cards"]) {
+	const preserve = (condition: unknown) => { if (!condition) throw new StaleWorkspaceWrite("Saved lessons, attempts and outcomes cannot be rewritten."); };
+	preserve(next.position >= previous.position);
+	for (const [index, lesson] of previous.lessons.entries()) {
+		if (index > previous.position && lesson.state === "untaught") continue;
+		const after = next.lessons[index];
+		preserve(after?.id === lesson.id && (lesson.state !== "taught" || after.state === "taught"));
+		for (const [i, step] of lesson.steps.entries()) {
+			const current = after.steps[i]; preserve(current?.id === step.id && current.kind === step.kind);
+			if (step.kind === "question") {
+				preserve(current.kind === "question"); if (current.kind !== "question") continue;
+				const { attempt, ...key } = step.question, { attempt: now, ...nextKey } = current.question;
+				preserve(isDeepStrictEqual(key, nextKey) && (!attempt || isDeepStrictEqual(attempt, now)));
+			}
+			if (step.kind === "try") {
+				preserve(current.kind === "try"); if (current.kind !== "try") continue;
+				const { attempts, ...key } = step.check, { attempts: now, ...nextKey } = current.check;
+				preserve(isDeepStrictEqual(key, nextKey));
+				for (const [j, attempt] of attempts.entries()) {
+					const saved = now[j]; preserve(saved);
+					preserve(attempt.state !== "checking" ? isDeepStrictEqual(attempt, saved) : attempt.id === saved.id && isDeepStrictEqual(attempt.snapshot, saved.snapshot)
+						&& (attempt.guidance === saved.guidance || ["passed", "failed"].includes(saved.state) && assessedGuidance(step.check.card, attempt.snapshot, cards, updates))
+						&& (!attempt.result || isDeepStrictEqual(attempt.result, saved.result)));
+				}
+			}
+		}
+	}
+}
 export type LocalDelta = {
 	history?: ScopedHistory[];
 	cards?: { value: ScopedCard; expected: string | null }[];
 	evidence?: ScopedEvidence[];
 	path?: ScopedJourney;
+	lessonPath?: LessonPath;
 	progress?: LocalContext["progress"];
 	tracked?: WorkRecord["tracked"];
 	sessionProvenance?: WorkRecord["sessionProvenance"];
@@ -345,7 +375,7 @@ export class WorkspaceStore {
 		const effect = this.coordination.effect; if (!effect) return;
 		const old = before?.works[effect.workId], work = state.works[effect.workId];
 		const planChanged = effect.planId && !isDeepStrictEqual(before?.plans[effect.planId], state.plans[effect.planId]);
-		const localChanged = effect.contextId && !isDeepStrictEqual(old?.contexts[effect.contextId]?.path, work?.contexts[effect.contextId]?.path) || effect.cardIds?.some((id) => !isDeepStrictEqual(old?.cards[id], work?.cards[id]));
+		const localChanged = effect.contextId && !isDeepStrictEqual(contextPath(old?.contexts[effect.contextId]), contextPath(work?.contexts[effect.contextId])) || effect.cardIds?.some((id) => !isDeepStrictEqual(old?.cards[id], work?.cards[id]));
 		if (planChanged || localChanged || old && (!work || old.authorityEpoch !== work.authorityEpoch)) throw new WorkspaceLeaseError("This control affects an executing source effect. Stop and drain it, then make a fresh control action; nothing was saved.");
 	}
 	private mutate<T>(delta: (state: Workspace) => T): Promise<Commit<T>> {
@@ -633,7 +663,7 @@ export class WorkspaceStore {
 				item.focus = frozen.focus[item.taskId] ?? item.focus;
 				let context = Object.values(work.contexts).find((context) => (context.binding.kind === "plan-task" || context.binding.kind === "work-task") && context.binding.taskId === item.taskId);
 				if (!context) { const id = randomUUID(); context = { id, binding: plan ? { kind: "plan-task", planId: plan.id, taskId: item.taskId } : { kind: "work-task", taskId: item.taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
-				if (context.focus !== item.focus && (context.participates || context.path)) throw new Error("A started task keeps its learning/build choice; use the task's existing learning controls.");
+				if (context.focus !== item.focus && (context.participates || contextPath(context))) throw new Error("A started task keeps its learning/build choice; use the task's existing learning controls.");
 				context.focus = item.focus; context.targets = item.focus === "learn" ? item.targets : [];
 			}
 			if (!plan) {
@@ -715,6 +745,17 @@ export class WorkspaceStore {
 	markRead(workId: string, ids: string[]): Promise<Commit<number>> {
 		const frozen = [...ids]; return this.narrow((writer) => markSqliteRead(writer, workId, frozen, this.options.global?.projectId, this.options.global?.project));
 	}
+	/** Scoped Step receipts share the existing read collection, never the Work/path revision. */
+	markLessonRead(workId: string, receipt: LessonReadReceipt): Promise<Commit<string>> {
+		const frozen = clone(receipt);
+		return this.mutate((state) => {
+			const work = state.works[workId], path = work?.contexts[frozen.contextId]?.lessonPath;
+			if (!path || frozen.workId !== workId) throw new Error("Read receipt belongs to another Work/context.");
+			const key = lessonReadKey(checkLessonReadReceipt(path, frozen));
+			state.read ??= {}; const read = state.read[workId] ??= []; if (!read.includes(key)) read.push(key);
+			return key;
+		});
+	}
 	/** Review snapshots are checked and committed independently of unrelated reviews. */
 	saveReview(workId: string, review: SavedReview, expected: string | null): Promise<Commit<SavedReview>> {
 		const frozen = clone(review); return this.narrow((writer) => saveSqliteReview(writer, workId, frozen, expected, this.options.global?.projectId, this.options.global?.project));
@@ -734,11 +775,18 @@ export class WorkspaceStore {
 	saveLocal(token: LocalToken, delta: LocalDelta): Promise<Commit<WorkRecord>> {
 		const captured = clone(token), frozen = clone(delta);
 		return this.mutate((state) => {
-			onlyFields(frozen, ["history", "cards", "evidence", "path", "progress", "tracked", "sessionProvenance"]);
+			onlyFields(frozen, ["history", "cards", "evidence", "path", "lessonPath", "progress", "tracked", "sessionProvenance"]);
 			const work = localAt(state, captured), context = work.contexts[captured.contextId];
 			const owning = (value: { workId: string; contextId: string }) => { if (value.workId !== work.id || value.contextId !== context.id) throw new Error("Local delta belongs to a different Work/context."); };
-			if (frozen.path || frozen.history?.some((entry) => entry.pathId) || frozen.cards?.some((card) => card.value.pathId) || frozen.evidence?.some((evidence) => evidence.pathId)) {
-				if (context.path && !captured.path) throw new StaleWorkspaceWrite("Capture the current path before saving path-scoped data.");
+			if (frozen.path || frozen.lessonPath || frozen.history?.some((entry) => entry.pathId) || frozen.cards?.some((card) => card.value.pathId) || frozen.evidence?.some((evidence) => evidence.pathId)) {
+				if (contextPath(context) && !captured.path) throw new StaleWorkspaceWrite("Capture the current path before saving path-scoped data.");
+			}
+			if (frozen.path && (frozen.lessonPath || context.lessonPath) || frozen.lessonPath && context.path) throw new StaleWorkspaceWrite("Learning formats cannot be mixed or implicitly converted.");
+			if (frozen.lessonPath) {
+				owning(frozen.lessonPath); const previous = context.lessonPath;
+				if (previous ? frozen.lessonPath.id !== previous.id || frozen.lessonPath.revision !== nextRevision(previous.revision) || frozen.lessonPath.approach !== previous.approach : frozen.lessonPath.revision !== 1) throw new StaleWorkspaceWrite("Path identity/revision changed.");
+				if (previous) preserveLessons(previous, frozen.lessonPath, work.cards, frozen.cards);
+				context.lessonPath = frozen.lessonPath;
 			}
 			if (frozen.path) {
 				owning(frozen.path);

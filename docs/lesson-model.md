@@ -1,6 +1,6 @@
 # Lesson model (version 2)
 
-`src/core/learning/lesson-model.ts`, re-exported by `lesson.ts`, defines the new domain shape. This is additive: saved Works, storage schemas, legacy `Journey` callers and pages are unchanged. `decodeLearningPath` validates either an unversioned legacy journey or a version-2 path without converting, saving or advancing it. Saved-Work upgrading belongs to the separate migration task.
+`src/core/learning/lesson-model.ts`, re-exported by `lesson.ts`, defines the new domain shape. Native Works store it as the owning context's `lessonPath`; see [saved learning](saved-learning.md) for persistence and manual handling of incompatible development data. There is no automatic migration or backwards-compatibility requirement. `decodeLearningPath` remains a pure domain decoder: it never converts, saves or advances a path. Legacy `Journey` callers and the reader pages are separate implementation work.
 
 ## Shape
 
@@ -26,4 +26,4 @@ A Lesson is explicitly `untaught` with no Steps or `taught` with at least one St
 - `viewLessonPath` makes a detached reader projection. Try answer keys, starting digests, snapshots and fingerprints never appear. Question keys/option feedback are hidden before submission; afterward only the chosen feedback is shown, with the correct option revealed for a wrong answer.
 - `source-check.ts` validates saved text against SHA-256 digests, including absent/deleted files (`text` and `digest` both `null`). Legacy code evidence and new Tries share this check. Current-file reads, editor dirty-state guards, watcher lifetimes and check settlement remain runtime responsibilities, not model inspection.
 
-Domain fixtures/tests are in `test/lesson-model-fixtures.ts` and `test/lesson-model.test.ts`; legacy decoding coverage remains in `test/lesson-path.test.ts`. The shape follows `ux-audit/lessons-page/PORT.md` without implementing its pages or saved-Work upgrade.
+Domain fixtures/tests are in `test/lesson-model-fixtures.ts` and `test/lesson-model.test.ts`; legacy decoding coverage remains in `test/lesson-path.test.ts`. The shape follows `ux-audit/lessons-page/PORT.md` without implementing its pages. Native save/reopen coverage is in `test/saved-lessons.test.ts`.

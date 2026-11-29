@@ -12,6 +12,8 @@ import { checkCard, cardSchema } from "../work/cards.ts";
 import { approved, taskSchema, validPendingAnswers } from "../plans/plan.ts";
 import { defaultProfile, profileSchema } from "../work/profile.ts";
 import { checkReview, savedReviewSchema } from "../work/reviews.ts";
+import { lessonPathSchema, type LessonPath, type LessonReadReceipt, checkLessonReadReceipt } from "../learning/lesson-model.ts";
+import { checkLessonHistory, lessonHistoryId, nativeSubject } from "./lesson-history.ts";
 
 const strict = { additionalProperties: false } as const;
 export const uuidSchema = Type.String({ pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" });
@@ -21,11 +23,11 @@ const digest = Type.String({ pattern: "^[a-f0-9]{64}$" });
 const date = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" });
 const taskId = Type.String({ pattern: "^[1-9][0-9]*$" });
 const scope = { workId: uuidSchema, contextId: uuidSchema };
-const refs = { pathId: Type.Optional(uuidSchema), step: Type.Optional(text), check: Type.Optional(text) };
+const refs = { pathId: Type.Optional(uuidSchema), lesson: Type.Optional(text), step: Type.Optional(text), check: Type.Optional(text), attempt: Type.Optional(text) };
 const { task: _historyTask, ...historyPayload } = historyEntrySchema.properties;
 export const scopedHistorySchema = Type.Object({ ...historyPayload, ...scope, ...refs, evidenceIds: Type.Optional(Type.Array(uuidSchema, { uniqueItems: true })) }, strict);
 const { task: _cardTask, ...cardPayload } = cardSchema.properties;
-export const scopedCardSchema = Type.Object({ ...cardPayload, id: uuidSchema, ...scope, pathId: refs.pathId, step: refs.step }, strict);
+export const scopedCardSchema = Type.Object({ ...cardPayload, id: uuidSchema, ...scope, pathId: refs.pathId, lesson: refs.lesson, step: refs.step }, strict);
 export const scopedJourneySchema = Type.Object({ ...journeySchema.properties, id: uuidSchema, ...scope,
 	/** Origin of this path, not the current profile: changing modes must not rewrite saved checks. */
 	approach: Type.Union([Type.Literal("explain"), Type.Literal("checked")]), revision: integer(1),
@@ -57,6 +59,8 @@ export const contextSchema = Type.Object({ id: uuidSchema, binding: Type.Union([
 	Type.Object({ kind: Type.Literal("work-task"), taskId }, strict),
 ]), participates: Type.Boolean(), progress: Type.Union([Type.Literal("idle"), Type.Literal("active"), Type.Literal("interrupted"), Type.Literal("handed-back"), Type.Literal("finished")]),
 	targets: Type.Array(text), focus: Type.Optional(focusSchema), path: Type.Optional(scopedJourneySchema),
+	/** Native versioned learning. Exclusive with the retained legacy path; opening never converts either. */
+	lessonPath: Type.Optional(lessonPathSchema),
 }, strict);
 export const planRecordSchema = Type.Object({ id: uuidSchema, revision: integer(), title: text, goal: Type.String(), created: date, changed: Type.Optional(date),
 	closed: Type.Boolean(), usedAt: Type.Optional(date), nextTaskId: integer(1), tasks: Type.Array(taskSchema),
@@ -111,6 +115,30 @@ export class InvalidWorkspace extends Error {
 	constructor(message: string) { super(`Invalid workspace: ${message}`); this.name = "InvalidWorkspace"; }
 }
 function requireValid(condition: unknown, message: string): asserts condition { if (!condition) throw new InvalidWorkspace(message); }
+export class IncompatibleLearningWork extends InvalidWorkspace {
+	constructor(workId: string, contextId: string) { super(`Work ${workId}, context ${contextId} has an incompatible learning format. Nothing was removed. Back up the workspace and recreate this test Work manually; see docs/saved-learning.md.`); this.name = "IncompatibleLearningWork"; }
+}
+export function checkContextLearningFormat(value: unknown, workId: string): void {
+	if (!value || typeof value !== "object") return;
+	const context = value as Record<string, unknown>, path = context.lessonPath;
+	if (path !== undefined && (!path || typeof path !== "object" || !("version" in path) || path.version !== 2)
+		|| context.path !== undefined && !valid(scopedJourneySchema, context.path)) throw new IncompatibleLearningWork(workId, String(context.id));
+}
+/** Shared identity/revision boundary; native learning is never flattened into a legacy journey. */
+export const contextPath = (context: LocalContext | undefined) => context?.lessonPath ?? context?.path;
+const READ_PREFIX = "lesson-v2:";
+export const lessonReadKey = (receipt: LessonReadReceipt) => READ_PREFIX + JSON.stringify([receipt.contextId, receipt.pathId, receipt.lesson, receipt.step]);
+export function readReceipt(work: WorkRecord, key: string): LessonReadReceipt | undefined {
+	if (!key.startsWith(READ_PREFIX)) return;
+	try {
+		const [contextId, pathId, lesson, step] = JSON.parse(key.slice(READ_PREFIX.length));
+		const path = work.contexts[contextId]?.lessonPath;
+		if (!path) throw new Error();
+		const receipt = checkLessonReadReceipt(path, { workId: work.id, contextId, pathId, lesson, step });
+		if (lessonReadKey(receipt) !== key) throw new Error();
+		return receipt;
+	} catch { throw new InvalidWorkspace("read receipt belongs to another Work/context or a missing lesson step."); }
+}
 export function nextRevision(value: number): number {
 	if (!Number.isSafeInteger(value) || value < 0 || value === Number.MAX_SAFE_INTEGER) throw new InvalidWorkspace("revision/cursor exhausted.");
 	return value + 1;
@@ -126,9 +154,14 @@ function checkDate(value: string) { requireValid(Number.isFinite(Date.parse(valu
 function mapped<T extends { id: string }>(records: Record<string, T>, label: string) {
 	for (const [id, record] of Object.entries(records)) requireValid(record.id === id, `${label} map key does not match id ${id}.`);
 }
-function reference(work: WorkRecord, value: { contextId: string; pathId?: string; step?: string; check?: string }) {
+function reference(work: WorkRecord, value: { contextId: string; pathId?: string; lesson?: string; step?: string; check?: string; attempt?: string }) {
 	const context = work.contexts[value.contextId];
 	requireValid(context, "missing local context.");
+	if (context.lessonPath) {
+		if (value.pathId || value.lesson || value.step || value.check || value.attempt) try { nativeSubject(context, value); } catch (error) { throw new InvalidWorkspace((error as Error).message); }
+		return;
+	}
+	requireValid(!value.attempt, "legacy history cannot reference a native attempt.");
 	const path = context.path;
 	requireValid(!value.pathId || path?.id === value.pathId, "orphaned path reference.");
 	const step = value.step ? path?.steps.find((step) => step.id === value.step) : undefined;
@@ -141,8 +174,21 @@ function reasoning(entry: ScopedHistory) { return entry.channel === "learn" && e
 export function checkEvidence(work: WorkRecord, evidence: ScopedEvidence) {
 	const entry = work.history.find((entry) => entry.id === evidence.historyId);
 	requireValid(entry && sameScope(evidence, entry), "evidence must resolve to its owning Work/context history.");
-	const step = reference(work, evidence);
-	requireValid(evidence.pathId === entry.pathId && evidence.step === entry.step && evidence.check === entry.check, "evidence path/step/check mismatch.");
+	const step = reference(work, evidence), context = work.contexts[evidence.contextId];
+	requireValid(evidence.pathId === entry.pathId && evidence.lesson === entry.lesson && evidence.step === entry.step && evidence.check === entry.check && evidence.attempt === entry.attempt, "evidence path/step/check mismatch.");
+	if (context.lessonPath && (evidence.kind === "question" || evidence.kind === "code")) {
+		const subject = nativeSubject(context, evidence);
+		const attempt = subject?.kind === "question" ? subject.question.attempt : subject?.kind === "try" ? subject.check.attempts.find((attempt) => attempt.id === evidence.attempt) : undefined;
+		requireValid(attempt && evidence.attempt === attempt.id && entry.id === lessonHistoryId(context.lessonPath.id, attempt.id, evidence.kind === "question" ? "answer" : "result")
+			&& evidence.outcome === (("correct" in attempt ? attempt.correct : attempt.state === "passed") ? "demonstrated" : "difficulty")
+			&& (evidence.kind === "question" ? subject?.kind === "question" : subject?.kind === "try" && "state" in attempt && ["passed", "failed"].includes(attempt.state)), "lesson evidence must preserve a real submission or settled assessment.");
+		if (evidence.kind === "question") requireValid(evidence.authorship === "user" || evidence.authorship === "unknown", "question answer has invalid authorship.");
+		else {
+			requireValid(evidence.authorship !== "mixed" || evidence.contribution?.trim(), "mixed code needs an identified learner contribution.");
+			requireValid(!["model", "unknown"].includes(evidence.authorship) || evidence.assistance !== "independent", "model/unknown code cannot claim independent learner achievement.");
+		}
+		return;
+	}
 	if (evidence.kind === "reasoning" || evidence.kind === "self-report") {
 		requireValid(reasoning(entry) && !entry.check && (evidence.kind !== "self-report" || evidence.outcome === "reported") && ["reported", "demonstrated", "difficulty"].includes(evidence.outcome), "not genuine saved user reasoning.");
 		requireValid(evidence.authorship === "user" || evidence.authorship === "unknown", "reasoning is not model artifact authorship.");
@@ -159,6 +205,11 @@ export function checkEvidence(work: WorkRecord, evidence: ScopedEvidence) {
 }
 /** Validate a path against its owning Work, evidence, guidance and check history. */
 export function checkPath(work: WorkRecord, context: LocalContext) {
+	if (context.lessonPath) {
+		requireValid(!context.path, "a context cannot own both native and legacy learning.");
+		try { checkLessonHistory(work, context); } catch (error) { throw new InvalidWorkspace((error as Error).message); }
+		return;
+	}
 	const path = context.path; if (!path) return;
 	requireValid(path.workId === work.id && path.contextId === context.id, "path owner mismatch.");
 	const { id: _id, workId: _work, contextId: _context, approach, ...journey } = path;
@@ -203,6 +254,9 @@ export function checkPath(work: WorkRecord, context: LocalContext) {
 	}
 }
 export function checkWorkspace(value: unknown): Workspace {
+	if (value && typeof value === "object" && "works" in value && value.works && typeof value.works === "object")
+		for (const [id, work] of Object.entries(value.works)) if (work && typeof work === "object" && "contexts" in work && work.contexts && typeof work.contexts === "object")
+			for (const context of Object.values(work.contexts)) checkContextLearningFormat(context, id);
 	if (!valid(workspaceSchema, value)) {
 		const [error] = Value.Errors(workspaceSchema, value);
 		throw new InvalidWorkspace(`${error?.instancePath || "/"} ${error?.message ?? "invalid envelope"}.`);
@@ -232,6 +286,7 @@ export function checkWorkspace(value: unknown): Workspace {
 	for (const [workId, read] of Object.entries(value.read ?? {})) {
 		requireValid(value.works[workId], "Read cards belong to a missing Work.");
 		requireValid(new Set(read).size === read.length, "duplicate read card id.");
+		for (const key of read) readReceipt(value.works[workId], key);
 	}
 	for (const [workId, reviews] of Object.entries(value.reviews ?? {})) {
 		const work = value.works[workId];
@@ -267,7 +322,7 @@ export function checkWorkspace(value: unknown): Workspace {
 				requireValid(!work.planId && work.outline?.some((task) => task.id === binding.taskId), "missing Work-local task reference.");
 				requireValid(!liveTasks.has(binding.taskId), "duplicate live task context."); liveTasks.add(binding.taskId);
 			}
-			if (context.path) unique(context.path.id);
+			const path = contextPath(context); if (path) unique(path.id);
 		}
 		requireValid(general === 1, "Work must have exactly one general context.");
 		const histories = new Set<string>();
@@ -277,11 +332,12 @@ export function checkWorkspace(value: unknown): Workspace {
 			requireValid(validHistoryChange(entry), "invalid saved chat file change.");
 			const card = entry.workCard ? work.cards[entry.workCard] : undefined;
 			requireValid(entry.kind !== "card" || entry.workCard, "card history needs a card.");
-			requireValid(!entry.workCard || card && sameScope(entry, card) && (!card.pathId || card.pathId === entry.pathId && card.step === entry.step), "orphaned or incorrectly scoped history card.");
+			requireValid(!entry.workCard || card && sameScope(entry, card) && (!card.pathId || card.pathId === entry.pathId && card.step === entry.step && card.lesson === entry.lesson), "orphaned or incorrectly scoped history card.");
 			requireValid(!entry.step || entry.channel === "learn", "step history must be in Learn.");
 			const step = entry.step ? work.contexts[entry.contextId]?.path?.steps.find((item) => item.id === entry.step) : undefined;
 			requireValid(!entry.card || !!step && cardIds(step).includes(entry.card), "orphaned lesson card history.");
-			requireValid(!entry.lesson || !entry.card && lessonsOf(step).some((lesson) => lesson.id === entry.lesson), "orphaned lesson history.");
+			const native = work.contexts[entry.contextId].lessonPath;
+			requireValid(!entry.lesson || !entry.card && (native ? native.lessons.some((lesson) => lesson.id === entry.lesson) : lessonsOf(step).some((lesson) => lesson.id === entry.lesson)), "orphaned lesson history.");
 			for (const id of entry.evidenceIds ?? []) requireValid(work.evidence[id] && sameScope(entry, work.evidence[id]), "orphaned history evidence.");
 		}
 		for (const card of Object.values(work.cards)) {

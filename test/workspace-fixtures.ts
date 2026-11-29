@@ -7,7 +7,7 @@ import { taskHash, type Task } from "../src/core/plans/plan.ts";
 import { codeFeedback } from "../src/core/learning/code.ts";
 import { feedbackFor } from "../src/core/learning/lesson.ts";
 import { sha256 } from "../src/core/files/hash.ts";
-import { fingerprint, localEvidence, type PlanRecord, type WorkRecord, type ScopedHistory, type ScopedCard, type ScopedJourney } from "../src/core/storage/model.ts";
+import { contextPath, fingerprint, localEvidence, type PlanRecord, type WorkRecord, type ScopedHistory, type ScopedCard, type ScopedJourney } from "../src/core/storage/model.ts";
 import { WorkspaceStore, type LocalDelta, type StoreOptions, type LocalToken } from "../src/core/storage/workspace-store.ts";
 
 export const planToken = (plan: PlanRecord) => ({ planId: plan.id, revision: plan.revision });
@@ -30,10 +30,10 @@ export async function linked(store: WorkspaceStore) {
 	return { plan: store.inspect()!.plans[plan.id], first, second };
 }
 export function scope(store: WorkspaceStore, workId: string): LocalToken {
-	const state = store.inspect()!, work = state.works[workId], context = work.contexts[work.selectedContextId];
+	const state = store.inspect()!, work = state.works[workId], context = work.contexts[work.selectedContextId], path = contextPath(context);
 	return { workId, authorityEpoch: work.authorityEpoch, contextId: context.id,
 		...(context.binding.kind === "plan-task" ? { plan: planToken(state.plans[context.binding.planId]) } : {}),
-		...(context.path ? { path: { id: context.path.id, revision: context.path.revision } } : {}),
+		...(path ? { path: { id: path.id, revision: path.revision } } : {}),
 	};
 }
 export function richEvidence(work: WorkRecord): LocalDelta {

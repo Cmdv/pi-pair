@@ -25,6 +25,8 @@ export const historyEntrySchema = Type.Object({
 	/** Saved learning discussion/check association, never request authority. */
 	step: Type.Optional(Type.String({ minLength: 1 })),
 	check: Type.Optional(Type.String({ minLength: 1 })),
+	/** Native Question submission or saved-source assessment, distinct from the check's identity. */
+	attempt: Type.Optional(Type.String({ minLength: 1 })),
 	/** The lesson card (Read card, question or code guidance) whose conversation this belongs to. */
 	card: Type.Optional(Type.String({ minLength: 1 })),
 	/** The lesson whose own conversation this belongs to (not one of its cards'): its stable id in the step. */
@@ -55,7 +57,7 @@ export function validHistoryChange(entry: HistoryEntry & { pathId?: string; evid
 	const change = entry.change;
 	return !!change && entry.channel === "work" && entry.who === "Model" && entry.text === changeLabel(change)
 		&& isProjectPath(change.path) && (change.patch === undefined || diffText(change.patch))
-		&& !entry.action && !entry.probe && !entry.report && !entry.step && !entry.card && !entry.lesson && !entry.check && !entry.pathId && !entry.evidenceIds;
+		&& !entry.action && !entry.probe && !entry.report && !entry.step && !entry.card && !entry.lesson && !entry.check && !entry.attempt && !entry.pathId && !entry.evidenceIds;
 }
 
 /** Delivery order is authoritative; timestamps are display data, not a sorting key. */

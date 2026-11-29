@@ -3,10 +3,11 @@ import { defaultProfile, type Profile, type Settings } from "./profile.ts";
 import { emptyWork, type Work } from "./work.ts";
 import type { Progress } from "./status.ts";
 import type { LocalContext, PlanRecord, WorkRecord } from "../storage/model.ts";
+import type { LessonPath } from "../learning/lesson-model.ts";
 
 export const WORK_TASK = "work";
 export const MAX_WORK_TITLE = 40;
-export type WorkView = Work & { origin?: { record: WorkRecord; contextId: string } };
+export type WorkView = Work & { origin?: { record: WorkRecord; contextId: string }; lessonPath?: LessonPath };
 export function settingsOf(profile: Profile): Settings { return { ...profile, learning: profile.learning.enabled ? profile.learning.approach === "checked" ? "lesson" : "explain" : "off" }; }
 export function profileOf(settings: Settings, saved = defaultProfile()): Profile { return { ...settings, learning: { enabled: settings.learning !== "off", approach: settings.learning === "off" ? saved.learning.approach : settings.learning === "explain" ? "explain" : "checked" } }; }
 export const contextTask = (context: LocalContext) => context.binding.kind === "plan-task" || context.binding.kind === "work-task" ? context.binding.taskId : undefined;
@@ -25,10 +26,11 @@ export function taskProgressOf(progress: LocalContext["progress"] = "idle"): Pro
 export function projectWork(record: WorkRecord, contextId = record.selectedContextId, plan?: PlanRecord): WorkView {
 	const context = record.contexts[contextId]; if (!context) throw new Error("This context is not owned by the Work.");
 	const task = contextTask(context), scope = task ? { task } : {}, key = task ?? WORK_TASK;
-	const cards = Object.fromEntries(Object.values(record.cards).filter((card) => card.contextId === context.id).map(({ workId: _workId, contextId: _contextId, pathId: _pathId, step: _step, ...card }) => [card.id, { ...card, ...scope }]));
+	const cards = Object.fromEntries(Object.values(record.cards).filter((card) => card.contextId === context.id).map(({ workId: _workId, contextId: _contextId, pathId: _pathId, lesson: _lesson, step: _step, ...card }) => [card.id, { ...card, ...scope }]));
 	const history = record.history.filter((entry) => entry.contextId === context.id).map(({ workId: _workId, contextId: _contextId, pathId: _pathId, evidenceIds: _evidenceIds, ...entry }) => ({ ...entry, ...scope }));
 	const path = context.path, journey = path && (({ id: _id, workId: _workId, contextId: _contextId, approach: _approach, ...journey }) => ({ ...journey, evidence: path.evidence.map((id) => record.evidence[id].historyId) }))(path);
 	return { ...emptyWork(settingsOf(record.profile)), origin: { record, contextId: context.id }, styleChosen: true, ...(task ? { selection: task } : {}), cards, history, tracked: record.tracked,
+		...(context.lessonPath ? { lessonPath: structuredClone(context.lessonPath) } : {}),
 		progress: { [key]: taskProgressOf(context.progress) }, ...(record.completedTasks ? { completedTasks: [...record.completedTasks] } : {}),
 		...(record.profile.learning.enabled || journey ? { lesson: { goal: goalOf(record, context, plan), depth: (path?.approach ?? record.profile.learning.approach) === "checked" ? "deep" : "lesson", ...(journey ? { paths: { [task ?? "0"]: journey } } : {}) } } : {}) };
 }

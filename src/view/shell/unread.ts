@@ -32,6 +32,14 @@ export function pendingDestination(state: Workspace, home: Home): boolean {
 	const context = home.contextId && work.contexts[home.contextId];
 	if (!context) return false;
 	if (home.key !== "learn") return !home.card || work.cards[home.card]?.contextId === context.id;
+	if (context.lessonPath) {
+		const lessons = context.lessonPath.lessons.filter((lesson) => !home.lesson || lesson.id === home.lesson);
+		if (!lessons.length) return false;
+		const steps = lessons.flatMap((lesson) => lesson.steps);
+		if (home.reference) return !!home.stepId && !!home.card && referenceIds(work, context.id, home.stepId).includes(home.card);
+		if (home.card) return steps.some((step) => (!home.stepId || step.id === home.stepId) && step.kind === "try" && step.check.card === home.card);
+		return !home.stepId || steps.some((step) => step.id === home.stepId);
+	}
 	if (home.reference) return !!home.stepId && !!home.card && referenceIds(work, context.id, home.stepId).includes(home.card);
 	if (home.card) return stepOfCard(context.path, home.card) >= 0;
 	if (home.lesson) return !!findLesson(context.path, home.lesson);

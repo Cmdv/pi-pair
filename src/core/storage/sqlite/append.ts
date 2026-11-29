@@ -88,6 +88,7 @@ export function markSqliteRead(writer: WorkspaceSqliteWriter, workId: string, id
 		const insert = db.prepare(projectId === undefined ? "INSERT INTO read_cards (work_id, card_id, ordinal) VALUES (?, ?, ?)" : "INSERT INTO read_cards (project_id, work_id, card_id, ordinal) VALUES (?, ?, ?, ?)");
 		for (const id of frozen) {
 			if (typeof id !== "string" || !id.length) throw new InvalidWorkspace("invalid read card identity.");
+			if (id.startsWith("lesson-v2:")) throw new InvalidWorkspace("Use a scoped lesson read receipt, not an unchecked card marker.");
 			if (exists.get(...scope.bind(workId, id))) continue;
 			insert.run(...scope.bind(workId, id, count)); count = nextRevision(count);
 		}

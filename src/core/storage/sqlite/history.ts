@@ -17,8 +17,8 @@ import { nextWorkspaceRevision, saveWorkspaceRevision, scopeFor } from "./scope.
 export type LocalPublished = { to: number; work: Omit<WorkRecord, "contexts" | "history" | "cards" | "evidence">; context?: LocalContext; history: ScopedHistory[]; evidence: ScopedEvidence[] };
 const stored = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const TARGETED = new Set(["history", "evidence", "progress", "tracked", "sessionProvenance"]);
-const unscoped = (entry: { workCard?: string; card?: string; pathId?: string; step?: string; check?: string }) => !entry.workCard && !entry.card && !entry.pathId && !entry.step && !entry.check;
-const plainEvidence = (item: ScopedEvidence) => !item.pathId && !item.step && !item.check && ["reasoning", "self-report", "delivery"].includes(item.kind);
+const unscoped = (entry: { workCard?: string; card?: string; pathId?: string; lesson?: string; step?: string; check?: string; attempt?: string }) => !entry.workCard && !entry.card && !entry.pathId && !entry.lesson && !entry.step && !entry.check && !entry.attempt;
+const plainEvidence = (item: ScopedEvidence) => unscoped(item) && ["reasoning", "self-report", "delivery"].includes(item.kind);
 
 /**
  * Whether a local delta touches only its own Work row, context row and new

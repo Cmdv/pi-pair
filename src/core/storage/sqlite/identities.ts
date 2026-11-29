@@ -12,9 +12,10 @@ export function assertSqliteRecordIds(db: DatabaseSync, ids: Iterable<string>, e
 		SELECT id FROM workspace WHERE ${c}id = ? UNION ALL SELECT id FROM plans WHERE ${c}id = ? UNION ALL SELECT id FROM works WHERE ${c}id = ?
 		UNION ALL SELECT id FROM contexts WHERE ${c}id = ? UNION ALL SELECT id FROM cards WHERE ${c}id = ? UNION ALL SELECT id FROM evidence WHERE ${c}id = ?
 		UNION ALL SELECT json_extract(data_json, '$.path.id') FROM contexts WHERE ${c}json_extract(data_json, '$.path.id') = ?
+		UNION ALL SELECT json_extract(data_json, '$.lessonPath.id') FROM contexts WHERE ${c}json_extract(data_json, '$.lessonPath.id') = ?
 		UNION ALL SELECT json_extract(g.value, '$.id') FROM works w, json_each(w.data_json, '$.learningGoals') g WHERE ${w}json_extract(g.value, '$.id') = ? LIMIT 2)`);
 	for (const id of ids) {
 		if (!valid(uuidSchema, id)) throw new InvalidWorkspace("invalid SQLite record identity.");
-		if (count.get(...Array.from({ length: 8 }, () => scope.bind(id)).flat())?.matches !== expected) throw new InvalidWorkspace(`duplicate or missing record identity ${id}.`);
+		if (count.get(...Array.from({ length: 9 }, () => scope.bind(id)).flat())?.matches !== expected) throw new InvalidWorkspace(`duplicate or missing record identity ${id}.`);
 	}
 }

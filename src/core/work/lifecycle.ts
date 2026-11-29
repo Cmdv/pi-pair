@@ -1,6 +1,6 @@
 /** Shared lifecycle policy. Display routes and historical evidence are deliberately not inputs granting execution. */
 import { approved, taskHash } from "../plans/plan.ts";
-import { fingerprint, type LocalContext, type PlanRecord, type WorkRecord, type Workspace } from "../storage/model.ts";
+import { contextPath, fingerprint, type LocalContext, type PlanRecord, type WorkRecord, type Workspace } from "../storage/model.ts";
 import { taskCompleted } from "./status.ts";
 
 export type Operation = "plan-draft" | "implement" | "guide" | "teach" | "assess" | "feedback" | "progress" | "append";
@@ -10,7 +10,7 @@ export type RequestBinding = {
 	operation: Operation; contextId?: string; workEpoch?: number;
 	planSnapshot?: { planId: string; revision: number; taskId?: string; taskHash?: string };
 	taskSnapshot?: { taskId: string; taskHash: string };
-	pathSnapshot?: { pathId: string; revision: number; stepId?: string };
+	pathSnapshot?: { pathId: string; revision: number; stepId?: string; lessonId?: string };
 	cards?: Record<string, string>;
 };
 export function eligibility(work: Pick<WorkRecord, "status" | "profile" | "planId" | "outline" | "completedTasks">, context: LocalContext, plan: PlanRecord | undefined, operation: Operation): string | undefined {
@@ -30,6 +30,11 @@ export function eligibility(work: Pick<WorkRecord, "status" | "profile" | "planI
 	}
 	if (operation === "implement" && work.profile.driver !== "model") return "You are driving; this request may guide or check, not implement.";
 	if (!context.participates) return "Begin work explicitly in this context before implementation or guidance.";
+}
+/** Stable progress-unit identity: Lessons in v2, steps only for retained legacy paths. */
+export function learningSnapshot(context: LocalContext): RequestBinding["pathSnapshot"] {
+	const path = contextPath(context); if (!path) return;
+	return { pathId: path.id, revision: path.revision, ...(context.lessonPath ? { lessonId: context.lessonPath.lessons[path.position]?.id } : { stepId: context.path!.steps[path.position]?.id }) };
 }
 /** Only these persisted fields participate in request authority; callers must still read them freshly. */
 export type AuthorityState = Pick<Workspace, "id" | "plans"> & { works: Record<string, Pick<WorkRecord, "id" | "status" | "profile" | "planId" | "authorityEpoch" | "selectedContextId" | "contexts" | "cards" | "outline" | "completedTasks">> };
@@ -55,8 +60,8 @@ export function checkBinding(state: AuthorityState | undefined, binding: Request
 		const id = context.binding.taskId, task = work.outline?.find((task) => task.id === id);
 		if (work.planId || !task || binding.taskSnapshot?.taskId !== id || binding.taskSnapshot.taskHash !== fingerprint(task)) stale("The captured Work-local task changed.");
 	} else if (binding.taskSnapshot) stale("The captured standalone task/context binding changed.");
-	const path = context.path, capturedPath = binding.pathSnapshot;
-	if (capturedPath ? path?.id !== capturedPath.pathId || path.revision !== capturedPath.revision || path.steps[path.position]?.id !== capturedPath.stepId : !!path) stale("The captured learning path changed.");
+	const path = contextPath(context), capturedPath = binding.pathSnapshot, current = learningSnapshot(context);
+	if (capturedPath ? path?.id !== capturedPath.pathId || path.revision !== capturedPath.revision || current?.stepId !== capturedPath.stepId || current?.lessonId !== capturedPath.lessonId : !!path) stale("The captured learning path changed.");
 	for (const [id, digest] of Object.entries(binding.cards ?? {})) if (!work.cards[id] || fingerprint(work.cards[id]) !== digest) stale("The captured guidance changed.");
 	const why = eligibility(work, context, work.planId ? state.plans[work.planId] : undefined, binding.operation); if (why) stale(why);
 }

@@ -35,9 +35,9 @@ export function catalogPage(db: DatabaseSync, kind: "plan" | "work", options: { 
 		FROM plans p WHERE ${scoped ? "p.project_id = ? AND " : ""}p.id > ? ORDER BY p.id LIMIT ?` : `SELECT w.id, w.revision, w.authority_epoch, w.plan_id, w.selected_context_id, w.data_json,
 		p.revision AS plan_revision, p.data_json AS plan_json,
 		(SELECT json_extract(h.data_json, '$.time') FROM history h WHERE h.work_id = w.id ${scoped ? "AND h.project_id = w.project_id" : ""} ORDER BY h.ordinal DESC LIMIT 1) AS message_time,
-		EXISTS (SELECT 1 FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND json_type(c.data_json, '$.path') IS NOT NULL) AS has_path,
-		(SELECT json_array_length(c.data_json, '$.path.steps') FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND c.id = w.selected_context_id) AS step_total,
-		(SELECT json_extract(c.data_json, '$.path.position') FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND c.id = w.selected_context_id) AS step_position
+		EXISTS (SELECT 1 FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND (json_type(c.data_json, '$.path') IS NOT NULL OR json_type(c.data_json, '$.lessonPath') IS NOT NULL)) AS has_path,
+		(SELECT COALESCE(json_array_length(c.data_json, '$.lessonPath.lessons'), json_array_length(c.data_json, '$.path.steps')) FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND c.id = w.selected_context_id) AS step_total,
+		(SELECT COALESCE(json_extract(c.data_json, '$.lessonPath.position'), json_extract(c.data_json, '$.path.position')) FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND c.id = w.selected_context_id) AS step_position
 		FROM works w LEFT JOIN plans p ON p.id = w.plan_id ${scoped ? "AND p.project_id = w.project_id" : ""} WHERE ${scoped ? "w.project_id = ? AND " : ""}w.id > ? ORDER BY w.id LIMIT ?`;
 	const statement = db.prepare(query);
 	const rows = scoped ? statement.all(project, options.after ?? "", options.limit + 1) : statement.all(options.after ?? "", options.limit + 1);

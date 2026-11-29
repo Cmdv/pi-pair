@@ -2,10 +2,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import { valid } from "../check.ts";
 import { checkCard } from "../../work/cards.ts";
-import { checkBinding, type AuthorityState, type Operation, type RequestBinding } from "../../work/lifecycle.ts";
+import { checkBinding, learningSnapshot, type AuthorityState, type Operation, type RequestBinding } from "../../work/lifecycle.ts";
 import { taskHash } from "../../plans/plan.ts";
 import { profileSchema } from "../../work/profile.ts";
-import { checkWorkspace, contextSchema, fingerprint, InvalidWorkspace, loadPlanRecord, loadWorkRecord, parseUniqueJson, planRecordSchema, scopedCardSchema, uuidSchema, type WorkRecord } from "../model.ts";
+import { checkWorkspace, checkContextLearningFormat, contextPath, contextSchema, fingerprint, InvalidWorkspace, loadPlanRecord, loadWorkRecord, parseUniqueJson, planRecordSchema, scopedCardSchema, uuidSchema, type WorkRecord } from "../model.ts";
 import { sqliteWorkMetadataSchema } from "./snapshot.ts";
 import { scopeFor, workspaceRoot, type Scope } from "./scope.ts";
 import { checkSqlitePath } from "./path.ts";
@@ -41,7 +41,7 @@ export function captureSqliteBinding(db: DatabaseSync, session: Pick<RequestBind
 		const contextId = input.contextId ?? work.selectedContextId;
 		const contextRow = db.prepare(`SELECT data_json FROM contexts WHERE ${scope.clause}work_id = ? AND id = ?`).get(...scope.bind(work.id, contextId));
 		if (!contextRow) throw new Error("The captured context is not owned by this Work.");
-		const context = json(contextRow.data_json);
+		const context = json(contextRow.data_json); checkContextLearningFormat(context, work.id);
 		if (!valid(contextSchema, context) || context.id !== contextId) throw new InvalidWorkspace("invalid SQLite context authority row.");
 		binding.contextId = context.id; binding.workEpoch = work.authorityEpoch;
 		const taskId = context.binding.kind === "plan-task" ? context.binding.taskId : undefined;
@@ -54,7 +54,7 @@ export function captureSqliteBinding(db: DatabaseSync, session: Pick<RequestBind
 			if (!task) throw new Error("The captured Work-local task no longer exists.");
 			binding.taskSnapshot = { taskId: task.id, taskHash: fingerprint(task) };
 		}
-		if (context.path) binding.pathSnapshot = { pathId: context.path.id, revision: context.path.revision, stepId: context.path.steps[context.path.position]?.id };
+		binding.pathSnapshot = learningSnapshot(context);
 		if (input.cardIds?.length) {
 			binding.cards = {};
 			for (const id of input.cardIds) {
@@ -97,7 +97,7 @@ export function checkSqliteBinding(db: DatabaseSync, binding: RequestBinding, sc
 			if (binding.contextId) {
 				const contextRow = db.prepare(`SELECT id, data_json FROM contexts WHERE ${scope.clause}work_id = ? AND id = ?`).get(...scope.bind(work.id, binding.contextId));
 				if (contextRow) {
-					const context = json(contextRow.data_json);
+					const context = json(contextRow.data_json); checkContextLearningFormat(context, work.id);
 					if (!valid(contextSchema, context) || context.id !== contextRow.id || context.id === work.id || context.id === root.id || context.binding.kind === "plan-task" && context.binding.planId !== work.planId) throw new InvalidWorkspace("invalid SQLite context authority row.");
 					identities.add(context.id);
 					for (const id of checkSqlitePath(db, work, context, scope)) identities.add(id);
@@ -108,7 +108,7 @@ export function checkSqliteBinding(db: DatabaseSync, binding: RequestBinding, sc
 				const cardRow = db.prepare(`SELECT id, context_id, data_json FROM cards WHERE ${scope.clause}work_id = ? AND id = ?`).get(...scope.bind(work.id, id));
 				if (!cardRow) continue;
 				const card = json(cardRow.data_json);
-				if (!valid(scopedCardSchema, card) || card.id !== cardRow.id || card.workId !== work.id || card.contextId !== cardRow.context_id || card.contextId !== binding.contextId || card.pathId && contexts[card.contextId]?.path?.id !== card.pathId || card.step && (!card.pathId || !contexts[card.contextId]?.path?.steps.some((step) => step.id === card.step))) throw new InvalidWorkspace("invalid SQLite card authority row.");
+				if (!valid(scopedCardSchema, card) || card.id !== cardRow.id || card.workId !== work.id || card.contextId !== cardRow.context_id || card.contextId !== binding.contextId || card.pathId && contextPath(contexts[card.contextId])?.id !== card.pathId || card.step && (!card.pathId || !(contexts[card.contextId]?.lessonPath?.lessons.some((lesson) => (!card.lesson || lesson.id === card.lesson) && lesson.steps.some((step) => step.id === card.step)) || contexts[card.contextId]?.path?.steps.some((step) => step.id === card.step)))) throw new InvalidWorkspace("invalid SQLite card authority row.");
 				try { checkCard(card); } catch (error) { throw new InvalidWorkspace((error as Error).message); }
 				identities.add(card.id); cards[card.id] = card;
 			}

@@ -1,5 +1,5 @@
 /** Version 2: a task/goal path owns Lessons; each Lesson directly owns its ordered Steps.
- * Kept alongside the legacy journey, not installed into saved Works until their explicit upgrade. */
+ * Native contexts persist this shape directly; opening never converts old learning data. */
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { isProjectPath } from "../../../protocol/paths.ts";

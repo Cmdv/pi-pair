@@ -5,7 +5,7 @@ import { valid as check } from "../check.ts";
 import { profileSchema } from "../../work/profile.ts";
 import { savedReviewSchema } from "../../work/reviews.ts";
 import {
-	checkWorkspace, contextSchema, InvalidWorkspace, loadPlanRecord, loadWorkRecord, parseUniqueJson, planRecordSchema, planTalkSchema,
+	checkWorkspace, checkContextLearningFormat, contextSchema, InvalidWorkspace, loadPlanRecord, loadWorkRecord, parseUniqueJson, planRecordSchema, planTalkSchema,
 	scopedCardSchema, scopedEvidenceSchema, scopedHistorySchema, uuidSchema, workRecordSchema,
 	type WorkRecord, type Workspace,
 } from "../model.ts";
@@ -62,7 +62,7 @@ export function readSqliteWorkspace(db: DatabaseSync, options: { omitReviews?: b
 		}
 		const owner = (row: Row): WorkRecord => { const work = state.works[id(row.work_id)]; requireRow(work, "SQLite row belongs to a missing Work."); return work; };
 		for (const row of rows(db, "contexts", "rowid", projectId)) {
-			const work = owner(row), value = json(row.data_json); requireRow(valid(contextSchema, value) && value.id === row.id, "SQLite context row does not match its index.");
+			const work = owner(row), value = json(row.data_json); checkContextLearningFormat(value, work.id); requireRow(valid(contextSchema, value) && value.id === row.id, "SQLite context row does not match its index.");
 			work.contexts[value.id] = value;
 		}
 		for (const row of rows(db, "history", "work_id, ordinal", projectId)) {

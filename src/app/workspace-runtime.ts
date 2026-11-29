@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { busyMessage } from "../core/messages.ts";
 import type { DatabaseSync } from "node:sqlite";
-import { checkBinding, eligibility, type Operation, type RequestBinding } from "../core/work/lifecycle.ts";
+import { checkBinding, learningSnapshot, eligibility, type Operation, type RequestBinding } from "../core/work/lifecycle.ts";
 import { fingerprint, type PlanTalk, type Workspace, type WorkRecord } from "../core/storage/model.ts";
 import { WorkspaceStore, type Commit, type LocalDelta, type LocalToken, type PlanToken, type WorkToken } from "../core/storage/workspace-store.ts";
 import { openWorkspaceReader } from "../core/storage/sqlite/connection.ts";
@@ -76,7 +76,7 @@ export class WorkspaceRuntime {
 		const token: LocalToken = { workId: binding.owner.workId, contextId: binding.contextId!, authorityEpoch: binding.workEpoch!, ...(binding.planSnapshot ? { plan: binding.planSnapshot } : {}), ...(binding.pathSnapshot ? { path: { id: binding.pathSnapshot.pathId, revision: binding.pathSnapshot.revision } } : {}) };
 		const receipt = await this.bound(binding, controller, settlement, (store) => store.saveLocal(token, delta), publicationGuard);
 		// Acknowledge only this exact commit, never inspect/adopt an unrelated newer path or Plan revision.
-		if (delta.path) { const path = receipt.value.contexts[binding.contextId!].path!; binding.pathSnapshot = { pathId: path.id, revision: path.revision, stepId: path.steps[path.position]?.id }; }
+		if (delta.path || delta.lessonPath) binding.pathSnapshot = learningSnapshot(receipt.value.contexts[binding.contextId!]);
 		for (const { value } of delta.cards ?? []) if (binding.cards?.[value.id]) binding.cards[value.id] = fingerprint(receipt.value.cards[value.id]);
 		return receipt;
 	}
@@ -119,6 +119,7 @@ export class WorkspaceRuntime {
 	}
 	async rememberPlan(planId: string, entries: PlanTalk[]) { return this.guard(() => {}, (store) => store.rememberPlan(planId, entries)); }
 	async markRead(workId: string, ids: string[]) { return this.guard(() => {}, (store) => store.markRead(workId, ids)); }
+	async markLessonRead(workId: string, receipt: Parameters<WorkspaceStore["markLessonRead"]>[1]) { return this.guard(() => {}, (store) => store.markLessonRead(workId, receipt)); }
 	async deleteWork(token: WorkToken) { return this.guard(() => { if (!this.idle(token.workId)) throw new Error("Stop and drain this Work before deleting it."); }, (store) => store.deleteWork(token)); }
 	async deletePlan(token: PlanToken) { return this.guard(() => { if (!this.idle(undefined, token.planId)) throw new Error("Stop and drain the Plan's implementation before deletion."); }, (store) => store.deletePlan(token)); }
 	async controlWork(token: WorkToken, changes: Parameters<WorkspaceStore["updateWork"]>[1], guard = () => {}) {
