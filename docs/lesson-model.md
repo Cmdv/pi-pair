@@ -46,6 +46,16 @@ Idle Activity names the saved Lesson and unfinished-check count; live requests s
 
 Production keyboard, mouse, independent-scroll, bookmark, source-bridge and light/dark layout coverage is in `test/lesson-reader.test.ts`, with shared Build preview coverage in `test/card-preview.test.ts`.
 
+## Press-time saved-file checks
+
+Try checks and Work guidance-card checks share the source service in `src/app/learning/source.ts`. On each press, a connected VS Code/Emacs integration must report every assessed path as saved, including named files and a Try’s bounded changed-since files. Dirty, incomplete, timed-out, disconnected or incapable expected integrations refuse with recovery guidance; they never offer a disk-only override. Saving and then typing again is caught by the repeated buffer-state query before admission.
+
+With intentionally no integration configured, Pair captures the disk bytes first and explains that unsaved buffers cannot be detected. The **No editor attached** modal recommends attaching VS Code or Emacs. **Cancel** is focused by default; Cancel, Esc, hiding Pair or aborting sends no assessment and consumes no change. Only **Check saved files only** approves one check of those captured files—not later disk bytes, another check, chat assessment or any write.
+
+The runtime-only receipt is scoped to the source service, original project root, editor identity/state and exact snapshot. Work/context/step-or-card/request bindings remain independently validated. Saved bytes and the connection are checked again before admission, assessment publication and settlement; source/editor changes cancel the outcome or baseline advance. No receipt is saved or restored, and no bridge protocol or watcher policy is changed. Explicit Next consumes an already-settled pass; it is not a fresh assessment or reusable disk consent.
+
+`test/feedback.test.ts` and `test/lesson-code-lifecycle.test.ts` cover both entry points, absence/Cancel/explicit consent, clean/dirty/save-then-type, incomplete replies, missing capabilities, disconnects, stale owners and source/connection changes. Production modal layouts use PORT’s `05d-try-no-editor.png` at 100×30 and 120×40 in dark/light themes.
+
 ## Single-attempt Question Steps
 
 In the current native Lesson, `pair_lesson question` appends an independent Question with optional context, text, distinct options and feedback for every option, plus the correct original index. Pair assigns stable ids and shuffles once before saving the displayed order. It never replaces an existing Question or answers for the user. Several Questions and Tries can share the same Lesson without sharing attempts or keys.

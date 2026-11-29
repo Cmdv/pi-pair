@@ -257,7 +257,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const setup = s.modal?.kind === "work-setup" ? { draft: s.modal, selected: s.modalSel, top: s.scroll.modal ?? 0 } : s.modal?.returnSetup;
 		close(false); modal.returnOptions = options; modal.returnSetup = setup; s.modal = modal;
 		if (modal.kind === "choice" && !modal.anchor && !modal.reading) modal.options = dialogOptions(modal.options);
-		s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : modal.choices?.length ? 0 : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0;
+		s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : modal.choices?.length ? 0 : modal.selected !== undefined && modal.options[modal.selected] && !modal.disabled?.includes(modal.options[modal.selected][0]) ? modal.selected : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0;
 		if (modal.kind === "ask") openQuestionsPane(s, modal, modal.tab >= modal.questions.length);
 		delete s.scroll.modal; redraw();
 	}
@@ -1784,8 +1784,28 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (shell.active) { reveal(); return Promise.resolve(); }
 		return start(ctx!).then(reveal);
 	}
-	function hide() { ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function hide() { cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function dispose() { cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	let cancelSavedFiles: (() => void) | undefined;
+	shell.confirmSavedFiles = (paths, signal) => new Promise((resolve, reject) => {
+		if (!ctx || !shell.on || !online() || signal.aborted) { resolve(false); return; }
+		const context = ctx, state = s, generation = shell.generation, subject = shell.subject, destination = unreadKey(home());
+		let finished = false;
+		const finish = (proceed: boolean) => {
+			if (finished) return;
+			finished = true; signal.removeEventListener("abort", cancel); cancelSavedFiles = undefined;
+			const current = ctx === context && s === state && shell.on && online() && shell.generation === generation && shell.subject === subject && unreadKey(home()) === destination;
+			if (s.modal === modal) close();
+			if (proceed && !current) reject(new Error("The selected Work or step changed during confirmation; check again."));
+			else resolve(proceed && !signal.aborted);
+			redraw();
+		};
+		const cancel = () => finish(false);
+		const modal: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "No editor attached",
+			text: `Attach a supported editor (VS Code or Emacs) so Pair can detect unsaved edits.\nWithout one, unsaved buffers cannot be detected. Only these captured disk files will be checked:\n${paths.join("\n")}`,
+			options: [["Check saved files only", () => finish(true)], ["Cancel", cancel]], selected: 1, closeOnChoose: false, close: cancel };
+		cancelSavedFiles = cancel; signal.addEventListener("abort", cancel, { once: true }); askModal(modal); toPrompt(false);
+	});
 	shell.changed = redraw;
 	permissions.changed = redraw;
 	shell.problem = failed;

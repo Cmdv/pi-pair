@@ -146,7 +146,7 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 			: [["Write and save the code, then choose Check my changes or Done writing. Ask in this card's chat if you are stuck."], ["Check my changes", "Mark done"]]
 		: [[], []];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
-	const checkReason = actualShell(c.shell).editor.unavailable("buffer_state");
+	const editor = actualShell(c.shell).editor, checkReason = editor.expected ? editor.unavailable("buffer_state") : undefined;
 	const step: Step = { title: "Cards", lines: [], labels, reasons: { "Check my changes": checkReason }, disabled: labels.filter((label) => busy || label === "Check my changes" && !!checkReason), keys: { "Check my changes": "c", "Mark done": "m" },
 		act: (label) => nav.workCard(label === "Mark done" ? "Done" : label, card.id) };
 	const content: Content = { title: "Cards", card: card.id,

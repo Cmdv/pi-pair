@@ -83,7 +83,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	if (isCurrent && card?.kind === "question" && !step.check?.attempt) labels.push("Choose answer");
 	else if (isCurrent && card?.kind === "write" && guide && !guide.done && last?.state !== "passed") labels.push("Check my changes");
 	if (model && isCurrent && step.expectation === "answer" && !step.check?.attempt && !card?.reference) labels.push(WRITE);
-	const reason = labels.includes("Check my changes") ? actualShell(shell).editor.unavailable("buffer_state") : undefined;
+	const editor = actualShell(shell).editor, reason = labels.includes("Check my changes") && editor.expected ? editor.unavailable("buffer_state") : undefined;
 	const disabled = labels.filter((label) => label !== "Lessons" && (!can || label === "Next lesson" && !eligible || label === "Check my changes" && !!reason));
 	function act(label: string) {
 		if (label === "Lessons") return nav.lesson();

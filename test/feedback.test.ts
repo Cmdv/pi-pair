@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { createLearningSources } from "../src/app/learning/source.ts";
 import { Editor } from "../src/integrations/editor/connection.ts";
 import { projectFiles } from "../src/core/files/project-files.ts";
 import { sha256 } from "../src/core/files/hash.ts";
@@ -140,4 +141,74 @@ test("project files are read only inside the project: links that leave it and pa
 	assert.equal((await files.stat("src/a.ts"))?.size, 6);
 	await assert.rejects(files.read("link/secret.txt"), /outside the project/);
 	await assert.rejects(files.read("../x"), /project-relative/);
+});
+
+function sourceFixture(t: TestContext, connected = false) {
+	const root = mkdtempSync(join(tmpdir(), "pair-press-")), editor = new Editor(), controller = new AbortController();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	for (const path of ["a.ts", "b.ts"]) writeFileSync(join(root, path), "saved\n");
+	if (connected) { editor.expected = true; editor.capabilities.add("buffer_state"); editor.connection = Promise.resolve({ capabilities: editor.capabilities, signal: controller.signal, send: async () => ({ ok: true }) }); }
+	const calls: string[][] = []; let state: "clean" | "dirty" | "incomplete" | "timeout" = "clean";
+	editor.modified = async (paths) => { calls.push([...paths]); if (state === "timeout") throw new Error("Editor timed out; reconnect."); return state === "incomplete" ? {} : Object.fromEntries(paths.map((path) => [path, state === "dirty"])); };
+	const sources = createLearningSources({ editor, work: () => { throw new Error("not a chat fixture"); } });
+	return { root, editor, controller, calls, sources, set: (next: typeof state) => { state = next; } };
+}
+
+test("press consent is explicit, per check, and cannot be restored, forged or borrowed by chat", async (t) => {
+	const e = sourceFixture(t), signal = new AbortController().signal; let prompts = 0;
+	const cancel = async (paths: readonly string[]) => { prompts++; assert.deepEqual(paths, ["a.ts", "b.ts"]); return false; };
+	assert.equal(await e.sources.pressCheck(e.root, ["a.ts", "b.ts"], {}, cancel, signal), undefined);
+	assert.equal(await e.sources.pressCheck(e.root, ["a.ts"], {}, undefined, signal), undefined);
+	const source = await e.sources.pressCheck(e.root, ["a.ts", "b.ts"], {}, async () => { prompts++; return true; }, signal); assert.ok(source);
+	assert.equal(prompts, 2); assert.deepEqual(e.calls, [], "no fabricated editor query");
+	const guard = await e.sources.verifyLessonSource(e.root, source.snapshot, source.connection, source); guard();
+	await assert.rejects(e.sources.verifyLessonSource(e.root, source.snapshot, source.connection), /Connect your editor/, "chat has no receipt");
+	await assert.rejects(e.sources.verifyLessonSource(e.root, source.snapshot, source.connection, { ...source }), /does not belong/);
+	const other = createLearningSources({ editor: e.editor, work: () => { throw new Error("not a chat fixture"); } });
+	await assert.rejects(other.verifyLessonSource(e.root, source.snapshot, source.connection, source), /does not belong/);
+	assert.equal(await e.sources.pressCheck(e.root, ["a.ts", "b.ts"], {}, cancel, signal), undefined); assert.equal(prompts, 3);
+	writeFileSync(join(e.root, "a.ts"), "later\n"); assert.throws(guard, /source changed/);
+});
+
+test("the no-editor decision checks only the captured disk snapshot and refuses source or editor transitions", async (t) => {
+	for (const change of ["source", "editor", "abort"] as const) {
+		const e = sourceFixture(t), controller = new AbortController();
+		await assert.rejects(e.sources.pressCheck(e.root, ["a.ts"], {}, async () => {
+			if (change === "source") writeFileSync(join(e.root, "a.ts"), "not captured\n");
+			else if (change === "editor") e.editor.expected = true;
+			else controller.abort();
+			return true;
+		}, controller.signal), /changed|Abort/);
+	}
+});
+
+test("disk consent stays bound to its original project root and absent-editor state", async (t) => {
+	const e = sourceFixture(t), alias = join(e.root, "view"), other = join(e.root, "other"), signal = new AbortController().signal;
+	mkdirSync(other); writeFileSync(join(other, "a.ts"), "saved\n"); symlinkSync(e.root, alias, "dir");
+	await assert.rejects(e.sources.pressCheck(alias, ["a.ts"], {}, async () => { rmSync(alias); symlinkSync(other, alias, "dir"); return true; }, signal), /does not belong/);
+	const source = await e.sources.pressCheck(e.root, ["a.ts"], {}, async () => true, signal); assert.ok(source);
+	const guard = await e.sources.verifyLessonSource(e.root, source.snapshot, source.connection, source); e.editor.expected = true;
+	assert.throws(guard, /connection changed/); await assert.rejects(e.sources.verifyLessonSource(e.root, source.snapshot, source.connection, source), /connection changed/);
+});
+
+test("connected checks verify every assessed path again, including save-then-type, and never offer disk consent", async (t) => {
+	const e = sourceFixture(t, true), signal = new AbortController().signal; let prompts = 0;
+	const confirm = async () => { prompts++; return true; };
+	const source = await e.sources.pressCheck(e.root, ["a.ts", "b.ts"], {}, confirm, signal); assert.ok(source);
+	assert.ok(e.calls.length >= 2); for (const paths of e.calls) assert.deepEqual(paths, ["a.ts", "b.ts"]);
+	e.set("dirty"); await assert.rejects(e.sources.verifyLessonSource(e.root, source.snapshot, source.connection, source), /Save these files/);
+	for (const state of ["dirty", "incomplete", "timeout"] as const) {
+		e.set(state); await assert.rejects(e.sources.pressCheck(e.root, ["a.ts", "b.ts"], {}, confirm, signal), /Save|Could not confirm|did not report|could not be verified/);
+	}
+	assert.equal(prompts, 0);
+	e.set("clean"); const guard = await e.sources.verifyLessonSource(e.root, source.snapshot, source.connection, source); e.controller.abort(); assert.throws(guard, /connection changed/);
+});
+
+test("expected but incapable, disconnected or silent editor state fails closed without confirmation", async (t) => {
+	for (const state of ["capability", "disconnected", "incomplete"] as const) {
+		const e = sourceFixture(t, true); let prompts = 0;
+		if (state === "capability") e.editor.capabilities.clear(); else if (state === "disconnected") e.editor.reset(); else e.set("incomplete");
+		await assert.rejects(e.sources.pressCheck(e.root, ["a.ts"], {}, async () => { prompts++; return true; }, new AbortController().signal), /Update|Reconnect|Could not confirm|did not report/);
+		assert.equal(prompts, 0);
+	}
 });

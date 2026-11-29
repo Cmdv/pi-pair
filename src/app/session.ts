@@ -28,7 +28,8 @@ import { beginCode, codeGuidance, finishCode, guidanceVersion, nextCode } from "
 import type { Snapshot } from "../core/learning/precheck.ts";
 import { advanceBaselines, openGuidance, relevantFiles, setDone } from "../core/work/cards.ts";
 import { findTask, initialOutlineReady, stateOf, taskHash, taskText, type Plan } from "../core/plans/plan.ts";
-import { checkFeedback, shouldAdvance, warning } from "../core/learning/precheck.ts";
+import { shouldAdvance } from "../core/learning/precheck.ts";
+import { userMessage } from "../core/messages.ts";
 import { taskLabel } from "./requests/task-status.ts";
 import { classifyEnd, settle, start, type End } from "../core/work/status.ts";
 import * as store from "./workspace.ts";
@@ -44,7 +45,7 @@ import { PlanningRecovery } from "./plans/recovery.ts";
 import { eligibility, workspaceRuntime, type WorkspaceRuntime } from "./workspace-runtime.ts";
 import type { Check, Context } from "./requests/prompt.ts";
 import { Queue, TALK, type Home } from "./requests/routing.ts";
-import { codeSources, createLearningSources } from "./learning/source.ts";
+import { codeSources, createLearningSources, type ConfirmSavedFiles, type SourceCheck } from "./learning/source.ts";
 
 export const ENTRY = "pi-pair", CONTRACT = "pi-pair-contract", BRIEF = "pi-pair-brief";
 /** Whether this session already holds the conversation `talk` (Work id, mode and task): a brief was written for it, or, in sessions from
@@ -95,6 +96,7 @@ export class Shell {
 	/** Hold plain user intent before admission; the view may choose/switch the native session and replay it. */
 	requestSession?: (ctx: ExtensionContext, request: PromptRequest) => boolean;
 	askInView?: (questions: Question[], signal: AbortSignal, title: string, home: Home) => Promise<Answers>;
+	confirmSavedFiles?: ConfirmSavedFiles;
 	offerClosePlan?: (ctx: ExtensionContext) => void;
 	/** A finished step's next one is being written: the view shows the task's steps (only if Learning is already on screen). */
 	changed = () => {}; problem = (_error: unknown) => {};
@@ -253,13 +255,13 @@ export class Shell {
 		const receipt = await runtime.local(binding, delta, run?.controller, settlement, publicationGuard);
 		for (const warning of receipt.warnings) this.problem(warning); this.changed();
 	}
-	async changeWork(cwd: string, subject: string, edit: (work: store.WorkView) => store.WorkView, guard = () => true, request?: Run | RequestBinding, settlement = false) {
+	async changeWork(cwd: string, subject: string, edit: (work: store.WorkView) => store.WorkView, guard = () => true, request?: Run | RequestBinding, settlement = false, publicationGuard?: () => void) {
 		if (!guard() || !store.entryOf(cwd, subject)) return;
 		// A request changes the context it was sent from, never whichever is selected when it settles.
 		const contextId = request && "controller" in request ? request.scope.contextId : undefined;
 		const work = this.work(cwd, subject, contextId), next = edit(work);
 		if (!guard()) throw new Error("This action changed or was cancelled.");
-		if (next !== work) await this.saveWork(cwd, next, subject, request, settlement);
+		if (next !== work) await this.saveWork(cwd, next, subject, request, settlement, publicationGuard);
 	}
 	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { workCard?: string; time?: number; action?: true; probe?: true; report?: HistoryEntry["report"] }) {
 		const subject = run.scope.workId, channel = run.home.key; if (run.append) return;
@@ -496,17 +498,24 @@ export class Shell {
 		const card = codeGuidance(work, target.task, target.question), previous = step.code.attempts.at(-1);
 		if (advance) {
 			if (previous?.state !== "passed") throw new Error("A completed passing check is required for Next.");
-			const guard = await this.verifyLessonSource(ctx.cwd, previous.snapshot, connection); this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
+			// Next consumes an already-settled pass, not consent for another assessment.
+			const guard = this.editor.expected || !!(await connection) ? await this.verifyLessonSource(ctx.cwd, previous.snapshot, connection) : undefined; this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
 			await this.saveWork(ctx.cwd, nextCode(work, target.task, target.revision, target.step, previous.id), target.subject, target.binding, false, guard); this.continueTeaching(ctx, target); return;
 		}
-		const verdict = await this.learningSources.codeVerdict(ctx.cwd, step, card);
-		if (!verdict.ok) throw new Error(warning(verdict)); const guard = await this.verifyLessonSource(ctx.cwd, verdict.snapshot, connection); this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
-		const next = beginCode(work, target.task, target.revision, target.step, verdict.snapshot); await this.saveWork(ctx.cwd, next, target.subject, target.binding, false, guard);
-		// A lean request: the contract carries the card, answer key and saved files; the session's history is left out (see index.ts).
-		const saved = journeyFor(next, target.task)!, request = await this.newRun(ctx.cwd, "Check my changes.", { key: "learn", place: "learn", label: "Learning", card: card.id }, "feedback", { subject: target.subject, task: target.task, workCard: card.id, card: card.id }, target.binding);
-		request.codeCheck = { attempt: currentStep(saved)!.code!.attempts.at(-1)!.id, card, snapshot: verdict.snapshot, connection }; request.lesson = { revision: saved.revision, step: target.step }; this.send(request, "Check my changes");
+		if (this.checking) throw new Error("A saved-file check is already waiting.");
+		this.checking = true;
+		try {
+			const source = await this.learningSources.pressCodeCheck(ctx.cwd, step, card, this.confirmSavedFiles, signal ?? new AbortController().signal);
+			if (!source) return; // Cancel consumes neither the saved change nor an attempt.
+			const guard = await this.verifyLessonSource(ctx.cwd, source.snapshot, source.connection, source); this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
+			const next = beginCode(work, target.task, target.revision, target.step, source.snapshot); await this.saveWork(ctx.cwd, next, target.subject, target.binding, false, guard);
+			// A lean request: only the captured contract and saved bytes, never permission to write.
+			const saved = journeyFor(next, target.task)!, request = await this.newRun(ctx.cwd, "Check my changes.", { key: "learn", place: "learn", label: "Learning", card: card.id }, "feedback", { subject: target.subject, task: target.task, workCard: card.id, card: card.id }, target.binding);
+			request.codeCheck = { attempt: currentStep(saved)!.code!.attempts.at(-1)!.id, card, snapshot: source.snapshot, connection: source.connection, source }; request.lesson = { revision: saved.revision, step: target.step };
+			try { guard(); signal?.throwIfAborted(); this.send(request, "Check my changes"); } catch (error) { request.close(); throw error; }
+		} finally { this.checking = false; }
 	}
-	async verifyLessonSource(cwd: string, snapshot: Snapshot, connection = this.editor.connection) { return this.learningSources.verifyLessonSource(cwd, snapshot, connection); }
+	async verifyLessonSource(cwd: string, snapshot: Snapshot, connection = this.editor.connection, source?: SourceCheck) { return this.learningSources.verifyLessonSource(cwd, snapshot, connection, source); }
 	async finishLessonCode(ctx: ExtensionContext, run: Run, aborted: boolean) {
 		if (!run.codeCheck || !run.binding || !run.scope.workId || !run.lesson?.step) return;
 		try { this.runtime(ctx.cwd).validate(run.binding, undefined, true); } catch { return; }
@@ -514,7 +523,7 @@ export class Shell {
 		if (!journey || step?.id !== run.lesson.step || attempt?.id !== check.attempt || attempt.state !== "checking") return;
 		let valid = !aborted && run.open && !run.controller.signal.aborted && this.canTeach(ctx.cwd, run) && journey.revision === run.lesson.revision && !!work.cards[check.card.id] && guidanceVersion(work.cards[check.card.id]) === attempt.guidance;
 		let publicationGuard: (() => void) | undefined;
-		if (valid) try { publicationGuard = await this.verifyLessonSource(ctx.cwd, check.snapshot, check.connection); } catch { valid = false; }
+		if (valid) try { publicationGuard = await this.verifyLessonSource(ctx.cwd, check.snapshot, check.connection, check.source); } catch { valid = false; }
 		valid &&= !run.controller.signal.aborted && this.canTeach(ctx.cwd, run);
 		try {
 			const next = finishCode(work, run.scope.task, journey.revision, step.id, check.attempt, valid);
@@ -822,7 +831,15 @@ export class Shell {
 		const end = classifyEnd({ aborted, report: run.report?.status, changes: !!run.slice?.after.size });
 		try {
 			if (run.open && !this.refusal(ctx.cwd, run) && run.scope.workId) {
-				if (run.feedback) await this.changeWork(ctx.cwd, run.scope.workId, (work) => { let next: Work = work; for (const card of run.feedback!.cards) if (work.cards[card.id] && shouldAdvance({ aborted, cardUpdated: run.cardsUpdated.has(card.id) })) next = { ...next, cards: advanceBaselines(next.cards, card.id, Object.fromEntries(relevantFiles(card).map((path) => [path, run.feedback!.snapshot[path]]))) }; return next; }, () => !this.refusal(ctx.cwd, run), run);
+				if (run.feedback && !aborted) {
+					try {
+						const feedback = run.feedback, guard = await this.verifyLessonSource(ctx.cwd, feedback.snapshot, feedback.source.connection, feedback.source);
+						await this.changeWork(ctx.cwd, run.scope.workId, (work) => { let next: Work = work; for (const card of feedback.cards) if (work.cards[card.id] && shouldAdvance({ aborted, cardUpdated: run.cardsUpdated.has(card.id) })) next = { ...next, cards: advanceBaselines(next.cards, card.id, Object.fromEntries(relevantFiles(card).map((path) => [path, feedback.snapshot[path]]))) }; return next; }, () => !this.refusal(ctx.cwd, run), run, false, guard);
+					} catch (error) {
+						const message = `This check was cancelled; no saved-change baseline was advanced. ${userMessage(error)}`;
+						await this.remember(ctx.cwd, run, { id: `${run.historyId}:feedback-cancelled`, kind: "message", who: "Model", text: message }); ctx.ui.notify(message, "warning");
+					}
+				}
 				if (!run.scope.route && (run.purpose === "work" || run.purpose === "guide")) await this.progress(ctx.cwd, run, (current) => settle(current, end));
 			}
 			if (run.scope.workId && run.scope.contextId && (run.slice?.after.size || run.report && run.home.key === "work" && !run.scope.workCard)) {
@@ -909,6 +926,15 @@ export class Shell {
 		if (!cards.length) throw new Error("There is no open guidance to check."); const task = work.selection, journey = journeyFor(work, task), step = currentStep(journey);
 		if (cards.length === 1 && step?.code?.card === cards[0].id && this.lessonOpen(ctx.cwd, subject, task)) return this.lessonCode(ctx, this.lessonTarget(ctx.cwd, journey!.revision, step.id, cards[0].id), false, signal);
 		const binding = this.runtime(ctx.cwd).capture({ owner: { kind: "work", workId: subject }, operation: "feedback", cardIds: cards.map((card) => card.id) }); this.checking = true;
-		try { await this.editor.require("buffer_state"); const paths = [...new Set(cards.flatMap(relevantFiles))], verdict = await checkFeedback(paths, {}, { modified: (paths) => this.editor.modified(paths), read: projectFiles(ctx.cwd).read }); if (!verdict.ok) throw new Error(warning(verdict)); signal.throwIfAborted(); this.uiIdle(ctx, binding); const changed = cards.filter((card) => relevantFiles(card).some((path) => !Object.hasOwn(card.baselines ?? {}, path) || card.baselines![path] !== verdict.snapshot[path].digest)); if (!changed.length) throw new Error("No saved source changes found."); const home: Home = { key: "work", place: "work", label: "Work" }, run = await this.newRun(ctx.cwd, "Check only the identified saved snapshots against the guidance; do not implement.", home, "feedback", { subject, task, ...(changed.length === 1 ? { workCard: changed[0].id } : {}) }, binding); run.feedback = { cards: changed, snapshot: verdict.snapshot }; this.send(run, "Check my changes"); } finally { this.checking = false; }
+		try {
+			const paths = [...new Set(cards.flatMap(relevantFiles))], source = await this.learningSources.pressCheck(ctx.cwd, paths, {}, this.confirmSavedFiles, signal);
+			if (!source) return;
+			const guard = await this.verifyLessonSource(ctx.cwd, source.snapshot, source.connection, source); signal.throwIfAborted(); this.uiIdle(ctx, binding);
+			const changed = cards.filter((card) => relevantFiles(card).some((path) => !Object.hasOwn(card.baselines ?? {}, path) || card.baselines![path] !== source.snapshot[path].digest));
+			if (!changed.length) throw new Error("No saved source changes found.");
+			const home: Home = { key: "work", place: "work", label: "Work" }, run = await this.newRun(ctx.cwd, "Check only the identified saved snapshots against the guidance; do not implement.", home, "feedback", { subject, task, ...(changed.length === 1 ? { workCard: changed[0].id } : {}) }, binding);
+			run.feedback = { cards: changed, snapshot: source.snapshot, source };
+			try { guard(); signal.throwIfAborted(); this.send(run, "Check my changes"); } catch (error) { run.close(); throw error; }
+		} finally { this.checking = false; }
 	}
 }

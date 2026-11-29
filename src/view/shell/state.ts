@@ -46,7 +46,7 @@ export type Modal = (Ask
 	| { kind: "plan-brief"; planId: string; taskId: string; tab: 0 | 1 }
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
-	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; toolError?: string; disabled?: string[]; choices?: { label: string; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown][]; close?: () => void; anchor?: string; selected?: number }
+	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; toolError?: string; disabled?: string[]; choices?: { label: string; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown][]; close?: () => void; closeOnChoose?: boolean; anchor?: string; selected?: number }
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }

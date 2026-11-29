@@ -11,6 +11,9 @@ import { planPath, reasoningFor, teachStep } from "../src/core/learning/lesson.t
 import { updateCard } from "../src/core/work/cards.ts";
 import type { WorkView } from "../src/app/workspace.ts";
 import { learning, prepare, sibling, assess, held, call, until, deferred, draft, KEY } from "./fixtures/learning.ts";
+import { harness, modalWords } from "./fixtures/shell.ts";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 for (const driver of ["user", "model"] as const) test(`${driver}: a source pass settles only into its Work, stays unknown-authored, and waits for explicit Next after settlement`, async (t) => {
 	const e = await learning(t, { driver, editor: true }), { h } = e, b = await sibling(e); await prepare(e, "code"); const note = structuredClone(Object.values(e.work().cards)[0]);
 	e.code(); h.write("a.txt", "after\n"); const block = h.block("release"); t.after(block.release);
@@ -57,18 +60,14 @@ for (const change of ["dirty", "unchanged", "missing-capability"] as const) test
 	const e = await learning(t, { linked: false, editor: true, bufferState: change !== "missing-capability" }), { h } = e; await prepare(e, "code"); if (change !== "unchanged") h.write("a.txt", "saved\n"); if (change === "dirty") h.state.dirty = true;
 	e.code(); assert.match(h.text(), /Check my changes/); h.key("k"); await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.path()!.position, 0); assert.deepEqual(h.errors, []);
 });
-for (const connection of ["none", "missing capability", "disconnected"] as const) test(`Check explains ${connection} and cannot assess saved files instead`, async (t) => {
-	const e = await learning(t, { editor: connection !== "none", bufferState: connection !== "missing capability" }), { h } = e;
+for (const connection of ["missing capability", "disconnected"] as const) test(`Check explains ${connection} and cannot assess saved files instead`, async (t) => {
+	const e = await learning(t, { editor: true, bufferState: connection !== "missing capability" }), { h } = e;
 	await prepare(e, "code"); h.write("a.txt", "saved application\n"); e.code();
 	if (connection === "disconnected") { h.disconnect(); await until(() => h.text().includes("Reconnect to confirm unsaved files"), "disconnected check control"); }
 	const text = h.text().replace(/\s+/g, " "); assert.match(text, /Check my changes/);
-	assert.match(text, connection === "none" ? /Connect your editor/ : connection === "missing capability" ? /Update the Pair integration/ : /Reconnect to confirm unsaved files/);
+	assert.match(text, connection === "missing capability" ? /Update the Pair integration/ : /Reconnect to confirm unsaved files/);
 	const turns = h.state.contracts.length; h.key("k"); await h.turn();
 	assert.equal(h.state.contracts.length, turns); assert.equal(e.step().code!.attempts.length, 0);
-	if (connection === "none") {
-		await h.say("Check the saved application", assess(true, "no-editor-assessment"));
-		assert.equal(h.result("no-editor-assessment")?.isError, true); assert.match(h.result("no-editor-assessment")?.content?.[0]?.text, /Connect your editor/);
-	}
 	assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.path()!.position, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -107,7 +106,9 @@ test("Check my changes is one lean request: the card, its answer key and the cha
 	// The user put part of the code in a file the card never named: git still shows it to the check.
 	const nextSteps = ["Keep the other binding unchanged.", "If unsure, ask about line 1."];
 	e.code(); h.write("a.txt", "after\n"); h.write("b.txt", "helper\n"); h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: false, feedback: "Repair the edge.", nextSteps })]]; const calls = h.state.seen.length;
+	const checkedPaths: string[][] = []; h.state.bridgeGate = async (method, args) => { if (method === "buffer_state") checkedPaths.push(args.paths); };
 	h.key("k"); await until(() => e.step().code!.attempts.at(-1)?.state === "failed", "failed check"); await h.turn();
+	assert.ok(checkedPaths.length >= 2); for (const paths of checkedPaths) { assert.ok(paths.some((path) => path.endsWith("/a.txt"))); assert.ok(paths.some((path) => path.endsWith("/b.txt"))); }
 	assert.equal(h.state.seen.length, calls + 1, "one model call"); assert.equal(h.state.seen.at(-1), 3, "the system prompt, the check's message and its contract");
 	assert.ok(h.state.tools.at(-1)!.includes("pair_lesson") && h.state.tools.at(-1)!.includes("read"), "a check records its verdict and may read");
 	assert.ok(!h.state.tools.at(-1)!.some((tool) => ["compress", "acp_status", "edit", "write"].includes(tool)), "but never manages context or edits");
@@ -176,4 +177,93 @@ test("a card reply cannot assess code that was not captured, and cannot move the
 	assert.match(h.result("unsaved")?.content?.[0]?.text, /Save this file/); assert.ok(h.result("move")?.isError);
 	assert.match(h.result("reword")?.content?.[0]?.text, /code card stays as written/);
 	assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.work().cards[note].path, "a.txt"); assert.deepEqual(h.errors, []);
+});
+
+async function editorCheck(t: import("node:test").TestContext, kind: "lesson" | "work", options: { editor?: boolean; bufferState?: boolean } = {}) {
+	if (kind === "lesson") {
+		const e = await learning(t, options); await prepare(e, "code"); e.code(); e.h.write("a.txt", "saved\n");
+		return { h: e.h, e, note: e.work().cards[e.step().code!.card], press: () => e.h.key("k"), feedback: (id: string) => assess(true, id) };
+	}
+	const h = await harness(t, options); await h.setSettings({ driver: "user" });
+	await h.say("Guide this change", [call("source", "read", { path: "a.txt" })], [call("guide", "pair_card", { path: "a.txt", start_line: 1, kind: "guidance", text: "Change the binding." })]);
+	const note = Object.values(h.work().cards)[0]; h.key(KEY.right); h.key(KEY.right); h.key(KEY.enter); h.write("a.txt", "saved\n");
+	return { h, e: undefined, note, press: () => h.key("c"), feedback: (id: string) => [call(id, "pair_card", { id: note.id, path: "a.txt", start_line: 1, text: "The saved change matches." })] };
+}
+
+for (const kind of ["lesson", "work"] as const) test(`${kind}: absent editor defaults to Cancel, Esc consumes nothing, and explicit disk consent is one-time`, async (t) => {
+	const { h, e, note, press, feedback } = await editorCheck(t, kind), initial = structuredClone(h.work().cards[note.id].baselines), turns = h.state.contracts.length;
+	press(); await until(() => h.text().includes("No editor attached"));
+	assert.match(modalWords(h.text()), /VS Code or Emacs/); assert.match(modalWords(h.text()), /unsaved buffers cannot be detected/);
+	assert.match(modalWords(h.text()), /a\.txt/); h.key(KEY.enter); await h.turn(); assert.doesNotMatch(h.text(), /No editor attached/);
+	press(); await until(() => h.text().includes("No editor attached")); h.key(KEY.esc); await h.turn();
+	assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.work().cards[note.id].baselines, initial); if (e) assert.equal(e.step().code!.attempts.length, 0);
+	h.state.script = [e ? assess(false, "disk-pass") : feedback("disk-pass"), []]; press(); await until(() => h.text().includes("No editor attached")); h.click("Check saved files only", true);
+	await until(() => !!h.result("disk-pass") && !h.session.isStreaming, "disk-only check settles"); await h.turn(); assert.equal(h.result("disk-pass")?.isError, false);
+	if (e) { assert.equal(e.step().code!.attempts.at(-1)!.state, "failed"); assert.equal(e.path()!.position, 0); }
+	else assert.notDeepEqual(h.work().cards[note.id].baselines, initial);
+	h.write("a.txt", "another saved change\n"); press(); await until(() => h.text().includes("No editor attached")); h.key(KEY.esc); await h.turn();
+	if (e) {
+		await h.say("Check it again in chat", assess(true, "no-reused-consent")); assert.equal(h.result("no-reused-consent")?.isError, true); assert.match(h.result("no-reused-consent")?.content?.[0]?.text, /Connect your editor/);
+		h.state.script = [assess(true, "fresh-disk-pass")]; press(); await until(() => h.text().includes("No editor attached")); h.click("Check saved files only", true);
+		await until(() => e.step().code!.attempts.at(-1)?.state === "passed" && !h.session.isStreaming); await h.turn();
+		h.state.script = [[]]; h.click("Next lesson", true); await until(() => e.path()!.position === 1 && !h.session.isStreaming); await h.turn();
+	}
+	assert.deepEqual(h.errors, []);
+});
+
+for (const kind of ["lesson", "work"] as const) test(`${kind}: a connected editor refuses save-then-type before any assessment`, async (t) => {
+	const { h, e, note, press, feedback } = await editorCheck(t, kind, { editor: true }), turns = h.state.contracts.length, base = structuredClone(h.work().cards[note.id].baselines);
+	let queries = 0; h.state.bridgeGate = async (method) => { if (method === "buffer_state" && ++queries === 2) h.state.dirty = true; };
+	h.state.script = [feedback("never")]; press(); await until(() => h.text().includes("Save this file")); await h.turn();
+	assert.equal(h.state.contracts.length, turns); assert.equal(h.result("never"), undefined); assert.deepEqual(h.work().cards[note.id].baselines, base); if (e) assert.equal(e.step().code!.attempts.length, 0);
+	assert.doesNotMatch(h.text(), /Check saved files only/); assert.deepEqual(h.errors, []);
+});
+
+for (const kind of ["lesson", "work"] as const) test(`${kind}: disk confirmation cannot approve a later snapshot or stale selected owner`, async (t) => {
+	const { h, e, note, press } = await editorCheck(t, kind), turns = h.state.contracts.length, base = structuredClone(h.work().cards[note.id].baselines);
+	press(); await until(() => h.text().includes("No editor attached")); h.write("a.txt", "changed while deciding\n"); h.click("Check saved files only", true);
+	await until(() => /Pair error/.test(h.text())); assert.equal(h.state.contracts.length, turns); if (e) assert.equal(e.step().code!.attempts.length, 0); h.key(KEY.esc);
+	press(); await until(() => h.text().includes("No editor attached"));
+	await h.edit(async (s) => { const record = h.snapshot().works[e?.id ?? h.workId]; await s.selectTask({ workId: record.id, revision: record.revision }, { planId: record.planId!, revision: s.inspect()!.plans[record.planId!].revision }, "2"); });
+	h.click("Check saved files only", true); await h.turn(); assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.work().cards[note.id]?.baselines ?? base, base); assert.deepEqual(h.errors, []);
+});
+
+for (const kind of ["lesson", "work"] as const) for (const failure of ["dirty", "missing capability", "disconnect", "invalid reply", "timeout"] as const) test(`${kind}: ${failure} refuses before assessment with no disk shortcut`, async (t) => {
+	const { h, e, note, press } = await editorCheck(t, kind, { editor: true, bufferState: failure !== "missing capability" }), turns = h.state.contracts.length, baseline = structuredClone(h.work().cards[note.id].baselines);
+	if (failure === "dirty") h.state.dirty = true;
+	else if (failure === "disconnect") { h.disconnect(); await until(() => /Reconnect|reconnect/.test(h.text())); }
+	else if (failure === "invalid reply") h.state.bufferReply = { ok: true, buffers: [] };
+	else if (failure === "timeout") h.state.bridgeGate = async (method) => { if (method === "buffer_state") throw new Error("Timed out waiting for buffer state."); };
+	press(); await h.turn();
+	assert.equal(h.state.contracts.length, turns); assert.doesNotMatch(h.text(), /Check saved files only|No editor attached/); assert.match(h.text(), failure === "dirty" ? /Save this file/ : /Update|Reconnect|reconnect/);
+	assert.deepEqual(h.work().cards[note.id].baselines, baseline); if (e) assert.equal(e.step().code!.attempts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+for (const appearance of ["dark", "light"] as const) test(`No-editor confirmation keeps Cancel focused and fits production sizes (${appearance})`, async (t) => {
+	initTheme(appearance); t.after(() => initTheme("dark")); const { h, e, press } = await editorCheck(t, "lesson"); assert.equal(h.theme.appearance, appearance);
+	const turns = h.state.contracts.length;
+	for (const [width, height] of [[100, 30], [120, 40]]) {
+		h.resize(height - h.nativeDock(width).split("\n").length); press(); await until(() => h.text(width).includes("No editor attached"));
+		const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n"), complete = h.text(width).split("\n");
+		assert.ok(complete.length <= height && complete.every((line) => visibleWidth(line) <= width));
+		assert.match(text, /No editor attached/); assert.match(text, /VS Code or Emacs/); assert.match(text, /unsaved buffers cannot be detected/); assert.match(text, /a\.txt/);
+		assert.match(text, /Check saved files only[^\n]*Cancel/); assert.ok(lines.some((line) => stripTerminalSequences(line).includes("Cancel") && /\x1b\[48;/.test(line)), "Cancel has the filled focus treatment");
+		h.key(KEY.enter); await h.turn(); assert.doesNotMatch(h.text(width), /No editor attached/); assert.equal(e!.step().code!.attempts.length, 0); assert.equal(h.state.contracts.length, turns);
+	}
+	assert.deepEqual(h.errors, []);
+});
+
+for (const kind of ["lesson", "work"] as const) for (const change of ["source", "dirty", "disconnect"] as const) test(`${kind}: ${change} before assessment publication refuses the outcome`, async (t) => {
+	const { h, e, note, press, feedback } = await editorCheck(t, kind, { editor: true }), original = structuredClone(h.work().cards[note.id]);
+	const block = h.block("release", feedback("unpublishable")); t.after(block.release); h.state.script = [block.step]; press(); await block.entered;
+	if (change === "source") h.write("a.txt", "unassessed\n"); else if (change === "dirty") h.state.dirty = true; else h.disconnect();
+	block.release(); await h.turn(); assert.equal(h.result("unpublishable")?.isError, true); assert.deepEqual(h.work().cards[note.id], original);
+	if (e) assert.equal(e.step().code!.attempts.at(-1)?.state, "cancelled"); assert.deepEqual(h.errors, []);
+});
+
+for (const change of ["source", "dirty", "disconnect"] as const) test(`Work card: ${change} during assessment never advances its baseline`, async (t) => {
+	const { h, note, press, feedback } = await editorCheck(t, "work", { editor: true }), baseline = structuredClone(h.work().cards[note.id].baselines), block = h.block("release"); t.after(block.release);
+	h.state.script = [feedback("provisional-card"), block.step]; press(); await block.entered;
+	if (change === "source") h.write("a.txt", "unassessed\n"); else if (change === "dirty") h.state.dirty = true; else h.disconnect();
+	block.release(); await h.turn(); assert.deepEqual(h.work().cards[note.id].baselines, baseline); assert.match(h.text(), /check was cancelled|no saved-change baseline/i); assert.deepEqual(h.errors, []);
 });

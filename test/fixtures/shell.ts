@@ -67,13 +67,13 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 	const manager = SessionManager.create(cwd, join(home, "sessions"));
 	manager.appendCustomEntry("pi-pair", { ...(seed && !reopen ? { subject: workId || planId, selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
-	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, dirty: false, contracts: [] as string[], seen: [] as number[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, bufferReply: undefined as Record<string, unknown> | undefined, dirty: false, contracts: [] as string[], seen: [] as number[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
 	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>(), statuses = new Map<string, string>();
 	const ok = { ok: true };
 	let ready = () => {};
 	const editorReady = editor ? new Promise<void>((resolve) => { ready = resolve; }) : Promise.resolve();
 	const bridge = editor ? await listenBridge({ root: cwd, editor: editorName, onConnect: () => { state.connections++; }, onDisconnect: () => { state.disconnects++; }, onHandshake: () => ready(), methods: {
-		...(bufferState ? { buffer_state: async (args: any) => { await state.bridgeGate("buffer_state", args); return { ok: true, buffers: args.paths.map((path: string) => ({ path, open: true, modified: state.dirty })) }; } } : {}),
+		...(bufferState ? { buffer_state: async (args: any) => { await state.bridgeGate("buffer_state", args); return state.bufferReply ?? { ok: true, buffers: args.paths.map((path: string) => ({ path, open: true, modified: state.dirty })) }; } } : {}),
 		pair_focus: async (args: any) => { state.focus.push(args.navigation); return ok; },
 		show: async (args: any) => { state.views.push(["show", args]); return ok; },
 		clear: async (args: any) => { state.views.push(["clear", args]); return ok; },

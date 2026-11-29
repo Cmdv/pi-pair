@@ -125,7 +125,7 @@ export function choose(s: State, nav: Nav, i: number) {
 		const choice = m.choices?.[i];
 		if (choice) { choice.selected = !choice.selected; choice.set(choice.selected); return; }
 		const option = m.options[i - (m.choices?.length ?? 0)];
-		if (option && !m.disabled?.includes(option[0])) { nav.close(); return option[1](); } return;
+		if (option && !m.disabled?.includes(option[0])) { if (m.closeOnChoose !== false) nav.close(); return option[1](); } return;
 	}
 	if (m.kind === "grade") {
 		const option = m.options[i]; if (option) { m.selected = option.id; s.modalSel = m.options.length; return; }

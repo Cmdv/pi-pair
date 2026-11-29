@@ -218,17 +218,17 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			return (async () => {
 				if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.canTeach(ctx.cwd, run)) throw new Error("This lesson request has ended or changed.");
 				signal?.throwIfAborted();
-				let work = shell.work(ctx.cwd, subject);
+				let work = shell.work(ctx.cwd, subject), publicationGuard: (() => void) | undefined;
 				const journey = expectRevision(work, run.scope.task, token.revision), destination = lesson ?? lessonsOf(journey?.steps.find((step) => step.id === run.scope.stepId)).at(-1)?.id, key = `${run.historyId}:${id}:lesson`;
 				if (currentStep(journey)?.id !== token.step || run.lesson?.revision !== token.revision) throw new Error("The current lesson step changed; nothing was saved.");
 				if (work.history?.some((entry) => entry.id === key)) throw new Error("This lesson operation was already saved.");
 				if (params.action === "assess" && !run.codeCheck && captured) {
 					// The captured code becomes this request's check; its settlement publishes the result like Check my changes.
 					if (guidanceVersion(codeGuidance(work, run.scope.task, captured.card.id)) !== guidanceVersion(captured.card)) throw new Error("The code card changed since the user's message.");
-					await shell.verifyLessonSource(ctx.cwd, captured.snapshot, captured.connection);
+					publicationGuard = await shell.verifyLessonSource(ctx.cwd, captured.snapshot, captured.connection);
 					if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || run.controller.signal.aborted) throw new Error("This request ended.");
 					// Saved on its own: a stored path moves one revision per save.
-					await shell.saveWork(ctx.cwd, beginCode(shell.work(ctx.cwd, subject), run.scope.task, token.revision, token.step!, captured.snapshot, false), subject, run);
+					await shell.saveWork(ctx.cwd, beginCode(shell.work(ctx.cwd, subject), run.scope.task, token.revision, token.step!, captured.snapshot, false), subject, run, false, publicationGuard);
 					work = shell.work(ctx.cwd, subject);
 					const checking = journeyFor(work, run.scope.task)!; token.revision = checking.revision; run.lesson = { revision: checking.revision, step: token.step };
 					run.codeCheck = { attempt: currentStep(checking)!.code!.attempts.at(-1)!.id, card: captured.card, snapshot: captured.snapshot, connection: captured.connection };
@@ -236,7 +236,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				} else if (run.codeCheck) {
 					const check = run.codeCheck, guidance = codeGuidance(work, run.scope.task, check.card.id);
 					if (guidanceVersion(guidance) !== guidanceVersion(check.card)) throw new Error("The guidance changed during this code check.");
-					await shell.verifyLessonSource(ctx.cwd, check.snapshot, check.connection);
+					publicationGuard = await shell.verifyLessonSource(ctx.cwd, check.snapshot, check.connection, check.source);
 					if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || run.controller.signal.aborted) throw new Error("This code check ended.");
 					signal?.throwIfAborted();
 					work = shell.work(ctx.cwd, subject);
@@ -267,7 +267,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 						: params.action === "teach" ? conversation ? `Added ${cards}` : params.title || params.body ? `New lesson: ${lessonsOf(owner).at(-1)!.title}${titles ? ` · ${titles}` : ""}` : `New ${cards}`
 						: params.action === "revise" ? params.card ? `Updated card: ${owner!.cards!.find((item) => item.id === params.card)!.title}` : `Updated lesson: ${findLesson(saved, lesson!)!.lesson.title}`
 						: `Learning path:\n${saved.steps.map((step, i) => `${i + 1}. ${step.title}`).join("\n")}` });
-				await shell.saveWork(ctx.cwd, next, subject, run);
+				await shell.saveWork(ctx.cwd, next, subject, run, false, publicationGuard);
 				run.lesson = { revision: saved.revision, step: currentStep(saved)?.id };
 				// The result ends the check: the feedback is shown on the card, so a chat summary would only repeat it.
 				if (params.action === "assess") return text("Saved. Pair shows your feedback; the user chooses Next separately.", { terminate: true });
@@ -419,7 +419,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				next = appendHistory(next, { id: `${run.historyId}:card:${card.id}`, kind: "card", who: "Model", text: "", workCard: card.id,
 					channel: run.home.key, time: Date.now(), ...(card.task ? { task: card.task } : {}), ...(run.scope.stepId ?? run.lesson?.step ? { step: run.scope.stepId ?? run.lesson?.step } : {}) });
 			}
-			await shell.saveWork(ctx.cwd, next, run.scope.subject, run);
+			const guard = run.feedback ? await shell.verifyLessonSource(ctx.cwd, run.feedback.snapshot, run.feedback.source.connection, run.feedback.source) : undefined;
+			if (permissions.requireRun(ctx.cwd, id, "pair_card") !== run) throw new Error("This feedback request ended.");
+			signal?.throwIfAborted();
+			await shell.saveWork(ctx.cwd, next, run.scope.subject, run, false, guard);
 			run.cardsUpdated.add(card.id);
 			// Only a new card joins a Build interval; a revision stays where it was first made.
 			if (!params.id) await shell.recordCard(ctx.cwd, run, card.id);
