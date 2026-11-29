@@ -4,7 +4,7 @@ import { appendHistory } from "../work/history.ts";
 import { sha256 } from "../files/hash.ts";
 import { checkJourney, currentStep, expectRevision, save, taught, withMember, type Journey } from "./lesson.ts";
 import { codeChunk, relevantFiles, updateCard, type Card } from "../work/cards.ts";
-import { validSourceSnapshot } from "./source-check.ts";
+import { validSourceSnapshot, type SourceCheck } from "./source-check.ts";
 import type { Snapshot } from "./precheck.ts";
 import type { Work } from "../work/work.ts";
 
@@ -103,6 +103,14 @@ export function finishCode(work: Work, task: string | undefined, revision: numbe
 	}
 	const next = update(work, task, journey, step, { ...code!, attempts: code!.attempts.map((item) => item.id === id ? finished : item) }, false, finished.state === "cancelled");
 	return history(next, task, step, code!.card, id, "result", codeFeedback(finished));
+}
+/** Native Tries retain independently assessed saved bytes; later edits for another Try do not erase a settled pass. */
+export function passedSourceCheck(check: SourceCheck, card: Card): boolean {
+	const attempt = check.attempts.at(-1);
+	return !!attempt && attempt.state === "passed" && attempt.result?.passed === true && attempt.evidence.length > 0
+		&& validSourceSnapshot(attempt.snapshot) && card.kind === "guidance" && !card.done && !!card.baselines
+		&& (card.code.text !== undefined || card.baselines[card.path] === null)
+		&& relevantFiles(card).every((file) => Object.hasOwn(attempt.snapshot, file)) && attempt.guidance === guidanceVersion(card);
 }
 export function nextCode(work: Work, task: string | undefined, revision: number, step: string, id: string): Work {
 	const { journey, current } = at(work, task, revision, step), code = current.code, attempt = code?.attempts.at(-1);

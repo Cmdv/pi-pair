@@ -11,12 +11,14 @@ import { planPath, reasoningFor, teachStep } from "../src/core/learning/lesson.t
 import { updateCard } from "../src/core/work/cards.ts";
 import type { WorkView } from "../src/app/workspace.ts";
 import { learning, prepare, sibling, assess, held, call, until, deferred, draft, KEY } from "./fixtures/learning.ts";
-for (const driver of ["user", "model"] as const) test(`${driver}: a source pass settles only into its Work, stays unknown-authored, and finishes the step once settled`, async (t) => {
+for (const driver of ["user", "model"] as const) test(`${driver}: a source pass settles only into its Work, stays unknown-authored, and waits for explicit Next after settlement`, async (t) => {
 	const e = await learning(t, { driver, editor: true }), { h } = e, b = await sibling(e); await prepare(e, "code"); const note = structuredClone(Object.values(e.work().cards)[0]);
 	e.code(); h.write("a.txt", "after\n"); const block = h.block("release"); t.after(block.release);
 	h.state.script = [held(), block.step, [{ type: "text", text: "Step 2's notes." }], []]; h.click("Check my changes", true); await block.entered;
 	assert.equal(e.step().code!.attempts.at(-1)!.state, "checking"); assert.equal(e.step().code!.attempts.at(-1)!.result!.passed, true); assert.ok(!Object.values(e.record().evidence).some((x) => x.kind === "code")); assert.equal(e.path()!.position, 0);
-	block.release(); await until(() => e.path()?.position === 1 && !h.session.isStreaming, "step finished after the settled pass"); await h.turn();
+	block.release(); await until(() => e.step()?.code?.attempts.at(-1)?.state === "passed" && !h.session.isStreaming, "settled pass"); await h.turn();
+	assert.equal(e.path()!.position, 0); assert.equal(e.record().history.filter((x) => x.id.endsWith(":next")).length, 0);
+	h.key(KEY.esc); h.click("Next step", true); await until(() => e.path()?.position === 1 && !h.session.isStreaming, "explicit Next"); await h.turn();
 	assert.equal(e.path()!.steps[0].code!.attempts.at(-1)!.state, "passed");
 	const evidence = Object.values(e.record().evidence).find((x) => x.kind === "code")!; assert.equal(evidence.authorship, "unknown"); assert.equal(evidence.assistance, "unknown"); assert.ok(!memoryEvidence(e.work(), e.task).some((x) => x.kind === "code"));
 	assert.deepEqual(e.work().cards[note.id].baselines, note.baselines); assert.equal(e.work().cards[note.id].revisions!.at(-1)!.code.text, "after"); assert.deepEqual(h.snapshot().works[b.id], b);
@@ -126,14 +128,14 @@ test("Check my changes is one lean request: the card, its answer key and the cha
 	for (const line of nextSteps) assert.ok(!feedbackText().includes(line), "an ordinary reply cannot revive old assessment suggestions");
 	assert.deepEqual(h.errors, []);
 });
-test("a reply on the code card carries the saved code, so the model can pass it there and the step finishes", async (t) => {
+test("a reply on the code card can pass its saved code without advancing", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code"); const step = e.step().id;
 	e.code(); h.write("a.txt", "after\n"); h.state.script = [assess(false)]; h.key("c"); await until(() => e.step().code!.attempts.at(-1)?.state === "failed", "failed check"); await h.turn();
 	await h.say("It does keep the other binding: look at line 1 again.", [call("no-pass-hints", "pair_lesson", { action: "assess", passed: true, feedback: "agreed", nextSteps: ["Not for a passed check."] }), ...assess(true, "agreed")]);
 	assert.equal(h.result("no-pass-hints")?.isError, true, "successful assessments use app-written navigation, not model suggestions");
 	await until(() => e.path()!.steps.find((item) => item.id === step)!.code!.attempts.at(-1)?.state === "passed", "pass from the conversation"); await h.turn();
 	assert.match(h.state.contracts.find((text) => /captured with this message/.test(text))!, /a\.txt:\n```\nafter\n/);
-	assert.equal(e.path()!.position, 1); assert.deepEqual(h.errors, []);
+	assert.equal(e.path()!.position, 0); assert.equal(e.record().history.filter((row) => row.id.endsWith(":next")).length, 0); assert.deepEqual(h.errors, []);
 });
 test("the next step's request starts with the files it builds on, already read, and ends once the step's question is saved", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code");
@@ -143,7 +145,9 @@ test("the next step's request starts with the files it builds on, already read, 
 		[call("teach", "pair_lesson", { action: "teach", cards: [{ title: "Your binding", body: "Look at what you wrote.", at: { path: "a.txt", start_line: 1, end_line: 1 } }] }), call("pin", "pair_card", { path: "a.txt", start_line: 1, kind: "explain", text: "This line is yours." })],
 		[call("ask", "pair_lesson", { action: "question", question: draft })],
 		[{ type: "text", text: "Never sent: the saved question ended the request." }]];
-	h.key("c"); await until(() => e.path()!.position === 1 && !!e.step().check, "step 2 written"); await until(() => !h.session.isStreaming, "request ended"); await h.turn();
+	h.key("c"); await until(() => e.step()?.code?.attempts.at(-1)?.state === "passed" && !h.session.isStreaming, "settled pass"); await h.turn();
+	assert.equal(e.path()!.position, 0); assert.equal(h.result("teach"), undefined);
+	h.key(KEY.esc); h.click("Next step", true); await until(() => e.path()!.position === 1 && !!e.step().check, "step 2 written"); await until(() => !h.session.isStreaming, "request ended"); await h.turn();
 	const brief = h.state.contracts.find((text) => /Write step 2/.test(text))!;
 	assert.match(brief, /Files this step builds on/); assert.match(brief, /a\.txt:\n```\n   1  after\n```/);
 	assert.equal(h.result("pin")?.isError, false, h.result("pin")?.content?.[0]?.text);
@@ -154,9 +158,11 @@ test("a passed check keeps its card and the next step can be browsed while Pair 
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code");
 	e.code(); h.write("a.txt", "after\n");
 	const block = h.block("release"); h.state.script = [assess(true), block.step];
-	h.key("c"); await block.entered;
+	h.key("c"); await until(() => e.step()?.code?.attempts.at(-1)?.state === "passed" && !h.session.isStreaming, "settled pass"); await h.turn();
+	assert.equal(e.path()!.position, 0); assert.match(h.text(), /Check passed/);
+	h.key(KEY.esc); h.click("Next step", true); await block.entered;
 	try {
-		assert.match(h.text(), /Check passed/); h.key(KEY.esc); h.key(KEY.esc);
+		h.key(KEY.esc);
 		const text = h.text(); assert.match(text, /Steps\s+1 of 2 done/); assert.match(text, /1\s+Predict assignment.*Read/); assert.match(text, /2\s+Explain the repair.*Writing…/);
 		h.click("2  Explain the repair"); assert.match(h.text(), /Teach step/); assert.equal(e.path()!.position, 1);
 	} finally { block.release(); await until(() => !h.session.isStreaming, "step request ended"); await h.turn(); }

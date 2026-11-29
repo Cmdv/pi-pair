@@ -17,7 +17,7 @@ A Lesson is explicitly `untaught` with no Steps or `taught` with at least one St
 
 ## Separate state and safeguards
 
-- `position` indexes **Lessons**, and `position === lessons.length` is an ended path, not task completion. Inspectors never change it. Past Lessons must be taught with settled checks; future Lessons remain untaught. Transition/gating actions are a separate task.
+- `position` indexes **Lessons**, and `position === lessons.length` is an ended path, not task completion. Inspectors never change it. Past Lessons must be taught with settled checks; future Lessons remain untaught. Only explicit Next changes position, never reading, browsing, answering or checking code.
 - Read receipts are separate `LessonReadReceipt` records naming Work, context, path, Lesson and Step. Validation of a receipt never creates an outcome, advances a path or completes a task.
 - A Question attempt is completed whether correct or incorrect. A Try's provisional result remains `checking`; only a settled `passed` attempt completes it. Failed and cancelled attempts remain distinct. Only settled pass/fail outcomes link canonical evidence.
 - `LessonPathLinks` supplies the owning Work/context's already-validated evidence and guidance catalog. It is not a replacement for validating that Work's history/authorship. The path validator rejects missing, cross-owner, reused or incorrectly scoped links and mismatched outcomes. Check evidence names the exact path, Lesson, Step, check and attempt.
@@ -25,5 +25,13 @@ A Lesson is explicitly `untaught` with no Steps or `taught` with at least one St
 - `expectLessonRevision` compares Work, context, path identity and revision, not just an index. Inspection and decoding are pure; they grant no editor, execution or assessment authority.
 - `viewLessonPath` makes a detached reader projection. Try answer keys, starting digests, snapshots and fingerprints never appear. Question keys/option feedback are hidden before submission; afterward only the chosen feedback is shown, with the correct option revealed for a wrong answer.
 - `source-check.ts` validates saved text against SHA-256 digests, including absent/deleted files (`text` and `digest` both `null`). Legacy code evidence and new Tries share this check. Current-file reads, editor dirty-state guards, watcher lifetimes and check settlement remain runtime responsibilities, not model inspection.
+
+## Explicit Next lesson
+
+`lesson-gate.ts`, re-exported by `lesson.ts`, provides `nextLesson` and `unfinishedLessonChecks`. Next names the full owner, path identity, revision and actual current Lesson. It refuses an untaught Lesson or ended path and reports the number of unfinished Try/Question Steps. Read and Code Steps never block; a submitted Question counts regardless of correctness. A Try requires its latest settled pass, valid saved-source evidence and unchanged open guidance. Later edits for a different Try do not erase an independently settled pass.
+
+A successful Next advances exactly one Lesson and one revision, preserving lesson order, attempts and feedback. Wrong answers never insert a review. Already-saved reviews are retained. `lessonStart` supplies the next Lesson's first Step, not a previous browsing bookmark; an untaught Lesson has no Step yet. Ending a path never completes its task or Work or opens a Plan-closure prompt.
+
+The runtime captures and freshly validates request ownership, canonical check history, evidence and guidance before persisting an explicit Next. The pure gate consumes Work-validated links; it grants no editor or execution authority. Lifecycle and interleaved-check coverage is in `test/lesson-flow.test.ts`, `test/lesson-code-lifecycle.test.ts` and `test/lesson-grade-lifecycle.test.ts`.
 
 Domain fixtures/tests are in `test/lesson-model-fixtures.ts` and `test/lesson-model.test.ts`; legacy decoding coverage remains in `test/lesson-path.test.ts`. The shape follows `ux-audit/lessons-page/PORT.md` without implementing its pages. Native save/reopen coverage is in `test/saved-lessons.test.ts`.

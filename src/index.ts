@@ -289,7 +289,7 @@ export default function (pi: ExtensionAPI) {
 		const done = await shell.settled(ctx, event.aborted);
 		if (!shell.projectReady(ctx.cwd) || shell.generation !== generation) return;
 		if (done) { if (event.aborted) view.stopped(done.run); else view.replied(done.run); }
-		sync(ctx); await shell.advancePassed(ctx); if (shell.generation === generation && shell.projectReady(ctx.cwd)) shell.next(ctx);
+		sync(ctx); if (shell.generation === generation && shell.projectReady(ctx.cwd)) shell.next(ctx);
 	});
 	pi.on("model_select", (event) => { if (shell.active && event.source !== "restore") shell.conversation.event(`Model · ${event.model.provider}/${event.model.id}`); });
 	pi.on("session_compact", () => { if (shell.active) shell.conversation.event("Context compacted"); });

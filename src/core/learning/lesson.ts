@@ -7,6 +7,7 @@ import { lessonDepth } from "../work/profile.ts";
 import type { Work } from "../work/work.ts";
 import { checkLessonPath, type LessonPath, type LessonPathLinks } from "./lesson-model.ts";
 export * from "./lesson-model.ts";
+export * from "./lesson-gate.ts";
 
 export const MAX_LESSONS = 8;
 export const stepDraftSchema = Type.Object({
@@ -288,19 +289,13 @@ export function submitAnswer(work: Work, task: string | undefined, revision: num
 	next = appendHistory(next, { id: `${check.id}:answer`, time: Date.now(), channel: "learn", task, step, check: check.id, kind: "answer", who: "You", text: `${check.text}\n→ ${selected.text}` });
 	return appendHistory(next, { id: `${check.id}:feedback`, time: Date.now(), channel: "learn", task, step, check: check.id, kind: "message", who: "Model", text: feedbackFor(assessed) });
 }
-/** Feedback stays on the question card. A missed question is followed by another one on the same idea once this step is done. */
+/** Explicit Next retains feedback and the saved sequence, including any already-saved reviews. */
 export function continueAnswer(work: Work, task: string | undefined, revision: number, step: string, question: string): Work {
 	const journey = expectRevision(work, task, revision), current = currentStep(journey), check = current?.check;
-	if (!journey || current?.id !== step || !check || !check.attempt || check.continued) throw new Error("Submit once and read the feedback before Continue.");
-	const again = !check.attempt.correct && !current.review && journey.steps.length < 20
-		? [{ id: randomUUID(), title: `Try again: ${current.title}`.slice(0, 120), expectation: "answer" as const, review: true as const }] : [];
+	if (!journey || current?.id !== step || !check || check.id !== question || !check.attempt || check.continued) throw new Error("Submit once and read the feedback before Continue.");
 	const steps = journey.steps.map((item) => item.id === step ? { ...item, check: { ...check, continued: true as const } } : item);
-	const next = save(work, task, { ...journey, revision: revision + 1, position: journey.position + 1, steps: [...steps.slice(0, journey.position + 1), ...again, ...steps.slice(journey.position + 1)] });
+	const next = save(work, task, { ...journey, revision: revision + 1, position: journey.position + 1, steps });
 	return appendHistory(next, { id: `${check.id}:continue`, time: Date.now(), channel: "learn", task, step, check: check.id, kind: "message", who: "You", action: true, text: "Continue after question feedback" });
 }
-/** One submission: the feedback is saved on the card and the path moves on, so the next step's cards can be written. */
-export function answerAndContinue(work: Work, task: string | undefined, revision: number, step: string, question: string, choice: string): Work {
-	// One saved revision for both, as the store accepts exactly one revision step per save.
-	const next = continueAnswer(submitAnswer(work, task, revision, step, question, choice), task, revision + 1, step, question);
-	return save(next, task, { ...journeyFor(next, task)!, revision: revision + 1 });
-}
+/** @deprecated Use submitAnswer, then a separate explicit Next. This retained name never advances. */
+export const answerAndContinue = submitAnswer;

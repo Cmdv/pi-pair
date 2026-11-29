@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { addCards, answerAndContinue, canReadNext, cardIds, currentStep, journeyFor, lessonsOf, planPath, questionStep, readNext, reviseCard, reviseLesson, teachLesson, teachStep, type Journey, type Lesson } from "../src/core/learning/lesson.ts";
+import { addCards, submitAnswer, continueAnswer, canReadNext, cardIds, currentStep, journeyFor, lessonsOf, planPath, questionStep, readNext, reviseCard, reviseLesson, teachLesson, teachStep, type Journey, type Lesson } from "../src/core/learning/lesson.ts";
 import { linkCode } from "../src/core/learning/code.ts";
 import { appendHistory } from "../src/core/work/history.ts";
 import { addCard, codeChunk } from "../src/core/work/cards.ts";
@@ -47,11 +47,12 @@ async function oldTeaching(e: Path) {
 	await e.save((w) => readNext(w, e.task, 2));
 	await e.save((w) => teachStep(w, e.task, 3, e.step().id, [card("Predict")]));
 	await e.save((w) => questionStep(w, e.task, 4, e.step().id, draft));
-	const check = e.step().check!; await e.save((w) => answerAndContinue(w, e.task, 5, e.step().id, check.id, check.correct));
-	await e.save((w) => teachStep(w, e.task, 6, e.step().id, [card("Apply")]));
+	const check = e.step().check!; await e.save((w) => submitAnswer(w, e.task, 5, e.step().id, check.id, check.correct));
+	await e.save((w) => continueAnswer(w, e.task, 6, e.step().id, check.id));
+	await e.save((w) => teachStep(w, e.task, 7, e.step().id, [card("Apply")]));
 	const guide = randomUUID(), at = { path: "a.txt", start_line: 1, end_line: 1 }, bytes = Buffer.from(e.h.read("a.txt"));
 	await e.save((w) => appendHistory({ ...w, cards: addCard(w.cards, { id: guide, ...(e.task ? { task: e.task } : {}), kind: "guidance", ...at, text: "Rebind one name.", files: [at.path], baselines: { [at.path]: sha256(bytes) }, code: codeChunk(at, bytes, sha256(bytes)) }).cards }, { id: randomUUID(), time: 2, task: e.task, step: e.step().id, channel: "learn", kind: "card", who: "Model", workCard: guide, text: "Rebind one name." }));
-	await e.save((w) => linkCode(w, e.task, 7, e.step().id, guide, ["Rebinds one name and keeps the other."]));
+	await e.save((w) => linkCode(w, e.task, 8, e.step().id, guide, ["Rebinds one name and keeps the other."]));
 	await e.h.edit((s) => s.markRead(e.id, [first.id, check.id]));
 }
 
@@ -160,8 +161,8 @@ test("lessons are taught with prose or cards, keep their ids and order, take arr
 	await save((w) => questionStep(w, undefined, 10, path().steps[1].id, draft));
 	const predict = path().steps[1], check = predict.check!;
 	assert.deepEqual(lessonsOf(predict).map((lesson) => lesson.cards), [[predict.cards![0].id, check.id]]);
-	await save((w) => answerAndContinue(w, undefined, 11, predict.id, check.id, check.options.find((option) => option.id !== check.correct)!.id));
-	assert.equal(path().steps[1].check!.attempt!.correct, false); assert.equal(path().steps[2].review, true, "a first miss with room in the path adds a review step");
+	await save((w) => submitAnswer(w, undefined, 11, predict.id, check.id, check.options.find((option) => option.id !== check.correct)!.id));
+	assert.equal(path().steps[1].check!.attempt!.correct, false); assert.equal(path().position, 1); assert.equal(path().steps.length, 2, "a miss retains feedback without inserting a review");
 	assert.deepEqual(lessonsOf(path().steps[1]), lessonsOf(predict));
 	assert.equal(store.workRecord(storage.root, work.id).contexts[work.selectedContextId].path!.steps[0].lessons!.length, 2);
 });

@@ -1,10 +1,71 @@
-/** Real Pi Work flow mixes optional reading, saved-source application and conceptual assessment. */
+/** Native Lesson gating plus real Pi regressions: outcomes never substitute for explicit Next. */
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { test } from "node:test";
-import { planPath, readNext, reasoningFor, teachStep } from "../src/core/learning/lesson.ts";
+import { planPath, readNext, reasoningFor, teachStep, nextLesson, unfinishedLessonChecks, lessonStart, currentLesson, previewRange, viewLessonPath } from "../src/core/learning/lesson.ts";
+import { nativeGate } from "./fixtures/lesson-gate.ts";
+import { lessonReadKey } from "../src/core/storage/model.ts";
 import { memoryEvidence } from "../src/core/memory/evidence.ts";
 import { learning, sibling, open, call, until, KEY } from "./fixtures/learning.ts";
+
+const linksFor = (e: Awaited<ReturnType<typeof nativeGate>>) => ({ workId: e.record().id, contextId: e.record().selectedContextId, cards: e.record().cards, evidence: e.record().evidence });
+for (const order of ["question-first", "try-first"] as const) test(`native gate counts all interleaved checks (${order}) and retains wrong feedback without reviews`, async (t) => {
+	const e = await nativeGate(t), initial = structuredClone(e.path()), ids = initial.lessons.map((lesson) => lesson.id);
+	assert.equal(unfinishedLessonChecks(currentLesson(e.path())!, linksFor(e)), 2);
+	assert.throws(() => nextLesson(e.path(), e.expected(), linksFor(e)), /2 try or question steps still to do/);
+	await assert.rejects(e.shell.nextLesson(e.ctx, e.target()), /2 try or question steps still to do/); assert.deepEqual(e.path(), initial);
+	if (order === "question-first") await e.answer(); else await e.settleTry("passed");
+	assert.equal(e.path().position, 0); assert.equal(unfinishedLessonChecks(currentLesson(e.path())!, linksFor(e)), 1);
+	assert.throws(() => nextLesson(e.path(), e.expected(), linksFor(e)), /1 try or question steps still to do/);
+	await assert.rejects(e.shell.nextLesson(e.ctx, e.target()), /1 try or question steps still to do/); assert.equal(e.path().position, 0);
+	if (order === "question-first") await e.settleTry("passed"); else await e.answer();
+	const settled = structuredClone(e.path()); assert.equal(settled.position, 0); assert.equal(unfinishedLessonChecks(currentLesson(settled)!, linksFor(e)), 0);
+	const next = nextLesson(settled, e.expected(), linksFor(e));
+	assert.equal(next.position, 1); assert.equal(next.revision, settled.revision + 1); assert.deepEqual(next.lessons, settled.lessons); assert.deepEqual(next.lessons.map((lesson) => lesson.id), ids);
+	assert.deepEqual(e.path(), settled, "pure gate does not persist or mutate progress");
+	for (const step of settled.lessons[0].steps) if (step.kind === "question") assert.equal(step.question.attempt!.correct, false);
+	assert.throws(() => nextLesson(settled, { ...e.expected(), revision: initial.revision }, linksFor(e)), /path changed/);
+	assert.throws(() => nextLesson(settled, { ...e.expected(), lesson: "future" }, linksFor(e)), /actual current lesson/);
+	assert.throws(() => nextLesson(settled, { ...e.expected(), contextId: "00000000-0000-4000-8000-000000000001" }, linksFor(e)), /path changed/);
+	assert.deepEqual(await e.shell.nextLesson(e.ctx, e.target()), { lesson: "future" }); assert.deepEqual(e.path(), next, "only explicit Next persists the fully checked lesson");
+	assert.equal(e.record().status, "open"); assert.equal(e.record().completedTasks, undefined);
+});
+for (const state of ["failed", "cancelled"] as const) test(`native ${state} Try is unfinished even with an answered Question`, async (t) => {
+	const e = await nativeGate(t); await e.answer(); await e.settleTry(state);
+	assert.equal(e.path().position, 0); assert.throws(() => nextLesson(e.path(), e.expected(), linksFor(e)), /1 try or question steps still to do/);
+});
+test("native provisional pass, stale guidance, invalid snapshot and missing evidence cannot unlock Next", async (t) => {
+	const e = await nativeGate(t); await e.answer();
+	const provisional = structuredClone(e.path()), step = provisional.lessons[0].steps.find((step) => step.id === "try-2");
+	if (step?.kind !== "try") throw new Error("fixture Try"); step.check.attempts.at(-1)!.result = { passed: true, feedback: "Not settled." };
+	assert.throws(() => nextLesson(provisional, e.expected(), linksFor(e)), /1 try or question steps still to do/);
+	await e.settleTry("passed");
+	const invalid = structuredClone(e.path()), checked = invalid.lessons[0].steps.find((step) => step.id === "try-2");
+	if (checked?.kind !== "try") throw new Error("fixture Try"); const attempt = checked.check.attempts.at(-1)!;
+	attempt.guidance = "0".repeat(64); assert.throws(() => nextLesson(invalid, e.expected(), linksFor(e)), /1 try or question steps still to do/);
+	attempt.snapshot["src/new.ts"].text = "tampered"; assert.throws(() => nextLesson(invalid, e.expected(), linksFor(e)), /Invalid source check attempt/);
+	assert.throws(() => nextLesson(e.path(), e.expected(), { ...linksFor(e), evidence: {} }), /reasoning|evidence/);
+});
+for (const owner of ["goal", "outline", "plan"] as const) test(`native Next persists only on explicit action (${owner}), opens the first step, and leaves task/Work completion separate`, async (t) => {
+	const e = await nativeGate(t, owner, true, true), original = structuredClone(e.path());
+	const receipt = { ...e.expected(), step: "read" }; const { revision: _revision, ...read } = receipt;
+	await e.store.markLessonRead(e.record().id, read);
+	for (const step of currentLesson(e.path())!.steps) previewRange(step);
+	viewLessonPath(e.path()); currentLesson(e.path());
+	assert.deepEqual(e.path(), original, "reading and inspection do not advance");
+	const stale = e.target(); await e.save((value) => { value.lessonPath!.basis = "A freshly saved explanation"; });
+	await assert.rejects(e.shell.nextLesson(e.ctx, stale), /path changed/); assert.equal(e.path().position, 0);
+	const next = await e.shell.nextLesson(e.ctx, e.target()); assert.deepEqual(next, { lesson: "future" }); assert.equal(e.path().position, 1);
+	await assert.rejects(e.shell.nextLesson(e.ctx, e.target()), /not been taught/);
+	await e.save((value) => { value.lessonPath!.lessons[1] = { id: "future", title: "Next topic", state: "taught", steps: [{ id: "first", title: "First", kind: "read", body: "Read this." }, { id: "second", title: "Second", kind: "read", body: "Then this." }] }; });
+	assert.deepEqual(lessonStart(e.path()), { lesson: "future", step: "first" });
+	await assert.rejects(e.shell.nextLesson(e.ctx, { ...e.target(), lesson: original.lessons[0].id }), /actual current lesson/);
+	assert.deepEqual(await e.shell.nextLesson(e.ctx, e.target()), {}); assert.equal(e.path().position, 2);
+	await assert.rejects(e.shell.nextLesson(e.ctx, e.target()), /has ended/);
+	const saved = e.store.inspect()!, record = saved.works[e.record().id];
+	assert.equal(record.status, "open"); assert.equal(record.completedTasks, undefined); assert.equal(record.contexts[record.selectedContextId].progress, "idle");
+	assert.ok(saved.read![record.id].includes(lessonReadKey(read)));
+});
 
 for (const outline of [false, true]) test(`Complete task counts unread steps without advancing the path (${outline ? "Work outline" : "Plan tasks"})`, async (t) => {
 	const e = await learning(t, { approach: "explain", outline }), { h } = e;
@@ -43,21 +104,24 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	h.key("s"); h.click("Next step", true); await until(() => !!e.step()?.code && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.equal(h.result("link")?.isError, false);
 	const original = structuredClone(Object.values(e.work().cards)[0]);
 	h.write("a.txt", "saved application preserving the other binding\n");
-	// A passing check finishes the code step and step 3's cards are written next.
+	// A passing check settles evidence but only explicit Next asks for step 3.
 	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved artifact changes one association independently." })],
 		[call("prediction", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Predict which association survives." }] })], [call("question", "pair_lesson", { action: "question", question: {
 			text: "Which association changes when x is rebound?", correct: 1, options: [{ text: "Both associations", feedback: "Rebinding does not mutate both associations." }, { text: "Only x's association", feedback: "Only the rebound name changes; the other association survives." }],
 		} })], []];
-	e.code(); h.key("c"); await until(() => !!e.step()?.check && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 2);
+	e.code(); h.key("c"); await until(() => e.step()?.code?.attempts.at(-1)?.state === "passed" && !h.session.isStreaming); await h.turn();
+	assert.equal(e.path()!.position, 1); assert.equal(h.result("prediction"), undefined);
+	h.key(KEY.esc); h.click("Next step", true); await until(() => !!e.step()?.check && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 2);
 	const code = e.path()!.steps[1].code!; assert.equal(code.attempts.at(-1)!.state, "passed");
 	assert.deepEqual(e.work().cards[original.id].code, original.code); assert.deepEqual(e.work().cards[original.id].baselines, original.baselines);
 	assert.equal(Object.values(e.record().evidence).find((item) => item.kind === "code")!.authorship, "unknown");
 	assert.ok(!memoryEvidence(e.work(), e.task).some((item) => item.kind === "code"), "a source pass without learner attribution is not learner achievement");
 
-	// Submitting the answer finishes the last step.
+	// Submitting the answer retains feedback; explicit Next finishes the path, not the task.
 	const check = structuredClone(e.step().check!); e.answer(); assert.doesNotMatch(h.text(), /recommended|other association survives/);
 	h.click(check.options.find((option) => option.id === check.correct)!.text);
-	await until(() => e.path()!.position === 3); await h.turn(); assert.equal(e.path()!.steps[2].check!.attempt!.correct, true);
+	await until(() => !!e.path()!.steps[2].check!.attempt); await h.turn(); assert.equal(e.path()!.position, 2); assert.equal(e.path()!.steps[2].check!.attempt!.correct, true);
+	h.key(KEY.esc); h.click("Next step", true); await h.turn(); assert.equal(e.path()!.position, 3);
 	const saved = structuredClone(e.path()), old = h.session.sessionFile!, turns = h.state.contracts.length;
 	await open(h, e.id); rmSync(old); assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, turns); assert.deepEqual(e.path()!.steps[2].check!.options, check.options);
 	await h.say("Review saved reasoning and results without advancing");

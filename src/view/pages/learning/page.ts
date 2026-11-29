@@ -65,7 +65,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		else if (step.check?.attempt) await shell.continueLessonAnswer(ctx, target(step.check.id));
 		else if (step.code) await shell.lessonCode(ctx, target(step.code.card), true);
 		if (!s.modal && s.place === "learn" && s.lesson === from && s.routes?.work?.workId === record.id && (!s.browseTask || s.browseTask.id === task)) {
-			// Continuing an older submitted answer can insert a review, including after the former last step.
+			// Only this explicit action moves progress. Saved reviews retain their place in the sequence.
 			const saved = journeyFor(shell.work(ctx.cwd, record.id), task), next = currentStep(saved);
 			if (next) nav.lesson(next.id); else if (goal && saved) summary(saved); else nav.lesson();
 		}
@@ -73,7 +73,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	const info = () => {
 		const action = final ? "View summary" : `Continue to step ${stepIndex + 2}`;
 		const options: [string, () => unknown][] = [["Close", () => {}]];
-		if (eligible && can) options.push([step.check?.attempt && !step.check.attempt.correct && !step.review && journey.steps.length < 20 ? "Continue after feedback" : action, () => nav.learningAction?.("Continue goal")]); else if (final && !current) options.push([action, () => summary(journey)]);
+		if (eligible && can) options.push([action, () => nav.learningAction?.("Continue goal")]); else if (final && !current) options.push([action, () => summary(journey)]);
 		options.push(["Goal chat", () => nav.lesson()]);
 		nav.modal({ kind: "choice", title: "Step info", reading: true, text: `Step ${stepIndex + 1}/${journey.steps.length} · ${safeText(step.title)}\n\nWork: ${safeText(record.title)}\n${open.passage ? `Lesson ${open.passages.indexOf(open.passage) + 1}/${open.passages.length} · ${safeText(open.passage.title)}\n` : ""}\n${position} of ${journey.steps.length} steps complete.`, options });
 	};
@@ -98,7 +98,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		else if (label === WRITE) shell.dispatch(ctx, "I'll write this one. Keep my profile as it is: turn this step into a code step with guidance pinned where I write, then I'll use Check my changes.", { key: "learn", place: "learn", label: `Step ${stepIndex + 1}`, stepId: step!.id }, "guide", { subject: shell.subject, task, stepId: step!.id }, WRITE);
 	}
 	const nextSteps = card?.kind === "write" && last?.state === "failed" ? nextStepsAfter(work, task, `${last.id}:result`, last.result?.nextSteps) : undefined;
-	const chatNote = card?.kind === "write" && last?.state === "failed" ? "Make the change and check again, or reply if you think it is right." : card?.kind === "question" && step.check?.attempt ? `Read the feedback on this card. ${current ? `Return to Steps for ${current.review ? "the review" : "the next step"}.` : "Your path is complete."}` : undefined;
+	const chatNote = card?.kind === "write" && last?.state === "failed" ? "Make the change and check again, or reply if you think it is right." : card?.kind === "question" && step.check?.attempt ? `Read the feedback on this card. ${isCurrent ? "Return to the lesson and choose Next when you are ready." : current ? "You can browse the saved feedback without advancing." : "Your path is complete; task completion stays separate."}` : undefined;
 	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, nextSteps, chatNote, reasons: { "Check my changes": reason }, act }, content: readerContent(c, nav, open, ready ? "" : writing && isCurrent ? "Pair is writing this step…" : taught(step) ? `Teach step will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This step has no teaching yet. Choose Teach step to begin.") };
 }
 

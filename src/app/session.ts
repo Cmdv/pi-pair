@@ -17,7 +17,8 @@ import { fileChangeId, savedWorkChat } from "./work-chat.ts";
 import * as saved from "../core/work/saved.ts";
 import { sha256 } from "../core/files/hash.ts";
 import { referenceIds, sameThread } from "../core/learning/subjects.ts";
-import { answerAndContinue, cardIds, continueAnswer, currentStep, findLesson, journeyFor, lessonOfCard, lessonsOf, readNext, reasoningFor, stepOfCard, submitAnswer, taught, viewJourney } from "../core/learning/lesson.ts";
+import { cardIds, continueAnswer, currentStep, findLesson, journeyFor, lessonOfCard, lessonsOf, readNext, reasoningFor, stepOfCard, submitAnswer, taught, viewJourney, nextLesson, lessonStart, type NextLesson } from "../core/learning/lesson.ts";
+import { checkLessonHistory } from "../core/storage/lesson-history.ts";
 import { projectFiles } from "../core/files/project-files.ts";
 import { LearningMemory } from "../core/memory/memory.ts";
 import { memoryEvidence } from "../core/memory/evidence.ts";
@@ -61,6 +62,7 @@ export function heard(entries: SessionEntry[], talk: string) {
 }
 type Saved = { subject?: string; selection?: string; named?: string; tools?: string[] };
 export type PromptRequest = { text: string; home: Home; purpose?: Purpose; scope?: Scope; label: string; systemNote: boolean };
+export type LessonAdvanceTarget = NextLesson & { binding: RequestBinding };
 export type LessonTarget = { subject: string; task?: string; generation: number; depth?: "lesson" | "deep"; planRevision?: number; revision: number; step: string; question: string; guidance?: string; binding: RequestBinding };
 export class Shell {
 	active = false; on = false;
@@ -119,7 +121,7 @@ export class Shell {
 			this.unavailable = !ready; // Publish before notifying the UI: cancelling a prompt can synchronously redraw.
 			if (!ready) {
 				this.generation++; this.unwatch(); this.conversation.failPending(); this.runs.clear(); this.queue.clear();
-				this.nextInput = undefined; this.passed = undefined; this.returned = undefined;
+				this.nextInput = undefined; this.returned = undefined;
 			}
 			this.projectChanged(ready);
 		}
@@ -232,7 +234,7 @@ export class Shell {
 		if (!run?.binding) return run?.scope.subject ? "This request has no captured workspace owner." : undefined;
 		try { if (run.append?.origin) this.runtime(cwd).validate(run.append.origin, run.controller); this.runtime(cwd).validate(run.binding, run.controller); } catch (error) { return (error as Error).message; }
 	}
-	async saveWork(cwd: string, work: Work, subject = this.subject!, request?: Run | RequestBinding, settlement = false, publicationGuard?: () => void, attribution?: store.CodeAttribution) {
+	async saveWork(cwd: string, work: store.WorkView, subject = this.subject!, request?: Run | RequestBinding, settlement = false, publicationGuard?: () => void, attribution?: store.CodeAttribution) {
 		const origin = (work as store.WorkView).origin;
 		if (!origin || origin.record.id !== subject) throw new Error("A local save needs its original Work/context presentation.");
 		const before = store.projectWork(origin.record, origin.contextId), runtime = this.runtime(cwd);
@@ -338,7 +340,7 @@ export class Shell {
 			await this.dispose(); // Drain effects and release the previous Work's ownership before adopting another.
 			if (!this.active || generation !== this.generation || !ctx.isIdle()) throw new Error("The current item changed during confirmation. Choose the item again.");
 			if (id && !store.entryOf(ctx.cwd, id)) throw new Error("The selected Plan/Work no longer exists.");
-			this.ledger.clear(); this.returned = undefined; this.nextInput = undefined; this.passed = undefined;
+			this.ledger.clear(); this.returned = undefined; this.nextInput = undefined;
 			this.subject = undefined; this.selection = undefined;
 			if (id) this.select(ctx, id);
 			else {
@@ -413,27 +415,46 @@ export class Shell {
 		return { subject: this.subject!, task: work.selection, generation: this.generation, depth: lessonDepth(work.settings), planRevision: binding.planSnapshot?.revision, revision, step, question, binding, ...(card ? { guidance: guidanceVersion(card) } : {}) };
 	}
 	private uiIdle(ctx: ExtensionContext, binding: RequestBinding) { this.runtime(ctx.cwd).validate(binding); if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((run) => run.open) || this.queue.length) throw new Error(busyMessage()); }
+	/** Capture one explicit native Next, with the displayed owner, revision and Lesson identity. */
+	nextLessonTarget(cwd: string, expected: NextLesson): LessonAdvanceTarget {
+		if (expected.workId !== this.subject) throw new Error("Next lesson belongs to another Work.");
+		const work = this.work(cwd), path = work.lessonPath;
+		if (!path || work.origin!.contextId !== expected.contextId) throw new Error("Next lesson belongs to another learning context.");
+		const binding = this.runtime(cwd).capture({ owner: { kind: "work", workId: expected.workId }, contextId: expected.contextId, operation: "teach",
+			cardIds: path.lessons[path.position]?.steps.flatMap((step) => step.kind === "try" ? [step.check.card] : []) ?? [] });
+		return { ...expected, binding };
+	}
+	/** Check completion never calls this. The reader consumes the returned first-step destination only after commit. */
+	async nextLesson(ctx: ExtensionContext, target: LessonAdvanceTarget) {
+		this.uiIdle(ctx, target.binding);
+		if (target.workId !== this.subject || target.binding.owner.kind !== "work" || target.binding.owner.workId !== target.workId || target.binding.contextId !== target.contextId) throw new Error("Next lesson belongs to another Work/context.");
+		const work = this.work(ctx.cwd), record = work.origin!.record, context = record.contexts[target.contextId], path = context?.lessonPath;
+		if (!path || work.origin!.contextId !== target.contextId) throw new Error("The current lesson context changed.");
+		checkLessonHistory(record, context);
+		const next = nextLesson(path, target, { workId: record.id, contextId: context.id, evidence: record.evidence, cards: record.cards });
+		await this.saveWork(ctx.cwd, { ...work, lessonPath: next }, record.id, target.binding);
+		return lessonStart(next);
+	}
 	async nextReading(ctx: ExtensionContext, revision: number, step: string) {
 		const target = this.lessonTarget(ctx.cwd, revision, step, "reading"); this.uiIdle(ctx, target.binding);
 		const work = this.work(ctx.cwd); if (currentStep(journeyFor(work, target.task))?.id !== step) throw new Error("The reading step changed.");
 		await this.saveWork(ctx.cwd, readNext(work, target.task, revision), target.subject, target.binding); this.continueTeaching(ctx, target);
 	}
-	/** Submitting finishes the step: the result stays on the question card and the next step's cards are written straight away. */
+	/** Save the single attempt and feedback only. The user chooses Next separately, for either outcome. */
 	async submitLessonAnswer(ctx: ExtensionContext, target: LessonTarget, choice: string) {
 		this.uiIdle(ctx, target.binding); const work = this.work(ctx.cwd, target.subject);
-		// Unlike a passed code check or a read step, the feedback is on this card, so the user stays to read it.
-		await this.saveWork(ctx.cwd, answerAndContinue(work, target.task, target.revision, target.step, target.question, choice), target.subject, target.binding); this.continueTeaching(ctx, target);
+		await this.saveWork(ctx.cwd, submitAnswer(work, target.task, target.revision, target.step, target.question, choice), target.subject, target.binding);
 	}
-	/** Answers saved before auto-continue (or a continue that failed to send) still need their explicit step finish. */
+	/** Explicit Next for retained legacy question steps; it never inserts or skips a review. */
 	async continueLessonAnswer(ctx: ExtensionContext, target: LessonTarget) {
-		this.uiIdle(ctx, target.binding); const work = this.work(ctx.cwd, target.subject), journey = journeyFor(work, target.task);
-		if (currentStep(journey)?.id === target.step) await this.saveWork(ctx.cwd, continueAnswer(work, target.task, target.revision, target.step, target.question), target.subject, target.binding);
+		this.uiIdle(ctx, target.binding); const work = this.work(ctx.cwd, target.subject);
+		await this.saveWork(ctx.cwd, continueAnswer(work, target.task, target.revision, target.step, target.question), target.subject, target.binding);
 		this.continueTeaching(ctx, target);
 	}
-	/** After a step finishes, the next step's cards are requested at once; a missed question comes back as a review step. */
+	/** After explicit Next, request the next legacy step. Already-saved reviews remain ordinary path entries. */
 	continueTeaching(ctx: ExtensionContext, target: Pick<LessonTarget, "subject" | "task">) {
 		const journey = journeyFor(this.work(ctx.cwd, target.subject), target.task), step = currentStep(journey);
-		if (!journey || !step) { this.offerClosePlan?.(ctx); return; }
+		if (!journey || !step) return;
 		const n = journey.position + 1, what = step.expectation === "answer" ? "then its one question" : step.expectation === "code" ? "then the code the user writes, as guidance linked with action code" : "and nothing to check";
 		const text = step.review ? `Step ${n} reviews the question the user just missed. Read the saved answer and feedback, write one short card that repairs that misconception, then ask one fresh question on the same idea in a different scenario. Never repeat the missed question.`
 			// A request that stopped after saving the cards is finished, not re-taught: teach would add the same cards again.
@@ -473,16 +494,7 @@ export class Shell {
 		try {
 			const next = finishCode(work, run.scope.task, journey.revision, step.id, check.attempt, valid);
 			await this.saveWork(ctx.cwd, next, run.scope.workId, run, true, valid ? publicationGuard : undefined);
-			const saved = journeyFor(next, run.scope.task);
-			if (currentStep(saved)?.code?.attempts.at(-1)?.state === "passed") this.passed = { subject: run.scope.workId, task: run.scope.task, revision: saved!.revision, step: step.id, card: check.card.id };
 		} catch (error) { if (!this.refusal(ctx.cwd, run)) throw error; }
-	}
-	private passed?: { subject: string; task?: string; revision: number; step: string; card: string };
-	/** A passing check finishes its step once the check request has settled. If anything is busy, Next step stays available instead. */
-	async advancePassed(ctx: ExtensionContext) {
-		const passed = this.passed; this.passed = undefined;
-		if (!passed || passed.subject !== this.subject || this.work(ctx.cwd).selection !== passed.task) return;
-		try { await this.lessonCode(ctx, this.lessonTarget(ctx.cwd, passed.revision, passed.step, passed.card), true); } catch { /* The step keeps its explicit Next step. */ }
 	}
 	purposeFor(cwd: string, home: Home): Purpose {
 		const entry = this.entry(cwd); if (!entry || home.key === "talk") return "ordinary";
