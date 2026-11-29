@@ -19,7 +19,7 @@ export function fieldKey(input: Editor, data: string): "up" | "down" | undefined
 }
 const FAKE_CURSOR = /\x1b_pi:\/?fc\x07/g;
 const hiddenRows = (border: string | undefined) => { const shown = stripTerminalSequences(border ?? ""); return Number(/[↑↓] (\d+) more/.exec(shown)?.[1] ?? (/[↑↓]/.test(shown) ? 1 : 0)); };
-/** A one-line field is `[ text ]`; a boxed field is a rounded box. Both sit on the control fill and turn amber while focused.
+/** A one-line field is `[ text ]`; a multiline field has horizontal rules above and below, like the prompt. Both sit on the control fill and turn amber while focused.
  * MINROWS/MAXROWS bound a box's text rows; it grows with wrapped text in between, then follows the cursor. CURSOR (default: FOCUSED)
  * says whether the field is taking typed text; a field can look focused while its keys still move between controls. */
 export type FieldOptions = { box?: boolean; minRows?: number; maxRows?: number; cursor?: boolean };
@@ -45,9 +45,9 @@ export function inputField(theme: Theme, input: Editor, width: number, focused: 
 	const rows = Math.max(min, Math.min(max, content.length)), top = text ? Math.max(0, Math.min(cursor - rows + 1, content.length - rows)) : 0;
 	const above = hiddenRows(rendered[0]) + top, below = hiddenRows(rendered.at(-1)) + Math.max(0, content.length - top - rows);
 	const edge = (mark: string) => p.fg(focused ? "controlFocus" : "controlBorder", mark), fill = (line: string) => p.controlFill(line, width);
-	const rule = (corners: string, arrow: string, hidden: number) => fill(edge(`${corners[0]}${hidden ? `${arrow}${"─".repeat(width - 3)}` : "─".repeat(width - 2)}${corners[1]}`));
-	const body = Array.from({ length: rows }, (_, i) => fill(`${edge("│")}${lead(i === 0)}${fitTo(content[top + i] ?? "", textW)} ${edge("│")}`));
-	return [rule("╭╮", "↑", above), ...body, rule("╰╯", "↓", below)];
+	const rule = (arrow: string, hidden: number) => fill(edge(hidden ? `${arrow}${"─".repeat(width - 1)}` : "─".repeat(width)));
+	const body = Array.from({ length: rows }, (_, i) => fill(` ${lead(i === 0)}${fitTo(content[top + i] ?? "", textW)}  `));
+	return [rule("↑", above), ...body, rule("↓", below)];
 }
 
 /** Native custom dialogs own their keys and lifetime; initial text stays in the local TUI editor. */

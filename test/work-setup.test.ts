@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { defaultProfile } from "../src/core/work/profile.ts";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import * as store from "../src/app/workspace.ts";
 import { suggestedGoals, MAX_SETUP_GOALS } from "../src/core/work/setup.ts";
 import { planToken, task } from "./workspace-fixtures.ts";
@@ -35,7 +35,8 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		if (driver === "user") dropdown(h, "Model drives", "You drive");
 		if (learning !== "off") dropdown(h, "[ Off", "On");
 		if (learning === "checked") dropdown(h, "Guided walkthrough", "Guided practice");
-		for (const label of ["Driving", "Learning", "Approach", "Help", "Model pauses", "Test style", "Run tests"]) assert.match(h.text(), new RegExp(label));
+		for (const label of ["Driving", "Learning", "Help", "Model pauses", "Test style", "Run tests"]) assert.match(h.text(), new RegExp(label));
+		if (learning === "off") assert.doesNotMatch(h.text(), /Approach/); else assert.match(h.text(), /Approach/);
 		assert.doesNotMatch(h.text(), /Starting point|Help level|New lesson|Suggested|Learning goals/);
 		assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0); assert.equal(h.state.contracts.length, 0);
 		await start(h, linked);
@@ -97,6 +98,33 @@ test("dropdown focus and cancellation preserve the draft; setup and Options shar
 	assert.deepEqual(store.snapshot(h.cwd), before); assert.equal(h.state.contracts.length, 0);
 	for (const width of [50, 80, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	h.key(KEY.esc); assert.deepEqual(store.snapshot(h.cwd), before); assert.deepEqual(h.errors, []);
+});
+
+test("profile dropdowns retain the dimmed page and explain focused and highlighted choices", async (t) => {
+	const { h } = await setup(t); h.resize(60); preview(h);
+	const pageLine = () => h.draw().find((line) => stripTerminalSequences(line).includes("Filter ["));
+	const before = pageLine(); assert.ok(before, "the underlying Home page is visible");
+	assert.doesNotMatch(h.text(), /Approach/);
+	h.click("[ Off"); assert.equal(pageLine(), before, "opening a nested menu does not undim the page");
+	assert.match(h.text(), /Work without a structured learning path/);
+	h.key(KEY.down); assert.match(h.text(), /Add a structured learning path/, "moving within the menu previews that choice");
+	h.key(KEY.esc); assert.match(h.text(), /\[ Off/); assert.doesNotMatch(h.text(), /Approach/, "preview and cancel do not change values");
+	h.click("[ Off"); h.click("○ On"); assert.match(h.text(), /Approach/);
+	h.click("Guided walkthrough"); h.key(KEY.down); assert.match(h.text(), /Learn with practice, checks and feedback/);
+	h.key(KEY.esc); assert.match(h.text(), /Guided walkthrough/, "cancelling keeps the chosen approach");
+	h.resize(24); h.text(80); h.key(KEY.tab); assert.match(h.text(80), /Continue to goal/, "actions stay visible on a short screen");
+	assert.ok(h.draw(80).every((line) => visibleWidth(line) <= 80));
+	assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0); assert.deepEqual(h.errors, []);
+});
+
+test("profile explanations remain above the actions while keyboard focus moves on a short screen", async (t) => {
+	const { h } = await setup(t); preview(h); h.resize(24); h.text(80);
+	for (const hint of ["Run relevant tests before task hand-back", "Write tests only when asked", "The model stops after a small", "Start with hints", "Work without a structured learning path", "The model implements requested changes"]) {
+		h.key("\x1b[Z"); const view = h.text(80);
+		assert.ok(view.includes(hint), `shows the explanation for the focused setting: ${hint}`);
+		assert.ok(view.indexOf(hint) < view.indexOf("Continue to goal"), "the explanation sits above the pinned actions");
+	}
+	assert.deepEqual(h.errors, []);
 });
 
 test("all profile preferences, multiline Goal and memory consent survive backtracking and a concurrent memory change", async (t) => {

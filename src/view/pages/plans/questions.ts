@@ -48,8 +48,13 @@ export function planQuestionBlock(c: Ctx, nav: Nav, sheet: Sheet, task: Task): v
 }
 /** Leave the questions for the page's next control below (or above) them, never one of their own choices. */
 function leave(c: Ctx, down: boolean): void {
-	const page = c.s.navRects.filter((r) => r.region === "page" && !r.mouseOnly && r.w > 0 && !r.lane), own = (id: string) => id.startsWith(PREFIX);
-	const pane = page.filter((r) => own(r.id)); if (!pane.length) return;
+	const own = (id: string) => id.startsWith(PREFIX);
+	const rects = c.s.navRects.filter((r) => r.region === "page" && !r.mouseOnly && r.w > 0);
+	const anchor = rects.find((r) => r.id === c.s.sel[c.s.place] && own(r.id)); if (!anchor) return;
+	// The task rail has no side-lane marker, but scrolls independently: its screen y coordinates
+	// cannot be compared to the centre's, especially when either panel has scrolled.
+	const page = rects.filter((r) => r.lane === anchor.lane && r.scroll === anchor.scroll);
+	const pane = page.filter((r) => own(r.id));
 	const top = Math.min(...pane.map((r) => r.y)), bottom = Math.max(...pane.map((r) => r.y + r.h));
 	const next = down ? page.filter((r) => !own(r.id) && r.y >= bottom).sort((a, b) => a.y - b.y || a.x - b.x)[0]
 		: page.filter((r) => !own(r.id) && r.y + r.h <= top).sort((a, b) => b.y - a.y || a.x - b.x)[0];

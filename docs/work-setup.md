@@ -14,8 +14,11 @@ Work has one draft-only setup flow, reached through **New work** or a Plan's
    Works. The storage transaction rechecks this too.
 2. Choose the profile through the same dropdowns as Options: **Driving**,
    **Learning**, **Approach**, **Help**, **Model pauses**, **Test style** and
-   **Run tests**. All rows remain visible. Setup starts with a fresh profile,
-   not another Work's choices or saved future defaults.
+   **Run tests**. Approach is shown only while Learning is On; its saved choice
+   returns if Learning is turned back on. Help and the test and pause settings
+   remain available independently. A line above the actions explains the focused
+   setting or highlighted dropdown choice without changing it. Setup starts with
+   a fresh profile, not another Work's choices or saved future defaults.
 3. Without a Plan, enter an optional multi-line **Goal**. Enter moves to the
    next field; Shift+Enter, Alt+Enter or Ctrl+J adds a line. Empty fields show
    a dim tip. Back keeps the text and choices. A Plan supplies linked Work's
@@ -54,8 +57,8 @@ editing its Options does not adopt it or switch conversations. Without a Work,
 profile settings are unavailable; permissions and memory remain accessible.
 **Edit intent and goals** uses a cancellable draft for that Work only.
 
-Every profile row is a dropdown with the same label in setup and Options.
-Walkthrough offers explanation without mandatory quizzes; practice adds checks
+Every available profile row is a dropdown with the same label in setup and Options;
+Approach is hidden when Learning is Off. Walkthrough offers explanation without mandatory quizzes; practice adds checks
 and feedback. Neither changes Driving. Inapplicable preferences remain saved.
 **Tests first (TDD)** fixes the effective run policy to **After each change**
 without overwriting the saved run preference. Test choices apply only when

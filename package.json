@@ -27,6 +27,7 @@
     "docs/workspace-performance.md",
     "docs/work-runtime.md",
     "docs/work-setup.md",
+    "docs/variation-gallery.md",
     "docs/work-learning.md",
     "docs/work-navigation.md",
     "docs/shared-append.md",
@@ -37,7 +38,8 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "gallery:install": "node scripts/gallery/install.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.0",

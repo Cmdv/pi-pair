@@ -86,10 +86,10 @@ test("future defaults do not invalidate a captured implementation request on an 
 	assert.equal(h.result("still-owned").isError, false); assert.equal(h.read("a.txt"), "valid existing request\n"); assert.equal(h.record().profile.driver, "model"); assert.deepEqual(h.errors, []);
 });
 
-test("all help, pause, approach and test rows remain visible and TDD never overwrites saved run", async (t) => {
+test("Learning hides only its approach while retaining preferences; TDD never overwrites saved run", async (t) => {
 	const h = await harness(t); await h.edit((storage) => storage.updateWork({ workId: h.workId, revision: h.record().revision }, { intent: "Conceptual practice only", profile: { ...defaultProfile(), help: "solution", pauses: "task", create: "with", run: "asked", learning: { enabled: true, approach: "checked" } } }));
 	const expected = structuredClone(h.record().profile); await current(h); await setOption(h, "On", "Off");
-	assert.match(h.text(), /Help/); assert.match(h.text(), /Approach/); assert.equal(h.record().profile.help, "solution"); assert.equal(h.record().profile.learning.approach, "checked");
+	assert.match(h.text(), /Help/); assert.doesNotMatch(h.text(), /Approach/); assert.equal(h.record().profile.help, "solution"); assert.equal(h.record().profile.learning.approach, "checked");
 	await setOption(h, "Model drives", "You drive"); assert.match(h.text(), /Help/); assert.match(h.text(), /Model pauses/); assert.equal(h.record().profile.pauses, "task");
 	await setOption(h, "You drive", "Model drives"); await setOption(h, "Off", "On"); assert.match(h.text(), /Guided practice/); assert.equal(h.record().profile.help, "solution");
 	h.key("2"); await setOption(h, "With changes", "Tests first (TDD)"); assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "asked"); assert.match(h.text(), /Fixed by Tests first/);

@@ -5,6 +5,8 @@ import { Value } from "typebox/value";
 import { appendHistory, nextStepsSchema } from "../work/history.ts";
 import { lessonDepth } from "../work/profile.ts";
 import type { Work } from "../work/work.ts";
+import { checkLessonPath, type LessonPath, type LessonPathLinks } from "./lesson-model.ts";
+export * from "./lesson-model.ts";
 
 export const MAX_LESSONS = 8;
 export const stepDraftSchema = Type.Object({
@@ -76,6 +78,11 @@ export const journeySchema = Type.Object({
 export type Journey = Static<typeof journeySchema>;
 export type StepDraft = Static<typeof stepDraftSchema>;
 export type Step = Journey["steps"][number];
+/** Decode either format without upgrading or saving it. Legacy callers retain their exact journey shape. */
+export function decodeLearningPath(value: unknown, links: LessonPathLinks): Journey | LessonPath {
+	if (Value.Check(journeySchema, value)) { checkJourney(value); return value; }
+	return checkLessonPath(value, links);
+}
 /** A step is taught once it has a lesson: cards, or prose alone. */
 export const taught = (step?: Step) => !!step?.cards?.length || !!step?.lessons?.length;
 /** A step's cards in their original reading order: its Read cards, its question, the code you write, then cards its conversations asked for. */

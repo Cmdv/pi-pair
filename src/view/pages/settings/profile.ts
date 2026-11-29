@@ -13,13 +13,27 @@ export function profileSections(c: Ctx, profile: Profile, update: (change: Parti
 	const row = (sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, unavailable?: string) => dropdownSetting(c, nav, sheet, label, id, values, chosen, set, undefined, unavailable);
 	row(pairing, "Driving", "who", ["You drive", "Model drives"], profile.driver === "user" ? 0 : 1, (i) => update({ driver: i ? "model" : "user" }));
 	row(pairing, "Learning", "learning", ["Off", "On"], profile.learning.enabled ? 1 : 0, (i) => update({ learning: { ...profile.learning, enabled: !!i } }));
-	row(pairing, "Approach", "approach", [approachLabel("explain"), approachLabel("checked")], profile.learning.approach === "checked" ? 1 : 0, (i) => update({ learning: { ...profile.learning, approach: i ? "checked" : "explain" } }));
+	if (profile.learning.enabled) row(pairing, "Approach", "approach", [approachLabel("explain"), approachLabel("checked")], profile.learning.approach === "checked" ? 1 : 0, (i) => update({ learning: { ...profile.learning, approach: i ? "checked" : "explain" } }));
 	const helps: Profile["help"][] = ["hints", "examples", "solution"], creates: Profile["create"][] = ["asked", "with", "tdd"], runs: Profile["run"][] = ["asked", "handback", "each"];
 	row(pairing, "Help", "help", ["Hints", "Examples", "Solution"], helps.indexOf(profile.help), (i) => update({ help: helps[i] }));
 	row(pairing, "Model pauses", "pauses", ["After a small change", "After the task"], profile.pauses === "small" ? 0 : 1, (i) => update({ pauses: i ? "task" : "small" }));
 	row(tests, "Test style", "create", ["Only when asked", "With changes", "Tests first (TDD)"], creates.indexOf(profile.create), (i) => update({ create: creates[i] }));
 	row(tests, "Run tests", "run", ["Only when asked", "Before task hand-back", "After each change"], runs.indexOf(effectiveRun(profile)), (i) => update({ run: runs[i] }), profile.create === "tdd" ? "Fixed by Tests first (TDD)." : undefined);
 	return { pairing, tests };
+}
+/** Explain the focused value; previewing a menu item never changes the profile. */
+export function profileExplanation(profile: Profile, id?: string, preview?: number): string {
+	const entries: Record<string, { selected: number; text: string[] }> = {
+		who: { selected: profile.driver === "user" ? 0 : 1, text: ["You write the code; the model guides you.", "The model implements requested changes; you review them."] },
+		learning: { selected: profile.learning.enabled ? 1 : 0, text: ["Work without a structured learning path.", "Add a structured learning path alongside the chosen driver."] },
+		approach: { selected: profile.learning.approach === "checked" ? 1 : 0, text: ["Explore explanations and examples without required checks.", "Learn with practice, checks and feedback."] },
+		help: { selected: ["hints", "examples", "solution"].indexOf(profile.help), text: ["Start with hints when guiding your work.", "Use examples when guiding your work.", "Give a solution when guiding your work."] },
+		pauses: { selected: profile.pauses === "small" ? 0 : 1, text: ["The model stops after a small, reviewable change.", "The model stops after completing the task."] },
+		create: { selected: ["asked", "with", "tdd"].indexOf(profile.create), text: ["Write tests only when asked.", "Write tests alongside relevant code changes.", "Write tests first; run them after each change."] },
+		run: { selected: ["asked", "handback", "each"].indexOf(effectiveRun(profile)), text: ["Run relevant tests only when asked.", "Run relevant tests before task hand-back.", "Run relevant tests after each change."] },
+	};
+	if (id === "run" && profile.create === "tdd") return "Tests first fixes this to After each change; your preference is saved.";
+	const item = id && entries[id]; return item ? item.text[preview ?? item.selected] ?? "" : "Move to a setting to see what it does.";
 }
 const LABEL = 23;
 const labelColumn = (c: Pick<Ctx, "w">) => c.w >= 60 ? LABEL + 1 : 2;

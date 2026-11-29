@@ -82,6 +82,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	let restoreChat: (() => void) | undefined, theme: ReturnType<typeof pairTheme> | undefined;
 	let selection: ReturnType<typeof boundSelection> | undefined;
 	let rendered: { key: unknown[]; lines: string[] } | undefined, questionStatus = false, presentedAsk: Ask | undefined;
+	// Saved Plan asks are rebuilt as answers settle; retain alternate custom text only in this Pi process.
+	const planOtherDrafts = new Map<string, Record<string, string>>();
 	const online = () => !shell.active || !ctx || shell.projectReady(ctx.cwd);
 	const offlineFrame = (width: number) => [DRIVE_UNAVAILABLE, "", "Reconnect the original project directory to continue.", "Nothing will be sent or changed while it is unavailable."].map((line) => truncateToWidth(line, width));
 	const native = () => s.place === "talk" && !!s.nativeChat;
@@ -130,7 +132,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		// Keep the actionable question cue visible without hiding Pi's loader.
 		const waiting = shell.on && !foreign && !!s.ask;
 		if (waiting !== questionStatus) { questionStatus = waiting; ctx?.ui.setWorkingMessage(waiting ? "? questions · Waiting for your answers" : undefined); }
-		const connection = shell.editor.connection, navigation = shell.on && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing;
+		const inlineAnswer = (s.place === "plan" || s.place === "task") && !!s.planQuestions?.ask.input;
+		const connection = shell.editor.connection, navigation = shell.on && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing && !inlineAnswer;
 		if (connection !== focusConnection || navigation !== reportedNavigation) {
 			focusConnection = connection; reportedNavigation = navigation;
 			void connection.then(async (connected) => {
@@ -827,6 +830,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const readOnly = !item.open || !initialOutlineReady(plan) || workBusy(c()), old = s.planQuestions;
 		if (old?.key === key && (old.stamp === stamp && (!old.ask.reviewOnly || readOnly) || old.ask.input || old.ask.answers.some((value, i) => value?.answer !== old.ask.recorded?.[i]?.answer))) return old.ask;
 		const ask = answer(undefined, "review", true); if (!ask) return;
+		const draftScope = JSON.stringify([ctx!.cwd, item.id, task.id]);
+		ask.otherDrafts = planOtherDrafts.get(draftScope) ?? {};
+		planOtherDrafts.set(draftScope, ask.otherDrafts);
 		const sameQuestions = old?.key === key && JSON.stringify(old.ask.questions) === JSON.stringify(ask.questions);
 		if (sameQuestions) ask.tab = Math.min(old.ask.tab, ask.questions.length - 1);
 		s.planQuestions = { key, stamp, ask, index: sameQuestions ? old.index : ask.tab };
@@ -1617,14 +1623,17 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		// A request's card in Work follows the selected card in its list, else the open one; a lesson card the same way.
 		const chosen = s.sel[s.place];
 		const owned = ownsView(c()), view = ctx && (s.place === "work" || s.place === "learn") && subjectOf(c())?.kind === "work" ? owned ? c() : presentWork(c()) : undefined;
-		const follows = !!view && (owned || displaysCurrentContext(view));
+		// Previewing a range is presentation only, so browsing a Work shows its source too; another project's files stay out.
+		const follows = !!view && !foreignWork(c());
 		const work = s.place === "work" && s.workCards && follows ? !s.chatFocus && chosen?.startsWith("wcard:") ? chosen.slice(6) : s.workCards.card : undefined;
 		const card = !work && s.place === "learn" && follows ? !s.chatFocus && chosen?.startsWith("card:") ? chosen.slice(5) : s.lesson?.card : undefined;
-		const range = card && view ? cardRange(view, card) : undefined, key = work ?? (range ? `card:${card}:${range.path}:${range.start_line}:${range.end_line}` : undefined);
+		// An owned Work's cards are in the session's own Work; a browsed Work's range comes from the collection on screen.
+		const pinned = work && !owned && view && s.workCards ? collectionOf(view, s.workCards.group)?.cards.find((entry) => entry.id === work)?.pinned : undefined;
+		const range = pinned ? { path: pinned.path, start_line: pinned.start_line, end_line: pinned.end_line } : card && view ? cardRange(view, card) : undefined, key = work ?? (range ? `card:${card}:${range.path}:${range.start_line}:${range.end_line}` : undefined);
 		if (key === followed) return;
 		followed = key; s.highlightError = undefined;
 		const state = s, generation = shell.generation;
-		void (work ? shell.showCard(ctx!, work) : range ? shell.showRange(range) : shell.clearHighlight()).catch((error) => {
+		void (work && owned ? shell.showCard(ctx!, work) : range ? shell.showRange(range) : shell.clearHighlight()).catch((error) => {
 			if (s !== state || shell.generation !== generation || followed !== key) return;
 			s.highlightError = error instanceof Error ? error.message : String(error); redraw();
 		});

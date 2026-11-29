@@ -9,8 +9,8 @@ import { MAX_SETUP_GOALS } from "../../../core/work/setup.ts";
 import { MAX_WORK_TITLE, type Entry } from "../../../app/workspace/queries.ts";
 import { dialogHint, dialogRow } from "../../components/dialog.ts";
 import { Sheet, choiceCards } from "../../components/sheet.ts";
-import { dropdownSetting, profileSections } from "../settings/profile.ts";
-import { safeText, wrap } from "../../theme/paint.ts";
+import { dropdownSetting, profileExplanation, profileSections } from "../settings/profile.ts";
+import { fitTo, safeText, wrap } from "../../theme/paint.ts";
 import { moveRows } from "../../shell/navigation.ts";
 import { modalBox, viewportKey } from "../../components/modal-frame.ts";
 import { fieldKey, inputField } from "../../components/text-input.ts";
@@ -39,12 +39,13 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 	const lines = (text: string, tone: "text" | "muted" | "dim" | "warning" = "muted") => body.add(wrap(p.fg(tone, safeText(text)), tw).map((line) => ` ${line}`));
 	type Button = [string, () => unknown];
 	const cancel: Button = ["Cancel", m.cancel];
-	const actions = (...buttons: Button[]) => {
+	const actionRow = (target: Sheet, ...buttons: Button[]) => {
 		const start = m.controls.length, row = dialogRow(c, buttons.map(([label]) => label), s.modalSel, tw, [], start);
 		for (const [label, act] of buttons) m.controls.push({ label, act });
 		for (const rect of row.rects) rect.row = `actions:${start}`;
-		body.take(row, 0, body.lines.length, tw); body.add(row.lines);
+		target.take(row, 0, target.lines.length, tw); target.add(row.lines);
 	};
+	const actions = (...buttons: Button[]) => actionRow(body, ...buttons);
 	const take = (section: Sheet) => {
 		const base = m.controls.length;
 		for (const [i, rect] of section.rects.entries()) { m.controls.push({ label: rect.id, act: () => rect.act?.() }); rect.id = `opt:${base + i}`; }
@@ -121,7 +122,11 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 			}
 			if (m.goals.length < MAX_SETUP_GOALS) actions(["Add goal", () => { m.goals.push(goalDraft({ id: randomUUID(), text: "", origin: "explicit", status: "active", evidenceIds: [] }, m.newInput())); }]);
 		}
-		actions([m.editing ? "Save Work options" : m.mode === "none" ? "Continue to goal" : "Continue to start", () => {
+		// Keep the contextual explanation and actions visible even while the profile rows scroll.
+		body.fixed = new Sheet();
+		const description = profileExplanation(m.profile, focused, open === focused ? c.dropdownPreview : undefined);
+		body.fixed.add([` ${p.fg("dim", fitTo(description, Math.max(0, tw - 1)))}`]);
+		actionRow(body.fixed, [m.editing ? "Save Work options" : m.mode === "none" ? "Continue to goal" : "Continue to start", () => {
 			validate(); if (m.editing) return commit();
 			if (m.mode === "none") return setupStep(s, m, "goal");
 			continueStart();
@@ -130,7 +135,8 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 	if (m.focusAction) { m.focusAction = false; s.modalSel = Math.max(0, m.controls.findIndex((control) => /^(Continue|Start work|Save Work options|Keep memory off)/.test(control.label))); return setupCard(c, width, nav); }
 	const title = m.editing ? "Work options" : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : m.step === "memory" ? "Learning memory" : "Start"}`}`;
 	const sheet = modalBox(p, body, width, { title: ` ${p.bold(p.fg("pageHeading", title))} `, right: dialogHint(c) });
-	m.rects = sheet.rects; s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1)); return sheet;
+	m.rects = [...sheet.rects, ...(sheet.fixed?.rects ?? []).map((rect) => ({ ...rect, y: rect.y + sheet.lines.length }))];
+	s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1)); return sheet;
 }
 export function chooseSetup(s: State, i: number) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.modalSel = i;

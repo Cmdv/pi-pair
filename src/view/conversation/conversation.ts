@@ -67,7 +67,7 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 			` ${c.p.fg("accent", truncateToWidth(pointer, Math.max(1, w - 4), "…"))}`,
 			"", heading("Checks"), ...prose(report.checks || "No checks were reported."),
 			...(report.nextSteps?.length ? ["", heading("Follow-up"), ...report.nextSteps.flatMap((text) => wrap(safeText(text), w - 4).map((line) => ` ${line}`))] : []),
-			...(subject ? ["", heading("Commit message"), ` ${truncateToWidth(safeText(subject), Math.max(1, w - 4), "…")}`] : [])], w);
+			...(subject ? ["", heading("Commit message"), ...wrap(safeText(subject), Math.max(1, w - 4)).map((line) => ` ${line}`)] : [])], w);
 	}
 	const delivery = item.delivery === "pending" ? ` · ${c.p.fg("muted", "Pending delivery")}` : item.delivery === "failed" ? ` · ${c.p.fg("warning", "Not delivered")}` : "";
 	return messageBlock(c, item, [` ${c.p.bold(item.question ? "? Question" : item.who)} ${time}${delivery}`, "",

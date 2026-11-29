@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canReadNext, currentStep, journeyFor, planPath, readNext, reasoningFor, teachStep } from "../src/core/learning/lesson.ts";
+import { canReadNext, currentStep, decodeLearningPath, journeyFor, planPath, readNext, reasoningFor, teachStep } from "../src/core/learning/lesson.ts";
 import { defaultSettings } from "../src/core/work/profile.ts";
 import { checkWork, emptyWork, type Work } from "../src/core/work/work.ts";
+import { lessonModelFixture } from "./lesson-model-fixtures.ts";
 
 function setup(depth: "lesson" | "deep" = "lesson", task?: string): Work {
 	return { ...emptyWork({ ...defaultSettings(), driver: "user", learning: depth === "deep" ? "lesson" : "explain" }), lesson: { goal: "Reason about bindings", depth },
@@ -81,6 +82,17 @@ test("strict work validation rejects fabricated path progress, future teaching a
 	}
 	assert.throws(() => checkWork({ ...work, lesson: { ...work.lesson, paths: { "2": path } } }), /evidence must belong/);
 	assert.throws(() => planPath(setup(), undefined, 0, "Reason", ["reason"], [{ ...draft(), content: "Bypass teaching" } as ReturnType<typeof draft>]), /concrete step/);
+});
+
+test("legacy path decoding leaves teaching, position and the unversioned saved shape untouched", () => {
+	const work = readNext(taught(planned()), undefined, 2), path = journeyFor(work)!;
+	const before = JSON.stringify(work), { links } = lessonModelFixture();
+	for (let i = 0; i < 3; i++) {
+		assert.equal(decodeLearningPath(path, links), path);
+		assert.deepEqual(decodeLearningPath(JSON.parse(JSON.stringify(path)), links), path);
+	}
+	assert.equal("version" in path, false); assert.equal(JSON.stringify(work), before);
+	assert.equal(checkWork(work), work);
 });
 
 test("reading end is a bounded navigation state, not mastery, a task completion or a new unbounded path", () => {

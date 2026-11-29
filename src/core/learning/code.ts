@@ -4,7 +4,7 @@ import { appendHistory } from "../work/history.ts";
 import { sha256 } from "../files/hash.ts";
 import { checkJourney, currentStep, expectRevision, save, taught, withMember, type Journey } from "./lesson.ts";
 import { codeChunk, relevantFiles, updateCard, type Card } from "../work/cards.ts";
-import { isProjectPath } from "../../../protocol/paths.ts";
+import { validSourceSnapshot } from "./source-check.ts";
 import type { Snapshot } from "./precheck.ts";
 import type { Work } from "../work/work.ts";
 
@@ -56,7 +56,7 @@ export function checkCodeEvidence(work: Work) {
 		const task = taskKey === "0" ? undefined : taskKey;
 		if (work.cards[step.code.card] && work.cards[step.code.card].task !== task) throw new Error("Code guidance belongs to another task.");
 		for (const attempt of step.code.attempts) {
-			if (Object.entries(attempt.snapshot).some(([path, source]) => !isProjectPath(path) || (source.text === null ? source.digest !== null : sha256(Buffer.from(source.text)) !== source.digest))) throw new Error("Invalid saved code evidence.");
+			if (!validSourceSnapshot(attempt.snapshot)) throw new Error("Invalid saved code evidence.");
 			if (!work.cards[step.code.card]) continue; // Dismiss removes its thread. Historical assessments never restore it or unlock Next.
 			const entries = (work.history ?? []).filter((entry) => entry.check === attempt.id);
 			if (entries.some((entry) => entry.task !== task || entry.step !== step.id || entry.workCard !== step.code!.card) || !entries.some((entry) => entry.id === `${attempt.id}:checking`)

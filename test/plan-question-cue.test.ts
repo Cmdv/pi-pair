@@ -25,6 +25,36 @@ test("? focuses the default Plan task's questions, which stay open after Submit 
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.errors, []);
 });
 
+test("inline Other answer releases Emacs navigation while typing and restores it on cancel or save", async (t) => {
+	const h = await harness(t, { place: "plan", editor: true, approved: [] });
+	const navigation = (value: boolean) => until(() => h.state.focus.at(-1) === value, `navigation ${value}`);
+	await navigation(true);
+	h.click("Other…"); await navigation(false);
+	h.key("words with spaces"); h.key(KEY.esc); await navigation(true);
+	h.click("Other…"); await navigation(false);
+	h.key("answer with spaces"); h.key(KEY.enter);
+	await navigation(true);
+	await until(() => h.plan().tasks[0].questions[0].answer === "answer with spaces", "saved Other answer");
+	assert.deepEqual(h.errors, []);
+});
+
+test("a custom Plan answer survives switching options and leaving the task until submitted", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	h.click("1  First"); h.click("Other…"); h.key("My custom answer"); h.key(KEY.enter);
+	await until(() => h.plan().tasks[0].questions[0].answer === "My custom answer", "custom saved"); await h.turn();
+	h.click("○ saved"); await until(() => h.plan().tasks[0].questions[0].answer === "saved", "option saved"); await h.turn();
+	h.click("2  Second"); h.click("Other…"); h.key("A different task draft"); h.key(KEY.enter);
+	await until(() => h.plan().tasks[1].questions[0].answer === "A different task draft", "other task custom saved"); await h.turn();
+	h.click("○ saved"); await until(() => h.plan().tasks[1].questions[0].answer === "saved", "other task option saved"); await h.turn();
+	h.click("1  First"); h.click("Other…");
+	assert.match(h.text(), /My custom answer/, "the earlier custom text is restored in the editor");
+	assert.doesNotMatch(h.text(), /A different task draft/, "identical question ids in other tasks have separate drafts");
+	h.key(KEY.esc); assert.equal(h.plan().tasks[0].questions[0].answer, "saved", "opening and cancelling does not change the chosen answer");
+	h.click("Other…"); h.key(KEY.enter);
+	await until(() => h.plan().tasks[0].questions[0].answer === "My custom answer", "restored custom saved");
+	assert.deepEqual(h.errors, []);
+});
+
 test("saved questions follow the scrolling task text and answer in place without folding panels", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	await savePlan(h, (plan) => writeTask(plan, "1", {
@@ -48,6 +78,80 @@ test("saved questions follow the scrolling task text and answer in place without
 	h.key(KEY.right); h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[2].answer === "Here", "second saved answer"); await h.turn();
 	assert.match(h.text(), /Submit answers/); assert.match(h.text(), /● 2 answers not submitted yet/);
 	assert.match(h.text(), /┆\]/); assert.doesNotMatch(h.text(), /Plan chat/, "the folded chat stays folded");
+	assert.deepEqual(h.errors, []);
+});
+
+test("saving the final inline answer keeps focus on Submit answers until it is ready", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	await savePlan(h, (plan) => writeTask(plan, "1", { questions: [{ q: "One?", options: ["One A", "One B"] }, { q: "Last?", options: ["Last A", "Last B"] }] }));
+	h.click("1  First"); h.key("?"); h.click("One A");
+	await until(() => h.plan().tasks[0].questions[1].answer === "One A", "first answer"); await h.turn();
+	assert.match(h.text(), /Last\?/);
+	h.click("Other…"); h.key("Final answer"); h.key(KEY.enter);
+	assert.match(h.text(), /Saving this answer to the Plan/, "a redraw occurs while the save is still pending");
+	h.key(KEY.enter); assert.equal(h.state.contracts.length, 0, "Submit stays unavailable during the save");
+	await until(() => h.plan().tasks[0].questions[2].answer === "Final answer", "last answer"); await h.turn();
+	assert.match(h.text(), /▏Submit answers/, "focus is on Submit after the final save");
+	h.state.script = [[]]; h.key(KEY.enter);
+	await until(() => h.state.contracts.length === 1 && !h.session.isStreaming, "answers submitted");
+	assert.match(h.state.contracts[0], /Final answer/);
+	assert.deepEqual(h.errors, []);
+});
+
+test("the first unsent answer keeps Submit focused across its save", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	await savePlan(h, (plan) => writeTask(plan, "1", { questions: [{ q: "Last?", options: ["Last A", "Last B"] }] }));
+	h.click("1  First"); h.key("?"); h.click("Last A");
+	assert.match(h.text(), /Saving this answer to the Plan/);
+	assert.match(h.text(), /Submit answers/, "the pending first answer retains its destination");
+	await until(() => h.plan().tasks[0].questions[1].answer === "Last A", "last answer"); await h.turn();
+	assert.match(h.text(), /▏Submit answers/);
+	assert.deepEqual(h.errors, []);
+});
+
+for (const status of ["answered", "unanswered"] as const) test(`Down from the last ${status} Plan question stays in the centre panel`, async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	await savePlan(h, (plan) => {
+		const next = status === "unanswered" ? writeTask(plan, "1", { questions: [{ q: "A new question?", options: ["Yes", "No"] }] }) : plan;
+		return { ...next, tasks: [...next.tasks, ...Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(next.tasks[1]), id: String(i + 3), name: `Extra task ${i + 3}` }))] };
+	});
+	h.click("1  First"); h.key("?"); assert.match(h.text(), heading(true, status === "answered" ? "1 of 1" : "1 of 2"));
+	h.key(KEY.down);
+	assert.match(h.text(), /▏View brief/, "Down moves to the next centre control, not a task in the list");
+	h.key(KEY.up); assert.match(h.text(), heading(true, status === "answered" ? "1 of 1" : "1 of 2"), "Up returns to Questions");
+	assert.deepEqual(h.errors, []);
+});
+
+test("Down from the last choice leaves Questions for the centre, not the task rail", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	await savePlan(h, (plan) => ({ ...plan, tasks: [...plan.tasks, ...Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(plan.tasks[1]), id: String(i + 3), name: `Extra task ${i + 3}` }))] }));
+	h.click("1  First"); h.key("?"); h.key(KEY.right); h.key(KEY.down);
+	assert.match(h.text(), /▏○ Other…/);
+	h.key(KEY.down); assert.match(h.text(), /▏View brief/);
+	assert.deepEqual(h.errors, []);
+});
+
+test("Down goes through an available Submit before leaving the last question, without entering the task rail", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	await savePlan(h, (plan) => ({ ...plan, tasks: [...plan.tasks, ...Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(plan.tasks[1]), id: String(i + 3), name: `Extra task ${i + 3}` }))] }));
+	h.click("1  First"); h.click("Other…"); h.key("A changed answer"); h.key(KEY.enter);
+	await until(() => h.plan().tasks[0].questions[0].answer === "A changed answer", "answer saved"); await h.turn();
+	assert.match(h.text(), /▏Submit answers/);
+	h.key("?"); h.key(KEY.down); assert.match(h.text(), /▏Submit answers/, "Down reaches Submit first");
+	h.key(KEY.down); assert.match(h.text(), /▏View brief/, "Down from Submit goes to the next centre control");
+	h.key(KEY.up); assert.match(h.text(), /▏Submit answers/, "Up returns to Submit");
+	assert.deepEqual(h.errors, []);
+});
+
+test("leaving a scrolled question uses centre controls at compact sizes", async (t) => {
+	const h = await harness(t, { place: "plan", approved: [] });
+	await savePlan(h, (plan) => {
+		const next = writeTask(plan, "1", { questions: [{ q: "A long question?", options: ["Answer one", "Answer two"], context: "Background words ".repeat(40) }] });
+		return { ...next, tasks: [...next.tasks, ...Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(next.tasks[1]), id: String(i + 3), name: `Extra task ${i + 3}` }))] };
+	});
+	h.click("1  First"); h.resize(24); h.text(100); h.key("?"); h.text(100);
+	h.key(KEY.down); assert.match(h.text(100), /▏View brief/, "the target stays in the centre after scrolling");
+	h.key(KEY.up); assert.match(h.text(100), /▏○ Other…/, "Up returns to the last question choice");
 	assert.deepEqual(h.errors, []);
 });
 

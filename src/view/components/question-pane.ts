@@ -12,7 +12,7 @@ const saving = (m: Ask, i: number) => !!m.saved && !!m.answers[i] && m.recorded?
 const choices = (m: Ask) => m.reviewOnly ? [] : [...m.questions[m.tab].options, ...(m.questions[m.tab].closed ? [] : ["Other…"])];
 /** Every question answered and saved, something new to send, and (for saved Plan questions) Pi idle: rechecked when pressed. */
 export const submitReady = (m: Ask) => !m.reviewOnly && !m.blocked?.() && m.answers.every((answer, i) => answer && !saving(m, i)) && (!m.saved || !!m.unsent?.().length);
-const foot = (m: Ask) => m.inline ? m.reviewOnly || !m.unsent?.().length && m.answers.every(Boolean) ? [] : ["Submit answers"] : m.reviewOnly ? ["Close"] : ["Submit answers", "Cancel"];
+const foot = (m: Ask) => m.inline ? m.reviewOnly || !m.unsent?.().length && m.answers.every(Boolean) && !m.answers.some((_, i) => saving(m, i)) ? [] : ["Submit answers"] : m.reviewOnly ? ["Close"] : ["Submit answers", "Cancel"];
 export const footerAt = (m: Ask) => m.questions.length + choices(m).length;
 /** The index title column: a word or two, at most 16 columns. */
 const TITLE_W = 16;
@@ -24,10 +24,13 @@ export function openQuestionsPane(s: State, m: Ask, review = false) {
 	s.modalSel = review && submitReady(m) ? footerAt(m) : m.tab;
 }
 const focus = (s: State, m: Ask, i: number) => { if (i < m.questions.length) m.tab = i; s.modalSel = i; s.reveal = true; };
+/** Keep drafts isolated if a question is replaced or its choices change. */
+const draftKey = (m: Ask, index: number) => { const q = m.questions[index]; return JSON.stringify([q.id ?? index, q.question, q.options]); };
 function save(s: State, m: Ask, text: string, typed: boolean) {
 	const index = m.tab;
 	if (m.reviewOnly || saving(m, index) || !text.trim()) return;
 	const old = m.answers[index], value = { answer: text, typed };
+	if (typed || old?.typed) (m.otherDrafts ??= {})[draftKey(m, index)] = typed ? text : old!.answer;
 	m.answers[index] = value; m.input = undefined;
 	if (m.saved && old?.answer !== text) m.save?.(index, value);
 	const n = m.questions.length;
@@ -52,7 +55,12 @@ export function chooseQuestion(s: State, nav: Nav, m: Ask, i: number) {
 	}
 	if (m.reviewOnly || saving(m, m.tab)) return;
 	if (index < q.options.length) return save(s, m, q.options[index], false);
-	if (!q.closed) { m.input = nav.newInput(); const prev = m.answers[m.tab]; if (prev?.typed) m.input.setText(prev.answer); focus(s, m, i); }
+	if (!q.closed) {
+		m.input = nav.newInput();
+		const prev = m.answers[m.tab], draft = prev?.typed ? prev.answer : m.otherDrafts?.[draftKey(m, m.tab)];
+		if (draft !== undefined) m.input.setText(draft);
+		focus(s, m, i);
+	}
 }
 export function questionKey(s: State, nav: Nav, m: Ask, key: string) {
 	if (m.input) {
@@ -151,6 +159,9 @@ function submitRow(c: Ctx, m: Ask, width: number, focused: boolean): Sheet {
 	const note = [unsent ? `${p.bold(p.fg("warning", "●"))} ${p.fg("muted", `${plural(unsent, "answer")} not submitted yet`)}` : left ? p.fg("dim", `${left} still to answer`) : "", why ? p.italic(p.fg("dim", why)) : ""].filter(Boolean).join(p.fg("dim", " · "));
 	const line = row.lines[0] ?? " ", fits = W(line) + 2 + W(note) <= width;
 	sheet.add([note && fits ? `${line}  ${note}` : line, ...(note && !fits ? wrap(note, Math.max(1, width - 2)).map((text) => ` ${text}`) : [])]);
-	if (ready) { const at = row.places[0]; sheet.place(`opt:${footerAt(m)}`, at.y, at.x, at.w, at.h); sheet.rects.at(-1)!.row = "actions"; }
+	// Keep the selected destination through the async save; otherwise the frame's missing-selection fallback moves focus away.
+	// It remains disabled until submitReady, and chooseQuestion rechecks readiness before submitting.
+	const settling = focused && s.modalSel === footerAt(m) && m.answers.every(Boolean) && m.answers.some((_, i) => saving(m, i));
+	if (ready || settling) { const at = row.places[0]; sheet.place(`opt:${footerAt(m)}`, at.y, at.x, at.w, at.h); sheet.rects.at(-1)!.row = "actions"; }
 	return sheet;
 }

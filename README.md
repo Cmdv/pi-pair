@@ -107,6 +107,10 @@ no separate Plan or Work list pages, and no Learn tab. The tabs are **Home**,
 Opening an item, browsing another project, viewing a brief or changing Options
 starts no model request and leaves Pi's conversation and prompt draft alone.
 
+To browse concrete examples in a **pi-pair source checkout**, run `npm run gallery:install`,
+then filter Home by an example’s code, such as `2A`. The [variation gallery](docs/variation-gallery.md) lists the
+Plan-linked and standalone Works, learning modes, card types and review states.
+
 **Pi chat** is Pi's actual conversation viewport, including its scrolling,
 selection and search. Pair's long request details and workflow tool traffic are
 hidden by default. **Show details** (`s`) reveals them; **Stop showing details**

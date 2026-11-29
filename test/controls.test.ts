@@ -88,7 +88,7 @@ for (const appearance of ["dark", "light"] as const) {
 		assert.deepEqual(multi.lines.map((line) => plain(line).trim()), ["│ ● Plans          │", "│ ○ Finished       │"].map((line) => line.trim()));
 	});
 
-	test(`text fields: one-line brackets and boxes on the control fill, amber in focus, dim italic tips even in focus (${appearance})`, () => {
+	test(`text fields: one-line brackets and multiline rules on the control fill, amber in focus, dim italic tips even in focus (${appearance})`, () => {
 		const { palette, fg, bg, dim } = look(appearance), input = textEditor(tui, theme);
 		const [empty] = inputField(theme, input, 24, false, "Search…"), [focused] = inputField(theme, input, 24, true, "Search…");
 		assert.equal(plain(empty), `[ Search…${" ".repeat(13)} ]`); assert.equal(visibleWidth(empty), 24); assert.equal(plain(focused), plain(empty));
@@ -101,7 +101,7 @@ for (const appearance of ["dark", "light"] as const) {
 		const goal = textEditor(tui, theme), tip = "What should be true when this Work is done?";
 		const box = inputField(theme, goal, 30, false, tip, { box: true, minRows: 4, maxRows: 4 }), hot = inputField(theme, goal, 30, true, tip, { box: true, minRows: 4, maxRows: 4 });
 		assert.equal(box.length, 6); assert.ok(box.every((line) => visibleWidth(line) === 30));
-		assert.deepEqual(box.map(plain), ["╭────────────────────────────╮", "│ What should be true when   │", "│ this Work is done?         │", "│                            │", "│                            │", "╰────────────────────────────╯"]);
+		assert.deepEqual(box.map(plain), ["──────────────────────────────", "  What should be true when    ", "  this Work is done?          ", "                              ", "                              ", "──────────────────────────────"]);
 		assert.ok(box.every((line) => line.includes(bg(palette.control.bg))) && box[0].includes(fg(palette.control.border)) && !box[0].includes(fg(palette.control.focus)));
 		assert.deepEqual(hot.map(plain), box.map(plain), "the tip stays in focus"); assert.ok(hot[0].includes(fg(palette.control.focus)) && hot[1].includes(CURSOR_MARKER));
 		for (const line of [box[1], hot[1]]) assert.ok(line.includes(dim));
@@ -128,14 +128,30 @@ test("text fields leave typing, the cursor and multi-line keys to Pi's editor", 
 	fieldKey(input, "last");
 	assert.equal(input.getText(), "key\n\n\nlast", "Shift+Enter, Alt+Enter and Ctrl+J each insert a line");
 	const shown = () => inputField(theme, input, 30, true, "", { box: true, maxRows: 3 }).map(plain);
-	assert.deepEqual(shown(), ["╭↑───────────────────────────╮", "│                            │", "│                            │", "│ last                       │", "╰────────────────────────────╯"], "the box follows the cursor and marks hidden rows");
+	assert.deepEqual(shown(), ["↑─────────────────────────────", "                              ", "                              ", "  last                        ", "──────────────────────────────"], "the field follows the cursor and marks hidden rows");
 	assert.equal(fieldKey(input, "\x1b[D"), undefined); assert.equal(input.getCursor().col, 3, "Left moves the editor's cursor");
 	for (let i = 0; i < 3; i++) assert.equal(fieldKey(input, "\x1b[A"), undefined);
-	assert.deepEqual(shown()[1].trim(), "│ key                        │".trim(), "moving up scrolls the box with the cursor");
+	assert.equal(shown()[1].trim(), "key", "moving up scrolls the field with the cursor");
 	let leave: string | undefined; for (let i = 0; i < 2 && !leave; i++) leave = fieldKey(input, "\x1b[A");
 	assert.equal(leave, "up", "only an arrow at the field's edge leaves it");
 	const one = textEditor(tui, theme); fieldKey(one, "short");
 	assert.equal(plain(inputField(theme, one, 20, true)[0]), "[ short            ]");
+});
+
+test("multiline input preserves spaces and wraps long words without losing the cursor", () => {
+	initTheme("dark");
+	const input = textEditor(tui, theme), render = () => inputField(theme, input, 20, true, "", { box: true, maxRows: 5 });
+	for (const key of ["h", "e", "l", "l", "o", " "]) { fieldKey(input, key); render(); }
+	let lines = render(), row = lines.find((line) => line.includes(CURSOR_MARKER))!;
+	assert.equal(input.getText(), "hello ");
+	assert.equal(visibleWidth(row.slice(0, row.indexOf(CURSOR_MARKER))), 8, "cursor follows the space, after two cells of padding");
+	fieldKey(input, " "); render(); fieldKey(input, "x"); render();
+	assert.equal(input.getText(), "hello  x", "consecutive spaces are preserved");
+	input.setText("x".repeat(50)); lines = render();
+	assert.equal(input.getText(), "x".repeat(50));
+	assert.ok(lines.every((line) => visibleWidth(line) === 20), "long words stay within the field");
+	assert.equal(lines.map(plain).join("").replace(/[^x]/g, "").length, 50, "all characters remain visible when the text fits");
+	assert.equal(lines.filter((line) => line.includes(CURSOR_MARKER)).length, 1, "cursor remains visible once after wrapping");
 });
 
 test("every Work and task state keeps the rulebook's glyph, word and colour, with Ready for review in amber", () => {

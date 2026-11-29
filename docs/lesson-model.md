@@ -1,0 +1,29 @@
+# Lesson model (version 2)
+
+`src/core/learning/lesson-model.ts`, re-exported by `lesson.ts`, defines the new domain shape. This is additive: saved Works, storage schemas, legacy `Journey` callers and pages are unchanged. `decodeLearningPath` validates either an unversioned legacy journey or a version-2 path without converting, saving or advancing it. Saved-Work upgrading belongs to the separate migration task.
+
+## Shape
+
+A `LessonPath` has `version: 2`, stable `id`, `workId`, `contextId`, `revision`, originating `approach`, planning `basis`/evidence and ordered `lessons`. The context is the owning task or standalone goal; a list index is never an owner or conversation identity.
+
+Each Lesson directly owns ordered Steps; there are no passage or card-membership arrays:
+
+- **Read**: `id`, `title`, `body` (markdown, including fenced examples).
+- **Code**: `id`, `title`, explanatory `body`, and required `at: {path, start_line, end_line}`. The range is project-relative, inclusive and ordered, with positive safe-integer lines. No copied source payload is stored. Only this kind yields `previewRange`.
+- **Try**: `id`, `title`, instructions in `body`, and `check`: its own stable id, guidance card reference, private `expect` key, optional starting file digests and ordered attempts. Each attempt keeps its id, guidance fingerprint, exact saved-source snapshot, lifecycle state, optional provisional/final result and canonical evidence ids.
+- **Question**: `id`, `title`, and `question`: its own stable id, text, optional context, ordered options with stable ids/private feedback, private correct-option id and at most one attempt. The attempt keeps its own id, chosen option, correctness and evidence ids.
+
+A Lesson is explicitly `untaught` with no Steps or `taught` with at least one Step. A taught reading-only Lesson is not an untaught placeholder. Multiple Questions and Tries can coexist without sharing keys, attempts or evidence. Identities are unique across the path, its Lessons, Steps, checks, options and attempts; guidance belongs to only one Try.
+
+## Separate state and safeguards
+
+- `position` indexes **Lessons**, and `position === lessons.length` is an ended path, not task completion. Inspectors never change it. Past Lessons must be taught with settled checks; future Lessons remain untaught. Transition/gating actions are a separate task.
+- Read receipts are separate `LessonReadReceipt` records naming Work, context, path, Lesson and Step. Validation of a receipt never creates an outcome, advances a path or completes a task.
+- A Question attempt is completed whether correct or incorrect. A Try's provisional result remains `checking`; only a settled `passed` attempt completes it. Failed and cancelled attempts remain distinct. Only settled pass/fail outcomes link canonical evidence.
+- `LessonPathLinks` supplies the owning Work/context's already-validated evidence and guidance catalog. It is not a replacement for validating that Work's history/authorship. The path validator rejects missing, cross-owner, reused or incorrectly scoped links and mismatched outcomes. Check evidence names the exact path, Lesson, Step, check and attempt.
+- Checked practice retains its originating approach, requires local saved user reasoning, and requires a check in each taught Lesson. A walkthrough may be reading-only without assessment evidence; adding graded checks still requires reasoning.
+- `expectLessonRevision` compares Work, context, path identity and revision, not just an index. Inspection and decoding are pure; they grant no editor, execution or assessment authority.
+- `viewLessonPath` makes a detached reader projection. Try answer keys, starting digests, snapshots and fingerprints never appear. Question keys/option feedback are hidden before submission; afterward only the chosen feedback is shown, with the correct option revealed for a wrong answer.
+- `source-check.ts` validates saved text against SHA-256 digests, including absent/deleted files (`text` and `digest` both `null`). Legacy code evidence and new Tries share this check. Current-file reads, editor dirty-state guards, watcher lifetimes and check settlement remain runtime responsibilities, not model inspection.
+
+Domain fixtures/tests are in `test/lesson-model-fixtures.ts` and `test/lesson-model.test.ts`; legacy decoding coverage remains in `test/lesson-path.test.ts`. The shape follows `ux-audit/lessons-page/PORT.md` without implementing its pages or saved-Work upgrade.

@@ -75,7 +75,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	if (dropdown) s.reveal = true; // Keep its field visible when a narrow resize wraps the filter row.
 	// Home supplies its own one-cell inset for labels and row cursors.
 	const gutter = s.place === "home" ? 0 : 1;
-	const p = painter(t, !s.modal || !!dropdown, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 2 + gutter)), h: Math.max(1, pageH) }, rects: Rect[] = [];
+	// A page-owned dropdown keeps the page active; a dropdown inside a modal must not undim the page behind that modal.
+	const p = painter(t, !s.modal || !!dropdown && !dropdown.returnSetup && !dropdown.returnOptions, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 2 + gutter)), h: Math.max(1, pageH) }, rects: Rect[] = [];
 	let returnRect: Rect | undefined;
 	if (h < 12 || w < 38) { actual.rects = []; actual.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
 	if (listy(pc)) s.chatFocus = undefined;
@@ -328,7 +329,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		// A dropdown floats over its owning form, retaining that form's draft and cursor.
 		if (dropdown?.returnOptions || dropdown?.returnSetup) {
 			const setup = dropdown.returnSetup, form = setup?.draft ?? dropdown.returnOptions!, width = Math.max(20, Math.min(setup ? 76 : 110, w - 6));
-			const parent = { ...pc, openDropdown: dropdown.anchor, p: painter(t, true, "options"), s: { ...s, modal: form, modalSel: setup?.selected ?? s.modalSel } };
+			const parent = { ...pc, openDropdown: dropdown.anchor, dropdownPreview: s.modalSel, p: painter(t, true, "options"), s: { ...s, modal: form, modalSel: setup?.selected ?? s.modalSel } };
 			const card = modalCard(parent, width, bodyH, nav), state = { top: setup?.top ?? dropdown.returnOptions!.top, end: 0, rows: 0 };
 			const shown = modalViewport(parent.p, card, width, bodyH, state, { target: `opt:${parent.s.modalSel}`, reveal: true });
 			const x = Math.floor((w - width) / 2), y = headerH + Math.floor((bodyH - shown.lines.length) / 2);

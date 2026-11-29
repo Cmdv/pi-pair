@@ -183,7 +183,7 @@ test("live read metadata is sanitized and kept out of transcript text and copy r
 	run.open = false; assert.doesNotMatch(plain(render().lines), /Reading|⠋/);
 });
 
-test("handbacks order the assessment, review, Changed files pointer, honest checks and single-line commit", () => {
+test("handbacks order the assessment, review, Changed files pointer, honest checks and commit subject", () => {
 	for (const status of ["implemented", "blocked"] as const) {
 		const { c, render } = fixture();
 		c.shell.conversation.items.push(make("report", work, "flattened fallback", { report: { status, summary: "**Requested change**\n\n- First change\n- Second change", checks: "`npm test` passed. Build failed: fixture error. Manual checks not run: no display.", changes: [
@@ -212,7 +212,7 @@ test("handbacks order the assessment, review, Changed files pointer, honest chec
 				assert.doesNotMatch(copied, /Keep explicit user acceptance available\./);
 				assert.equal(c.shell.conversation.items.find((item) => item.id === "report")!.report!.commitMessage, "fix: preserve handback\n\nKeep explicit user acceptance available.", "the full suggested commit stays saved");
 				const commit = rows.findIndex((line) => line.trim() === "Commit message");
-				assert.equal(rows.slice(commit + 1).filter((line) => line.trim()).length, 1, "the commit subject occupies one final line");
+				assert.equal(rows.slice(commit + 1).filter((line) => line.trim()).join(" ").replace(/\s+/g, " ").trim(), "fix: preserve handback", "the entire subject is visible, wrapping when necessary");
 			} else assert.doesNotMatch(text, /Commit message/);
 			assert.match(text, /Requested\s+change/); assert.match(text, /Checks\s*\n/); assert.match(text, /npm test/);
 			assert.match(content.replace(/\s+/g, " "), /Build failed: fixture error\. Manual checks not run: no display\./);
@@ -221,6 +221,25 @@ test("handbacks order the assessment, review, Changed files pointer, honest chec
 			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 		}
 	}
+});
+
+test("long handback commit subjects wrap without truncation in displayed and copied rows", () => {
+	const { c, render } = fixture(), subject = `fix: preserve the complete handback for 東京 and ${"longidentifier".repeat(8)} end`;
+	const commitMessage = `${subject}\n\nThe stored body remains unchanged.`;
+	c.shell.conversation.items.push(make("long-report", work, "fallback", { report: { status: "implemented", summary: "Done.", checks: "Passed.", changes: [], commitMessage } }));
+	for (const width of [12, 20, 35, 60, 127]) {
+		const sheet = render(width), rect = sheet.rects.find((item) => item.id === "talk:long-report")!;
+		const rows = sheet.lines.slice(rect.y, rect.y + rect.h).map((line) => stripTerminalSequences(line).slice(CHAT_TEXT_INSET).trim());
+		const heading = rows.findIndex((row) => row.startsWith("Commit")); assert.ok(heading >= 0);
+		const commitRows = rows.slice(heading + 1).filter(Boolean);
+		assert.ok(commitRows.length > 1, `the long subject wraps at width ${width}`);
+		assert.equal(commitRows.join("").replace(/\s/g, ""), subject.replace(/\s/g, ""), `every subject character survives at width ${width}`);
+		assert.doesNotMatch(commitRows.join(""), /…/);
+		const copied = commitRows.map((_, i) => (sheet.copy.get(rect.y + heading + 1 + i) ?? "").trim()).join("").replace(/\s/g, "");
+		assert.equal(copied, subject.replace(/\s/g, ""), "copy rows contain the whole subject too");
+		assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
+	}
+	assert.equal(c.shell.conversation.items.find((item) => item.id === "long-report")!.report!.commitMessage, commitMessage);
 });
 
 test("a request's cards show once in its conversation, as one box that opens them", () => {

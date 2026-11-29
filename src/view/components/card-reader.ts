@@ -30,6 +30,9 @@ export function numberedReader<T extends Title>(c: Ctx, sheet: Sheet, cards: T[]
 			sheet.rects.at(-1)!.current = here;
 		}
 	}
+	// The divider runs on to the footer when the reader is shorter than its lane, so the panes don't end mid-page.
+	const end = sheet.lines.length, divider = `${" ".repeat(list)} ${p.fg("borderMuted", "│")}`;
+	sheet.fit = (rows) => { if (sheet.lines.length === end) while (sheet.lines.length < rows) sheet.add([divider]); };
 	sheet.cardDetail = { id: card.id, first: offset, rows: body.lines.length };
 	sheet.copyColumns = [{ x: 0, w: list }, { x: list + 3, w: detail }];
 	sheet.take(body, list + 3, offset, detail);
