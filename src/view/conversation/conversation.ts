@@ -104,7 +104,7 @@ export const EMPTY = "talk:empty";
 /** A contextual note and the one handback whose saved follow-up suggestions still apply. Display only. */
 export type ChatNotes = { note?: string; handback?: string; thread?: LearningThread };
 export function inLearningThread(item: Said, thread: LearningThread): boolean {
-	return !item.workCard && !item.check && sameThread({ stepId: item.step ?? item.scope?.stepId, lesson: item.lesson ?? item.scope?.lesson, card: item.card ?? item.scope?.card ?? item.scope?.workCard }, thread);
+	return !item.workCard && !item.check && sameThread({ workId: item.scope?.workId ?? item.home.subject, contextId: item.scope?.contextId ?? item.home.contextId, pathId: item.scope?.pathId ?? item.home.pathId, stepId: item.step ?? item.scope?.stepId, lesson: item.lesson ?? item.scope?.lesson, card: item.card ?? item.scope?.card ?? item.scope?.workCard }, thread);
 }
 /** KEYS merges homes into one time-ordered conversation (a task's Work and Learning history); storage stays per home. */
 /** CARD keeps a lesson card's conversation on that card: a card id shows only its thread, null hides every card's thread,

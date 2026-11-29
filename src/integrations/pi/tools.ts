@@ -15,6 +15,7 @@ import { appendSchema } from "../../core/plans/append.ts";
 import { sha256 } from "../../core/files/hash.ts";
 import { appendHistory, nextStepsSchema } from "../../core/work/history.ts";
 import { addCards, currentStep, expectRevision, findLesson, journeyFor, cardDraftSchema, lessonsOf, planPath, questionDraftSchema, questionStep, reviseCard, reviseLesson, shuffled, stepDraftSchema, stepOfCard, teachLesson, teachStep, type Journey } from "../../core/learning/lesson.ts";
+import { conversationStepSchema, editLessonConversation } from "../../core/learning/lesson-conversation.ts";
 import { beginCode, codeGuidance, guidanceVersion, linkCode, recordCode } from "../../core/learning/code.ts";
 import { dirtyFiles } from "../../core/files/changed.ts";
 import { memoryProposalSchema } from "../../core/memory/evidence.ts";
@@ -34,11 +35,11 @@ const text = (value: string, extra: Partial<Text> = {}): Text => ({ content: [{ 
 function saved_(action: string, journey: Journey, step?: Journey["steps"][number]): string {
 	const n = step ? journey.steps.indexOf(step) + 1 : journey.position + 1;
 	if (action === "plan") return `Saved the path:\n${journey.steps.map((item, i) => `${i + 1}. ${item.title} (${item.expectation})`).join("\n")}`;
-	if (action === "question") return `Saved step ${n}'s question. The user answers it in Pair.`;
-	if (action === "code") return `Linked step ${n}'s code card. The user writes and saves the code, then chooses Check my changes.`;
-	const named = (id: string) => ({ id, title: step?.cards?.find((card) => card.id === id)?.title ?? "(question or code card)" });
-	if (step?.lessons) return `Saved step ${n}'s lessons: ${JSON.stringify(step.lessons.map((lesson) => ({ id: lesson.id, title: lesson.title, cards: lesson.cards.map(named) })))}`;
-	return `Saved step ${n}'s cards: ${JSON.stringify((step?.cards ?? []).map(({ id, title }) => ({ id, title })))}`;
+	if (action === "question") return `Saved Lesson ${n}'s Question Step. The user answers it in Pair.`;
+	if (action === "code") return `Linked Lesson ${n}'s Try Step. The user writes and saves the code, then chooses Check my changes.`;
+	const named = (id: string) => ({ id, title: step?.cards?.find((card) => card.id === id)?.title ?? "(Question or Try Step)" });
+	if (step?.lessons) return `Saved Lesson ${n}'s preserved passage owners and teaching Steps: ${JSON.stringify(step.lessons.map((lesson) => ({ id: lesson.id, title: lesson.title, cards: lesson.cards.map(named) })))}`;
+	return `Saved Lesson ${n}'s teaching Steps: ${JSON.stringify((step?.cards ?? []).map(({ id, title }) => ({ id, title })))}`;
 }
 
 export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: import("../../permissions/index.ts").Permissions) {
@@ -144,8 +145,8 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 
 	// --- Work-local practice; never model submission or advancement ---
 	registerPairTool({
-		name: "pair_lesson", label: "Save learning step",
-		description: "In an active Work learning request under either driver: save a Guided walkthrough or Guided practice path, teach its current step, or prepare its single-attempt question. For Guided walkthrough, use read expectations and evidence: []; ground the basis in the requested topic and actual code, without knowledge probes, quizzes or required exercises. Guided practice and requested assessed exercises still require actual saved user reasoning and answer/code steps, not unchecked reading. Teaching never authorizes implementation or proves learner achievement from model artifacts. For plan give basis, evidence ids and steps; only future material changes. For teach on the current step give a lesson: a short title, an optional prose body (markdown) and 0–6 cards, each a short title and a complete markdown body, with at {path, start_line, end_line} when it is about specific code; a lesson may be prose alone. Each teach with a title or body adds a lesson to the step; cards alone join its latest lesson. A card is one idea; questions and code checks are their own cards, so never put a question in a Read card. In a lesson's or a card's conversation (the request names it), teach takes only cards, added at the end of that lesson, and only for a new code place or a new idea; revise improves a card in place with a new title and/or body, and in a lesson's own conversation revise without a card improves the lesson's title or prose. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, pin a guidance card with pair_card where the user writes, then link it with action code, card (its id) and expect: your answer key, a short checklist of what passing code does (never shown to the user). Action assess (passed and feedback to the user) is only for code Pair captured: Check my changes, or the user's message on the code card. For an unsuccessful check only, optional nextSteps may add specific repair guidance beyond the app's retry instructions; otherwise omit them. Check completion saves its outcome, never advancement. Only the user's explicit Next moves to another lesson once every Try and Question is done. A wrong answer keeps its feedback and does not insert a review or change lesson order. Never advance. Only when request context explicitly enables memory, action remember with observation may propose compact evidence for user review/edit/rejection. Supply a real saved evidence id, concept, conceptual context, summary, kind and outcome; never private project material or assumed independence. Action recall with query {concept, context} reads at most six dated historical hypotheses matching both labels exactly and grounded in the captured local topic, once per request. It never grants evidence, progress or authority, and always requires current application rechecks. Global saves still require review.",
+		name: "pair_lesson", label: "Save learning",
+		description: "Learning is Task → Lessons → Steps. Task chat stays on the Task, Lesson chat on that Lesson, and Step chat on that Step, even while the user browses or focuses the composer. With a native Lesson path, teach takes content: 1–6 direct Read {kind: read, title, body} or Code {kind: code, title, body, at: {path, start_line, end_line}} Steps, appended at the end of the captured owning Lesson without selecting them. Code must name a real source range; Read markdown is not source proof. revise takes step (a stable id) and title and/or body; in Step chat revise only that Step, and in Lesson chat a Read/Code Step of that Lesson. In Lesson chat revise with title only renames the Lesson. Checks stay as written. Do not use teach for a brief reply or repeat existing teaching: answer in chat, revise unclear material, and append only a new idea or code place. Never retarget a reply, replace checks, infer a pass or advance. The legacy saved-content interface remains: in an active Work learning request under either driver, save a Guided walkthrough or Guided practice path, teach its current step, or prepare its single-attempt question. For Guided walkthrough, use read expectations and evidence: []; ground the basis in the requested topic and actual code, without knowledge probes, quizzes or required exercises. Guided practice and requested assessed exercises still require actual saved user reasoning and answer/code steps, not unchecked reading. Teaching never authorizes implementation or proves learner achievement from model artifacts. For plan give basis, evidence ids and steps; only future material changes. For teach on the current step give a lesson: a short title, an optional prose body (markdown) and 0–6 cards, each a short title and a complete markdown body, with at {path, start_line, end_line} when it is about specific code; a lesson may be prose alone. Each teach with a title or body adds a lesson to the step; cards alone join its latest lesson. A card is one idea; questions and code checks are their own cards, so never put a question in a Read card. In a lesson's or a card's conversation (the request names it), teach takes only cards, added at the end of that lesson, and only for a new code place or a new idea; revise improves a card in place with a new title and/or body, and in a lesson's own conversation revise without a card improves the lesson's title or prose. For question give text, options with feedback, and the original correct option index; Pair assigns stable identities and shuffles once. Never reveal the key/feedback before submission, recommend an answer, submit for the user or advance. For a taught code step, pin a guidance card with pair_card where the user writes, then link it with action code, card (its id) and expect: your answer key, a short checklist of what passing code does (never shown to the user). Action assess (passed and feedback to the user) is only for code Pair captured: Check my changes, or the user's message on the code card. For an unsuccessful check only, optional nextSteps may add specific repair guidance beyond the app's retry instructions; otherwise omit them. Check completion saves its outcome, never advancement. Only the user's explicit Next moves to another lesson once every Try and Question is done. A wrong answer keeps its feedback and does not insert a review or change lesson order. Never advance. Only when request context explicitly enables memory, action remember with observation may propose compact evidence for user review/edit/rejection. Supply a real saved evidence id, concept, conceptual context, summary, kind and outcome; never private project material or assumed independence. Action recall with query {concept, context} reads at most six dated historical hypotheses matching both labels exactly and grounded in the captured local topic, once per request. It never grants evidence, progress or authority, and always requires current application rechecks. Global saves still require review.",
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("plan"), Type.Literal("teach"), Type.Literal("question"), Type.Literal("code"), Type.Literal("assess"), Type.Literal("remember"), Type.Literal("recall"), Type.Literal("revise")]),
 			query: Type.Optional(memoryQuerySchema),
@@ -153,8 +154,10 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			basis: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
 			evidence: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10, description: "plan: [] only for a reading-only Guided walkthrough; assessed paths require real saved user reasoning ids." })),
 			steps: Type.Optional(Type.Array(stepDraftSchema, { minItems: 1, maxItems: 20 })),
-			cards: Type.Optional(Type.Array(cardDraftSchema, { minItems: 1, maxItems: 6 })),
-			card: Type.Optional(Type.String({ minLength: 1, description: "revise: the lesson card to improve in place. code: the id of the guidance card you pinned with pair_card." })),
+			content: Type.Optional(Type.Array(conversationStepSchema, { minItems: 1, maxItems: 6 })),
+			step: Type.Optional(Type.String({ minLength: 1, description: "revise: stable Read/Code Step id in this conversation's Lesson." })),
+			cards: Type.Optional(Type.Array(cardDraftSchema, { minItems: 1, maxItems: 6, description: "Legacy saved-content teaching; native paths use content." })),
+			card: Type.Optional(Type.String({ minLength: 1, description: "Preserved legacy teaching Step id for revise; native revisions use step. For code, the pinned guidance card where the user writes." })),
 			title: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
 			body: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
 			question: Type.Optional(questionDraftSchema),
@@ -166,6 +169,25 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 		async execute(id, params, signal, _update, ctx): Promise<Text> {
 			const run = permissions.requireRun(ctx.cwd, id, "pair_lesson"), subject = run.scope.subject, token = run.lesson && { ...run.lesson };
 			if (!subject || !token || !shell.canTeach(ctx.cwd, run)) throw new Error("This request does not own an active Work learning step.");
+			if (token.native) {
+				const allowed = params.action === "teach" ? ["content", "cards"] : params.action === "revise" ? ["step", "card", "title", "body"] : [];
+				if (!allowed.length || Object.keys(params).some((key) => key !== "action" && params[key as keyof typeof params] !== undefined && !allowed.includes(key))
+					|| params.action === "teach" && (!params.content && !params.cards || !!params.content && !!params.cards)
+					|| params.action === "revise" && (!params.title && !params.body || params.step && params.card && params.step !== params.card)) throw new Error("In this conversation, teach appends Read/Code content; revise improves its own Read/Code Step or Lesson title. Checks and progress stay unchanged.");
+				signal?.throwIfAborted();
+				const work = shell.work(ctx.cwd, subject, run.scope.contextId), path = work.lessonPath, lesson = run.scope.lesson;
+				if (!path || !work.origin || !lesson || token.pathId !== path.id || token.lesson !== lesson || run.lesson?.revision !== token.revision) throw new Error("Open the owning Lesson or Step chat before adding or revising its teaching.");
+				const key = `${run.historyId}:${id}:lesson`;
+				if (work.history?.some((entry) => entry.id === key)) throw new Error("This lesson operation was already saved.");
+				const next = editLessonConversation(path, { workId: path.workId, contextId: path.contextId, pathId: path.id, revision: token.revision, lesson, ...(run.scope.stepId ? { step: run.scope.stepId } : {}) }, params.action === "teach"
+					? { content: params.content ?? params.cards!.map((draft) => draft.at ? { kind: "code", ...draft, at: draft.at } : { kind: "read", ...draft }) }
+					: { step: params.step ?? params.card, title: params.title, body: params.body }, { workId: work.origin.record.id, contextId: work.origin.contextId, evidence: work.origin.record.evidence, cards: work.origin.record.cards });
+				if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.canTeach(ctx.cwd, run)) throw new Error("This lesson request has ended or changed.");
+				const entry = { id: key, kind: "message" as const, who: "Model" as const, channel: "learn" as const, time: Date.now(), text: params.action === "teach" ? "Added teaching Steps." : "Revised teaching.", lesson, ...(run.scope.stepId ? { step: run.scope.stepId } : {}), ...(run.scope.task ? { task: run.scope.task } : {}) };
+				await shell.saveWork(ctx.cwd, { ...appendHistory(work, entry), lessonPath: next }, subject, run);
+				run.lesson = { ...token, revision: next.revision };
+				return text(`Saved in Lesson ${lesson}: ${JSON.stringify(next.lessons.find((part) => part.id === lesson)!.steps.map(({ id, title, kind }) => ({ id, title, kind })))}`);
+			}
 			// Code the user's message on the code card captured: the model may judge it once, which makes it a code check.
 			const captured = run.capture && "snapshot" in run.capture && run.scope.card === run.capture.card.id ? run.capture : undefined;
 			if (run.codeCheck && run.purpose === "feedback" && params.action !== "assess") throw new Error("Check my changes only assesses the saved code; it cannot prepare or advance a step.");
@@ -173,9 +195,9 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const fields: string[] = { plan: ["basis", "evidence", "steps"], teach: [], question: ["question"], code: ["card", "expect"], assess: ["passed", "feedback"], remember: ["observation"], recall: ["query"], revise: [] }[params.action], optional = params.action === "revise" ? ["card", "title", "body"] : params.action === "teach" ? ["cards", "title", "body"] : params.action === "assess" && params.passed === false ? ["nextSteps"] : [];
 			if (fields.some((key) => params[key as keyof typeof params] === undefined) || Object.keys(params).some((key) => key !== "action" && params[key as keyof typeof params] !== undefined && !fields.includes(key) && !optional.includes(key)) || params.action === "revise" && !params.title && !params.body || params.action === "teach" && !params.cards && !params.body) throw new Error("Supply only the required fields for the lesson action.");
 			// What the user was looking at when they wrote: a card (its conversation, and its lesson for added cards), a lesson, or a step.
-			const card = run.scope.card, lesson = run.scope.lesson, conversation = !!card || !!lesson;
+			const card = run.scope.card, lesson = run.scope.lesson, conversation = !!card || !!lesson || !!run.scope.stepId && !run.scope.write;
 			if (conversation && !["teach", "revise", "remember", "recall", "assess"].includes(params.action)) throw new Error(card ? "A card conversation improves that card or adds a follow-up card; it cannot plan or ask a question." : "A lesson conversation improves that lesson or adds cards to it; it cannot plan or ask a question.");
-			if (params.action === "teach" && conversation && (params.title || params.body || !params.cards || !lesson)) throw new Error("In this conversation, teach adds only cards, at the end of its lesson; revise improves the lesson's title or prose.");
+			if (params.action === "teach" && conversation && (params.title || params.body || !params.cards)) throw new Error("In this conversation, teach adds only cards, at the end of its lesson; revise improves the lesson's title or prose.");
 			if (params.action === "teach" && !conversation && run.scope.stepId && run.scope.stepId !== token.step) throw new Error("This conversation is about another step: answer in chat. New teaching goes to the current step only.");
 			if (params.action === "revise" && !params.card && (!lesson || card)) throw new Error("Name the card to improve. Only a lesson's own conversation improves the lesson's title or prose.");
 			signal?.throwIfAborted();
@@ -185,7 +207,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.canTeach(ctx.cwd, run)) throw new Error("This lesson request has ended or changed.");
 				signal?.throwIfAborted();
 				let work = shell.work(ctx.cwd, subject);
-				const journey = expectRevision(work, run.scope.task, token.revision), key = `${run.historyId}:${id}:lesson`;
+				const journey = expectRevision(work, run.scope.task, token.revision), destination = lesson ?? lessonsOf(journey?.steps.find((step) => step.id === run.scope.stepId)).at(-1)?.id, key = `${run.historyId}:${id}:lesson`;
 				if (currentStep(journey)?.id !== token.step || run.lesson?.revision !== token.revision) throw new Error("The current lesson step changed; nothing was saved.");
 				if (work.history?.some((entry) => entry.id === key)) throw new Error("This lesson operation was already saved.");
 				if (params.action === "assess" && !run.codeCheck && captured) {
@@ -217,7 +239,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				const change = { ...(params.title ? { title: params.title } : {}), ...(params.body ? { body: params.body } : {}) };
 				let next = params.action === "plan" ? planPath(work, run.scope.task, token.revision, params.basis!, params.evidence!, params.steps!)
 					// Teaching a step adds a lesson (or cards to its latest); a conversation's cards arrive at the end of its own lesson.
-					: params.action === "teach" ? conversation ? addCards(work, run.scope.task, token.revision, lesson!, params.cards!, card)
+					: params.action === "teach" ? conversation ? addCards(work, run.scope.task, token.revision, destination!, params.cards!, card)
 						: params.title || params.body ? teachLesson(work, run.scope.task, token.revision, token.step!, { ...change, ...(params.cards ? { cards: params.cards } : {}) })
 						: teachStep(work, run.scope.task, token.revision, token.step!, params.cards!)
 					: params.action === "revise" ? params.card ? reviseCard(work, run.scope.task, token.revision, params.card, change) : reviseLesson(work, run.scope.task, token.revision, lesson!, change)
@@ -415,12 +437,12 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_read",
 		label: "Read saved",
-		description: "Read what Pair keeps on file when the brief's latest messages are not enough: older messages of this conversation (or of another task's, by task), a whole lesson step with its cards, question, answer, code checks and the talk about them, or one card with its pinned code and earlier versions. Changes nothing.",
+		description: "Read what Pair keeps on file when the brief's latest messages are not enough: older messages of this captured Task/Lesson/Step conversation (or another task, by task). With a native path, what step and id reads that stable Step with its public feedback and exact thread; omit id for the captured Lesson. Preserved legacy Steps and Build cards remain readable, including their pinned code and earlier versions. Changes nothing and grants no authority.",
 		parameters: Type.Object({
 			what: Type.Union([Type.Literal("messages"), Type.Literal("step"), Type.Literal("card")]),
 			before: Type.Optional(Type.Integer({ minimum: 1, description: "messages: the message number to read back from; omit for the latest." })),
-			step: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "step: its number in the path; omit for the current step." })),
-			id: Type.Optional(Type.String({ minLength: 1, description: "card: a card id (lesson or pinned)." })),
+			step: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "Legacy step number, or native Lesson number when no stable Step id is supplied; omit for the captured subject." })),
+			id: Type.Optional(Type.String({ minLength: 1, description: "step: a native Step id; card: a preserved legacy or Build card id." })),
 			task: Type.Optional(Type.String({ pattern: "^[0-9]+$", description: "Another task of this Work's Plan or local outline; omit for this request's own." })),
 			mode: Type.Optional(Type.Union([Type.Literal("work"), Type.Literal("learn")], { description: "messages in a Work: its Work or Learning conversation; omit for this request's own." })),
 		}, { additionalProperties: false }),

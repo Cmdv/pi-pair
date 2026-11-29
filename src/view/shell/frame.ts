@@ -36,15 +36,16 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const display = route?.kind === "work" && subject?.kind === "work" && !ownsView(c) ? presentWork(c as Ctx) : c;
 	const task = c.s.place === "task" && subject?.planId ? loadPlan(c.ctx.cwd, subject.planId).tasks.find((task) => task.id === c.s.task)
 		: subject?.kind === "work" && (c.s.place === "work" && c.s.workTask || c.s.place === "learn") ? display.shell.selectedTask(c.ctx.cwd) : undefined;
-	const card = c.s.place === "learn" && !c.s.listFocus ? openCard(display) : c.s.place === "work" && c.s.workCards ? openWorkCard(display) : undefined;
+	const lessonChat = c.s.lesson?.chat ? c.s.lesson.chat === "lesson" : !!c.s.listFocus;
+	const card = c.s.place === "learn" && !lessonChat ? openCard(display) : c.s.place === "work" && c.s.workCards ? openWorkCard(display) : undefined;
 	// What is sent from a step, or a card in it, keeps their stable ids: the card's lesson is the only one a card added in reply joins.
 	const open = c.s.place === "learn" && subject?.kind === "work" ? lessonOf(display) : undefined;
 	const native = open?.work.lessonPath ? nativeLessonOf(display) : undefined;
-	const direct = native?.lesson ? readingOf(display) : undefined, selected = !c.s.listFocus ? direct?.selected : undefined;
-	const lesson = !c.s.listFocus && open?.passage && (open.thread.lesson || card && !open.card?.reference) ? open.passage.id : undefined;
+	const direct = native?.lesson ? readingOf(display) : undefined, selected = !lessonChat ? direct?.selected : undefined;
+	const lesson = !lessonChat && open?.passage && (open.thread.lesson || card && !open.card?.reference) ? open.passage.id : undefined;
 	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: display.shell.work(c.ctx.cwd).origin?.contextId ?? route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(c.s.place === "work" && subject?.learning && !c.s.workTask && !c.s.workCards ? { setup: true } : {}), ...(task ? { task: { id: task.id, name: task.name } } : {}),
-		...(native?.lesson ? { step: native.index + 1, lesson: native.lesson.id, ...(selected ? { stepId: selected.id } : {}), lessonLabel: selected ? `Step ${direct!.steps.indexOf(selected) + 1} · ${safeText(selected.title)}` : `Lesson ${native.index + 1} · ${safeText(native.lesson.title)}` } : {}),
-		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, lessonLabel: !c.s.listFocus && open.card ? `Step ${open.card.n} · ${safeText(open.card.title)}` : `Lesson ${open.stepIndex + 1} · ${safeText(open.step.title)}`, ...(lesson ? { lesson } : {}), ...(card && open.card?.reference ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
+		...(native?.lesson ? { pathId: native.path!.id, step: native.index + 1, lesson: native.lesson.id, ...(selected ? { stepId: selected.id } : {}), lessonLabel: selected ? `Step ${direct!.steps.indexOf(selected) + 1} · ${safeText(selected.title)}` : `Lesson ${native.index + 1} · ${safeText(native.lesson.title)}` } : {}),
+		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, lessonLabel: !lessonChat && open.card ? `Step ${open.card.n} · ${safeText(open.card.title)}` : `Lesson ${open.stepIndex + 1} · ${safeText(open.step.title)}`, ...(lesson ? { lesson } : {}), ...(card && open.card?.reference ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
 }
 /** The chosen item's identity is separate from the stable, nameless tabs. */
 function itemTitle(c: Ctx): { name: string; detail: string } {

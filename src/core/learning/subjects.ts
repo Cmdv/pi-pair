@@ -3,11 +3,12 @@ import type { WorkRecord } from "../storage/model.ts";
 import { cardIds } from "./lesson.ts";
 import { findLessonStep } from "./lesson-model.ts";
 
-export type LearningThread = { stepId?: string; lesson?: string; card?: string };
+export type LearningThread = { workId?: string; contextId?: string; pathId?: string; stepId?: string; lesson?: string; card?: string };
 export function sameThread(a: LearningThread, b: LearningThread): boolean {
+	// Old saved rows may lack owner metadata; their Work/context projection supplies that boundary.
+	if ((["workId", "contextId", "pathId"] as const).some((key) => a[key] && b[key] && a[key] !== b[key])) return false;
 	if (a.card || b.card) return !!a.card && a.card === b.card;
-	if (a.lesson || b.lesson) return !!a.lesson && a.lesson === b.lesson;
-	return a.stepId === b.stepId;
+	return a.lesson === b.lesson && a.stepId === b.stepId;
 }
 
 /** Old pinned cards can have only their creation event's coordinates. Never infer a step from time or task. */

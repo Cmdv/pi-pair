@@ -8,7 +8,7 @@ import { findLesson, stepOfCard } from "../../core/learning/lesson.ts";
 
 export function replyHome({ home, scope }: Pick<Run, "home" | "scope">): Home {
 	if (home.key === "talk") return home;
-	return { ...home, subject: scope.subject, contextId: scope.contextId, card: scope.card ?? scope.workCard, ...(scope.stepId ? { stepId: scope.stepId } : {}), ...(scope.lesson ? { lesson: scope.lesson } : {}) };
+	return { ...home, subject: scope.subject, contextId: scope.contextId, pathId: scope.pathId, card: scope.card ?? scope.workCard, ...(scope.stepId ? { stepId: scope.stepId } : {}), ...(scope.lesson ? { lesson: scope.lesson } : {}) };
 }
 
 /** Questions may open at their destination, never over a different task or a draft elsewhere. */
@@ -33,6 +33,7 @@ export function pendingDestination(state: Workspace, home: Home): boolean {
 	if (!context) return false;
 	if (home.key !== "learn") return !home.card || work.cards[home.card]?.contextId === context.id;
 	if (context.lessonPath) {
+		if (home.pathId && home.pathId !== context.lessonPath.id) return false;
 		const lessons = context.lessonPath.lessons.filter((lesson) => !home.lesson || lesson.id === home.lesson);
 		if (!lessons.length) return false;
 		const steps = lessons.flatMap((lesson) => lesson.steps);

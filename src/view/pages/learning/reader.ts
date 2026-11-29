@@ -22,7 +22,7 @@ export function stepsRail(c: Ctx, nav: Nav, _open: ReturnType<typeof lessonOf>, 
 export const threadTitle = (open: ReturnType<typeof lessonOf>) => open.card ? `Step ${open.card.n} chat` : "Lesson chat";
 export function readerContent(c: Ctx, nav: Nav, _legacy: ReturnType<typeof lessonOf>, note: string): Content {
 	const open = readingOf(c), { work, lesson, steps, selected, key, summary } = open;
-	const onList = c.s.listFocus, thread = onList || !selected ? open.native ? { lesson: lesson!.id } : { stepId: lesson!.id } : open.native ? { lesson: lesson!.id, stepId: selected.id } : open.legacy.thread;
+	const onList = c.s.lesson?.chat ? c.s.lesson.chat === "lesson" : c.s.listFocus, thread = onList || !selected ? open.native ? { lesson: lesson!.id } : { stepId: lesson!.id } : open.native ? { lesson: lesson!.id, stepId: selected.id } : open.legacy.thread;
 	const pick = (id: string) => nav.lesson(lesson!.id, id, open.native ? { native: true } : undefined);
 	const remaining = summary?.remaining ?? 0, current = open.index === open.position, taught = !!steps.length;
 	const activity = { title: "Activity", text: `${current ? !taught ? "Not taught yet" : remaining ? "Waiting for you" : "Ready for Next lesson" : "Browsing saved teaching"} · Lesson ${open.index + 1}: ${lesson!.title}`,

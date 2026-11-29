@@ -46,4 +46,14 @@ Idle Activity names the saved Lesson and unfinished-check count; live requests s
 
 Production keyboard, mouse, independent-scroll, bookmark, source-bridge and light/dark layout coverage is in `test/lesson-reader.test.ts`, with shared Build preview coverage in `test/card-preview.test.ts`.
 
+## Scoped conversations and arriving teaching
+
+Task overview chat stays on the owning task/context. Entering the Lessons rail selects Lesson chat; entering the Step list or text selects that Step chat. Moving into chat, Pi’s composer or the action bar keeps that destination. Requests freeze Work/context/path/Lesson/Step identities at admission, so browsing cannot redirect a running or queued reply. Reply returns and saved-history projections use those identities, not row numbers or labels.
+
+In a native Lesson or Step conversation, `pair_lesson teach` accepts `content` containing Read/Code Steps. It appends them to the end of the captured owning Lesson, including a past Lesson, without selecting them, changing checks or advancing. Task chat has no implicit Lesson destination. `revise` edits an existing Read/Code Step in place (`step` identifies it from Lesson chat); it never replaces a check. Owner/revision checks and the existing request lifecycle apply to both operations. Concurrent stale mutations refuse rather than silently rebasing.
+
+A newly appended Step has a new stable id and remains `new` across restart until its actual detail is painted. Chat reading, list visibility and text revisions do not clear that receipt or mark an existing Step new again. Receipts remain separate from path progress and assessment evidence. Native reader/model projections hide private Question/Try keys.
+
+Legacy prose, teaching and reference conversations retain their saved parent/membership mapping; they are projected into the direct reader without migration. Build cards keep their own vocabulary and conversation behavior. `test/scoped-chat.test.ts`, `test/lesson-owners.test.ts`, routing, unread-destination and reply-return tests cover captured replies, arrivals, edits, reopen and sibling owners.
+
 Domain fixtures/tests are in `test/lesson-model-fixtures.ts` and `test/lesson-model.test.ts`; legacy decoding coverage remains in `test/lesson-path.test.ts`. The shape and production reader follow `ux-audit/lessons-page/PORT.md`. Native save/reopen coverage is in `test/saved-lessons.test.ts`.

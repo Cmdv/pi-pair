@@ -89,11 +89,11 @@ test("another Work cannot consume the owner's unread reply; the chosen task conv
 	assert.deepEqual(p.errors, []);
 });
 
-test("a folded card chat leaves a reply unread until that card's conversation is displayed", async (t) => {
+test("a folded Step chat leaves a reply unread until that Step's conversation is displayed", async (t) => {
 	const e = await learning(t); await prepare(e); e.go("Open step"); const h = e.h;
-	h.key("c"); const gate = h.block("release", [{ type: "text", text: "CARD_UNREAD_REPLY" }]);
+	const gate = h.block("release", [{ type: "text", text: "CARD_UNREAD_REPLY" }]);
 	h.state.script = [gate.step]; const running = h.session.prompt("Explain this card"); await gate.entered;
-	h.key("]"); assert.doesNotMatch(h.text(), /Card 1 chat/);
+	h.key("]"); assert.doesNotMatch(h.text(), /Step 1 chat/);
 	gate.release(); await running; await h.turn();
 	const notice = () => h.draw()[0].includes(painter(h.theme, true).notice("[Work]"));
 	assert.doesNotMatch(h.text(), /CARD_UNREAD_REPLY/); assert.ok(notice(), "a folded conversation is not seen");
@@ -101,18 +101,19 @@ test("a folded card chat leaves a reply unread until that card's conversation is
 	assert.doesNotMatch(h.text(), /CARD_UNREAD_REPLY/); assert.ok(notice(), "another card cannot acknowledge the reply");
 	h.key("<"); assert.match(h.text(), /CARD_UNREAD_REPLY/); assert.equal(notice(), false); h.key(KEY.esc);
 
-	h.key(KEY.esc); const shared = h.block("release", [{ type: "text", text: "SHARED_LEARNING_REPLY" }]); h.state.script = [shared.step];
-	const discussing = h.session.prompt("Discuss the whole path"); await shared.entered;
+	const shared = h.block("release", [{ type: "text", text: "SHARED_LEARNING_REPLY" }]); h.state.script = [shared.step];
+	const discussing = h.session.prompt("Discuss the Task"); await shared.entered;
 	h.key("h"); shared.release(); await discussing; await h.turn();
 	await h.command(`/pair:start ${e.id}`); await h.pick("1  First");
 	assert.match(h.text(), /SHARED_LEARNING_REPLY/); assert.equal(notice(), false, "Work has shown the same Learning conversation");
 
-	// Reproduce thiserror: answer a question, then auto-teach using an ownerless action home and no chat prose.
+	// Explicit Next teaches using an ownerless action home; saved Steps alone are not a chat reply.
 	e.answer();
 	const teaching = h.block("release", [call("auto-teach", "pair_lesson", { action: "teach", cards: [{ title: "Repair", body: "Explain the next binding prediction." }] })]);
 	h.state.script = [teaching.step, [call("auto-question", "pair_lesson", { action: "question", question: draft })]];
-	h.click(e.step().check!.options.find((option) => option.id === e.step().check!.correct)!.text); await teaching.entered;
-	h.key("h"); teaching.release(); await until(() => e.path()?.position === 1 && !!e.step().check && !h.session.isStreaming, "automatic teaching finishes"); await h.turn();
+	h.click(e.step().check!.options.find((option) => option.id === e.step().check!.correct)!.text);
+	await until(() => !!e.step().check?.attempt, "saved answer"); h.key("n"); await teaching.entered;
+	h.key("h"); teaching.release(); await until(() => e.path()?.position === 1 && !!e.step().check && !h.session.isStreaming, "explicit Next teaching finishes"); await h.turn();
 	assert.equal(h.result("auto-teach")?.isError, false); assert.equal(h.result("auto-question")?.isError, false);
 	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")), false, "saved cards and a question alone are not an unread chat reply");
 	assert.deepEqual(h.errors, []);

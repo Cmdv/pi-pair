@@ -62,11 +62,11 @@ test("working, generic thinking, concise public replies and preparation push the
 	log.update(assistant([{ type: "text", text: "Public" }])); assert.equal(log.activity(work)?.text, "Replying…");
 	log.update(assistant([{ type: "text", text: "Public reply" }])); assert.equal(log.activities(work).filter((item) => item.kind === "message").length, 1, "streamed text updates its existing entry");
 	log.update(assistant([call("save", "pair_plan_write", { op: "task" })])); assert.equal(log.activity(work)!.text, "Updating plan…");
-	log.update(assistant([call("cards", "pair_lesson", { action: "teach" })])); assert.equal(log.activity(work)!.text, "Writing cards…");
+	log.update(assistant([call("cards", "pair_lesson", { action: "teach" })])); assert.equal(log.activity(work)!.text, "Adding teaching Steps…");
 	log.update(assistant([call("file", "write", { path: "a.ts" })])); assert.equal(log.activity(work)!.text, "write a.ts");
 	log.end(assistant([])); assert.equal(log.activity(work), undefined);
 	assert.equal(log.items.length, 1);
-	assert.deepEqual(log.activities(work).map((item) => item.text), ["Working…", "Thinking…", "Public reply", "Updating plan…", "Writing cards…", "write a.ts"]);
+	assert.deepEqual(log.activities(work).map((item) => item.text), ["Working…", "Thinking…", "Public reply", "Updating plan…", "Adding teaching Steps…", "write a.ts"]);
 	assert.doesNotMatch(JSON.stringify(log.activities(work)), /Private reasoning/);
 	const root = "/project/cardano-db-sync", path = `${root}/cardano-db-sync/src/Cardano/DbSync/Database.hs`;
 	log.toolStart(start("lines", "read", { path, offset: 103, limit: 44 }), work);

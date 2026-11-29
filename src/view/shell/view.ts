@@ -540,8 +540,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.openReply = target; // A passive context has no prompt home; acknowledge only when its saved conversation is visible.
 		if (target.key === "learn") {
 			go("learn");
+			if (context.lessonPath) {
+				const path = context.lessonPath, part = path.lessons.find((part) => part.id === target.lesson);
+				if (target.pathId && target.pathId !== path.id || target.lesson && !part || target.stepId && !part?.steps.some((step) => step.id === target.stepId)) throw new Error("That reply's learning subject is no longer available.");
+				if (part) openLesson(part.id, target.stepId, { native: true, ...(!target.stepId ? { subject: "step" } : {}) }); else openLesson();
+				fold("talk", true); return;
+			}
 			const path = context.path, step = target.stepId ? path?.steps.find((part) => part.id === target.stepId) : target.card ? path?.steps[stepOfCard(path, target.card)] : target.lesson ? findLesson(path, target.lesson)?.step : target.step ? path?.steps[target.step - 1] : undefined;
-			if (step) openLesson(step.id, target.card, { lesson: target.lesson, collection: target.card ? target.reference ? "references" : "lesson" : undefined, subject: target.lesson ? "lesson" : "step" });
+			if (step) openLesson(step.id, target.card ?? (target.lesson ? `prose:${target.lesson}` : undefined), { lesson: target.lesson, collection: target.card ? target.reference ? "references" : "lesson" : undefined, subject: target.card || target.lesson ? "lesson" : "step" });
 			else { if (target.stepId || target.lesson || target.card) throw new Error("That reply’s learning subject is no longer available."); openLesson(); }
 			fold("talk", true);
 		} else {
@@ -557,10 +563,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function learningSelection(): LearningSelection | undefined {
 		if (s.place !== "learn" || subjectOf(c())?.kind !== "work") return undefined;
 		const view = ownsView(c()) ? c() : presentWork(c()), direct = readingOf(view), selected = direct.legacy;
-		if (direct.path && direct.lesson) return { native: true, task: direct.task, step: direct.lesson.id, lesson: direct.lesson.id, readStep: direct.selected?.id, pathId: direct.path.id, pathRevision: direct.path.revision };
+		if (direct.path && direct.lesson) return { native: true, task: direct.task, step: direct.lesson.id, lesson: direct.lesson.id, readStep: direct.selected?.id, pathId: direct.path.id, pathRevision: direct.path.revision, chat: s.lesson?.chat ?? (s.listFocus ? "lesson" : "step") };
 		if (!selected.journey || !selected.step) return undefined;
 		if (s.lesson?.card && !selected.card) throw new Error("The learning card changed. Choose it again.");
-		return { task: selected.task, step: selected.step.id, lesson: selected.passage?.id, subject: selected.thread.stepId ? "step" : "lesson", collection: selected.card?.reference ? "references" : selected.collection, card: selected.card?.id.startsWith("prose:") ? undefined : selected.card?.id, readStep: selected.card?.id, pathRevision: selected.journey.revision };
+		return { task: selected.task, step: selected.step.id, lesson: selected.passage?.id, subject: selected.thread.stepId ? "step" : "lesson", collection: selected.card?.reference ? "references" : selected.collection, card: selected.card?.id.startsWith("prose:") ? undefined : selected.card?.id, readStep: selected.card?.id, pathRevision: selected.journey.revision, chat: s.lesson?.chat ?? (s.listFocus ? "lesson" : "step") };
 	}
 	/** A Work card selection is also display intent; the saved card is checked again after activation. */
 	function workCardSelection(): WorkCardSelection | undefined {
@@ -601,12 +607,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (selected.native) {
 					const path = shell.work(ctx!.cwd).lessonPath, at = path?.lessons.findIndex((part) => part.id === selected.lesson) ?? -1, part = path?.lessons[at];
 					if (task !== selected.task || !path || path.id !== selected.pathId || path.revision !== selected.pathRevision || !part || at > path.position || selected.readStep && !part.steps.some((part) => part.id === selected.readStep)) throw new Error("That lesson changed. Open it again before continuing.");
-					s.lesson = { task, native: true, lesson: part.id, readStep: selected.readStep, overview };
+					s.lesson = { task, native: true, lesson: part.id, readStep: selected.readStep, chat: selected.chat, overview };
 				} else {
 				const step = journey?.steps.find((entry) => entry.id === selected.step);
 				const origin = shell.work(ctx!.cwd).origin!, member = selected.card ? lessonOfCard(step, selected.card) : undefined, ref = selected.collection === "references";
 				if (task !== selected.task || journey?.revision !== selected.pathRevision || !step || selected.lesson && !lessonsOf(step).some((p) => p.id === selected.lesson) || selected.card && (ref ? !referenceIds(origin.record, origin.contextId, step.id).includes(selected.card) : !member || selected.lesson && member.id !== selected.lesson)) throw new Error("The learning card changed. Choose it again.");
-				s.lesson = { task, step: step.id, readStep: selected.readStep ?? selected.card, lesson: selected.lesson ?? member?.id, subject: selected.subject, card: selected.card, overview };
+				s.lesson = { task, step: step.id, readStep: selected.readStep ?? selected.card, lesson: selected.lesson ?? member?.id, subject: selected.subject, card: selected.card, chat: selected.chat, overview };
 				}
 			} else if (!shell.selectedTask(ctx!.cwd) && journeyFor(shell.work(ctx!.cwd), undefined)) {
 				// The default goal landing is a passage. Adopting a goal for an overview
@@ -908,7 +914,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const wanted = card ?? (!options.fresh ? s.readerSteps?.[id] : undefined), chosen = choices.find((part) => part.id === wanted) ?? choices[0];
 		if (card && chosen?.id !== card) return;
 		const was = s.lesson?.task === task ? s.lesson : undefined, overview = was?.overview ?? (!before.goal ? lessonReturn({ task }) : undefined);
-		s.lesson = { task, ...(native ? { native: true as const, lesson: step } : { step }), readStep: chosen?.id, ...(chosen && !native ? { card: chosen.id } : {}), overview };
+		s.lesson = { task, ...(native ? { native: true as const, lesson: step } : { step }), readStep: chosen?.id, chat: options.subject === "step" ? "lesson" : "step", ...(chosen && !native ? { card: chosen.id } : {}), overview };
 		if (chosen) { (s.readerSteps ??= {})[id] = chosen.id; if (options.fresh) { delete s.scroll[stepTextKey(id, chosen.id)]; delete s.scroll[stepListKey(id)]; delete s.scroll[`${stepListKey(id)}:choice`]; } }
 		s.stepRow = step; s.chatFocus = undefined; s.listFocus = options.subject === "step"; s.inPanel = false;
 		s.sel.learn = s.listFocus ? `rail-step:${step}` : chosen ? `read-step:${chosen.id}` : "reading-heading";
@@ -1008,6 +1014,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		return false;
 	}
+	/** Only selecting a learning lane changes its chat; chat/composer/bar focus keeps this subject. */
+	function learningChat(level: "lesson" | "step") {
+		if (s.place !== "learn") return;
+		const open = readingOf(ownsView(c()) ? c() : presentWork(c())); if (!open.lesson) return;
+		s.lesson ??= { task: open.task, ...(open.native ? { native: true, lesson: open.lesson.id } : { step: open.lesson.id }), readStep: open.selected?.id };
+		s.lesson.chat = level;
+	}
 	/** Lesson/Step navigation and reading scroll are presentation, never a check or Next. */
 	function lessonKey(data: string) {
 		if (s.place !== "learn" || s.modal || s.prompt || s.chatFocus || filterOf(s).typing) return false;
@@ -1037,7 +1050,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (dir === "right" && titles) { s.sel.learn = "reading-text"; s.reveal = false; return true; }
 		if (dir === "right" && inText) { if (s.navRects.some((r) => r.chat && r.lane === "side")) s.chatFocus = "side"; s.reveal = false; return true; }
 		if (dir === "left" && inText) { s.sel.learn = selected ? `read-step:${selected.id}` : "reading-heading"; s.reveal = true; return true; }
-		if (dir === "left" && titles) { s.foldCards = false; s.listFocus = true; s.sel.learn = `rail-step:${open.lesson.id}`; s.reveal = true; return true; }
+		if (dir === "left" && titles) { s.foldCards = false; s.listFocus = true; s.sel.learn = `rail-step:${open.lesson.id}`; learningChat("lesson"); s.reveal = true; return true; }
 		return false;
 	}
 	/** Folding never replaces the centre or moves either chat's reading position. */
@@ -1348,6 +1361,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (rect.message) focusMessage(rect);
 		else if (!rect.mouseOnly) { s.chatFocus = undefined; s.listFocus = /^(ptask:|work-task:|rail-step:|work-setup$)/.test(rect.id); s.sel[s.place] = rect.id; s.reveal = true; if (rect.lane === "side" && /^(change|cgroup):/.test(rect.id)) { s.inPanel = true; s.workPanel = true; } }
+		if (!rect.mouseOnly && /^(rail-step:|read-step:|reading-|qopt:)/.test(rect.id)) learningChat(rect.id.startsWith("rail-step:") ? "lesson" : "step");
 		// Clicking Back navigates; the button must not immediately trap itself in bar focus.
 		if (rect.key === "b") s.sel[s.place] = undefined;
 		return expand ? rect.expand?.() : rect.act?.();
@@ -1544,7 +1558,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const [name, rects] = zones[((at < 0 ? (by > 0 ? -1 : 0) : at) + by + zones.length) % zones.length];
 		if (name === "chat") return activate(rects[0]);
 		s.chatFocus = undefined; s.listFocus = name === "step"; s.sel[s.place] = (rects.find((rect) => rect.id === s.zones?.[name]) ?? rects.find((rect) => rect.current) ?? rects[0]).id;
-		if (s.place === "learn" && s.lesson?.step && !s.lesson.collection) s.lesson.subject = s.listFocus ? "step" : "lesson";
+		if (name === "step" || name === "cards" || name === "content") learningChat(name === "step" ? "lesson" : "step");
 		s.reveal = true;
 	}
 	function changesKey(data: string): boolean {
@@ -1753,7 +1767,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const workId = s.routes?.work?.workId;
 		let detail: string | undefined;
 		const lines = frame({ ...c(width), displayedDetail: (id) => { detail = id; } }, nav, last.h, native() ? nativeChatRows(tui) : undefined);
-		if (detail && s.place === "learn" && workId && s.lesson?.card === detail && shell.on && !handle?.isHidden() && !foreign && !s.previewProject && !s.modal && !s.error && !permissions.count && !nativeInputFocused(tui) && !shell.readCardsOf(ctx.cwd, workId).has(detail)) shell.markDisplayed(ctx.cwd, workId, [detail]);
+		if (detail && s.place === "learn" && workId && (detail.startsWith("lesson-v2:") || s.lesson?.card === detail) && shell.on && !handle?.isHidden() && !foreign && !s.previewProject && !s.modal && !s.error && !permissions.count && !nativeInputFocused(tui) && !shell.readCardsOf(ctx.cwd, workId).has(detail)) shell.markDisplayed(ctx.cwd, workId, [detail]);
 		queueMicrotask(() => { try { if (online()) store.painting(followCard); } catch (error) { failed(error); } });
 		rendered = key ? { key, lines } : undefined;
 		return native() && !s.modal && !s.error ? [] : lines;

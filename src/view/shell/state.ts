@@ -27,7 +27,7 @@ export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[]
 export type Filter = { query: string; typing: boolean; input?: Editor };
 /** Where a Cards reader was opened from: the Work page's selected row, interval, reading positions and panels, restored by one Back. */
 export type CardsReturn = { sel?: string; scroll: Record<string, number>; changesSelected?: string; inPanel?: boolean; workPanel?: boolean; foldTasks?: boolean; listFocus?: boolean; chatFocus?: "main" | "side" };
-export type LessonPlace = { task?: string; native?: true; readStep?: string; overviewOnly?: true; step?: string; lesson?: string; subject?: "step" | "lesson"; collection?: "lesson" | "references"; card?: string };
+export type LessonPlace = { task?: string; native?: true; readStep?: string; chat?: "lesson" | "step"; overviewOnly?: true; step?: string; lesson?: string; subject?: "step" | "lesson"; collection?: "lesson" | "references"; card?: string };
 /** Snapshot of a reader's parent, not progress or authority. */
 export type LessonReturn = { place: LessonPlace; sel?: string; stepRow?: string; scroll: Record<string, number>; chatMessage?: Record<string, string>; listFocus?: boolean; chatFocus?: "main" | "side"; foldCards?: boolean; learnChat?: boolean };
 export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | "Build" | "Finished", boolean>>;

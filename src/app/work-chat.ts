@@ -10,7 +10,8 @@ export function savedWorkChat(work: WorkView, key: "work" | "learn" | "route"): 
 	const setup = key === "route", home: Home = { key, place: setup ? "work" : key, label: setup ? "Learning setup" : key === "work" ? "Work" : "Learning" };
 	const history = setup ? (work.origin?.record.history ?? work.history ?? []).filter((item) => item.channel === "route") : historyFor(work, key, work.selection);
 	return history.map((item): Said => {
-		const row = { id: item.id, who: item.who, text: item.text, time: item.time, home, ...(item.step ? { step: item.step } : {}), ...(item.lesson ? { lesson: item.lesson } : {}) };
+		const scoped = !!(item.step || item.lesson || item.card), owner = work.origin;
+		const row = { id: item.id, who: item.who, text: item.text, time: item.time, home: { ...home, ...(owner ? { subject: owner.record.id, contextId: owner.contextId } : {}), ...(scoped ? { pathId: work.lessonPath?.id ?? owner?.record.contexts[owner.contextId].path?.id } : {}) }, ...(item.step ? { step: item.step } : {}), ...(item.lesson ? { lesson: item.lesson } : {}) };
 		if (item.kind === "file-change" && item.change) return { ...row, kind: "tool", toolName: item.change.tool, toolState: "success", card: item.workCard };
 		return { ...row, kind: "said", ...(item.kind === "question" ? { question: true } : {}), ...(item.report ? { report: item.report } : {}),
 			...(item.kind === "card" ? { workCard: item.workCard } : {}),

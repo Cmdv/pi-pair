@@ -104,7 +104,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			h.state.script = [[said("A field boundary separates adjacent representations.")]];
 			await h.command(`/pair:start --activate ${JSON.stringify({ id: h.workId, place: "work", contextId: contextOf(h, "1")!.id, input: { text: "Explain field boundaries again" } })}`);
 			const followUp = h.record().history.find((entry) => entry.who === "You" && entry.text === "Explain field boundaries again")!;
-			assert.equal(followUp.channel, "learn", "direct task teaching shares the existing step history"); assert.equal(followUp.step, contextOf(h, "1")!.path!.steps[0].id);
+			assert.equal(followUp.channel, "work", "Task chat stays on the Task rather than inferring a current Lesson"); assert.equal(followUp.step, undefined);
 			const path = structuredClone(contextOf(h, "1")!.path!); assert.equal(path.position, 0); assert.equal(path.steps.length, 2);
 			h.click("1  Trace a header"); if (h.text().includes("Back to steps")) h.key(KEY.esc);
 			assert.match(h.text(), /Lessons[\s\S]*0\/2 done/); assert.match(h.text(), /Future field anatomy/);

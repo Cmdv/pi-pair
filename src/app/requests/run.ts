@@ -13,6 +13,7 @@ import { TALK, type Home } from "./routing.ts";
 export type Purpose = "plan" | "work" | "guide" | "feedback" | "progress" | "ordinary";
 /** The planning step is fixed when the request starts, not inferred from its later writes. */
 export type Scope = { /** Correlates saved and live chat rows; never execution authority. */ historyId?: string; subject?: string; workId?: string; planId?: string; contextId?: string; task?: string; step?: "outline" | "discuss" | "append" | "reorder"; /** Exact answers captured by Submit; acknowledged only when delivered, never authority. */ submittedAnswers?: Record<string, string>; /** A Work card whose conversation this is. */ workCard?: string; appendRevision?: number; appendBefore?: string; route?: true; /** A lesson card whose conversation this is. */ card?: string;
+	/** Stable learning path identity; display metadata is validated against the bound owner. */ pathId?: string;
 	/** The learning step this conversation is about, by stable id (fixed when sent, never what is on screen at delivery). */ stepId?: string;
 	/** The lesson this conversation is about: its own unless a card is named, and the only lesson a card added in reply may join. */ lesson?: string;
 	/** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
@@ -43,7 +44,7 @@ export class Run {
 		finally { this.decisions--; changed(); }
 	}
 	/** Captured lesson position; updated only by this request's successful guarded saves. */
-	lesson?: { revision: number; step?: string };
+	lesson?: { revision: number; step?: string; native?: true; pathId?: string; lesson?: string };
 	/** Captured consent/data revision, never restored or exposed as teaching context. */
 	memory?: import("../../core/memory/memory.ts").MemorySnapshot;
 	memoryProject?: import("../../core/memory/memory.ts").MemoryProject;

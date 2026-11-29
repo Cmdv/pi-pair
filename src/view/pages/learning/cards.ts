@@ -76,7 +76,7 @@ export function lessonOf(c: Pick<Ctx, "s" | "shell" | "ctx">) {
 	const all = step ? savedCardsOf(work, step) : [], members = (passage?.cards ?? []).flatMap((id, i) => { const item = all.find((card) => card.id === id); return item ? [{ ...item, n: i + 1 }] : []; });
 	const collection = undefined, cards = all;
 	const card = cards.find((item) => item.id === selected) ?? cards[0];
-	const thread: LearningThread = card && !card.id.startsWith("prose:") ? { card: card.id } : step && (open?.subject === "step" || !passage) ? { stepId: step.id } : passage ? { lesson: passage.id } : {};
+	const thread: LearningThread = card && !card.id.startsWith("prose:") ? { card: card.id } : step && !passage ? { stepId: step.id } : passage ? { lesson: passage.id, stepId: step?.id } : {};
 	return { work, task, goal, journey, step, stepIndex, passages, passage, refs, members, collection, cards, card, thread };
 }
 /** Presentation memory is scoped by owner, context, path and Lesson, never by an index. */

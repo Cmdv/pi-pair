@@ -26,11 +26,11 @@ export function savedHome(value: unknown): Home {
 const displayScope = (value: unknown): Scope | undefined => {
 	if (!value || typeof value !== "object") return;
 	// Sessions saved before notes were renamed cards scope a Work card's conversation as `note`.
-	const { subject, task, workId, contextId, planId, historyId } = value as Scope, workCard = (value as Scope).workCard ?? (value as { note?: string }).note;
+	const { subject, task, workId, contextId, planId, historyId, pathId, stepId, lesson, card } = value as Scope, workCard = (value as Scope).workCard ?? (value as { note?: string }).note;
 	if (typeof subject !== "string" || !subject || task !== undefined && (typeof task !== "string" || !/^[0-9]+$/.test(task))
 		|| workCard !== undefined && (typeof workCard !== "string" || !workCard)
-		|| [workId, contextId, planId].some((id) => id !== undefined && (typeof id !== "string" || !id))) return;
-	return { subject, ...(typeof historyId === "string" && /^[a-f0-9-]{36}$/.test(historyId) ? { historyId } : {}), ...(task ? { task } : {}), ...(workCard ? { workCard } : {}), ...(workId ? { workId } : {}), ...(contextId ? { contextId } : {}), ...(planId ? { planId } : {}) };
+		|| [workId, contextId, planId, pathId, stepId, lesson, card].some((id) => id !== undefined && (typeof id !== "string" || !id))) return;
+	return { subject, ...(typeof historyId === "string" && /^[a-f0-9-]{36}$/.test(historyId) ? { historyId } : {}), ...(task ? { task } : {}), ...(workCard ? { workCard } : {}), ...(workId ? { workId } : {}), ...(contextId ? { contextId } : {}), ...(planId ? { planId } : {}), ...(pathId ? { pathId } : {}), ...(stepId ? { stepId } : {}), ...(lesson ? { lesson } : {}), ...(card ? { card } : {}) };
 };
 const scopedHome = (home: Home, scope?: Scope) => home.key === "talk" ? undefined : scope;
 export const sameActivityDestination = (a?: Scope, b?: Scope) => (["subject", "workId", "planId", "contextId", "task"] as const).every((key) => a?.[key] === b?.[key]);
@@ -40,7 +40,7 @@ const activity = (name: string, args: Record<string, unknown>) => {
 	return `${verb}${target ? ` ${String(target).slice(0, 240)}` : ""}`;
 };
 /** What a Pair tool call is doing, in the user's words. */
-const LESSON: Record<string, string> = { plan: "Planning your steps", teach: "Writing cards", question: "Writing the question", code: "Setting up your code card", assess: "Checking your code", revise: "Improving the card", remember: "Proposing a memory", recall: "Recalling earlier learning" };
+const LESSON: Record<string, string> = { plan: "Planning your Lessons", teach: "Adding teaching Steps", question: "Writing the Question", code: "Setting up your Try", assess: "Checking your code", revise: "Improving the teaching", remember: "Proposing a memory", recall: "Recalling earlier learning" };
 const pairTool = (name: string, args: Record<string, unknown>) => name === "pair_lesson" ? `${LESSON[String(args.action)] ?? "Saving the lesson"}…` : name === "pair_route" ? "Proposing learning choices…" : undefined;
 /** Presentation only: keep outside-project paths absolute and never use a label as a source capability. */
 const readTarget = (args: Record<string, unknown>, cwd?: string) => {
