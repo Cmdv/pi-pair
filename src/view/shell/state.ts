@@ -27,7 +27,7 @@ export function textArea(area: Omit<TextArea, "lines" | "count">, rows: string[]
 export type Filter = { query: string; typing: boolean; input?: Editor };
 /** Where a Cards reader was opened from: the Work page's selected row, interval, reading positions and panels, restored by one Back. */
 export type CardsReturn = { sel?: string; scroll: Record<string, number>; changesSelected?: string; inPanel?: boolean; workPanel?: boolean; foldTasks?: boolean; listFocus?: boolean; chatFocus?: "main" | "side" };
-export type LessonPlace = { task?: string; native?: true; overviewOnly?: true; step?: string; lesson?: string; subject?: "step" | "lesson"; collection?: "lesson" | "references"; card?: string };
+export type LessonPlace = { task?: string; native?: true; readStep?: string; overviewOnly?: true; step?: string; lesson?: string; subject?: "step" | "lesson"; collection?: "lesson" | "references"; card?: string };
 /** Snapshot of a reader's parent, not progress or authority. */
 export type LessonReturn = { place: LessonPlace; sel?: string; stepRow?: string; scroll: Record<string, number>; chatMessage?: Record<string, string>; listFocus?: boolean; chatFocus?: "main" | "side"; foldCards?: boolean; learnChat?: boolean };
 export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | "Build" | "Finished", boolean>>;
@@ -85,7 +85,8 @@ export type State = {
 	/** Each panel's last place (`place|lane|scroll` → rect id): arrows moving back into a panel return there. */ panelSel?: Record<string, string>;
 	/** Each index page's last choice within a logical filter row. */ rowSel?: Partial<Record<Place, Record<string, string>>>;
 	/** A Plan task's list of the Plan's tasks folded to a rail of numbers ([), until Pair is left or reloaded. */ foldTasks?: boolean;
-	/** Where each Learning card was scrolled to, at the width it was read; another width starts at the top. */ cardScroll?: Record<string, { top: number; w: number }>;
+	/** Build card-reader text positions at each reading width. */ cardScroll?: Record<string, { top: number; w: number }>;
+	/** Direct Step selection, scoped by Work/context/path/Lesson identity. */ readerSteps?: Record<string, string>;
 	/** This frame's selectable parts (each lane, or only the open dialog's text), exposed to Pi's native mouse selection. */
 	textAreas?: TextArea[];
 	/** Bring the cursor into view after navigation, not while the user scrolls to read. */
@@ -121,10 +122,10 @@ export type Nav = {
 	manage(item: Entry): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
-	/** Opens a lesson step's cards, or one card; neither opens the task's path list. */ lesson(step?: string, card?: string, options?: { native?: true; lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;
+	/** Opens a Lesson and a saved Step; fresh Next starts at its first Step, reopening restores UI memory. */ lesson(step?: string, card?: string, options?: { native?: true; fresh?: boolean; lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;
 	/** Opens a collection of Work cards (an interval's, or the one holding CARD) on CARD or its first; Back returns here. */ cards(group?: string, card?: string): void;
 	/** Selects a handback, or toggles the selected handback's description without hiding its files. */ changes(id: string): void;
-	/** Folds or unfolds a step's card list ([) or its conversation (]); `show` opens the conversation without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;
+	/** Folds the Lessons/task rail ([) or its conversation (]); `show` opens chat without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;
 	profile(profile: import("../../core/work/profile.ts").Profile, target: import("../pages/settings/profile.ts").ProfileTarget): void;
 };
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" | "projects" }> => modal?.kind === "list" || modal?.kind === "rules" || modal?.kind === "projects";

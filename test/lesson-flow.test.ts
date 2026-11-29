@@ -101,7 +101,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	h.state.script = [[call("code-teaching", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Apply rebinding while preserving the other association. Implementation is a separate request." }] })],
 		[call("read-source", "read", { path: "a.txt" })], [call("guidance", "pair_card", { path: "a.txt", start_line: 1, text: "Change one binding while preserving the other association.", kind: "guidance" })],
 		async () => [call("link", "pair_lesson", { action: "code", card: Object.values(e.work().cards)[0].id, expect: ["Changes one binding and keeps the other."] })], []];
-	h.key("s"); h.click("Next step", true); await until(() => !!e.step()?.code && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.equal(h.result("link")?.isError, false);
+	h.key("s"); h.click("Next lesson", true); await until(() => !!e.step()?.code && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 1); assert.equal(h.result("link")?.isError, false);
 	const original = structuredClone(Object.values(e.work().cards)[0]);
 	h.write("a.txt", "saved application preserving the other binding\n");
 	// A passing check settles evidence but only explicit Next asks for step 3.
@@ -109,9 +109,9 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 		[call("prediction", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Predict which association survives." }] })], [call("question", "pair_lesson", { action: "question", question: {
 			text: "Which association changes when x is rebound?", correct: 1, options: [{ text: "Both associations", feedback: "Rebinding does not mutate both associations." }, { text: "Only x's association", feedback: "Only the rebound name changes; the other association survives." }],
 		} })], []];
-	e.code(); h.key("c"); await until(() => e.step()?.code?.attempts.at(-1)?.state === "passed" && !h.session.isStreaming); await h.turn();
+	e.code(); h.key("k"); await until(() => e.step()?.code?.attempts.at(-1)?.state === "passed" && !h.session.isStreaming); await h.turn();
 	assert.equal(e.path()!.position, 1); assert.equal(h.result("prediction"), undefined);
-	h.key(KEY.esc); h.click("Next step", true); await until(() => !!e.step()?.check && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 2);
+	h.click("Next lesson", true); await until(() => !!e.step()?.check && !h.session.isStreaming); await h.turn(); assert.equal(e.path()!.position, 2);
 	const code = e.path()!.steps[1].code!; assert.equal(code.attempts.at(-1)!.state, "passed");
 	assert.deepEqual(e.work().cards[original.id].code, original.code); assert.deepEqual(e.work().cards[original.id].baselines, original.baselines);
 	assert.equal(Object.values(e.record().evidence).find((item) => item.kind === "code")!.authorship, "unknown");
@@ -121,7 +121,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	const check = structuredClone(e.step().check!); e.answer(); assert.doesNotMatch(h.text(), /recommended|other association survives/);
 	h.click(check.options.find((option) => option.id === check.correct)!.text);
 	await until(() => !!e.path()!.steps[2].check!.attempt); await h.turn(); assert.equal(e.path()!.position, 2); assert.equal(e.path()!.steps[2].check!.attempt!.correct, true);
-	h.key(KEY.esc); h.click("Next step", true); await h.turn(); assert.equal(e.path()!.position, 3);
+	h.click("Next lesson", true); await h.turn(); assert.equal(e.path()!.position, 3);
 	const saved = structuredClone(e.path()), old = h.session.sessionFile!, turns = h.state.contracts.length;
 	await open(h, e.id); rmSync(old); assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, turns); assert.deepEqual(e.path()!.steps[2].check!.options, check.options);
 	await h.say("Review saved reasoning and results without advancing");

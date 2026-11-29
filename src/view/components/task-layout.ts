@@ -1,6 +1,7 @@
 /** Work's tasks/cards, selected task and task-specific side panel share one geometry. */
 import { fitTo, safeText, W, wrap } from "../theme/paint.ts";
 import { mountActivity } from "../conversation/activity.ts";
+import type { ActivityStatus } from "./activity.ts";
 import { Sheet, chips, hotkeys } from "./sheet.ts";
 import { actionLabel } from "./action-labels.ts";
 import { conversation, type ChatNotes } from "../conversation/conversation.ts";
@@ -18,7 +19,7 @@ export const WIDE = 96;
 export type Thread = string | null | readonly string[];
 /** A Cards reader: the chosen card's place among the collection's numbered titles, and that card's own chat. */
 export type Reader = { at: number; total: number; pick: (index: number) => void; chat: { title: string; card: string; label: string } };
-export type Content = { title?: string; sub?: string; meter?: string; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; learningThread?: ChatNotes["thread"]; chat?: string; setup?: boolean; listed?: boolean; list?: (into: Ctx, folded: boolean) => Sheet; reader?: Reader };
+export type Content = { title?: string; sub?: string; meter?: string; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; learningThread?: ChatNotes["thread"]; chat?: string; setup?: boolean; listed?: boolean; activity?: ActivityStatus; list?: (into: Ctx, folded: boolean) => Sheet; reader?: Reader };
 export const panels = (c: Pick<Ctx, "s" | "w">, talk = c.s.learnChat ?? true) => {
 	const cols = workspaceColumns(c, true, talk, c.s.foldCards);
 	return { list: cols.list, card: true, talk: cols.side, listW: cols.listW, talkW: cols.sideW };
@@ -142,6 +143,6 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	}
 	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `${mode === "learn" ? "card" : "wcard"}:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;
 	// Build pins Activity only for a live request at this destination, including in the Cards reader.
-	mountActivity(c, sheet, nav, undefined, undefined, mode === "work" && !content?.setup ? { scope: task?.name ?? "Work" } : undefined);
+	mountActivity(c, sheet, nav, content?.activity, undefined, mode === "work" && !content?.setup ? { scope: task?.name ?? "Work" } : undefined);
 	return sheet;
 }

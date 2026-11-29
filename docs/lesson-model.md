@@ -1,6 +1,6 @@
 # Lesson model (version 2)
 
-`src/core/learning/lesson-model.ts`, re-exported by `lesson.ts`, defines the new domain shape. Native Works store it as the owning context's `lessonPath`; see [saved learning](saved-learning.md) for persistence and manual handling of incompatible development data. There is no automatic migration or backwards-compatibility requirement. `decodeLearningPath` remains a pure domain decoder: it never converts, saves or advances a path. Legacy `Journey` callers and the reader pages are separate implementation work.
+`src/core/learning/lesson-model.ts`, re-exported by `lesson.ts`, defines the new domain shape. Native Works store it as the owning context's `lessonPath`; see [saved learning](saved-learning.md) for persistence and manual handling of incompatible development data. There is no automatic migration or backwards-compatibility requirement. `decodeLearningPath` remains a pure domain decoder: it never converts, saves or advances a path. The Learning reader also projects existing `Journey` prose, cards and references into direct Steps without rewriting their saved progress or conversation owners.
 
 ## Shape
 
@@ -34,4 +34,16 @@ A successful Next advances exactly one Lesson and one revision, preserving lesso
 
 The runtime captures and freshly validates request ownership, canonical check history, evidence and guidance before persisting an explicit Next. The pure gate consumes Work-validated links; it grants no editor or execution authority. Lifecycle and interleaved-check coverage is in `test/lesson-flow.test.ts`, `test/lesson-code-lifecycle.test.ts` and `test/lesson-grade-lifecycle.test.ts`.
 
-Domain fixtures/tests are in `test/lesson-model-fixtures.ts` and `test/lesson-model.test.ts`; legacy decoding coverage remains in `test/lesson-path.test.ts`. The shape follows `ux-audit/lessons-page/PORT.md` without implementing its pages. Native save/reopen coverage is in `test/saved-lessons.test.ts`.
+## In-place Lesson reader
+
+Learning has a Lessons rail, compact Steps and a separately scrolling reading pane—not a passage pager or Cards page. The selected row stays filled with an amber gutter (muted away from focus); the focused pane has a heavy heading rule. Saved read receipts drive the `new` markers, never check completion.
+
+Arrows, click and `<` / `>` select Steps; Right / Tab moves between lanes, PgUp/PgDn scrolls text, `[` / `]` folds the rail/chat, and Esc returns to the Task overview. Reopening a Lesson restores its selected Step and per-Step scroll in view memory, scoped by Work/context/path/Lesson identity. Explicit Next opens the next Lesson at its first Step. Browsing does not advance, and past checks are read-only.
+
+Code and pinned Try Steps preview only their actual range through a supporting editor. Enter opens the real file. Missing editor support is explained; source bytes are never loaded into an inline Code preview. Prose may still contain authored examples. Build interval cards keep their existing reader.
+
+Idle Activity names the saved Lesson and unfinished-check count; live requests still use the existing scoped feed. Activity, the page bar and Pi’s real prompt reserve separate rows, including when the prompt expands.
+
+Production keyboard, mouse, independent-scroll, bookmark, source-bridge and light/dark layout coverage is in `test/lesson-reader.test.ts`, with shared Build preview coverage in `test/card-preview.test.ts`.
+
+Domain fixtures/tests are in `test/lesson-model-fixtures.ts` and `test/lesson-model.test.ts`; legacy decoding coverage remains in `test/lesson-path.test.ts`. The shape and production reader follow `ux-audit/lessons-page/PORT.md`. Native save/reopen coverage is in `test/saved-lessons.test.ts`.

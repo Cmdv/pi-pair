@@ -8,7 +8,7 @@ import { centreHeading, centreFocused } from "../../components/workspace-layout.
 import type { Ctx } from "../../shell/state.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { fitTo, safeText, spread, W, wrap } from "../../theme/paint.ts";
-import { cardsOf, markdown } from "./cards.ts";
+import { savedCardsOf, markdown } from "./cards.ts";
 
 export type LessonSummary = { id: string; title: string; taught: boolean; state: "Done" | "Current" | "Later"; steps: number; remaining: number; fresh: number; kinds: Record<"read" | "code" | "try" | "question", number> };
 export function lessonOverview(work: WorkView, task: string | undefined, read: ReadonlySet<string>) {
@@ -19,11 +19,11 @@ export function lessonOverview(work: WorkView, task: string | undefined, read: R
 		return { id: lesson.id, title: lesson.title, taught: lesson.state === "taught", state: i < position ? "Done" : i === position ? "Current" : "Later", steps: lesson.steps.length, remaining,
 			fresh: lesson.steps.filter((step) => !read.has(lessonReadKey({ workId: native.workId, contextId: native.contextId, pathId: native.id, lesson: lesson.id, step: step.id }))).length, kinds };
 	}) : (legacy?.steps ?? []).map((lesson, i) => {
-		const cards = cardsOf(work, lesson), kinds = { read: 0, code: 0, try: 0, question: 0 };
+		const cards = savedCardsOf(work, lesson), kinds = { read: 0, code: 0, try: 0, question: 0 };
 		for (const card of cards) kinds[card.kind === "question" ? "question" : card.kind === "write" ? "try" : card.at ? "code" : "read"]++;
 		const guide = lesson.code && work.cards[lesson.code.card], last = lesson.code?.attempts.at(-1);
 		const remaining = Number(!!lesson.check && !lesson.check.attempt) + Number(!!lesson.code && !(last?.state === "passed" && guide && !guide.done && last.guidance === guidanceVersion(guide)));
-		return { id: lesson.id, title: lesson.title, taught: taught(lesson), state: i < position ? "Done" : i === position ? "Current" : "Later", steps: cards.length, remaining, fresh: cards.filter((card) => !read.has(card.id)).length, kinds };
+		return { id: lesson.id, title: lesson.title, taught: taught(lesson), state: i < position ? "Done" : i === position ? "Current" : "Later", steps: cards.length, remaining, fresh: cards.filter((card) => !card.id.startsWith("prose:") && !read.has(card.id)).length, kinds };
 	});
 	return { native: !!native, saved: !!(native || legacy), position, rows, totalSteps: rows.reduce((n, row) => n + row.steps, 0) };
 }
@@ -61,7 +61,7 @@ export function nativeLessonOf(c: Pick<Ctx, "s" | "shell" | "ctx">) {
 	const goal = !task && !work.origin!.record.planId && !work.origin!.record.outline?.length;
 	const place = c.s.lesson?.task === task ? c.s.lesson : undefined;
 	const id = place?.native ? place.lesson : undefined;
-	const index = path ? id ? path.lessons.findIndex((lesson) => lesson.id === id) : goal ? Math.min(path.position, path.lessons.length - 1) : -1 : -1;
+	const index = path ? id ? path.lessons.findIndex((lesson) => lesson.id === id) : goal && !place?.overviewOnly ? Math.min(path.position, path.lessons.length - 1) : -1 : -1;
 	const lesson = path && index >= 0 && index <= path.position ? path.lessons[index] : undefined;
 	return { work, path, task, goal, lesson, index };
 }

@@ -4,6 +4,7 @@ import { DIVIDER, LOGO, painter, spread, fitTo, height, W, safeText } from "../t
 import { CHAT_TEXT_INSET, Sheet, copyText, hot, pageBarRoom } from "../components/sheet.ts";
 import { lessonOf, openCard } from "../pages/learning/cards.ts";
 import { nativeLessonOf } from "../pages/learning/overview.ts";
+import { readingOf } from "../pages/learning/steps.ts";
 import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { homeOf, pageKey, unreadKey, unreadPlace, type At } from "../../app/requests/routing.ts";
@@ -35,14 +36,15 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const display = route?.kind === "work" && subject?.kind === "work" && !ownsView(c) ? presentWork(c as Ctx) : c;
 	const task = c.s.place === "task" && subject?.planId ? loadPlan(c.ctx.cwd, subject.planId).tasks.find((task) => task.id === c.s.task)
 		: subject?.kind === "work" && (c.s.place === "work" && c.s.workTask || c.s.place === "learn") ? display.shell.selectedTask(c.ctx.cwd) : undefined;
-	const card = c.s.place === "learn" ? openCard(display) : c.s.place === "work" && c.s.workCards ? openWorkCard(display) : undefined;
+	const card = c.s.place === "learn" && !c.s.listFocus ? openCard(display) : c.s.place === "work" && c.s.workCards ? openWorkCard(display) : undefined;
 	// What is sent from a step, or a card in it, keeps their stable ids: the card's lesson is the only one a card added in reply joins.
 	const open = c.s.place === "learn" && subject?.kind === "work" ? lessonOf(display) : undefined;
 	const native = open?.work.lessonPath ? nativeLessonOf(display) : undefined;
-	const lesson = open?.passage && (open.thread.lesson || card && open.collection !== "references") ? open.passage.id : undefined;
+	const direct = native?.lesson ? readingOf(display) : undefined, selected = !c.s.listFocus ? direct?.selected : undefined;
+	const lesson = !c.s.listFocus && open?.passage && (open.thread.lesson || card && !open.card?.reference) ? open.passage.id : undefined;
 	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: display.shell.work(c.ctx.cwd).origin?.contextId ?? route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(c.s.place === "work" && subject?.learning && !c.s.workTask && !c.s.workCards ? { setup: true } : {}), ...(task ? { task: { id: task.id, name: task.name } } : {}),
-		...(native?.lesson ? { step: native.index + 1, lesson: native.lesson.id, lessonLabel: `Lesson ${native.index + 1} · ${safeText(native.lesson.title)}` } : {}),
-		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, ...(lesson ? { lesson, lessonLabel: `Lesson ${open.passages.indexOf(open.passage!) + 1} · ${safeText(open.passage!.title)}` } : {}), ...(card && open.collection === "references" ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
+		...(native?.lesson ? { step: native.index + 1, lesson: native.lesson.id, ...(selected ? { stepId: selected.id } : {}), lessonLabel: selected ? `Step ${direct!.steps.indexOf(selected) + 1} · ${safeText(selected.title)}` : `Lesson ${native.index + 1} · ${safeText(native.lesson.title)}` } : {}),
+		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, lessonLabel: !c.s.listFocus && open.card ? `Step ${open.card.n} · ${safeText(open.card.title)}` : `Lesson ${open.stepIndex + 1} · ${safeText(open.step.title)}`, ...(lesson ? { lesson } : {}), ...(card && open.card?.reference ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
 }
 /** The chosen item's identity is separate from the stable, nameless tabs. */
 function itemTitle(c: Ctx): { name: string; detail: string } {
@@ -56,10 +58,10 @@ export function trail(s: Pick<Ctx["s"], "place" | "task" | "workTask" | "workCar
 	if (s.place === "home") return ["Home"];
 	// A Plan with tasks always shows one of them; only an empty Plan's goal page is the Plan level alone.
 	if (s.place === "plan" || s.place === "task") return s.task ? ["Plan", "Task"] : ["Plan"];
-	// Native Lessons have no intervening passage/card level. Goal-led Works skip Task.
-	if (s.place === "learn" && (native || s.lesson?.native)) return ["Work", ...(tasks ? ["Task"] : []), ...(s.lesson?.native || !tasks ? ["Lesson"] : [])];
+	// Learning has no intervening passage, pager or Cards route. Build keeps its Cards.
+	if (s.place === "learn") return ["Work", ...(tasks ? ["Task"] : []), ...(native && s.lesson?.native || s.lesson?.step || !tasks ? ["Lesson"] : [])];
 	// A goal-led Work has no Task level: its chat is the Work's own.
-	return ["Work", ...(s.place === "learn" && tasks || s.place === "work" && s.workTask && tasks ? ["Task"] : []), ...(s.place === "learn" && (s.lesson?.step || !tasks) ? ["Steps"] : []), ...(s.place === "learn" && s.lesson?.collection === "references" ? ["References"] : s.place === "learn" && s.lesson?.collection === "lesson" ? ["Lesson", "Cards"] : s.place === "work" && s.workCards ? ["Cards"] : [])];
+	return ["Work", ...(s.place === "work" && s.workTask && tasks ? ["Task"] : []), ...(s.place === "work" && s.workCards ? ["Cards"] : [])];
 }
 const page = (c: Ctx, nav: Nav) => c.s.previewProject && !foreignWork(c) ? projectPreview(c, nav) : c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
 	: c.s.place === "tasks" ? taskListPage(c, nav) : c.s.place === "work" ? workPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c) : homePage(c, nav);
@@ -166,14 +168,17 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const railOff = railW ? railW + (workspace ? 3 : 2 + (sheet.chat ? 1 : 0)) : 0;
 	// Activity is outside scrolling content and side panes, immediately above the existing Next/action dock.
 	const activityRoom = bodyH - aboveFooterH;
-	const activityBudget = Math.max(0, activityRoom - (sheet.head?.length ?? 0) - sheet.sticky.length - 3, Math.min(sheet.activityMinRows ?? 0, activityRoom - 1));
+	const requestedActivity = Math.max(0, activityRoom - (sheet.head?.length ?? 0) - sheet.sticky.length - 3, Math.min(sheet.activityMinRows ?? 0, activityRoom - 1));
+	// The direct reader must retain compact fold controls and a minimal text pane, even at 38×12.
+	const activityBudget = sheet.stepReader ? Math.min(requestedActivity, Math.max(0, activityRoom - (sheet.head?.length ?? 0) - 3)) : requestedActivity;
 	const activity = sheet.activity?.(Math.max(1, mainW - railOff), activityBudget) ?? [];
 	const activityH = activity.length, mainBodyH = bodyH - aboveFooterH - activityH;
 	const headH = Math.min(sheet.head?.length ?? 0, Math.max(0, mainBodyH - 2));
 	const sideTop = sheet.rail ? headH : 0, sideRoom = bodyH - sideTop, lower = sheet.side?.fixed;
 	const sideFixedH = sheet.side?.fixedRows?.(sideRoom) ?? Math.min((lower?.lines.length ?? 0) + (lower?.sticky.length ?? 0), Math.max(0, sideRoom - 3));
 	const sideBodyH = bodyH - sideFixedH;
-	const fullRects: Rect[] = [...sheet.rects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...sheet.stickyRects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...(sheet.rail?.rects ?? []).map((r) => ({ ...r, w: Math.min(r.w, railW - r.x) }))];
+	const readerRects = sheet.stepReader ? [sheet.stepReader.list, sheet.stepReader.text].flatMap((part) => [...part.rects, ...part.stickyRects]) : [];
+	const fullRects: Rect[] = [...readerRects, ...sheet.rects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...sheet.stickyRects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...(sheet.rail?.rects ?? []).map((r) => ({ ...r, w: Math.min(r.w, railW - r.x) }))];
 	if (sheet.side) {
 		fullRects.push(...sheet.side.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
 		if (sideFixedH) fullRects.push(...sheet.side.fixed!.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, y: r.y + sideBodyH, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
@@ -197,7 +202,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const navRects: Rect[] = returnRect ? [returnRect] : [];
 	const lane = (part: Sheet, name: "main" | "side", left: number, width: number, rows = bodyH, top = headerH, area: string = name) => {
 		// A chat, and a folded conversation's rail, run to the screen's edge without the lane's gutter.
-		const key = scrollKey(pc, part.scrollAs ?? area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
+		const key = part.scrollKey ?? scrollKey(pc, part.scrollAs ?? area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
 		const limit = Math.max(0, rows - 1);
 		// Small terminals lose heading spacing before content, and retain the final status row.
 		let heading = part.sticky.map((line, y) => ({ line, y }));
@@ -231,8 +236,10 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const oldTail = actual.navRects.filter((r) => r.message && (r.lane ?? "main") === name).at(-1)?.id;
 		if (messages.length && (!messages.some((r) => r.id === selection[key]) || following && !(s.reveal && s.chatFocus === name) && selection[key] === oldTail)) selection[key] = messages.at(-1)!.id;
 		const message = messages.find((r) => r.id === selection[key]);
-		const chosen = part.chat && s.chatFocus === name ? message : part.rects.find((r) => !r.mouseOnly && r.id === s.sel[s.place]);
-		if ((s.reveal || (area === "changes" || part === lower) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
+		const chosen = area === "steps" ? part.rects.find((r) => r.current) : part.chat && s.chatFocus === name ? message : part.rects.find((r) => !r.mouseOnly && r.id === s.sel[s.place]);
+		const changedStep = area === "steps" && chosen && s.scroll[`${key}:choice`] !== chosen.y;
+		if (area === "steps" && chosen) s.scroll[`${key}:choice`] = chosen.y;
+		if ((s.reveal || changedStep || (area === "changes" || part === lower) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
 			if (chosen.h > rows) {
 				// A partly visible long message/question need not jump to its header or tail.
 				if (chosen.y + chosen.h <= first) first = chosen.y + chosen.h - rows;
@@ -284,7 +291,19 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	};
 	for (const r of sheet.headRects ?? []) if (r.y < headH) { const hit = { ...r, x: inset + r.x, y: headerH + r.y }; navRects.push(hit); rects.push(hit); }
 	const lanesH = mainBodyH - headH, lanesTop = headerH + headH;
-	let body = lane(sheet, "main", inset + railOff, mainW - railOff, lanesH, lanesTop, sheet.area ?? "main");
+	let body: string[];
+	if (sheet.stepReader && lanesH >= 6) {
+		const { list, text } = sheet.stepReader, width = mainW - railOff, left = inset + railOff;
+		const listH = Math.min(Math.max(2, list.lines.length + 1), Math.max(3, Math.floor(lanesH / 3)));
+		const textH = Math.max(2, lanesH - listH - 2);
+		body = [...lane(list, "main", left, width, listH, lanesTop, "steps"), fitTo("", width), ...lane(text, "main", left, width, textH, lanesTop + listH + 1, "reading"), fitTo("", width)];
+		const cue = (at: number, label: string) => { if (body[at] !== undefined) body[at] = compositeTuiLine(body[at], p.fg("muted", label), Math.max(0, width - W(label)), W(label), width); };
+		const listKey = list.scrollKey!, textKey = text.scrollKey!;
+		if ((s.scroll[listKey] ?? 0) > 0) cue(0, " ↑ more ");
+		if ((s.scroll[listKey] ?? 0) < (s.scroll[`${listKey}:end`] ?? 0)) cue(listH, " ↓ more ");
+		if ((s.scroll[textKey] ?? 0) > 0) cue(listH + 2, " ↑ more ");
+		if ((s.scroll[textKey] ?? 0) < (s.scroll[`${textKey}:end`] ?? 0)) cue(body.length - 1, " ↓ more ");
+	} else body = lane(sheet.stepReader?.text ?? sheet, "main", inset + railOff, mainW - railOff, lanesH, lanesTop, sheet.area ?? "main");
 	if (workspace) body = body.map((line) => fitTo(line, mainW - railOff));
 	body.push(...activity.map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")),
 		...(sheet.aboveFooter?.lines.slice(aboveCut) ?? []).map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")));
@@ -326,7 +345,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			...((s.place === "task" || s.place === "plan") && s.task && !navRects.some((rect) => rect.key === "a") ? [["a", "Accept: show what is needed"]] as KeyRow[] : []),
 			["↑↓ / ←→", s.chatFocus ? "Read messages or move between panels" : "Move between controls"], ["enter / tab", "Choose or open"], ["PgUp / PgDn", "Scroll"],
 			...(changesFocused && !s.changes!.model.reader ? [["/", "Filter files"], ["u", "Not viewed yet"], ["j", "Next file not yet viewed"], ["v", "Open diff in Pair"]] as KeyRow[] : []),
-			...(navRects.some((rect) => rect.id === "fold:cards") ? [["[", "Fold or open task/card list"]] as KeyRow[] : []),
+			...(navRects.some((rect) => rect.id === "fold:cards") ? [["[", s.place === "learn" ? "Fold or open Lessons" : "Fold or open task/card list"]] as KeyRow[] : []),
 			...(navRects.some((rect) => rect.id === "fold:talk") ? [["]", "Fold or open right panel"]] as KeyRow[] : [])];
 	if (!s.modal) s.legend = keys;
 	else if (s.modal.kind === "keys") s.modal.here = keys;

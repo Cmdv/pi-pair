@@ -34,7 +34,7 @@ import type { Work } from "../core/work/work.ts";
 import type { RequestBinding } from "../core/work/lifecycle.ts";
 import { lessonDepth } from "../core/work/profile.ts";
 import { compareTracked, factsOf, record, type Seen } from "../core/work/tracked.ts";
-import { fingerprint } from "../core/storage/model.ts";
+import { fingerprint, readReceipt } from "../core/storage/model.ts";
 import { keepCard, keepReview, restoreReviews, saveReview, type ReviewBatch } from "./reviews.ts";
 import { Editor } from "../integrations/editor/connection.ts";
 import { Runs, type Purpose, type Run, type Scope } from "./requests/run.ts";
@@ -517,6 +517,11 @@ export class Shell {
 	 * step too. One that changed or is gone refuses the request instead of letting its reply or cards land somewhere else. */
 	private lessonScope(cwd: string, workId: string, contextId: string, scope: Scope): Pick<Scope, "stepId" | "lesson"> {
 		const work = this.work(cwd, workId, contextId), journey = journeyFor(work, scope.task), stale = () => new Error("That lesson changed since this was written. Open it again and send your message again.");
+		if (work.lessonPath) {
+			const path = work.lessonPath, at = path.lessons.findIndex((lesson) => lesson.id === scope.lesson), lesson = path.lessons[at];
+			if (!lesson || at > path.position || scope.card || scope.workCard || scope.stepId && !lesson.steps.some((step) => step.id === scope.stepId)) throw stale();
+			return { lesson: lesson.id, ...(scope.stepId ? { stepId: scope.stepId } : {}) };
+		}
 		if (scope.workCard && !scope.card && (!scope.stepId || !referenceIds(work.origin!.record, contextId, scope.stepId).includes(scope.workCard))) throw stale();
 		if (scope.card) {
 			const step = journey?.steps[stepOfCard(journey, scope.card)], lesson = lessonOfCard(step, scope.card);
@@ -842,14 +847,18 @@ export class Shell {
 	 * and Work cards. Reading changes no selection, progress, reply cue or request. */
 	markDisplayed(cwd: string, id: string, ids: string[]) {
 		const record = store.workRecord(cwd, id), own = new Set([...Object.keys(record.cards), ...Object.values(record.contexts).flatMap((context) => context.path?.steps.flatMap(cardIds) ?? [])]);
-		const known = this.readCardsOf(cwd, id), fresh = [...new Set(ids)].filter((card) => own.has(card) && !known.has(card)); if (!fresh.length) return;
+		const known = this.readCardsOf(cwd, id), fresh = [...new Set(ids)].filter((card) => (own.has(card) || !!readReceipt(record, card)) && !known.has(card)); if (!fresh.length) return;
 		const pending = this.reading.get(id) ?? new Set<string>(); for (const card of fresh) pending.add(card); this.reading.set(id, pending);
 		const settle = () => { for (const card of fresh) pending.delete(card); if (!pending.size && this.reading.get(id) === pending) this.reading.delete(id); };
-		void Promise.resolve().then(() => this.runtime(cwd).markRead(id, fresh)).then(() => { settle(); this.changed(); }).catch((error) => { settle(); this.problem(error); });
+		void Promise.resolve().then(async () => {
+			const runtime = this.runtime(cwd), legacy = fresh.filter((key) => !key.startsWith("lesson-v2:"));
+			if (legacy.length) await runtime.markRead(id, legacy);
+			for (const key of fresh.filter((key) => key.startsWith("lesson-v2:"))) await runtime.markLessonRead(id, readReceipt(record, key)!);
+		}).then(() => { settle(); this.changed(); }).catch((error) => { settle(); this.problem(error); });
 	}
 	async showCard(ctx: ExtensionContext, id: string) { const card = this.work(ctx.cwd).cards[id]; if (!card) throw new Error("This card is no longer here."); await this.showRange({ path: card.path, start_line: card.start_line, end_line: card.end_line }); }
 	/** Highlights code in a temporary editor buffer that goes away when the highlight moves on. */
-	async showRange(range: Range) { const connected = await this.editor.connection; if (!connected?.capabilities.has("show")) throw new Error("No editor is connected to highlight this card."); const { show } = await import("../integrations/editor/adapter.ts"); await show(connected.send, [range], connected.signal); }
+	async showRange(range: Range) { const connected = await this.editor.connection; if (!connected?.capabilities.has("show")) throw new Error("No supporting editor is connected to preview this source range."); const { show } = await import("../integrations/editor/adapter.ts"); await show(connected.send, [range], connected.signal); }
 	/** Edit file: opens the file for real, so it stays open after highlights move on. */
 	/** Edit file: the editor opens the real file with the cursor at the start of the range, and the highlight ends. */
 	async editAt(range: Range) {

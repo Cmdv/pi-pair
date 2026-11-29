@@ -1,60 +1,71 @@
-/** The same lesson reader serves goal Steps and task Steps. Its two card collections never overlap. */
-import { Sheet, chips } from "../../components/sheet.ts";
-import { numberedReader } from "../../components/card-reader.ts";
-import { workspaceList, type ListRow } from "../../components/workspace-layout.ts";
+/** One Lesson reader: independent Lessons, compact Steps and reading-text lanes. */
+import { Sheet } from "../../components/sheet.ts";
+import { lessonReadKey } from "../../../core/storage/model.ts";
+import { centreHeading, workspaceList, type ListRow } from "../../components/workspace-layout.ts";
 import type { Content } from "../../components/task-layout.ts";
-import { fitTo, safeText } from "../../theme/paint.ts";
+import { fitTo, safeText, W, wrap } from "../../theme/paint.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import type { Ctx, Nav } from "../../shell/state.ts";
-import { cardBody, lessonOf, markdown } from "./cards.ts";
-import { savedCode } from "../work/cards.ts";
+import { actualShell } from "../../shell/presentation.ts";
+import { cardBody, markdown, spot, type lessonOf } from "./cards.ts";
+import { lessonOverview } from "./overview.ts";
+import { readingOf, stepGlyph, stepKind, stepListKey, stepTextKey } from "./steps.ts";
 
-type Reading = ReturnType<typeof lessonOf>;
-export function stepsRail(c: Ctx, nav: Nav, open: Reading, folded: boolean) {
-	const rows: ListRow[] = (open.journey?.steps ?? []).map((step, i) => {
-		const past = i < open.journey!.position, now = i === open.journey!.position;
-		return { id: `rail-step:${step.id}`, name: `${i + 1} ${step.title}`, status: past ? "Done" : now ? "Current" : "Later", glyph: past ? "✓" : now ? "◆" : "○", tone: now ? "pageAccent" : "dim", current: step.id === open.step?.id,
-			act() { if (past || now) nav.lesson(step.id, undefined, { subject: "step" }); } };
-	});
-	return workspaceList(c, nav, rows, folded, "Steps");
+const stepCount = (count: number) => `${count} ${count === 1 ? "step" : "steps"}`;
+export function stepsRail(c: Ctx, nav: Nav, _open: ReturnType<typeof lessonOf>, folded: boolean) {
+	const open = readingOf(c), summary = lessonOverview(open.work, open.task, c.shell.readCards(c.ctx.cwd));
+	const rows: ListRow[] = summary.rows.map((row, i) => ({ id: `rail-step:${row.id}`, name: `${i + 1} ${row.title}`,
+		status: `${row.taught ? `${stepCount(row.steps)} · ${row.remaining} to do` : "Not taught yet"} · ${row.state}`,  glyph: row.state === "Done" ? "✓" : row.state === "Current" ? "◆" : "○", tone: row.state === "Current" ? "pageAccent" : "dim", current: row.id === open.lesson?.id,
+		act() { if (i <= summary.position) nav.lesson(row.id, undefined, summary.native ? { native: true } : undefined); else nav.modal({ kind: "choice", title: "Later lesson", text: "Finish the current lesson and choose Next lesson before opening this one.", options: [["Close", () => {}]] }); } }));
+	return workspaceList(c, nav, rows, folded, "Lessons");
 }
-export const threadTitle = (open: Reading) => open.card ? `${open.collection === "references" ? "Reference" : "Card"} ${open.card.n} chat` : open.thread.lesson ? "Lesson chat" : open.thread.stepId ? "Step chat" : open.task ? "Task chat" : "Goal chat";
-export function readerContent(c: Ctx, nav: Nav, open: Reading, note: string): Content {
-	const { work, step: part, passage, passages, members, refs, cards, card, thread, collection } = open, step = part!;
-	const arrived = new Set(passage?.arrived), read = c.shell.readCards(c.ctx.cwd), fresh = (id: string) => arrived.has(id) && !read.has(id);
-	const chat = threadTitle(open), pick = (id: string) => nav.lesson(step.id, id, { lesson: passage?.id, collection });
-	if (collection && card) {
-		const at = cards.indexOf(card);
-		return { title: collection === "references" ? "References" : "Cards", card: card.id, learningThread: thread,
-			reader: { at, total: cards.length, pick: (index) => { if (cards[index]) pick(cards[index].id); }, chat: { title: chat, card: card.id, label: card.title } },
-			body(left, sheet) { numberedReader(left, sheet, cards, card, { prefix: "card", pick: (item) => pick(item.id), fresh: (item) => collection === "lesson" && fresh(item.id),
-				enter() { if (card.at) void c.shell.editAt(card.at).catch(nav.error); else if (card.kind === "question") nav.lessonChoice?.(); },
-				detail(inner, body) {
-					if (card.reference) body.add([...markdown(card.reference.text, inner.w), "", ...savedCode(inner, card.reference.code, inner.w)]);
-					else cardBody(inner, body, card, cards, step, work, work.settings.driver === "model", nav);
-					if (!body.rects.length) body.rects.push({ id: "detail:body", x: 0, y: 0, w: inner.w, h: Math.max(1, body.lines.length), reading: true, focusGutter: true, region: "page" });
-				} }); },
-		};
-	}
-	return { title: step.title, chat, learningThread: thread, list: (into, folded) => stepsRail(into, nav, open, folded),
-		body(left, sheet) {
-			const { p, w } = left, at = passage ? passages.indexOf(passage) : -1;
-			const focus = () => nav.lesson(step.id, undefined, { lesson: passage?.id, subject: "lesson" });
-			if (passage) {
-				const arrows = passages.length > 1, room = w - (arrows ? 6 : 0), y = sheet.sticky.length - 1;
-				const band = fitTo(` ${p.bold(safeText(`Lesson ${at + 1}/${passages.length} · ${passage.title}`))}`, room) + (arrows ? `${p.fg(at ? "key" : "dim", " < ")}${p.fg(at + 1 < passages.length ? "key" : "dim", " > ")}` : "");
-				sheet.sticky[y] = p.surface(band, w, paletteFor(left.t).card);
-				sheet.stickyRects.push({ id: "lesson:heading", x: 0, y, w: room, h: 1, region: "page", mouseOnly: true, act: focus });
-				if (arrows) for (const dir of [-1, 1]) sheet.stickyRects.push({ id: `lesson:pager:${dir}`, x: room + (dir < 0 ? 0 : 3), y, w: 3, h: 1, region: "page", mouseOnly: true, key: dir < 0 ? "<" : ">", label: dir < 0 ? "Previous lesson" : "Next lesson", act: () => { if (passages[at + dir]) nav.lesson(step.id, undefined, { lesson: passages[at + dir].id }); } });
+export const threadTitle = (open: ReturnType<typeof lessonOf>) => open.card ? `Step ${open.card.n} chat` : "Lesson chat";
+export function readerContent(c: Ctx, nav: Nav, _legacy: ReturnType<typeof lessonOf>, note: string): Content {
+	const open = readingOf(c), { work, lesson, steps, selected, key, summary } = open;
+	const onList = c.s.listFocus, thread = onList || !selected ? open.native ? { lesson: lesson!.id } : { stepId: lesson!.id } : open.native ? { lesson: lesson!.id, stepId: selected.id } : open.legacy.thread;
+	const pick = (id: string) => nav.lesson(lesson!.id, id, open.native ? { native: true } : undefined);
+	const remaining = summary?.remaining ?? 0, current = open.index === open.position, taught = !!steps.length;
+	const activity = { title: "Activity", text: `${current ? !taught ? "Not taught yet" : remaining ? "Waiting for you" : "Ready for Next lesson" : "Browsing saved teaching"} · Lesson ${open.index + 1}: ${lesson!.title}`,
+		nextSteps: [!current ? "Checks here are read-only; browsing never advances." : !taught ? "This Lesson has no saved Steps yet." : remaining ? `${remaining} try or question steps still to do before Next lesson.` : "Choose Next lesson when you are ready. Task and Work completion stay separate."] };
+	return { title: "Steps", activity, chat: onList || !selected ? "Lesson chat" : `Step ${steps.indexOf(selected) + 1} chat`, learningThread: thread,
+		list: (into, folded) => stepsRail(into, nav, open.legacy, folded), body(left, sheet) {
+			const { p, w, s } = left, list = new Sheet(), text = new Sheet(), focused = !s.listFocus && !s.chatFocus && !s.modal;
+			const listFocus = focused && !s.sel.learn?.startsWith("reading-") && !s.sel.learn?.startsWith("qopt:");
+			list.scrollKey = stepListKey(key); text.scrollKey = selected ? stepTextKey(key, selected.id) : `${stepTextKey(key, "empty")}`;
+			const counts = `${stepCount(steps.length)} · ${summary?.remaining ?? 0} to do · ${summary?.fresh ?? 0} new`, state = open.index < open.position ? "Done" : "Current";
+			list.sticky = [centreHeading(left, counts, w, listFocus, W(counts) + W(state) + 4 <= w ? p.fg("dim", state) : "")];
+			for (const [i, step] of steps.entries()) {
+				const chosen = step === selected, id = `read-step:${step.id}`, lead = chosen ? p.fg(listFocus ? "controlFocus" : "muted", "▌") : " ";
+				const check = step.kind === "try" || step.kind === "question", status = `${stepKind[step.kind]}${check ? step.done ? " · done ✓" : " · to do" : ""}`;
+				const chip = step.fresh ? `${p.surface(p.fg("text", " new "), 5, paletteFor(c.t).notice)} ` : "";
+				const badge = `${chip}${p.fg(check && !step.done ? "warning" : "dim", status)}`, right = W(badge) + 8 < w ? badge : p.fg("dim", stepKind[step.kind]);
+				const row = `${fitTo(`${lead}${p.fg("dim", `${i + 1}`)} ${p.fg("muted", stepGlyph[step.kind])} ${safeText(step.title)}`, Math.max(1, w - W(right) - 1))} ${right}`;
+				list.add([chosen && p.active ? p.surface(row, w, paletteFor(c.t).focus) : row], id, () => pick(step.id)); list.rects.at(-1)!.current = chosen;
 			}
-			// A legacy lesson has no prose: do not invent a passage or preview its members here.
-			const lines = passage?.body ? markdown(passage.body, w - 2).map((line) => ` ${line}`) : [];
-			if (note) lines.push(...(lines.length ? [""] : []), p.fg("muted", ` ${note}`));
-			sheet.add(lines.length ? lines : [""], "lesson:prose", focus);
-			Object.assign(sheet.rects.at(-1)!, { reading: true, focusGutter: true });
-			if (members.length) {
-				const n = members.filter((item) => fresh(item.id)).length, label = `Cards (${members.length})${n ? ` · ${n} new` : ""}`;
-				sheet.aboveFooter = new Sheet(); chips(left, sheet.aboveFooter, [label], () => nav.lesson(step.id, undefined, { lesson: passage!.id, collection: "lesson" }), { keys: { [label]: "c" }, id: "lesson-cards", plain: true });
+			if (!steps.length) list.add([` ${p.fg("muted", "Not taught yet")}`]);
+			if (selected) {
+				const check = selected.kind === "try" || selected.kind === "question";
+				text.sticky = [centreHeading(left, `${stepGlyph[selected.kind]} ${stepKind[selected.kind]}`, w, focused && !listFocus, check ? p.fg(selected.done ? "success" : "warning", selected.done ? "done ✓" : "to do") : ""), ""];
+				text.stickyRects = [{ id: "reading-heading", x: 0, y: 0, w, h: 1, region: "page", act: () => {}, reading: true }];
+				if (selected.legacy) cardBody(left, text, selected.legacy, open.legacy.cards, open.legacy.step!, work, work.settings.driver === "model", nav);
+				else if (selected.saved) {
+					const step = selected.saved;
+					if (step.kind === "question") {
+						text.add(markdown(step.question.text, w - 2).map((line) => ` ${line}`));
+						for (const [i, option] of step.question.options.entries()) text.add(wrap(`${String.fromCharCode(65 + i)}  ${safeText(option.text)}`, w - 2).map((line) => ` ${line}`));
+						if (step.question.attempt) { const q = step.question, a = q.attempt!, chosen = q.options.find((option) => option.id === a.choice)!; text.add(["", a.correct ? "Correct." : "Not quite.", ...markdown(chosen.feedback, w - 2)]); if (a.choice !== q.correct) text.add(wrap(`Right answer: ${q.options.find((option) => option.id === q.correct)!.text}`, w - 2)); }
+					} else {
+						text.add(markdown(step.body, w - 2).map((line) => ` ${line}`));
+						if (step.kind === "try") { const a = step.check.attempts.at(-1); if (a?.state === "checking") text.add(["", p.fg("muted", "Checking your saved changes…")]); else if (a?.result && a.state !== "cancelled") text.add(["", ...markdown(a.result.feedback, w - 2)]); }
+					}
+					if (selected.at) text.add(["", ` ${p.fg("muted", `↗ ${spot(selected.at)} · Enter opens the real file`)}`]);
+				}
+				if (selected.at) { const unavailable = actualShell(c.shell).editor.unavailable("show"); if (unavailable) text.add(["", ...wrap(p.fg("muted", "Editor preview unavailable. Connect a supporting editor; Enter opens the real file when supported."), w - 2).map((line) => ` ${line}`)]); }
+				if (note) text.add(["", ...wrap(p.fg("muted", note), w - 2).map((line) => ` ${line}`)]);
+				text.rects.unshift({ id: "reading-text", x: 0, y: 0, w, h: Math.max(1, text.lines.length), region: "page", reading: true, act: () => {} });
+				if (open.path) text.cardDetail = { id: lessonReadKey({ workId: open.path.workId, contextId: open.path.contextId, pathId: open.path.id, lesson: lesson!.id, step: selected.id }), first: 0, rows: Math.max(1, text.lines.length) };
+				else if (selected.legacy && !selected.id.startsWith("prose:")) text.cardDetail = { id: selected.id, first: 0, rows: Math.max(1, text.lines.length) };
 			}
+			sheet.sticky = []; sheet.stickyRects = []; sheet.stepReader = { list, text };
 		} };
 }

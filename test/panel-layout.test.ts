@@ -13,26 +13,26 @@ const bounded = (rows: string[], width: number, height: number) => { assert.equa
 async function card(t: TestContext, folded = false) {
 	const e = await learning(t); await prepare(e); e.go("Open step"); e.h.key("<");
 	if (folded) e.h.key("[");
-	assert.match(e.h.text(), /Lesson 1\/1/); return e;
+	assert.match(e.h.text(), /Assignment changes the left-hand binding/); return e;
 }
 
-for (const folded of [false, true]) test(`learning keeps the lesson and its chat beside a ${folded ? "folded" : "open"} Steps rail`, async (t) => {
+for (const folded of [false, true]) test(`learning keeps the lesson and its chat beside a ${folded ? "folded" : "open"} Lessons rail`, async (t) => {
 	const { h } = await card(t, folded); await h.turn();
 	const before = h.snapshot(), session = h.session, overlay = h.pair;
 	h.state.editorText = "An unsent draft";
 	for (const [width, height] of [[130, 40], [96, 30], [80, 30], [64, 24], [38, 12]]) {
 		h.resize(height); const rows = draw(h, width), view = rows.join("\n"); bounded(rows, width, height);
-		assert.match(view, /Lesson 1\/1|Cards \(2\)/, view); assert.doesNotMatch(view, /╌╌ Next|▶ next/);
+		assert.match(view, /Read|Assignment changes/, view); assert.doesNotMatch(view, /╌╌ Next|▶ next/);
 		if (width >= 80) {
-			assert.match(view, /Lesson chat/); assert.ok(rows.some((row) => edges(row).length === 2), view);
-			const head = rows.find((row) => row.includes("Lesson chat"))!.split("┆")[0].trim();
-			if (folded || width < 96) assert.equal(head, "["); else assert.match(head, /Steps/);
+			assert.match(view, /Step 1 chat/); assert.ok(rows.some((row) => edges(row).length === 2), view);
+			const head = rows.find((row) => row.includes("Step 1 chat"))!.split("┆")[0].trim();
+			if (folded || width < 96) assert.equal(head, "["); else assert.match(head, /Lessons/);
 		}
 		assert.doesNotMatch(rows.at(-1)!, /┆/);
 	}
 	assert.deepEqual(h.snapshot(), before, "layout changes do not write saved state");
 	h.resize(40); h.draw(130); h.key(">"); h.key("<"); await h.turn();
-	assert.match(h.text(), /Cards \(2\)/); assert.doesNotMatch(h.text(), /Pair error/);
+	assert.match(h.text(), /Assignment changes the left-hand binding/); assert.doesNotMatch(h.text(), /Pair error/);
 	assert.equal(h.session, session); assert.equal(h.pair, overlay); assert.equal(h.state.editorText, "An unsent draft");
 	assert.deepEqual(h.snapshot().works, before.works); assert.deepEqual(h.snapshot().plans, before.plans);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -43,7 +43,7 @@ test("folding the lesson chat never replaces its reader, including compact width
 	h.key("]");
 	for (const [width, height] of [[80, 24], [38, 12], [80, 40]]) {
 		h.resize(height); const rows = draw(h, width), view = rows.join("\n"); bounded(rows, width, height);
-		assert.match(view, /Lesson 1\/1|Cards \(2\)/); assert.match(view, width < 52 ? /Chat \]/ : /┆\]/); assert.doesNotMatch(view, /╌╌ Next/);
+		assert.match(view, /Read|Assignment changes/); assert.match(view, width < 52 ? /Chat \]/ : /┆\]/); assert.doesNotMatch(view, /╌╌ Next/);
 	}
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

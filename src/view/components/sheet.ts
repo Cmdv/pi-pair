@@ -54,6 +54,10 @@ export class Sheet {
 	area?: string;
 	/** Share another lane's scroll memory: a folded conversation's rail reads and keeps the open panel's position. */
 	scrollAs?: string;
+	/** Exact owner-scoped scroll memory for the independent Learning reader panes. */
+	scrollKey?: string;
+	/** A compact Step list above a separately scrolling reading pane (Learning only). */
+	stepReader?: { list: Sheet; text: Sheet };
 	/** A framed modal's edge colour, redrawn around every scrolled row. */
 	edge?: "pageBorder" | "controlFocus";
 	/** A short dim key hint at the right of the shell's trail row, left out when it doesn't fit (Home only). */

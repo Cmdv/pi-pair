@@ -39,7 +39,7 @@ for (const outline of [false, true]) test(`${outline ? "outline" : "Plan"} learn
 	h.click("2  Compare another case");
 	assert.match(h.text(), /Finish the current lesson/); assert.match(pairText(h).split("\n")[2], /^ Work → Task\s*$/);
 	h.key(KEY.enter); assert.match(pairText(h).split("\n")[2], /^ Work → Task\s*$/, "a future row highlights but never enters");
-	h.click("1  Trace and apply"); assert.match(pairText(h).split("\n")[2], /^ Work → Task → Lesson\s*$/); assert.match(h.text(), /Lesson chat/);
+	h.click("1  Trace and apply"); assert.match(pairText(h).split("\n")[2], /^ Work → Task → Lesson\s*$/); assert.match(h.text(), /Step 1 chat/);
 	assert.doesNotMatch(h.text(), /Task chat|PRIVATE_TRY_KEY|OTHER_FEEDBACK/);
 	h.key(KEY.esc); assert.match(h.text(), /Task chat/); assert.match(h.text(), /0\/2 done · 6 steps/);
 	// Keyboard Enter opens the highlighted current row, just like its click.
@@ -55,8 +55,8 @@ for (const outline of [false, true]) test(`${outline ? "outline" : "Plan"}: past
 	const e = await overview(t, outline, true), { h } = e;
 	assert.match(h.text(), /1\/3 done · 7 steps/); assert.equal(lessonOverview(e.work(), e.task, workspace.readCards(h.cwd, e.id)).rows[0].remaining, 0);
 	const path = structuredClone(e.work().lessonPath!);
-	h.click("1  Trace and apply"); assert.match(h.text(), /Lesson 1\/3/); h.key(KEY.esc);
-	h.click("2  A reading lesson"); assert.match(h.text(), /Lesson 2\/3/); h.key(KEY.esc);
+	h.click("1  Trace and apply"); assert.match(h.text(), /6 steps · 0 to do/); h.key(KEY.esc);
+	h.click("2  A reading lesson"); assert.match(h.text(), /1 step · 0 to do/); h.key(KEY.esc);
 	h.click("3  An untaught topic"); assert.match(pairText(h).split("\n")[2], /^ Work → Task\s*$/);
 	assert.deepEqual(e.work().lessonPath, path); assert.ok(!e.record().completedTasks?.length);
 	// A real task request enables the existing explicit acceptance action; browsing does not.
@@ -78,13 +78,13 @@ test("a goal-led native Work enters its Lesson directly, with no invented Task p
 		await store.saveLocal(scope(store, work.id), savedLessons(store.inspect()!.works[work.id]));
 	});
 	await open(h, work.id); h.key("l");
-	assert.match(pairText(h).split("\n")[2], /^ Work → Lesson\s*$/); assert.match(h.text(), /Lesson 1\/2/);
+	assert.match(pairText(h).split("\n")[2], /^ Work → Lesson\s*$/); assert.match(h.text(), /6 steps · 2 to do/);
 	assert.doesNotMatch(h.text(), /Task chat|Complete task|Learning setup|0\/2 done|Tasks/);
 	const before = structuredClone(workspace.workRecord(h.cwd, work.id)); h.key(KEY.esc); h.key("l"); h.draw();
 	assert.deepEqual(workspace.workRecord(h.cwd, work.id), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 	const { cwd } = h; await h.close(); const reopened = await harness(t, { reopen: { cwd, workId: work.id } });
 	await reopened.pick("A learning goal");
-	assert.match(pairText(reopened).split("\n")[2], /^ Work → Lesson\s*$/); assert.match(reopened.text(), /Lesson 1\/2/);
+	assert.match(pairText(reopened).split("\n")[2], /^ Work → Lesson\s*$/); assert.match(reopened.text(), /6 steps · 2 to do/);
 	assert.doesNotMatch(reopened.text(), /Task chat|Complete task|Learning setup|Tasks|Pair error/);
 	assert.deepEqual(workspace.workRecord(cwd, work.id), before); assert.equal(reopened.state.contracts.length, 0); assert.deepEqual(reopened.errors, []);
 });

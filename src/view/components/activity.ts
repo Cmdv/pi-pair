@@ -137,7 +137,7 @@ export class ActivityRegion {
 		if (!active && !statusText && !warningText && !count) return [];
 		// Tiny hosts give the heading row to the warning rather than hiding the shortcut.
 		const tinyWarning = !!warningText && !warningRows.length;
-		const heading = statusText && !statusRows.length ? ` ${truncateToWidth(`Next: ${paragraphs.join(" ")}`, Math.max(0, width - 4), "…")} ` : active || warningText ? " Activity " : pinned ? " Next " : count ? " Activity " : "";
+		const heading = statusText && !statusRows.length ? ` ${truncateToWidth(`${clean(status?.title ?? "Next")}: ${paragraphs.join(" ")}`, Math.max(0, width - 4), "…")} ` : active || warningText ? " Activity " : pinned ? ` ${clean(status?.title ?? "Next")} ` : count ? " Activity " : "";
 		const borderText = fitTo(rule(2) + heading + rule(Math.max(0, width - 2 - heading.length)), width);
 		const border = tinyWarning ? warningText : p.fg("pageBorder", borderText);
 		// Next guidance and failure labels are never clipped by the feed's opening/closing or oldest-message fade.

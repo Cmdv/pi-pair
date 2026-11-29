@@ -58,10 +58,7 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	const go = (...labels: string[]) => { for (const original of labels) { if (original === "Open step") { h.key("s"); continue; } const label = actionLabel(original); if (h.text().includes(label)) h.click(label, true); } h.draw(); };
 	// Visit the current step by its row, not by progressing a reading or submitting a check.
 	const collection = () => {
-		if (h.text().split("\n")[2].includes("→ Cards")) h.key(KEY.esc);
-		if (task && h.text().split("\n")[2].includes("→ Steps")) h.key(KEY.esc);
-		if (task) h.click(`${path()!.position + 1}  ${step().title}`);
-		h.key("c");
+		if (!h.text().split("\n")[2].includes("→ Lesson")) h.key("s");
 	};
 	const to = (test: RegExp) => { collection(); for (let i = 0; i < 12 && !test.test(h.text()); i++) h.key(">"); };
 	const answer = () => to(/Choose answer/), code = () => to(/Check my changes|Check passed|Checking…/);
