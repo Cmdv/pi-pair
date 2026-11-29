@@ -327,8 +327,8 @@ test("Work cards select real editor highlights; You write cards check, mark done
 	assert.equal(h.state.views.some(([method]) => method === "show"), false, "new notes do not steal editor focus");
 	h.key(KEY.right); h.key(KEY.right); h.key(KEY.enter); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected card highlight");
 	assert.deepEqual(h.state.views.find(([method]) => method === "show")![1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
-	h.key("c"); await h.turn(); assert.match(h.text(), /No saved source changes found/); h.key(KEY.esc);
-	h.write("a.txt", "after\n"); h.state.dirty = true;
+	h.key("c"); await h.turn(); assert.match(h.text(), /Save a change to a\.txt first\./);
+	h.write("a.txt", "after\n"); h.state.dirty = true; await until(() => h.text().includes("Saved change found in a.txt."));
 	await h.pick("Check my changes", true); assert.match(h.text(), /Save this file/); h.key(KEY.esc);
 	h.state.dirty = false;
 	h.state.script = [[call("assess", "pair_card", { id: note.id, path: "a.txt", start_line: 1, text: "The change now matches." })]];

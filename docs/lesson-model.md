@@ -56,6 +56,16 @@ The runtime-only receipt is scoped to the source service, original project root,
 
 `test/feedback.test.ts` and `test/lesson-code-lifecycle.test.ts` cover both entry points, absence/Cancel/explicit consent, clean/dirty/save-then-type, incomplete replies, missing capabilities, disconnects, stale owners and source/connection changes. Production modal layouts use PORT’s `05d-try-no-editor.png` at 100×30 and 120×40 in dark/light themes.
 
+## Saved changes on Try and Work guidance
+
+Both surfaces always show **Check my changes**. Matching named saved bytes keep it dim with `Save a change to <file> first.`; different bytes activate it with `Saved change found in <file>.` Editor connectivity does not control this comparison. Pressing still uses the editor guard above, including explicit disk-only consent when intentionally unattached.
+
+A shared owner/path/Step/card-scoped observer hashes only the current target's named files. Filtered parent-directory watches detect rename saves; a 500ms named-file poll recovers missing or replaced parents and dropped events without walking the project. Creation/deletion compare against `null`; whitespace counts and identical or unrelated saves do not. Navigation, hiding, project loss and disposal release observations. Late or out-of-order reads cannot repaint another target, and watching never starts a check, saves evidence or grants a pass.
+
+After a verified completed pass **or failure**, comparison uses exactly the assessed snapshot. Cancelled, aborted, provisional or unverified attempts do not consume the previous baseline. Work feedback advances only successfully updated cards from that captured snapshot. Native Try attempts keep their own canonical result history and evidence, independently of other checks; neither a result nor a save advances the Lesson. The observer watches named files only; press-time assessment still includes the existing bounded changed-since set.
+
+`test/feedback.test.ts`, `test/lesson-code-lifecycle.test.ts` and `test/saved-changes-ui.test.ts` cover real saves, rename/create/delete, whitespace, target switches, late callbacks, failed checks, cancellation, saves during checks and cold reopen. Production Try frames are compared with PORT’s `05-try-step.png`, `05b-try-saved.png` and `05c-try-failed.png` at both sizes/themes.
+
 ## Single-attempt Question Steps
 
 In the current native Lesson, `pair_lesson question` appends an independent Question with optional context, text, distinct options and feedback for every option, plus the correct original index. Pair assigns stable ids and shuffles once before saving the displayed order. It never replaces an existing Question or answers for the user. Several Questions and Tries can share the same Lesson without sharing attempts or keys.

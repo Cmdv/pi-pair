@@ -65,7 +65,7 @@ export class Run {
 	/** Feedback retains only the exact snapshot dispatched, never a newer saved version. */
 	feedback?: { cards: Card[]; snapshot: Snapshot; source: import("../learning/source.ts").SourceCheck };
 	/** Runtime ownership of a UI-requested saved-source lesson check; never restored. */
-	codeCheck?: { attempt: string; card: Card; snapshot: Snapshot; connection: import("../../integrations/editor/connection.ts").Editor["connection"]; source?: import("../learning/source.ts").SourceCheck };
+	codeCheck?: { native?: { pathId: string; lesson: string; step: string; check: string }; attempt: string; card: Card; snapshot: Snapshot; connection: import("../../integrations/editor/connection.ts").Editor["connection"]; source?: import("../learning/source.ts").SourceCheck };
 	/** The user's saved code, captured with their message on a code card. The model may judge it with assess, which then becomes a code check;
 	 * `why` says why nothing was captured (unchanged or unsaved files). */
 	capture?: { card: Card; snapshot: Snapshot; connection: import("../../integrations/editor/connection.ts").Editor["connection"] } | { why: string };

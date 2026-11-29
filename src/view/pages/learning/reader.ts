@@ -1,6 +1,7 @@
 /** One Lesson reader: independent Lessons, compact Steps and reading-text lanes. */
 import { Sheet } from "../../components/sheet.ts";
 import { gradedQuestionPane } from "../../components/question-pane.ts";
+import { savedChangesFor } from "../../components/saved-changes.ts";
 import { lessonReadKey } from "../../../core/storage/model.ts";
 import { centreHeading, workspaceList, type ListRow } from "../../components/workspace-layout.ts";
 import type { Content } from "../../components/task-layout.ts";
@@ -56,7 +57,18 @@ export function readerContent(c: Ctx, nav: Nav, _legacy: ReturnType<typeof lesso
 						text.take(pane, 0, text.lines.length, w); text.add(pane.lines);
 					} else {
 						text.add(markdown(step.body, w - 2).map((line) => ` ${line}`));
-						if (step.kind === "try") { const a = step.check.attempts.at(-1); if (a?.state === "checking") text.add(["", p.fg("muted", "Checking your saved changes…")]); else if (a?.result && a.state !== "cancelled") text.add(["", ...markdown(a.result.feedback, w - 2)]); }
+						if (step.kind === "try") {
+							const a = step.check.attempts.at(-1), card = work.cards[step.check.card];
+							if (a?.state === "checking") text.add(["", p.fg("muted", "Checking your saved changes…")]);
+							else if (a?.result && a.state !== "cancelled") {
+								text.add(["", p.fg(a.state === "passed" ? "success" : "error", a.state === "passed" ? "✓ Check passed" : "✗ Not yet"), ...markdown(a.result.feedback, w - 2)]);
+								if (a.state === "failed" && a.result.nextSteps?.length) text.add(["", ...markdown(a.result.nextSteps.map((step) => `- ${step}`).join("\n"), w - 2)]);
+							}
+							if (current && card && !card.done && card.baselines) {
+								const changes = savedChangesFor(c, card, step.check.attempts, step.id);
+								text.add(["", ...wrap(p.fg(changes.active ? "accent" : "muted", safeText(changes.hint)), w - 2).map((line) => ` ${line}`)]);
+							}
+						}
 					}
 					if (selected.at) text.add(["", ` ${p.fg("muted", `↗ ${spot(selected.at)} · Enter opens the real file`)}`]);
 				}

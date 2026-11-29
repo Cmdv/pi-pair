@@ -20,7 +20,7 @@ export const presentedRecord = (shell: Shell, cwd: string, id: string) => (shell
 export const presentedPlan = (shell: Shell, cwd: string, id: string) => (shell as PresentedShell)[PRESENTATION_RECORD]?.plan ?? (isPresentation(shell) ? undefined : store.planRecord(cwd, id));
 
 /** Expose saved data, plus live display data only for Pi's unchanged current context.
- * Only that context may observe changed files; this facade never selects a context or exposes execution methods. */
+ * Local saved-byte observation is read-only even on a passive view; it never selects a context or exposes execution methods. */
 export function presentWork(c: Ctx): Ctx {
 	const route = c.s.routes?.work, cwd = c.ctx.cwd;
 	if (!route) throw new Error("Choose a Work first.");
@@ -49,8 +49,9 @@ export function presentWork(c: Ctx): Ctx {
 		// Displaying a card's detail is the narrow acknowledgement this view may make: a read mark on this Work's own card, nothing else.
 		markRead: (_cwd: string, ids: string[]) => { if (!otherProject) owner.markDisplayed(cwd, entry.id, ids); }, reviewBatches: () => actualShell(c.shell).reviewBatches(cwd, entry.id, context.id, otherProject),
 		label: (_cwd: string, row = task, next = false) => taskLabel(record, row, otherProject ? undefined : actualShell(c.shell).runs, next), lessonOpen: () => !eligibility(record, context, savedPlan, "teach"),
-		editedSince: (_cwd: string, against: Record<string, string | null>) => current ? owner.editedSince(cwd, against) : undefined,
-		unwatch: () => { if (current) owner.unwatch(); },
+		editedSince: (_cwd: string, against: Record<string, string | null>, key?: string) => !otherProject ? owner.editedSince(cwd, against, key) : undefined,
+		savedChangeStatus: (_cwd: string, key: string, against: Record<string, string | null | undefined>) => !otherProject ? owner.savedChangeStatus(cwd, key, against) : { changed: [], pending: false, error: "Open this Work in its own project to compare saved files." },
+		unwatch: () => owner.unwatch(),
 		editAt: async (range: Range) => {
 			if (otherProject) {
 				if (!c.switchForeignWork) throw new Error("Switch to this project before opening its files in the editor.");

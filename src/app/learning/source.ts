@@ -4,6 +4,7 @@ import { changedSince } from "../../core/files/changed.ts";
 import { sha256 } from "../../core/files/hash.ts";
 import { projectFiles } from "../../core/files/project-files.ts";
 import { codeGuidance, guidanceVersion } from "../../core/learning/code.ts";
+import { assessedBaseline } from "../../core/learning/saved-changes.ts";
 import { journeyFor, type Journey } from "../../core/learning/lesson.ts";
 import { checkFeedback, warning, type Snapshot } from "../../core/learning/precheck.ts";
 import { relevantFiles, type Card } from "../../core/work/cards.ts";
@@ -67,9 +68,9 @@ export function createLearningSources(host: SourceHost) {
 		run.files = files;
 	}
 	/** Named guidance files plus the bounded changed-since set; both chat and button checks assess every path. */
-	async function codeInputs(cwd: string, step: Journey["steps"][number], card: Card, since = true) {
-		const previous = step.code!.attempts.at(-1), start = step.code!.start, files = [...new Set([...relevantFiles(card), ...(start ? await changedSince(cwd, start) : [])])];
-		const baselines = !since ? {} : previous && ["failed", "passed"].includes(previous.state) && previous.guidance === guidanceVersion(card) ? Object.fromEntries(Object.entries(previous.snapshot).map(([path, source]) => [path, source.digest])) : card.baselines!;
+	async function codeInputs(cwd: string, step: Pick<Journey["steps"][number], "code">, card: Card, since = true) {
+		const start = step.code!.start, files = [...new Set([...relevantFiles(card), ...(start ? await changedSince(cwd, start) : [])])];
+		const baselines = since ? assessedBaseline(card, step.code!.attempts) : {};
 		return { files, baselines };
 	}
 	async function codeVerdict(cwd: string, step: Journey["steps"][number], card: Card, since = true) {
@@ -77,7 +78,7 @@ export function createLearningSources(host: SourceHost) {
 		const { files, baselines } = await codeInputs(cwd, step, card, since);
 		return checkFeedback(files, baselines, { read: projectFiles(cwd).read, modified: (paths) => host.editor.modified(paths) });
 	}
-	async function pressCodeCheck(cwd: string, step: Journey["steps"][number], card: Card, confirm: ConfirmSavedFiles | undefined, signal: AbortSignal) {
+	async function pressCodeCheck(cwd: string, step: Pick<Journey["steps"][number], "code">, card: Card, confirm: ConfirmSavedFiles | undefined, signal: AbortSignal) {
 		const { files, baselines } = await codeInputs(cwd, step, card);
 		return pressCheck(cwd, files, baselines, confirm, signal);
 	}

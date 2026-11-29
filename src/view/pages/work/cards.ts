@@ -12,7 +12,7 @@ import { numberedReader } from "../../components/card-reader.ts";
 import { markdown } from "../learning/cards.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { type Actions, type Content, type Step } from "../../components/task-layout.ts";
-import { actualShell } from "../../shell/presentation.ts";
+import { savedChangesFor } from "../../components/saved-changes.ts";
 import { subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
 
 /** Where a card sits in the code. */
@@ -146,8 +146,9 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 			: [["Write and save the code, then choose Check my changes or Done writing. Ask in this card's chat if you are stuck."], ["Check my changes", "Mark done"]]
 		: [[], []];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
-	const editor = actualShell(c.shell).editor, checkReason = editor.expected ? editor.unavailable("buffer_state") : undefined;
-	const step: Step = { title: "Cards", lines: [], labels, reasons: { "Check my changes": checkReason }, disabled: labels.filter((label) => busy || label === "Check my changes" && !!checkReason), keys: { "Check my changes": "c", "Mark done": "m" },
+	const changes = labels.includes("Check my changes") ? savedChangesFor(c, card.pinned) : undefined;
+	if (changes) notes.unshift(changes.hint);
+	const step: Step = { title: "Cards", lines: [], labels, reasons: { "Check my changes": changes?.active ? undefined : changes?.hint }, disabled: labels.filter((label) => busy || label === "Check my changes" && !changes?.active), keys: { "Check my changes": "c", "Mark done": "m" },
 		act: (label) => nav.workCard(label === "Mark done" ? "Done" : label, card.id) };
 	const content: Content = { title: "Cards", card: card.id,
 		reader: { at, total: cards.length, pick: (i) => { const next = cards[i]; if (next) nav.cards(id, next.id); }, chat: { title: `Work card ${card.n} chat`, card: card.id, label: card.title } },

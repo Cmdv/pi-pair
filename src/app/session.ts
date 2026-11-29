@@ -2,10 +2,10 @@
 import { randomUUID } from "node:crypto";
 import { busyMessage } from "../core/messages.ts";
 import { explicitAddition, explicitReorder } from "../core/plans/append.ts";
-import { realpathSync, watch, type FSWatcher } from "node:fs";
+import { realpathSync } from "node:fs";
 import { projectAvailable, projectSelection } from "./workspace/connection.ts";
 import { DRIVE_UNAVAILABLE } from "../core/projects/directory.ts";
-import { basename, dirname, join, relative } from "node:path";
+import { relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { askEach, askTabs, type Answers, type Question } from "../integrations/pi/ask.ts";
@@ -18,6 +18,8 @@ import * as saved from "../core/work/saved.ts";
 import { sha256 } from "../core/files/hash.ts";
 import { viewLessonPath } from "../core/learning/lesson-model.ts";
 import { answerLessonQuestion, type QuestionTarget } from "../core/learning/lesson-question.ts";
+import { beginLessonTry, finishLessonTry, lessonTry, type TryTarget } from "../core/learning/lesson-try.ts";
+import { withTryHistory } from "./learning/try.ts";
 import { referenceIds, sameThread } from "../core/learning/subjects.ts";
 import { cardIds, continueAnswer, currentStep, findLesson, journeyFor, lessonOfCard, lessonsOf, readNext, reasoningFor, stepOfCard, submitAnswer, taught, viewJourney, nextLesson, lessonStart, type NextLesson } from "../core/learning/lesson.ts";
 import { checkLessonHistory, lessonHistoryId, lessonQuestionAnswer, lessonQuestionFeedback } from "../core/storage/lesson-history.ts";
@@ -46,6 +48,7 @@ import { eligibility, workspaceRuntime, type WorkspaceRuntime } from "./workspac
 import type { Check, Context } from "./requests/prompt.ts";
 import { Queue, TALK, type Home } from "./requests/routing.ts";
 import { codeSources, createLearningSources, type ConfirmSavedFiles, type SourceCheck } from "./learning/source.ts";
+import { savedChanges } from "./learning/saved-changes.ts";
 
 export const ENTRY = "pi-pair", CONTRACT = "pi-pair-contract", BRIEF = "pi-pair-brief";
 /** Whether this session already holds the conversation `talk` (Work id, mode and task): a brief was written for it, or, in sessions from
@@ -67,6 +70,7 @@ type Saved = { subject?: string; selection?: string; named?: string; tools?: str
 export type PromptRequest = { text: string; home: Home; purpose?: Purpose; scope?: Scope; label: string; systemNote: boolean };
 export type LessonAdvanceTarget = NextLesson & { binding: RequestBinding };
 export type NativeQuestionTarget = QuestionTarget & { binding: RequestBinding };
+export type NativeTryTarget = TryTarget & { binding: RequestBinding };
 export type LessonTarget = { subject: string; task?: string; generation: number; depth?: "lesson" | "deep"; planRevision?: number; revision: number; step: string; question: string; guidance?: string; binding: RequestBinding };
 export class Shell {
 	active = false; on = false;
@@ -133,37 +137,14 @@ export class Shell {
 		return ready;
 	}
 	async dispose() { clearTimeout(this.nextTimer); this.nextTimer = undefined; this.unwatch(); this.conversation.failPending(); this.runs.clear(); this.queue.clear(); await this.workspace?.dispose(); this.workspace = undefined; }
-	private watched?: { key: string; paths?: string[]; watchers: FSWatcher[] };
-	/** Which of a code step's files differ on disk from the digests it was last given (guidance baselines or the last check).
-	 * Read-only: it never checks, saves or calls the model. Undefined until the first comparison finishes. */
-	editedSince(cwd: string, against: Record<string, string | null>): string[] | undefined {
-		const key = `${cwd}\0${JSON.stringify(against)}`;
-		if (this.watched?.key === key) return this.watched.paths;
-		this.unwatch();
-		const watched: NonNullable<Shell["watched"]> = this.watched = { key, watchers: [] }, files = projectFiles(cwd);
-		const compare = async () => {
-			const paths: string[] = [];
-			for (const [path, digest] of Object.entries(against)) {
-				const bytes = await files.read(path).catch(() => undefined);
-				if (bytes !== undefined && (bytes ? sha256(bytes) : null) !== digest) paths.push(path);
-			}
-			if (this.watched !== watched || watched.paths?.join("\0") === paths.join("\0")) return;
-			watched.paths = paths; this.changed();
-		};
-		const refresh = () => { void compare().catch(this.problem); };
-		// Editors often save by renaming a temporary file, so watch each file's folder rather than the file.
-		for (const folder of new Set(Object.keys(against).map((path) => dirname(join(cwd, path))))) {
-			const names = new Set(Object.keys(against).filter((path) => dirname(join(cwd, path)) === folder).map((path) => basename(path)));
-			try {
-				const watcher = watch(folder, { persistent: false }, (_event, name) => { if (!name || names.has(String(name))) refresh(); });
-				watcher.on("error", (error) => { watcher.close(); if (this.watched === watched) { watched.paths = undefined; this.problem(error); } });
-				watched.watchers.push(watcher);
-			} catch { /* a missing folder simply stays unchanged */ }
-		}
-		refresh();
-		return undefined;
-	}
-	unwatch() { for (const watcher of this.watched?.watchers ?? []) watcher.close(); this.watched = undefined; }
+	private readonly savedFiles = savedChanges(() => this.changed());
+	/** A display-only lease: a frame which no longer shows the target releases all its observations. */
+	beginSavedChanges() { this.savedFiles.begin(); }
+	endSavedChanges() { this.savedFiles.end(); }
+	savedChangeStatus(cwd: string, owner: string, against: Record<string, string | null | undefined>) { return this.savedFiles.observe(cwd, owner, against); }
+	/** Compatibility for callers displaying only a changed-file list. Never checks or saves. */
+	editedSince(cwd: string, against: Record<string, string | null>, owner = "legacy") { const status = this.savedChangeStatus(cwd, owner, against); return status.pending || status.error ? undefined : status.changed; }
+	unwatch() { this.savedFiles.clear(); }
 	async commandEffect<T>(cwd: string, run: Run | undefined, execute: () => Promise<T>): Promise<T> {
 		return run?.binding ? this.runtime(cwd).commandEffect(run.binding, run.controller, execute) : this.sourceEffect(cwd, run, execute);
 	}
@@ -472,6 +453,48 @@ export class Shell {
 		next = appendHistory(next, { ...scope, id: lessonHistoryId(path.id, attempt.id, "feedback"), kind: "message", who: "Model", text: lessonQuestionFeedback(question) });
 		await this.saveWork(ctx.cwd, { ...next, lessonPath: path }, target.workId, target.binding);
 	}
+	nativeTryTarget(cwd: string, expected: TryTarget): NativeTryTarget {
+		const work = this.work(cwd), origin = work.origin!;
+		if (expected.workId !== this.subject || expected.contextId !== origin.contextId || expected.pathId !== work.lessonPath?.id) throw new Error("This Try belongs to another Work/context/path.");
+		const step = lessonTry(work.lessonPath, expected, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards });
+		return { ...expected, binding: this.runtime(cwd).capture({ owner: { kind: "work", workId: expected.workId }, contextId: expected.contextId, operation: "teach", cardIds: [step.check.card] }) };
+	}
+	async checkNativeTry(ctx: ExtensionContext, target: NativeTryTarget, signal?: AbortSignal) {
+		this.uiIdle(ctx, target.binding);
+		if (this.checking) throw new Error("A saved-file check is already waiting.");
+		this.checking = true; this.changed();
+		try {
+			const work = this.work(ctx.cwd), origin = work.origin!, path = work.lessonPath!;
+			const links = { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards };
+			const step = lessonTry(path, target, links), card = codeGuidance(work, work.selection, step.check.card);
+			const source = await this.learningSources.pressCodeCheck(ctx.cwd, { code: step.check }, card, this.confirmSavedFiles, signal ?? new AbortController().signal);
+			if (!source) return;
+			const guard = await this.verifyLessonSource(ctx.cwd, source.snapshot, source.connection, source);
+			this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
+			const next = beginLessonTry(path, target, card, source.snapshot, links);
+			await this.saveWork(ctx.cwd, withTryHistory(work, next, target), target.workId, target.binding, false, guard);
+			const native = { pathId: path.id, lesson: target.lesson, step: target.step, check: target.check }, attempt = next.lessons[next.position].steps.find((part) => part.id === step.id);
+			if (attempt?.kind !== "try") throw new Error("The Try changed.");
+			const label = `Check: ${step.title}`, home: Home = { key: "learn", place: "learn", label, step: next.position + 1, lesson: target.lesson, stepId: step.id };
+			const run = await this.newRun(ctx.cwd, "Check my saved code changes", home, "feedback", { subject: target.workId, task: work.selection, lesson: target.lesson, stepId: step.id }, target.binding);
+			run.codeCheck = { native, attempt: attempt.check.attempts.at(-1)!.id, card: structuredClone(card), snapshot: source.snapshot, connection: source.connection, source };
+			run.lesson = { native: true, pathId: path.id, lesson: target.lesson, revision: next.revision };
+			try { guard(); signal?.throwIfAborted(); run.controller.signal.throwIfAborted(); this.send(run, label); } catch (error) { run.close(); throw error; }
+		} finally { this.checking = false; this.changed(); }
+	}
+	private async finishNativeTry(ctx: ExtensionContext, run: Run, aborted: boolean) {
+		const check = run.codeCheck!, native = check.native!, work = this.work(ctx.cwd, run.scope.workId, run.scope.contextId), origin = work.origin!, path = work.lessonPath;
+		if (!path || path.id !== native.pathId || path.lessons[path.position]?.id !== native.lesson) return;
+		const step = path.lessons[path.position].steps.find((part) => part.id === native.step);
+		if (step?.kind !== "try" || step.check.id !== native.check || step.check.attempts.at(-1)?.id !== check.attempt) return;
+		let valid = !aborted && !run.controller.signal.aborted && this.canTeach(ctx.cwd, run) && path.revision === run.lesson?.revision && !!work.cards[check.card.id] && guidanceVersion(work.cards[check.card.id]) === step.check.attempts.at(-1)!.guidance;
+		let guard: (() => void) | undefined;
+		if (valid) try { guard = await this.verifyLessonSource(ctx.cwd, check.snapshot, check.connection, check.source); } catch { valid = false; }
+		valid &&= !run.controller.signal.aborted && this.canTeach(ctx.cwd, run);
+		const expected = { ...native, workId: origin.record.id, contextId: origin.contextId, revision: path.revision };
+		const next = finishLessonTry(path, expected, check.attempt, valid, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards });
+		await this.saveWork(ctx.cwd, withTryHistory(work, next, native), origin.record.id, run, true, valid ? guard : undefined);
+	}
 	/** Explicit Next for retained legacy question steps; it never inserts or skips a review. */
 	async continueLessonAnswer(ctx: ExtensionContext, target: LessonTarget) {
 		this.uiIdle(ctx, target.binding); const work = this.work(ctx.cwd, target.subject);
@@ -517,8 +540,10 @@ export class Shell {
 	}
 	async verifyLessonSource(cwd: string, snapshot: Snapshot, connection = this.editor.connection, source?: SourceCheck) { return this.learningSources.verifyLessonSource(cwd, snapshot, connection, source); }
 	async finishLessonCode(ctx: ExtensionContext, run: Run, aborted: boolean) {
-		if (!run.codeCheck || !run.binding || !run.scope.workId || !run.lesson?.step) return;
+		if (!run.codeCheck || !run.binding || !run.scope.workId || !run.lesson) return;
 		try { this.runtime(ctx.cwd).validate(run.binding, undefined, true); } catch { return; }
+		if (run.codeCheck.native) { await this.finishNativeTry(ctx, run, aborted); return; }
+		if (!run.lesson.step) return;
 		const check = run.codeCheck, work = this.work(ctx.cwd, run.scope.workId), journey = journeyFor(work, run.scope.task), step = currentStep(journey), attempt = step?.code?.attempts.at(-1);
 		if (!journey || step?.id !== run.lesson.step || attempt?.id !== check.attempt || attempt.state !== "checking") return;
 		let valid = !aborted && run.open && !run.controller.signal.aborted && this.canTeach(ctx.cwd, run) && journey.revision === run.lesson.revision && !!work.cards[check.card.id] && guidanceVersion(work.cards[check.card.id]) === attempt.guidance;
@@ -731,7 +756,14 @@ export class Shell {
 	claimFacts(run: Run) { const returned = this.returned; if (returned && returned.subject === run.scope.workId && returned.contextId === run.scope.contextId) { run.facts = returned.facts; this.returned = undefined; } }
 	/** Check my changes in one lean request: the card, its answer key, earlier feedback, what was said on the card since, and the saved files. */
 	private checkContext(work: Work, run: Run): Check | undefined {
-		const check = run.codeCheck!, step = journeyFor(work, run.scope.task)?.steps.find((item) => item.code?.attempts.some((attempt) => attempt.id === check.attempt));
+		const check = run.codeCheck!;
+		if (check.native) {
+			const native = check.native, path = (work as store.WorkView).lessonPath, step = path?.lessons.find((part) => part.id === native.lesson)?.steps.find((part) => part.id === native.step);
+			if (step?.kind !== "try" || step.check.id !== native.check) return undefined;
+			const before = step.check.attempts.slice(0, step.check.attempts.findIndex((attempt) => attempt.id === check.attempt)).filter((attempt) => ["failed", "passed"].includes(attempt.state));
+			return { step: step.title, card: check.card.text, at: `${check.card.path}:${check.card.start_line}-${check.card.end_line}`, expect: step.check.expect, files: codeSources(check.card, check.snapshot), earlier: before.slice(-2).map((attempt) => attempt.result!.feedback), said: [] };
+		}
+		const step = journeyFor(work, run.scope.task)?.steps.find((item) => item.code?.attempts.some((attempt) => attempt.id === check.attempt));
 		if (!step?.code) return undefined;
 		const before = step.code.attempts.slice(0, step.code.attempts.findIndex((attempt) => attempt.id === check.attempt)).filter((attempt) => attempt.result);
 		const last = before.at(-1), since = last ? work.history?.find((entry) => entry.id === `${last.id}:result`)?.time ?? 0 : 0;

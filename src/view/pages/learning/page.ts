@@ -2,6 +2,7 @@
  * separate from check submissions, lesson advancement and explicit task completion. */
 import { checked, currentStep, journeyFor, taught, type Journey } from "../../../core/learning/lesson.ts";
 import { guidanceVersion } from "../../../core/learning/code.ts";
+import { savedChangesFor } from "../../components/saved-changes.ts";
 import { taskCompleted } from "../../../core/work/status.ts";
 import { nextStepsAfter } from "../../../core/work/history.ts";
 import { actualShell, isPresentation, presentWork } from "../../shell/presentation.ts";
@@ -32,12 +33,18 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	const run = actualShell(shell).runs.serving, writing = run?.open && run.scope.workId === record.id && run.scope.contextId === work.origin!.contextId && run.home.key === "learn" && !!(run.scope.write || !journey || run.lesson && !run.scope.card && !run.scope.lesson && !taught(current));
 	const native = nativeLessonOf(c);
 	if (native.path && native.lesson) {
-		const lesson = native.lesson, current = native.index === native.path.position, question = readingQuestion(readingOf(c));
-		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson"] : []), ...(current && question && !question.attempt ? ["Choose answer"] : [])];
-		return { step: { ...base, labels, disabled: !can && !canStartElsewhere(c) ? labels.filter((label) => label !== "Lessons") : [], act(label) {
+		const lesson = native.lesson, current = native.index === native.path.position, reading = readingOf(c), question = readingQuestion(reading);
+		const tryStep = reading.selected?.saved?.kind === "try" ? reading.selected.saved : undefined, guide = tryStep && work.cards[tryStep.check.card];
+		const changes = current && guide && !guide.done && guide.baselines ? savedChangesFor(c, guide, tryStep!.check.attempts, tryStep!.id) : undefined;
+		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson"] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : [])];
+		return { step: { ...base, labels, reasons: { "Check my changes": changes?.active ? undefined : changes?.hint }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || actualShell(shell).checking)), act(label) {
 			if (label === "Lessons") return nav.lesson();
 			if (label === "Choose answer") return nav.lessonChoice?.();
 			if (isPresentation(shell)) return nav.learningAction?.(label);
+			if (label === "Check my changes" && changes?.active && tryStep) {
+				const target = shell.nativeTryTarget(ctx.cwd, { workId: native.path!.workId, contextId: native.path!.contextId, pathId: native.path!.id, revision: native.path!.revision, lesson: lesson.id, step: tryStep.id, check: tryStep.check.id });
+				void shell.checkNativeTry(ctx, target).catch(nav.error); return;
+			}
 			if (label === "Next lesson") void (async () => {
 				const target = shell.nextLessonTarget(ctx.cwd, { workId: native.path!.workId, contextId: native.path!.contextId, pathId: native.path!.id, revision: native.path!.revision, lesson: lesson.id });
 				const next = await shell.nextLesson(ctx, target);
@@ -81,9 +88,10 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	if (isCurrent) labels.push("Next lesson");
 	if (!ready && isCurrent) labels.push("Write lesson");
 	if (isCurrent && card?.kind === "question" && !step.check?.attempt) labels.push("Choose answer");
-	else if (isCurrent && card?.kind === "write" && guide && !guide.done && last?.state !== "passed") labels.push("Check my changes");
+	else if (isCurrent && card?.kind === "write" && guide && !guide.done) labels.push("Check my changes");
 	if (model && isCurrent && step.expectation === "answer" && !step.check?.attempt && !card?.reference) labels.push(WRITE);
-	const editor = actualShell(shell).editor, reason = labels.includes("Check my changes") && editor.expected ? editor.unavailable("buffer_state") : undefined;
+	const changes = labels.includes("Check my changes") && guide ? savedChangesFor(c, guide, step.code!.attempts, step.id) : undefined;
+	const reason = changes && !changes.active ? changes.hint : undefined;
 	const disabled = labels.filter((label) => label !== "Lessons" && (!can || label === "Next lesson" && !eligible || label === "Check my changes" && !!reason));
 	function act(label: string) {
 		if (label === "Lessons") return nav.lesson();

@@ -4,7 +4,7 @@ import { Markdown } from "@earendil-works/pi-tui";
 import { cardIds, journeyFor, lessonsOf, type LessonCard, type Step as LessonStep } from "../../../core/learning/lesson.ts";
 import { referenceIds, type LearningThread } from "../../../core/learning/subjects.ts";
 import type { Card } from "../../../core/work/cards.ts";
-import { guidanceVersion } from "../../../core/learning/code.ts";
+import { savedChangesFor } from "../../components/saved-changes.ts";
 import type { Work } from "../../../core/work/work.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
 import { Sheet } from "../../components/sheet.ts";
@@ -97,7 +97,7 @@ export function cardRange(c: Pick<Ctx, "s" | "shell" | "ctx">, id: string): Rang
 
 /** An open card: its text, inline question or result, or the code you write and its checks. */
 export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[], step: LessonStep, work: Work, model: boolean, nav: Nav) {
-	const { p, shell, ctx } = c, iw = Math.max(16, c.w - 2);
+	const { p } = c, iw = Math.max(16, c.w - 2);
 	const text = (inner: Sheet, markdownText: string, style = (line: string) => line) => inner.add(markdown(markdownText, iw).map((line) => ` ${style(line)}`));
 	const gap = () => { if (sheet.lines.length && sheet.lines.at(-1) !== "") sheet.add([""]); };
 	const from = card.from ? cards.find((item) => item.id === card.from) : undefined;
@@ -119,13 +119,10 @@ export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[]
 		if (last) {
 			inner.add([...(inner.lines.length ? [""] : []), ` ${p.bold(p.fg(last.state === "passed" ? "success" : last.state === "checking" ? "accent" : "warning", last.state === "passed" ? "✓ Check passed" : last.state === "checking" ? "Checking…" : "✗ Not yet"))}`]);
 		}
-		if (guide && !guide.done && guide.baselines && last?.state !== "checking") {
-			// Compared with what the model last saw: the guidance's baselines, or the last check's snapshot of the same guidance.
-			const since = last && ["failed", "passed"].includes(last.state) && last.guidance === guidanceVersion(guide) ? "the last check" : "the guidance";
-			const against = since === "the last check" ? Object.fromEntries(Object.entries(last!.snapshot).map(([path, source]) => [path, source.digest])) : guide.baselines;
-			const edited = shell.editedSince(ctx.cwd, against);
-			if (edited?.length) inner.add(["", ...wrap(p.fg("accent", safeText(`You changed ${edited.join(", ")} since ${since}.`)), iw - 1).map((line) => ` ${line}`)]);
-		} else shell.unwatch();
+		if (guide && !guide.done && guide.baselines && step === journeyFor(work, work.selection)?.steps[journeyFor(work, work.selection)!.position]) {
+			const changes = savedChangesFor(c, guide, step.code.attempts, step.id);
+			inner.add(["", ...wrap(p.fg(changes.active ? "accent" : "muted", safeText(changes.hint)), iw - 1).map((line) => ` ${line}`)]);
+		}
 		sheet.add(inner.lines);
 	}
 }

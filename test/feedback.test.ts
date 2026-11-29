@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync, type watch } from "node:fs";
+import { savedChanges } from "../src/app/learning/saved-changes.ts";
+import { assessedBaseline, namedBaseline, savedChangeHint } from "../src/core/learning/saved-changes.ts";
+import { guidanceVersion } from "../src/core/learning/code.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -211,4 +214,86 @@ test("expected but incapable, disconnected or silent editor state fails closed w
 		await assert.rejects(e.sources.pressCheck(e.root, ["a.ts"], {}, async () => { prompts++; return true; }, new AbortController().signal), /Update|Reconnect|Could not confirm|did not report/);
 		assert.equal(prompts, 0);
 	}
+});
+
+const waitSaved = async (ready: () => boolean) => {
+	const start = Date.now(); while (!ready()) { if (Date.now() - start > 1400) assert.fail("saved bytes were not observed within 1.4s"); await new Promise((resolve) => setTimeout(resolve, 10)); }
+};
+function observer(t: TestContext, baseline: Record<string, string | null | undefined>) {
+	const root = mkdtempSync(join(tmpdir(), "pair-saved-")); let paints = 0;
+	const changes = savedChanges(() => { paints++; }); t.after(() => { changes.clear(); rmSync(root, { recursive: true, force: true }); });
+	return { root, changes, paints: () => paints, state: () => changes.observe(root, "work/context/try", baseline), write: (path: string, text: string) => writeFileSync(join(root, path), text) };
+}
+
+test("named saved bytes detect creation, deletion, whitespace and atomic rename but ignore identical and unrelated saves", async (t) => {
+	const e = observer(t, { "a.ts": null }); await waitSaved(() => !e.state().pending); assert.deepEqual(e.state().changed, []);
+	e.write("other.ts", "unrelated"); await new Promise((r) => setTimeout(r, 550)); assert.deepEqual(e.state().changed, []); const paints = e.paints();
+	e.write("a.ts", " "); await waitSaved(() => e.state().changed.includes("a.ts")); assert.equal(e.paints(), paints + 1);
+	const baseline = { "a.ts": sha256(" ") }, state = () => e.changes.observe(e.root, "same-owner", baseline);
+	await waitSaved(() => !state().pending); assert.deepEqual(state().changed, []); const identical = e.paints();
+	e.write("a.ts", " "); await new Promise((r) => setTimeout(r, 550)); assert.deepEqual(state().changed, []); assert.equal(e.paints(), identical);
+	e.write(".a.tmp", "\n"); renameSync(join(e.root, ".a.tmp"), join(e.root, "a.ts")); await waitSaved(() => state().changed.length === 1);
+	e.write("a.ts", " "); await waitSaved(() => state().changed.length === 0);
+	unlinkSync(join(e.root, "a.ts")); await waitSaved(() => state().changed.length === 1);
+});
+
+test("a missing or replaced parent folder recovers by reading only named files", async (t) => {
+	const e = observer(t, { "new/deep/a.ts": null }); await waitSaved(() => !e.state().pending); assert.deepEqual(e.state().changed, []);
+	mkdirSync(join(e.root, "new/deep"), { recursive: true }); e.write("new/deep/a.ts", "created"); await waitSaved(() => e.state().changed.length === 1);
+	rmSync(join(e.root, "new"), { recursive: true }); await waitSaved(() => e.state().changed.length === 0);
+	mkdirSync(join(e.root, "new/deep"), { recursive: true }); e.write("new/deep/a.ts", "created again"); await waitSaved(() => e.state().changed.length === 1);
+});
+
+test("switching owner, clearing, and late old reads cannot publish another target's saved status", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pair-late-saved-")); let paints = 0;
+	const pending: ((bytes: Buffer | null) => void)[] = [];
+	const changes = savedChanges(() => { paints++; }, { read: () => new Promise((resolve) => pending.push(resolve)), interval: 10000 });
+	t.after(() => { changes.clear(); rmSync(root, { recursive: true, force: true }); });
+	changes.observe(root, "WorkA/context/step", { "a.ts": null });
+	changes.observe(root, "WorkB/context/step", { "a.ts": null }); assert.equal(pending.length, 2);
+	pending[0](Buffer.from("old Work")); await new Promise((r) => setTimeout(r, 0)); assert.equal(paints, 0);
+	pending[1](null); await waitSaved(() => paints === 1); assert.deepEqual(changes.observe(root, "WorkB/context/step", { "a.ts": null }).changed, []);
+	changes.observe(root, "WorkB/context/new-step", { "a.ts": null }); changes.clear(); pending[2](Buffer.from("late step")); await new Promise((r) => setTimeout(r, 0)); assert.equal(paints, 1);
+	writeFileSync(join(root, "a.ts"), "after disposal"); await new Promise((r) => setTimeout(r, 550)); assert.equal(paints, 1);
+});
+
+test("a save during an older asynchronous comparison discards that result and publishes only the fresh bytes", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pair-ordered-saved-")); writeFileSync(join(root, "a.ts"), "before");
+	let release!: (bytes: Buffer) => void, reads = 0, paints = 0;
+	const changes = savedChanges(() => { paints++; }, { read: async (cwd, path) => ++reads === 1 ? await new Promise<Buffer>((resolve) => { release = resolve; }) : await projectFiles(cwd).read(path), interval: 10000 });
+	t.after(() => { changes.clear(); rmSync(root, { recursive: true, force: true }); });
+	const state = () => changes.observe(root, "same target", { "a.ts": sha256("before") }); state();
+	writeFileSync(join(root, "a.ts"), "after"); await new Promise((r) => setTimeout(r, 60)); release(Buffer.from("before"));
+	await waitSaved(() => !state().pending); assert.deepEqual(state().changed, ["a.ts"]); assert.equal(paints, 1);
+});
+
+test("switch, an unobserved frame and disposal close watches; late file callbacks cannot restart reads", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pair-watch-lease-")); t.after(() => rmSync(root, { recursive: true, force: true }));
+	let closed = 0, reads = 0, paints = 0;
+	const events: (() => void)[] = [], watchFiles = ((_path: unknown, _options: unknown, event: () => void) => { events.push(event); return { on() { return this; }, close() { closed++; } }; }) as unknown as typeof watch;
+	const changes = savedChanges(() => { paints++; }, { watch: watchFiles, read: async () => { reads++; return null; }, interval: 10000 }); t.after(changes.clear);
+	changes.begin(); changes.observe(root, "WorkA", { "a.ts": null }); changes.end(); await waitSaved(() => paints === 1);
+	changes.begin(); changes.observe(root, "WorkB", { "b.ts": null }); changes.end(); assert.equal(closed, 1); await waitSaved(() => paints === 2);
+	changes.begin(); changes.end(); assert.equal(closed, 2); changes.clear();
+	const before = reads; for (const event of events) event(); await new Promise((resolve) => setTimeout(resolve, 0)); assert.equal(reads, before); assert.equal(paints, 2);
+});
+
+test("a named parent symlink outside the project never acquires a directory watcher or a saved-change pass", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "pair-watch-root-")), outside = mkdtempSync(join(tmpdir(), "pair-watch-outside-"));
+	writeFileSync(join(outside, "a.ts"), "outside"); symlinkSync(outside, join(root, "escape")); let watched = 0;
+	const changes = savedChanges(() => {}, { watch: (() => { watched++; throw new Error("Must not watch outside the project"); }) as typeof watch });
+	t.after(() => { changes.clear(); rmSync(root, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }); });
+	const state = () => changes.observe(root, "own target", { "escape/a.ts": null }); await waitSaved(() => !state().pending);
+	assert.ok(state().error); assert.deepEqual(state().changed, []); assert.equal(watched, 0);
+});
+
+test("failed and passing checks compare with the assessed snapshot; checking and cancelled attempts never consume it", () => {
+	const { card: note } = addCard({}, { kind: "guidance", path: "a.ts", start_line: 1, end_line: 1, text: "Change it.", code: { path: "a.ts", start_line: 1, end_line: 1, text: "original" }, baselines: { "a.ts": sha256("original"), "missing.ts": null }, files: ["missing.ts"] });
+	const guidance = guidanceVersion(note), snapshot = { "a.ts": { digest: sha256("assessed"), text: "assessed" }, "missing.ts": { digest: null, text: null }, "extra.ts": { digest: sha256("bounded"), text: "bounded" } };
+	const completed = { state: "failed", guidance, snapshot }, cancelled = { state: "cancelled", guidance, snapshot: { "a.ts": { digest: sha256("unverified"), text: "unverified" } } };
+	assert.equal(assessedBaseline(note, [completed, cancelled])["a.ts"], sha256("assessed"));
+	assert.deepEqual(Object.keys(namedBaseline(note, [completed, cancelled])), ["a.ts", "missing.ts"]);
+	assert.equal(assessedBaseline(note, [{ ...completed, state: "passed" }, { ...cancelled, state: "checking" }])["a.ts"], sha256("assessed"));
+	assert.equal(assessedBaseline(note, [{ ...completed, guidance: sha256("old guidance") }])["a.ts"], sha256("original"));
+	assert.equal(savedChangeHint(["a.ts"], []), "Save a change to a.ts first."); assert.equal(savedChangeHint(["a.ts"], ["a.ts"]), "Saved change found in a.ts.");
 });

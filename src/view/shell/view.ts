@@ -184,6 +184,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		} else if (restore && modal?.kind === "options") s.prompt = modal.prompt;
 	}
 	function go(place: Place, resume = false, preserveScroll = false) {
+		if (place !== s.place) shell.unwatch();
 		selection?.reset();
 		if (place === "options") {
 			const modal: Extract<Modal, { kind: "options" }> = { kind: "options", controls: [], jumps: [], prompt: s.prompt, top: s.scroll["options:main"] ?? 0 };
@@ -391,6 +392,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		(s.routes ??= {}).work = { kind: "work", workId: record.id, contextId: record.selectedContextId, panel: record.planId || record.outline?.length || record.profile.learning.enabled ? "tasks" : "conversation" };
 	}
 	function startItem(item: store.Entry, from?: Place) {
+		if (subjectOf(c())?.id !== item.id) shell.unwatch();
 		rememberView(); shell.select(ctx!, item.id); s.lessonSubmission = undefined; s.workTask = item.kind === "work" && !item.learning || undefined; s.routes ??= {};
 		if (item.kind === "work") setWorkRoute(item); else s.routes.plan = { kind: "plan", planId: item.id };
 		go(from && fits(from, item) ? from : item.kind === "work" ? "work" : "plan"); sync(ctx!);
@@ -479,6 +481,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	/** Browsing changes presentation only, even while another item is working. */
 	function pick(item: store.Entry, _from?: Place) {
+		if (subjectOf(c())?.id !== item.id) shell.unwatch();
 		rememberView(); s.note = undefined;
 		const active = store.activeProject(ctx!.cwd);
 		if (item.project && item.project.id !== active?.projectId) {
@@ -905,7 +908,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	/** Selection is UI memory only. Only the explicit Next action changes path progress. */
 	function openLesson(step?: string, card?: string, options: NonNullable<Parameters<Nav["lesson"]>[2]> = {}) {
 		const view = ownsView(c()) ? c() : presentWork(c()), before = readingOf(view), { work, task } = before;
-		if (!step) { restoreLesson(s.lesson?.overview); if (before.goal) s.lesson = { overviewOnly: true }; redraw(); return; }
+		if (!step) { shell.unwatch(); restoreLesson(s.lesson?.overview); if (before.goal) s.lesson = { overviewOnly: true }; redraw(); return; }
 		const native = !!options.native, path = work.lessonPath, journey = before.legacy.journey;
 		const at = native ? path?.lessons.findIndex((part) => part.id === step) ?? -1 : journey?.steps.findIndex((part) => part.id === step) ?? -1;
 		if (at < 0 || at > (native ? path!.position : journey!.position)) return;
@@ -913,6 +916,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const id = readerIdentity(work, native ? path!.id : work.origin!.record.contexts[work.origin!.contextId].path?.id, step);
 		const wanted = card ?? (!options.fresh ? s.readerSteps?.[id] : undefined), chosen = choices.find((part) => part.id === wanted) ?? choices[0];
 		if (card && chosen?.id !== card) return;
+		if ((before.native ? before.lesson?.id : before.legacy.step?.id) !== step || before.selected?.id !== chosen?.id) shell.unwatch();
 		const was = s.lesson?.task === task ? s.lesson : undefined, overview = was?.overview ?? (!before.goal ? lessonReturn({ task }) : undefined);
 		s.lesson = { task, ...(native ? { native: true as const, lesson: step } : { step }), readStep: chosen?.id, chat: options.subject === "step" ? "lesson" : "step", ...(chosen && !native ? { card: chosen.id } : {}), overview };
 		if (chosen) { (s.readerSteps ??= {})[id] = chosen.id; if (options.fresh) { delete s.scroll[stepTextKey(id, chosen.id)]; delete s.scroll[stepListKey(id)]; delete s.scroll[`${stepListKey(id)}:choice`]; } }
@@ -955,6 +959,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const found = (group ? collectionOf(view, group) : undefined) ?? (card ? collectionFor(view, card) : undefined);
 		if (!found?.cards.length) return;
 		const chosen = found.cards.find((item) => item.id === card) ?? found.cards[0];
+		if (s.workCards?.group !== found.id || s.workCards?.card !== chosen.id) shell.unwatch();
 		const back: CardsReturn | undefined = s.place === "work" && s.workCards ? s.workCards.back : s.place === "work" ? {
 			sel: s.sel.work, scroll: Object.fromEntries(Object.entries(s.scroll).filter(([key]) => key.startsWith("work:"))), changesSelected: s.changesSelected,
 			inPanel: s.inPanel, workPanel: s.workPanel, foldTasks: s.foldTasks, listFocus: s.listFocus, chatFocus: s.chatFocus } : undefined;
@@ -1244,6 +1249,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	};
 	function back(): boolean {
 		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); return true; }
+		shell.unwatch();
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {
 			const { model } = s.changes;
 			if (model.showing) { model.hide(); s.sel.work = model.selected < 0 ? "change:empty" : `change:file:${model.selected}`; }
@@ -1487,7 +1493,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (s.place === "home" && data === "m") { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; if (item) nav.manage(item); }
 		else if (s.place === "home" && data === "s") { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; nav.startWork(item?.kind === "plan" ? item : undefined); }
 		else if (s.place === "talk" && data === "s") nav.toggle("pi-details");
-		else if (data === "k" && s.place === "learn" && readingOf(ownsView(c()) ? c() : presentWork(c())).selected?.legacy?.kind === "write") nav.learningAction?.("Check my changes");
+		else if (data === "k" && s.place === "learn" && readingOf(ownsView(c()) ? c() : presentWork(c())).selected?.kind === "try") nav.learningAction?.("Check my changes");
 		else if (data === "k") askModal({ kind: "keys", here: s.legend });
 		else if (data === "o") go("options");
 		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task" || s.place === "plan" && s.task) run(() => requestAnswer()); }
@@ -1773,7 +1779,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		// a compact reply can select its card underneath a chat dialog without ever showing its detail.
 		const workId = s.routes?.work?.workId;
 		let detail: string | undefined;
-		const lines = frame({ ...c(width), displayedDetail: (id) => { detail = id; } }, nav, last.h, native() ? nativeChatRows(tui) : undefined);
+		shell.beginSavedChanges();
+		let lines: string[];
+		try { lines = frame({ ...c(width), displayedDetail: (id) => { detail = id; } }, nav, last.h, native() ? nativeChatRows(tui) : undefined); }
+		finally { shell.endSavedChanges(); }
 		if (detail && s.place === "learn" && workId && (detail.startsWith("lesson-v2:") || s.lesson?.card === detail) && shell.on && !handle?.isHidden() && !foreign && !s.previewProject && !s.modal && !s.error && !permissions.count && !nativeInputFocused(tui) && !shell.readCardsOf(ctx.cwd, workId).has(detail)) shell.markDisplayed(ctx.cwd, workId, [detail]);
 		queueMicrotask(() => { try { if (online()) store.painting(followCard); } catch (error) { failed(error); } });
 		rendered = key ? { key, lines } : undefined;
@@ -1784,8 +1793,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (shell.active) { reveal(); return Promise.resolve(); }
 		return start(ctx!).then(reveal);
 	}
-	function hide() { cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function hide() { shell.unwatch(); cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function dispose() { shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	let cancelSavedFiles: (() => void) | undefined;
 	shell.confirmSavedFiles = (paths, signal) => new Promise((resolve, reject) => {
 		if (!ctx || !shell.on || !online() || signal.aborted) { resolve(false); return; }
