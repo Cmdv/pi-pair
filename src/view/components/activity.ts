@@ -13,10 +13,10 @@ const ACTIVITY_BODY_ROWS = 6;
 export const LIVE_ACTIVITY_ROWS = ACTIVITY_BODY_ROWS + 2;
 /** The icon is the shortcut, not part of the coloured message. Never truncate it away. */
 export const errorAction = { id: "activity:error", key: "!", label: "Error details" } as const;
-function warningLine(p: Paint, width: number, summary: string): string {
+export function warningLine(p: Paint, width: number, summary: string): string {
 	const mark = p.bold(p.fg("key", errorAction.key));
 	const text = safeText(stripTerminalSequences(summary)).replace(/\s+/g, " ").trim();
-	return width > 2 && text ? `${mark} ${p.errorLabel(truncateToWidth(text, width - 2, "…"))}` : mark;
+	return width > 2 && text ? `${mark} ${p.errorLabel(stripTerminalSequences(fitTo(text, width - 2)))}` : mark;
 }
 /** In a live Build or Plan strip, the error gets a row before the feed or either border. The whole strip stays clickable. */
 export function mountLiveActivityStrip(sheet: Sheet, p: Paint, details: { label: string; act(): void }, warning: string | undefined, feed: (width: number, room: number) => string[]): void {

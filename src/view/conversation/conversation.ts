@@ -102,7 +102,7 @@ function fileNote(c: Ctx, item: Said, width: number): BlockRows {
 /** The stop an empty conversation's message cursor rests on: it is not a message, so it never counts as something said. */
 export const EMPTY = "talk:empty";
 /** A contextual note and the one handback whose saved follow-up suggestions still apply. Display only. */
-export type ChatNotes = { note?: string; handback?: string; thread?: LearningThread };
+export type ChatNotes = { note?: string; warning?: string; handback?: string; thread?: LearningThread };
 export function inLearningThread(item: Said, thread: LearningThread): boolean {
 	return !item.workCard && !item.check && sameThread({ workId: item.scope?.workId ?? item.home.subject, contextId: item.scope?.contextId ?? item.home.contextId, pathId: item.scope?.pathId ?? item.home.pathId, stepId: item.step ?? item.scope?.stepId, lesson: item.lesson ?? item.scope?.lesson, card: item.card ?? item.scope?.card ?? item.scope?.workCard }, thread);
 }
@@ -110,7 +110,7 @@ export function inLearningThread(item: Said, thread: LearningThread): boolean {
 /** CARD keeps a lesson card's conversation on that card: a card id shows only its thread, null hides every card's thread,
  * and false (the Work chat) hides only Work cards' own chats, which their Cards reader shows. */
 /** EMPTY is what an empty conversation says it is for; an empty string leaves it blank. */
-export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null | readonly string[] | false, empty?: string, windowed = false, { note, handback, thread }: ChatNotes = {}): Sheet {
+export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: number, card?: string | null | readonly string[] | false, empty?: string, windowed = false, { note, warning, handback, thread }: ChatNotes = {}): Sheet {
 	const homes = typeof keys === "string" ? [keys] : keys, key = homes[0];
 	const workCards = card === false ? new Set(Object.keys(c.shell.work(c.ctx.cwd).cards)) : undefined;
 	const { p, s, shell } = c, sheet = new Sheet(), items = homes.flatMap((home) => shell.page(c.ctx.cwd, home)).sort((a, b) => a.time - b.time).filter((item) => item.workCard || words(item) || homes.includes("work") && fileChange(item) && item.toolState !== "running")
@@ -186,6 +186,11 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 	}, undefined, undefined, false);
 	if (note) add("work-guidance", [note], () => {
 		const lines = wrap(p.fg("muted", `· ${safeText(note)}`), w - 4).map((line) => `  ${line}`);
+		return { lines, copy: lines.map(() => "") };
+	}, undefined, undefined, false);
+	if (warning) add("work-warning", [warning], () => {
+		const colors = paletteFor(c.t).warning;
+		const lines = wrap(safeText(warning), w - 4).map((line) => ` ${p.active ? c.t.style(` ${line} `, { fg: colors.fg, bg: colors.bg }) : p.fg("dim", ` ${line} `)}`);
 		return { lines, copy: lines.map(() => "") };
 	}, undefined, undefined, false);
 	const running = shell.runs.serving ?? shell.runs.pending[0];

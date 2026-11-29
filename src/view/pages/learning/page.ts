@@ -37,8 +37,10 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		const tryStep = reading.selected?.saved?.kind === "try" ? reading.selected.saved : undefined, guide = tryStep && work.cards[tryStep.check.card];
 		const changes = current && guide && !guide.done && guide.baselines ? savedChangesFor(c, guide, tryStep!.check.attempts, tryStep!.id) : undefined;
 		const preparing = lesson.state === "untaught" || native.path.approach === "checked" && !lesson.steps.some((step) => step.kind === "try" || step.kind === "question");
+		const remaining = reading.summary?.remaining ?? 0;
+		const nextReason = preparing ? lesson.state === "untaught" ? "Choose Write lesson to prepare its Steps." : "Choose Write lesson to prepare a Try or Question." : remaining ? `${remaining} check${remaining === 1 ? "" : "s"} remaining.` : undefined;
 		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson", ...(preparing ? ["Write lesson"] : [])] : []), ...(def && !taskCompleted(work, def.id) ? ["Complete task"] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : [])];
-		return { step: { ...base, labels, reasons: { "Check my changes": changes?.active ? undefined : changes?.hint }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || actualShell(shell).checking) || label === "Next lesson" && preparing), act(label) {
+		return { step: { ...base, labels, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || !!changes.reason || actualShell(shell).checking) || label === "Next lesson" && !!nextReason), act(label) {
 			if (label === "Lessons") return nav.lesson();
 			if (label === "Complete task") return nav.work(label);
 			if (label === "Choose answer") return nav.lessonChoice?.();
@@ -97,7 +99,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	else if (isCurrent && card?.kind === "write" && guide && !guide.done) labels.push("Check my changes");
 	if (model && isCurrent && step.expectation === "answer" && !step.check?.attempt && !card?.reference) labels.push(WRITE);
 	const changes = labels.includes("Check my changes") && guide ? savedChangesFor(c, guide, step.code!.attempts, step.id) : undefined;
-	const reason = changes && !changes.active ? changes.hint : undefined;
+	const reason = changes?.reason ?? (changes && !changes.active ? changes.hint : undefined);
 	const disabled = labels.filter((label) => label !== "Lessons" && (!can || label === "Next lesson" && !eligible || label === "Check my changes" && !!reason));
 	function act(label: string) {
 		if (label === "Lessons") return nav.lesson();
@@ -110,8 +112,8 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		else if (label === WRITE) shell.dispatch(ctx, "I'll write this one. Keep my profile as it is: turn this step into a code step with guidance pinned where I write, then I'll use Check my changes.", { key: "learn", place: "learn", label: `Step ${stepIndex + 1}`, stepId: step!.id }, "guide", { subject: shell.subject, task, stepId: step!.id }, WRITE);
 	}
 	const nextSteps = card?.kind === "write" && last?.state === "failed" ? nextStepsAfter(work, task, `${last.id}:result`, last.result?.nextSteps) : undefined;
-	const chatNote = card?.kind === "write" && last?.state === "failed" ? "Make the change and check again, or reply if you think it is right." : card?.kind === "question" && step.check?.attempt ? `Read the feedback on this Step. ${isCurrent ? "Return to the lesson and choose Next when you are ready." : current ? "You can browse the saved feedback without advancing." : "Your path is complete; task completion stays separate."}` : undefined;
-	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, nextSteps, chatNote, reasons: { "Check my changes": reason }, act }, content: readerContent(c, nav, open, ready ? "" : writing && isCurrent ? "Pair is writing this lesson…" : taught(step) ? `Write lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Write lesson to begin.") };
+	const nextReason = !ready ? "Choose Write lesson to finish preparing this Lesson." : !eligible ? step.expectation === "read" ? "This checked Lesson needs a Try or Question before Next." : "1 check remaining." : undefined;
+	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, nextSteps, reasons: { "Next lesson": nextReason, "Check my changes": reason }, act }, content: readerContent(c, nav, open, ready ? "" : writing && isCurrent ? "Pair is writing this lesson…" : taught(step) ? `Write lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Write lesson to begin.") };
 }
 
 export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {

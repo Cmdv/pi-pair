@@ -48,7 +48,7 @@ Arrows, click and `<` / `>` select Steps; Right / Tab moves between lanes, PgUp/
 
 Code and pinned Try Steps preview only their actual range through a supporting editor. Enter opens the real file. Missing editor support is explained; source bytes are never loaded into an inline Code preview. Prose may still contain authored examples. Build interval cards keep their existing reader.
 
-Idle Activity names the saved Lesson and unfinished-check count; live requests still use the existing scoped feed. Activity, the page bar and Pi’s real prompt reserve separate rows, including when the prompt expands.
+Activity is live-only. Missing teaching/checks are explained beside **Write lesson** and **Next lesson**; Next is dim with the independent unfinished-check count until eligible. Ready teaching needs only the enabled Next action, and past teaching is labelled read-only. Cancelled or abandoned Try attempts keep a local no-pass notice without exposing provisional feedback. Scoped failures keep a compact notice and details after progress ends. Live Activity, the page bar and Pi’s real prompt reserve separate rows, including when the prompt expands.
 
 Production keyboard, mouse, independent-scroll, bookmark, source-bridge and light/dark layout coverage is in `test/lesson-reader.test.ts`, with shared Build preview coverage in `test/card-preview.test.ts`.
 
@@ -64,7 +64,7 @@ The runtime-only receipt is scoped to the source service, original project root,
 
 ## Saved changes on Try and Work guidance
 
-Both surfaces always show **Check my changes**. Matching named saved bytes keep it dim with `Save a change to <file> first.`; different bytes activate it with `Saved change found in <file>.` Editor connectivity does not control this comparison. Pressing still uses the editor guard above, including explicit disk-only consent when intentionally unattached.
+Both surfaces always show **Check my changes**. Matching named saved bytes keep it dim with `Save a change to <file> first.`; different bytes show `Saved change found in <file>.` Editor connectivity does not control this byte comparison, but an expected disconnected/incapable integration keeps the action dim with its recovery reason beside it. Intentional absence does not disable the action: pressing still uses the editor guard above, including explicit disk-only consent.
 
 A shared owner/path/Step/card-scoped observer hashes only the current target's named files. Filtered parent-directory watches detect rename saves; a 500ms named-file poll recovers missing or replaced parents and dropped events without walking the project. Creation/deletion compare against `null`; whitespace counts and identical or unrelated saves do not. Navigation, hiding, project loss and disposal release observations. Late or out-of-order reads cannot repaint another target, and watching never starts a check, saves evidence or grants a pass.
 

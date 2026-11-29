@@ -38,12 +38,15 @@ export function taskActivityStrip(c: Ctx, nav: Nav, sheet: Sheet, task: Task): v
 	const glyph = SPIN[s.frame % SPIN.length], sub = `${plural(a.steps.length, "step")} so far`;
 	const warning = a.error ? `${a.interrupted ? "Interrupted" : "Failed"} · ${a.label}` : undefined;
 	const line = warning ? `! ${warning}` : `${glyph} running`;
-	const details = () => nav.modal({ kind: "choice", title: `Activity · Task ${task.id}`, reading: true, toolError: a.error ? a.label : undefined,
-		text: [line, ...a.steps.map((step) => `${step.state === "error" ? "!" : step.state === "running" ? "⠸" : step.state === "cancelled" ? "○" : "✓"} ${step.text}`),
+	const details = () => nav.modal({ kind: "choice", title: `Request details · Task ${task.id}`, reading: true, toolError: a.error ? a.label : undefined,
+		text: [running ? "Snapshot · captured while Pi was drafting." : "Snapshot · saved request details.", ...(warning ? [line] : []), ...a.steps.map((step) => `${step.state === "error" ? "!" : step.state === "running" ? "⠸" : step.state === "cancelled" ? "○" : "✓"} ${step.text}`),
 			...(a.error ? ["", saved, a.interrupted ? "Why it stopped:" : "What the model was told:", a.error] : a.steps.length ? [] : [sub])].join("\n"),
-		// Esc just closes the reader. Close acknowledges this failure, not a later one.
-		disabled: canRetry(c) ? [] : ["Try again"], options: [...(a.error ? [["Try again", retry] as [string, () => void]] : []), ["Close", a.dismiss]] });
-	if (!running) { recoveryControls(c, sheet, details, retry); return; }
+		// Closing a snapshot never dismisses its failure or a later request's recovery notice.
+		disabled: canRetry(c) ? [] : ["Try again"], options: [...(a.error ? [["Try again", retry] as [string, () => void], ["Dismiss", a.dismiss] as [string, () => void]] : []), ["Close", () => {}]] });
+	if (!running) {
+		sheet.add(["", ...wrap(p.fg("error", `${a.interrupted ? "Drafting interrupted" : "Drafting didn't finish"}. ${saved}`), c.w - 2)]);
+		recoveryControls(c, sheet, details, retry); return;
+	}
 	mountLiveActivityStrip(sheet, p, { label: "Details", act: details }, warning, (width) => [
 		...wrap(safeText(running).replace(/\s+/g, " "), Math.max(1, width - 2)).slice(0, 2)
 			.map((row, i) => `${i ? "  " : `${p.bold(p.fg("workTeal", glyph))} `}${p.fg("text", row)}`),

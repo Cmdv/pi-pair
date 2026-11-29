@@ -34,9 +34,9 @@ export class Sheet {
 	fixedRows?: (available: number) => number;
 	/** Pinned content inside the main lane above the action footer; the rail and side lane continue beside it. */
 	aboveFooter?: Sheet;
-	/** A main-lane activity region, pinned above the task dock and independent of every side pane. */
+	/** Live progress or a compact scoped failure notice, above the task dock and independent of side panes. */
 	activity?: (width: number, maxRows: number) => string[];
-	/** A pinned status keeps at least this much room, even when the page head must clip. */
+	/** A failure notice keeps at least this much room, even when the page head must clip. */
 	activityMinRows?: number;
 	/** Host-relative controls in the pinned Activity region, projected separately from scrolling content. */
 	activityRects?: Rect[];

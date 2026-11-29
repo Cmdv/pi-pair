@@ -323,6 +323,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.listFocus = true; s.chatFocus = undefined; s.inPanel = false;
 		s.sel[s.place] = selected ? `work-task:${selected}` : "work-setup"; s.reveal = true; toPrompt(false); redraw();
 	}
+	function openLearningSetup(listFocus = false) {
+		rememberView(); keepCard();
+		s.workTask = undefined; s.browseTask = undefined; s.lesson = undefined; s.workCards = undefined; s.inPanel = false; s.listFocus = listFocus;
+		s.sel.work = listFocus ? "work-setup" : undefined; s.reveal = true; go("work");
+	}
 	async function openWorkTask(id: string) {
 		const entry = subjectOf(c()), state = viewSnapshot(c());
 		if (!entry || entry.kind !== "work" || !state || !findTask(store.presentationTasks(state, entry.id), id)) throw new Error("Choose an existing task in this Work first.");
@@ -1035,6 +1040,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!open.lesson) {
 			const overview = lessonOverview(open.work, open.task, view.shell.readCards(ctx!.cwd));
 			if (dir === "right" && s.listFocus && overview.rows.length) { s.listFocus = false; s.stepRow ??= (overview.rows[overview.position] ?? overview.rows.at(-1))?.id; if (s.stepRow) s.sel.learn = overviewRow(overview, s.stepRow); s.reveal = true; return true; }
+			if (dir === "left" && !s.listFocus) {
+				const task = s.navRects.find((rect) => rect.id === `work-task:${open.task}`);
+				if (task) { s.listFocus = true; s.sel.learn = task.id; s.reveal = true; return true; }
+			}
 			return false;
 		}
 		const selected = open.selected, question = readingQuestion(open), inText = /^(reading-|detail:|qopt:|qresult:)/.test(id), titles = id.startsWith("read-step:");
@@ -1184,7 +1193,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		planQuestions: inlineQuestions,
 		answer(ids, at) { run(() => requestAnswer(ids, at)); }, approve() { run(approve); },
 		work(action) { run(async () => {
-			if (action === "Learning setup") { rememberView(); s.workTask = undefined; s.browseTask = undefined; s.lesson = undefined; s.workCards = undefined; s.listFocus = false; return go("work"); }
+			if (action === "Learning setup") return openLearningSetup();
 			if (action === "Edit learning") {
 				const item = subjectOf(c());
 				if (item?.kind !== "work") throw new Error("Choose a Work first.");
@@ -1298,7 +1307,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	const workCardsPage = () => s.place === "work" && !!ctx && subjectOf(c())?.kind === "work" && workDetail(c()) && s.navRects.some((rect) => rect.id === "fold:talk" || rect.id.startsWith("cgroup:") || rect.id.startsWith("wcard:"));
 	function chatKey(data: string, dir: ReturnType<typeof arrow>): boolean {
 		if (s.listFocus) { if (dir !== "right") return false; s.listFocus = false; s.chatFocus = s.navRects.some((rect) => rect.chat && !rect.lane) ? "main" : undefined; return true; }
-		if (dir === "left" && s.chatFocus === "main" && s.navRects.some((rect) => rect.scroll?.endsWith(":rail"))) { s.listFocus = true; s.chatFocus = undefined; s.sel[s.place] = s.navRects.find((rect) => rect.scroll?.endsWith(":rail") && rect.current)?.id ?? s.navRects.find((rect) => rect.scroll?.endsWith(":rail") && !rect.mouseOnly)?.id; return true; }
+		// Setup's static centre has no chat focus, but Left still returns the keys to its task rail.
+		if (dir === "left" && (s.chatFocus === "main" || s.place === "work" && !s.workTask && s.navRects.some((rect) => rect.id === "work-setup")) && s.navRects.some((rect) => rect.scroll?.endsWith(":rail"))) { s.listFocus = true; s.chatFocus = undefined; s.sel[s.place] = s.navRects.find((rect) => rect.scroll?.endsWith(":rail") && rect.current)?.id ?? s.navRects.find((rect) => rect.scroll?.endsWith(":rail") && !rect.mouseOnly)?.id; return true; }
 		// Work's card panel sits right of its conversation: → steps into the panel, ← back to the conversation.
 		if (s.place === "work" && !s.workCards && s.navRects.some((rect) => rect.lane === "side" && /^(cgroup|change):/.test(rect.id))) {
 			const panel = s.navRects.filter((rect) => rect.lane === "side" && !rect.mouseOnly && /^(cgroup|change):/.test(rect.id));
@@ -1521,7 +1531,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					showTask({ s }, id.slice(6)); s.sel.task = id; s.reveal = true;
 					if (s.place === "plan") go("task", true, true);
 				}
-				if (s.listFocus && id?.startsWith("work-task:") && id.slice(10) !== s.browseTask?.id) { void openWorkTask(id.slice(10)); s.listFocus = true; s.sel[s.place] = id; }
+				if (s.listFocus && id === "work-setup" && (s.place !== "work" || s.workTask)) openLearningSetup(true);
+				else if (s.listFocus && id?.startsWith("work-task:") && id.slice(10) !== s.browseTask?.id) { void openWorkTask(id.slice(10)); s.listFocus = true; s.sel[s.place] = id; }
 			}
 		}
 		else if (data === "]" && ["plan", "task", "work", "learn"].includes(s.place)) fold("talk");

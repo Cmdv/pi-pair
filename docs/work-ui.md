@@ -162,14 +162,22 @@ and bottom rules (eight rows total). It shrinks on short terminals. A warning
 uses one of the content rows rather than making the panel taller.
 
 Activity appears at the bottom of the centre, outside collapsible panels. In a
-Build chat or its Cards reader it appears **only while a request is running at
-that destination**. Click the panel or press `d` (another free
-letter when `d` is a card action) to read that request's steps or tool error.
-When the request ends, the chat gets those rows back; no Activity heading,
-failure cue or Details shortcut remains. The goal or task status is in its chat
-heading. Actions stay on the page bar. The handback explains the result without
-a second review reminder beneath it. Plan-wide initial outlining remains visible while browsing arriving tasks;
-later Plan task activity stays scoped to the selected task.
+Build chat, Cards reader or Learning page it appears **only while a request is
+running at that destination**. Click the Build panel or press `d` (another free
+letter when `d` is a card action) to read a clearly labelled request snapshot.
+When the request ends, the live feed and its heading disappear. An unresolved
+failure keeps a compact, scoped notice and its error-details shortcut, not an
+idle Activity panel. The goal or task status is in its heading; actions stay on
+the page bar. Plan-wide initial outlining remains visible while browsing arriving
+tasks; later Plan task activity stays scoped to the selected task.
+
+Learning puts necessary explanations beside the relevant control: **Write lesson**
+prepares missing teaching/checks; disabled **Next lesson** says how many independent
+checks remain. Once ready, enabled Next needs no additional reminder. Past teaching
+is labelled read-only. Saved-file/editor reasons stay with **Check my changes**.
+Cancelled or abandoned Try checks say that no pass was recorded; provisional feedback
+never appears as a settled result. Routine waiting, ready and browsing states do not
+reserve Activity rows.
 
 Before a task starts, chat can explain a prerequisite such as accepting the Plan brief.
 Completed/blocked `pair_report` handbacks and unsuccessful `pair_lesson` code
@@ -187,7 +195,7 @@ The original handback/result stays intact; restoring an unsuperseded saved repor
 shows its specific suggestions under **Follow-up** in that handback. If there
 are none, there is no Follow-up section.
 
-A failed tool pins a warning in its destination's Activity area, for example
+A failed tool pins a warning at its own destination, for example
 `! read missing.txt failed`. The red `!` is the shortcut; the message beside it
 is white on red. Even if the message is clipped, click the `!` or press `!` in
 navigation to read the full error without switching to π. In the native prompt,
@@ -200,8 +208,9 @@ are stripped. Wrapped, coloured rows are cached until the output, width or theme
 
 Only the latest error for each destination stays outside the scrolling feed. A
 new error replaces that warning; there is no queue of older warnings. Finishing a
-Build request hides its cue but leaves an already open reader readable. Other
-pages can keep a warning after settlement. Opening π or browsing a sibling does
+request removes progress, not its unresolved failure notice or an already open
+reader. Captured request details are labelled snapshots, never a stale unqualified
+“Working” status. Opening π or browsing a sibling does
 not dismiss an error. **Dismiss** clears it without revealing an older error;
 **Close** just closes the reader. The native
 transcript retains every error's output; Pair doesn't copy it into saved Work
@@ -213,8 +222,8 @@ Once the request ends, Activity gives those rows back to the task. The status st
 in the list and title: a green tick means you accepted the saved definition.
 
 After an interruption, **Details** (`d`) opens the saved failure without restarting
-anything. In a task's Details reader, Esc keeps the notice; **Close** acknowledges
-it. **Try again** (`t`) starts a fresh request from the saved task or unfinished
+anything. In a task's Details reader, Esc and **Close** keep the notice;
+**Dismiss** explicitly acknowledges it. **Try again** (`t`) starts a fresh request from the saved task or unfinished
 outline, not a replay of the failed call. Accepting an otherwise ready draft leaves
 the failure available to inspect. Restarting or browsing never retries, and
 cancelling a session choice keeps the notice. Learning setup has its own recovery
@@ -240,9 +249,10 @@ New task, Change order, Start work and Manage Plan; Accept and View brief
 remain in the centre's brief block.
 
 The live feed opens/closes with the prompt's 100 ms row animation and disappears
-when idle without a warning, leaving no empty rules. It reserves up to six feed
-rows, constrained by terminal height; a warning borrows a feed row. In Build
-the entire feed disappears at settlement. Messages wrap to at most two rows, and older public events
+when idle, leaving no empty rules. It reserves up to six feed rows, constrained
+by terminal height; a live warning borrows a feed row. At settlement only a compact
+unresolved failure notice may remain, without an Activity heading or feed.
+Messages wrap to at most two rows, and older public events
 fade as new ones arrive. Working, generic Thinking, concise public replies
 and concrete tool labels join one chronological feed, rather than replacing a
 single status row. Tool names and available arguments use Pi-style wording, such as

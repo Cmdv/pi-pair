@@ -4,7 +4,7 @@ import { Markdown } from "@earendil-works/pi-tui";
 import { cardIds, journeyFor, lessonsOf, type LessonCard, type Step as LessonStep } from "../../../core/learning/lesson.ts";
 import { referenceIds, type LearningThread } from "../../../core/learning/subjects.ts";
 import type { Card } from "../../../core/work/cards.ts";
-import { savedChangesFor } from "../../components/saved-changes.ts";
+import { checkNotice, savedChangesFor } from "../../components/saved-changes.ts";
 import type { Work } from "../../../core/work/work.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
 import { Sheet } from "../../components/sheet.ts";
@@ -116,12 +116,14 @@ export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[]
 		// The guidance and the last check's result; its feedback is in the card's conversation, where the user can answer it.
 		const guide = work.cards[step.code.card], last = step.code.attempts.at(-1), inner = new Sheet();
 		gap(); if (guide) text(inner, guide.text);
-		if (last) {
+		const notice = checkNotice(c, last);
+		if (notice) inner.add(["", ...wrap(p.fg("warning", notice), iw - 1).map((line) => ` ${line}`)]);
+		else if (last) {
 			inner.add([...(inner.lines.length ? [""] : []), ` ${p.bold(p.fg(last.state === "passed" ? "success" : last.state === "checking" ? "accent" : "warning", last.state === "passed" ? "✓ Check passed" : last.state === "checking" ? "Checking…" : "✗ Not yet"))}`]);
 		}
 		if (guide && !guide.done && guide.baselines && step === journeyFor(work, work.selection)?.steps[journeyFor(work, work.selection)!.position]) {
 			const changes = savedChangesFor(c, guide, step.code.attempts, step.id);
-			inner.add(["", ...wrap(p.fg(changes.active ? "accent" : "muted", safeText(changes.hint)), iw - 1).map((line) => ` ${line}`)]);
+			if (changes.active) inner.add(["", ...wrap(p.fg("accent", safeText(changes.hint)), iw - 1).map((line) => ` ${line}`)]);
 		}
 		sheet.add(inner.lines);
 	}

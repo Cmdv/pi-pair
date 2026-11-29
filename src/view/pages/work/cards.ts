@@ -147,8 +147,8 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 		: [[], []];
 	const busy = !ctx.isIdle() || !!c.shell.runs.serving?.open || c.shell.runs.pending.some((run) => run.open) || c.shell.queue.length > 0;
 	const changes = labels.includes("Check my changes") ? savedChangesFor(c, card.pinned) : undefined;
-	if (changes) notes.unshift(changes.hint);
-	const step: Step = { title: "Cards", lines: [], labels, reasons: { "Check my changes": changes?.active ? undefined : changes?.hint }, disabled: labels.filter((label) => busy || label === "Check my changes" && !changes?.active), keys: { "Check my changes": "c", "Mark done": "m" },
+	if (changes?.active) notes.unshift(changes.hint);
+	const step: Step = { title: "Cards", lines: [], labels, reasons: { "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => busy || label === "Check my changes" && (!changes?.active || !!changes.reason)), keys: { "Check my changes": "c", "Mark done": "m" },
 		act: (label) => nav.workCard(label === "Mark done" ? "Done" : label, card.id) };
 	const content: Content = { title: "Cards", card: card.id,
 		reader: { at, total: cards.length, pick: (i) => { const next = cards[i]; if (next) nav.cards(id, next.id); }, chat: { title: `Work card ${card.n} chat`, card: card.id, label: card.title } },

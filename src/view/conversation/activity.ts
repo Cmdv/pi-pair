@@ -7,7 +7,7 @@ import { sameActivityDestination } from "../../app/conversation.ts";
 import type { Scope } from "../../app/requests/run.ts";
 import { actualShell } from "../shell/presentation.ts";
 import { foreignWork, planOf, subjectOf, showsItem, workDetail, type Ctx, type Nav, type State } from "../shell/state.ts";
-import { ActivityRegion, errorAction, mountLiveActivityStrip, type ActivityMessage, type ActivityStatus } from "../components/activity.ts";
+import { ActivityRegion, errorAction, mountLiveActivityStrip, warningLine, type ActivityMessage } from "../components/activity.ts";
 import type { Sheet } from "../components/sheet.ts";
 
 const wholePlan = (c: Ctx) => c.s.place === "plan" || c.s.place === "task" && subjectOf(c)?.kind === "plan" && !!subjectOf(c)?.planId && !initialOutlineReady(planOf(c));
@@ -76,54 +76,43 @@ export function openActivityError(c: Ctx, nav: Pick<Nav, "modal">, request?: Sco
 	return true;
 }
 
-/** Live Activity and idle Next guidance: in the main lane, never inside a collapsible pane. */
+/** Request progress and scoped failure details share the main lane, never a collapsible pane. */
 export function usesActivityRegion(c: Ctx): boolean {
 	return !foreignWork(c) && !c.s.previewProject && (c.s.place === "plan" && showsItem(c) || c.s.place === "task"
 		|| (c.s.place === "work" || c.s.place === "learn") && showsItem(c));
 }
-export type ActivityOutline = { key: string; steps: readonly { id: string; title: string; current: boolean; done: boolean; available: boolean }[]; open: (id: string) => unknown };
 const regions = new WeakMap<State, { key: string; region: ActivityRegion }>();
 /** A captured request keeps its consumed-feed cursor across questions and page detours. */
 const feeds = new WeakMap<Scope, ActivityRegion>();
 export const activityAnimating = (s: State) => regions.get(s)?.region.animating() ?? false;
 /** Stop repainting an unmounted feed without discarding a running request's position. */
 export function unmountActivity(s: State): void { regions.delete(s); }
-export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, status?: ActivityStatus, outline?: ActivityOutline, build?: { scope: string }): void {
+export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, build?: { scope: string }): void {
 	if (!usesActivityRegion(c)) return unmountActivity(c.s);
 	const key = JSON.stringify([c.ctx.cwd, c.shell.subject, c.s.place, c.s.task, c.shell.selection]);
-	const owner = visibleRun(c), run = c.s.ask ? undefined : owner, saved = regions.get(c.s);
-	// Live-only panels must release their rows and animation even when a scoped failure is still on file.
-	// Plan recovery has separate page controls; the feed itself belongs to the running request.
-	if (!run && (build || wholePlan(c))) return unmountActivity(c.s);
-	const region = owner ? feeds.get(owner.scope) ?? new ActivityRegion() : saved?.key === key ? saved.region : new ActivityRegion();
-	if (owner) feeds.set(owner.scope, region);
-	regions.set(c.s, { key, region });
-	// Next clears as soon as a prompt is sent, including pending/queued requests, not when its reply arrives.
-	const idle = c.ctx.isIdle() && !c.shell.runs.serving?.open && !c.shell.runs.pending.some((pending) => pending.open) && !c.shell.queue.length;
-	if (!idle) { status = undefined; outline = undefined; }
-	const items: ActivityMessage[] = run ? actualShell(c.shell).conversation.activities(run.home, run.scope, c.ctx.cwd).map(({ id, text, state }) => ({ id, text, state })) : [];
-	if (run && !items.length) items.push({ id: `phase:${run.id}`, text: fallback(run) });
-	if (build && run) return buildActivity(c, sheet, nav, region, run, items, build.scope);
-	const plan = wholePlan(c) ? planActivity(c) : undefined, label = visibleFailure(c)?.text;
-	const warning = plan?.error ? "Outline hit a problem; drafts and answers are kept." : label ? `${label.replace(/…$/, "")} failed` : undefined;
-	sheet.activityMinRows = status?.text.trim() ? Math.min(6, 3 + (status.nextSteps?.length ?? 0)) : warning ? 1 : 0;
+	const owner = visibleRun(c), run = c.s.ask ? undefined : owner, failure = visibleFailure(c);
+	if (!run) {
+		// Stopping progress never acknowledges a failure. Plan recovery already has inline page controls.
+		unmountActivity(c.s);
+		if (!failure || wholePlan(c)) return;
+		sheet.activityMinRows = 1;
+		sheet.activity = (width, maxRows) => {
+			sheet.activityRects = maxRows > 0 ? [{ ...errorAction, x: 0, y: 0, w: width, h: 1, region: "page", act: () => openActivityError(c, nav, failure.scope) }] : [];
+			return maxRows > 0 ? [warningLine(c.p, width, `${failure.text.replace(/…$/, "")} failed`)] : [];
+		};
+		return;
+	}
+	const region = feeds.get(run.scope) ?? new ActivityRegion();
+	feeds.set(run.scope, region); regions.set(c.s, { key, region });
+	const items: ActivityMessage[] = actualShell(c.shell).conversation.activities(run.home, run.scope, c.ctx.cwd).map(({ id, text, state }) => ({ id, text, state }));
+	if (!items.length) items.push({ id: `phase:${run.id}`, text: fallback(run) });
+	if (build) return buildActivity(c, sheet, nav, region, run, items, build.scope);
+	const plan = wholePlan(c) ? planActivity(c) : undefined;
+	const warning = plan?.error ? "Outline hit a problem; drafts and answers are kept." : failure ? `${failure.text.replace(/…$/, "")} failed` : undefined;
+	sheet.activityMinRows = warning ? 1 : 0;
 	sheet.activity = (width, maxRows) => {
-		if (outline && c.s.nowSteps?.key !== outline.key) c.s.nowSteps = { key: outline.key, open: false, page: 0 };
-		const state = c.s.nowSteps, toggle = () => { if (state) state.open = !state.open; }, id = "now:steps";
-		const pageSize = Math.max(1, Math.min(4, maxRows - 7)), pages = outline ? Math.ceil(outline.steps.length / pageSize) : 0;
-		if (state) state.page = Math.max(0, Math.min(state.page, pages - 1));
-		const start = (state?.page ?? 0) * pageSize;
-		const controls = outline && state?.open ? [
-			...(pages > 1 ? [{ id: "now:page", text: `Steps ${start + 1}–${Math.min(start + pageSize, outline.steps.length)} / ${outline.steps.length} · next group`, disabled: false, act: () => { state.page = (state.page + 1) % pages; } }] : []),
-			...outline.steps.slice(start, start + pageSize).map((step, i) => ({ id: `now-step:${step.id}`, text: `${step.done ? "✓" : step.current ? "▶" : "○"} ${start + i + 1}. ${step.title}`, disabled: !step.available, act: () => outline.open(step.id) })),
-		] : [];
-		const lines = region.render({ theme: c.t, p: c.p, width, maxRows, active: !!run, items, warning,
-			status: status && outline ? { ...status, expanded: state?.open, focused: c.s.sel[c.s.place] === id && !c.s.prompt && !c.s.chatFocus,
-				details: controls.map((control) => ({ text: control.text, disabled: control.disabled, focused: c.s.sel[c.s.place] === control.id && !c.s.prompt && !c.s.chatFocus })) } : status });
-		sheet.activityRects = [];
-		if (region.warningRow >= 0) sheet.activityRects.push({ ...errorAction, x: 0, y: region.warningRow, w: width, h: 1, region: "page", act: () => openActivityError(c, nav) });
-		if (outline && region.layout.status >= 0) sheet.activityRects.push({ id, x: 0, y: region.layout.status, w: width, h: 1, region: "page", act: toggle, expand: toggle, dropdown: true });
-		controls.slice(0, region.layout.detailRows).forEach((control, i) => { if (!control.disabled) sheet.activityRects!.push({ id: control.id, x: 0, y: region.layout.details + i, w: width, h: 1, region: "page", act: control.act }); });
+		const lines = region.render({ theme: c.t, p: c.p, width, maxRows, active: true, items, warning });
+		sheet.activityRects = region.warningRow >= 0 ? [{ ...errorAction, x: 0, y: region.warningRow, w: width, h: 1, region: "page", act: () => openActivityError(c, nav) }] : [];
 		return lines;
 	};
 }
@@ -137,8 +126,8 @@ function buildActivity(c: Ctx, sheet: Sheet, nav: Nav, region: ActivityRegion, r
 		if (failure && openActivityError(c, nav, run.scope)) return;
 		const steps = actualShell(c.shell).conversation.steps(visibleKeys(c), run.scope, c.ctx.cwd, "request");
 		const glyph = (state?: string) => state === "error" ? "!" : state === "running" ? "⠸" : state === "cancelled" ? "○" : "✓";
-		nav.modal({ kind: "choice", title: `Activity · ${scope}`, reading: true, options: [["Close", () => {}]],
-			text: ["Working", "", ...steps.length ? steps.map((step) => `${glyph(step.state)} ${safeText(step.text)}`) : ["No steps in this request yet."]].join("\n") });
+		nav.modal({ kind: "choice", title: `Request details · ${scope}`, reading: true, options: [["Close", () => {}]],
+			text: ["Snapshot · captured while Pi was working.", "", ...steps.length ? steps.map((step) => `${glyph(step.state)} ${safeText(step.text)}`) : ["No steps in this request yet."]].join("\n") });
 	};
 	mountLiveActivityStrip(sheet, p, { label: name, act: details }, failure && `${failure.text.replace(/…$/, "")} failed`, (width, room) => {
 		const inner = region.render({ theme: c.t, p, width, maxRows: room + 2, active: true, items }).slice(1, -1).filter((row) => stripTerminalSequences(row).trim());
