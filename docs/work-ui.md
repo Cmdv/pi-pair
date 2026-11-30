@@ -402,7 +402,9 @@ Escape closes the preview. Enter on another file replaces it; moving the cursor
 alone does not. Without a working editor, Pair uses its scrollable viewer; `v`
 opens that viewer directly. A live update can change a row, but not the diff
 you already opened. Closing a preview retires only the editor tab Pair owns.
-`[` and `]` remain panel controls. The header reserves `r` for a waiting reply or question.
+`[` and `]` remain panel controls. From navigation, click the violet tab or use
+`p`, `w` or `π` (Alt+P) to open its marked conversation. The notice below
+Settings names the destination; `r` opens that notice directly.
 
 The local viewer shows the filename once, with old/new line-number gutters,
 addition/removal signs and wrapped source instead of raw `---`/`+++`/`@@` headers.

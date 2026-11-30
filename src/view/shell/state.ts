@@ -32,7 +32,7 @@ export type LessonPlace = { task?: string; native?: true; readStep?: string; cha
 export type LessonReturn = { place: LessonPlace; sel?: string; stepRow?: string; scroll: Record<string, number>; chatMessage?: Record<string, string>; listFocus?: boolean; chatFocus?: "main" | "side"; foldCards?: boolean; learnChat?: boolean };
 export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | "Build" | "Finished", boolean>>;
 /** Plan task questions save each answer individually and stay editable; Submit answers tells Pair. Live choices are local until submission. */
-export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[]; tab: number; input?: Editor; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
+export type Ask = { kind: "ask"; title: string; home: Home; seen?: boolean; questions: Question[]; tab: number; input?: Editor; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
 	/** Saved Plan questions, including previously recorded answers. A review-only dialog never writes. */
 	saved?: true; inline?: true; recorded?: Answers; reviewOnly?: true; save?: (index: number, answer: NonNullable<Answers[number]>) => void;
 	/** Session-only custom answers, separate from the currently selected, possibly persisted answer. */
@@ -46,7 +46,7 @@ export type Modal = (Ask
 	| { kind: "plan-brief"; planId: string; taskId: string; tab: 0 | 1 }
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
-	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; toolError?: string; disabled?: string[]; choices?: { label: string; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown][]; close?: () => void; closeOnChoose?: boolean; anchor?: string; selected?: number }
+	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; displayedReplies?: Home[]; toolError?: string; disabled?: string[]; choices?: { label: string; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown][]; close?: () => void; closeOnChoose?: boolean; anchor?: string; selected?: number }
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
@@ -109,11 +109,11 @@ export type State = {
 	note?: string;
 	came?: Place; unread: Set<string>;
 	/** Captured reply destinations for a return cue; presentation only, never request authority. */
-	replyHomes: Map<string, Home>; openReply?: Home;
+	replyHomes: Map<string, Home>;
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
 };
-export type Ctx = { openDropdown?: string; dropdownPreview?: number; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
+export type Ctx = { visibleFrame?: boolean; openDropdown?: string; dropdownPreview?: number; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;

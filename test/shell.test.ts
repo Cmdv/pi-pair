@@ -91,9 +91,9 @@ test("browsing while a reply streams never moves the page back; its home is mark
 	h.state.script = [block.step]; const running = h.session.prompt("first"); await block.entered;
 	h.key("h"); block.release(); await running; await h.turn();
 	assert.match(h.text(), /Current/);
-	assert.ok(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")));
+	assert.ok(h.draw()[0].includes(painter(h.theme, true).notice("Work")));
 	h.key("w"); assert.match(h.text(), /The answer stayed home/);
-	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice(" Work ")), false);
+	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice("Work")), false);
 });
 
 test("outlining keeps its brief across task saves, whose results confirm them; the next request is discussion", async (t) => {

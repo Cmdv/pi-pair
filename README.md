@@ -67,14 +67,20 @@ permission choices have their own displayed keys.
 | Key | Action |
 | --- | --- |
 | `h` | Home |
-| `p` | Visit the current Plan, when available |
-| `w` | Visit an existing Work, when available |
+| `p` | Open the marked Plan reply or question; otherwise visit the current Plan |
+| `w` | Open the marked Work reply or question; otherwise visit the current Work |
 | `s` | Settings for what you are viewing |
 | `b` / Esc | Back; from an item's overview, return Home |
 | `?` | Questions, when available |
-| `r` | Reply to the destination named in the visible reply cue |
+| `r` | Open the destination named in the reply notice (does not send anything) |
 | `i` | Write in Pi's native prompt |
-| π / Alt+P | Pi chat |
+| π / Alt+P | Open Pi chat |
+
+A violet tab marks a conversation with a new reply or question. The notice below
+Settings names the exact destination, even when you’re looking at another task
+in the same tab. Click the notice or use the marked tab’s key in navigation
+mode. Viewing that conversation clears its notice; a reply already visible in
+π needs no notice. While editing, letters and Enter still belong to your draft.
 
 **Esc / Shift+Esc** returns from the native prompt to navigation without losing
 the draft. Navigation Esc goes back, not abort. **Ctrl+C** stops Pi and returns to

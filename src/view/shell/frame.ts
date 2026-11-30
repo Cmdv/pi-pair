@@ -1,14 +1,15 @@
 /** The view's bands, aligned page lanes, scrolling and modal compositing. No page owns its own frame. */
-import { compositeTuiLine, sliceByColumn, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
-import { DIVIDER, LOGO, painter, spread, fitTo, height, W, safeText } from "../theme/paint.ts";
-import { CHAT_TEXT_INSET, Sheet, copyText, hot, pageBarRoom } from "../components/sheet.ts";
+import { compositeTuiLine, sliceByColumn, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { DIVIDER, painter, spread, fitTo, height, W, safeText } from "../theme/paint.ts";
+import { CHAT_TEXT_INSET, Sheet, copyText, pageBarRoom } from "../components/sheet.ts";
 import { lessonOf, openCard } from "../pages/learning/cards.ts";
 import { nativeLessonOf } from "../pages/learning/overview.ts";
 import { readingOf } from "../pages/learning/steps.ts";
-import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, tabAvailable, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
+import { filterOf, showsItem, listy, chatPage, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
 import { presentWork } from "./presentation.ts";
-import { homeOf, pageKey, unreadKey, unreadPlace, type At } from "../../app/requests/routing.ts";
-import { acknowledgeReply, atQuestion, pendingDestination } from "./unread.ts";
+import { homeOf, unreadKey, type At } from "../../app/requests/routing.ts";
+import { acknowledgeReply, atQuestion, displayedReplies, pendingDestination } from "./unread.ts";
+import { replyHeader } from "./reply-header.ts";
 import { homePage } from "../pages/home/page.ts";
 import { homeWhen } from "../components/library.ts";
 import { projectPreview } from "../pages/projects/preview.ts";
@@ -84,67 +85,41 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const gutter = s.place === "home" ? 0 : 1;
 	// A page-owned dropdown keeps the page active; a dropdown inside a modal must not undim the page behind that modal.
 	const p = painter(t, !s.modal || !!dropdown && !dropdown.returnSetup && !dropdown.returnSettings, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 2 + gutter)), h: Math.max(1, pageH) }, rects: Rect[] = [];
-	let returnRect: Rect | undefined;
 	if (h < 12 || w < 38) { actual.rects = []; actual.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
 	if (listy(pc)) s.chatFocus = undefined;
 	let sheet: Sheet;
 	// Build the actual visible lanes before acknowledging a reply: lists and folded rails do not show it.
 	try { const before = s.sel[s.place]; sheet = page(pc, nav); if (before === undefined && s.sel[s.place] !== undefined) sheet = page(pc, nav); } catch (error) { sheet = new Sheet(); sheet.add([` ${p.fg("error", safeText(userMessage(error)))}`, "", ` ${p.fg("dim", "Return Home and open the item again.")}`]); }
 	const home = homeOf(atPage(pc));
-	const showingChat = !!(sheet.chat || sheet.side?.chat);
-	if (!s.modal && !s.previewProject && !c.permissions.count && showingChat) {
-		if (home.key === pageKey(s.place, s.task)) acknowledgeReply(s.unread, home, s.replyHomes);
-		// Passive previews have no prompt home. Only the exact saved conversation opened by the user can clear its reply.
-		const reply = s.openReply, route = s.routes?.work, plan = s.routes?.plan;
-		const planReply = (reply?.place === "plan" || reply?.place === "task") && plan?.planId === reply.subject
-			&& reply.key === pageKey(s.place, s.task);
-		const workReply = (reply?.place === "work" || reply?.place === "learn") && route?.workId === reply.subject
-			&& unreadKey(home) === unreadKey(reply);
-		if (reply && reply.subject === subjectOf(pc)?.id && reply.place === s.place && (planReply || workReply)) {
-			acknowledgeReply(s.unread, reply, s.replyHomes);
+	const subject = subjectOf(pc), visible = c.visibleFrame && !s.previewProject && !c.permissions.count;
+	if (visible && s.ask && s.modal === s.ask) s.ask.seen = true;
+	if (visible && s.replyHomes.size) {
+		const shown = s.modal?.kind === "choice" ? s.modal.displayedReplies : !s.modal && (sheet.chat || sheet.side?.chat || s.place === "talk" && s.nativeChat)
+			? displayedReplies(s, home, workspace && subject?.kind === "plan" ? subject.id : undefined) : undefined;
+		for (const target of shown ?? []) {
+			// A compact transcript is a snapshot: a newer arrival isn't in the already-open dialog.
+			const key = unreadKey(target);
+			if (s.replyHomes.get(key) === target) { s.unread.delete(key); s.replyHomes.delete(key); }
 		}
 	}
 	// Use the active project's saved destinations, never the item being previewed.
-	const state = s.replyHomes.size ? snapshot(ctx.cwd) : undefined;
+	const state = s.replyHomes.size || s.ask ? snapshot(ctx.cwd) : undefined;
 	for (const [key, target] of s.replyHomes) {
 		if (state && !pendingDestination(state, target)) { s.replyHomes.delete(key); s.unread.delete(key); }
-		else if (target.key === "route" && !s.modal && atQuestion(s, target, home)) acknowledgeReply(s.unread, target, s.replyHomes);
+		else if (visible && target.key === "route" && !s.modal && atQuestion(s, target, home)) acknowledgeReply(s.unread, target, s.replyHomes);
 	}
-	if (s.openReply && !s.replyHomes.has(unreadKey(s.openReply))) s.openReply = undefined;
-	const question = s.ask?.home && !atQuestion(s, s.ask.home, home) ? s.ask.home : undefined;
-	const unread = question ? new Set([...s.unread, unreadKey(question)]) : s.unread;
-	const pages = PLACES;
-	const parts = pages.map(([place, name, , tab]) => {
-		const label = tab ?? name;
-		const selected = s.place === place || PARENT[s.place] === place;
-		const available = tabAvailable(pc, place), painted = available ? hot(pc, label, 0, selected ? "text" : "muted") : p.fg("dim", label);
-		const tabText = (word: string) => selected ? `[${word}]` : ` ${word} `;
-		return { place, text: available && unreadPlace(unread, place) ? p.notice(tabText(label)) : tabText(painted) };
-	});
-	const tabs = parts.map((part) => part.text).join(" ");
-	let x = w - 2 - W(tabs);
-	for (const part of parts) { rects.push({ id: `tab:${part.place}`, x, y: 0, w: W(part.text), h: 1, region: "place", act: () => nav.visit(part.place) }); x += W(part.text) + 1; }
-	const tools = hot(pc, "Settings", 0, "muted");
-	rects.push({ id: "utility:settings", key: "s", x: w - 2 - W(tools), y: 1, w: W(tools), h: 1, region: "place", act: () => nav.go("settings") });
-	const subject = subjectOf(pc);
-	const logo = ` ${p.grad(LOGO[1], "accent", "success")}`, available = w - 3;
-	const pending = question ?? [...s.replyHomes].reverse().find(([key]) => s.unread.has(key))?.[1];
-	const cueRoom = w - W(logo) - W(tools) - 8;
-	const cue = pending && !s.modal && cueRoom >= W("↩ Reply in …") ? `↩ Reply in ${truncateToWidth(safeText(pending.label), cueRoom - W("↩ Reply in "), "…")}` : "";
-	if (cue) {
-		returnRect = { id: "return:reply", x: w - 4 - W(tools) - W(cue), y: 1, w: W(cue), h: 1, region: "place", key: "r", label: "Reply", act: () => nav.returnReply(pending) };
-		rects.push(returnRect);
-	}
-	const contextW = Math.max(1, available), title = itemTitle(pc);
+	const question = s.ask && !s.ask.seen && (!state || pendingDestination(state, s.ask.home)) ? s.ask.home : undefined;
+	const pending = s.modal ? [] : [...s.replyHomes.values()].reverse();
+	if (question && !s.modal) pending.unshift(question);
+	const contextW = Math.max(1, w - 3), title = itemTitle(pc);
 	// The last level is where you are, so it stands out; a note replaces the item's title until the next move.
 	const levels = trail(s, s.place === "learn" ? !!atPage(pc).task : s.place !== "work" || hasTaskWorkflow(pc), s.place === "learn" && showsItem(pc) && !!nativeLessonOf(ownsView(pc) ? pc : presentWork(pc)).path), path = levels.map((level, i) => i === levels.length - 1 ? p.bold(p.fg("text", level)) : p.fg("muted", level)).join(p.fg("dim", " → "));
 	// A page's key hint sits at the trail row's right, and is left out when it doesn't fit.
-	const keyHint = sheet.hint && W(path) + 4 + W(sheet.hint) <= contextW ? p.fg("dim", sheet.hint) : "";
+	const keyHint = !pending.length && sheet.hint && W(path) + 4 + W(sheet.hint) <= contextW ? p.fg("dim", sheet.hint) : "";
 	const crumbs = ` ${keyHint ? spread(path, keyHint, contextW) : fitTo(path, contextW)}`;
 	const context = s.note ? p.bold(p.fg("pageHeading", s.note)) : `${p.bold(p.fg("pageHeading", title.name))}${title.detail ? `  ${p.fg("dim", title.detail)}` : ""}`;
 	const third = s.place === "talk" ? ` ${fitTo(p.bold(p.fg("pageHeading", "Pi chat")), contextW)}  ` : ` ${fitTo(context, contextW)}  `;
-	const head = [p.band(spread(` ${p.grad(LOGO[0], "accent", "success")}`, `${tabs}  `, w), w, "customMessageBg", "selectedBg"),
-		p.band(spread(logo, `${cue ? `${p.notice(cue, true)}  ` : ""}${tools}  `, w), w, "customMessageBg", "selectedBg")];
+	const header = replyHeader({ ...pc, w }, nav, rects, s.place === "talk" ? third : crumbs, pending, question, state);
 	// Work's card panel beside its conversation takes the arrows while the user is in it.
 	if (s.inPanel && sheet.area !== "changes" && (!sheet.chat || !sheet.side || sheet.side.chat || sheet.side.area === "talkrail")) s.inPanel = false;
 	if (sheet.chat && !s.inPanel && !s.listFocus && !s.sel[s.place]?.startsWith("now")) s.chatFocus = "main";
@@ -198,7 +173,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		// Paint the initial cursor and its enclosing box in this frame, not on the next keypress.
 		return frame({ ...c, s: actual }, nav, h, native);
 	}
-	const navRects: Rect[] = returnRect ? [returnRect] : [];
+	const navRects: Rect[] = header.cue ? [header.cue] : [];
 	const lane = (part: Sheet, name: "main" | "side", left: number, width: number, rows = bodyH, top = headerH, area: string = name) => {
 		// A chat, and a folded conversation's rail, run to the screen's edge without the lane's gutter.
 		const key = part.scrollKey ?? scrollKey(pc, part.scrollAs ?? area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
@@ -333,8 +308,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	const bodyRows = body.map((line) => !inset ? fitTo(line, w) : sheet.side?.chat || sheet.side?.area === "talkrail" ? ` ${fitTo(line, w - 1)}` : ` ${fitTo(line, w - 2)} `);
 	navRects.push(...activityRects, ...aboveFooterRects, ...fixedRects); rects.push(...activityRects, ...aboveFooterRects, ...fixedRects);
-	const below = s.place === "talk" ? [third] : [crumbs, ...(spaced ? [""] : []), ...(s.place === "home" ? [] : [third])];
-	let out = [...head, ...below.map((line) => fitTo(line, w)), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => fitTo(` ${fitTo(line, fixedW)} `, w))];
+	const below = [header.trail, ...(s.place === "talk" ? [] : [...(spaced ? [""] : []), ...(s.place === "home" ? [] : [third])])];
+	let out = [...header.bands, ...below.map((line) => fitTo(line, w)), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => fitTo(` ${fitTo(line, fixedW)} `, w))];
 	if (native && s.place === "talk") out = height(native.slice(0, h - footerH), h - footerH);
 	if (s.modal) {
 		// A dropdown floats over its owning form, retaining that form's draft and cursor.

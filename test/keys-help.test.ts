@@ -135,16 +135,16 @@ test("failed learning setup keeps Continue setup and its failure details on dist
 	}
 });
 
-test("the plain Settings shortcut shares the second header row with Reply without covering it", async (t) => {
+test("the connector and right-aligned reply chip keep Settings and the header tabs fixed", async (t) => {
 	const h = await harness(t), { s, draw } = context(t, h); s.place = "home";
 	const reply = { subject: h.planId, key: "plan", place: "plan" as const, label: "Plan Flow" }, key = unreadKey(reply);
 	s.replyHomes.set(key, reply); s.unread.add(key);
-	for (const width of [80, 120]) {
-		const raw = draw(width)[1], row = stripTerminalSequences(raw), palette = paletteFor(h.theme), mode = h.theme.getColorMode();
+	for (const width of [38, 80, 120]) {
+		const rows = draw(width), raw = rows[1], row = stripTerminalSequences(raw), palette = paletteFor(h.theme), mode = h.theme.getColorMode();
 		assert.ok(raw.replace(/\x1b\[(?:48;[0-9;]*|49|1|22)m/g, "").includes(`${foregroundAnsi(palette.key, mode)}S`)); assert.ok(!raw.includes(backgroundAnsi(palette.chip, mode)), "no button fill");
-		assert.match(row, /↩ Reply in Plan Flow\s+Settings\s*$/);
+		assert.match(row, /▎\s+Settings\s*$/); assert.match(stripTerminalSequences(rows[2]), /New reply — Plan/);
 		const cue = s.rects.find(r => r.id === "return:reply")!, settings = s.rects.find(r => r.id === "utility:settings")!;
-		assert.equal(settings.key, "s"); assert.equal(settings.w, "Settings".length); assert.equal(settings.y, 1); assert.ok(cue.x + cue.w <= settings.x); assert.equal(row.slice(settings.x, settings.x + settings.w).trim(), "Settings");
+		assert.equal(settings.key, "s"); assert.equal(settings.x, width - 2 - "Settings".length); assert.equal(settings.w, "Settings".length); assert.equal(settings.y, 1); assert.equal(cue.y, 2); assert.equal(cue.x + cue.w, settings.x + settings.w); assert.equal(row.slice(settings.x, settings.x + settings.w).trim(), "Settings");
 	}
 	s.replyHomes.clear(); s.unread.clear(); assert.doesNotMatch(stripTerminalSequences(draw()[1]), /Reply|Keys/);
 });

@@ -8,12 +8,15 @@ import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 const question = [call("question", "pair_ask", { questions: [{ label: "Direction", question: "Which task direction?", options: ["Left", "Right"] }] })];
 
-test("model questions open without ?, accept keys from the composer and preserve its draft", async (t) => {
+test("model questions leave a draft alone, open on request, and auto-open for an empty composer", async (t) => {
 	const h = await harness(t); h.key("i"); h.state.editorText = "keep this unsent draft";
 	h.state.script = [question]; const running = h.session.prompt("Ask about this task");
 	try {
 		await until(() => h.nativeDock().includes("? questions"));
-		assert.match(h.text(), /Which task direction\?/);
+		assert.doesNotMatch(h.text(), /Pair question/);
+		assert.match(h.text(), /New question — Work ›/);
+		h.mouse({ type: "click", button: "left", x: h.text().split("\n")[2].indexOf("New question"), y: 2 });
+		assert.match(h.text(), /Pair question[\s\S]*Which task direction\?/);
 		assert.equal(h.state.editorText, "keep this unsent draft");
 		h.key(KEY.right); h.key(KEY.down); h.key(KEY.enter); h.key(KEY.enter);
 		await running; await h.turn();

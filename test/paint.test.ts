@@ -5,14 +5,15 @@ import { backgroundAnsi, CURSOR_MARKER, foregroundAnsi, Input, rgbColor, stripTe
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { fitTo, painter } from "../src/view/theme/paint.ts";
 
-test("unread tabs and the return cue share violet, with a red R only on the shortcut", () => {
+test("reply tabs and status use white on violet, with a contrasting destination in each theme", () => {
 	for (const appearance of ["dark", "light"]) {
 		initTheme(appearance); const mode = theme.getColorMode(), p = painter(theme, true), dark = appearance === "dark";
 		const violet = backgroundAnsi(dark ? rgbColor(143, 111, 214) : rgbColor(107, 79, 176), mode);
-		const red = foregroundAnsi(dark ? rgbColor(240, 100, 110) : rgbColor(200, 50, 63), mode), white = foregroundAnsi(rgbColor(255, 255, 255), mode);
-		const tab = p.notice("Work"), cue = p.notice("↩ Reply in Work", true);
-		assert.ok(tab.includes(violet) && cue.includes(violet)); assert.ok(tab.includes(white));
-		assert.ok(cue.includes(red + "R" + white)); assert.equal(stripTerminalSequences(cue), "↩ Reply in Work");
+		const destination = foregroundAnsi(dark ? rgbColor(25, 13, 44) : rgbColor(255, 233, 168), mode), white = foregroundAnsi(rgbColor(255, 255, 255), mode);
+		const tab = p.notice("Work"), status = p.notice(" New reply"), label = p.notice(" — Work › Test subtract ", "destination");
+		assert.ok([tab, status, label].every(span => span.includes(violet)));
+		assert.ok(tab.includes(white) && status.includes(white) && label.includes(destination));
+		assert.equal(stripTerminalSequences(status + label), " New reply — Work › Test subtract ");
 	}
 });
 

@@ -57,7 +57,7 @@ import { chooseSetup, goalDraft, setupKey, type WorkSetup } from "../pages/work/
 import { textDialog, textEditor } from "../components/text-input.ts";
 import { viewportKey } from "../components/modal-frame.ts";
 import type { Run } from "../../app/requests/run.ts";
-import { acknowledgeReply, atQuestion, replyHome } from "./unread.ts";
+import { atQuestion, displayedReplies, replyHome } from "./unread.ts";
 
 export type PairView = ReturnType<typeof createView>;
 /** Plain intent can cross Pi's runtime replacement; no callbacks or captured request grants. */
@@ -144,7 +144,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		validateReviews(); reviewCheckPending = false;
 		// Reveal each new question once, without replacing another interaction or discarding a draft.
 		const ask = s.ask;
-		if (shell.on && ask && ask !== presentedAsk && (!ask.home || atQuestion(s, ask.home, home())) && !foreign && !nativeInputFocused(tui) && !permissions.count && !s.modal && !s.error && !filterOf(s).typing) {
+		if (shell.on && ask && ask !== presentedAsk && (!ask.home || atQuestion(s, ask.home, home())) && !foreign && !nativeInputFocused(tui) && !permissions.count && !s.modal && !s.error && !filterOf(s).typing && !s.planQuestions?.ask.input && !(s.inPanel && s.changes?.model?.typing) && !(s.prompt && ctx?.ui.getEditorText())) {
 			presentedAsk = ask;
 			s.prompt = false; s.modal = ask; openQuestionsPane(s, ask);
 			delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab;
@@ -551,12 +551,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			pick(item);
 			if (target.place === "task") { showTask({ s }, target.key.slice(5)); go("task"); }
 			else go("plan");
-			s.openReply = target; // A passive Plan has no prompt home; show only its saved conversation.
 			fold("talk", true);
 			if (s.ask && atQuestion(s, s.ask.home, home())) askModal(s.ask);
 			return;
 		}
-		if (item.kind === "work" && target.key === "route") { pick(item); s.workTask = undefined; s.browseTask = undefined; go("work"); s.openReply = target; return; }
+		if (item.kind === "work" && target.key === "route") { pick(item); s.workTask = undefined; s.browseTask = undefined; go("work"); return; }
 		if (item.kind !== "work" || !target.contextId || (target.key !== "work" && target.key !== "learn"))
 			throw new Error("That reply's Work context is no longer available.");
 		const work = store.workRecord(ctx!.cwd, item.id), context = work.contexts[target.contextId];
@@ -566,7 +565,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const taskId = contextTask(context);
 		s.workTask = true;
 		s.browseTask = taskId ? { workId: item.id, id: taskId } : undefined;
-		s.openReply = target; // A passive context has no prompt home; acknowledge only when its saved conversation is visible.
 		if (target.key === "learn") {
 			go("learn");
 			if (context.lessonPath) {
@@ -580,12 +578,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else { if (target.stepId || target.lesson || target.card) throw new Error("That reply’s learning subject is no longer available."); openLesson(); }
 			fold("talk", true);
 		} else {
+			s.workCards = undefined;
 			go(target.place === "tasks" ? "tasks" : "work");
 			if (target.card) {
 				const found = collectionFor(ownsView(c()) ? c() : presentWork(c()), target.card);
 				if (!found) throw new Error("That reply's Work card is no longer available.");
 				openCards(found.id, target.card);
-			} else if (target.place !== "tasks") fold("talk", true);
+				fold("talk", true);
+			} // Ordinary Work replies are in the main chat, not the Interval side panel.
 		}
 	}
 	/** A saved card selection is display intent, never a captured lesson or source grant. */
@@ -1121,9 +1121,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const messages = keys.flatMap((key) => view.shell.page(ctx!.cwd, key)).filter((item) => words(item) && (learn ? inLearningThread(item, learn.thread) : reading ? (item.card ?? item.scope?.workCard) === s.workCards!.card : !item.card)).sort((a, b) => a.time - b.time);
 				const text = messages.map((item) => `${item.who}\n${item.text}`);
 				if (plan) text.push(...chatQueue(view, keys).map((item) => `◌ Queued ${item.label}`));
-				const target = home();
-				askModal({ kind: "choice", title: plan ? "Plan chat" : learn ? threadTitle(learn) : reading ? "Work card chat" : "Task chat", text: text.join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [["Back", () => {}]], ...(learn?.collection ? { close: () => restoreLesson(s.lesson?.back, s.lesson?.overview) } : {}) });
-				if (messages.length) acknowledgeReply(s.unread, target, s.replyHomes); return;
+				const shown = messages.length && !s.previewProject ? displayedReplies(s, home(), plan ? item.id : undefined) : [];
+				askModal({ kind: "choice", displayedReplies: shown, title: plan ? "Plan chat" : learn ? threadTitle(learn) : reading ? "Work card chat" : "Task chat", text: text.join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [["Back", () => {}]], ...(learn?.collection ? { close: () => restoreLesson(s.lesson?.back, s.lesson?.overview) } : {}) });
+				return;
 			}
 			if (!show || !cols.side) s[key] = !cols.side;
 			s.inPanel = false;
@@ -1185,7 +1185,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		})));
 	}
 	const nav: Nav = {
-		go, visit, back, returnReply(target) { run(() => returnReply(target)); },
+		go, visit, back, returnReply(target) { run(() => {
+			returnReply(target);
+			if (s.ask && s.ask.home === target && s.modal !== s.ask) askModal(s.ask);
+		}); },
 		retryOutline() { run(() => {
 			const item = subjectOf(c()); if (item?.kind !== "plan" || !item.open || s.previewProject) throw new Error("Open an unfinished Plan in this project first.");
 			shell.requireIdle(ctx!);
@@ -1422,8 +1425,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.userScroll = !!dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown);
 		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") scrollError((dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
 		// The visible header action is navigation, including from a foreign preview. Never intercept typed text.
-		if (data === "r" && !modal && !filter.typing && !s.planQuestions?.ask.input && !(s.inPanel && s.changes?.model?.typing)) {
-			const reply = s.navRects.find((rect) => rect.id === "return:reply");
+		if ((data === "r" || tab) && !modal && !filter.typing && !s.planQuestions?.ask.input && !(s.inPanel && s.changes?.model?.typing)) {
+			const reply = data === "r" ? s.navRects.find(rect => rect.id === "return:reply") : s.rects.find(rect => rect.id === `tab:${tab}` && rect.key === key);
 			if (reply) { run(() => activate(reply)); redraw(); return true; }
 		}
 		// A foreign preview is presentation only: none of the owning session's keyboard actions apply.
@@ -1749,6 +1752,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else run(() => activate(rect, !!rect?.expand));
 		followCard(); redraw(); return { handled: true };
 	}
+	const foreground = () => !!(tui && shell.on && handle && !handle.isHidden() && !foreign && !nativeInputFocused(tui));
 	function render(width: number) {
 		try { return store.painting(() => renderFrame(width)); }
 		catch (error) {
@@ -1788,7 +1792,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			// The immutable presentation retains identity only while the opened file's version
 			// is unchanged. Never serialize all history/diffs just to reuse an underlay while typing.
 			key = [width, last.h, ctx.ui.theme.colors, ctx.ui.theme.appearance, ctx.ui.theme.getColorMode(),
-				store.snapshot(ctx.cwd), shell.subject];
+				store.snapshot(ctx.cwd), shell.subject, foreground()];
 			const prior = rendered;
 			if (prior && key.length === prior.key.length && key.every((value, i) => value === prior.key[i])) return prior.lines;
 		}
@@ -1798,7 +1802,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		let detail: string | undefined;
 		shell.beginSavedChanges();
 		let lines: string[];
-		try { lines = frame({ ...c(width), displayedDetail: (id) => { detail = id; } }, nav, last.h, native() ? nativeChatRows(tui) : undefined); }
+		try { lines = frame({ ...c(width), visibleFrame: foreground() && (!native() || !!s.modal), displayedDetail: (id) => { detail = id; } }, nav, last.h, native() ? nativeChatRows(tui) : undefined); }
 		finally { shell.endSavedChanges(); }
 		if (detail && s.place === "learn" && workId && (detail.startsWith("lesson-v2:") || s.lesson?.card === detail) && shell.on && !handle?.isHidden() && !foreign && !s.previewProject && !s.modal && !s.error && !permissions.count && !nativeInputFocused(tui) && !shell.readCardsOf(ctx.cwd, workId).has(detail)) shell.markDisplayed(ctx.cwd, workId, [detail]);
 		queueMicrotask(() => { try { if (online()) store.painting(followCard); } catch (error) { failed(error); } });
@@ -1852,7 +1856,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			tui = t; theme = pairTheme(next.ui);
 			const chrome = (width: number) => {
 				if (!shell.on || !online() || !native()) return [];
-				try { return store.painting(() => { theme?.refresh(true); return frame(c(width), nav, Math.max(12, rows())).slice(0, 3); }); }
+				try { return store.painting(() => { theme?.refresh(true); return frame({ ...c(width), visibleFrame: foreground() && !s.modal && !s.error }, nav, Math.max(12, rows())).slice(0, 3); }); }
 				catch (error) { failed(error, false); return [truncateToWidth(`Pair error: ${s.error?.text ?? "Unable to render"}`, width)]; }
 			};
 			restoreChat = boundChat(t, { invalidate() {}, render: chrome, handleMouse: mouse },
@@ -1961,7 +1965,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		stopped(run: Run) { const pending = afterStop; afterStop = undefined; if (pending?.run === run) setTimeout(pending.start, 0); },
 		replied(run: Run) {
 			const target = replyHome(run);
-			if (run.hasReply || run.report) { s.unread.add(unreadKey(target)); s.replyHomes.set(unreadKey(target), target); }
+			if (run.hasReply || run.report) {
+				const key = unreadKey(target);
+				s.unread.add(key); s.replyHomes.delete(key); s.replyHomes.set(key, target); // Latest arrival first, even in a previously unread thread.
+			}
 			redraw();
 		},
 		async command(command: ExtensionCommandContext, args: string) {

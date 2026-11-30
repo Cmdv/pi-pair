@@ -1,6 +1,6 @@
 /** Completion and acknowledgement use captured conversation identities, never the current execution owner. */
 import type { Run } from "../../app/requests/run.ts";
-import { unreadKey, type Home } from "../../app/requests/routing.ts";
+import { pageKey, unreadKey, type Home } from "../../app/requests/routing.ts";
 import type { State } from "./state.ts";
 import type { Workspace } from "../../core/storage/model.ts";
 import { referenceIds } from "../../core/learning/subjects.ts";
@@ -45,6 +45,16 @@ export function pendingDestination(state: Workspace, home: Home): boolean {
 	if (home.card) return stepOfCard(context.path, home.card) >= 0;
 	if (home.lesson) return !!findLesson(context.path, home.lesson);
 	return !home.stepId || !!context.path?.steps.some((step) => step.id === home.stepId);
+}
+
+/** The Plan chat combines the Plan-wide thread and just the displayed task, even on a passive preview. */
+export function displayedReplies(s: State, home: Home, planId?: string) {
+	return [...s.replyHomes.values()].filter(target => {
+		if (planId) return target.subject === planId && (target.key === "plan" || target.key === `task:${s.task}`);
+		if (home.key !== pageKey(s.place, s.task)) return false;
+		return unreadKey(target) === unreadKey(home) || (home.key === "work" || home.key === "learn")
+			&& unreadKey(target) === unreadKey({ ...home, key: home.key === "work" ? "learn" : "work" });
+	});
 }
 
 /** Work and Learning render both channels in the same task/card conversation. */

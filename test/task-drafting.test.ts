@@ -242,7 +242,7 @@ test("pre-task clarifications stay actionable with folded discussion and partial
 		h.click("1  Chosen task"); assert.match(h.text(), /Browse this draft now|A partial draft/); assert.doesNotMatch(h.text(), /Answer questions|Approve/);
 		h.key("s"); block.release(); await until(() => h.nativeDock().includes("? questions"), "pre-task question");
 		assert.match(h.text(), /Everywhere/); assert.equal(h.result("clarify"), undefined);
-		h.key(KEY.esc); assert.match(h.text(), /↩ Reply in Plan/); h.key("r"); assert.match(h.text(), /Which direction first\?/); assert.match(h.text(), /0 of 1 answered/);
+		h.key(KEY.esc); assert.match(h.text(), /New question — Plan ›/); h.key("p"); assert.match(h.text(), /Which direction first\?/); assert.match(h.text(), /0 of 1 answered/);
 		h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter); await h.turn();
 	} finally { block.release(); await h.session.abort(); }
 	assert.equal(h.result("clarify")?.isError, false); assert.equal(h.result("after-answer")?.isError, false);
